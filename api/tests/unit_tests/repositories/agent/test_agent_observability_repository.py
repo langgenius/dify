@@ -1,7 +1,7 @@
 import csv
 import json
 from collections.abc import Generator, Iterable
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -57,7 +57,12 @@ from repositories.agent.agent_observability_repository import (
     AgentStatisticsQueryParams,
     SQLAlchemyAgentObservabilityRepository,
 )
-from services.agent.observability_contracts import AgentLogExportCounts, AgentLogExportQuery, AgentLogQuery
+from services.agent.observability_contracts import (
+    AgentLogExportCounts,
+    AgentLogExportQuery,
+    AgentLogQuery,
+    AgentObservabilityNotFoundError,
+)
 from services.entities.log_identity import ConsoleLogIdentity, ConsoleLogIdentitySource
 from services.retention.agent.log_export_csv import AgentLogCsvWriter
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -174,8 +179,10 @@ def test_log_message_thoughts_are_page_scoped_batched_and_detached(
         event.remove(sqlite_engine, "before_cursor_execute", capture_thought_query)
 
 
-def test_only_rendered_webapp_pages_mark_a_conversation_read(sqlite_session_factory: sessionmaker[Session]) -> None:
-    """A matching Workflow execution ID and a failed WebApp render must both leave the conversation unread."""
+def _seed_agent_log_pages(
+    sqlite_session_factory: sessionmaker[Session],
+) -> tuple[RequestContext, AgentLogQuery, Conversation, Message]:
+    """Seed an unread conversation with a matching Workflow execution on page one and a WebApp message on page two."""
     app = _agent_observability_service_app(mode=AppMode.AGENT)
     conversation = _agent_observability_service_conversation()
     execution = _agent_observability_service_node_execution(execution_id=conversation.id)
@@ -202,7 +209,6 @@ def test_only_rendered_webapp_pages_mark_a_conversation_read(sqlite_session_fact
                 execution,
             ]
         )
-    logs = SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory)
     context = RequestContext(
         request_id="request-1", trace_id=None, account_id="account-1", active_workspace_id="tenant-1"
     )
@@ -217,8 +223,15 @@ def test_only_rendered_webapp_pages_mark_a_conversation_read(sqlite_session_fact
         start=None,
         end=None,
     )
+    return context, query, conversation, message
+
+
+def test_only_rendered_webapp_pages_mark_a_conversation_read(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """A matching Workflow execution ID and a failed WebApp render must both leave the conversation unread."""
+    context, query, conversation, message = _seed_agent_log_pages(sqlite_session_factory)
+    logs = SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory)
     with logs.open_log_messages(context, "agent-1", conversation.id, query) as page:
-        assert AgentLogMessageListResponse.model_validate(page).data[0].id == execution.id
+        assert AgentLogMessageListResponse.model_validate(page).data[0].id == conversation.id
     webapp_query = replace(query, page=2)
     with (
         pytest.raises(ValidationError, match="limit"),
@@ -231,6 +244,27 @@ def test_only_rendered_webapp_pages_mark_a_conversation_read(sqlite_session_fact
         assert AgentLogMessageListResponse.model_validate(page).data[0].id == message.id
     with sqlite_session_factory() as session:
         assert session.get_one(Conversation, conversation.id).read_account_id == context.account_id
+
+
+def test_log_detail_rejects_a_runtime_rebound_during_render(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """A valid WebApp page cannot mark a conversation read if its Agent switches runtime Apps during rendering."""
+    context, query, conversation, message = _seed_agent_log_pages(sqlite_session_factory)
+    logs = SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory)
+    with ExitStack() as render:
+        page = render.enter_context(logs.open_log_messages(context, "agent-1", conversation.id, replace(query, page=2)))
+        assert AgentLogMessageListResponse.model_validate(page).data[0].id == message.id
+        with sqlite_session_factory.begin() as session:
+            replacement = _agent_observability_service_app(app_id="app-2", mode=AppMode.AGENT)
+            session.add(replacement)
+            session.get_one(Agent, "agent-1").app_id = replacement.id
+
+        with pytest.raises(AgentObservabilityNotFoundError):
+            render.close()
+
+    with sqlite_session_factory() as session:
+        stored = session.get_one(Conversation, conversation.id)
+        assert stored.read_at is None
+        assert stored.read_account_id is None
 
 
 def _agent_observability_service_app(

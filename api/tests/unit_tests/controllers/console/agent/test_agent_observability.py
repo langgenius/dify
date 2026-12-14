@@ -368,6 +368,33 @@ def test_log_detail_records_the_first_read_only_when_the_agent_returns_messages(
         assert stored.updated_at == updated_at
 
 
+def test_log_detail_preserves_validation_errors_and_leaves_the_conversation_unread(harness: Harness) -> None:
+    """A stored thought with invalid file IDs must fail response validation before any read receipt is written."""
+    agent_id, _, conversation_id, message_id = _persist_native_activity_message(harness)
+    with harness.sessions.begin() as session:
+        session.add(
+            MessageAgentThought(
+                message_id=message_id,
+                position=1,
+                created_by_role=CreatorUserRole.ACCOUNT,
+                created_by=harness.account_id,
+                message_files=json.dumps([{"id": "file-1"}]),
+            )
+        )
+
+    response = harness.client.get(
+        f"/console/api/agent/{agent_id}/logs/{conversation_id}/messages", headers=harness.headers
+    )
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.get_json()["code"] == "invalid_param"
+    assert "agent_thoughts.0.files" in response.get_json()["message"]
+    with harness.sessions() as session:
+        conversation = session.get_one(Conversation, conversation_id)
+        assert conversation.read_at is None
+        assert conversation.read_account_id is None
+
+
 def test_logs_and_messages_respect_agent_scope_and_account_timezone(harness: Harness) -> None:
     agent_id, app_id = harness.create_agent()
     other_id, other_app = harness.create_agent(tenant_id=str(uuid4()))

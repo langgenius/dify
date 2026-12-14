@@ -3,13 +3,14 @@ import type {
   AppMode,
   WorkflowTriggerResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,
   renderWithConsoleQuery as render,
 } from '@/test/console/query-data'
+import { installFakeApi } from '@/test/fake-api'
 import {
   createAppDetailFixture,
   createAppModelConfigFixture,
@@ -113,20 +114,33 @@ describe('EmptyElement', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
-  it.each([true, false])('respects the enterprise Web App access check (%s)', (result) => {
+  it.each([true, false])('updates the Web App link when access changes to %s', async (result) => {
+    onTestFinished(
+      installFakeApi({
+        console: {
+          enterprise: {
+            webAppAuth: {
+              isUserAllowedToAccessWebApp: () => ({ result }),
+            },
+          },
+        },
+      }),
+    )
     const appDetail = createApp('chat', { access_mode: AccessMode.ORGANIZATION })
     const queryClient = createConsoleQueryClient()
     queryClient.setQueryData(
       consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.queryKey({
         input: { query: { appId: appDetail.id } },
       }),
-      { result },
+      { result: !result },
     )
     render(<EmptyElement appDetail={appDetail} />, {
       queryClient,
       systemFeatures: { webapp_auth: { enabled: true } },
     })
     expect(screen.getByRole('link', { name: /accessMethods/ })).toBeVisible()
-    expect(Boolean(screen.queryByRole('link', { name: /openWebApp/ }))).toBe(result)
+    await waitFor(() => {
+      expect(Boolean(screen.queryByRole('link', { name: /openWebApp/ }))).toBe(result)
+    })
   })
 })
