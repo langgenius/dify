@@ -37,7 +37,7 @@ type Props<T extends ItemValue> = {
   emptyValue?: T
   items: Item<T>[]
   onSelect: (item: Item<T>) => void
-  onClear: () => void
+  onClear?: () => void
 }
 
 function Chip<T extends ItemValue>({
@@ -62,6 +62,7 @@ function Chip<T extends ItemValue>({
   const triggerLabel = [label, triggerContent].filter(Boolean).join(' ')
   const isEmpty = Object.is(value, emptyValue)
   const hasValue = selectedItem !== undefined && value !== '' && !isEmpty
+  const showClear = hasValue && onClear !== undefined
   const clearLabel = triggerLabel
     ? `${t(($) => $['operation.clear'], { ns: 'common' })} ${triggerLabel}`
     : t(($) => $['operation.clear'], { ns: 'common' })
@@ -92,7 +93,8 @@ function Chip<T extends ItemValue>({
           className={cn(
             'h-auto min-h-8 w-fit max-w-full gap-1 border-[0.5px] border-transparent px-2 py-1 data-popup-open:bg-state-base-hover-alt! data-popup-open:hover:bg-state-base-hover-alt',
             hasValue &&
-              'border-components-button-secondary-border! bg-components-button-secondary-bg! pe-6 shadow-xs hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover! data-popup-open:border-components-button-secondary-border-hover! data-popup-open:bg-components-button-secondary-bg-hover! data-popup-open:hover:border-components-button-secondary-border-hover data-popup-open:hover:bg-components-button-secondary-bg-hover!',
+              'border-components-button-secondary-border! bg-components-button-secondary-bg! shadow-xs hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover! data-popup-open:border-components-button-secondary-border-hover! data-popup-open:bg-components-button-secondary-bg-hover! data-popup-open:hover:border-components-button-secondary-border-hover data-popup-open:hover:bg-components-button-secondary-bg-hover!',
+            showClear && 'pe-6',
             className,
           )}
         >
@@ -130,9 +132,9 @@ function Chip<T extends ItemValue>({
               </SelectValue>
             </span>
           </span>
-          {!hasValue && <SelectIcon />}
+          {!showClear && <SelectIcon />}
         </SelectTrigger>
-        {hasValue && (
+        {showClear && (
           <button
             type="button"
             disabled={disabled}

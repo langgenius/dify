@@ -24,7 +24,7 @@ type IFilterProps = {
 const Filter = ({
   isChatMode,
   appId,
-  filterOptions: { periods, annotations, hasAnnotationCount, clearedPeriod, allowCustom },
+  filterOptions: { periods, annotations, hasAnnotationCount, allowCustom },
   queryParams,
   setQueryParams,
   identityOptions,
@@ -41,7 +41,6 @@ const Filter = ({
         onChange={(timeRange) => setQueryParams({ ...queryParams, ...timeRange })}
         timezone={timezone}
         allowCustom={allowCustom}
-        clearedPeriod={clearedPeriod}
       />
       <Chip
         panelClassName="w-67.5"
@@ -56,7 +55,6 @@ const Filter = ({
             annotation_status: item.value,
           })
         }}
-        onClear={() => setQueryParams({ ...queryParams, annotation_status: 'all' })}
         items={annotations.map(({ value, label }) => ({ value, name: label }))}
       />
       {identityOptions && (

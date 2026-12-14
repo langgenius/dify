@@ -37,7 +37,6 @@ export default function Filter({
         variant="toolbar"
         value={queryParams}
         options={filterOptions.periods}
-        clearedPeriod={filterOptions.clearedPeriod}
         timezone={timezone}
         allowCustom={filterOptions.allowCustom}
         onChange={({ period, customRange }) =>
@@ -56,7 +55,6 @@ export default function Filter({
             workflow_log_filter_status: status,
           })
         }}
-        onClear={() => setQueryParams({ ...queryParams, status: 'all' })}
         items={filterOptions.statuses.map(({ value, label }) => ({ value, name: label }))}
       />
       <LogIdentityField

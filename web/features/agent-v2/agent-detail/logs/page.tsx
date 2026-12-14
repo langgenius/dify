@@ -156,7 +156,6 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
               value={effectiveFilters}
               options={periodItems}
               timezone={timezone}
-              clearedPeriod="allTime"
               allowCustom={allowCustom}
               onChange={({ period, customRange }) => {
                 setPage(1)

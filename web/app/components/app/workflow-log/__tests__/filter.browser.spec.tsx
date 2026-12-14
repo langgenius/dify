@@ -45,7 +45,7 @@ async function setup({
 }
 
 it.each(['running', 'paused', 'scheduled'] as const)(
-  'selects and clears %s while retaining the keyword and period',
+  'switches from %s to all statuses in the dropdown while retaining the keyword and period',
   async (status) => {
     const screen = await setup({ initial: { keyword: 'invoice', period: '3' } })
     const search = screen.getByRole('searchbox', { name: 'common.operation.search' })
@@ -53,20 +53,13 @@ it.each(['running', 'paused', 'scheduled'] as const)(
       .getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' })
       .click()
     await screen.getByRole('option', { name: `appLog.status.${status}`, exact: true }).click()
-    await expect
-      .element(
-        screen.getByRole('combobox', {
-          name: `appLog.table.header.status appLog.status.${status}`,
-          exact: true,
-        }),
-      )
-      .toBeVisible()
     await screen
-      .getByRole('button', {
-        name: `common.operation.clear appLog.table.header.status appLog.status.${status}`,
+      .getByRole('combobox', {
+        name: `appLog.table.header.status appLog.status.${status}`,
         exact: true,
       })
       .click()
+    await screen.getByRole('option', { name: 'appLog.status.all', exact: true }).click()
     await expect
       .element(
         screen.getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' }),
@@ -79,24 +72,16 @@ it.each(['running', 'paused', 'scheduled'] as const)(
   },
 )
 
-async function expectPeriodResetBehavior(
+async function selectPeriodAndCheckFilters(
   screen: Awaited<ReturnType<typeof setup>>,
-  list: ReturnType<Awaited<ReturnType<typeof setup>>['getByRole']>,
-  cleared: 'today' | 'allTime',
+  period: 'today' | 'allTime',
 ) {
-  await list.getByRole('option', { name: 'appLog.filter.period.today', exact: true }).click()
+  const name = `appLog.filter.period.${period}`
+  await screen.getByRole('option', { name, exact: true }).click()
+  await expect.element(screen.getByRole('combobox', { name, exact: true })).toBeVisible()
   await expect
-    .element(screen.getByRole('combobox', { name: 'appLog.filter.period.today' }))
-    .toBeVisible()
-  await screen
-    .getByRole('button', {
-      name: 'common.operation.clear appLog.filter.period.today',
-      exact: true,
-    })
-    .click()
-  await expect
-    .element(screen.getByRole('combobox', { name: `appLog.filter.period.${cleared}`, exact: true }))
-    .toBeVisible()
+    .element(screen.getByRole('button', { name: /common\.operation\.clear appLog\./ }))
+    .not.toBeInTheDocument()
   await expect
     .element(
       screen.getByRole('combobox', { name: 'appLog.table.header.status appLog.status.failed' }),
@@ -107,7 +92,7 @@ async function expectPeriodResetBehavior(
     .toHaveValue('invoice')
 }
 
-it('restricts periods and uses today reset for CLOUD sandbox', async () => {
+it('restricts periods and allows selecting today for CLOUD sandbox', async () => {
   const screen = await setup({
     edition: 'CLOUD',
     plan: 'sandbox',
@@ -125,13 +110,13 @@ it('restricts periods and uses today reset for CLOUD sandbox', async () => {
     .element(list.getByRole('option', { name: 'appLog.filter.period.custom' }))
     .not.toBeInTheDocument()
   expect(list.getByRole('option').elements()).toHaveLength(3)
-  await expectPeriodResetBehavior(screen, list, 'today')
+  await selectPeriodAndCheckFilters(screen, 'today')
 })
 
 it.each([
   { edition: 'COMMUNITY', plan: 'sandbox' },
   { edition: 'CLOUD', plan: 'professional' },
-] as const)('allows allTime period and reset for $edition $plan', async ({ edition, plan }) => {
+] as const)('allows selecting allTime for $edition $plan', async ({ edition, plan }) => {
   const screen = await setup({
     edition,
     plan,
@@ -148,7 +133,7 @@ it.each([
   await expect
     .element(list.getByRole('option', { name: 'appLog.filter.period.custom' }))
     .toBeInViewport({ ratio: 1 })
-  await expectPeriodResetBehavior(screen, list, 'allTime')
+  await selectPeriodAndCheckFilters(screen, 'allTime')
 
   await screen.getByRole('combobox', { name: 'appLog.filter.period.allTime' }).click()
   await expect.element(list.getByRole('option').first()).toBeInViewport({ ratio: 1 })

@@ -283,11 +283,6 @@ describe('Logs', () => {
     expect(
       await screen.findByRole('combobox', { name: /appLog\.filter\.period\.today/ }),
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', {
-        name: /common\.operation\.clear appLog\.filter\.period\.today/,
-      }),
-    ).toBeInTheDocument()
     expect(getChatConversations.mock.calls.at(-1)?.[0]).toEqual(
       expect.objectContaining({
         query: expect.objectContaining({
