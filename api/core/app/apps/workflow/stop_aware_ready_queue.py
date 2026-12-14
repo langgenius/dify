@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from queue import Empty
 from typing import final
 
 from core.app.apps.execution_coordinator import is_app_task_stop_flag_set
@@ -25,13 +27,19 @@ class StopAwareReadyQueue:
         *,
         task_id: str,
         graph_execution: GraphExecution,
+        should_stop: Callable[[], bool] | None = None,
     ) -> None:
         self._inner = inner
         self._task_id = task_id
         self._graph_execution = graph_execution
+        self._should_stop = should_stop
 
     def _should_reject(self) -> bool:
-        return self._graph_execution.aborted or is_app_task_stop_flag_set(self._task_id)
+        return (
+            (self._should_stop is not None and self._should_stop())
+            or self._graph_execution.aborted
+            or is_app_task_stop_flag_set(self._task_id)
+        )
 
     def put(self, item: ReadyTask) -> None:
         if self._should_reject():
@@ -39,7 +47,11 @@ class StopAwareReadyQueue:
         self._inner.put(item)
 
     def get(self, timeout: float | None = None) -> ReadyTask:
-        return self._inner.get(timeout=timeout)
+        item = self._inner.get(timeout=timeout)
+        if self._should_stop is not None and self._should_stop():
+            self._inner.task_done()
+            raise Empty
+        return item
 
     def task_done(self) -> None:
         self._inner.task_done()
@@ -57,7 +69,9 @@ class StopAwareReadyQueue:
         self._inner.loads(data)
 
 
-def attach_stop_aware_ready_queue(graph_runtime_state: RuntimeState, *, task_id: str) -> None:
+def attach_stop_aware_ready_queue(
+    graph_runtime_state: RuntimeState, *, task_id: str, should_stop: Callable[[], bool] | None = None
+) -> None:
     """Install stop-aware enqueue policy on an existing runtime state."""
     current = graph_runtime_state.ready_queue
     if isinstance(current, StopAwareReadyQueue):
@@ -66,4 +80,5 @@ def attach_stop_aware_ready_queue(graph_runtime_state: RuntimeState, *, task_id:
         current,
         task_id=task_id,
         graph_execution=graph_runtime_state.graph_execution,
+        should_stop=should_stop,
     )

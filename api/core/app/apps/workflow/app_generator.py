@@ -24,7 +24,7 @@ from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.workflow.active_workflow_tasks import active_workflow_task
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
-from core.app.apps.workflow.app_runner import WorkflowAppRunner
+from core.app.apps.workflow.app_runner import WorkflowAppRunner, WorkflowExecutionCancellation
 from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
 from core.app.apps.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
@@ -80,8 +80,12 @@ class WorkflowAppGenerator(BaseAppGenerator):
         self,
         *,
         execution_driver: WorkflowRunDriver,
+        cancellation: WorkflowExecutionCancellation | None = None,
+        debug_workflow: Workflow | None = None,
         knowledge_retrieval: KnowledgeRetriever,
     ) -> None:
+        self._cancellation = cancellation
+        self._debug_workflow = debug_workflow
         self._execution_driver = execution_driver
         self._knowledge_retrieval = knowledge_retrieval
 
@@ -709,6 +713,15 @@ class WorkflowAppGenerator(BaseAppGenerator):
                     if workflow is None:
                         raise ValueError("Workflow not found")
 
+                    if self._debug_workflow is not None:
+                        pinned = self._debug_workflow
+                        if application_generate_entity.invoke_from != InvokeFrom.DEBUGGER or (
+                            workflow.id,
+                            workflow.app_id,
+                            workflow.tenant_id,
+                        ) != (pinned.id, pinned.app_id, pinned.tenant_id):
+                            raise ValueError("Workflow snapshot does not belong to this debugger invocation")
+                        workflow = pinned
                     workflow = self._ensure_snippet_start_node_in_worker(session=session, workflow=workflow)
                     if graph_runtime_state is not None:
                         self._restore_workflow_run_graph(
@@ -730,6 +743,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                         system_user_id = application_generate_entity.user_id
 
                 runner = WorkflowAppRunner(
+                    cancellation=self._cancellation,
                     application_generate_entity=application_generate_entity,
                     execution_driver=self._execution_driver,
                     knowledge_retrieval=self._knowledge_retrieval,

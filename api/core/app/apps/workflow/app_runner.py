@@ -1,7 +1,7 @@
 import logging
 import time
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, cast, override
+from typing import TYPE_CHECKING, Protocol, cast, override
 
 from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.execution_coordinator import app_task_command_channel_key
@@ -30,6 +30,7 @@ from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.layer import Layer
 from graphon.enums import WorkflowType
 from graphon.runtime import RuntimeState, VariablePool
+from graphon.runtime.execution import GraphExecution
 from graphon.variable_loader import VariableLoader
 from libs.datetime_utils import naive_utc_now
 from models.workflow import Workflow
@@ -38,6 +39,14 @@ if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
+
+
+class WorkflowExecutionCancellation(Protocol):
+    """Cancellation supplied by the execution owner, independent of its lease policy."""
+
+    def bind(self, execution: GraphExecution) -> None: ...
+    def is_cancelled(self) -> bool: ...
+    def raise_if_cancelled(self) -> None: ...
 
 
 class WorkflowAppRunner(WorkflowBasedAppRunner):
@@ -56,6 +65,7 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
         system_user_id: str,
         root_node_id: str | None = None,
         execution_driver: WorkflowRunDriver | None = None,
+        cancellation: WorkflowExecutionCancellation | None = None,
         graph_engine_layers: Sequence[Layer] = (),
         graph_runtime_state: RuntimeState | None = None,
         response_stream_filter: ResponseStreamFilter | None = None,
@@ -69,6 +79,7 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
             graph_engine_layers=graph_engine_layers,
         )
         self.application_generate_entity = application_generate_entity
+        self._cancellation = cancellation
         self._workflow = workflow
         self._sys_user_id = system_user_id
         self._root_node_id = root_node_id
@@ -177,7 +188,18 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
             shutdown_state_getter=celery_warm_shutdown_started,
             abort_reason=WORKFLOW_WARM_SHUTDOWN_ABORT_REASON,
         )
-        attach_stop_aware_ready_queue(graph_runtime_state, task_id=task_id)
+        if self._cancellation is not None:
+            if resume_state is not None:
+                # This pause belongs to the previous attempt. GraphEngine also
+                # clears it at startup, but lease loss can happen while the
+                # resumed engine is still being constructed.
+                graph_runtime_state.graph_execution.paused = False
+            self._cancellation.bind(graph_runtime_state.graph_execution)
+        attach_stop_aware_ready_queue(
+            graph_runtime_state,
+            task_id=task_id,
+            should_stop=self._cancellation.is_cancelled if self._cancellation is not None else None,
+        )
         command_channel = CombinedCommandChannel(
             (
                 RedisChannel(redis_client, channel_key),

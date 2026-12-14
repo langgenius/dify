@@ -65,6 +65,8 @@ from services.file_adapters import build_file_service
 from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow.contracts import WorkflowSnapshot
+from services.workflow.debug_cancellation import DebugExecutionCancellation
+from services.workflow.debug_worker_lease import keep_debug_worker_alive
 from services.workflow.tool_credentials import requires_end_user_connections
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
@@ -182,6 +184,7 @@ class _AppRunner:
             session_factory = sessionmaker(bind=session_factory)
         self._session_factory = session_factory
         self._exec_params = exec_params
+        self._cancellation: DebugExecutionCancellation | None = None
         self._knowledge_retrieval = knowledge_retrieval
 
     @contextlib.contextmanager
@@ -213,6 +216,8 @@ class _AppRunner:
         """Commit the outcome before a subscriber can resume or retry the run."""
         if self._execution_finalized:
             return
+        if self._cancellation is not None:
+            self._cancellation.finish()
         params = self._exec_params
         owner = params.user
         assert isinstance(owner, _Account)
@@ -334,45 +339,56 @@ class _AppRunner:
                 topic.publish(json.dumps(response.model_dump(mode="json"), ensure_ascii=False).encode())
             return None
 
-        pause_config = PauseStateLayerConfig(
-            session_factory=self._session_factory,
-            state_owner_user_id=workflow.created_by,
-        )
-
-        user = self._resolve_user()
-
         with (
-            self._setup_flask_context(user),
-            self._session_factory(expire_on_commit=False) as session,
-        ):
-            try:
-                response = self._run_app(
-                    app=app,
-                    workflow=workflow,
-                    user=user,
-                    pause_state_config=pause_config,
-                    session=session,
-                )
-            except Exception as exc:
-                if exec_params.streaming:
-                    _publish_failed_workflow_terminal_events(
-                        exc=exc,
-                        exec_params=exec_params,
-                    )
-                raise
-
-            if not exec_params.streaming:
-                return response
-
-            assert isinstance(response, Generator)
-            _publish_streaming_response(
-                self._debug_events(response) if self._validated_snapshot else response,
-                exec_params.workflow_run_id,
-                exec_params.app_mode,
-                exec_params.workflow_id,
-                exec_params.args.get("inputs", {}),
-                WorkflowStartReason.INITIAL,
+            keep_debug_worker_alive(
+                WorkflowDebugReservationRepository(self._session_factory),
+                tenant_id=exec_params.tenant_id,
+                app_id=exec_params.app_id,
+                workflow_id=exec_params.workflow_id,
+                execution_id=exec_params.workflow_run_id,
             )
+            if self._validated_snapshot
+            else contextlib.nullcontext()
+        ) as self._cancellation:
+            pause_config = PauseStateLayerConfig(
+                session_factory=self._session_factory,
+                state_owner_user_id=workflow.created_by,
+            )
+
+            user = self._resolve_user()
+
+            with (
+                self._setup_flask_context(user),
+                self._session_factory(expire_on_commit=False) as session,
+            ):
+                try:
+                    response = self._run_app(
+                        app=app,
+                        workflow=workflow,
+                        user=user,
+                        pause_state_config=pause_config,
+                        session=session,
+                    )
+                except Exception as exc:
+                    if exec_params.streaming:
+                        _publish_failed_workflow_terminal_events(
+                            exc=exc,
+                            exec_params=exec_params,
+                        )
+                    raise
+
+                if not exec_params.streaming:
+                    return response
+
+                assert isinstance(response, Generator)
+                _publish_streaming_response(
+                    self._debug_events(response) if self._validated_snapshot else response,
+                    exec_params.workflow_run_id,
+                    exec_params.app_mode,
+                    exec_params.workflow_id,
+                    exec_params.args.get("inputs", {}),
+                    WorkflowStartReason.INITIAL,
+                )
 
     def _run_app(
         self,
@@ -439,7 +455,10 @@ class _AppRunner:
             )
         if exec_params.app_mode == AppMode.WORKFLOW:
             return WorkflowAppGenerator(
-                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+                debug_workflow=workflow if exec_params.workflow_snapshot is not None else None,
+                cancellation=self._cancellation,
+                execution_driver=WorkflowRunAgg.run,
+                knowledge_retrieval=self._knowledge_retrieval,
             ).generate(
                 app_model=app,
                 workflow=workflow,
@@ -1146,39 +1165,58 @@ def _resume_workflow(
         files=build_file_service(session_factory=session_factory),
     )
 
-    generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run, knowledge_retrieval=knowledge_retrieval)
-
-    try:
-        response = generator.resume(
-            app_model=app_model,
-            workflow=workflow,
-            user=user,
-            application_generate_entity=resumed_generate_entity,
-            graph_runtime_state=graph_runtime_state,
-            workflow_execution_repository=workflow_execution_repository,
-            workflow_node_execution_repository=workflow_node_execution_repository,
-            graph_engine_layers=graph_engine_layers,
-            pause_state_config=pause_state_config,
-            response_stream_filter=response_stream_filter,
-            restore_file_access=partial(
-                HumanInputSubmissionService(session_factory=session_factory).grant_submitted_file_access,
-                app_id=app_model.id,
-                workflow_run_id=workflow_run_id,
-            ),
-        )
-    except Exception:
-        logger.exception("Failed to resume workflow execution for workflow run %s", workflow_run_id)
-        raise
-
-    assert isinstance(response, Generator)
-    _publish_streaming_response(
-        response,
-        workflow_run_id,
-        AppMode.WORKFLOW,
-        workflow.id,
-        generate_entity.inputs,
-        WorkflowStartReason.RESUMPTION,
+    pins = workflow_run.graph_dict.get("_agent_bindings")
+    reserved = (
+        triggered_from == WorkflowRunTriggeredFrom.DEBUGGING
+        and isinstance(pins, dict)
+        and pins.get("execution_id") == workflow_run_id
     )
+    with (
+        keep_debug_worker_alive(
+            WorkflowDebugReservationRepository(session_factory),
+            tenant_id=workflow.tenant_id,
+            app_id=workflow.app_id,
+            workflow_id=workflow.id,
+            execution_id=workflow_run_id,
+        )
+        if reserved
+        else contextlib.nullcontext()
+    ) as cancellation:
+        generator = WorkflowAppGenerator(
+            cancellation=cancellation, execution_driver=WorkflowRunAgg.run, knowledge_retrieval=knowledge_retrieval
+        )
+
+        try:
+            response = generator.resume(
+                app_model=app_model,
+                workflow=workflow,
+                user=user,
+                application_generate_entity=resumed_generate_entity,
+                graph_runtime_state=graph_runtime_state,
+                workflow_execution_repository=workflow_execution_repository,
+                workflow_node_execution_repository=workflow_node_execution_repository,
+                graph_engine_layers=graph_engine_layers,
+                pause_state_config=pause_state_config,
+                response_stream_filter=response_stream_filter,
+                restore_file_access=partial(
+                    HumanInputSubmissionService(session_factory=session_factory).grant_submitted_file_access,
+                    app_id=app_model.id,
+                    workflow_run_id=workflow_run_id,
+                ),
+            )
+        except Exception:
+            logger.exception("Failed to resume workflow execution for workflow run %s", workflow_run_id)
+            raise
+
+        assert isinstance(response, Generator)
+        _publish_streaming_response(
+            response,
+            workflow_run_id,
+            AppMode.WORKFLOW,
+            workflow.id,
+            generate_entity.inputs,
+            WorkflowStartReason.RESUMPTION,
+        )
 
     # Retry the in-memory receipt first, then reconstruct it from committed SQL.
     for layer in graph_engine_layers:
