@@ -60,7 +60,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 const emptyLogsResponse: AgentLogListResponse = {
   data: [],
   has_more: false,
-  limit: 25,
+  limit: 10,
   page: 1,
   total: 0,
 }
@@ -91,7 +91,7 @@ const populatedLogsResponse: AgentLogListResponse = {
     },
   ],
   has_more: false,
-  limit: 25,
+  limit: 10,
   page: 1,
   total: 1,
 }
@@ -125,7 +125,7 @@ const workflowLogsResponse: AgentLogListResponse = {
     },
   ],
   has_more: false,
-  limit: 25,
+  limit: 10,
   page: 1,
   total: 1,
 }
@@ -261,7 +261,7 @@ describe('AgentLogsPage', () => {
         },
         query: expect.objectContaining({
           keyword: undefined,
-          limit: 25,
+          limit: 10,
           page: 1,
           sort_by: 'created_at',
           sort_order: 'desc',

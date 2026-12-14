@@ -16,18 +16,9 @@ import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PageTitle from '@/app/components/app/log-annotation/page-title'
-import {
-  Pagination,
-  PaginationContent,
-  PaginationNavigation,
-  PaginationNext,
-  PaginationPageJump,
-  PaginationPageList,
-  PaginationPageSize,
-  PaginationPrevious,
-} from '@/app/components/base/pagination'
 import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
+import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
@@ -36,6 +27,7 @@ import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { isLogTimePeriodRestricted } from '@/features/logs/filters/log-time-range'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
+import { LogPagination } from '@/features/logs/log-pagination'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
@@ -71,7 +63,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
     order: 'desc',
   })
   const [page, setPage] = useState(1)
-  const [limit, setLimit] = useState(25)
+  const [limit, setLimit] = useState(APP_PAGE_LIMIT)
   const [selectedLog, setSelectedLog] = useState<AgentLogConversationItemResponse>()
   const periodItems = agentLogPeriods.map((period) => ({
     value: period,
@@ -129,9 +121,6 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
     isError: logSourcesQuery.isError,
     onRetry: () => void logSourcesQuery.refetch(),
   }
-  const total = logsQuery.data?.total ?? 0
-  const totalPages = Math.max(Math.ceil(total / limit), 1)
-  const currentPage = logsQuery.data?.page ?? page
   const closeLogDetail = () => {
     setSelectedLog(undefined)
     void logsQuery.refetch()
@@ -140,9 +129,9 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   return (
     <AgentDetailSectionSurface
       label={t(($) => $['agentDetail.sections.logs'])}
-      panelClassName="max-lg:overflow-y-auto"
+      panelClassName="px-3 max-lg:overflow-y-auto lg:px-6"
     >
-      <header className="shrink-0 px-3 pt-3 pb-2 lg:px-6">
+      <header className="shrink-0 pt-3 pb-2">
         <PageTitle
           title={t(($) => $['agentDetail.logs.title'])}
           description={t(($) => $['agentDetail.logs.description'])}
@@ -235,7 +224,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
         </div>
       </header>
 
-      <div className="min-h-40 flex-1 px-3 pt-2 pb-3 lg:min-h-0 lg:px-6">
+      <div className="min-h-40 flex-1 pt-2 pb-3 lg:min-h-0">
         <AgentLogsTable
           agentId={agentId}
           logs={logs}
@@ -270,32 +259,13 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
         </DrawerPortal>
       </Drawer>
 
-      {total > 0 && (
-        <Pagination
-          page={currentPage}
-          totalPages={totalPages}
-          onPageChange={setPage}
-          className="h-auto shrink-0 px-3 py-3 lg:h-14 lg:px-6"
-        >
-          <PaginationContent className="max-lg:grid-cols-1 max-lg:justify-items-start">
-            <PaginationNavigation>
-              <PaginationPrevious />
-              <PaginationPageJump />
-              <PaginationNext />
-            </PaginationNavigation>
-            <PaginationPageList className="max-lg:hidden" />
-            <PaginationPageSize
-              value={limit}
-              options={[10, 25, 50]}
-              onValueChange={(nextLimit) => {
-                setPage(1)
-                setLimit(nextLimit)
-              }}
-              className="max-lg:col-start-1 max-lg:justify-self-start"
-            />
-          </PaginationContent>
-        </Pagination>
-      )}
+      <LogPagination
+        page={page}
+        limit={limit}
+        total={logsQuery.data?.total}
+        onPageChange={setPage}
+        onLimitChange={setLimit}
+      />
     </AgentDetailSectionSurface>
   )
 }

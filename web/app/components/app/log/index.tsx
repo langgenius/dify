@@ -8,16 +8,6 @@ import { useAtomValue } from 'jotai'
 import { parseAsInteger, useQueryState } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  Pagination,
-  PaginationContent,
-  PaginationNavigation,
-  PaginationNext,
-  PaginationPageJump,
-  PaginationPageList,
-  PaginationPageSize,
-  PaginationPrevious,
-} from '@/app/components/base/pagination'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
@@ -25,6 +15,7 @@ import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-e
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import { resolveLogTimePeriod } from '@/features/logs/filters/log-time-range'
+import { LogPagination } from '@/features/logs/log-pagination'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
@@ -134,8 +125,6 @@ const Logs = ({ appDetail }: ILogsProps) => {
   useEffect(() => {
     logsStateCache.set(appDetail.id, { queryParams, limit, identityOptionsBeforeFilter })
   }, [appDetail.id, queryParams, limit, identityOptionsBeforeFilter])
-  const total = logs?.total
-  const totalPages = total ? Math.max(Math.ceil(total / limit), 1) : 1
 
   const handleQueryParamsChange = (next: QueryParam) => {
     captureSnapshotIfUnfiltered(Boolean(next.identities?.length))
@@ -156,7 +145,7 @@ const Logs = ({ appDetail }: ILogsProps) => {
         learnMoreHref={docLink('/use-dify/monitor/logs')}
         learnMoreLabel={t(($) => $['operation.learnMore'], { ns: 'common' })}
       />
-      <div className="flex min-h-0 flex-1 grow flex-col py-4">
+      <div className="flex min-h-0 flex-1 flex-col pt-4 pb-3">
         <div className="mb-2 flex flex-row flex-wrap items-center gap-2">
           {timezone && (
             <Filter
@@ -191,25 +180,14 @@ const Logs = ({ appDetail }: ILogsProps) => {
           isPlaceholderData={isChatMode ? isChatPlaceholderData : isCompletionPlaceholderData}
           onRefresh={isChatMode ? mutateChatList : mutateCompletionList}
         />
-        {/* Show Pagination only if the total is more than the limit */}
-        {total !== undefined && total > APP_PAGE_LIMIT ? (
-          <Pagination
-            page={page}
-            totalPages={totalPages}
-            onPageChange={(nextPage) => void setPageParam(nextPage === 1 ? null : nextPage)}
-          >
-            <PaginationContent>
-              <PaginationNavigation>
-                <PaginationPrevious />
-                <PaginationPageJump />
-                <PaginationNext />
-              </PaginationNavigation>
-              <PaginationPageList />
-              <PaginationPageSize value={limit} options={[10, 25, 50]} onValueChange={setLimit} />
-            </PaginationContent>
-          </Pagination>
-        ) : null}
       </div>
+      <LogPagination
+        page={page}
+        limit={limit}
+        total={logs?.total}
+        onPageChange={(nextPage) => void setPageParam(nextPage === 1 ? null : nextPage)}
+        onLimitChange={setLimit}
+      />
     </div>
   )
 }

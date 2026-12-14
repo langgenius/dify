@@ -314,30 +314,32 @@ describe('Logs Container', () => {
   })
 
   describe('Pagination', () => {
-    it('should not render pagination when total is less than limit', async () => {
-      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([createMockWorkflowLog()], 1))
+    it('hides pagination when all ten logs fit on the smallest page', async () => {
+      const logs = Array.from({ length: 10 }, (_, i) => createMockWorkflowLog({ id: `log-${i}` }))
+      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse(logs))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      await screen.findByText('Test User')
-      expect(
-        screen.queryByRole('button', { name: 'common.pagination.next' }),
-      ).not.toBeInTheDocument()
+      await screen.findAllByText('Test User')
+      expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument()
     })
 
-    it('should request the selected page when total exceeds the page size', async () => {
+    it('requests page one directly when increasing the page size on the last page', async () => {
       const user = userEvent.setup()
-
-      const logs = Array.from({ length: APP_PAGE_LIMIT }, (_, i) =>
-        createMockWorkflowLog({ id: `log-${i}` }),
-      )
-
-      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse(logs, APP_PAGE_LIMIT + 10))
+      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([createMockWorkflowLog()], 40))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      await user.click(await screen.findByRole('button', { name: 'common.pagination.next' }))
-      await waitFor(() => expect(getMockCallParams()?.params?.page).toBe(2))
+      await user.click(await screen.findByRole('button', { name: 'Go to page 4' }))
+      await user.click(screen.getByRole('radio', { name: '50' }))
+      expect(mockedUseWorkflowLogs.mock.calls.map(([input]) => input.query)).toMatchObject([
+        { page: 1, limit: 10 },
+        { page: 4, limit: 10 },
+        { page: 1, limit: 50 },
+      ])
+
+      await user.click(screen.getByRole('radio', { name: '10' }))
+      expect(screen.getByRole('button', { name: 'Go to page 4' })).toBeInTheDocument()
     })
 
     it('keeps page 1 workflow logs visible with aria-busy while page 2 request is pending', async () => {

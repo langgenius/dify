@@ -36,7 +36,7 @@ vi.unmock('react-i18next')
 const emptyLogs: AgentLogListResponse = {
   data: [],
   has_more: false,
-  limit: 25,
+  limit: 10,
   page: 1,
   total: 0,
 }
@@ -102,28 +102,29 @@ async function createLogsI18n() {
   return i18n
 }
 
-it('keeps the empty card in view and hides pagination when a narrow log list has no matches', async () => {
+it('keeps pagination usable on narrow screens and hides it for ten or fewer matches', async () => {
   await page.viewport(320, 256)
   const agent = fake.console.agent.byAgentId
   agent.get.mockResolvedValue(createAgentFixture({ site: createAppSiteFixture() }))
-  agent.logs.get.mockImplementation(({ query }) =>
-    query?.keyword
-      ? emptyLogs
-      : {
-          ...emptyLogs,
-          total: 1,
-          data: [
-            {
-              id: 'log-1',
-              conversation_id: 'conversation-1',
-              title: 'First conversation',
-              message_count: 1,
-              status: 'success',
-              unread: false,
-            },
-          ],
-        },
-  )
+  const logs = Array.from({ length: 11 }, (_, index) => ({
+    id: `log-${index}`,
+    conversation_id: `conversation-${index}`,
+    title: index === 10 ? 'Last log' : `Conversation ${index + 1}`,
+    message_count: 1,
+    status: 'success' as const,
+    unread: false,
+  }))
+  agent.logs.get.mockImplementation(({ query }) => {
+    const { page: currentPage = 1, limit = 10, keyword = '' } = query ?? {}
+    const matches = logs.filter((log) => log.title.includes(keyword))
+    return {
+      page: currentPage,
+      limit,
+      total: matches.length,
+      has_more: currentPage * limit < matches.length,
+      data: matches.slice((currentPage - 1) * limit, currentPage * limit),
+    }
+  })
   const i18n = await createLogsI18n()
   const { queryClient } = createConsoleQueryWrapper({ currentWorkspace: initialWorkspaceSummary })
   const { wrapper: UrlState } = createNuqsTestWrapper()
@@ -141,18 +142,20 @@ it('keeps the empty card in view and hides pagination when a narrow log list has
       </QueryClientTestProvider>,
     )
 
-    await expect.element(screen.getByText('First conversation')).toBeVisible()
+    const firstLog = screen.getByRole('button', { name: 'Conversation 1' })
+    await expect.element(firstLog).toBeVisible()
     await expect.element(screen.getByRole('heading', { level: 1, name: 'Logs' })).toBeVisible()
     await expect
       .element(screen.getByRole('link', { name: 'Learn more (opens in new tab)' }))
       .toHaveAttribute('href', 'https://docs.dify.ai/en/self-host/use-dify/monitor/logs')
     const section = screen.getByRole('region', { name: 'Logs' }).first().element()
     const panel = section.firstElementChild as HTMLElement
+    const search = screen.getByRole('searchbox', { name: 'Search logs' })
     const controls = [
       screen.getByRole('combobox', { name: 'Last 7 days' }),
       screen.getByRole('combobox', { name: 'Log source' }),
       screen.getByRole('combobox', { name: 'End user or account' }),
-      screen.getByRole('searchbox', { name: 'Search logs' }),
+      search,
       screen.getByRole('button', { name: /Sort by:/ }),
     ]
     const bounds = panel.getBoundingClientRect()
@@ -177,17 +180,32 @@ it('keeps the empty card in view and hides pagination when a narrow log list has
     expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight)
     panel.scrollTop = panel.scrollHeight
     expect(panel.scrollTop).toBeGreaterThan(0)
-    await expect.element(screen.getByRole('button', { name: /Edit page number/ })).toBeVisible()
-    await expect.element(screen.getByRole('radiogroup', { name: 'Items per page' })).toBeVisible()
+    const pagination = screen.getByRole('navigation', { name: 'Pagination' })
+    const sizes = pagination.getByRole('radiogroup', { name: 'Items per page' })
+    await expect.element(pagination.getByRole('button', { name: /Edit page number/ })).toBeVisible()
+    await expect.element(pagination.getByRole('list', { includeHidden: true })).not.toBeVisible()
+    await expect.element(sizes.getByRole('radio', { name: '10' })).toBeChecked()
+    await expect.element(sizes.getByRole('radio', { name: '50' })).toBeVisible()
 
-    await screen.getByRole('searchbox', { name: 'Search logs' }).fill('missing')
+    await pagination.getByRole('button', { name: 'Next page' }).click()
+    const lastLog = screen.getByRole('button', { name: 'Last log' })
+    await expect.element(lastLog).toBeVisible()
+    await expect.element(firstLog).not.toBeInTheDocument()
+    await sizes.getByRole('radio', { name: '25' }).click()
+    await expect.element(firstLog).toBeVisible()
+    await expect.element(lastLog).toBeVisible()
+    await expect.element(sizes.getByRole('radio', { name: '25' })).toBeChecked()
+
+    await search.fill('Conversation')
+    await expect.element(lastLog).not.toBeInTheDocument()
+    await expect.element(firstLog).toBeVisible()
+    await expect.element(pagination).not.toBeInTheDocument()
+    await search.fill('missing')
     const title = screen.getByText(appLog['table.empty.element.title'])
     await expect.element(title).toBeVisible()
     await expect.element(screen.getByText(appLog['table.empty.element.agent'])).toBeVisible()
     await expect.element(screen.getByText(appLog['table.empty.element.filters'])).toBeVisible()
-    await expect
-      .element(screen.getByRole('button', { name: /Edit page number/ }))
-      .not.toBeInTheDocument()
+    await expect.element(pagination).not.toBeInTheDocument()
     const emptyBounds = title.element().getBoundingClientRect()
     const viewportBounds = tableViewport.getBoundingClientRect()
     expect(emptyBounds.left).toBeGreaterThanOrEqual(viewportBounds.left)

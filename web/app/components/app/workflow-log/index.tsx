@@ -7,16 +7,6 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  Pagination,
-  PaginationContent,
-  PaginationNavigation,
-  PaginationNext,
-  PaginationPageJump,
-  PaginationPageList,
-  PaginationPageSize,
-  PaginationPrevious,
-} from '@/app/components/base/pagination'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
@@ -28,6 +18,7 @@ import {
   resolveLogTimePeriod,
   TIME_PERIOD_MAPPING,
 } from '@/features/logs/filters/log-time-range'
+import { LogPagination } from '@/features/logs/log-pagination'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
@@ -51,7 +42,7 @@ const Logs = ({ appDetail }: ILogsProps) => {
   const docLink = useDocLink()
   const timezone = useDisplayTimezone()
   const [queryParams, setQueryParams] = useState<WorkflowLogQuery>(defaultWorkflowLogQueryParams)
-  const [currPage, setCurrPage] = useState<number>(0)
+  const [page, setPage] = useState(1)
   const cloudSandboxPlanState = useCloudSandboxPlanStatus()
   const filterOptions = useWorkflowLogFilterOptions(cloudSandboxPlanState)
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
@@ -62,12 +53,12 @@ const Logs = ({ appDetail }: ILogsProps) => {
     ...debouncedQueryParams,
     period: resolveLogTimePeriod(debouncedQueryParams.period, cloudSandboxPlanState),
   }
-  const [limit, setLimit] = useState<number>(APP_PAGE_LIMIT)
+  const [limit, setLimit] = useState(APP_PAGE_LIMIT)
 
   const query = timezone
     ? buildWorkflowLogQuery({
         requestQueryParams,
-        page: currPage + 1,
+        page,
         limit,
         timezone,
         planState: cloudSandboxPlanState,
@@ -89,7 +80,6 @@ const Logs = ({ appDetail }: ILogsProps) => {
       ),
     }),
   )
-  const total = workflowLogs?.total
   const { options: identityOptions, captureSnapshotIfUnfiltered } = useLogIdentityOptions({
     listedIdentities: getWorkflowLogIdentities(workflowLogs?.data ?? []),
     hasSelectedIdentities: Boolean(
@@ -97,7 +87,6 @@ const Logs = ({ appDetail }: ILogsProps) => {
     ),
     isPlaceholderData,
   })
-  const totalPages = total ? Math.max(Math.ceil(total / limit), 1) : 1
   const customStart =
     effectivePeriod === 'custom' && timezone
       ? logDateRange('custom', cloudSandboxPlanState, timezone, queryParams.customRange)?.start
@@ -110,7 +99,7 @@ const Logs = ({ appDetail }: ILogsProps) => {
 
   function handleQueryParamsChange(next: WorkflowLogQuery) {
     captureSnapshotIfUnfiltered(Boolean(next.identities?.length))
-    setCurrPage(0)
+    setPage(1)
     setQueryParams(next)
   }
 
@@ -122,7 +111,7 @@ const Logs = ({ appDetail }: ILogsProps) => {
         learnMoreHref={docLink('/use-dify/monitor/logs')}
         learnMoreLabel={t(($) => $['operation.learnMore'], { ns: 'common' })}
       />
-      <div className="flex max-h-[calc(100%-16px)] flex-1 flex-col py-4">
+      <div className="flex min-h-0 flex-1 flex-col pt-4 pb-3">
         <div className="mb-2 flex flex-wrap items-center gap-2">
           {timezone && (
             <Filter
@@ -156,25 +145,14 @@ const Logs = ({ appDetail }: ILogsProps) => {
           isPlaceholderData={isPlaceholderData}
           onRefresh={mutate}
         />
-        {/* Show Pagination only if the total is more than the limit */}
-        {total && total > APP_PAGE_LIMIT ? (
-          <Pagination
-            page={currPage + 1}
-            totalPages={totalPages}
-            onPageChange={(page) => setCurrPage(page - 1)}
-          >
-            <PaginationContent>
-              <PaginationNavigation>
-                <PaginationPrevious />
-                <PaginationPageJump />
-                <PaginationNext />
-              </PaginationNavigation>
-              <PaginationPageList />
-              <PaginationPageSize value={limit} options={[10, 25, 50]} onValueChange={setLimit} />
-            </PaginationContent>
-          </Pagination>
-        ) : null}
       </div>
+      <LogPagination
+        page={page}
+        limit={limit}
+        total={workflowLogs?.total}
+        onPageChange={setPage}
+        onLimitChange={setLimit}
+      />
     </div>
   )
 }
