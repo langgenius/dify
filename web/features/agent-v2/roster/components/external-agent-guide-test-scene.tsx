@@ -19,7 +19,6 @@ import {
   sceneFocusRingClassName,
   sceneHoverClassName,
   useSceneBeat,
-  useSceneHovered,
   useSceneTarget,
 } from './external-agent-guide-scene-context'
 import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
@@ -113,7 +112,6 @@ export function ExternalAgentGuideTestScene({
 function OverviewOutline() {
   const { t } = useTranslation(['agentRoster'])
   const testRef = useSceneTarget('test')
-  const testHovered = useSceneHovered('test')
 
   return (
     <div className="absolute inset-0 flex flex-col bg-background-default">
@@ -124,11 +122,7 @@ function OverviewOutline() {
             {t(($) => $['external.overview.manage'])}
             <span aria-hidden className="i-ri-arrow-down-s-line size-4" />
           </Button>
-          <Button
-            ref={testRef}
-            variant="secondary"
-            className={cn(testHovered && sceneHoverClassName.secondary)}
-          >
+          <Button ref={testRef} variant="secondary" className={sceneHoverClassName.secondary}>
             <span aria-hidden className="i-ri-play-circle-line size-4" />
             {t(($) => $['external.overview.test'])}
           </Button>
@@ -185,10 +179,8 @@ function TestDrawer() {
   const running = beat >= beats.running && beat < beats.succeeded
   const succeeded = beat >= beats.succeeded
   const exampleRef = useSceneTarget('example')
-  const exampleHovered = useSceneHovered('example')
   const drawerRef = useSceneTarget('drawer')
   const runRef = useSceneTarget('run')
-  const runHovered = useSceneHovered('run')
   const ran = running || succeeded
 
   return (
@@ -249,7 +241,7 @@ function TestDrawer() {
                 variant="secondary"
                 className={cn(
                   'h-auto min-h-6 max-w-full py-1 whitespace-normal',
-                  exampleHovered && sceneHoverClassName.secondary,
+                  sceneHoverClassName.secondary,
                 )}
               >
                 {sampleAgent.skill}
@@ -292,10 +284,7 @@ function TestDrawer() {
           variant={running ? 'secondary' : 'primary'}
           size={running ? 'medium' : 'large'}
           disabled={!filled}
-          className={cn(
-            'w-full shrink-0 rounded-lg',
-            runHovered && !running && sceneHoverClassName.primary,
-          )}
+          className={cn('w-full shrink-0 rounded-lg', !running && sceneHoverClassName.primary)}
         >
           <span
             aria-hidden

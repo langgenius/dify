@@ -14,6 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { PointerArrow } from '@/app/components/base/pointer-arrow'
 import { easeInOut, easeOut, pathAt } from '@/app/components/base/timeline/path'
 import { createTimeline, isPlaying } from '@/app/components/base/timeline/timeline'
 import {
@@ -31,7 +32,7 @@ import {
 const loopFadeOut = 0.3
 const loopFadeIn = 0.2
 const cutSeconds = 0.6
-/** The pointer's on-screen size relative to its 20×26 drawing, whatever the stage's scale. */
+/** The pointer's on-screen size relative to its 24px design, whatever the stage's scale. */
 const cursorScreenScale = 0.75
 
 /** What every guide scene takes from the dialog: the session's playback choice. */
@@ -235,9 +236,10 @@ function PlaybackControl({
 }
 
 /**
- * The local user's pointer, drawn as the system arrow at a constant on-screen size above the
- * camera and moved by writing `translate`. A press changes nothing on the pointer; the target
- * shows its hover state. A target that unmounts mid-path keeps its last measured position.
+ * The local user's pointer, the design's system arrow at a constant on-screen size above the
+ * camera and moved by writing `translate`. Whatever target it is over gets `data-scene-hover`, as
+ * a real pointer hovers; a press changes nothing on the pointer. A target that unmounts mid-path
+ * keeps its last measured position.
  */
 function SceneCursor({ stageScale }: { stageScale: number }) {
   const { script, targets } = useScene()
@@ -276,27 +278,21 @@ function SceneCursor({ stageScale }: { stageScale: number }) {
     const x = start.x + (end.x - start.x) * progress
     const y = start.y + (end.y - start.y) * progress - arc
     cursor.style.translate = `${x}px ${y}px`
+    const tip = { x: bounds.left + x * scale, y: bounds.top + y * scale }
+    targets.forEach((element) => {
+      const rect = element.getBoundingClientRect()
+      element.toggleAttribute(
+        'data-scene-hover',
+        tip.x >= rect.left && tip.x <= rect.right && tip.y >= rect.top && tip.y <= rect.bottom,
+      )
+    })
   })
 
   return (
     <div ref={ref} className="pointer-events-none absolute z-20" style={{ left: 0, top: 0 }}>
-      <svg
-        viewBox="-3 -3 20 26"
-        width="20"
-        height="26"
-        overflow="visible"
-        style={{ left: -3, top: -3, scale: cursorScreenScale / stageScale }}
-        className="absolute origin-[3px_3px] drop-shadow-[0_1px_1.5px_rgb(0_0_0/0.4)]"
-      >
-        <path
-          d="M0 0V15.6L3.6 12.2L5.9 17.6L8.4 16.5L6.2 11.2H11.2Z"
-          fill="#000"
-          stroke="#fff"
-          strokeWidth="3"
-          strokeLinejoin="round"
-          paintOrder="stroke fill"
-        />
-      </svg>
+      <span className="absolute origin-top-left" style={{ scale: cursorScreenScale / stageScale }}>
+        <PointerArrow color="black" />
+      </span>
     </div>
   )
 }

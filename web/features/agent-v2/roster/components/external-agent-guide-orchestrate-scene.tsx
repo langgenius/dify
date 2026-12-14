@@ -11,8 +11,8 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import { sampleAgent, sampleDifyAgents } from './external-agent-guide-sample'
 import {
   sceneFocusRingClassName,
+  sceneHoverClassName,
   useSceneBeat,
-  useSceneHovered,
   useSceneTarget,
 } from './external-agent-guide-scene-context'
 import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
@@ -105,7 +105,6 @@ function Menus() {
 function BlockMenu() {
   const { t } = useTranslation(['workflow'])
   const agentRef = useSceneTarget('agent')
-  const agentHovered = useSceneHovered('agent')
   const selectorOpen = useSceneBeat() >= beats.selector
 
   return (
@@ -144,7 +143,7 @@ function BlockMenu() {
                   ref={agentRef}
                   className={cn(
                     'flex h-8 items-center rounded-lg px-3',
-                    (agentHovered || selectorOpen) && 'bg-state-base-hover',
+                    selectorOpen ? 'bg-state-base-hover' : sceneHoverClassName.item,
                   )}
                 >
                   <BlockIcon className="me-2 shrink-0" type={type} />
@@ -178,9 +177,7 @@ function AgentSelector() {
   const open = beat >= beats.selector
   const externalTab = beat >= beats.external
   const externalRef = useSceneTarget('external')
-  const externalHovered = useSceneHovered('external')
   const rowRef = useSceneTarget('row')
-  const rowHovered = useSceneHovered('row')
 
   return (
     <div
@@ -217,7 +214,7 @@ function AgentSelector() {
               className={cn(
                 'flex h-6 items-center gap-1 rounded-md px-2 py-1 system-xs-medium',
                 active ? 'bg-state-base-hover-alt text-text-primary' : 'text-text-tertiary',
-                tab === 'external' && externalHovered && !active && 'text-text-secondary',
+                !active && 'data-scene-hover:text-text-secondary',
               )}
             >
               {t(($) => $[`roster.nodeSelector.tabs.${tab}`])}
@@ -234,7 +231,7 @@ function AgentSelector() {
             ref={rowRef}
             className={cn(
               'flex min-h-8 items-center gap-2 rounded-lg py-1.5 ps-3 pe-2',
-              rowHovered && 'bg-components-button-ghost-bg-hover',
+              sceneHoverClassName.row,
             )}
           >
             <AppIcon

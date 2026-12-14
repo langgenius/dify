@@ -1,7 +1,6 @@
 import type { Waypoint } from '@/app/components/base/timeline/path'
 import type { TimelineState } from '@/app/components/base/timeline/timeline'
 import { createContext, use } from 'react'
-import { pathAt } from '@/app/components/base/timeline/path'
 import { useTimeline, useTimelineWrite } from '@/app/components/base/timeline/use-timeline'
 
 /** `auto` plays unless the user prefers reduced motion; the others are the user's choice. */
@@ -55,10 +54,16 @@ export function useScene() {
 /** The focus ring an autofocused field shows; an inert replay cannot take focus to draw it. */
 export const sceneFocusRingClassName = 'bg-components-input-bg-active outline-2 outline-solid'
 
-/** The hover look of a button the cursor rests on, per dify-ui Button variant. */
+/**
+ * The hover look of a target while the cursor is over it, which the frame marks with
+ * `data-scene-hover`; per dify-ui Button variant, plus menu items and list rows.
+ */
 export const sceneHoverClassName = {
-  primary: 'bg-components-button-primary-bg-hover shadow-xs shadow-shadow-shadow-3',
-  secondary: 'bg-components-button-secondary-bg-hover',
+  primary:
+    'data-scene-hover:bg-components-button-primary-bg-hover data-scene-hover:shadow-xs data-scene-hover:shadow-shadow-shadow-3',
+  secondary: 'data-scene-hover:bg-components-button-secondary-bg-hover',
+  item: 'data-scene-hover:bg-state-base-hover',
+  row: 'data-scene-hover:bg-components-button-ghost-bg-hover',
 } as const
 
 /** The time of the latest beat reached; a part compares it with its script's beats. */
@@ -78,7 +83,7 @@ export function useSceneLayoutWrite(write: (state: TimelineState) => void) {
   useTimelineWrite(write)
 }
 
-/** Registers an element the cursor or camera can find by name. */
+/** Registers an element the cursor, its hover and the camera can find by name. */
 export function useSceneTarget(target: string) {
   const { targets } = useScene()
   return (element: HTMLElement | null) => {
@@ -88,13 +93,4 @@ export function useSceneTarget(target: string) {
       if (targets.get(target) === element) targets.delete(target)
     }
   }
-}
-
-/** Whether the pointer rests on `target`: it has arrived and stays there. */
-export function useSceneHovered(target: string) {
-  const { path } = useScene().script
-  return useTimeline(({ seconds }) => {
-    const { from, to } = pathAt(path, seconds, (p) => p)
-    return from === target && to === target
-  })
 }

@@ -16,7 +16,6 @@ import {
   sceneFocusRingClassName,
   sceneHoverClassName,
   useSceneBeat,
-  useSceneHovered,
   useSceneTarget,
 } from './external-agent-guide-scene-context'
 import { ExternalAgentGuideSceneFrame } from './external-agent-guide-scene-frame'
@@ -67,7 +66,6 @@ export function ExternalAgentGuideConnectScene({
 function AgentsPage() {
   const { t } = useTranslation(['agentRoster', 'navigation'])
   const connectRef = useSceneTarget('connect')
-  const connectHovered = useSceneHovered('connect')
   const statusOptions = [
     { value: 'all', label: t(($) => $['roster.filters.all']) },
     { value: 'enabled', label: t(($) => $['external.filters.enabled']) },
@@ -115,7 +113,7 @@ function AgentsPage() {
           <Button
             ref={connectRef}
             variant="primary"
-            className={cn('ms-auto', connectHovered && sceneHoverClassName.primary)}
+            className={cn('ms-auto', sceneHoverClassName.primary)}
           >
             <span aria-hidden className="i-ri-add-line size-4" />
             {t(($) => $['external.connect'])}
@@ -181,7 +179,6 @@ function ConnectionForm() {
   const { t } = useTranslation(['agentRoster', 'common'])
   const verifying = useSceneBeat() >= beats.verifying
   const verifyRef = useSceneTarget('verify')
-  const verifyHovered = useSceneHovered('verify')
 
   return (
     <>
@@ -217,7 +214,7 @@ function ConnectionForm() {
           ref={verifyRef}
           variant="primary"
           loading={verifying}
-          className={cn(verifyHovered && !verifying && sceneHoverClassName.primary)}
+          className={cn(!verifying && sceneHoverClassName.primary)}
         >
           {verifying
             ? t(($) => $['external.connection.verifying'])
