@@ -9,7 +9,7 @@ const src = 'about:blank?plugin=first'
 const closeName = 'common.operation.close'
 const previewMessage = { type: 'dify-marketplace:image-preview', open: true }
 
-const getFrame = () => screen.getByTitle(title) as HTMLIFrameElement
+const getFrame = () => screen.getByTitle<HTMLIFrameElement>(title)
 
 function sendMessage(data: unknown, options?: MessageEventInit) {
   fireEvent(

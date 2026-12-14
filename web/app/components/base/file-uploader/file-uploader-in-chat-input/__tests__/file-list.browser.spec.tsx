@@ -5,7 +5,7 @@ import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createTestNavigation } from '@/test/next-navigation'
 import { TransferMethod } from '@/types/app'
-import { FileContextProvider } from '../../store'
+import { FileContextProvider } from '../../provider'
 import { FileListInChatInput } from '../file-list'
 
 it('removes mixed chat attachments through their real keyboard and pointer affordances', async () => {

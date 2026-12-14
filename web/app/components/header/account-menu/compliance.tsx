@@ -14,6 +14,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import PremiumBadge from '@/app/components/base/premium-badge'
 import { getBillingErrorMessage } from '@/app/components/billing/billing-error'
 import {
   pricingQueryParamName,
@@ -27,7 +28,6 @@ import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadUrl } from '@/utils/download'
-import PremiumBadge from '../../base/premium-badge'
 import { MenuItemContent } from './menu-item-content'
 
 const DocName = {

@@ -39,7 +39,7 @@ export function CompactTagFilterTrigger({
             size="small"
             aria-label={label}
             className={cn(
-              'h-7 max-w-32 justify-start text-text-tertiary focus-visible:ring-inset',
+              'h-7 max-w-32 justify-start text-text-tertiary focus-visible:-outline-offset-2',
               !selectedCount && 'size-7 min-h-0 justify-center p-0',
               !!selectedCount &&
                 'border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg py-0.5 ps-1 pe-7 shadow-xs shadow-shadow-shadow-3',
@@ -75,7 +75,7 @@ export function CompactTagFilterTrigger({
           variant="ghost"
           size="md"
           aria-label={clearLabel}
-          className="absolute inset-e-0.5 focus-visible:ring-inset"
+          className="absolute inset-e-0.5 focus-visible:-outline-offset-2"
           onClick={() => {
             shouldRestoreFocusRef.current = true
             onClear()

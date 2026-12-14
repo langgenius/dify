@@ -47,7 +47,7 @@ from services.workflow.contracts import (
     WorkflowRecord,
     WorkflowSnapshot,
 )
-from services.workflow_ref_service import WorkflowRef, WorkflowRefService
+from services.workflow.reference import WorkflowRef
 from services.workflow_restore import apply_published_workflow_snapshot_to_draft
 
 
@@ -537,7 +537,7 @@ class WorkflowDefinitionStore:
                 app_model.updated_at = naive_utc_now()
         if clear_debug_variables:
             # DSL replacement and debug-variable invalidation share one atomic write.
-            from repositories.workflow.draft_variable_repository import delete_workflow_variables
+            from repositories.workflow.runtime_variable_repository import delete_workflow_variables
 
             delete_workflow_variables(session, app_id=app_model.id, user_id=None, node_id=None)
         session.flush()
@@ -651,7 +651,7 @@ class WorkflowDefinitionStore:
             app_id=app_model.id,
             source_workflow=source_workflow,
             draft_workflow=draft_workflow,
-            account=account,
+            account_id=account.id,
             updated_at_factory=naive_utc_now,
         )
 
@@ -789,13 +789,9 @@ class _PublicationTransaction:
         WorkflowDefinitionStore.sync_dataset_relationships(self.session, self.app, dataset_ids)
 
     def sync_knowledge_spaces(self, workflow: WorkflowSnapshot) -> None:
-        from services.agent.knowledge_spaces import sync_workflow_app_knowledge_bindings
+        from events.event_handlers.sync_knowledge_fs_bindings_when_app_published_workflow_updated import handle
 
-        sync_workflow_app_knowledge_bindings(
-            session=self.session,
-            session_maker=self.session_maker,
-            workflow=workflow_from_snapshot(workflow),
-        )
+        handle(self.app, session=self.session, published_workflow=workflow_from_snapshot(workflow))
 
     def activate(self, workflow: WorkflowSnapshot) -> None:
         WorkflowDefinitionStore.activate(self.session, self.app, workflow.id, self.actor.id)
@@ -977,7 +973,7 @@ class WorkflowDefinitionRepository:
                 session=session,
                 account_id=context.account_id,
                 data=changes,
-                workflow_ref=WorkflowRefService.create_app_workflow_ref(app, workflow_id),
+                workflow_ref=WorkflowRef(app.tenant_id, app.id, workflow_id),
             )
             return workflow_record(workflow, session) if workflow is not None else None
 

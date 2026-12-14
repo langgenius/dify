@@ -24,6 +24,7 @@ from core.human_input_v2.entities import EmailProviderType, IMProvider
 from core.human_input_v2.im_integration.adapters.entities import MessageAccepted, StaticCardIntent
 from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
 from core.human_input_v2.shared.values import AccountId, ContactId, NormalizedEmail, RecipientId, TenantId
+from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input_v2.entities import (
     Contact,
     DynamicEmail,
@@ -34,11 +35,12 @@ from core.workflow.nodes.human_input_v2.entities import (
 from core.workflow.nodes.human_input_v2.migration import MemberContactSnapshot, convert_legacy_human_input_node_data
 from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, PreparedForm
 from enums import DeploymentEdition
+from enums.creator import CreatorUserRole
 from enums.human_input import HumanInputFormStatus
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import VariablePool
+from graphon.variables import SecretVariable
 from libs.datetime_utils import naive_utc_now
-from models import CreatorUserRole
 from models.account import Account, TenantAccountJoin
 from models.enums import EndUserType
 from models.human_input_entities import HumanInputNodeDataFull
@@ -80,8 +82,6 @@ from services.human_input_v2.node_data_migration import (
     NodeDataMigrationSuccess,
 )
 from services.human_input_v2.workspace_member_contact_lookup import SQLAlchemyWorkspaceMemberContactLookup
-from services.tools.provider_queries import ToolProviderIcons
-from services.workflow.execution.ports import ExecutionContexts
 from tests.helpers.unit.services.human_input_v2.form_runtime import (
     ACCOUNT_ID as _ACCOUNT,
 )
@@ -109,6 +109,7 @@ from tests.helpers.unit.services.human_input_v2.form_runtime import (
 from tests.helpers.unit.services.human_input_v2.form_runtime import (
     make_form_node as _node,
 )
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 CreatedIMCards = tuple[str, str, set[str], Mock, list[dict[str, str]], list[dict[str, object]]]
 
@@ -143,12 +144,13 @@ def _pause_state(form_id: str, *, node_version: str = "2") -> str:
     from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
     from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
     from core.workflow.nodes.human_input.session_binding import default_session_binding
-    from graphon.entities.pause_reason import HitlRequired
+    from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
     from models.model import AppMode
 
     runtime = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
     runtime.graph_execution.pause(
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         HitlRequired(
             session_id=default_session_binding.issue_session_id_for_form(node_version, form_id),
             node_id="approval",
@@ -263,11 +265,11 @@ def test_factory_runs_v2_and_reuses_persisted_approval(
 ) -> None:
     from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, build_dify_run_context
     from core.db.session_factory import session_factory
+    from core.workflow.node_factory import DifyNodeFactory
     from core.workflow.nodes.human_input_v2.events import NodeRunHumanInputV2FormRequiredEvent
     from core.workflow.system_variables import SystemVariableKey, system_variable_selector
     from graphon.engine_events import NodeRunPauseRequestedEvent
     from graphon.runtime import InitParams, RuntimeState
-    from services.workflow.execution.adapters.node_factory import DifyNodeFactory
 
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
     pool = VariablePool()
@@ -286,6 +288,8 @@ def test_factory_runs_v2_and_reuses_persisted_approval(
             call_depth=0,
         ),
         RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=0),
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=build_knowledge_index_files(),
     )
     node_data = _node(Initiator()).model_dump(mode="json")
     if selected is not None:
@@ -304,8 +308,9 @@ def test_factory_runs_v2_and_reuses_persisted_approval(
     required = next(event for event in first_events if isinstance(event, NodeRunHumanInputV2FormRequiredEvent))
     revisited = next(event for event in second_events if isinstance(event, NodeRunHumanInputV2FormRequiredEvent))
     assert required.prepared_form.form.resolved_form.legacy_form_content == "Please approve"
-    from graphon.entities.pause_reason import HitlRequired
+    from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     assert isinstance(first[0].reason, HitlRequired)
     assert first[0].reason.session_id == f"hitlv2:{required.prepared_form.form.id}"
     assert required.prepared_form.form_token == revisited.prepared_form.form_token
@@ -1674,12 +1679,7 @@ def test_reentry_does_not_retry_failed_notifications(context: Context, providers
 @pytest.mark.usefixtures("providers")
 @pytest.mark.parametrize("recipient", [Initiator(), OnetimeEmail(email="person@example.com")])
 def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_token(
-    context: Context,
-    monkeypatch: pytest.MonkeyPatch,
-    recipient: Initiator | OnetimeEmail,
-    *,
-    workflow_contexts: ExecutionContexts,
-    tool_providers: ToolProviderIcons,
+    context: Context, monkeypatch: pytest.MonkeyPatch, recipient: Initiator | OnetimeEmail
 ) -> None:
     from core.app.entities.queue_entities import QueueWorkflowPausedEvent
     from core.app.entities.task_entities import (
@@ -1695,6 +1695,7 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
     from models.human_input import HumanInputForm as LegacyForm
     from models.human_input_entities import FormDefinition
     from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+    from repositories.tools.provider_repository import ToolProviderRepository
     from services import workflow_event_snapshot_service
     from services.human_input_v2.composition import build_human_input_delivery_service
     from services.human_input_v2.runtime import DifyHumanInputRuntime
@@ -1745,7 +1746,7 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
         pause_entity=pause,
         resumption_context=None,
         session_maker=context.sessions,
-        tool_providers=tool_providers,
+        tool_providers=ToolProviderRepository(context.sessions),
         human_input_surface=HumanInputSurface.CONSOLE,
     )
     required = next(event["data"] for event in events if event["event"] == "human_input_required")
@@ -1765,7 +1766,7 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
         raise AssertionError("Unexpected live form reload")
 
     monkeypatch.setattr(session_factory, "create_session", reject_live_reload)
-    converter = _build_converter(workflow_contexts=workflow_contexts, tool_providers=tool_providers)
+    converter = _build_converter()
     converter.workflow_start_to_stream_response(
         task_id="task", workflow_run_id=_RUN, workflow_id=run.workflow_id, reason=WorkflowStartReason.INITIAL
     )
@@ -1796,7 +1797,6 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
         workflow_runs=repository,
         node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(context.sessions),
         session_factory=context.sessions,
-        tool_providers=tool_providers,
     )
     from configs import dify_config
     from extensions.ext_application_services import build_application_services
@@ -1829,7 +1829,7 @@ def test_pause_snapshot_resolves_mixed_versions_in_checkpoint_order(
     from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
     from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
     from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
-    from graphon.entities.pause_reason import HitlRequired, SchedulingPause
+    from graphon.entities.pause_reason import HitlRequired, SchedulingPause  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
     from models.human_input import HumanInputForm as LegacyForm
     from models.human_input_entities import FormDefinition
@@ -1869,6 +1869,7 @@ def test_pause_snapshot_resolves_mixed_versions_in_checkpoint_order(
         )
     resumption = WorkflowResumptionContext.loads(_pause_state(created.form.id))
     runtime = RuntimeState.from_snapshot(resumption.serialized_graph_runtime_state)
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     runtime.graph_execution.pause(HitlRequired(session_id=legacy_id, node_id="legacy-node", node_title="Legacy title"))
     scheduling = SchedulingPause(message="Scheduled wait")
     runtime.graph_execution.pause(scheduling)
@@ -1906,12 +1907,12 @@ def test_pause_snapshot_resolves_mixed_versions_in_checkpoint_order(
 @pytest.mark.parametrize("initiator", [False, True])
 @pytest.mark.usefixtures("providers")
 def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
-    context: Context, monkeypatch: pytest.MonkeyPatch, initiator: bool, *, tool_providers: ToolProviderIcons
+    context: Context, monkeypatch: pytest.MonkeyPatch, initiator: bool
 ) -> None:
     from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
     from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
     from enums.human_input import RecipientType
-    from graphon.entities.pause_reason import HitlRequired
+    from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
     from machinery.context import RequestContext
     from models.human_input import HumanInputForm as LegacyForm
@@ -1962,6 +1963,7 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
 
     resumption = WorkflowResumptionContext.loads(_pause_state(created.form.id))
     runtime = RuntimeState.from_snapshot(resumption.serialized_graph_runtime_state)
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     runtime.graph_execution.pause(HitlRequired(session_id=legacy_id, node_id="legacy-node", node_title="Legacy title"))
     state = resumption.model_copy(update={"serialized_graph_runtime_state": runtime.dumps()}).dumps()
     monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.save", lambda *_args: None)
@@ -1982,7 +1984,6 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
         workflow_runs=repository,
         node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(context.sessions),
         session_factory=context.sessions,
-        tool_providers=tool_providers,
     )
     request = RequestContext(request_id="request", trace_id="trace", account_id=_ACCOUNT, active_workspace_id=_TENANT)
 
@@ -2008,7 +2009,7 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
 
 @pytest.mark.parametrize("checkpoint", ["invalid", "missing_form"])
 def test_console_pause_details_do_not_fall_back_when_checkpoint_is_invalid(
-    context: Context, monkeypatch: pytest.MonkeyPatch, checkpoint: str, *, tool_providers: ToolProviderIcons
+    context: Context, monkeypatch: pytest.MonkeyPatch, checkpoint: str
 ) -> None:
     from machinery.context import RequestContext
     from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
@@ -2023,7 +2024,6 @@ def test_console_pause_details_do_not_fall_back_when_checkpoint_is_invalid(
         workflow_runs=repository,
         node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(context.sessions),
         session_factory=context.sessions,
-        tool_providers=tool_providers,
     )
     request = RequestContext(request_id="request", trace_id="trace", account_id=_ACCOUNT, active_workspace_id=_TENANT)
 
@@ -3212,6 +3212,7 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
 ) -> None:
     from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, build_dify_run_context
     from core.db.session_factory import session_factory
+    from core.workflow.node_factory import DifyNodeFactory
     from core.workflow.system_variables import SystemVariableKey, system_variable_selector
     from graphon.engine import Engine
     from graphon.engine.command import InMemoryChannel
@@ -3230,7 +3231,6 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
     from graphon.runtime import InitParams, RuntimeState
     from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
     from repositories.human_input_v2.email_channel.ports import EmailProviderOperationError
-    from services.workflow.execution.adapters.node_factory import DifyNodeFactory
 
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
     provider_accept = providers[1].on_send
@@ -3262,9 +3262,12 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
     ]
     if include_initiator:
         recipients[0] = Initiator()
-    approval = DifyNodeFactory(params, state).create_node(
-        {"id": "approval", "data": _node(*recipients).model_dump(mode="json")}
-    )
+    approval = DifyNodeFactory(
+        params,
+        state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=build_knowledge_index_files(),
+    ).create_node({"id": "approval", "data": _node(*recipients).model_dump(mode="json")})
     start = StartNode(
         node_id="start",
         data=StartNodeData(title="Start", variables=[]),
@@ -3360,7 +3363,9 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
         assert len(providers[1].messages) == len(recipient_outcomes)
 
 
-@pytest.mark.parametrize("recipient_kind", ["external_contact", "dynamic_email", "onetime_email"])
+@pytest.mark.parametrize(
+    "recipient_kind", ["external_contact", "dynamic_email", "secret_dynamic_email", "onetime_email"]
+)
 def test_public_email_links_use_the_v2_form_page(
     context: Context,
     providers: tuple[Mock, EmailOutbox],
@@ -3395,8 +3400,9 @@ def test_public_email_links_use_the_v2_form_page(
                 ),
             )
         recipient = Contact(contact_id=contact_id)
-    elif recipient_kind == "dynamic_email":
-        pool.add(["upstream", "email"], email)
+    elif recipient_kind in {"dynamic_email", "secret_dynamic_email"}:
+        value = SecretVariable(name="email", value=email) if recipient_kind == "secret_dynamic_email" else email
+        pool.add(["upstream", "email"], value)
         recipient = DynamicEmail(selector=["upstream", "email"])
     else:
         recipient = OnetimeEmail(email=email)
@@ -3490,6 +3496,8 @@ def web_app_approval(
     from configs import dify_config
     from controllers.web import web_ns
     from core.db.session_factory import session_factory
+    from extensions.ext_application_services import build_application_services
+    from extensions.ext_redis import redis_client
     from libs.external_api import ExternalApi
     from libs.passport import PassportService
     from models.model import App, AppMode, CustomizeTokenStrategy, Site
@@ -3573,11 +3581,19 @@ def web_app_approval(
         run.status = WorkflowExecutionStatus.PAUSED
         session.add(WorkflowPause(workflow_id=run.workflow_id, workflow_run_id=_RUN, state_object_key="web-checkpoint"))
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
-    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", staticmethod(lambda: False))
     monkeypatch.setattr(dify_config, "SECRET_KEY", "web-approval-test-signing-key-at-least-32-bytes")
     app = Flask(__name__)
+    app.extensions["application_services"] = build_application_services(
+        database_client=context.sessions,
+        deployment_edition=dify_config.DEPLOYMENT_EDITION,
+        initialization_password="",
+        redis=redis_client,
+    )
+    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", staticmethod(lambda: False))
     ExternalApi(app).add_namespace(web_ns)
-    passport = PassportService().issue({"app_id": _APP, "app_code": "approval-app", "end_user_id": end_user_id})
+    passport = PassportService().issue(
+        {"sub": "Web API Passport", "app_id": _APP, "app_code": "approval-app", "end_user_id": end_user_id}
+    )
     headers = {"X-App-Code": "approval-app", "X-App-Passport": passport}
     return app.test_client(), created.form.id, token, headers, end_user_id
 
@@ -3761,7 +3777,7 @@ def test_web_app_approval_requires_original_app_and_recipient(
                 recipient.subject_type = RecipientSubjectType.CONTACT
                 recipient.subject_value = _CONTACT
     headers["X-App-Passport"] = PassportService().issue(
-        {"app_id": _APP, "app_code": "approval-app", "end_user_id": end_user_id}
+        {"sub": "Web API Passport", "app_id": _APP, "app_code": "approval-app", "end_user_id": end_user_id}
     )
     enqueue_calls: list[dict[str, object]] = []
 
@@ -4023,7 +4039,7 @@ def public_form_approval(
         session_factory=context.sessions, redis=redis, limiter=limiter, mail=OtpMail(available=lambda: True, send=send)
     )
     challenge = otp_service.request_access(token)
-    monkeypatch.setattr(controller, "build_email_otp_service", lambda: otp_service)
+    monkeypatch.setattr(controller, "build_email_otp_service", lambda **_kwargs: otp_service)
     app = Flask(__name__)
     ExternalApi(app).add_namespace(controller.web_ns, path="/api")
     return PublicFormApproval(app.test_client(), created.form.id, token, challenge, sent_codes[-1][1], redis)

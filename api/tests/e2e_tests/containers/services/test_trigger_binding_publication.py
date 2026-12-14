@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
@@ -15,8 +15,8 @@ from models.account import Account, Tenant
 from models.model import App, AppMode
 from models.trigger import AppTrigger, WorkflowPluginTrigger, WorkflowSchedulePlan
 from models.workflow import Workflow
-from repositories.credentials.query_repository import CredentialQueryRepository
 from services.workflow_service import WorkflowService
+from tests.helpers.db_containers import set_statement_timeout
 
 
 @pytest.fixture
@@ -117,16 +117,13 @@ def test_publish_signal_shares_workflow_and_binding_transaction(
     # just as the controller does, while the plugin listener borrows that transaction.
     sessions = sessionmaker(bind=db_session_with_containers.get_bind(), expire_on_commit=False)
     with sessions() as publisher:
-        publisher.execute(text("SET LOCAL statement_timeout = '5s'"))
+        set_statement_timeout(publisher, seconds=5)
         published_app = publisher.get(App, app_id)
         publishing_account = publisher.get(Account, account_id)
         assert published_app is not None
         assert publishing_account is not None
         workflow = WorkflowService(sessions).publish_workflow(
-            session=publisher,
-            app_model=published_app,
-            account=publishing_account,
-            credentials=CredentialQueryRepository(session_factory=sessions),
+            session=publisher, app_model=published_app, account=publishing_account
         )
         new_workflow_id = workflow.id
         published_app.workflow_id = workflow.id

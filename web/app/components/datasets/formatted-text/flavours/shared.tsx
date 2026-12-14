@@ -1,11 +1,11 @@
-import type { ComponentProps, FC } from 'react'
+import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 
 const baseStyle = 'py-[3px]'
 
 type SliceContainerProps = ComponentProps<'span'>
 
-export const SliceContainer: FC<SliceContainerProps> = ({ ref, ...props }) => {
+export const SliceContainer = ({ ref, ...props }: SliceContainerProps) => {
   const { className, ...rest } = props
   return (
     <span
@@ -19,7 +19,7 @@ SliceContainer.displayName = 'SliceContainer'
 
 type SliceLabelProps = ComponentProps<'span'> & { labelInnerClassName?: string }
 
-export const SliceLabel: FC<SliceLabelProps> = ({ ref, ...props }) => {
+export const SliceLabel = ({ ref, ...props }: SliceLabelProps) => {
   const { className, children, labelInnerClassName, ...rest } = props
   return (
     <span
@@ -39,7 +39,7 @@ SliceLabel.displayName = 'SliceLabel'
 
 type SliceContentProps = ComponentProps<'span'>
 
-export const SliceContent: FC<SliceContentProps> = ({ ref, ...props }) => {
+export const SliceContent = ({ ref, ...props }: SliceContentProps) => {
   const { className, children, ...rest } = props
   return (
     <span
@@ -59,7 +59,7 @@ SliceContent.displayName = 'SliceContent'
 
 type SliceDividerProps = ComponentProps<'span'>
 
-export const SliceDivider: FC<SliceDividerProps> = ({ ref, ...props }) => {
+export const SliceDivider = ({ ref, ...props }: SliceDividerProps) => {
   const { className, ...rest } = props
   return (
     <span

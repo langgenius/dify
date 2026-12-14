@@ -1,26 +1,25 @@
 import logging
 from datetime import timedelta
+from itertools import starmap
+from typing import NamedTuple
 
 from celery import shared_task
 from kombu.exceptions import OperationalError as BrokerOperationalError
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
 from core.db.session_factory import session_factory as v2_session_factory
 from core.human_input_v2.shared.values import TenantId
+from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
 from enums.human_input import HumanInputFormKind, HumanInputFormStatus
 from extensions.ext_database import db
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import ensure_naive_utc, naive_utc_now
-from models.enums import CreatorUserRole
 from models.human_input import HumanInputForm
-from models.workflow import WorkflowPause, WorkflowRun
-from repositories.human_input.form_repository import HumanInputFormSubmissionRepository
+from models.workflow import WorkflowPause, WorkflowPauseReason, WorkflowRun
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormExpirationRepository
-from repositories.workflow.execution_write_repository import sync_debug_lease_status
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.human_input_service import HumanInputService
 from services.human_input_v2.form_service import handle_form_timeouts
 from tasks.app_generate.workflow_execute_task import WORKFLOW_BASED_APP_EXECUTION_QUEUE
@@ -28,9 +27,17 @@ from tasks.app_generate.workflow_execute_task import WORKFLOW_BASED_APP_EXECUTIO
 logger = logging.getLogger(__name__)
 
 
+class _TerminalPause(NamedTuple):
+    workflow_run_id: str
+    pause_id: str
+    form_id: str
+    status: HumanInputFormStatus
+    node_id: str
+
+
 @shared_task(name="human_input_form_timeout.check_and_resume", queue="schedule_executor")
 def check_and_handle_human_input_timeouts(limit: int = 100) -> None:
-    """Keep legacy expiration handling and fan out independent v2 timeout tasks."""
+    """Recover legacy terminal pauses and fan out independent v2 timeout tasks."""
     _handle_legacy_human_input_timeouts(limit)
     _enqueue_human_input_v2_timeouts(limit)
 
@@ -77,55 +84,113 @@ def _is_global_timeout(form_model: HumanInputForm, global_timeout_seconds: int, 
     return global_deadline <= now
 
 
-def _handle_global_timeout(*, form_id: str, workflow_run_id: str, node_id: str, session_factory: sessionmaker) -> None:
+def _handle_global_timeout(
+    *,
+    form_id: str,
+    workflow_run_id: str,
+    pause_id: str,
+    node_id: str,
+    session_factory: sessionmaker,
+) -> bool:
     now = naive_utc_now()
+    state_object_key: str | None = None
     with session_factory() as session, session.begin():
         workflow_run = session.scalar(
-            select(WorkflowRun)
-            .join(
-                HumanInputForm,
-                (HumanInputForm.workflow_run_id == WorkflowRun.id)
-                & (HumanInputForm.tenant_id == WorkflowRun.tenant_id)
-                & (HumanInputForm.app_id == WorkflowRun.app_id),
-            )
-            .where(HumanInputForm.id == form_id, WorkflowRun.id == workflow_run_id)
-            .with_for_update(of=WorkflowRun)
+            select(WorkflowRun).where(WorkflowRun.id == workflow_run_id).with_for_update(of=WorkflowRun)
         )
-        if workflow_run is None:
-            return
-        if not workflow_run.status.is_ended():
-            workflow_run.status = WorkflowExecutionStatus.STOPPED
-            workflow_run.error = f"Human input global timeout at node {node_id}"
-            workflow_run.finished_at = now
-            session.add(workflow_run)
-            sync_debug_lease_status(session, workflow_run)
+        if workflow_run is None or workflow_run.status != WorkflowExecutionStatus.PAUSED:
+            return False
 
-        pause_model = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == workflow_run_id))
-        state_object_key = None
-        if pause_model is not None:
-            state_object_key = pause_model.state_object_key
-            pause_model.resumed_at = now
-            session.add(pause_model)
-        tenant_id, app_id, workflow_id = workflow_run.tenant_id, workflow_run.app_id, workflow_run.workflow_id
-        account_id = workflow_run.created_by if workflow_run.created_by_role == CreatorUserRole.ACCOUNT else None
+        pause_model = session.scalar(
+            select(WorkflowPause).where(
+                WorkflowPause.id == pause_id,
+                WorkflowPause.workflow_run_id == workflow_run_id,
+                WorkflowPause.resumed_at.is_(None),
+            )
+        )
+        if pause_model is None:
+            return False
+        current_expired_form = session.scalar(
+            select(HumanInputForm.id)
+            .join(
+                WorkflowPauseReason,
+                (WorkflowPauseReason.form_id == HumanInputForm.id) & (WorkflowPauseReason.pause_id == pause_model.id),
+            )
+            .where(
+                HumanInputForm.id == form_id,
+                HumanInputForm.workflow_run_id == workflow_run_id,
+                HumanInputForm.status == HumanInputFormStatus.EXPIRED,
+            )
+        )
+        if current_expired_form is None:
+            return False
+
+        workflow_run.status = WorkflowExecutionStatus.STOPPED
+        workflow_run.error = f"Human input global timeout at node {node_id}"
+        workflow_run.finished_at = now
+        workflow_run.stop_requested_at = workflow_run.stop_requested_at or now
+        state_object_key = pause_model.state_object_key
+        pause_model.resumed_at = now
+        session.add_all([workflow_run, pause_model])
 
     if state_object_key is not None:
         try:
             storage.delete(state_object_key)
         except Exception:
             logger.exception("Failed to delete pause state object for workflow_run_id=%s", workflow_run_id)
-    WorkflowAgentRetirementService.finish_execution(
-        sessions=session_factory,
-        tenant_id=tenant_id,
-        app_id=app_id,
-        workflow_id=workflow_id,
-        execution_id=workflow_run_id,
-        account_id=account_id,
+    return True
+
+
+def _terminal_pauses(
+    session_factory: sessionmaker,
+    *,
+    after: tuple[str, str] | None,
+    limit: int,
+) -> tuple[_TerminalPause, ...]:
+    statement = (
+        select(
+            WorkflowRun.id,
+            WorkflowPause.id,
+            HumanInputForm.id,
+            HumanInputForm.status,
+            HumanInputForm.node_id,
+        )
+        .join(HumanInputForm, HumanInputForm.workflow_run_id == WorkflowRun.id)
+        .join(WorkflowPause, WorkflowPause.workflow_run_id == WorkflowRun.id)
+        .join(
+            WorkflowPauseReason,
+            (WorkflowPauseReason.pause_id == WorkflowPause.id) & (WorkflowPauseReason.form_id == HumanInputForm.id),
+        )
+        .where(
+            HumanInputForm.form_kind == HumanInputFormKind.RUNTIME,
+            HumanInputForm.status.in_(
+                (
+                    HumanInputFormStatus.SUBMITTED,
+                    HumanInputFormStatus.TIMEOUT,
+                    HumanInputFormStatus.EXPIRED,
+                )
+            ),
+            WorkflowRun.status == WorkflowExecutionStatus.PAUSED,
+            WorkflowPause.resumed_at.is_(None),
+        )
+        .distinct()
+        .order_by(WorkflowRun.id.asc(), HumanInputForm.id.asc())
+        .limit(limit)
     )
+    if after is not None:
+        after_run_id, after_form_id = after
+        statement = statement.where(
+            or_(
+                WorkflowRun.id > after_run_id,
+                and_(WorkflowRun.id == after_run_id, HumanInputForm.id > after_form_id),
+            )
+        )
+    with session_factory() as session:
+        return tuple(starmap(_TerminalPause, session.execute(statement).tuples()))
 
 
 def _handle_legacy_human_input_timeouts(limit: int) -> None:
-    """Scan for expired human input forms and resume or end workflows."""
+    """Mark newly expired forms and recover terminal runtime pauses."""
 
     session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
     form_repo = HumanInputFormSubmissionRepository()
@@ -165,20 +230,7 @@ def _handle_legacy_human_input_timeouts(limit: int) -> None:
                 timeout_status=HumanInputFormStatus.EXPIRED if is_global else HumanInputFormStatus.TIMEOUT,
                 reason="global_timeout" if is_global else "node_timeout",
             )
-            if is_global:
-                # Global timeout applies only to workflow-owned forms
-                # (_is_global_timeout requires a workflow_run_id): end the run.
-                assert record.workflow_run_id is not None, "global timeout requires a workflow_run_id"
-                _handle_global_timeout(
-                    form_id=record.form_id,
-                    workflow_run_id=record.workflow_run_id,
-                    node_id=record.node_id,
-                    session_factory=session_factory,
-                )
-            elif record.workflow_run_id is not None:
-                # Human Input node form: resume the workflow.
-                service.enqueue_resume(record.workflow_run_id)
-            else:
+            if record.workflow_run_id is None:
                 logger.warning(
                     "Timed-out form %s has no workflow_run_id; skipping resume",
                     record.form_id,
@@ -189,3 +241,26 @@ def _handle_legacy_human_input_timeouts(limit: int) -> None:
                 form_model.id,
                 form_model.workflow_run_id,
             )
+
+    after: tuple[str, str] | None = None
+    while terminal_pauses := _terminal_pauses(session_factory, after=after, limit=limit):
+        for terminal in terminal_pauses:
+            try:
+                if terminal.status == HumanInputFormStatus.EXPIRED:
+                    _handle_global_timeout(
+                        form_id=terminal.form_id,
+                        workflow_run_id=terminal.workflow_run_id,
+                        pause_id=terminal.pause_id,
+                        node_id=terminal.node_id,
+                        session_factory=session_factory,
+                    )
+                else:
+                    service.enqueue_resume(terminal.workflow_run_id)
+            except Exception:
+                logger.exception(
+                    "Failed to recover terminal human input for form_id=%s workflow_run_id=%s",
+                    terminal.form_id,
+                    terminal.workflow_run_id,
+                )
+        last = terminal_pauses[-1]
+        after = (last.workflow_run_id, last.form_id)

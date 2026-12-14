@@ -1,7 +1,6 @@
-import type { FC } from 'react'
 import type { QuestionClassifierNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import { FieldCollapse } from '@/app/components/workflow/nodes/_base/components/collapse'
@@ -16,7 +15,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.questionClassifiers'
 
-const Panel: FC<NodePanelProps<QuestionClassifierNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<QuestionClassifierNodeType>) => {
   const { t } = useTranslation(['workflow', 'workflowModels'])
 
   const {
@@ -137,4 +136,4 @@ const Panel: FC<NodePanelProps<QuestionClassifierNodeType>> = ({ id, data }) => 
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

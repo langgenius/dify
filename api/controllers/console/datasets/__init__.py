@@ -1,1 +1,1 @@
-"""Console dataset adapters."""
+"""Console dataset endpoints."""

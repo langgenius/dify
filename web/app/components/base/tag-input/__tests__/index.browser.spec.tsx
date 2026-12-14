@@ -15,7 +15,7 @@ function ControlledTags(props: Partial<TagInputProps>) {
       <label htmlFor="recipient-tags">Recipients</label>
       <TagInput {...props} id="recipient-tags" items={items} onChange={setItems} />
       <output aria-label="Tags">{JSON.stringify(items)}</output>
-      <button>Next field</button>
+      <button type="button">Next field</button>
       <AppToaster timeout={0} />
     </>
   )

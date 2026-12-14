@@ -18,8 +18,9 @@ import {
 } from '@langgenius/dify-ui/slider'
 import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Field } from '@/app/components/workflow/nodes/_base/components/layout'
-import { ChunkStructureEnum, IndexMethodEnum } from '../types'
+import { Field } from '@/app/components/workflow/nodes/_base/components/layout/field'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
+import { ChunkStructureEnum } from '../types'
 import OptionCard from './option-card'
 
 type IndexMethodProps = {

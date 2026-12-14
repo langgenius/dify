@@ -11,6 +11,10 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.file_access import DatabaseFileAccessController
 from core.plugin.impl.exc import PluginInvokeError
 from core.workflow.human_input_adapter import adapt_node_config_for_graph
+from extensions.application_services.agent_retirement import (
+    WorkflowExecutionRetirement,
+    build_workflow_agent_retirement_service,
+)
 from factories import file_factory
 from graphon.entities.graph_config import NodeConfigDictAdapter
 from graphon.file import File
@@ -19,11 +23,10 @@ from models import Account, App
 from models.enums import CreatorUserRole
 from models.model import AppMode
 from models.workflow import WorkflowNodeExecutionModel
-from repositories.agent.retirement_repository import WorkflowAgentRetirementRepository
+from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from repositories.workflow.debug_reservation_repository import WorkflowDebugReservationRepository
-from repositories.workflow.definition_repository import WorkflowDefinitionRepository
+from repositories.workflow.definition_repository import WorkflowDefinitionRepository, workflow_from_snapshot
 from repositories.workflow.node_execution_repository import WorkflowNodeExecutionRepository
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.app.generation.runtime import AppGenerationRuntime
 from services.app_generate_service import AppGenerateService
 from services.errors.app import WorkflowNotFoundError
@@ -121,7 +124,7 @@ class WorkflowRuntimeGateway:
     def _cancel_trigger_debug(self, snapshot: WorkflowSnapshot, account_id: str) -> None:
         if snapshot.execution_id is None:
             return
-        WorkflowAgentRetirementService.finish_execution(
+        WorkflowExecutionRetirement.finish_execution(
             sessions=self._sessions,
             tenant_id=snapshot.tenant_id,
             app_id=snapshot.app_id,
@@ -135,7 +138,7 @@ class WorkflowRuntimeGateway:
         self, context: RequestContext, app_id: str, node_id: str, inputs: dict[str, Any] | None
     ) -> WorkflowGeneration:
         app, actor, workflow = self._definitions.debug_context(context, app_id, workflow_id=None, snapshot=None)
-        return self._generator.generate_single_iteration(
+        return self._generator.generate_snapshot_iteration(
             runtime=self._runtime,
             variables=self._variables,
             app_model=app,
@@ -150,7 +153,7 @@ class WorkflowRuntimeGateway:
         self, context: RequestContext, app_id: str, node_id: str, inputs: dict[str, Any] | None
     ) -> WorkflowGeneration:
         app, actor, workflow = self._definitions.debug_context(context, app_id, workflow_id=None, snapshot=None)
-        return self._generator.generate_single_loop(
+        return self._generator.generate_snapshot_loop(
             runtime=self._runtime,
             variables=self._variables,
             app_model=app,
@@ -204,9 +207,9 @@ class WorkflowRuntimeGateway:
             app, actor, draft = self._definitions.debug_context(context, app_id, workflow_id=None, snapshot=workflow)
         raw_files = args.get("files")
         execution = self._workflows.run_draft_workflow_node(
-            variables=self._variables,
+            knowledge_retrieval=self._runtime.retrieval,
             app_model=app,
-            draft_workflow=draft,
+            draft_workflow=workflow_from_snapshot(draft),
             account=actor,
             node_id=node_id,
             user_inputs=args.get("inputs") or {},
@@ -220,7 +223,9 @@ class WorkflowRuntimeGateway:
             app, _, workflow = self._draft(context, app_id, "Workflow not found")
         except ValueError as error:
             raise WorkflowNotFoundError(str(error)) from error
-        execution = self._workflows.get_node_last_run(app_model=app, workflow=workflow, node_id=node_id)
+        execution = self._workflows.get_node_last_run(
+            app_model=app, workflow=workflow_from_snapshot(workflow), node_id=node_id
+        )
         return self._execution(execution, include_details=True) if execution is not None else None
 
     def poll_trigger(
@@ -288,6 +293,6 @@ class WorkflowRuntimeGateway:
         return self._workflows.get_default_block_config(node_type=block_type, filters=filters)
 
     def retire_agents(self, context: RequestContext, agent_ids: list[str]) -> None:
-        WorkflowAgentRetirementService(WorkflowAgentRetirementRepository(self._sessions)).retire_unowned(
-            tenant_id=context.active_workspace_id, account_id=context.account_id, agent_ids=agent_ids
-        )
+        build_workflow_agent_retirement_service(
+            store=AgentResourceCollectionRepository(session_factory=self._sessions)
+        ).retire_unowned(tenant_id=context.active_workspace_id, account_id=context.account_id, agent_ids=agent_ids)

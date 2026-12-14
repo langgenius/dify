@@ -9,14 +9,14 @@ import { useResolvedTheme } from '@/features/theme/hooks'
 import { marketplaceQuery } from '@/service/marketplace'
 import { downloadBlob } from '@/utils/download'
 
-type Props = Readonly<{
+type Props = {
   marketplace: MarketplaceLinks
   open: boolean
   onOpenChange: (v: boolean) => void
   author: string
   name: string
   version: string
-}>
+}
 
 function OperationMenu({ marketplace, open, onOpenChange, author, name, version }: Props) {
   const { t } = useTranslation(['common'])
@@ -50,7 +50,7 @@ function OperationMenu({ marketplace, open, onOpenChange, author, name, version 
           <IconButton
             variant="ghost"
             size="md"
-            className="rounded-lg focus-visible:ring-inset data-popup-open:bg-state-base-hover"
+            className="rounded-lg focus-visible:-outline-offset-2 data-popup-open:bg-state-base-hover"
             aria-label={t(($) => $['operation.more'], { ns: 'common' })}
           >
             <span

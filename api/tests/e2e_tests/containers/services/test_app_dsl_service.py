@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import base64
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock, create_autospec, patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -19,9 +20,9 @@ from constants.trigger import (
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
-from enums.agent import WorkflowAgentBindingType
-from extensions.application_services.workflow import build_app_dsl_service
+from enums.creator import CreatorUserRole
 from extensions.ext_redis import redis_client
+from extensions.storage.storage_type import StorageType
 from graphon.enums import BuiltinNodeTypes
 from models import Account, App, AppMode
 from models.account import Tenant
@@ -33,15 +34,17 @@ from models.agent import (
     AgentScope,
     AgentSource,
     AgentStatus,
+    WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig
-from models.model import AppModelConfig, IconType
+from models.model import AppModelConfig, IconType, UploadFile
+from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowType
-from repositories.app.creation_records import create_site_record
+from repositories.workflow.agent_package_import import SQLAlchemyWorkflowAgentPackageImportStore
 from services import app_dsl_service
 from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY, make_portable_agent_package
-from services.agent.dsl_service import AgentDslService
+from services.app_creation_records import create_site_record
 from services.app_dsl_service import (
     CHECK_DEPENDENCIES_REDIS_KEY_PREFIX,
     CURRENT_DSL_VERSION,
@@ -56,9 +59,8 @@ from services.app_dsl_service import (
 )
 from services.app_service import AppService, CreateAppParams
 from services.dsl_version import check_version_compatibility
-from services.entities.dsl_entities import AppDslOverwriteStore
 from services.errors.app import WorkflowNotFoundError
-from services.workflow.draft_service import WorkflowDraftService
+from services.workflow.agent_package_import import import_workflow_agent_packages
 from tests.e2e_tests.containers.helpers import accounts as account_fixtures
 from tests.e2e_tests.containers.helpers import generate_valid_password
 
@@ -126,18 +128,17 @@ class TestAppDslService:
     def mock_external_service_dependencies(self):
         """Mock setup for external service dependencies."""
         with (
-            patch("services.app_dsl_service.WorkflowDefinitionStore.get_draft_workflow") as draft_lookup,
-            patch("services.app_dsl_service.WorkflowDefinitionStore.get_published_workflow_by_id") as published_lookup,
-            patch("extensions.application_services.workflow.build_workflow_draft_service") as mock_drafts,
+            patch("services.app_dsl_service.WorkflowService") as mock_workflow_service,
             patch("services.app_dsl_service.DependenciesAnalysisService") as mock_dependencies_service,
             patch("services.app_dsl_service.app_was_created") as mock_app_was_created,
             patch("services.app_service.ModelManager.for_tenant") as mock_model_manager,
             patch("services.app_service.SystemFeatureService") as mock_feature_service,
             patch("services.app_service.EnterpriseService") as mock_enterprise_service,
         ):
-            draft_lookup.return_value = None
-            published_lookup.return_value = None
-            mock_drafts.return_value.sync.return_value = None
+            mock_workflow_service.get_draft_workflow.return_value = None
+            mock_workflow_service.get_published_workflow_by_id.return_value = None
+            mock_workflow_service.return_value.get_draft_workflow.return_value = None
+            mock_workflow_service.return_value.sync_draft_workflow.return_value = MagicMock()
             mock_dependencies_service.generate_latest_dependencies.return_value = []
             mock_dependencies_service.get_leaked_dependencies.return_value = []
             mock_dependencies_service.generate_dependencies.return_value = []
@@ -154,9 +155,7 @@ class TestAppDslService:
             mock_enterprise_service.WebAppAuth.update_app_access_mode.return_value = None
             mock_enterprise_service.WebAppAuth.cleanup_webapp.return_value = None
             yield {
-                "draft_lookup": draft_lookup,
-                "published_lookup": published_lookup,
-                "drafts": mock_drafts,
+                "workflow_service": mock_workflow_service,
                 "dependencies_service": mock_dependencies_service,
                 "app_was_created": mock_app_was_created,
                 "model_manager": mock_model_manager,
@@ -246,7 +245,7 @@ class TestAppDslService:
     # ── Import: Validation ────────────────────────────────────────────
 
     def test_import_app_invalid_import_mode_raises_value_error(self, db_session_with_containers: Session):
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         with pytest.raises(ValueError, match="Invalid import_mode"):
             service.import_app(
                 account=_account(),
@@ -255,7 +254,7 @@ class TestAppDslService:
             )
 
     def test_import_app_missing_yaml_content(self, db_session_with_containers: Session):
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=_account(),
             import_mode=ImportMode.YAML_CONTENT,
@@ -265,7 +264,7 @@ class TestAppDslService:
         assert "yaml_content is required" in result.error
 
     def test_import_app_missing_yaml_url(self, db_session_with_containers: Session):
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=_account(),
             import_mode=ImportMode.YAML_URL,
@@ -275,7 +274,7 @@ class TestAppDslService:
         assert "yaml_url is required" in result.error
 
     def test_import_app_yaml_not_mapping_returns_failed(self, db_session_with_containers: Session):
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=_account(),
             import_mode=ImportMode.YAML_CONTENT,
@@ -285,7 +284,7 @@ class TestAppDslService:
         assert "content must be a mapping" in result.error
 
     def test_import_app_version_not_str_returns_failed(self, db_session_with_containers: Session):
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         yaml_content = _yaml_dump({"version": 1, "kind": "app", "app": {"name": "x", "mode": "workflow"}})
         result = service.import_app(
             account=_account(),
@@ -296,7 +295,7 @@ class TestAppDslService:
         assert "Invalid version type" in result.error
 
     def test_import_app_missing_app_data_returns_failed(self, db_session_with_containers: Session):
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=_account(),
             import_mode=ImportMode.YAML_CONTENT,
@@ -313,7 +312,7 @@ class TestAppDslService:
 
         monkeypatch.setattr(app_dsl_service.yaml, "safe_load", bad_safe_load)
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=_account(),
             import_mode=ImportMode.YAML_CONTENT,
@@ -331,7 +330,7 @@ class TestAppDslService:
             lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("oops")),
         )
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=_account(),
             import_mode=ImportMode.YAML_CONTENT,
@@ -351,7 +350,7 @@ class TestAppDslService:
             lambda _method, _url, **_kw: (_ for _ in ()).throw(RuntimeError("boom")),
         )
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=_account(),
             import_mode=ImportMode.YAML_URL,
@@ -368,7 +367,7 @@ class TestAppDslService:
         response.raise_for_status.return_value = None
         monkeypatch.setattr(app_dsl_service.remote_fetcher, "make_request", lambda _method, _url, **_kw: response)
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=_account(),
             import_mode=ImportMode.YAML_URL,
@@ -385,7 +384,7 @@ class TestAppDslService:
         response.raise_for_status.return_value = None
         monkeypatch.setattr(app_dsl_service.remote_fetcher, "make_request", lambda _method, _url, **_kw: response)
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=_account(),
             import_mode=ImportMode.YAML_URL,
@@ -412,7 +411,7 @@ class TestAppDslService:
 
         monkeypatch.setattr(app_dsl_service.remote_fetcher, "make_request", fake_make_request)
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=_account(),
             import_mode=ImportMode.YAML_URL,
@@ -443,7 +442,7 @@ class TestAppDslService:
 
         monkeypatch.setattr(app_dsl_service.remote_fetcher, "make_request", fake_make_request)
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=_account(),
             import_mode=ImportMode.YAML_URL,
@@ -456,7 +455,7 @@ class TestAppDslService:
     # ── Import: App ID checks ────────────────────────────────────────
 
     def test_import_app_app_id_not_found_returns_failed(self, db_session_with_containers: Session):
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=_account(),
             import_mode=ImportMode.YAML_CONTENT,
@@ -472,7 +471,7 @@ class TestAppDslService:
         app, account = self._create_test_app_and_account(db_session_with_containers, mock_external_service_dependencies)
         assert app.mode == "chat"
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=account,
             import_mode=ImportMode.YAML_CONTENT,
@@ -480,12 +479,12 @@ class TestAppDslService:
             app_id=app.id,
         )
         assert result.status == ImportStatus.FAILED
-        assert result.error == "Only workflow or advanced chat DSLs can overwrite workflow Apps"
+        assert "Only workflow or advanced chat apps" in result.error
 
     # ── Import: Flow ──────────────────────────────────────────────────
 
     def test_import_app_pending_stores_import_info_in_redis(self, db_session_with_containers: Session):
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=_account(),
             import_mode=ImportMode.YAML_CONTENT,
@@ -521,7 +520,7 @@ class TestAppDslService:
             }
         ]
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=account,
             import_mode=ImportMode.YAML_CONTENT,
@@ -570,6 +569,13 @@ class TestAppDslService:
             lambda *_args, **_kwargs: created_app,
         )
 
+        draft_var_service = MagicMock()
+        monkeypatch.setattr(
+            app_dsl_service,
+            "WorkflowDraftVariableService",
+            lambda *args, **kwargs: draft_var_service,
+        )
+
         data: dict = {
             "version": "0.1.5",
             "kind": "app",
@@ -580,18 +586,19 @@ class TestAppDslService:
         else:
             data["model_config"] = {"model": {"provider": "openai"}}
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.import_app(
             account=_account(),
             import_mode=ImportMode.YAML_CONTENT,
             yaml_content=_yaml_dump(data),
         )
         assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS
+        draft_var_service.delete_app_workflow_variables.assert_called_once_with(app_id=created_app.id)
 
     # ── Confirm Import ────────────────────────────────────────────────
 
     def test_confirm_import_expired_returns_failed(self, db_session_with_containers: Session):
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.confirm_import(import_id=str(uuid4()), account=_account())
         assert result.status == ImportStatus.FAILED
         assert "expired" in result.error
@@ -627,7 +634,7 @@ class TestAppDslService:
             lambda *_args, **_kwargs: created_app,
         )
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.confirm_import(import_id=import_id, account=_account())
         assert result.status == ImportStatus.COMPLETED
         assert result.app_id == created_app.id
@@ -638,7 +645,7 @@ class TestAppDslService:
         redis_key = f"{IMPORT_INFO_REDIS_KEY_PREFIX}{import_id}"
         redis_client.setex(redis_key, IMPORT_INFO_REDIS_EXPIRY, "123")
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.confirm_import(import_id=import_id, account=_account())
         assert result.status == ImportStatus.FAILED
         assert "validation error" in result.error
@@ -648,14 +655,14 @@ class TestAppDslService:
         redis_key = f"{IMPORT_INFO_REDIS_KEY_PREFIX}{import_id}"
         redis_client.setex(redis_key, IMPORT_INFO_REDIS_EXPIRY, "not-valid-json")
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.confirm_import(import_id=import_id, account=_account())
         assert result.status == ImportStatus.FAILED
 
     # ── Check Dependencies ────────────────────────────────────────────
 
     def test_check_dependencies_returns_empty_when_no_redis_data(self, db_session_with_containers: Session):
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         app_model = _app_record()
         result = service.check_dependencies(app_model=app_model)
         assert result.leaked_dependencies == []
@@ -686,7 +693,7 @@ class TestAppDslService:
             lambda *, tenant_id, dependencies: [dep],
         )
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         result = service.check_dependencies(app_model=_app_record(id=app_id))
         assert len(result.leaked_dependencies) == 1
 
@@ -702,14 +709,14 @@ class TestAppDslService:
             mock_dependencies_json,
         )
 
-        dsl_service = build_app_dsl_service(db_session_with_containers)
+        dsl_service = AppDslService(db_session_with_containers)
         result = dsl_service.check_dependencies(app_model=app)
         assert result.leaked_dependencies == []
 
     # ── Create/Update App ─────────────────────────────────────────────
 
     def test_create_or_update_app_missing_mode_raises(self, db_session_with_containers: Session):
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         with pytest.raises(ValueError, match="loss app mode"):
             service._create_or_update_app(app=None, data={"app": {}}, account=_account())
 
@@ -719,7 +726,19 @@ class TestAppDslService:
         fixed_now = object()
         monkeypatch.setattr(app_dsl_service, "naive_utc_now", lambda: fixed_now)
 
-        drafts = create_autospec(WorkflowDraftService, instance=True, spec_set=True)
+        workflow_service = MagicMock()
+        workflow_service.get_draft_workflow.return_value = None
+        monkeypatch.setattr(app_dsl_service, "WorkflowService", lambda: workflow_service)
+        monkeypatch.setattr(
+            app_dsl_service.variable_factory,
+            "build_environment_variable_from_mapping",
+            lambda _m: SimpleNamespace(kind="env"),
+        )
+        monkeypatch.setattr(
+            app_dsl_service.variable_factory,
+            "build_conversation_variable_from_mapping",
+            lambda _m: SimpleNamespace(kind="conv"),
+        )
 
         app = _app_record(
             mode=AppMode.WORKFLOW,
@@ -728,14 +747,14 @@ class TestAppDslService:
             icon_type=IconType.EMOJI,
             icon="old-icon",
             icon_background="#111111",
+            enable_site=False,
+            enable_api=False,
             updated_by=None,
             updated_at=None,
         )
-        service = AppDslService(
-            db_session_with_containers,
-            drafts=drafts,
-            overwrites=create_autospec(AppDslOverwriteStore, instance=True, spec_set=True),
-        )
+        db_session_with_containers.add(app)
+        db_session_with_containers.flush()
+        service = AppDslService(db_session_with_containers)
         updated = service._create_or_update_app(
             app=app,
             data={
@@ -759,19 +778,10 @@ class TestAppDslService:
         assert app.icon_background == "#222222"
         assert app.updated_at is fixed_now
 
-        drafts.sync.assert_called_once()
-        context, owner, command = drafts.sync.call_args.args
-        assert context.account_id == _DEFAULT_ACCOUNT_ID
-        assert context.active_workspace_id == app.tenant_id
-        assert owner.id == app.id
-        assert command.graph == {"nodes": []}
-        assert command.check_hash is False
-        assert command.clear_debug_variables is True
-
     def test_create_or_update_app_new_app_requires_tenant(self, db_session_with_containers: Session):
         account = _account()
         account._current_tenant = None
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         with pytest.raises(ValueError, match="Current tenant is not set"):
             service._create_or_update_app(
                 app=None,
@@ -784,7 +794,10 @@ class TestAppDslService:
     ):
         _, account = self._create_test_app_and_account(db_session_with_containers, mock_external_service_dependencies)
 
-        service = build_app_dsl_service(db_session_with_containers)
+        mock_wf_svc = mock_external_service_dependencies["workflow_service"]
+        mock_wf_svc.return_value.get_draft_workflow.return_value = MagicMock(unique_hash="uh")
+
+        service = AppDslService(db_session_with_containers)
         deps = [
             app_dsl_service.PluginDependency.model_validate(
                 {
@@ -808,13 +821,13 @@ class TestAppDslService:
 
         assert app.tenant_id == account.current_tenant_id
         mock_external_service_dependencies["app_was_created"].send.assert_called_once()
-        mock_external_service_dependencies["drafts"].return_value.sync.assert_called_once()
+        mock_wf_svc.return_value.sync_draft_workflow.assert_called_once()
 
         stored = redis_client.get(f"{CHECK_DEPENDENCIES_REDIS_KEY_PREFIX}{app.id}")
         assert stored is not None
 
     def test_create_or_update_app_workflow_missing_workflow_data_raises(self, db_session_with_containers: Session):
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         with pytest.raises(ValueError, match="Missing workflow data"):
             service._create_or_update_app(
                 app=_app_record(mode=AppMode.WORKFLOW),
@@ -823,7 +836,7 @@ class TestAppDslService:
             )
 
     def test_create_or_update_app_chat_requires_model_config(self, db_session_with_containers: Session):
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         with pytest.raises(ValueError, match="Missing model_config"):
             service._create_or_update_app(
                 app=_app_record(mode=AppMode.CHAT),
@@ -838,7 +851,7 @@ class TestAppDslService:
         app.app_model_config_id = None
         db_session_with_containers.commit()
 
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         with patch("services.app_dsl_service.app_model_config_was_updated") as signal:
             service._create_or_update_app(
                 app=app,
@@ -854,7 +867,7 @@ class TestAppDslService:
         assert signal.send.call_args.kwargs["session"] is db_session_with_containers
 
     def test_create_or_update_app_invalid_mode_raises(self, db_session_with_containers: Session):
-        service = build_app_dsl_service(db_session_with_containers)
+        service = AppDslService(db_session_with_containers)
         with pytest.raises(ValueError, match="Invalid app mode"):
             service._create_or_update_app(
                 app=_app_record(mode=AppMode.RAG_PIPELINE),
@@ -1057,14 +1070,19 @@ class TestAppDslService:
             )
         )
 
-        imported_graph, warnings, retirement_candidates = AgentDslService(
-            db_session_with_containers
-        ).import_workflow_packages(
-            workflow=workflow,
+        import_result = import_workflow_agent_packages(
+            store=SQLAlchemyWorkflowAgentPackageImportStore(
+                session=db_session_with_containers,
+                workflow=workflow,
+                account_id=account.id,
+            ),
+            tenant_id=app.tenant_id,
             portable_graph=graph,
             raw_packages={"agent_1": package.model_dump(mode="json")},
-            account=account,
         )
+        imported_graph = import_result.graph
+        warnings = import_result.warnings
+        retirement_candidates = import_result.retirement_candidates
         db_session_with_containers.commit()
 
         assert warnings == []
@@ -1144,13 +1162,37 @@ class TestAppDslService:
             )
         )
         assert source_snapshot is not None
+        source_skill_file = ToolFile(
+            user_id=account.id,
+            tenant_id=account.current_tenant_id,
+            conversation_id=None,
+            file_key=f"agent-skills/{uuid4()}.zip",
+            mimetype="application/zip",
+            name="research.zip",
+            size=123,
+        )
+        source_config_file = UploadFile(
+            tenant_id=account.current_tenant_id,
+            storage_type=StorageType.LOCAL,
+            key=f"agent-config/{uuid4()}.md",
+            name="guide.md",
+            size=456,
+            extension="md",
+            mime_type="text/markdown",
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by=account.id,
+            created_at=datetime.now(UTC),
+            used=True,
+        )
+        db_session_with_containers.add_all([source_skill_file, source_config_file])
+        db_session_with_containers.flush()
         source_snapshot.config_snapshot = AgentSoulConfig.model_validate(
             {
                 "config_skills": [
                     {
                         "name": "research",
                         "description": "Research source material.",
-                        "file_id": "source-skill-file-id",
+                        "file_id": source_skill_file.id,
                         "size": 123,
                     }
                 ],
@@ -1158,7 +1200,7 @@ class TestAppDslService:
                     {
                         "name": "guide.md",
                         "file_kind": "upload_file",
-                        "file_id": "source-config-file-id",
+                        "file_id": source_config_file.id,
                         "size": 456,
                         "mime_type": "text/markdown",
                     }
@@ -1199,13 +1241,15 @@ class TestAppDslService:
                 "mime_type": "text/markdown",
             }
         ]
-        assert "source-skill-file-id" not in yaml_content
-        assert "source-config-file-id" not in yaml_content
+        assert source_skill_file.id not in yaml_content
+        assert source_config_file.id not in yaml_content
 
         mock_external_service_dependencies["app_was_created"].send.side_effect = (
-            lambda app, *, account, session, **_kwargs: create_site_record(app=app, account=account, session=session)
+            lambda app, *, account, session, **_kwargs: create_site_record(
+                app=app, interface_language=account.interface_language, session=session
+            )
         )
-        result = build_app_dsl_service(db_session_with_containers).import_app(
+        result = AppDslService(db_session_with_containers).import_app(
             account=account,
             import_mode=ImportMode.YAML_CONTENT,
             yaml_content=yaml_content,
@@ -1275,7 +1319,7 @@ class TestAppDslService:
             "environment_variables": [],
             "conversation_variables": [],
         }
-        mock_external_service_dependencies["draft_lookup"].return_value = mock_workflow
+        mock_external_service_dependencies["workflow_service"].get_draft_workflow.return_value = mock_workflow
 
         exported_dsl = AppDslService.export_dsl(app, include_secret=False, session=db_session_with_containers)
         exported_data = yaml.safe_load(exported_dsl)
@@ -1311,15 +1355,17 @@ class TestAppDslService:
 
         workflow_id = str(uuid4())
 
-        published_lookup = mock_external_service_dependencies["published_lookup"]
-        published_lookup.return_value = mock_workflow
+        workflow_service = mock_external_service_dependencies["workflow_service"]
+        workflow_service.get_published_workflow_by_id.return_value = mock_workflow
 
         exported_dsl = AppDslService.export_dsl(
             app, include_secret=False, workflow_id=workflow_id, session=db_session_with_containers
         )
         exported_data = yaml.safe_load(exported_dsl)
 
-        published_lookup.assert_called_once_with(app, workflow_id, session=db_session_with_containers)
+        workflow_service.get_published_workflow_by_id.assert_called_once_with(
+            app, workflow_id, session=db_session_with_containers
+        )
         assert exported_data["kind"] == "app"
         assert "workflow" in exported_data
 
@@ -1330,7 +1376,7 @@ class TestAppDslService:
         app.mode = "workflow"
         db_session_with_containers.commit()
 
-        mock_external_service_dependencies["published_lookup"].return_value = None
+        mock_external_service_dependencies["workflow_service"].get_published_workflow_by_id.return_value = None
 
         with pytest.raises(
             WorkflowNotFoundError,
@@ -1349,50 +1395,55 @@ class TestAppDslService:
             "graph": {
                 "nodes": [
                     {
+                        "id": "kr-node",
                         "data": {
                             "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
                             "dataset_ids": ["d1", "d2"],
-                        }
+                        },
                     },
                     {
+                        "id": "tool-node",
                         "data": {
                             "type": BuiltinNodeTypes.TOOL,
                             "credential_id": "secret",
-                        }
+                        },
                     },
                     {
+                        "id": "agent-node",
                         "data": {
                             "type": BuiltinNodeTypes.AGENT,
                             "agent_parameters": {"tools": {"value": [{"credential_id": "secret"}]}},
-                        }
+                        },
                     },
                     {
+                        "id": "schedule-node",
                         "data": {
                             "type": TRIGGER_SCHEDULE_NODE_TYPE,
                             "config": {"x": 1},
-                        }
+                        },
                     },
                     {
+                        "id": "webhook-node",
                         "data": {
                             "type": TRIGGER_WEBHOOK_NODE_TYPE,
                             "webhook_url": "x",
                             "webhook_debug_url": "y",
-                        }
+                        },
                     },
                     {
+                        "id": "plugin-node",
                         "data": {
                             "type": TRIGGER_PLUGIN_NODE_TYPE,
                             "subscription_id": "s",
-                        }
+                        },
                     },
-                ]
+                ],
+                "edges": [],
             }
         }
 
         workflow = SimpleNamespace(to_dict=lambda *, include_secret: workflow_dict)
-        monkeypatch.setattr(
-            app_dsl_service.WorkflowDefinitionStore, "get_draft_workflow", MagicMock(return_value=workflow)
-        )
+        monkeypatch.setattr(app_dsl_service.WorkflowService, "get_draft_workflow", MagicMock(return_value=workflow))
 
         monkeypatch.setattr(
             AppDslService,
@@ -1492,39 +1543,6 @@ class TestAppDslService:
             lambda provider: f"model:{provider}",
         )
 
-        monkeypatch.setattr(
-            app_dsl_service.LLMNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m1")),
-        )
-        monkeypatch.setattr(
-            app_dsl_service.QuestionClassifierNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m2")),
-        )
-        monkeypatch.setattr(
-            app_dsl_service.ParameterExtractorNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m3")),
-        )
-
-        def kr_validate(_d):
-            return SimpleNamespace(
-                retrieval_mode="multiple",
-                multiple_retrieval_config=SimpleNamespace(
-                    reranking_mode="weighted_score",
-                    weights=SimpleNamespace(vector_setting=SimpleNamespace(embedding_provider_name="m4")),
-                    reranking_model=None,
-                ),
-                single_retrieval_config=None,
-            )
-
-        monkeypatch.setattr(
-            app_dsl_service.KnowledgeRetrievalNodeData,
-            "model_validate",
-            kr_validate,
-        )
-
         graph = {
             "nodes": [
                 {
@@ -1540,10 +1558,56 @@ class TestAppDslService:
                         "tool_parameters": {},
                     }
                 },
-                {"data": {"type": BuiltinNodeTypes.LLM}},
-                {"data": {"type": BuiltinNodeTypes.QUESTION_CLASSIFIER}},
-                {"data": {"type": BuiltinNodeTypes.PARAMETER_EXTRACTOR}},
-                {"data": {"type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL}},
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.LLM,
+                        "title": "LLM",
+                        "model": {"provider": "m1", "name": "model", "mode": "chat"},
+                        "prompt_template": [{"role": "system", "text": "x"}],
+                        "context": {"enabled": False, "variable_selector": list[str]()},
+                        "vision": {"enabled": False},
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.QUESTION_CLASSIFIER,
+                        "title": "Classifier",
+                        "query_variable_selector": ["start", "query"],
+                        "model": {"provider": "m2", "name": "model", "mode": "chat"},
+                        "classes": [{"id": "1", "name": "a"}],
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.PARAMETER_EXTRACTOR,
+                        "title": "Extractor",
+                        "query": ["start", "query"],
+                        "model": {"provider": "m3", "name": "model", "mode": "chat"},
+                        "reasoning_mode": "prompt",
+                        "parameters": list[object](),
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
+                        "title": "Retrieval",
+                        "query_variable_selector": ["start", "query"],
+                        "dataset_ids": ["dataset-1"],
+                        "retrieval_mode": "multiple",
+                        "multiple_retrieval_config": {
+                            "top_k": 3,
+                            "reranking_mode": "weighted_score",
+                            "weights": {
+                                "vector_setting": {
+                                    "vector_weight": 0.7,
+                                    "embedding_provider_name": "m4",
+                                    "embedding_model_name": "embed",
+                                },
+                                "keyword_setting": {"keyword_weight": 0.3},
+                            },
+                        },
+                    }
+                },
                 {"data": {"type": "unknown"}},
             ]
         }

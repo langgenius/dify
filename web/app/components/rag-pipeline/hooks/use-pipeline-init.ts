@@ -1,10 +1,10 @@
 import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { isDefinedError, ORPCError } from '@orpc/client'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { toIconInfo } from '@/app/components/datasets/dataset-fields'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { consoleClient } from '@/service/console'
@@ -98,9 +98,13 @@ export const usePipelineInit = () => {
     }
   }, [nodesTemplate, edgesTemplate, workflowStore, pipelineId])
 
+  const initPipelineData = useEffectEvent(() => {
+    void handleGetInitialWorkflowData()
+  })
+
   useEffect(() => {
-    handleGetInitialWorkflowData()
-  }, [])
+    initPipelineData()
+  }, [pipelineId])
 
   return {
     data,

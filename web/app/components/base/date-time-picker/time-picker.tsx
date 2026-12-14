@@ -21,6 +21,7 @@ export function TimePicker(props: TimePickerProps) {
 export {
   TimePickerClear,
   TimePickerContent,
+  TimePickerGroup,
   TimePickerLabel,
   TimePickerTrigger,
   TimePickerValue,
@@ -31,6 +32,8 @@ export type {
   TimePickerChangeEventReason,
   TimePickerClearProps,
   TimePickerContentProps,
+  TimePickerGroupProps,
+  TimePickerIconProps,
   TimePickerLabelProps,
   TimePickerProps,
   TimePickerTriggerProps,

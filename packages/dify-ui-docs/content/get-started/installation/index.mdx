@@ -1,0 +1,107 @@
+---
+title: Installation
+description: Add Dify UI to a project, set up its styles, theme, icons and layering, and assemble a first component.
+---
+
+import { AssembleDemo } from './demos/assemble'
+
+## Install the package
+
+Inside the Dify monorepo, packages consume Dify UI from source through the workspace protocol:
+
+```json title="package.json"
+{
+  "dependencies": {
+    "@langgenius/dify-ui": "workspace:*"
+  }
+}
+```
+
+Other projects install the published package from npm:
+
+```sh
+pnpm add @langgenius/dify-ui @base-ui/react react react-dom tailwindcss
+```
+
+`react`, `react-dom`, `@base-ui/react` and `tailwindcss` are peer dependencies, so the consuming project provides them. `@base-ui/react` stays within one minor version, because some components build on Base UI internals. Each component is a public subpath, such as `@langgenius/dify-ui/button`; there is no root barrel, and a bundle contains only the components it imports.
+
+## Set up
+
+### Styles
+
+The root stylesheet imports Tailwind CSS first, then the Dify UI stylesheet once:
+
+```css title="globals.css"
+@import 'tailwindcss';
+@import '@langgenius/dify-ui/styles.css';
+```
+
+The Dify UI stylesheet contributes the design tokens, the light and dark token values, the `dark:` variant and the typography utilities. It does not generate utilities on its own; that is Tailwind's engine, which the first import brings in.
+
+### Source scanning
+
+Tailwind generates only the classes it finds in scanned files, and its automatic detection skips `node_modules` and sources outside the application. The stylesheet registers Dify UI with `@source`; paths resolve from the stylesheet itself.
+
+Inside the monorepo, the stylesheet scans the `src/` directory and excludes tests:
+
+```css title="globals.css"
+@source '../../../packages/dify-ui/src';
+@source not '../../../packages/dify-ui/src/**/*.{spec,test}.{ts,tsx}';
+```
+
+With the npm package, the stylesheet scans the installed package:
+
+```css title="globals.css"
+@source '../node_modules/@langgenius/dify-ui';
+```
+
+### Icons
+
+The Dify UI stylesheet carries the icons its components draw, as `i-dify-ui-*` utilities, so components need no icon setup. These utilities are internal to the components and cover only the icons they use.
+
+The application's own icons come from its own icon setup, such as the `@egoist/tailwindcss-icons` plugin with Iconify collections. Its class names do not collide with `i-dify-ui-*`.
+
+### Theme
+
+Token values and the `dark:` variant both read the `data-theme` attribute on `<html>`, set to `light` or `dark`. Tokens have no values without it, so components render without colors. The system color scheme is not read directly; a theme library that follows it writes the attribute.
+
+```html
+<html data-theme="light"></html>
+```
+
+### Portals
+
+Popups such as Dialog, Popover and Select render through a portal into `document.body` and set no `z-index`. The application root gets its own stacking context, so a `z-index` inside the application cannot rise above a popup:
+
+```tsx title="layout.tsx"
+<body>
+  <div className="isolate">{children}</div>
+</body>
+```
+
+`isolate` is Tailwind's class for `isolation: isolate`. [Overlays](/guides/overlays) covers the layering contract in full.
+
+### iOS 26+ Safari
+
+Starting with iOS 26, Safari shows page content beneath its browser chrome. Modal backdrops in Dify UI use `position: absolute` rather than `fixed` so they cover that area too. Positioning `body` keeps the backdrop covering the full viewport after the page has scrolled:
+
+```css title="globals.css"
+body {
+  position: relative;
+}
+```
+
+## Assemble a component
+
+This Popover imports its parts from `@langgenius/dify-ui/popover` and a Button from `@langgenius/dify-ui/button`. The trigger renders the Button, the content brings its own portal, positioning and surface, and the remaining classes are Dify tokens and typography utilities. It exercises each setup step: tokens follow the theme, the icon comes from the `ri` collection, and the popup renders in a portal above the page.
+
+<Demo preview={<AssembleDemo />}>
+  <include meta='title="assemble.tsx"'>./demos/assemble.tsx</include>
+</Demo>
+
+## Next steps
+
+- [Styling](/guides/styling) covers state styling, `className` merging with [`cn`](/utilities/cn), theme and writing direction.
+- [Overlays](/guides/overlays) covers portals, layering and choosing between Dialog, Popover, Menu and the other popups.
+- [Colors](/foundations/colors) and [Typography](/foundations/typography) list the tokens and text styles used above.
+- Each component page, starting with [Button](/components/button), documents its usage guidelines, anatomy, examples and API reference.

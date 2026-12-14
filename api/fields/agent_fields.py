@@ -3,7 +3,6 @@ from typing import Literal
 
 from pydantic import Field, field_validator
 
-from enums.agent import WorkflowAgentBindingType
 from fields.app_fields import Tag
 from fields.base import ResponseModel
 from fields.conversation_fields import AgentThought
@@ -16,6 +15,7 @@ from models.agent import (
     AgentScope,
     AgentSource,
     AgentStatus,
+    WorkflowAgentBindingType,
 )
 from models.agent_config_entities import (
     AgentCliToolConfig,
@@ -159,6 +159,7 @@ class AgentLogConversationItemResponse(ResponseModel):
     conversation_id: str
     title: str | None = None
     end_user_id: str | None = None
+    account_id: str | None = None
     message_count: int
     user_rate: float | None = None
     operation_rate: float | None = None

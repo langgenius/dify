@@ -29,13 +29,13 @@ from services.app.generation.message_records import MessageBasedAppGenerator
 from services.app.generation.ports import ChatRecords, MessageIdentity
 from services.errors.app import MoreLikeThisDisabledError
 from services.errors.app_model_config import AppModelConfigBrokenError
-from services.knowledge.retrieval.ports import DatasetRetrievalFactory
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
 
 
 class CompletionAppGenerator(MessageBasedAppGenerator):
-    def __init__(self, *, retrieval: DatasetRetrievalFactory, records: ChatRecords, annotations: AnnotationReplies):
+    def __init__(self, *, retrieval: KnowledgeRetriever, records: ChatRecords, annotations: AnnotationReplies):
         super().__init__(records=records, annotations=annotations)
         self._retrieval = retrieval
 

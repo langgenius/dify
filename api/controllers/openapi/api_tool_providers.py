@@ -26,9 +26,9 @@ from controllers.openapi._models import (
 )
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
+from core.db.session_factory import session_factory
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.errors import ApiToolProviderNotFoundError
-from extensions.ext_application_services import application_services
 from services.tools.api_tools_manage_service import ApiToolManageService
 
 _COLLECTION: Final = "/workspaces/<string:workspace_id>/api-tool-providers"
@@ -51,20 +51,15 @@ def _api_tool_errors() -> Generator[None]:
 
 def _require_provider(workspace_id: str, provider_name: str) -> None:
     """Raise ProviderNotFound when `provider_name` names no API tool provider of the workspace."""
-    if all(
-        provider.name != provider_name
-        for provider in ApiToolManageService.list_api_tools(
-            workspace_id, tool_providers=application_services().tools.tool_providers
-        )
-    ):
+    if all(provider.name != provider_name for provider in ApiToolManageService.list_api_tools(workspace_id)):
         raise ProviderNotFound(f"you have not added provider {provider_name}")
 
 
 def _describe(ctx: Context, provider_name: str) -> ApiToolProviderResponse:
     _require_provider(ctx.workspace.id, provider_name)
-    with _api_tool_errors():
+    with _api_tool_errors(), session_factory.create_session() as session:
         provider = ApiToolManageService.get_api_tool_provider(
-            ctx.account.id, ctx.workspace.id, provider_name, tool_providers=application_services().tools.tool_providers
+            ctx.account.id, ctx.workspace.id, provider_name, session=session
         )
     return ApiToolProviderResponse(
         name=provider_name,
@@ -75,7 +70,7 @@ def _describe(ctx: Context, provider_name: str) -> ApiToolProviderResponse:
         privacy_policy=provider["privacy_policy"],
         custom_disclaimer=provider["custom_disclaimer"],
         labels=list(provider["labels"]),
-        tools=[tool["operation_id"] or "default_tool" for tool in provider["tools"]],
+        tools=[tool.operation_id or "default_tool" for tool in provider["tools"]],
         description=provider["description"],
     )
 
@@ -108,12 +103,7 @@ class ApiToolProvidersApi(Resource):
         Every entry carries the provider name, icon, description, labels, and
         the names of the tools its schema defines — never credential values.
         """
-        rows = [
-            _row(provider)
-            for provider in ApiToolManageService.list_api_tools(
-                ctx.workspace.id, tool_providers=application_services().tools.tool_providers
-            )
-        ]
+        rows = [_row(provider) for provider in ApiToolManageService.list_api_tools(ctx.workspace.id)]
         return ApiToolProviderListResponse.page_of(rows, query=query)
 
     @endpoint(

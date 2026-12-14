@@ -18,7 +18,7 @@ from services.app.console_service import ConsoleAppNotFoundError
 from services.entities.app_entities import AppEvent
 from services.errors.workflow_service import WorkflowConversionError
 from services.workflow.conversion_service import WorkflowConversionService
-from services.workflow.workflow_converter import WorkflowConverter
+from services.workflow.snapshot_converter import WorkflowConverter
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
 
 CONTEXT = RequestContext("conversion", None, "account-1", "tenant-1")

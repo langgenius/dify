@@ -12,19 +12,20 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTranslation } from 'react-i18next'
 
 type MenuDialogProps = {
+  open?: boolean
   children: ReactNode
   title: string
   onClose: () => void
 }
 
-const MenuDialog = ({ children, title, onClose }: MenuDialogProps) => {
+const MenuDialog = ({ open = true, children, title, onClose }: MenuDialogProps) => {
   const { t } = useTranslation(['common'])
 
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose()
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
       }}
     >
       <DialogPortal>

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
@@ -68,7 +67,7 @@ const useAllModel = () => {
   return models
 }
 
-export const ModelBar: FC<ModelBarProps> = (props) => {
+export const ModelBar = (props: ModelBarProps) => {
   const { t } = useTranslation(['workflow', 'workflowAgent'])
   const modelList = useAllModel()
   if (props.provider === undefined) {

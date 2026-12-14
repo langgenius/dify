@@ -6,7 +6,7 @@ import {
   editorResourceKindAtom,
   isChatflowAtom,
 } from '@/app/components/workflow/editor-resource/state'
-import { useStore as useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore as useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useWorkflow } from '../../../hooks/use-workflow'
 import { useWorkflowVariables } from '../../../hooks/use-workflow-variables'

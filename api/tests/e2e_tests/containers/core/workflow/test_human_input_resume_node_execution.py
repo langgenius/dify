@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import time
 import uuid
 
@@ -7,9 +9,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+from core.repositories.human_input_repository import HumanInputFormRepository, HumanInputFormRepositoryImpl
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
+from core.workflow.nodes.human_input.callback import (
+    DifyHITLCallback,
+)
 from core.workflow.system_variables import build_system_variables
+from enums.creator import CreatorUserRole
 from enums.human_input import HumanInputFormStatus
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel
@@ -25,18 +32,14 @@ from graphon.runtime import RuntimeState, VariablePool
 from libs.datetime_utils import naive_utc_now
 from models import Account
 from models.account import AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient
-from models.human_input_contracts import HumanInputFormRepository
 from models.human_input_entities import HumanInputNodeData, UserActionConfig
 from models.model import App, AppMode, IconType
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
-from repositories.human_input.form_repository import HumanInputFormRepositoryImpl
-from services.workflow.execution.adapters.human_input import (
-    DifyHITLCallback,
-)
-from services.workflow.execution.adapters.persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
+from services.file_adapters import build_file_service
+from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
 from services.workflow_run_index import WorkflowRunIndex
 from tests.workflow_test_utils import build_test_graph_init_params
 
@@ -262,6 +265,7 @@ class TestHumanInputResumeNodeExecutionIntegration:
         )
         node_execution_repo = SQLAlchemyWorkflowNodeExecutionRepository(
             session_factory=session_factory,
+            files=build_file_service(session_factory=session_factory),
             tenant_id=self.tenant.id,
             user=self.account,
             app_id=self.app.id,
@@ -296,7 +300,7 @@ class TestHumanInputResumeNodeExecutionIntegration:
         for _ in engine.run():
             continue
 
-    def test_resume_human_input_does_not_create_duplicate_node_execution(self):
+    def test_resume_human_input_does_not_create_duplicate_node_execution(self) -> None:
         execution_id = str(uuid.uuid4())
         runtime_state = _build_runtime_state(
             workflow_execution_id=execution_id,
@@ -305,10 +309,7 @@ class TestHumanInputResumeNodeExecutionIntegration:
             user_id=self.account.id,
         )
         form_repository = HumanInputFormRepositoryImpl(
-            tenant_id=self.tenant.id,
-            app_id=self.app.id,
-            workflow_execution_id=execution_id,
-            sessions=sessionmaker(bind=self.session.get_bind()),
+            tenant_id=self.tenant.id, app_id=self.app.id, workflow_execution_id=execution_id
         )
         paused_graph = _build_graph(
             runtime_state,

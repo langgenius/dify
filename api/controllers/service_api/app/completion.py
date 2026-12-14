@@ -7,10 +7,10 @@ from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.orm import Session
+from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound
 
 import services
 from configs import dify_config
-from controllers.common.errors import InternalServerError, InvalidRequestError, NotFoundError
 from controllers.common.fields import ChatBlockingResponse, CompletionBlockingResponse, SimpleResultResponse
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.app.wraps import with_session
@@ -35,6 +35,7 @@ from controllers.service_api.schema import (
 )
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
+from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
     ModelCurrentlyNotSupportError,
@@ -49,8 +50,7 @@ from libs import helper
 from libs.external_api import error_responses
 from libs.helper import UUIDStrOrEmpty
 from models.model import App, AppMode, EndUser
-from services.app.generation.errors import AgentAppNotPublishedError
-from services.app_generate_service import AppGenerateService
+from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.app_task_service import AppTaskService
 from services.conversation_service import ConversationService
 from services.errors.app import IsDraftWorkflowError, WorkflowIdFormatError, WorkflowNotFoundError
@@ -65,7 +65,7 @@ def _resolve_agent_app_streaming(*, app_mode: AppMode, response_mode: str | None
     if app_mode != AppMode.AGENT:
         return response_mode == "streaming"
     if response_mode == "blocking":
-        raise InvalidRequestError("Agent App only supports streaming response mode.")
+        raise BadRequest("Agent App only supports streaming response mode.")
     return True
 
 
@@ -179,6 +179,7 @@ class CompletionApi(Resource):
     @error_responses(
         AppUnavailableError,
         CompletionRequestError,
+        InvokeRateLimitHttpError,
         ProviderModelCurrentlyNotSupportError,
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
@@ -204,7 +205,10 @@ class CompletionApi(Resource):
                 "- `model_currently_not_support` : Current model unavailable.\n"
                 "- `completion_request_error` : Text generation failed."
             ),
-            429: "`too_many_requests` : Too many concurrent requests for this app.",
+            429: (
+                "- `too_many_requests` : Too many concurrent requests for this app.\n"
+                "- `rate_limit_error` : The Dify Cloud workflow execution quota for this workspace has been reached."
+            ),
             500: "`internal_server_error` : Internal server error.",
         },
     )
@@ -217,6 +221,7 @@ class CompletionApi(Resource):
             200: "Completion created successfully",
             400: "Bad request - invalid parameters",
             401: "Unauthorized - invalid API token",
+            429: "Rate limit exceeded",
             500: "Internal server error",
         }
     )
@@ -230,8 +235,9 @@ class CompletionApi(Resource):
     def post(self, session: Session, app_model: App, end_user: EndUser):
         """Create a completion for the given prompt.
 
-        This endpoint generates a completion based on the provided inputs and query.
-        Supports both blocking and streaming response modes.
+        For a completion app, return a blocking response or an event stream.
+        Before either response starts, workspace quota exhaustion returns 429
+        and model provider invocation failures return 400.
         """
         if app_model.mode != AppMode.COMPLETION:
             raise AppUnavailableError()
@@ -252,9 +258,7 @@ class CompletionApi(Resource):
         args["auto_generate_name"] = False
 
         try:
-            response = AppGenerateService.generate(
-                variables=application_services().workflow_variables,
-                runtime=application_services().workflow_runtime,
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=end_user,
@@ -266,7 +270,7 @@ class CompletionApi(Resource):
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
         except services.errors.conversation.ConversationNotExistsError as caught_error:
-            raise NotFoundError("Conversation Not Exists.") from caught_error
+            raise NotFound("Conversation Not Exists.") from caught_error
         except services.errors.conversation.ConversationCompletedError as caught_error:
             raise ConversationCompletedError() from caught_error
         except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
@@ -280,6 +284,8 @@ class CompletionApi(Resource):
             raise ProviderQuotaExceededError() from caught_error
         except ModelCurrentlyNotSupportError as caught_error:
             raise ProviderModelCurrentlyNotSupportError() from caught_error
+        except InvokeRateLimitError as ex:
+            raise InvokeRateLimitHttpError(ex.description or None) from ex
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
         except ValueError as e:
@@ -445,9 +451,7 @@ class ChatApi(Resource):
                     session=session,
                 )
 
-            response = AppGenerateService.generate(
-                variables=application_services().workflow_variables,
-                runtime=application_services().workflow_runtime,
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=end_user,
@@ -458,14 +462,16 @@ class ChatApi(Resource):
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
+        except ServiceApiEndUserAuthError as error:
+            raise Forbidden(str(error)) from error
         except WorkflowNotFoundError as ex:
-            raise NotFoundError(str(ex)) from ex
+            raise NotFound(str(ex)) from ex
         except IsDraftWorkflowError as ex:
-            raise InvalidRequestError(str(ex)) from ex
+            raise BadRequest(str(ex)) from ex
         except WorkflowIdFormatError as ex:
-            raise InvalidRequestError(str(ex)) from ex
+            raise BadRequest(str(ex)) from ex
         except services.errors.conversation.ConversationNotExistsError as caught_error:
-            raise NotFoundError("Conversation Not Exists.") from caught_error
+            raise NotFound("Conversation Not Exists.") from caught_error
         except services.errors.conversation.ConversationCompletedError as caught_error:
             raise ConversationCompletedError() from caught_error
         except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:

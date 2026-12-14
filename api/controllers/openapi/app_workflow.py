@@ -3,7 +3,7 @@ publishing and versions, and draft environment variables."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from http import HTTPStatus
 from typing import Any, Final
 
@@ -20,6 +20,8 @@ from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
 from controllers.openapi._errors import (
     DraftNotFound,
+    EndUserAuthInTriggerWorkflow,
+    EndUserAuthInWorkflowTool,
     EnvVariableNotFound,
     NodeNotFound,
     RunNotFound,
@@ -59,26 +61,34 @@ from fields.workflow_run_fields import (
     WorkflowRunDetailResponse,
     WorkflowRunNodeExecutionListResponse,
     WorkflowRunNodeExecutionResponse,
+    node_execution_response_source,
     workflow_run_pagination_response_source,
     workflow_run_response_source,
 )
 from graphon.variables import SecretVariable, VariableBase
 from graphon.variables.exc import VariableError
+from libs.datetime_utils import naive_utc_now
 from libs.external_api import error_responses
 from libs.helper import to_timestamp
-from models import AppMode
-from models.workflow import Workflow, WorkflowRun
+from models import App, AppMode
+from models.workflow import Workflow, WorkflowDataError, WorkflowRun
+from services.entities.upload_file import FileUploadActor
 from services.errors.app import IsDraftWorkflowError, WorkflowNotFoundError
 from services.errors.evaluation import (
     EvaluationDisabledError,
     EvaluationEntitlementUnavailableError,
     EvaluationPlanRequiredError,
 )
-from services.workflow.contracts import DraftWorkflowMissingError, WorkflowRecord
 from services.workflow.dsl_import import stored_secret_ids
 from services.workflow.graph_check import CONTAINER_NODE_TYPES, GRAPH_MODES
 from services.workflow.graph_diff import draft_token
+from services.workflow.tool_credentials import (
+    WorkflowToolEndUserAuthError,
+    WorkflowTriggerEndUserAuthError,
+)
 from services.workflow_run_service import WorkflowRunListArgs
+from services.workflow_service import WorkflowService
+from services.workflow_variable_reference_validator import advisory_variable_reference_warning
 
 _RUN_READ_GUARDS: Final = account_app_guards(
     RBACPermission.APP_CREATE_AND_MANAGEMENT, scope=Scope.APPS_READ, roles=None, modes=GRAPH_MODES
@@ -107,6 +117,7 @@ def _require_run(ctx: Context, run_id: str) -> WorkflowRun:
 class AppRunListApi(Resource):
     @endpoint(
         op="get.run",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="List runs of a workflow or advanced-chat app, newest first",
         examples=(
@@ -149,6 +160,7 @@ class AppRunListApi(Resource):
 class AppRunDescribeApi(Resource):
     @endpoint(
         op="describe.run",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="One run: inputs, outputs, error, tokens and timing",
         examples=(Example(title="Read one run", input={"app_id": "<app_id>", "run_id": "<run_id>"}),),
@@ -164,6 +176,7 @@ class AppRunDescribeApi(Resource):
 class AppRunNodeListApi(Resource):
     @endpoint(
         op="get.run.node",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Each node step of a run, to find the one that failed",
         examples=(Example(title="Node steps of one run", input={"app_id": "<app_id>", "run_id": "<run_id>"}),),
@@ -199,12 +212,17 @@ class AppPublishApi(Resource):
     )
     def post(self, ctx: Context, app_id: str, *, body: PublishPayload):
         try:
-            publication, warning = application_services().console_workflows.publish(
-                ctx.request_context,
-                ctx.app.id,
+            workflow = WorkflowService().publish_workflow(
+                session=ctx.session,
+                app_model=ctx.app,
+                account=ctx.account,
                 marked_name=body.marked_name,
                 marked_comment=body.marked_comment,
             )
+        except WorkflowToolEndUserAuthError as exc:
+            raise EndUserAuthInWorkflowTool(str(exc)) from exc
+        except WorkflowTriggerEndUserAuthError as exc:
+            raise EndUserAuthInTriggerWorkflow(str(exc)) from exc
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
         except EvaluationDisabledError as exc:
@@ -213,13 +231,15 @@ class AppPublishApi(Resource):
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:
             raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
-        workflow = application_services().console_workflows.published(ctx.request_context, ctx.app.id)
-        if workflow is None:
-            raise RuntimeError("Published workflow is missing after publication")
+        app_in_session = ctx.session.get(App, ctx.app.id)
+        if app_in_session:
+            app_in_session.workflow_id = workflow.id
+            app_in_session.updated_by = ctx.account.id
+            app_in_session.updated_at = naive_utc_now()
         return PublishResponse(
             version_id=workflow.id,
-            created_at=to_timestamp(publication.created_at),
-            warning=warning,
+            created_at=to_timestamp(workflow.created_at),
+            warning=advisory_variable_reference_warning(workflow.graph),
         )
 
 
@@ -239,17 +259,9 @@ class AppVersionListApi(Resource):
         returns=(HTTPStatus.OK, VersionListResponse, "Version list"),
     )
     def get(self, ctx: Context, app_id: str, *, query: VersionListQuery):
-        """Return one page of published versions, newest first.
-
-        Preconditions:
-            ``query`` has positive page and limit values from the endpoint contract.
-        Postconditions:
-            The draft neither appears nor consumes a page slot, and ``has_more``
-            describes the remaining published versions only.
-        """
-        workflows, has_more = application_services().console_workflows.versions(
-            ctx.request_context,
-            ctx.app.id,
+        workflows, has_more = WorkflowService().get_all_published_workflow(
+            session=ctx.session,
+            app_model=ctx.app,
             page=query.page,
             limit=query.limit,
             user_id=None,
@@ -261,14 +273,7 @@ class AppVersionListApi(Resource):
             limit=query.limit,
             has_more=has_more,
             data=[
-                VersionRow(
-                    id=workflow.id,
-                    marked_name=workflow.marked_name,
-                    marked_comment=workflow.marked_comment,
-                    created_by=workflow.created_by["id"] if workflow.created_by is not None else None,
-                    created_at=to_timestamp(workflow.created_at),
-                    current=workflow.id == ctx.app.workflow_id,
-                )
+                VersionRow.model_validate(workflow).model_copy(update={"current": workflow.id == ctx.app.workflow_id})
                 for workflow in workflows
             ],
         )
@@ -298,14 +303,16 @@ class AppVersionRestoreApi(Resource):
     def post(self, ctx: Context, app_id: str, version_id: str):
         version_id = require_uuid(version_id, not_found=VersionNotFound)
         try:
-            application_services().console_workflows.restore(ctx.request_context, ctx.app.id, version_id)
+            draft = WorkflowService().restore_published_workflow_to_draft(
+                app_model=ctx.app, workflow_id=version_id, account=ctx.account, session=ctx.session
+            )
         except IsDraftWorkflowError as exc:
             raise VersionNotRestorable() from exc
         except WorkflowNotFoundError as exc:
             raise VersionNotFound() from exc
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
-        return RestoreResponse(result="success", draft_hash=_draft_token(require_draft(ctx)))
+        return RestoreResponse(result="success", draft_hash=draft_token(draft))
 
 
 def env_variable_rows(variables: Iterable[VariableBase]) -> list[EnvVariableRow]:
@@ -323,37 +330,22 @@ def env_variable_rows(variables: Iterable[VariableBase]) -> list[EnvVariableRow]
     ]
 
 
-def require_draft(ctx: Context) -> WorkflowRecord:
-    try:
-        return application_services().console_workflows.draft(ctx.request_context, ctx.app.id)
-    except DraftWorkflowMissingError as exc:
-        raise DraftNotFound() from exc
-
-
-class _DraftTokenView:
-    """Expose the immutable workflow projection in the shape the legacy token helper reads."""
-
-    def __init__(self, workflow: WorkflowRecord) -> None:
-        self.graph_dict = workflow.graph
-        self.features_dict = workflow.features
-        self.environment_variables = workflow.environment_variables
-        self.conversation_variables = workflow.conversation_variables
-
-
-def _draft_token(draft: WorkflowRecord) -> str:
-    return draft_token(_DraftTokenView(draft))  # type: ignore[arg-type]
+def require_draft(ctx: Context) -> Workflow:
+    draft = WorkflowService().get_draft_workflow(app_model=ctx.app, session=ctx.session)
+    if draft is None:
+        raise DraftNotFound()
+    return draft
 
 
 def _patch_env(ctx: Context, *, upserts: list[VariableBase], deletions: list[str]) -> None:
     try:
-        application_services().console_workflow_variables.update_environment(
-            ctx.request_context,
-            ctx.app.id,
-            [variable.model_dump(mode="json") for variable in upserts],
-            deleted_ids=deletions,
+        WorkflowService().patch_draft_workflow_environment_variables(
+            app_model=ctx.app,
+            environment_variables=upserts,
+            deleted_environment_variable_ids=deletions,
+            account=ctx.account,
+            session=ctx.session,
         )
-    except DraftWorkflowMissingError as exc:
-        raise DraftNotFound() from exc
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
 
@@ -436,41 +428,43 @@ def _node_run_guards(mode: AppMode) -> tuple[Requirement, ...]:
 def run_draft_node(
     ctx: Context, node_id: str, *, inputs: dict[str, Any], query: str, files: UploadParts | None = None
 ) -> WorkflowRunNodeExecutionResponse:
+    workflow_service = WorkflowService()
     draft = require_draft(ctx)
     try:
-        nodes = draft.graph.get("nodes")
-        if not isinstance(nodes, list):
-            raise LookupError
-        node = next(node for node in nodes if isinstance(node, Mapping) and node.get("id") == node_id)
-        data = node.get("data")
-        if not isinstance(data, Mapping):
-            raise LookupError
-        node_type = data.get("type")
-        if not isinstance(node_type, str):
-            raise LookupError
-    except (LookupError, StopIteration) as exc:
+        node = draft.get_node_config_by_id(node_id)
+    except WorkflowDataError as exc:
         raise NodeNotFound() from exc
-    if node_type in CONTAINER_NODE_TYPES:
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    if Workflow.get_node_type_from_node_config(node) in CONTAINER_NODE_TYPES:
         raise BadRequest("Loop and iteration nodes can't run alone; test them with a full draft run")
+    actor = FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role)
+    tenant_id = ctx.workspace.id
     if files:
         end_read_transaction(ctx.session)
-    user_inputs = merge_files(inputs, files, ctx.caller)
+    user_inputs = merge_files(inputs, files, actor=actor, tenant_id=tenant_id)
     try:
-        execution = application_services().console_workflows.run_node(
-            ctx.request_context,
-            ctx.app.id,
-            node_id,
-            {"inputs": user_inputs, "query": query},
+        execution = workflow_service.run_draft_workflow_node(
+            knowledge_retrieval=application_services().knowledge.retrieval,
+            app_model=ctx.app,
+            draft_workflow=draft,
+            node_id=node_id,
+            user_inputs=user_inputs,
+            account=ctx.account,
+            query=query,
         )
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
-    return WorkflowRunNodeExecutionResponse.model_validate(execution)
+    return WorkflowRunNodeExecutionResponse.model_validate(
+        node_execution_response_source(execution, session=ctx.session), from_attributes=True
+    )
 
 
 @openapi_ns.route("/apps/<string:app_id>/draft/workflow/nodes/<string:node_id>:run")
 class WorkflowDraftNodeRunApi(Resource):
     @endpoint(
         op="test.node.workflow",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Test one node of a workflow draft, reusing what the last draft run saved",
         examples=(
@@ -492,6 +486,7 @@ class WorkflowDraftNodeRunApi(Resource):
 class AdvancedChatDraftNodeRunApi(Resource):
     @endpoint(
         op="test.node.advanced_chat",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Test one node of an advanced-chat draft, reusing what the last draft run saved",
         examples=(Example(title="Test a node", input={"app_id": "<app_id>", "node_id": "<node_id>", "query": "Hi"}),),

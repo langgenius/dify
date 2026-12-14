@@ -33,7 +33,6 @@ from core.app.entities.queue_entities import (
     QueueWorkflowStartedEvent,
     QueueWorkflowSucceededEvent,
 )
-from core.rag.entities import RetrievalSourceMetadata
 from core.workflow.agent_log_events import NodeRunAgentLogEvent
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, PauseReason
 from core.workflow.nodes.human_input_v2.events import (
@@ -75,6 +74,7 @@ from graphon.entities.pause_reason import HitlRequired
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey
 from graphon.variables.factory import build_segment
 from models.human_input_contracts import HumanInputFormRecord
+from services.knowledge.entities.citation import RetrievalSourceMetadata
 from services.workflow.execution.adapters.human_input import DifyHITLCallback
 from services.workflow.execution.adapters.human_input_events import resolve_human_input_node_id
 from services.workflow.execution.contracts import WorkflowRunEntry
