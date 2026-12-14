@@ -5,19 +5,16 @@ from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
-from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
 from dify_trace_sdk.provider import SendResult
-from sqlalchemy import Table, create_engine, event, select
+from sqlalchemy import Table, create_engine, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session, sessionmaker
 
-from adapters.external_agents.control_adapters import DifyExternalIconURLs
 from enums.account import TenantAccountRole
 from extensions.storage.storage_type import StorageType
-from graphon.file.helpers import verify_file_signature
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin
 from models.agent import WorkflowAgentNodeBinding
@@ -44,14 +41,12 @@ from models.external_agent_trace import (
     ExternalAgentTraceUsageSummary,
     ExternalAgentTracingConfig,
 )
-from models.model import App, AppMode, IconType, Message, TraceAppConfig, UploadFile
-from repositories.external_agents.asset_repository import ExternalAssetRepository
+from models.model import App, AppMode, Message, TraceAppConfig, UploadFile
 from repositories.external_agents.observability_repository import (
     DatabaseExternalObservationAccess,
     ExternalObservabilityRepository,
 )
 from services.external_agents.contracts import ExternalAgentForbiddenError, ExternalAgentNotFoundError
-from services.external_agents.icons import ExternalIconResolver
 from services.external_agents.io_contracts import FileScope, JsonObject, StoredFile
 from services.external_agents.observability import (
     ExternalObservabilityService,
@@ -67,7 +62,6 @@ from services.external_agents.retention import ExternalDeletionKind, ExternalDel
 from services.external_agents.traceability import ReportedCallUsage, TraceabilityNormalizer, TraceLimits, TraceState
 from services.external_agents.tracing_config import ExternalTraceDeliveryService, build_external_trace
 from services.rbac.contracts import MyPermissionsResponse, ResourcePermissionKeys, ResourcePermissionSnapshot
-from tests.helpers.unit.model_factories import make_upload_file
 
 if TYPE_CHECKING:
     from extensions.ext_application_services import ApplicationServices
@@ -290,11 +284,7 @@ def services(
     return (
         repository,
         ExternalObservabilityService(
-            store=repository,
-            access=access,
-            normalizer=TraceabilityNormalizer(TraceLimits()),
-            secrets=Secrets(),
-            icons=ExternalIconResolver(ExternalAssetRepository(session_factory=sessions), DifyExternalIconURLs()),
+            store=repository, access=access, normalizer=TraceabilityNormalizer(TraceLimits()), secrets=Secrets()
         ),
         access,
         permissions,
@@ -363,57 +353,6 @@ def test_record_duplicate_enrichment_conflict_and_owned_read(sessions: sessionma
         repository.owner(tenant_id=OTHER, invocation_id=identifier, now=NOW)
     with pytest.raises(ObservationAccessDeniedError):
         service.trace(CONTEXT._replace(account_id=NORMAL), identifier, TraceQuery(), now=NOW)
-
-
-def test_monitoring_batches_current_icons_for_authorized_historical_apps(sessions: sessionmaker[Session]) -> None:
-    """Out-of-window calls still identify Apps, with no URL for an unowned upload."""
-    invocation(sessions)
-    invocation(sessions, app_id=APP2)
-    _, service, _, permissions = services(sessions)
-    owned, foreign = uid(), uid()
-    with sessions.begin() as session:
-        for app_id, file_id, tenant_id in ((APP, owned, TENANT), (APP2, foreign, OTHER)):
-            session.add(make_upload_file(file_id=file_id, tenant_id=tenant_id, created_by=ACTOR, mime_type="image/png"))
-            app = required(session.get(App, app_id), App)
-            app.icon_type, app.icon, app.icon_background = IconType.IMAGE, file_id, "#E0EAFF"
-    reads: list[object] = []
-
-    def capture(
-        _connection: object, _cursor: object, statement: str, parameters: object, _context: object, _many: bool
-    ) -> None:
-        if "FROM upload_files" in statement:
-            reads.append(parameters)
-
-    query = MonitoringQuery(start=NOW - timedelta(days=2), end=NOW - timedelta(days=1))
-    engine = sessions.kw["bind"]
-    event.listen(engine, "before_cursor_execute", capture)
-    try:
-        assert service.monitoring(CONTEXT._replace(account_id=NORMAL), AGENT, query, now=NOW).apps is None
-        assert not reads
-        result = service.monitoring(CONTEXT, AGENT, query, now=NOW)
-        assert result.summary.calls == 0
-        assert result.apps is not None
-        apps = {app["id"]: app for app in result.apps}
-        assert len(reads) == 1
-        assert "icon_url" not in apps[APP2]
-        assert apps[APP]["icon"] == owned
-        assert apps[APP]["icon_background"] == "#E0EAFF"
-        signature = parse_qs(urlsplit(apps[APP]["icon_url"]).query)
-        assert verify_file_signature(
-            upload_file_id=owned,
-            timestamp=signature["timestamp"][0],
-            nonce=signature["nonce"][0],
-            sign=signature["sign"][0],
-        )
-        permissions.allowed = frozenset({APP})
-        filtered = service.monitoring(CONTEXT._replace(account_id=EDITOR), AGENT, query, now=NOW)
-        assert filtered.apps is not None
-        assert len(filtered.apps) == 1
-        assert filtered.apps[0]["icon_url"] != apps[APP]["icon_url"]
-        assert len(reads) == 2
-        assert foreign not in str(reads[-1])
-    finally:
-        event.remove(engine, "before_cursor_execute", capture)
 
 
 def test_zero_usage_delta_and_identical_permission_scope(sessions: sessionmaker[Session]) -> None:

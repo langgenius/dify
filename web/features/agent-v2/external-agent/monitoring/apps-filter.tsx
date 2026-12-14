@@ -1,4 +1,5 @@
 import type { MonitoringApps } from './data'
+import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
@@ -10,7 +11,11 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
-import AppIcon from '@/app/components/base/app-icon'
+
+const appTypeIcons: Record<string, string> = {
+  workflow: 'i-ri-exchange-2-line',
+  'advanced-chat': 'i-custom-vender-line-app-types-chatflow',
+}
 
 export function MonitoringAppsFilter({
   apps,
@@ -23,14 +28,14 @@ export function MonitoringAppsFilter({
 }) {
   const { t } = useTranslation(['agentRoster'])
   const items = [
-    { value: 'all', label: t(($) => $['external.monitoring.allApps']), app: undefined },
+    { value: 'all', label: t(($) => $['external.monitoring.allApps']), icon: undefined },
     ...apps.flatMap((app) =>
       app.id && app.name
         ? [
             {
               value: app.id,
               label: app.name,
-              app,
+              icon: app.type && appTypeIcons[app.type],
             },
           ]
         : [],
@@ -52,12 +57,8 @@ export function MonitoringAppsFilter({
       <SelectContent className="w-65">
         {items.map((item) => (
           <SelectItem key={item.value} value={item.value} className="gap-2 system-md-regular">
-            {item.app && (
-              <AppIcon
-                size="xs"
-                icon={item.app}
-                fallback={{ content: item.app.type === 'workflow' ? '🔄' : '💬' }}
-              />
+            {item.icon && (
+              <span aria-hidden className={cn('size-4 shrink-0 text-text-accent', item.icon)} />
             )}
             <SelectItemText>{item.label}</SelectItemText>
             <SelectItemIndicator />

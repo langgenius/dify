@@ -12,7 +12,6 @@ from celery import current_app as celery_app
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.external_agents.call_usage import MetadataCallUsageProof
-from adapters.external_agents.control_adapters import DifyExternalIconURLs
 from adapters.external_agents.files import DifyFileAdapter, RemoteFileRequester
 from adapters.external_agents.gateway import A2AGateway
 from adapters.external_agents.runtime_io import ExternalOutputNormalizer, ExternalRequestPartsBuilder
@@ -36,7 +35,6 @@ from repositories.external_agents.runtime_repository import ExternalRuntimeRepos
 from services.external_agents.contracts import ExternalAgentLimits
 from services.external_agents.execution_usage import ExternalExecutionUsageQuery
 from services.external_agents.file_profile import FILE_MODES, FileLimits, supported_input_file_types
-from services.external_agents.icons import ExternalIconResolver
 from services.external_agents.invocation_service import ExternalInvocationService
 from services.external_agents.observability import (
     ExternalObservabilityService,
@@ -279,7 +277,6 @@ def _build_runtime(
     observations = ExternalObservabilityRepository(sessions=sessions, limits=trace_limits)
     observation_service = ExternalObservabilityService(
         store=observations,
-        icons=ExternalIconResolver(assets, DifyExternalIconURLs()),
         access=observation_access,
         normalizer=TraceabilityNormalizer(trace_limits),
         secrets=ConnectionTraceSecretReader(sessions=sessions, codec=codec),
@@ -367,7 +364,7 @@ def build_external_agent_services(
     files: FileService,
 ) -> ExternalAgentServices:
     """Compose the public control plane on the same durable runtime as the worker."""
-    from adapters.external_agents.control_adapters import WorkspaceExternalAssetAccess
+    from adapters.external_agents.control_adapters import DifyExternalIconURLs, WorkspaceExternalAssetAccess
     from adapters.external_agents.test_file_urls import DifyTestFileURLSigner
     from adapters.external_agents.test_files import ExternalTestFileUpload
     from adapters.external_agents.workflow_access import ExternalWorkflowBindingAccess

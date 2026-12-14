@@ -280,10 +280,6 @@ and times out for the customers with real data.
 `test_document_page_load_is_bounded_and_serialization_performs_no_queries`;
 `api/tests/unit_tests/controllers/mcp/test_knowledge_agent.py` ›
 `test_a_tool_call_costs_two_statements_and_two_permission_lookups`.
-The External Agent monitoring test in
-`api/tests/unit_tests/repositories/external_agents/test_observability_repository.py` ›
-`test_monitoring_batches_current_icons_for_authorized_historical_apps` checks that resolving
-multiple app icons uses a single workspace-scoped upload query.
 
 ### DIFY-DATA-10 — SQL and migrations run on every supported database
 

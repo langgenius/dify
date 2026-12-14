@@ -825,11 +825,6 @@ class ExternalObservabilityRepository:
             ]
 
     def apps(self, *, tenant_id: str, agent_id: str, scope: MonitoringScope) -> Sequence[Mapping[str, str]]:
-        """Read current labels and icons for authorized historical or bound Apps.
-
-        The admitted scope filters the same tenant-owned rows before any image
-        resolution. Unset fields are omitted from the string-only projection.
-        """
         with self._sessions() as session:
             historical = select(ExternalAgentInvocation.app_id).where(
                 ExternalAgentInvocation.tenant_id == tenant_id,
@@ -839,22 +834,15 @@ class ExternalObservabilityRepository:
             bound = select(WorkflowAgentNodeBinding.app_id).where(
                 WorkflowAgentNodeBinding.tenant_id == tenant_id, WorkflowAgentNodeBinding.agent_id == agent_id
             )
-            stmt = select(App.id, App.name, App.mode, App.icon_type, App.icon, App.icon_background).where(
+            stmt = select(App.id, App.name, App.mode).where(
                 App.tenant_id == tenant_id, or_(App.id.in_(historical), App.id.in_(bound))
             )
             if scope.app_ids is not None:
                 stmt = stmt.where(App.id.in_(scope.app_ids))
-            apps = []
-            for identifier, name, mode, icon_type, icon, background in session.execute(stmt.order_by(App.name, App.id)):
-                app = {"id": identifier, "name": name, "type": str(mode)}
-                if icon_type is not None:
-                    app["icon_type"] = str(icon_type)
-                if icon is not None:
-                    app["icon"] = icon
-                if background is not None:
-                    app["icon_background"] = background
-                apps.append(app)
-            return apps
+            return [
+                {"id": identifier, "name": name, "type": str(mode)}
+                for identifier, name, mode in session.execute(stmt.order_by(App.name, App.id))
+            ]
 
     def metric_buckets(
         self, *, tenant_id: str, agent_id: str, scope: MonitoringScope, query: MonitoringQuery, now: datetime

@@ -16,7 +16,6 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, ConfigDict, Field
 
 from machinery.context import RequestContext
-from services.external_agents.icons import ExternalIconResolver
 from services.external_agents.traceability import (
     ExternalTraceStep,
     NormalizedExternalTrace,
@@ -212,7 +211,7 @@ class ExternalObservationStore(Protocol):
         ...
 
     def apps(self, *, tenant_id: str, agent_id: str, scope: MonitoringScope) -> Sequence[Mapping[str, str]]:
-        """Return authorized Apps and current unsigned icon metadata even in a period with no calls."""
+        """Return authorized associated Apps even when the selected period has no calls."""
         ...
 
 
@@ -281,10 +280,8 @@ class ExternalObservabilityService:
         access: ExternalObservationAccess,
         normalizer: TraceabilityNormalizer,
         secrets: TraceSecretReader,
-        icons: ExternalIconResolver,
     ) -> None:
         self._store, self._access, self._normalizer, self._secrets = store, access, normalizer, secrets
-        self._icons = icons
 
     def record_trace(
         self, *, tenant_id: str, invocation_id: str, payload: object, source_id: str, received_at: datetime
@@ -357,8 +354,7 @@ class ExternalObservabilityService:
     ) -> MonitoringResult:
         """Return four metrics and gap-filled dates over one trusted App scope.
 
-        Normal requests cannot select or enumerate Apps. Only visible Apps can
-        receive a fresh workspace-owned image URL. No current binding join
+        Normal requests cannot select or enumerate Apps. No current binding join
         may reassign historical Invocations. Date windows are inclusive/exclusive.
         """
         scope = self._access.monitor(context, agent_id)
@@ -380,16 +376,9 @@ class ExternalObservabilityService:
         first, last = start.astimezone(zone).date(), (end - timedelta(microseconds=1)).astimezone(zone).date()
         dates = [first + timedelta(days=index) for index in range((last - first).days + 1)]
         days = tuple(MonitoringDay(day, aggregate_buckets([row for row in rows if row.date == day])) for day in dates)
-        apps = None
-        if not scope.normal_aggregate:
-            visible = self._store.apps(tenant_id=context.active_workspace_id, agent_id=agent_id, scope=scope)
-            urls = self._icons.image_urls(
-                context.active_workspace_id, ((app.get("icon_type"), app.get("icon")) for app in visible)
-            )
-            apps = tuple(
-                {**app, "icon_url": urls[app["icon"]]}
-                if app.get("icon_type") == "image" and app.get("icon") in urls
-                else app
-                for app in visible
-            )
+        apps = (
+            None
+            if scope.normal_aggregate
+            else tuple(self._store.apps(tenant_id=context.active_workspace_id, agent_id=agent_id, scope=scope))
+        )
         return MonitoringResult(aggregate_buckets(rows), days, apps)

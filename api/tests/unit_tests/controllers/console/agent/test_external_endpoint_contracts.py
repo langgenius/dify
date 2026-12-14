@@ -233,18 +233,6 @@ def test_reference_http_contract_returns_latest_app_icons_and_refreshable_image_
         "icon_background": "#FFF2CC",
         "icon_url": None,
     }
-    query = "?start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&timezone=UTC"
-    monitoring = wire(invoke(endpoint_domain, ExternalAgentMonitoringApi, "get", agent_id=UUID(agent_id), query=query))
-    assert monitoring["apps"] == [
-        {
-            "id": app_id,
-            "name": "Test App",
-            "type": "workflow",
-            "icon_type": "emoji",
-            "icon": "🔎",
-            "icon_background": "#FFF2CC",
-        }
-    ]
     with sessions.begin() as session:
         stored_app = session.get(App, app_id)
         assert stored_app is not None
