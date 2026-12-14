@@ -35,13 +35,15 @@ const filledAt = 2.7
 const toRunFrom = 3
 const runFrom = 4.05
 const succeededFrom = 5.15
+/** The pan to the result waits a beat, so the switch to success reads before the camera moves. */
+const toResultsFrom = 5.5
 const cutSeconds = 0.6
 /** A 16:9 browser viewport at real size; the camera supplies the close-ups. */
 const stage = { width: 1280, height: 720 }
 const zoom = 2.2
 const script: SceneScript<'test' | 'example' | 'run'> = {
   stage,
-  duration: 7.4,
+  duration: 7.8,
   path: [
     [0, { x: 0.5, y: 0.72 }],
     [0.75, 'test'],
@@ -104,7 +106,7 @@ const shots: readonly (readonly [seconds: number, shot: Shot])[] = [
   [0, 'wide'],
   [zoomFrom, 'task'],
   [toRunFrom, 'run'],
-  [succeededFrom, 'results'],
+  [toResultsFrom, 'results'],
 ]
 
 /**
@@ -313,7 +315,7 @@ function TestDrawer() {
                 defaultValue={filled ? sampleAgent.request : ''}
                 placeholder={t(($) => $['external.overview.testRequestPlaceholder'])}
                 className={cn(
-                  running
+                  ran
                     ? 'field-sizing-content h-auto min-h-0 resize-none bg-components-input-bg-disabled text-text-secondary'
                     : 'h-30 min-h-30 resize-y',
                   !ran && sceneFocusRingClassName,
@@ -339,7 +341,7 @@ function TestDrawer() {
               </div>
             )}
           </div>
-          {!running && (
+          {!ran && (
             <Fieldset>
               <FieldsetLegend className="mb-1 py-1 system-xs-medium">
                 {t(($) => $['external.overview.attachments'])}
@@ -394,7 +396,10 @@ function TestDrawer() {
             )}
           </Button>
           {ran && (
-            <div className="mt-2 shrink-0">
+            <div
+              key={running ? 'running' : 'succeeded'}
+              className="mt-2 shrink-0 motion-safe:transition-opacity motion-safe:duration-300 motion-safe:starting:opacity-0"
+            >
               <TestAgentResults
                 run={running ? runningRun : succeededRun}
                 tab="result"
