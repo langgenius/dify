@@ -169,6 +169,8 @@
   "results.status.failed": "Niet geslaagd",
   "results.status.passed": "Geslaagd",
   "results.title": "Testdetails",
+  "testRunGuidance.action": "Naar Evaluatie",
+  "testRunGuidance.description": "Test meerdere cases tegelijk en zie welke uitvoer aan je criteria voldoet.",
   "title": "Evaluatie",
   "unpublishedPreview.agents.description": "Evaluatie draait alleen op gepubliceerde agenten.",
   "unpublishedPreview.agents.title": "Publiceer je agent voordat je de evaluatie instelt.",

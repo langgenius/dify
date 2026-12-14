@@ -103,6 +103,9 @@ it('releases the selected resource on Cancel and opens a fresh image session', a
   await page.getByRole('tab', { name: 'app.iconPicker.image' }).click()
   await expect.element(page.getByRole('button', { name: 'common.imageInput.browse' })).toBeVisible()
   await expect
+    .element(page.getByRole('button', { name: 'common.imageInput.browse' }))
+    .toHaveAccessibleDescription('common.imageInput.supportedFormats')
+  await expect
     .element(page.getByRole('button', { name: 'app.iconPicker.ok' }))
     .not.toBeInTheDocument()
 })
@@ -118,6 +121,11 @@ it('invalidates an unreadable image and lets a replacement be saved', async () =
     .element(page.getByRole('button', { name: 'app.iconPicker.ok' }))
     .not.toBeInTheDocument()
   await expect.element(page.getByRole('button', { name: 'common.imageInput.browse' })).toBeVisible()
+  await expect
+    .element(page.getByRole('button', { name: 'common.imageInput.browse' }))
+    .toHaveAccessibleDescription(
+      'common.imageInput.supportedFormats common.imageUploader.uploadFromComputerReadError',
+    )
   await uploadImage(createGifFile())
   await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
   await page.getByRole('button', { name: 'app.iconPicker.ok' }).click()
