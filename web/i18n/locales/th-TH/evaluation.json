@@ -169,6 +169,8 @@
   "results.status.failed": "ไม่ผ่าน",
   "results.status.passed": "ผ่าน",
   "results.title": "รายละเอียดการทดสอบ",
+  "testRunGuidance.action": "ไปที่การประเมิน",
+  "testRunGuidance.description": "ทดสอบหลายกรณีพร้อมกันและดูว่าเอาต์พุตใดตรงตามเกณฑ์ของคุณ",
   "title": "การประเมิน",
   "unpublishedPreview.agents.description": "การประเมินทำงานกับตัวแทนที่เผยแพร่แล้วเท่านั้น",
   "unpublishedPreview.agents.title": "เผยแพร่ตัวแทนของคุณก่อนตั้งค่าการประเมิน",
