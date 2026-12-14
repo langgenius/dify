@@ -24,6 +24,8 @@ from core.workflow.variable_pool_initializer import (
 )
 from enums.human_input import HumanInputFormStatus
 from graphon.engine_events import EngineEvent, GraphRunFailedEvent
+
+# pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.entities.pause_reason import HitlRequired
 from graphon.enums import WorkflowType
 from graphon.graph import Graph
@@ -214,6 +216,7 @@ class PipelineRunner:
     def publish_human_input_results(
         self,
         workflow_entry: WorkflowRunEntry,
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         pending_forms: Mapping[str, HitlRequired],
         forms: Mapping[str, HumanInputFormRecord],
         published_form_ids: set[str],

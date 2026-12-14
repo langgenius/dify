@@ -260,6 +260,8 @@ colour is unreadable in dark mode.
 **Evidence.**
 
 - `web/AGENTS.md` › Package Contracts; `web/docs/landmarks.md`.
+- `a4047a3880a` feat: connect external A2A agents (#47361) — app links in a popover lacked
+  menu navigation and a modal test drawer blocked interaction with the agent overview.
 - `47b92be2c68` fix(web): drop redundant cursor-pointer and turn click-only divs into buttons
   (SNP-1321) (#47478).
 - `ac7364bef46` refactor(web): replace fake-menu popovers with Menu and drop redundant open state
