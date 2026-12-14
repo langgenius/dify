@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { EventEmitterValue } from '@/context/event-emitter'
 import { act, fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -9,21 +9,14 @@ import {
 import { fullWorkflowAccessControl } from '@/app/components/workflow/hooks-store/store'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
-import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createRagPipelineSliceSlice } from '../../../store'
 import { RunMode } from '../run-mode'
 
 // Start and stop are provided by the pipeline hooks through the hooks store.
 const mockHandleWorkflowStartRunInWorkflow = vi.fn()
 const mockHandleStopRun = vi.fn()
-
-let emitWorkflowEvent: ((event: { type: string }) => void) | undefined
-const EmitterProbe = ({ children }: { children: ReactNode }) => {
-  const { eventEmitter } = useEventEmitterContextContext()
-  emitWorkflowEvent = (event) => eventEmitter?.emit(event)
-  return children
-}
 
 const pressRunShortcut = () => {
   const event = new KeyboardEvent('keydown', {
@@ -41,13 +34,12 @@ const pressRunShortcut = () => {
 const renderRunMode = ({
   initialStoreState = {},
   canRun = true,
-}: { initialStoreState?: Record<string, unknown>; canRun?: boolean } = {}) =>
-  renderWorkflowComponent(
-    <EventEmitterContextProvider>
-      <EmitterProbe>
-        <RunMode />
-      </EmitterProbe>
-    </EventEmitterContextProvider>,
+}: { initialStoreState?: Record<string, unknown>; canRun?: boolean } = {}) => {
+  const eventEmitter = new EventEmitter<EventEmitterValue>()
+  const view = renderWorkflowComponent(
+    <ContextSelectorProvider context={EventEmitterContext} value={{ eventEmitter }}>
+      <RunMode />
+    </ContextSelectorProvider>,
     {
       resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
       injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
@@ -59,6 +51,8 @@ const renderRunMode = ({
       },
     },
   )
+  return { ...view, eventEmitter }
+}
 
 describe('RunMode', () => {
   beforeEach(() => {
@@ -117,9 +111,9 @@ describe('RunMode', () => {
     })
 
     it('stops the current task when another panel requests a workflow stop', () => {
-      renderRunMode({ initialStoreState: running })
+      const { eventEmitter } = renderRunMode({ initialStoreState: running })
 
-      act(() => emitWorkflowEvent?.({ type: EVENT_WORKFLOW_STOP }))
+      act(() => eventEmitter.emit({ type: EVENT_WORKFLOW_STOP }))
 
       expect(mockHandleStopRun).toHaveBeenCalledExactlyOnceWith('task-1')
     })
