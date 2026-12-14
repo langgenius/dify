@@ -188,6 +188,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
 
           <SearchInput
             aria-label={t(($) => $['agentDetail.logs.filters.search.label'])}
+            clearIcon="circle"
             value={keyword}
             placeholder={t(($) => $['agentDetail.logs.filters.search.placeholder'])}
             className="max-w-50 min-w-24 flex-1"

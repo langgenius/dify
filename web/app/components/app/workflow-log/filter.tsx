@@ -67,6 +67,7 @@ export default function Filter({
       />
       <SearchInput
         className="max-w-50 min-w-24 flex-1"
+        clearIcon="circle"
         value={queryParams.keyword ?? ''}
         placeholder={t(($) => $['operation.search'], { ns: 'common' })}
         onValueChange={(keyword) => setQueryParams({ ...queryParams, keyword })}
