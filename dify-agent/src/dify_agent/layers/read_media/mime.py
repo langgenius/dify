@@ -1,4 +1,7 @@
-"""Pure MIME normalization shared by media inspection and the API model gateway."""
+"""Media constraints shared by media inspection and the API model gateway."""
+
+MAX_VISION_BYTES = 10 * 1024 * 1024
+VISION_MIME_TYPES = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
 
 _MIME_ALIASES = {
     "image/jpg": "image/jpeg",

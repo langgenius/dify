@@ -2,7 +2,7 @@
 
 import logging
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Protocol
 
 from core.credit_usage import CreditUsageCreatedBy
@@ -22,9 +22,11 @@ from services.errors.knowledge_retrieval import (
 from services.knowledge.admission.application import DatasetAdmissionLimits
 from services.knowledge.admission.limits import KnowledgeApiRateLimitExceededError
 from services.knowledge.entities.inner_retrieval import (
+    InnerKnowledgeRetrieveCaller,
     InnerKnowledgeRetrieveRequest,
     InnerKnowledgeRetrieveResult,
     InnerKnowledgeRetrieveUsage,
+    InnerKnowledgeSource,
 )
 from services.knowledge.entities.metadata import Condition, MetadataFilteringCondition
 from services.knowledge.entities.retrieval import (
@@ -33,6 +35,8 @@ from services.knowledge.entities.retrieval import (
     KnowledgeRetrievalTrace,
     RetrievableDataset,
     RetrievalMode,
+    RetrievedAttachment,
+    Source,
 )
 from services.knowledge.retrieval.candidate_search import CandidateSearch, CandidateSearchResult, DatasetDocumentFilter
 from services.knowledge.retrieval.metadata_filtering import MetadataFilterPlan, MetadataFilterPlanner
@@ -264,8 +268,8 @@ class KnowledgeRetrievalApplicationService:
 
 
 class InnerKnowledgeRetrievalScope(Protocol):
-    def validate_inner_retrieval_scope(self, *, tenant_id: str, app_id: str, dataset_ids: list[str]) -> None:
-        """Validate ownership and release the read session before returning."""
+    def validate_inner_retrieval_scope(self, *, tenant_id: str, app_id: str, dataset_ids: list[str]) -> bool:
+        """Validate ownership and release the read session; only a persisted Agent App returns True."""
         ...
 
 
@@ -276,12 +280,24 @@ class InnerKnowledgeRetrievalService:
     policy. The retrieval application owns dataset and document availability.
     """
 
-    def __init__(self, *, scope: InnerKnowledgeRetrievalScope, retrieval: KnowledgeRetriever) -> None:
+    def __init__(
+        self,
+        *,
+        scope: InnerKnowledgeRetrievalScope,
+        retrieval: KnowledgeRetriever,
+        issue_images: Callable[
+            [InnerKnowledgeRetrieveCaller, list[Source], tuple[RetrievedAttachment, ...]], list[InnerKnowledgeSource]
+        ]
+        | None = None,
+    ) -> None:
+        """Bind trusted scope and retrieval ports; without an issuer the bridge returns ordinary sources."""
         self._scope = scope
         self._retrieval = retrieval
+        self._issue_images = issue_images
 
     def retrieve(self, context: RequestContext, request: InnerKnowledgeRetrieveRequest) -> InnerKnowledgeRetrieveResult:
-        self._scope.validate_inner_retrieval_scope(
+        """Validate admitted claims, retrieve, then project only finalized Agent App images into run handles."""
+        is_agent_app = self._scope.validate_inner_retrieval_scope(
             tenant_id=request.caller.tenant_id,
             app_id=request.caller.app_id,
             dataset_ids=request.dataset_ids,
@@ -296,7 +312,9 @@ class InnerKnowledgeRetrievalService:
                 },
             )
             return InnerKnowledgeRetrieveResult(
-                results=result.sources,
+                results=self._issue_images(request.caller, result.sources, result.attachments)
+                if is_agent_app and self._issue_images is not None
+                else [InnerKnowledgeSource.model_validate(source) for source in result.sources],
                 usage=InnerKnowledgeRetrieveUsage.model_validate(jsonable_encoder(result.usage)),
             )
         except RateLimitExceededError as error:

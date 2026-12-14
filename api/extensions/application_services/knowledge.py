@@ -86,6 +86,7 @@ from services.knowledge.retrieval.application import (
 )
 from services.knowledge.retrieval.candidate_search import CandidateSearch
 from services.knowledge.retrieval.finalization import KnowledgeRetrievalFinalizer
+from services.knowledge.retrieval.image_references import issue_knowledge_image_references
 from services.knowledge.retrieval.metadata_filtering import MetadataFilterPlanner
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.knowledge.segments.adapters import (
@@ -265,6 +266,7 @@ def build_knowledge_services(
         inner_retrieval=InnerKnowledgeRetrievalService(
             scope=SQLAlchemyInnerKnowledgeRetrievalScope(session_factory=database_client),
             retrieval=retrieval,
+            issue_images=issue_knowledge_image_references,
         ),
         admission=DatasetAdmissionService(
             datasets=datasets,

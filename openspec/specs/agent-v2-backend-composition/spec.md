@@ -61,13 +61,44 @@ A configured plugin or core tool limit SHALL apply to the underlying operation w
 
 ### Requirement: Supply Eager Retrieval as User Context
 
-For standard knowledge retrieval, user-query sets SHALL supply results as user context before model invocation. The backend SHALL reuse restored eager results when set IDs, queries, dataset selections, retrieval options and metadata filters are unchanged, and refresh them when those inputs change.
+For standard knowledge retrieval, user-query sets SHALL supply results as user context before model invocation. The backend SHALL reuse restored eager results when set IDs, queries, dataset selections, retrieval options and metadata filters are unchanged, except for results with run-scoped images. It SHALL refresh results when those inputs change.
 
 #### Scenario: Change the query while reusing a session snapshot
 
 - **GIVEN** the snapshot contains eager results for a standard knowledge set
 - **WHEN** a new run restores that snapshot but supplies a different query for the set
 - **THEN** it retrieves with the new query and supplies the current result as user context, not the cached result for the old query
+
+#### Scenario: Restore an illustrated eager result
+
+- **GIVEN** a new run restores both an illustrated result and a text-only result for unchanged sets
+- **WHEN** the Agent App assembles user context
+- **THEN** it refreshes the illustrated set for the current run, even if grants were temporarily unavailable, and reuses the text-only set
+
+### Requirement: Expose Retrieved Images In Agent Apps
+
+For standard eager and on-demand knowledge retrieval the Agent App SHALL associate each authorized image with its hit using a short-lived opaque reference. It SHALL preserve text-only observations and keep file locators and image bytes out of the image references. Display and visual analysis SHALL be independent.
+
+#### Scenario: Retrieve images with distinct hits
+
+- **GIVEN** two hits contain different images and a third contains only text
+- **WHEN** the model receives the retrieval observation
+- **THEN** each image reference and its available label appear only under its own hit and the third hit retains its existing text
+
+#### Scenario: Show a selected knowledge image
+
+- **WHEN** the model includes a valid image marker on a standalone line of the final answer
+- **THEN** the Agent App displays the selected image inline with its available caption and page, without requiring visual analysis
+
+#### Scenario: Inspect a retrieved image
+
+- **WHEN** the model requests visual analysis of a valid knowledge reference with `read_media`
+- **THEN** the referenced image is delivered as multimodal input to a vision-capable model, not just as a preview link
+
+#### Scenario: Reject an unavailable knowledge image
+
+- **WHEN** a reference expires, belongs to another caller, conversation or run, or no longer grants access to the image
+- **THEN** it supplies neither a preview nor model pixels and the original retrieved text remains usable
 
 ### Requirement: Search Generated Queries On Demand
 

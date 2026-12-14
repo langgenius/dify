@@ -67,10 +67,10 @@ class SourceMetadata(BaseModel):
         populate_by_name = True
 
 
-class Source(BaseModel):
+class Source[Attachment: AttachmentInfoDict = AttachmentInfoDict](BaseModel):
     metadata: SourceMetadata = Field(description="Source metadata information")
     title: str = Field(description="Document title")
-    files: list[AttachmentInfoDict] | None = Field(default=None, description="Associated file references")
+    files: list[Attachment] | None = Field(default=None, description="Associated file references")
     content: str | None = Field(description="Segment content text")
     summary: str | None = Field(default=None, description="Content summary if available")
 
