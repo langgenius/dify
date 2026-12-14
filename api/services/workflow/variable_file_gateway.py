@@ -34,9 +34,9 @@ class WorkflowDraftFileUploader:
         The creator has already been admitted as an account. FileService owns storage and
         database writes; its detached result is narrowed to the identity the draft saver needs.
         """
-        upload = self._files.upload_file_for_actor(
+        upload = self._files.upload_file(
             actor=FileUploadActor(id=creator.id, creator_role=CreatorUserRole.ACCOUNT),
-            resource_tenant_id=tenant_id,
+            tenant_id=tenant_id,
             filename=filename,
             content=content,
             mimetype=mimetype,

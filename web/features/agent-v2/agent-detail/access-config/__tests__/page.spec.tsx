@@ -1,11 +1,12 @@
 import { zResourceUserAccessPolicies } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE } from '@/app/components/access-rules-editor/constants'
 import { AgentPermission } from '@/features/agent-v2/acl'
-import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE } from '@/service/access-control/constants'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { createAccessPolicyFixture } from '@/test/fixtures/access-policy'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { AgentAccessConfigPage } from '../page'
@@ -281,12 +282,68 @@ describe('AgentAccessConfigPage', () => {
     })
     state.failUsers = true
     await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
-    await screen.findByRole('alert')
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
     state.failUsers = false
     await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
-    await screen.findByRole('row', {
-      name: new RegExp(`Member ${RESOURCE_ACCESS_SETTINGS_PAGE_SIZE}`),
+    expect(
+      await screen.findByRole('row', {
+        name: new RegExp(`Member ${RESOURCE_ACCESS_SETTINGS_PAGE_SIZE}`),
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the current members visible while another page of the same agent loads', async () => {
+    const user = userEvent.setup()
+    setup({
+      users: Array.from({ length: RESOURCE_ACCESS_SETTINGS_PAGE_SIZE + 1 }, (_, i) =>
+        createUser(`user-${i}`, `Member ${i}`),
+      ),
     })
+    const respond = request.getMockImplementation()!
+    const requestedNextPage = vi.fn()
+    request.mockImplementation(async (...args) => {
+      if (new URL(args[2].request.url).searchParams.get('page') === '2') {
+        requestedNextPage()
+        await new Promise(() => {})
+      }
+      return respond(...args)
+    })
+
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+    await waitFor(() => expect(requestedNextPage).toHaveBeenCalled())
+    expect(screen.getByRole('row', { name: /Member 0/ })).toBeInTheDocument()
+  })
+
+  it('drops the previous agent members while another agent loads', async () => {
+    const otherAgentMembers = createDeferred()
+    const { rerender, queryClient } = setup()
+    queryClient.setQueryData(
+      consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-2' } } }),
+      createAgentFixture({ permission_keys: [AgentPermission.AccessConfig] }),
+    )
+    const respond = request.getMockImplementation()!
+    const requestedOtherAgentMembers = vi.fn()
+    request.mockImplementation(async (...args) => {
+      const { pathname } = new URL(args[2].request.url)
+      if (pathname.endsWith('/agents/agent-2/user-access-policies')) {
+        requestedOtherAgentMembers()
+        await otherAgentMembers.promise
+        return Response.json({
+          data: [createUser('mia', 'Mia')],
+          pagination: { current_page: 1, per_page: 20, total_count: 1, total_pages: 1 },
+        })
+      }
+      return respond(...args)
+    })
+    expect(screen.getByRole('row', { name: /Evan/ })).toBeInTheDocument()
+
+    rerender(<AgentAccessConfigPage agentId="agent-2" />)
+
+    await waitFor(() => expect(requestedOtherAgentMembers).toHaveBeenCalled())
+    expect(screen.queryByRole('row', { name: /Evan/ })).not.toBeInTheDocument()
+
+    otherAgentMembers.resolve()
+    expect(await screen.findByRole('row', { name: /Mia/ })).toBeInTheDocument()
   })
 
   it('removes management UI when access_config is revoked', async () => {

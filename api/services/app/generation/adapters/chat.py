@@ -29,13 +29,13 @@ from models.model import App, EndUser
 from services.app.generation.adapters.chat_runner import ChatAppRunner
 from services.app.generation.message_records import MessageBasedAppGenerator
 from services.app.generation.ports import ChatRecords
-from services.knowledge.retrieval.ports import DatasetRetrievalFactory
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
 
 
 class ChatAppGenerator(MessageBasedAppGenerator):
-    def __init__(self, *, retrieval: DatasetRetrievalFactory, records: ChatRecords, annotations: AnnotationReplies):
+    def __init__(self, *, retrieval: KnowledgeRetriever, records: ChatRecords, annotations: AnnotationReplies):
         super().__init__(records=records, annotations=annotations)
         self._retrieval = retrieval
 

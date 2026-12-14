@@ -28,6 +28,7 @@ from clients.agent_backend import (
     AgentBackendRunSucceededInternalEvent,
     create_agent_backend_run_client,
 )
+from clients.agent_backend.factory import allocate_execution_binding
 from configs import dify_config
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import session_factory
@@ -53,8 +54,12 @@ from core.evaluation.entities.evaluation_entity import (
 from core.evaluation.entities.judgment_entity import JudgmentConfig, JudgmentResult
 from core.evaluation.evaluation_manager import EvaluationManager
 from core.evaluation.exceptions import (
+    WORKFLOW_TARGET_FAILURE_METADATA_KEY,
     EvaluationErrorCode,
     EvaluationWorkflowVersionNotFoundError,
+    WorkflowTargetError,
+    WorkflowTargetFailure,
+    load_workflow_target_failure,
     new_public_evaluation_error,
     safe_evaluation_error_text,
 )
@@ -64,11 +69,11 @@ from core.evaluation.runners.base_evaluation_runner import BaseEvaluationRunner
 from core.evaluation.runners.llm_evaluation_runner import LLMEvaluationRunner
 from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
 from core.model_context import use_credit_usage_metadata
+from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from graphon.node_events import NodeRunResult
 from libs.datetime_utils import naive_utc_now
-from models.agent import AgentWorkspaceBinding
 from models.enums import CreatorUserRole
 from models.evaluation import (
     EvaluationRun,
@@ -78,8 +83,10 @@ from models.evaluation import (
     EvaluationTargetType,
 )
 from models.model import UploadFile
+from repositories.agent.agent_evaluation_target_repository import AgentEvaluationTargetRepository
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from services.agent.evaluation_target_service import AgentEvaluationTargetService
-from services.agent.workspace_service import AgentWorkspaceService
+from services.agent.workspace_binding_store import CreatedWorkspaceBinding
 from services.errors.app import QuotaExceededError
 from services.errors.evaluation import (
     EvaluationRunCancelledError,
@@ -129,12 +136,10 @@ def _evaluate_with_customized_workflow(
     Postcondition: row failures contain only public diagnostics, results retain
     input positions, and cancellation is checked before and after each row.
     """
+    from core.app.apps.workflow.app_generator import WorkflowAppGenerator
     from core.app.entities.app_invoke_entities import InvokeFrom
     from core.evaluation.runners import get_service_account_for_app
-    from extensions.application_services.workflow import build_workflow_execution_dependencies
     from models.model import App
-    from repositories.workflow.definition_repository import workflow_snapshot
-    from services.workflow.execution.adapters.workflow.app_generator import WorkflowAppGenerator
     from services.workflow_execution_identity import build_workflow_execution_identity
     from services.workflow_run_agg import WorkflowRunAgg
     from services.workflow_service import WorkflowService
@@ -157,16 +162,14 @@ def _evaluate_with_customized_workflow(
             )
         else:
             published_workflow = workflow_service.get_published_workflow(app_model=app, session=session)
-        snapshot = workflow_snapshot(published_workflow) if published_workflow is not None else None
-    if snapshot is None and customized_metrics.evaluation_workflow_version_id:
+    if not published_workflow and customized_metrics.evaluation_workflow_version_id:
         raise EvaluationWorkflowVersionNotFoundError(
             f"Pinned evaluation workflow version {customized_metrics.evaluation_workflow_version_id} no longer exists."
         )
-    if snapshot is None:
+    if not published_workflow:
         raise ValueError(f"No published workflow found for evaluation app {workflow_id}")
 
     eval_results: list[EvaluationItemResult] = []
-    runtime = build_workflow_execution_dependencies(session_factory.get_session_maker())
     for idx, node_run_result_mapping in enumerate(node_run_result_mapping_list):
         if cancellation_check is not None:
             cancellation_check()
@@ -176,14 +179,17 @@ def _evaluate_with_customized_workflow(
                 node_run_result_mapping,
             )
 
-            generator = WorkflowAppGenerator(runtime=runtime, execution_driver=WorkflowRunAgg.run)
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run,
+                knowledge_retrieval=application_services().knowledge.retrieval,
+            )
             response = EvaluationService.run_app_for_evaluation(
                 app=app,
                 cancellation_check=cancellation_check,
                 action=lambda generator=generator, workflow_inputs=workflow_inputs, idx=idx: generator.generate(
                     execution_identity=build_workflow_execution_identity(service_account),
                     app_model=app,
-                    workflow=snapshot,
+                    workflow=published_workflow,
                     user=service_account,
                     args={"inputs": workflow_inputs},
                     invoke_from=InvokeFrom.SERVICE_API,
@@ -718,8 +724,9 @@ def _execute_agent_target(
     if not snapshot_id:
         raise ValueError("Agent evaluation target snapshot is missing.")
     _cooperative_checkpoint(session, lease)
+    target_store = AgentEvaluationTargetRepository(session=session)
     target = AgentEvaluationTargetService.resolve_active_snapshot(
-        session=session,
+        store=target_store,
         tenant_id=run_data.tenant_id,
         agent_id=run_data.target_id,
         snapshot_id=snapshot_id,
@@ -758,17 +765,16 @@ def _execute_agent_target(
     run_item_id = run_item.id
     checkpoint_binding_id = run_item.agent_workspace_binding_id
     backend_run_id = run_item.agent_backend_run_id
-    binding: AgentWorkspaceBinding | None = None
+    binding: CreatedWorkspaceBinding | None = None
     if checkpoint_binding_id:
-        binding = session.scalar(
-            select(AgentWorkspaceBinding).where(
-                AgentWorkspaceBinding.id == checkpoint_binding_id,
-                AgentWorkspaceBinding.tenant_id == run_data.tenant_id,
-            )
+        binding = target_store.get_checkpoint_binding(
+            tenant_id=run_data.tenant_id,
+            binding_id=checkpoint_binding_id,
         )
     if backend_run_id is None:
         binding = AgentEvaluationTargetService.ensure_row_binding(
-            session=session,
+            store=target_store,
+            allocate=allocate_execution_binding,
             target=target,
             tenant_id=run_data.tenant_id,
             run_item_id=run_item_id,
@@ -783,14 +789,7 @@ def _execute_agent_target(
 
     binding_id = binding.id if binding is not None else checkpoint_binding_id or ""
     backend_binding_ref = binding.backend_binding_ref if binding is not None else "evaluation-replay"
-    from extensions.application_services.workflow import build_workflow_execution_dependencies
-    from services.workflow.execution.adapters.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder
-
-    dependencies = build_workflow_execution_dependencies(session_factory.get_session_maker())
     runtime = AgentEvaluationTargetService.build_runtime_request(
-        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
-            tool_providers=dependencies.tool_providers, workflow_queries=dependencies.tools
-        ),
         target=target,
         tenant_id=run_data.tenant_id,
         account_id=account_id,
@@ -971,8 +970,7 @@ def _persist_agent_target_checkpoint(
     run_item.target_result_json = agent_item.model_dump_json() if agent_item is not None else None
     run_item.error = safe_evaluation_error_text(target_error)
     retired_binding_id = (
-        AgentWorkspaceService.retire_binding(
-            session=session,
+        AgentWorkspaceRepository(session=session).retire_binding(
             tenant_id=tenant_id,
             binding_id=binding_id,
         )
@@ -994,8 +992,7 @@ def _enqueue_retired_agent_binding(tenant_id: str, binding_id: str) -> None:
 def _retire_agent_binding(tenant_id: str, binding_id: str) -> None:
     try:
         with session_factory.create_session() as cleanup_session:
-            retired_binding_id = AgentWorkspaceService.retire_binding(
-                session=cleanup_session,
+            retired_binding_id = AgentWorkspaceRepository(session=cleanup_session).retire_binding(
                 tenant_id=tenant_id,
                 binding_id=binding_id,
             )
@@ -1149,7 +1146,7 @@ def _resume_workflow_rows(
     }
     session.rollback()
 
-    evaluation_inputs: dict[int, tuple[dict[str, NodeRunResult], str | None, str | None]] = {}
+    evaluation_inputs: dict[int, tuple[dict[str, NodeRunResult], str | None, WorkflowTargetError | None]] = {}
     pending_items: list[EvaluationDatasetInput] = []
     pending_positions: list[int] = []
     target_ready_count = 0
@@ -1162,14 +1159,16 @@ def _resume_workflow_rows(
         if checkpoint is not None and checkpoint.status == EvaluationRunItemStatus.TARGET_COMPLETED:
             target_ready_count += 1
             if checkpoint.workflow_run_id:
-                checkpoint_node_results = EvaluationService._query_node_run_results(
+                checkpoint_node_results, _ = EvaluationService._query_node_run_results(
                     session=session,
                     tenant_id=run_data.tenant_id,
                     app_id=run_data.target_id,
                     workflow_run_id=checkpoint.workflow_run_id,
                 )
                 session.rollback()
-                target_error = checkpoint.error
+                target_error: WorkflowTargetError | None = (
+                    load_workflow_target_failure(checkpoint.error, checkpoint.metadata_dict) or checkpoint.error
+                )
                 if not checkpoint_node_results and target_error is None:
                     target_error = "Checkpointed target workflow results are no longer available."
                 evaluation_inputs[position] = (
@@ -1195,7 +1194,7 @@ def _resume_workflow_rows(
             local_position: int,
             node_results: dict[str, NodeRunResult],
             workflow_run_id: str | None,
-            error: str | None,
+            error: WorkflowTargetError | None,
         ) -> None:
             if workflow_run_id:
                 _persist_target_checkpoint(
@@ -1261,13 +1260,13 @@ def _persist_target_checkpoint(
     lease: EvaluationRunLease,
     item_input: EvaluationDatasetInput,
     workflow_run_id: str,
-    target_error: str | None = None,
+    target_error: WorkflowTargetError | None = None,
 ) -> None:
     """Persist target state without exposing raw workflow errors.
 
     Precondition: the run is owned by ``lease`` and has a workflow run ID.
-    Postcondition: a completed target checkpoint can be resumed, and its error
-    is either absent or approved public text.
+    Postcondition: a completed target checkpoint can be resumed with any public
+    failure details. Its error is either absent or approved public text.
     """
     _assert_execution_lease(session, lease)
     run_item = session.scalar(
@@ -1289,7 +1288,14 @@ def _persist_target_checkpoint(
     run_item.workflow_run_id = workflow_run_id
     run_item.inputs = json.dumps(item_input.inputs, ensure_ascii=False)
     run_item.expected_output = item_input.serialize_expected_output()
-    run_item.error = safe_evaluation_error_text(target_error)
+    if isinstance(target_error, WorkflowTargetFailure):
+        run_item.error = target_error.error_text
+        run_item.metadata_json = json.dumps(
+            {WORKFLOW_TARGET_FAILURE_METADATA_KEY: target_error.model_dump(mode="json")}
+        )
+    else:
+        run_item.error = safe_evaluation_error_text(target_error)
+        run_item.metadata_json = None
     _touch_execution_lease(session, lease)
     session.commit()
 
@@ -1381,17 +1387,24 @@ def _execute_evaluation_runner(
     node_run_result_mapping_list: list[dict[str, NodeRunResult]],
     lease: EvaluationRunLease,
     workflow_run_id_map: dict[int, str] | None = None,
-    target_errors: Sequence[str | None] | None = None,
+    target_errors: Sequence[WorkflowTargetError | None] | None = None,
     task_positions: Sequence[int] | None = None,
     report_progress: bool = True,
 ) -> list[EvaluationItemResult]:
     """Evaluate configured node/metric pairs and persist one result per row.
 
     Precondition: input rows align with target node results and task positions.
-    Postcondition: row-level failures carry public diagnostics; their original
-    exceptions remain in server logs and do not enter persisted results.
+    Postcondition: row-level failures carry public diagnostics even alongside
+    scores. Raw exceptions do not enter persisted results.
     """
     results_by_index: dict[int, EvaluationItemResult] = {}
+    for item, target_error in zip(run_data.input_list, target_errors or (), strict=False):
+        if isinstance(target_error, WorkflowTargetFailure):
+            results_by_index[item.index] = EvaluationItemResult(
+                index=item.index,
+                error=target_error.error_text,
+                metadata={WORKFLOW_TARGET_FAILURE_METADATA_KEY: target_error.model_dump(mode="json")},
+            )
     resolved_task_positions = (
         list(task_positions) if task_positions is not None else list(range(len(run_data.input_list)))
     )
@@ -1760,7 +1773,7 @@ def _merge_customized_results(
 def _build_missing_result_errors(
     input_list: Sequence[EvaluationDatasetInput],
     node_run_result_mapping_list: Sequence[dict[str, NodeRunResult]],
-    target_errors: Sequence[str | None] | None = None,
+    target_errors: Sequence[WorkflowTargetError | None] | None = None,
 ) -> dict[int, str]:
     """Build safe fallback errors for input rows without metric results.
 
@@ -1770,9 +1783,10 @@ def _build_missing_result_errors(
     errors: dict[int, str] = {}
     for position, (item, node_results) in enumerate(zip(input_list, node_run_result_mapping_list, strict=False)):
         target_error = target_errors[position] if target_errors and position < len(target_errors) else None
+        error_text = target_error.error_text if isinstance(target_error, WorkflowTargetFailure) else target_error
         errors[item.index] = (
-            safe_evaluation_error_text(target_error)
-            if target_error
+            safe_evaluation_error_text(error_text)
+            if error_text
             else (
                 "No evaluation metrics were generated for this row."
                 if node_results
@@ -2122,7 +2136,9 @@ def _generate_result_xlsx(
     Precondition: structured metric values are JSON-serializable, as they are
     in saved checkpoints. Unsupported values raise during serialization.
     Postcondition: metric identities keep distinct columns; strings are literal
-    cells, numeric scores remain numeric, and legacy/raw errors are masked.
+    cells, numeric scores remain numeric, and only public errors and target
+    failure details are rendered.
+    Cells are vertically centered. Result rows wrap text at the existing column widths.
     """
     wb = Workbook()
     ws = wb.active
@@ -2133,6 +2149,7 @@ def _generate_result_xlsx(
     header_font = Font(bold=True, color="FFFFFF")
     header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
     header_alignment = Alignment(horizontal="center", vertical="center")
+    result_alignment = Alignment(vertical="center", wrap_text=True)
     thin_border = Border(
         left=Side(style="thin"),
         right=Side(style="thin"),
@@ -2141,7 +2158,7 @@ def _generate_result_xlsx(
     )
 
     def write_cell(row: int, column: int, value: Any) -> Cell:
-        """Write an openpyxl-supported value and return its bordered cell.
+        """Write an openpyxl-supported value and return its styled cell.
 
         Strings stay literal after serialization; other values retain their
         native cell type. Unsupported values raise from openpyxl.
@@ -2150,6 +2167,7 @@ def _generate_result_xlsx(
         if isinstance(value, str):
             cell.data_type = "s"
         cell.border = thin_border
+        cell.alignment = result_alignment
         return cell
 
     metric_columns = _metric_columns(results)
@@ -2227,7 +2245,12 @@ def _generate_result_xlsx(
             write_cell(row_idx, col, judgment_value)
             col += 1
 
-        write_cell(row_idx, col, safe_evaluation_error_text(row_result.error) if row_result else "")
+        error_text = safe_evaluation_error_text(row_result.error) if row_result else None
+        if row_result and error_text:
+            failure = load_workflow_target_failure(error_text, row_result.metadata)
+            if failure is not None:
+                error_text = error_text.replace(failure.error_text, failure.format_for_export(), 1)
+        write_cell(row_idx, col, error_text or "")
 
     output = io.BytesIO()
     wb.save(output)

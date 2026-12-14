@@ -5,7 +5,7 @@ import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { useNodesInteractions } from '../../../../hooks/use-nodes-interactions'
-import { useToolIcon } from '../../../../hooks/use-tool-icon'
+import { useToolIconSources } from '../../../../hooks/use-tool-icon'
 import { useNodesReadOnly } from '../../../../hooks/use-workflow'
 import Operator from './operator'
 
@@ -19,7 +19,7 @@ const Item = ({ nodeId, sourceHandle, data }: ItemProps) => {
   const [open, setOpen] = useState(false)
   const { nodesReadOnly } = useNodesReadOnly()
   const { handleNodeSelect } = useNodesInteractions()
-  const toolIcon = useToolIcon(data)
+  const toolIcons = useToolIconSources(data)
 
   const handleOpenChange = useCallback((v: boolean) => {
     setOpen(v)
@@ -27,7 +27,7 @@ const Item = ({ nodeId, sourceHandle, data }: ItemProps) => {
 
   return (
     <div className="group relative flex h-9 cursor-pointer items-center rounded-lg border-[0.5px] border-divider-regular bg-background-default px-2 text-xs text-text-secondary shadow-xs last-of-type:mb-0 hover:bg-background-default-hover">
-      <BlockIcon type={data.type} toolIcon={toolIcon} className="me-1.5 shrink-0" />
+      <BlockIcon type={data.type} {...toolIcons} className="me-1.5 shrink-0" />
       <div className="grow truncate system-xs-medium text-text-secondary" title={data.title}>
         {data.title}
       </div>

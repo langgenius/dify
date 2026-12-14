@@ -157,7 +157,7 @@ export const useSegmentationState = (options: UseSegmentationStateOptions = {}) 
           },
           mode: 'hierarchical',
           summary_index_setting: summaryIndexSettingRef.current,
-        } as ProcessRule
+        }
       }
 
       return {
@@ -171,7 +171,7 @@ export const useSegmentationState = (options: UseSegmentationStateOptions = {}) 
         },
         mode: segmentationType,
         summary_index_setting: summaryIndexSettingRef.current,
-      } as ProcessRule
+      }
     },
     [rules, parentChildConfig, segmentIdentifier, maxChunkLength, overlap, segmentationType],
   )

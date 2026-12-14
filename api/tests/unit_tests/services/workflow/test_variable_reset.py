@@ -24,8 +24,9 @@ from models.workflow import (
     WorkflowNodeExecutionOffload,
     WorkflowNodeExecutionTriggeredFrom,
 )
-from repositories.workflow.draft_variable_repository import WorkflowDraftVariableRepository
-from services.file_service import FileService
+from repositories.workflow.runtime_variable_repository import WorkflowDraftVariableRepository
+from services.file_adapters import build_file_service
+from services.file_service import FileUploadActor
 from services.workflow.draft_variable_service import VariableResetError
 from services.workflow.variable_contracts import DraftVariableChangedError
 from tasks.workflow_draft_var_tasks import cleanup_draft_variable_files_task, recover_draft_variable_file_cleanup_task
@@ -59,11 +60,11 @@ class VariableCase:
 
     def attach_file(self, *, execution: bool) -> tuple[str, str]:
         content = json.dumps({"text": "full output"}).encode() if execution else b"old variable value"
-        upload = FileService(self.factory).upload_file(
+        upload = build_file_service(session_factory=self.factory).upload_file(
             filename="output.json",
             content=content,
             mimetype="application/json",
-            user=make_account(),
+            actor=FileUploadActor(id=make_account().id, creator_role=CreatorUserRole.ACCOUNT),
             tenant_id=self.workflow.tenant_id,
         )
         with self.factory.begin() as session:

@@ -334,13 +334,9 @@ Then('I should see the Agent v2 dual retrieval fixture settings', async function
   await expect(knowledgeSection.getByText('Retrieval 1', { exact: true })).toBeVisible()
   await expect(knowledgeSection.getByText('Retrieval 2', { exact: true })).toBeVisible()
 
-  const dialog = await openAgentKnowledgeRetrievalDialog(knowledgeSection, 'Retrieval 1')
-  await dialog.getByRole('button', { name: 'Advanced Settings', exact: true }).click()
-  const agentDecideSettings = dialog.getByRole('group', { name: 'Retrieval 1', exact: true })
-  const customQuerySettings = dialog.getByRole('group', { name: 'Retrieval 2', exact: true })
+  const firstDialog = await openAgentKnowledgeRetrievalDialog(knowledgeSection, 'Retrieval 1')
+  const agentDecideSettings = firstDialog.getByRole('group', { name: 'Retrieval 1', exact: true })
   await expect(agentDecideSettings).toBeVisible()
-  await expect(customQuerySettings).toBeVisible()
-
   await expect(
     agentDecideSettings.getByText(agentBuilderPreseededResources.agentKnowledgeBase, {
       exact: true,
@@ -349,6 +345,12 @@ Then('I should see the Agent v2 dual retrieval fixture settings', async function
   await expect(
     agentDecideSettings.getByRole('radio', { exact: true, name: 'Agent decide' }),
   ).toBeChecked()
+  await firstDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(firstDialog).toBeHidden()
+
+  const secondDialog = await openAgentKnowledgeRetrievalDialog(knowledgeSection, 'Retrieval 2')
+  const customQuerySettings = secondDialog.getByRole('group', { name: 'Retrieval 2', exact: true })
+  await expect(customQuerySettings).toBeVisible()
   await expect(
     customQuerySettings.getByText(agentBuilderPreseededResources.agentKnowledgeBase, {
       exact: true,
@@ -360,6 +362,6 @@ Then('I should see the Agent v2 dual retrieval fixture settings', async function
   await expect(
     customQuerySettings.getByRole('textbox', { exact: true, name: 'Custom query text' }),
   ).toHaveValue(agentBuilderFixedInputs.customKnowledgeQuery)
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(dialog).toBeHidden()
+  await secondDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(secondDialog).toBeHidden()
 })

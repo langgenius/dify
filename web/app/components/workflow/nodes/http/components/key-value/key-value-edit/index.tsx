@@ -1,16 +1,14 @@
 'use client'
-import type { FC } from 'react'
 import type { KeyValue } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import KeyValueItem from './item'
 
 const i18nPrefix = 'nodes.http'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   nodeId: string
   list: KeyValue[]
@@ -20,9 +18,9 @@ type Props = Readonly<{
   // onSwitchToBulkEdit: () => void
   keyNotSupportVar?: boolean
   insertVarTipToLeft?: boolean
-}>
+}
 
-const KeyValueList: FC<Props> = ({
+const KeyValueList = ({
   readonly,
   nodeId,
   list,
@@ -32,7 +30,7 @@ const KeyValueList: FC<Props> = ({
   // onSwitchToBulkEdit,
   keyNotSupportVar,
   insertVarTipToLeft,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflowIntegrations'])
 
   const handleChange = useCallback(
@@ -110,4 +108,4 @@ const KeyValueList: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(KeyValueList)
+export default memo(KeyValueList)

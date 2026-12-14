@@ -20,8 +20,10 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.subjects import AccountSubject
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.errors import ApiToolProviderNotFoundError
+from core.tools.tool_manager import ApiToolProviderDetail
 from libs.oauth_bearer import AuthContext
 from services.tools.api_tools_manage_service import ApiToolManageService
 from tests.helpers.unit.model_factories import make_account, make_tenant
@@ -66,18 +68,28 @@ def _payload(name: str = _NAME) -> ApiToolProviderPayload:
     )
 
 
-def _provider_dict(credentials: dict[str, object] | None = None) -> dict[str, object]:
-    return {
-        "schema_type": "openapi",
-        "schema": '{"openapi": "3.0.0"}',
-        "tools": [{"operation_id": "forecast"}, {"operation_id": "current"}, {"operation_id": None}],
-        "icon": dict(_ICON),
-        "description": "Weather tools",
-        "credentials": credentials if credentials is not None else {"auth_type": "none"},
-        "privacy_policy": "https://example.com/privacy",
-        "custom_disclaimer": "",
-        "labels": ["utilities"],
-    }
+def _tool_bundle(operation_id: str | None) -> ApiToolBundle:
+    return ApiToolBundle(
+        server_url="https://weather.example.com",
+        method="get",
+        operation_id=operation_id,
+        author="caller",
+        openapi={},
+    )
+
+
+def _provider_dict(credentials: dict[str, object] | None = None) -> ApiToolProviderDetail:
+    return ApiToolProviderDetail(
+        schema_type="openapi",
+        schema='{"openapi": "3.0.0"}',
+        tools=[_tool_bundle("forecast"), _tool_bundle("current"), _tool_bundle(None)],
+        icon={"background": "#252525", "content": "\U0001f324"},
+        description="Weather tools",
+        credentials=credentials if credentials is not None else {"auth_type": "none"},
+        privacy_policy="https://example.com/privacy",
+        custom_disclaimer="",
+        labels=["utilities"],
+    )
 
 
 def _entity(name: str = _NAME) -> ToolProviderApiEntity:
@@ -104,7 +116,7 @@ def test_list_returns_typed_summaries(app: Flask, monkeypatch: pytest.MonkeyPatc
             description=I18nObject(en_US="Forecast"),
         )
     ]
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a, **_kwargs: [entity])
+    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [entity])
 
     api = ApiToolProvidersApi()
     with app.test_request_context("/openapi/v1/workspaces/ws/api-tool-providers"):
@@ -117,7 +129,7 @@ def test_list_returns_typed_summaries(app: Flask, monkeypatch: pytest.MonkeyPatc
 
 
 def test_describe_masks_credentials(app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a, **_kwargs: [_entity()])
+    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [_entity()])
     monkeypatch.setattr(
         ApiToolManageService,
         "get_api_tool_provider",
@@ -137,7 +149,7 @@ def test_describe_masks_credentials(app: Flask, monkeypatch: pytest.MonkeyPatch,
 def test_describe_answers_404_for_an_unknown_provider(
     app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a, **_kwargs: [])
+    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [])
 
     api = ApiToolProviderApi()
     with (
@@ -151,7 +163,7 @@ def test_create_calls_the_service_and_answers_201(
     app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     created: list[tuple[object, ...]] = []
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a, **_kwargs: [_entity()])
+    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [_entity()])
     monkeypatch.setattr(ApiToolManageService, "create_api_tool_provider", lambda *a: created.append(a))
     monkeypatch.setattr(ApiToolManageService, "get_api_tool_provider", lambda *_a, **_k: _provider_dict())
 
@@ -172,7 +184,7 @@ def test_set_renames_through_the_path_name(
     app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     updated: list[tuple[object, ...]] = []
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a, **_kwargs: [_entity(name="weather-v2")])
+    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [_entity(name="weather-v2")])
     monkeypatch.setattr(ApiToolManageService, "update_api_tool_provider", lambda *a: updated.append(a))
     monkeypatch.setattr(ApiToolManageService, "get_api_tool_provider", lambda *_a, **_k: _provider_dict())
 
@@ -188,7 +200,7 @@ def test_set_renames_through_the_path_name(
 
 def test_delete_calls_the_service(app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
     deleted: list[tuple[object, ...]] = []
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a, **_kwargs: [_entity()])
+    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [_entity()])
     monkeypatch.setattr(ApiToolManageService, "delete_api_tool_provider", lambda *a: deleted.append(a))
 
     api = ApiToolProviderApi()

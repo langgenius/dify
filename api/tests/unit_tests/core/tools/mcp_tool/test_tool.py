@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import base64
 import contextlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from decimal import Decimal
 from typing import Any
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -16,6 +17,7 @@ from core.mcp.types import (
     AudioContent,
     BlobResourceContents,
     CallToolResult,
+    ContentBlock,
     EmbeddedResource,
     ImageContent,
     TextContent,
@@ -58,6 +60,18 @@ def _build_mcp_tool(*, with_output_schema: bool = True) -> MCPTool:
 # Home Assistant's GetLiveContext declares `domain` as `vol.Any(cv.string, [cv.string])`.
 _STRING = {"type": "string"}
 _STRING_LIST = {"type": "array", "items": {"type": "string"}}
+
+
+def _text_message(message: ToolInvokeMessage) -> ToolInvokeMessage.TextMessage:
+    """Return the text payload, asserting the message really is a text message."""
+    assert isinstance(message.message, ToolInvokeMessage.TextMessage)
+    return message.message
+
+
+def _variable_message(message: ToolInvokeMessage) -> ToolInvokeMessage.VariableMessage:
+    """Return the variable payload, asserting the message really is a variable message."""
+    assert isinstance(message.message, ToolInvokeMessage.VariableMessage)
+    return message.message
 
 
 # ----- M2/M3 user-identity forwarding ---------------------------------------
@@ -106,8 +120,7 @@ class TestMcpToolCases:
 
         plain_messages = list(tool._process_text_content(TextContent(type="text", text="not-json")))
         assert plain_messages[0].type == ToolInvokeMessage.MessageType.TEXT
-        assert isinstance(plain_messages[0].message, ToolInvokeMessage.TextMessage)
-        assert plain_messages[0].message.text == "not-json"
+        assert _text_message(plain_messages[0]).text == "not-json"
 
         list_messages = list(tool._process_json_content([{"k": 1}, {"k": 2}]))
         assert [m.type for m in list_messages] == [
@@ -120,8 +133,7 @@ class TestMcpToolCases:
         assert mixed_list_messages[0].type == ToolInvokeMessage.MessageType.TEXT
 
         primitive_messages = list(tool._process_json_content(123))
-        assert isinstance(primitive_messages[0].message, ToolInvokeMessage.TextMessage)
-        assert primitive_messages[0].message.text == "123"
+        assert _text_message(primitive_messages[0]).text == "123"
 
     @staticmethod
     def test_mcp_tool_usage_extraction_helpers() -> None:
@@ -147,7 +159,8 @@ class TestMcpToolCases:
         assert derived.total_tokens == 0
 
     @staticmethod
-    def test_mcp_tool_invoke_handles_content_types_and_structured_output(unbound_session: Session) -> None:
+    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+    def test_mcp_tool_invoke_handles_content_types_and_structured_output(sqlite_session: Session) -> None:
         tool = _build_mcp_tool()
         img_data = base64.b64encode(b"img").decode()
         blob_data = base64.b64encode(b"blob").decode()
@@ -173,7 +186,7 @@ class TestMcpToolCases:
         )
 
         with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result):
-            messages = list(tool.invoke(session=unbound_session, user_id="user-1", tool_parameters={"a": 1}))
+            messages = list(tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={"a": 1}))
 
         types = [m.type for m in messages]
         assert ToolInvokeMessage.MessageType.JSON in types
@@ -183,17 +196,17 @@ class TestMcpToolCases:
         assert tool.latest_usage.total_tokens == 5
 
     @staticmethod
-    def test_mcp_tool_invoke_raises_for_unsupported_embedded_resource(unbound_session: Session) -> None:
+    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+    def test_mcp_tool_invoke_raises_for_unsupported_embedded_resource(sqlite_session: Session) -> None:
         tool = _build_mcp_tool()
         # Use model_construct to bypass pydantic validation and force unsupported resource path.
-        bad_resource = EmbeddedResource(
-            type="resource", resource=TextResourceContents(uri="file:///note", text="")
-        ).model_copy(update={"resource": object()})
+        unsupported_resource: Any = object()
+        bad_resource = EmbeddedResource.model_construct(type="resource", resource=unsupported_resource)
         result = CallToolResult(content=[bad_resource], _meta=None)
 
         with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result):
             with pytest.raises(ToolInvokeError, match="Unsupported embedded resource type"):
-                list(tool.invoke(session=unbound_session, user_id="user-1", tool_parameters={}))
+                list(tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={}))
 
     @staticmethod
     def test_mcp_tool_handle_none_parameter_filters_empty_values() -> None:
@@ -216,13 +229,13 @@ class TestMcpToolCases:
     )
     @pytest.mark.parametrize("domain", [["light", "cover"], "light"])
     def test_mcp_tool_invoke_preserves_values_of_mixed_type_union_parameters(
-        sqlite_session: Session, domain_schema: dict[str, object], domain: str | list[str]
+        sqlite_session: Session, domain_schema: dict[str, Any], domain: list[str] | str
     ) -> None:
         tool = _build_mcp_tool()
-        schema: dict[str, object] = {
+        schema: dict[str, Any] = {
             "type": "object",
             "properties": {"domain": domain_schema, "name": _STRING},
-            "required": [],
+            "required": list[object](),
         }
         tool.entity.parameters = ToolTransformService.convert_mcp_schema_to_parameter(schema)
         result = CallToolResult(content=[TextContent(type="text", text="ok")])
@@ -372,6 +385,13 @@ def _make_mcp_tool(output_schema: dict[str, Any] | None = None) -> MCPTool:
 
 
 class TestMcpToolCasesTools:
+    @staticmethod
+    @pytest.fixture
+    def orm_session(sqlite_engine: Engine) -> Iterator[Session]:
+        """Use a real ORM session while MCP transport remains mocked."""
+        with Session(sqlite_engine) as session:
+            yield session
+
     class TestMCPToolInvoke:
         @pytest.mark.parametrize(
             ("content_factory", "mime_type"),
@@ -387,10 +407,7 @@ class TestMcpToolCasesTools:
             ],
         )
         def test_invoke_image_or_audio_yields_blob(
-            self,
-            content_factory: Callable[[str, str], ImageContent | AudioContent],
-            mime_type: str,
-            unbound_session: Session,
+            self, content_factory: Callable[[str, str], ContentBlock], mime_type: str, orm_session: Session
         ) -> None:
             tool = _make_mcp_tool()
             raw = b"\x00\x01test-bytes\x02"
@@ -399,7 +416,7 @@ class TestMcpToolCasesTools:
             result = CallToolResult(content=[content])
 
             with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
-                messages = list(tool._invoke(session=unbound_session, user_id="test_user", tool_parameters={}))
+                messages = list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
 
             assert len(messages) == 1
             msg = messages[0]
@@ -408,14 +425,14 @@ class TestMcpToolCasesTools:
             assert msg.message.blob == raw
             assert msg.meta == {"mime_type": mime_type}
 
-        def test_invoke_embedded_text_resource_yields_text(self, unbound_session: Session) -> None:
+        def test_invoke_embedded_text_resource_yields_text(self, orm_session: Session) -> None:
             tool = _make_mcp_tool()
             text_resource = TextResourceContents(uri="file://test.txt", mimeType="text/plain", text="hello world")
             content = EmbeddedResource(type="resource", resource=text_resource)
             result = CallToolResult(content=[content])
 
             with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
-                messages = list(tool._invoke(session=unbound_session, user_id="test_user", tool_parameters={}))
+                messages = list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
 
             assert len(messages) == 1
             msg = messages[0]
@@ -428,7 +445,7 @@ class TestMcpToolCasesTools:
             [("application/pdf", "application/pdf"), (None, "application/octet-stream")],
         )
         def test_invoke_embedded_blob_resource_yields_blob(
-            self, mime_type: str | None, expected_mime: str, unbound_session: Session
+            self, mime_type: str | None, expected_mime: str, orm_session: Session
         ) -> None:
             tool = _make_mcp_tool()
             raw = b"binary-data"
@@ -438,7 +455,7 @@ class TestMcpToolCasesTools:
             result = CallToolResult(content=[content])
 
             with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
-                messages = list(tool._invoke(session=unbound_session, user_id="test_user", tool_parameters={}))
+                messages = list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
 
             assert len(messages) == 1
             msg = messages[0]
@@ -447,33 +464,29 @@ class TestMcpToolCasesTools:
             assert msg.message.blob == raw
             assert msg.meta == {"mime_type": expected_mime}
 
-        def test_invoke_yields_variables_when_structured_content_and_schema(self, unbound_session: Session) -> None:
+        def test_invoke_yields_variables_when_structured_content_and_schema(self, orm_session: Session) -> None:
             tool = _make_mcp_tool(output_schema={"type": "object"})
             result = CallToolResult(content=[], structuredContent={"a": 1, "b": "x"})
 
             with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
-                messages = list(tool._invoke(session=unbound_session, user_id="test_user", tool_parameters={}))
+                messages = list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
 
             # Expect two variable messages corresponding to keys a and b
             assert len(messages) == 2
-            variable_messages = [
-                message.message
-                for message in messages
-                if isinstance(message.message, ToolInvokeMessage.VariableMessage)
+            var_msgs = [
+                _variable_message(m) for m in messages if isinstance(m.message, ToolInvokeMessage.VariableMessage)
             ]
-            assert {message.variable_name for message in variable_messages} == {"a", "b"}
+            assert {m.variable_name for m in var_msgs} == {"a", "b"}
             # Validate values
-            values = {message.variable_name: message.variable_value for message in variable_messages}
+            values = {m.variable_name: m.variable_value for m in var_msgs}
             assert values == {"a": 1, "b": "x"}
 
-        def test_invoke_yields_json_when_structured_content_has_no_output_schema(
-            self, unbound_session: Session
-        ) -> None:
+        def test_invoke_yields_json_when_structured_content_has_no_output_schema(self, orm_session: Session) -> None:
             tool = _make_mcp_tool()
             result = CallToolResult(content=[], structuredContent={"a": 1, "b": "x"})
 
             with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
-                messages = list(tool._invoke(session=unbound_session, user_id="test_user", tool_parameters={}))
+                messages = list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
 
             assert len(messages) == 1
             msg = messages[0]
@@ -621,7 +634,7 @@ class TestMcpToolCasesTools:
             assert usage.prompt_tokens == 100
             assert usage.completion_tokens == 50
 
-        def test_invoke_sets_latest_usage_from_meta(self, unbound_session: Session) -> None:
+        def test_invoke_sets_latest_usage_from_meta(self, orm_session: Session) -> None:
             """Test that _invoke sets _latest_usage from result meta."""
             tool = _make_mcp_tool()
             meta = {
@@ -636,7 +649,7 @@ class TestMcpToolCasesTools:
             result = CallToolResult(content=[TextContent(type="text", text="test")], _meta=meta)
 
             with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
-                list(tool._invoke(session=unbound_session, user_id="test_user", tool_parameters={}))
+                list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
 
             # Verify latest_usage was set correctly
             assert tool.latest_usage.prompt_tokens == 200
@@ -644,13 +657,13 @@ class TestMcpToolCasesTools:
             assert tool.latest_usage.total_tokens == 300
             assert tool.latest_usage.total_price == Decimal("0.003")
 
-        def test_invoke_with_no_meta_returns_empty_usage(self, unbound_session: Session) -> None:
+        def test_invoke_with_no_meta_returns_empty_usage(self, orm_session: Session) -> None:
             """Test that _invoke returns empty usage when no meta is present."""
             tool = _make_mcp_tool()
             result = CallToolResult(content=[TextContent(type="text", text="test")], _meta=None)
 
             with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
-                list(tool._invoke(session=unbound_session, user_id="test_user", tool_parameters={}))
+                list(tool._invoke(session=orm_session, user_id="test_user", tool_parameters={}))
 
             # Verify latest_usage is empty
             assert tool.latest_usage.total_tokens == 0
@@ -707,15 +720,3 @@ class TestMcpToolCasesTools:
                 )
                 if expected_total:
                     assert usage.total_tokens == expected_total
-
-
-def _text_message(message: ToolInvokeMessage) -> ToolInvokeMessage.TextMessage:
-    """Return the text payload, asserting the message really is a text message."""
-    assert isinstance(message.message, ToolInvokeMessage.TextMessage)
-    return message.message
-
-
-def _variable_message(message: ToolInvokeMessage) -> ToolInvokeMessage.VariableMessage:
-    """Return the variable payload, asserting the message really is a variable message."""
-    assert isinstance(message.message, ToolInvokeMessage.VariableMessage)
-    return message.message

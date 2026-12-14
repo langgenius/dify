@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import TypedDict, cast
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[2]
-EXPLICIT_KNOWLEDGE_FS_PRODUCTION_PATHS = frozenset({"api/services/agent/knowledge_spaces.py"})
 NON_CORE_COVERAGE_ALLOWLIST = frozenset(
     {
         "api/dev/check_knowledge_fs_coverage.py",
@@ -36,6 +35,7 @@ NON_CORE_COVERAGE_ALLOWLIST = frozenset(
         "api/migrations/versions/2026_08_17_1200-f3a8c1d7e920_add_knowledge_fs_upgrade_jobs.py",
         "api/migrations/versions/2026_08_18_1200-e6b4a2c9d731_limit_active_knowledge_fs_upgrades.py",
         "api/migrations/versions/2026_10_21_1300-3edd6cd27f54_limit_active_knowledge_fs_upgrades_on_mysql.py",
+        "api/migrations/versions/2026_11_27_0830-998595ace7d2_merge_builder_and_knowledge_fs_heads.py",
     }
 )
 HUNK_HEADER = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
@@ -153,11 +153,13 @@ def is_core_coverage_path(path: str) -> bool:
     """Return whether a repository-relative path belongs to the focused aggregate."""
     if not path.endswith(".py"):
         return False
-    if path in EXPLICIT_KNOWLEDGE_FS_PRODUCTION_PATHS or path in {
+    if path in {
         "api/commands/knowledge_fs.py",
         "api/configs/extra/knowledge_fs_config.py",
         "api/controllers/openapi/knowledge_fs.py",
+        "api/enums/knowledge_fs.py",
         "api/events/event_handlers/sync_knowledge_fs_bindings_when_app_published_workflow_updated.py",
+        "api/extensions/application_services/knowledge_fs.py",
         "api/extensions/ext_knowledge_fs_observability.py",
         "api/services/dataset_knowledge_fs_upgrade_file_lease.py",
         "api/services/dataset_knowledge_fs_upgrade_service.py",
@@ -169,6 +171,9 @@ def is_core_coverage_path(path: str) -> bool:
             "api/controllers/console/knowledge_fs/",
             "api/controllers/inner_api/knowledge_fs/",
             "api/controllers/service_api/knowledge_fs/",
+            "api/domain/knowledge_fs/",
+            "api/fields/knowledge_fs/",
+            "api/repositories/knowledge_fs/",
             "api/services/knowledge_fs/",
         )
     ):
@@ -200,7 +205,7 @@ def discover_core_coverage_paths(workspace_root: Path) -> tuple[str, ...]:
 
 
 def discover_knowledge_fs_production_paths(workspace_root: Path) -> tuple[str, ...]:
-    """Mirror dynamic filename discovery and include explicit cross-domain owners."""
+    """Mirror the workflow's dynamic KnowledgeFS filename discovery."""
     api_root = workspace_root / "api"
     if not api_root.is_dir():
         raise CoverageGateError(f"Dify API directory does not exist: {api_root}")
@@ -212,7 +217,7 @@ def discover_knowledge_fs_production_paths(workspace_root: Path) -> tuple[str, .
         child_directories[:] = [name for name in child_directories if name != "__pycache__"]
         for filename in filenames:
             path = (current_directory / filename).relative_to(workspace_root).as_posix()
-            if filename.endswith(".py") and ("knowledge_fs" in path or path in EXPLICIT_KNOWLEDGE_FS_PRODUCTION_PATHS):
+            if filename.endswith(".py") and "knowledge_fs" in path:
                 paths.add(path)
     if not paths:
         raise CoverageGateError("Dify KnowledgeFS production target set is empty")

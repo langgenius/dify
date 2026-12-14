@@ -1,7 +1,7 @@
 'use client'
 import type { ComponentProps } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { skipToken, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
@@ -52,14 +52,9 @@ export function ApiSecretKeyButton({
       >
         <span aria-hidden className="i-ri-key-2-line size-4" />
         {t(($) => $['apiKeyModal.apiSecretKey'])}
-        <span
-          className={cn(
-            'flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase tabular-nums',
-            buttonDisabled ? 'text-text-disabled' : 'text-text-tertiary',
-          )}
-        >
+        <Badge size="xs" className={buttonDisabled ? 'opacity-50' : undefined}>
           {apiKeyCount}
-        </span>
+        </Badge>
       </DialogTrigger>
       <ApiKeyDialogContent
         closeDisabled={pending}

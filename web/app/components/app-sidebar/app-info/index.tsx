@@ -2,6 +2,7 @@ import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.g
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { createAppInfoDialogHandles } from './app-info-dialog-handles'
 import { AppInfoDialogs } from './app-info-dialogs'
 import { AppInfoTrigger } from './app-info-trigger'
@@ -31,9 +32,11 @@ export function AppInfoView({ appDetail, expand }: AppInfoViewProps) {
               }),
               (cachedApp) => updateCachedAppMetadata(cachedApp, res),
             )
-            void queryClient.invalidateQueries({ queryKey: consoleQuery.apps.get.key() })
-            void queryClient.invalidateQueries({ queryKey: consoleQuery.apps.starred.get.key() })
-            void queryClient.invalidateQueries({ queryKey: consoleQuery.apps.recent.get.key() })
+            void invalidateQueryKeys(queryClient, [
+              consoleQuery.apps.get.key(),
+              consoleQuery.apps.starred.get.key(),
+              consoleQuery.apps.recent.get.key(),
+            ])
           } catch (error) {
             console.error('failed to refresh app detail from collaboration update:', error)
           }

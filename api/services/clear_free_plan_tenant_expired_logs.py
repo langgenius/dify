@@ -26,16 +26,33 @@ from models.model import (
     MessageFile,
 )
 from models.web import SavedMessage
-from models.workflow import WorkflowAppLog
-from repositories.factory import DifyAPIRepositoryFactory
+from models.workflow import WorkflowAppLog, WorkflowNodeExecutionModel
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.feature_service import FeatureService
 
 logger = logging.getLogger(__name__)
 
 
+type MessageRelatedRecord = (
+    MessageFeedback
+    | MessageFile
+    | MessageAnnotation
+    | MessageChain
+    | MessageAgentThought
+    | AppAnnotationHitHistory
+    | SavedMessage
+)
+"""A row from any message-related table the cleanup service backs up and deletes.
+
+These models share the same ``id`` primary key but have no common declarative
+base declaring it, so the union states the row shape once instead of widening
+every use site to ``object``.
+"""
+
+
 class ClearFreePlanTenantExpiredLogs:
     @staticmethod
-    def _serialize_record(record: object) -> dict[str, object]:
+    def _serialize_record(record: MessageRelatedRecord | WorkflowNodeExecutionModel) -> dict[str, object]:
         if hasattr(record, "to_dict"):
             return record.to_dict()  # type: ignore[no-any-return]
 
@@ -208,7 +225,7 @@ class ClearFreePlanTenantExpiredLogs:
 
             # Process expired workflow node executions with backup
             session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
-            node_execution_repo = DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
+            node_execution_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
             before_date = datetime.datetime.now() - datetime.timedelta(days=days)
             total_deleted = 0
 
@@ -260,7 +277,7 @@ class ClearFreePlanTenantExpiredLogs:
 
             # Process expired workflow runs with backup
             session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
-            workflow_run_repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
+            workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
             before_date = datetime.datetime.now() - datetime.timedelta(days=days)
             total_deleted = 0
 

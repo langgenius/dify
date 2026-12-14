@@ -1,10 +1,8 @@
-import type { DocumentStatusResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { MutationMeta } from '@tanstack/react-query'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { fetchIndexingStatus, pauseDocIndexing, resumeDocIndexing } from '@/service/datasets'
-
-const NAME_SPACE = 'embedding'
+import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 const EMBEDDING_STATUSES = ['indexing', 'splitting', 'parsing', 'cleaning'] as const
 const TERMINAL_STATUSES = ['completed', 'error', 'paused'] as const
@@ -44,24 +42,28 @@ export const useEmbeddingStatus = ({
     onCompleteRef.current = onComplete
   }, [onComplete])
 
-  const queryKey = useMemo(
-    () => [NAME_SPACE, 'indexing-status', datasetId, documentId] as const,
-    [datasetId, documentId],
+  const hasDocumentTarget = Boolean(datasetId && documentId)
+
+  const statusQueryOptions = useMemo(
+    () =>
+      consoleQuery.datasets.byDatasetId.documents.byDocumentId.indexingStatus.get.queryOptions({
+        input: hasDocumentTarget
+          ? { params: { dataset_id: datasetId!, document_id: documentId! } }
+          : skipToken,
+        enabled: enabled && hasDocumentTarget,
+        refetchInterval: (query) => {
+          const status = query.state.data?.indexing_status
+          if (isTerminalStatus(status)) {
+            return false
+          }
+          return 2500
+        },
+        refetchOnWindowFocus: false,
+      }),
+    [datasetId, documentId, enabled, hasDocumentTarget],
   )
 
-  const query = useQuery<DocumentStatusResponse>({
-    queryKey,
-    queryFn: () => fetchIndexingStatus({ datasetId: datasetId!, documentId: documentId! }),
-    enabled: enabled && !!datasetId && !!documentId,
-    refetchInterval: (query) => {
-      const status = query.state.data?.indexing_status
-      if (isTerminalStatus(status)) {
-        return false
-      }
-      return 2500
-    },
-    refetchOnWindowFocus: false,
-  })
+  const query = useQuery(statusQueryOptions)
 
   const status = query.data?.indexing_status || ''
   const isEmbedding = isEmbeddingStatus(status)
@@ -85,12 +87,12 @@ export const useEmbeddingStatus = ({
   }, [status, isEmbedding])
 
   const invalidate = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey })
-  }, [queryClient, queryKey])
+    void invalidateQueryKeys(queryClient, [statusQueryOptions.queryKey])
+  }, [queryClient, statusQueryOptions.queryKey])
 
   const resetStatus = useCallback(() => {
-    queryClient.setQueryData(queryKey, null)
-  }, [queryClient, queryKey])
+    void queryClient.resetQueries({ queryKey: statusQueryOptions.queryKey, exact: true })
+  }, [queryClient, statusQueryOptions.queryKey])
 
   return {
     data: query.data,
@@ -114,34 +116,44 @@ type UsePauseResumeOptions = {
   onError?: (error: Error) => void
 }
 
-export const usePauseIndexing = ({
-  meta,
-  datasetId,
-  documentId,
-  onSuccess,
-  onError,
-}: UsePauseResumeOptions) => {
-  return useMutation<unknown, Error>({
-    mutationKey: [NAME_SPACE, 'pause', datasetId, documentId],
-    meta,
-    mutationFn: () => pauseDocIndexing({ datasetId: datasetId!, documentId: documentId! }),
-    onSuccess,
-    onError,
-  })
+const useDocumentProcessingMutation = (
+  operation:
+    | typeof consoleQuery.datasets.byDatasetId.documents.byDocumentId.processing.pause.patch
+    | typeof consoleQuery.datasets.byDatasetId.documents.byDocumentId.processing.resume.patch,
+  { meta, datasetId, documentId, onSuccess, onError }: UsePauseResumeOptions,
+) => {
+  const mutation = useMutation(
+    operation.mutationOptions({
+      meta,
+      onSuccess,
+      onError,
+    }),
+  )
+  const { mutate: triggerMutate, mutateAsync: triggerMutateAsync } = mutation
+  const mutate = useCallback(
+    () => triggerMutate({ params: { dataset_id: datasetId!, document_id: documentId! } }),
+    [datasetId, documentId, triggerMutate],
+  )
+  const mutateAsync = useCallback(
+    () => triggerMutateAsync({ params: { dataset_id: datasetId!, document_id: documentId! } }),
+    [datasetId, documentId, triggerMutateAsync],
+  )
+
+  return {
+    ...mutation,
+    mutate,
+    mutateAsync,
+  }
 }
 
-export const useResumeIndexing = ({
-  meta,
-  datasetId,
-  documentId,
-  onSuccess,
-  onError,
-}: UsePauseResumeOptions) => {
-  return useMutation<unknown, Error>({
-    mutationKey: [NAME_SPACE, 'resume', datasetId, documentId],
-    meta,
-    mutationFn: () => resumeDocIndexing({ datasetId: datasetId!, documentId: documentId! }),
-    onSuccess,
-    onError,
-  })
-}
+export const usePauseIndexing = (options: UsePauseResumeOptions) =>
+  useDocumentProcessingMutation(
+    consoleQuery.datasets.byDatasetId.documents.byDocumentId.processing.pause.patch,
+    options,
+  )
+
+export const useResumeIndexing = (options: UsePauseResumeOptions) =>
+  useDocumentProcessingMutation(
+    consoleQuery.datasets.byDatasetId.documents.byDocumentId.processing.resume.patch,
+    options,
+  )

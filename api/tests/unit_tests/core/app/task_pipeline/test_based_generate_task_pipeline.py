@@ -1,4 +1,5 @@
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -69,21 +70,17 @@ def _persist_message(session: Session, *, message_id: str) -> Message:
 class TestBasedGenerateTaskPipeline:
     @pytest.fixture
     def pipeline(self) -> BasedGenerateTaskPipeline[AppGenerateEntity]:
-        app_generate_entity = CompletionAppGenerateEntity(
+        app_config = SimpleNamespace(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            sensitive_word_avoidance=None,
+        )
+        app_generate_entity = AppGenerateEntity(
             task_id="task-1",
-            app_config=EasyUIBasedAppConfig(
-                tenant_id="tenant-1",
-                app_id="app-1",
-                app_mode=AppMode.COMPLETION,
-                app_model_config_from=EasyUIBasedAppModelConfigFrom.APP_LATEST_CONFIG,
-                app_model_config_dict={},
-                model=ModelConfigEntity(provider="test-provider", model="test-model"),
-                prompt_template=PromptTemplateEntity(prompt_type=PromptTemplateEntity.PromptType.SIMPLE),
-            ),
-            model_conf=make_model_config(provider="test-provider", model="test-model", mode="completion"),
+            app_config=app_config,
             inputs={},
             files=[],
-            user_id="account-1",
+            user_id="user-1",
             stream=True,
             invoke_from=InvokeFrom.WEB_APP,
         )
@@ -92,6 +89,14 @@ class TestBasedGenerateTaskPipeline:
             queue_manager=Mock(),
             stream=True,
         )
+
+    def test_disabled_output_moderation_does_not_buffer_streams(
+        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity]
+    ) -> None:
+        pipeline._application_generate_entity.app_config.sensitive_word_avoidance = SensitiveWordAvoidanceEntity(
+            type="api", config={"inputs_config": {"enabled": True}, "outputs_config": {"enabled": False}}
+        )
+        assert pipeline._init_output_moderation() is None
 
     def test_error_to_desc_quota_exceeded(self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity]) -> None:
         message = pipeline._error_to_desc(QuotaExceededError())
@@ -127,6 +132,38 @@ class TestBasedGenerateTaskPipeline:
         assert err is event.error
         assert "Knowledge retrieval failed" in str(err)
         assert "agent_run_id=run-1" in str(err)
+
+    @pytest.mark.parametrize("sqlite_session", [(Message,)], indirect=True)
+    def test_handle_error_updates_message_when_found(
+        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity], sqlite_session: Session
+    ) -> None:
+        event = QueueErrorEvent(error=ValueError("oops"))
+        _persist_message(sqlite_session, message_id="msg-1")
+
+        err = pipeline.handle_error(event=event, session=sqlite_session, message_id="msg-1")
+
+        assert err is event.error
+        sqlite_session.flush()
+        sqlite_session.expire_all()
+        updated_message = sqlite_session.get(Message, "msg-1")
+        assert updated_message is not None
+        assert updated_message.status == MessageStatus.ERROR
+        assert updated_message.error == "oops"
+
+    @pytest.mark.parametrize("sqlite_session", [(Message,)], indirect=True)
+    def test_handle_error_returns_err_when_message_missing(
+        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity], sqlite_session: Session
+    ) -> None:
+        event = QueueErrorEvent(error=ValueError("oops"))
+        _persist_message(sqlite_session, message_id="other-message")
+
+        err = pipeline.handle_error(event=event, session=sqlite_session, message_id="msg-1")
+
+        assert err is event.error
+        untouched_message = sqlite_session.get(Message, "other-message")
+        assert untouched_message is not None
+        assert untouched_message.status == MessageStatus.NORMAL
+        assert untouched_message.error is None
 
     def test_error_to_stream_response_and_ping(self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity]) -> None:
         error_response = pipeline.error_to_stream_response(ValueError("boom"))
@@ -173,51 +210,30 @@ class TestBasedGenerateTaskPipeline:
         }
 
     def test_handle_output_moderation_when_flagged(
-        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity]
+        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         handler = Mock()
         handler.moderation_completion.return_value = ("filtered", True)
-        pipeline.output_moderation_handler = handler
+        monkeypatch.setattr(pipeline, "output_moderation_handler", handler)
 
         result = pipeline.handle_output_moderation_when_task_finished("raw")
 
         assert result == "filtered"
+        handler.moderation_completion.assert_called_once_with(completion="raw")
         assert pipeline.output_moderation_handler is None
 
     def test_handle_output_moderation_when_not_flagged(
-        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity]
+        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         handler = Mock()
         handler.moderation_completion.return_value = ("safe", False)
-        pipeline.output_moderation_handler = handler
+        monkeypatch.setattr(pipeline, "output_moderation_handler", handler)
 
         result = pipeline.handle_output_moderation_when_task_finished("raw")
 
         assert result is None
+        handler.moderation_completion.assert_called_once_with(completion="raw")
         assert pipeline.output_moderation_handler is None
-
-    def test_disabled_output_moderation_does_not_buffer_streams(
-        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity]
-    ) -> None:
-        pipeline._application_generate_entity.app_config.sensitive_word_avoidance = SensitiveWordAvoidanceEntity(
-            type="api", config={"inputs_config": {"enabled": True}, "outputs_config": {"enabled": False}}
-        )
-        assert pipeline._init_output_moderation() is None
-
-    @pytest.mark.parametrize("sqlite_session", [(Message,)], indirect=True)
-    def test_handle_error_returns_err_when_message_missing(
-        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity], sqlite_session: Session
-    ) -> None:
-        event = QueueErrorEvent(error=ValueError("oops"))
-        _persist_message(sqlite_session, message_id="other-message")
-
-        err = pipeline.handle_error(event=event, session=sqlite_session, message_id="msg-1")
-
-        assert err is event.error
-        untouched_message = sqlite_session.get(Message, "other-message")
-        assert untouched_message is not None
-        assert untouched_message.status == MessageStatus.NORMAL
-        assert untouched_message.error is None
 
 
 @pytest.mark.parametrize("sqlite_session", [(Message,)], indirect=True)

@@ -15,18 +15,19 @@ from models.human_input_contracts import HumanInputFormFactory, PauseFormSnapsho
 from models.tool_runtime_contracts import WorkflowToolQueries
 from models.workflow import WorkflowAppLogCreatedFrom, WorkflowNodeExecutionTriggeredFrom
 from services.human_input.ports import HumanInputFormReader
-from services.knowledge.retrieval.ports import DatasetRetrievalFactory
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.tools.provider_queries import ToolProviders
 from services.workflow.contracts import WorkflowSnapshot
 from services.workflow.execution.node_queries import ConversationHistory, DatasourceCredentials, RetrieverAttachments
 
 if TYPE_CHECKING:
     from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
-    from core.repositories.factory import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
     from core.tools.__base.tool import Tool
     from core.tools.entities.tool_entities import ToolInvokeMessage
     from core.workflow.nodes.human_input.pause_reason import PauseReason
+    from services.file_service import FileService
     from services.workflow.execution.contracts import WorkflowRunDriver
+    from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 
 
 class PauseReasonResolver(Protocol):
@@ -107,12 +108,14 @@ class WorkflowRuntime(Protocol):
     """Capabilities needed to execute a graph, including nested Workflow Tools."""
 
     @property
+    def files(self) -> FileService: ...
+    @property
     def execution_driver(self) -> WorkflowRunDriver: ...
 
     @property
     def history(self) -> ConversationHistory: ...
     @property
-    def retrieval(self) -> DatasetRetrievalFactory: ...
+    def retrieval(self) -> KnowledgeRetriever: ...
     @property
     def attachments(self) -> RetrieverAttachments: ...
     @property

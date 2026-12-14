@@ -1,5 +1,5 @@
 import type { DifyResponse } from '../types/common'
-import type { WorkspaceModelType, WorkspaceModelsResponse } from '../types/workspace'
+import type { WorkspaceModelsResponse, WorkspaceModelType } from '../types/workspace'
 import { DifyClient } from './base'
 import { ensureNonEmptyString } from './validation'
 

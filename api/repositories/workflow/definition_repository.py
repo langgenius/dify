@@ -47,7 +47,7 @@ from services.workflow.contracts import (
     WorkflowRecord,
     WorkflowSnapshot,
 )
-from services.workflow_ref_service import WorkflowRef, WorkflowRefService
+from services.workflow.reference import WorkflowRef
 from services.workflow_restore import apply_published_workflow_snapshot_to_draft
 
 
@@ -537,7 +537,7 @@ class WorkflowDefinitionStore:
                 app_model.updated_at = naive_utc_now()
         if clear_debug_variables:
             # DSL replacement and debug-variable invalidation share one atomic write.
-            from repositories.workflow.draft_variable_repository import delete_workflow_variables
+            from repositories.workflow.runtime_variable_repository import delete_workflow_variables
 
             delete_workflow_variables(session, app_id=app_model.id, user_id=None, node_id=None)
         session.flush()
@@ -651,7 +651,7 @@ class WorkflowDefinitionStore:
             app_id=app_model.id,
             source_workflow=source_workflow,
             draft_workflow=draft_workflow,
-            account=account,
+            account_id=account.id,
             updated_at_factory=naive_utc_now,
         )
 
@@ -759,7 +759,7 @@ class WorkflowKnowledgeSpaceSync(Protocol):
         self,
         *,
         session: Session,
-        session_maker: sessionmaker[Session],
+        app: App,
         workflow: WorkflowSnapshot,
     ) -> None: ...
 
@@ -767,7 +767,6 @@ class WorkflowKnowledgeSpaceSync(Protocol):
 @dataclass
 class _PublicationTransaction:
     session: Session
-    session_maker: sessionmaker[Session]
     app: App
     actor: Account
     draft: WorkflowSnapshot
@@ -804,7 +803,7 @@ class _PublicationTransaction:
     def sync_knowledge_spaces(self, workflow: WorkflowSnapshot) -> None:
         self.knowledge_spaces(
             session=self.session,
-            session_maker=self.session_maker,
+            app=self.app,
             workflow=workflow,
         )
 
@@ -916,7 +915,6 @@ class WorkflowDefinitionRepository:
                 raise WorkflowHashNotEqualError()
             yield _PublicationTransaction(
                 session,
-                self._sessions,
                 app,
                 console_app_actor(session, context),
                 workflow_snapshot(current),
@@ -994,7 +992,7 @@ class WorkflowDefinitionRepository:
                 session=session,
                 account_id=context.account_id,
                 data=changes,
-                workflow_ref=WorkflowRefService.create_app_workflow_ref(app, workflow_id),
+                workflow_ref=WorkflowRef(app.tenant_id, app.id, workflow_id),
             )
             return workflow_record(workflow, session) if workflow is not None else None
 

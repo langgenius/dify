@@ -1,6 +1,6 @@
 import { skipToken } from '@tanstack/react-query'
-import { consoleQuery } from '@/service/console'
-import { selectAppParameters } from '@/service/console/app-parameters-select'
+import { consoleQuery } from './console'
+import { selectAppParameters } from './console/app-parameters-select'
 
 export function tryAppParamsQueryOptions(appId: string) {
   return consoleQuery.trialApps.byAppId.parameters.get.queryOptions({

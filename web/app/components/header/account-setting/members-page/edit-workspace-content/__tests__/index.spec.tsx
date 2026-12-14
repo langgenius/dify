@@ -72,7 +72,10 @@ describe('EditWorkspaceContent', () => {
     const user = userEvent.setup()
     const mockAssign = vi.fn()
     vi.stubGlobal('location', {
-      ...window.location,
+      href: window.location.href,
+      pathname: window.location.pathname,
+      search: window.location.search,
+      hash: window.location.hash,
       assign: mockAssign,
       origin: 'http://localhost',
     })
@@ -132,7 +135,10 @@ describe('EditWorkspaceContent', () => {
     const user = userEvent.setup()
     const mockAssign = vi.fn()
     vi.stubGlobal('location', {
-      ...window.location,
+      href: window.location.href,
+      pathname: window.location.pathname,
+      search: window.location.search,
+      hash: window.location.hash,
       assign: mockAssign,
       origin: 'http://localhost',
     })

@@ -48,7 +48,6 @@ function SkillTagFilter({ onOpenTagManagement }: { onOpenTagManagement: () => vo
   useEffect(() => {
     if (!tagsQuery.isSuccess || validSelectedTags.length === selectedTags.length) return
 
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- The loaded tag list is authoritative, so remove stale names from the external URL query state.
     void setSelectedTags(validSelectedTags)
   }, [selectedTags, setSelectedTags, tagsQuery.isSuccess, validSelectedTags])
 

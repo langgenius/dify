@@ -1,4 +1,4 @@
-import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store'
+import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store/store'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
@@ -40,7 +40,11 @@ export const useNodeDataUpdate = () => {
       if (getNodesReadOnly()) return
 
       handleNodeDataUpdate(payload)
-      handleSyncWorkflowDraft(options?.sync, options?.notRefreshWhenSyncError, options?.callback)
+      void handleSyncWorkflowDraft(
+        options?.sync,
+        options?.notRefreshWhenSyncError,
+        options?.callback,
+      )
     },
     [handleSyncWorkflowDraft, handleNodeDataUpdate, getNodesReadOnly],
   )

@@ -2,8 +2,18 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Protocol, override
 
+from core.repositories.human_input_repository import (
+    FormCreateParams,
+    HumanInputFormEntity,
+    HumanInputFormRecipientEntity,
+    HumanInputFormRepository,
+)
+from core.workflow.node_runtime import DifyFileReferenceFactory
+from core.workflow.nodes.human_input.callback import (
+    DifyHITLCallback,
+)
 from core.workflow.system_variables import build_system_variables
 from enums.human_input import HumanInputFormStatus, ValueSourceType
 from graphon.engine import Engine
@@ -26,12 +36,6 @@ from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
 from libs.datetime_utils import naive_utc_now
-from models.human_input_contracts import (
-    FormCreateParams,
-    HumanInputFormEntity,
-    HumanInputFormRecipientEntity,
-    HumanInputFormRepository,
-)
 from models.human_input_entities import (
     FileInputConfig,
     FileListInputConfig,
@@ -40,10 +44,6 @@ from models.human_input_entities import (
     StringListSource,
     UserActionConfig,
 )
-from services.workflow.execution.adapters.human_input import (
-    DifyHITLCallback,
-)
-from services.workflow.execution.adapters.node_runtime import DifyFileReferenceFactory
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
@@ -66,9 +66,9 @@ class InMemoryPauseStore:
 
 
 class _TestFileReferenceFactory(DifyFileReferenceFactory):
-    def __init__(self) -> None:
-        pass
+    """Build graph-layer file objects from submitted form mappings without persistence lookups."""
 
+    @override
     def build_from_mapping(self, *, mapping: Mapping[str, Any]) -> File:
         return File(
             file_id=mapping.get("id"),
@@ -97,6 +97,10 @@ class StaticForm(HumanInputFormEntity):
     @property
     def id(self) -> str:
         return self.form_id
+
+    @property
+    def submission_token(self) -> str | None:
+        return "token"
 
     @property
     def recipients(self) -> list[HumanInputFormRecipientEntity]:
@@ -136,7 +140,6 @@ class StaticRepo(HumanInputFormRepository):
         self._forms_by_node_id = dict(forms_by_node_id)
 
     def get_form(self, node_id: str, *, form_id: str | None = None) -> HumanInputFormEntity | None:
-        _ = form_id
         return self._forms_by_node_id.get(node_id)
 
     def set_forms(self, forms_by_node_id: Mapping[str, HumanInputFormEntity]) -> None:
@@ -202,7 +205,7 @@ def _build_graph(runtime_state: RuntimeState, repo: HumanInputFormRepository) ->
     human_a_callback = DifyHITLCallback(
         form_repository=repo,
         node_data=human_data,
-        file_reference_factory=_TestFileReferenceFactory(),
+        file_reference_factory=_TestFileReferenceFactory(graph_init_params.run_context),
     )
     human_a = HumanInputNode(
         node_id=human_a_config["id"],
@@ -216,7 +219,7 @@ def _build_graph(runtime_state: RuntimeState, repo: HumanInputFormRepository) ->
     human_b_callback = DifyHITLCallback(
         form_repository=repo,
         node_data=human_data,
-        file_reference_factory=_TestFileReferenceFactory(),
+        file_reference_factory=_TestFileReferenceFactory(graph_init_params.run_context),
     )
     human_b = HumanInputNode(
         node_id=human_b_config["id"],

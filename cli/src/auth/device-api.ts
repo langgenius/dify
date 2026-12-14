@@ -160,7 +160,7 @@ export function deviceApi(server: string, opts: DeviceApiOptions): DeviceApi {
     } catch (cause) {
       throw new BaseError({
         code: ErrorCode.NetworkConnection,
-        message: `network error calling POST ${url}`,
+        message: `network error calling POST ${url.href}`,
         cause,
       })
     }

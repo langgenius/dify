@@ -299,7 +299,8 @@ export const openAgentKnowledgeRetrievalDialog = async (
     .click()
 
   const dialog = knowledgeSection.page().getByRole('dialog', {
-    name: 'Knowledge Retrieval · Agent decide',
+    exact: true,
+    name,
   })
   await expect(dialog).toBeVisible()
 
