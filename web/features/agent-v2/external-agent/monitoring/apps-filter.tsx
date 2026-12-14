@@ -12,11 +12,6 @@ import {
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 
-const appTypeIcons: Record<string, string> = {
-  workflow: 'i-ri-exchange-2-line',
-  'advanced-chat': 'i-custom-vender-line-app-types-chatflow',
-}
-
 export function MonitoringAppsFilter({
   apps,
   value,
@@ -35,7 +30,10 @@ export function MonitoringAppsFilter({
             {
               value: app.id,
               label: app.name,
-              icon: app.type && appTypeIcons[app.type],
+              icon:
+                app.type === 'workflow'
+                  ? 'i-ri-exchange-2-line'
+                  : 'i-custom-vender-line-app-types-chatflow',
             },
           ]
         : [],
