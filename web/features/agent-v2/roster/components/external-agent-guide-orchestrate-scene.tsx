@@ -149,7 +149,7 @@ function AgentSelector() {
       className={cn(
         'absolute inset-s-103.5 top-[105px] flex w-92 origin-top-left flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg rtl:origin-top-right',
         open
-          ? 'scale-100 opacity-100 transition-[opacity,scale] duration-150 motion-reduce:transition-none'
+          ? 'scale-100 opacity-100 duration-150 motion-safe:transition-[opacity,scale]'
           : 'scale-95 opacity-0',
       )}
     >

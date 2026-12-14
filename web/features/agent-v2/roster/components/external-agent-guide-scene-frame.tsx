@@ -99,7 +99,7 @@ export function ExternalAgentGuideSceneFrame<Target extends string>({
   return (
     <TimelineContext value={timeline}>
       <SceneContext value={scene}>
-        <div className="group/scene relative @max-[480px]:hidden">
+        <div className="relative @max-[480px]:hidden">
           <div
             ref={frameRef}
             aria-hidden
@@ -161,11 +161,7 @@ function PlaybackControl({
             aria-label={label}
             size="lg"
             variant="secondary"
-            className={cn(
-              'absolute inset-s-2 bottom-2 transition-opacity duration-150 motion-reduce:transition-none',
-              'opacity-0 group-hover/scene:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
-              !playing && 'opacity-100',
-            )}
+            className="absolute inset-s-2 bottom-2"
             onClick={() => onPlaybackChange(playing ? 'paused' : 'playing')}
           >
             <span

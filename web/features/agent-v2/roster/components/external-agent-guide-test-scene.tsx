@@ -117,16 +117,14 @@ function TestDrawer() {
       <div
         className={cn(
           'absolute inset-0 bg-background-overlay',
-          open
-            ? 'opacity-100 transition-opacity duration-200 motion-reduce:transition-none'
-            : 'opacity-0',
+          open ? 'opacity-100 duration-200 motion-safe:transition-opacity' : 'opacity-0',
         )}
       />
       <div
         className={cn(
           'absolute inset-e-2 top-10 flex h-180 w-100 flex-col rounded-2xl bg-components-panel-bg shadow-xl ring-[0.5px] ring-components-panel-border',
           open
-            ? 'translate-x-0 transition-transform duration-200 ease-out motion-reduce:transition-none'
+            ? 'translate-x-0 duration-200 ease-out motion-safe:transition-transform'
             : 'translate-x-[calc(100%+8px)] rtl:-translate-x-[calc(100%+8px)]',
         )}
       >

@@ -74,8 +74,7 @@ function Camera({ children }: { children: ReactNode }) {
     <div
       className={cn(
         'absolute inset-0 origin-center',
-        zoomed &&
-          'scale-140 transition-[scale] duration-600 ease-in-out motion-reduce:transition-none',
+        zoomed && 'scale-140 duration-600 ease-in-out motion-safe:transition-[scale]',
       )}
     >
       {children}
@@ -165,17 +164,13 @@ function ConnectDialog() {
     <div
       className={cn(
         'absolute inset-0 flex items-center justify-center bg-background-overlay',
-        open
-          ? 'opacity-100 transition-opacity duration-150 motion-reduce:transition-none'
-          : 'opacity-0',
+        open ? 'opacity-100 duration-150 motion-safe:transition-opacity' : 'opacity-0',
       )}
     >
       <div
         className={cn(
           'relative flex w-150 flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg px-6 shadow-xl',
-          open
-            ? 'scale-100 transition-[scale] duration-150 motion-reduce:transition-none'
-            : 'scale-95',
+          open ? 'scale-100 duration-150 motion-safe:transition-[scale]' : 'scale-95',
         )}
       >
         <div className="flex flex-col gap-1 pe-8 pt-6 pb-3">
