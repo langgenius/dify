@@ -115,7 +115,7 @@ const ToolCallItem = ({
                 </div>
               )}
             </div>
-            {toolCall.tool_input && (
+            {toolCall.tool_input != null && (
               <div className={cn('px-2.5 py-1')}>
                 <CodeEditor
                   readOnly
@@ -126,7 +126,7 @@ const ToolCallItem = ({
                 />
               </div>
             )}
-            {toolCall.tool_output && (
+            {toolCall.tool_output != null && (
               <div className={cn('px-2.5 py-1')}>
                 <CodeEditor
                   readOnly

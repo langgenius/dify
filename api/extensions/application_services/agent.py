@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from clients.agent_backend.factory import create_home_snapshot_client, create_workspace_client
 from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
 from configs import dify_config
+from core.app.file_access import DatabaseFileAccessController
 from core.helper.encrypter import encrypt_token
 from core.tools.signature import get_signed_file_uri_for_plugin
 from core.tools.tool_engine import ToolEngine
@@ -25,11 +26,13 @@ from repositories.agent.agent_observability_repository import SQLAlchemyAgentObs
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_sandbox_usage_repository import AgentSandboxUsageRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
+from repositories.app.generation_repository import AppGenerationRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.file.tool_file_repository import ToolFileRepository
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from repositories.knowledge_fs_app_bindings import stage_published_agent_knowledge_bindings
 from repositories.plugin_end_user_repository import PluginEndUserRepository
+from repositories.tools.provider_repository import ToolProviderRepository
 from repositories.workflow_agent_composer_queries import WorkflowComposerRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.agent.agent_app_feature_gateway import AgentAppFeatureValidator
@@ -58,6 +61,8 @@ from services.agent.knowledge_spaces import AgentKnowledgeAuthorization
 from services.agent.knowledge_store import AgentKnowledgeAuthoringStore
 from services.agent.llm_inner_service import AgentLLMInnerService
 from services.agent.llm_runtime_gateway import resolve_agent_llm_model, resolve_agent_media_prompt_messages
+from services.agent.log_file_gateway import AgentLogFileGateway
+from services.agent.log_service import AgentLogService
 from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.resource_collection_store import AgentResourceCollectionStore
@@ -90,11 +95,13 @@ from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.model_provider.service import ModelProviderService
 from services.rbac.agent_list_gateway import AgentListVisibilityGateway
 from services.rbac.members import MemberService
+from services.tools.tool_manager import ToolManager
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
 
 @dataclass(frozen=True, slots=True)
 class AgentAppServices:
+    logs: AgentLogService
     access: AgentAppAccessService
     api_access: AgentApiAccessService
     lifecycle: AgentAppDeletionService
@@ -232,6 +239,11 @@ def build_agent_app_services(
         notify_updated=notify_agent_app_updated,
     )
     return AgentAppServices(
+        logs=AgentLogService(
+            records=AppGenerationRepository(database_client),
+            icons=partial(ToolManager.get_tool_icon, tool_providers=ToolProviderRepository(database_client)),
+            files=AgentLogFileGateway(sessions=database_client, access=DatabaseFileAccessController()),
+        ),
         access=AgentAppAccessService(store=apps),
         api_access=AgentApiAccessService(store=apps, notify_updated=notify_agent_app_updated),
         lifecycle=deletion_service,
