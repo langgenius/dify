@@ -1,7 +1,7 @@
-import type { AppIconProps } from '../../base/app-icon'
 import type { Operation } from './app-operations'
+import type { AppIconProps } from '@/app/components/base/app-icon'
 import { cn } from '@langgenius/dify-ui/cn'
-import AppIcon from '../../base/app-icon'
+import AppIcon from '@/app/components/base/app-icon'
 import { AppOperations } from './app-operations'
 
 type AppInfoHeaderProps = {

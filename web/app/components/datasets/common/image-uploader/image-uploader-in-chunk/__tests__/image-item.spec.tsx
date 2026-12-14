@@ -23,17 +23,45 @@ it('shows pending upload progress until the server assigns an uploaded ID', () =
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
 })
 
-it('retries a failed upload without opening its preview', async () => {
+it('retries a failed upload with keyboard or click without opening its preview', async () => {
   const user = userEvent.setup()
   const onReUpload = vi.fn()
   const onPreview = vi.fn()
-  const { container } = render(
+  render(
     <ImageItem file={{ ...file, progress: -1 }} onReUpload={onReUpload} onPreview={onPreview} />,
   )
-  // The legacy retry overlay has no role or accessible name; keep its interaction covered.
-  const retry = container.querySelector('.bg-background-overlay-destructive')!
-  expect(retry).toBeInTheDocument()
-  await user.click(retry)
-  expect(onReUpload).toHaveBeenCalledWith('image-1')
+
+  const retryButton = screen.getByRole('button', { name: 'common.operation.retry' })
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'common.operation.view photo.png' })).toHaveFocus()
+  await user.tab()
+  expect(retryButton).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(onReUpload).toHaveBeenCalledExactlyOnceWith('image-1')
   expect(onPreview).not.toHaveBeenCalled()
+})
+
+it('opens preview and removes an image via keyboard activation', async () => {
+  const user = userEvent.setup()
+  const onPreview = vi.fn()
+  const onRemove = vi.fn()
+  render(
+    <ImageItem
+      file={{ ...file, progress: 100, uploadedId: 'uploaded-1' }}
+      showDeleteAction
+      onPreview={onPreview}
+      onRemove={onRemove}
+    />,
+  )
+
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'common.operation.view photo.png' })).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(onPreview).toHaveBeenCalledExactlyOnceWith('image-1')
+
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'common.operation.remove' })).toHaveFocus()
+  await user.keyboard(' ')
+  expect(onRemove).toHaveBeenCalledExactlyOnceWith('image-1')
+  expect(onPreview).toHaveBeenCalledOnce()
 })

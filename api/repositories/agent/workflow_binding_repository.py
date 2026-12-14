@@ -33,7 +33,7 @@ from models.workflow import Workflow
 from repositories.agent.config_repository import AgentConfigRepository
 from repositories.agent.creation_repository import WorkflowAgentCreationRepository
 from repositories.agent.runtime_repository import find_owned_workflow_binding
-from repositories.knowledge.dataset_read_repository import get_datasets_by_ids
+from repositories.knowledge.dataset_read_repository import list_datasets_by_ids
 from services.workflow.contracts import DeletedWorkflowBinding, WorkflowBindingScope
 
 
@@ -278,7 +278,7 @@ class WorkflowAgentBindingRepository:
             except (TypeError, ValueError):
                 continue
             valid_ids.append(dataset_id)
-        rows = get_datasets_by_ids(tenant_id, valid_ids, session=self._session)
+        rows = list_datasets_by_ids(self._session, tenant_id=tenant_id, dataset_ids=valid_ids)[0]
         existing = {str(row.id) for row in rows}
         return [dataset_id for dataset_id in dataset_ids if dataset_id not in existing]
 

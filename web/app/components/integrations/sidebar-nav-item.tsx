@@ -1,7 +1,7 @@
 'use client'
 
 import type { ComponentType } from 'react'
-import type { IntegrationSection } from '@/app/components/integrations/routes'
+import type { IntegrationSection } from './routes'
 import { cn } from '@langgenius/dify-ui/cn'
 import Link from '@/next/link'
 import { buildIntegrationPath } from './routes'

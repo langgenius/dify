@@ -57,7 +57,7 @@ const SnippetTagsFilter = ({ embedded = false, value, onChange }: SnippetTagsFil
             size="small"
             aria-label={triggerLabel}
             className={cn(
-              'relative text-text-tertiary select-none focus-visible:ring-inset',
+              'relative text-text-tertiary select-none focus-visible:-outline-offset-2',
               embedded
                 ? 'me-1 h-7 rounded-md'
                 : 'h-8 min-w-8 rounded-lg border-[0.5px] border-components-panel-border bg-components-input-bg-normal px-2',

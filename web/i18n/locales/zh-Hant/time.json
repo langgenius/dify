@@ -8,6 +8,7 @@
   "operation.pickDate": "選擇日期",
   "picker.chooseMonthAndYear": "選擇月份和年份",
   "picker.endDate": "結束日期",
+  "picker.from": "從",
   "picker.hour": "小時",
   "picker.minute": "分鐘",
   "picker.month": "月份",
@@ -17,6 +18,7 @@
   "picker.required": "請選擇一個值。",
   "picker.requiredLabel": "必填",
   "picker.startDate": "開始日期",
+  "picker.to": "到",
   "picker.unavailable": "此日期或時間無法使用。",
   "picker.year": "年份",
   "title.pickTime": "選擇時間"

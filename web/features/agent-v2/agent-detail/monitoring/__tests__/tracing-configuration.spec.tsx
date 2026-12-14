@@ -238,7 +238,9 @@ describe('Agent tracing configuration', () => {
         expect(control).not.toHaveAttribute('aria-disabled', 'true')
       }
       expect(saves).toHaveLength(1)
-      await act(() => saves[0]!.finish(failFirst))
+      await act(async () => {
+        saves[0]!.finish(failFirst)
+      })
       await waitFor(() => expect(saves).toHaveLength(2))
       expect(await saves[1]!.request.json()).toMatchObject({
         capture_content: true,
@@ -246,7 +248,9 @@ describe('Agent tracing configuration', () => {
       })
       expect(agent).not.toBeChecked()
       expect(content).toBeChecked()
-      await act(() => saves[1]!.finish())
+      await act(async () => {
+        saves[1]!.finish()
+      })
       await waitFor(() => expect(state.policy.capture_agent).toBe(false))
       expect(state.policy.capture_content).toBe(true)
     },
@@ -261,13 +265,19 @@ describe('Agent tracing configuration', () => {
     await user.click(content)
     await user.click(content)
     expect(content).toBeChecked()
-    await act(() => saves[0]!.finish(true))
+    await act(async () => {
+      saves[0]!.finish(true)
+    })
     await waitFor(() => expect(saves).toHaveLength(2))
     expect(content).toBeChecked()
-    await act(() => saves[1]!.finish())
+    await act(async () => {
+      saves[1]!.finish()
+    })
     await waitFor(() => expect(saves).toHaveLength(3))
     expect(content).toBeChecked()
-    await act(() => saves[2]!.finish(true))
+    await act(async () => {
+      saves[2]!.finish(true)
+    })
     await waitFor(() => expect(content).not.toBeChecked())
     expect(state.policy.capture_content).toBe(false)
     expect(screen.getByRole('alert')).toHaveTextContent('Policy unavailable')
@@ -281,9 +291,13 @@ describe('Agent tracing configuration', () => {
     const agent = screen.getByRole('switch', { name: 'app.tracing.captureAgent' })
     await user.click(content)
     await user.click(agent)
-    await act(() => saves[0]!.finish())
+    await act(async () => {
+      saves[0]!.finish()
+    })
     await waitFor(() => expect(saves).toHaveLength(2))
-    await act(() => saves[1]!.finish(true))
+    await act(async () => {
+      saves[1]!.finish(true)
+    })
     await waitFor(() => expect(agent).toBeChecked())
     expect(content).toBeChecked()
     expect(state.policy).toMatchObject({ capture_content: true, capture_agent: true })
@@ -304,12 +318,16 @@ describe('Agent tracing configuration', () => {
     const content = screen.getByRole('switch', { name: 'app.tracing.captureContent' })
     const saves = holdPolicySaves()
     await user.click(content)
-    await act(() => saves[0]!.finish())
+    await act(async () => {
+      saves[0]!.finish()
+    })
     await waitFor(() => expect(state.policy.capture_content).toBe(true))
     await user.click(content)
     await waitFor(() => expect(saves).toHaveLength(2))
     expect(content).not.toBeChecked()
-    await act(() => saves[1]!.finish(true))
+    await act(async () => {
+      saves[1]!.finish(true)
+    })
     await waitFor(() => expect(content).toBeChecked())
     expect(screen.getByRole('alert')).toHaveTextContent('Policy unavailable')
   })
@@ -325,7 +343,9 @@ describe('Agent tracing configuration', () => {
     expect(control).not.toBeChecked()
     expect(panel.getByText('app.tracing.disabled')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /app.tracing.disabled/ })).toBeInTheDocument()
-    await act(() => saves[0]!.finish(true))
+    await act(async () => {
+      saves[0]!.finish(true)
+    })
     await waitFor(() => expect(control).toBeChecked())
     expect(panel.getByText('app.tracing.enabled')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /app.tracing.enabled/ })).toBeInTheDocument()

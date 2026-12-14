@@ -4,8 +4,7 @@ import type { GetWorkspacesCurrentPluginAutoUpgradeFetchResponse } from '@dify/c
 import type { UseQueryResult } from '@tanstack/react-query'
 import type { PluginDetail } from '../../../types'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
 import { AUTO_UPDATE_MODE } from '../../../reference-setting-modal/auto-update-setting/types'
@@ -63,12 +62,15 @@ export const useDetailHeaderState = (detail: PluginDetail): UseDetailHeaderState
   const [isShow, setIsShow] = useState(false)
   const [targetVersion, setTargetVersion] = useState<VersionTarget>()
 
-  const [isShowUpdateModal, { setTrue: showUpdateModal, setFalse: hideUpdateModal }] =
-    useBoolean(false)
-  const [isShowPluginInfo, { setTrue: showPluginInfo, setFalse: hidePluginInfo }] =
-    useBoolean(false)
-  const [isShowDeleteConfirm, { setTrue: showDeleteConfirm, setFalse: hideDeleteConfirm }] =
-    useBoolean(false)
+  const [isShowUpdateModal, setIsShowUpdateModal] = useState(false)
+  const showUpdateModal = useCallback(() => setIsShowUpdateModal(true), [])
+  const hideUpdateModal = useCallback(() => setIsShowUpdateModal(false), [])
+  const [isShowPluginInfo, setIsShowPluginInfo] = useState(false)
+  const showPluginInfo = useCallback(() => setIsShowPluginInfo(true), [])
+  const hidePluginInfo = useCallback(() => setIsShowPluginInfo(false), [])
+  const [isShowDeleteConfirm, setIsShowDeleteConfirm] = useState(false)
+  const showDeleteConfirm = useCallback(() => setIsShowDeleteConfirm(true), [])
+  const hideDeleteConfirm = useCallback(() => setIsShowDeleteConfirm(false), [])
 
   const hasNewVersion = useMemo(() => {
     if (isFromMarketplace) return !!latest_version && latest_version !== version

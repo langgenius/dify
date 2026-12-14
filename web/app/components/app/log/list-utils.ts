@@ -1,11 +1,11 @@
 import type { MessageDetailResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { ChatItemInTree } from '../../base/chat/types'
 import type {
   CitationItem,
   FeedbackType,
   IChatItem,
   ThoughtItem,
 } from '@/app/components/base/chat/chat/type'
+import type { ChatItemInTree } from '@/app/components/base/chat/types'
 import type { Annotation } from '@/models/log'
 import type { VisionFile } from '@/types/app'
 import type { FileResponse } from '@/types/workflow'

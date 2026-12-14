@@ -254,6 +254,8 @@ scripts/stress-test/reports/
 # vitest browser mode attachments (failure screenshots, traces, etc.)
 .vitest-attachments/
 **/__screenshots__/
+!packages/dify-ui/src/**/__tests__/**/__screenshots__/
+!packages/dify-ui/src/**/__tests__/**/__screenshots__/**
 
 # settings
 *.local.json

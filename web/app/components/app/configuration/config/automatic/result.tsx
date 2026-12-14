@@ -1,6 +1,5 @@
 'use client'
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
-import type { FC } from 'react'
 import type { GenRes } from '@/service/debug'
 import {
   AlertDialog,
@@ -16,8 +15,7 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import copy from 'copy-to-clipboard'
-import * as React from 'react'
-import { useRef } from 'react'
+import { memo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
 import CodeEditor from '@/app/components/workflow/nodes/llm/components/json-schema-config-modal/code-editor'
@@ -27,7 +25,7 @@ import PromptToast from './prompt-toast'
 import { GeneratorType } from './types'
 import VersionSelector from './version-selector'
 
-type Props = Readonly<{
+type Props = {
   isBasicMode?: boolean
   nodeId?: string
   current: GenRes
@@ -36,9 +34,9 @@ type Props = Readonly<{
   versions: GenRes[]
   onApply: () => void
   generatorType: GeneratorType
-}>
+}
 
-const Result: FC<Props> = ({
+const Result = ({
   isBasicMode,
   nodeId,
   current,
@@ -47,7 +45,7 @@ const Result: FC<Props> = ({
   versions,
   onApply,
   generatorType,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'appGeneration'])
   const actionsRef = useRef<AlertDialogActions>(null)
   const isGeneratorPrompt = generatorType === GeneratorType.prompt
@@ -139,4 +137,4 @@ const Result: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(Result)
+export default memo(Result)

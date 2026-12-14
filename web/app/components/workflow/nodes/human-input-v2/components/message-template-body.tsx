@@ -16,7 +16,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { INSERT_REQUEST_URL_BLOCK_COMMAND } from '@/app/components/base/prompt-editor/plugins/request-url-block'
+import { INSERT_REQUEST_URL_BLOCK_COMMAND } from '@/app/components/base/prompt-editor/plugins/request-url-block/commands'
 import MailBodyInput from '../../human-input/components/delivery-method/mail-body-input'
 import { getRequestURLCount } from '../message-template-utils'
 

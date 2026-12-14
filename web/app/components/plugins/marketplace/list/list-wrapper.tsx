@@ -2,9 +2,9 @@
 import type { ActivePluginType } from '../constants'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from '#i18n'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
   flushMarketplaceSiteFilter,
   flushMarketplaceSiteSearch,
@@ -140,10 +140,14 @@ const ListWrapper = ({
       </div>
       {isLoading && page === 1 && (
         <div className="absolute top-1/2 left-1/2 -translate-1/2">
-          <LoadingPlaceholder />
+          <Spinner aria-label={t(($) => $.loading)} />
         </div>
       )}
-      {isFetchingNextPage && <LoadingPlaceholder className="my-3" />}
+      {isFetchingNextPage && (
+        <div className="my-3 flex w-full items-center justify-center">
+          <Spinner aria-label={t(($) => $.loading)} />
+        </div>
+      )}
     </div>
   )
 }

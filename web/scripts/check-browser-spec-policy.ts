@@ -1,4 +1,3 @@
-import type { Dirent } from 'node:fs'
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, posix, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -345,7 +344,7 @@ export function analyzeBrowserSpec(
 }
 
 function browserSpecsIn(directory: string): string[] {
-  const entries = readdirSync(directory, { withFileTypes: true }) as Dirent[]
+  const entries = readdirSync(directory, { withFileTypes: true })
   return entries.flatMap((entry) => {
     const path = resolve(directory, entry.name)
     if (entry.isDirectory()) return skippedDirectories.has(entry.name) ? [] : browserSpecsIn(path)

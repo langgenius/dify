@@ -1,5 +1,6 @@
 import type { ConsolePolicies, ConsoleQuery } from './types'
-import { addCreatedKeyToLists, invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { addCreatedKeyToLists } from './shared'
 
 export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['enterprise'] {
   return {
@@ -139,12 +140,11 @@ export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies[
                 await client.cancelQueries({ queryKey: siteKey, exact: true })
               client.setQueryData(siteKey, site)
               // The site comes from the response; waits for the subjects the save may replace.
-              return client.invalidateQueries({
-                queryKey:
-                  consoleQuery.enterprise.appDeploy.accessService.getEnvironmentWebAppSubjects.queryKey(
-                    { input },
-                  ),
-              })
+              return invalidateQueryKeys(client, [
+                consoleQuery.enterprise.appDeploy.accessService.getEnvironmentWebAppSubjects.queryKey(
+                  { input },
+                ),
+              ])
             },
           },
         },
@@ -227,11 +227,13 @@ export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies[
         mutationOptions: {
           meta: { alsoInvalidate: ['apps'] },
           // The access dialog reopens with the access mode and subjects from these queries
-          // (the app or agent detail shows the mode), so the save waits for them.
+          // (the app or agent detail shows the mode), and the access point shows whether the
+          // current user can still open the app, so the save waits for them.
           onSuccess: (_data, _variables, _result, context) =>
             invalidateQueryKeys(context.client, [
               consoleQuery.enterprise.webAppAuth.getWebAppAccessMode.key(),
               consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.key(),
+              consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.key(),
               consoleQuery.apps.byAppId.get.key(),
               consoleQuery.agent.byAgentId.get.key(),
             ]),

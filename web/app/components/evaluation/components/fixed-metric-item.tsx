@@ -2,7 +2,7 @@
 
 import type { MetricOption } from '../types'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getTranslatedMetricDescription } from '../default-metric-descriptions'
@@ -26,16 +26,12 @@ const FixedMetricItem = ({ metric, selected, onToggle }: FixedMetricItemProps) =
           {metric.label}
         </span>
       </label>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <span className="flex h-4 w-4 items-center justify-center text-text-quaternary">
-              <span aria-hidden="true" className="i-ri-question-line h-3.5 w-3.5" />
-            </span>
-          }
-        />
-        <TooltipContent>{metricDescription}</TooltipContent>
-      </Tooltip>
+      {metricDescription && (
+        <Infotip>
+          <InfotipTrigger aria-labelledby={labelId} />
+          <InfotipContent aria-labelledby={labelId}>{metricDescription}</InfotipContent>
+        </Infotip>
+      )}
     </div>
   )
 }

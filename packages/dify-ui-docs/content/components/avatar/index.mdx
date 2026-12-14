@@ -1,0 +1,84 @@
+---
+title: Avatar
+description: A profile picture with initials or an icon as its fallback.
+---
+
+import { AvatarDecorativeDemo } from './demos/decorative'
+import { AvatarGroupDemo } from './demos/group'
+import { AvatarHeroDemo } from './demos/hero'
+import { AvatarImageFallbackDemo } from './demos/image-fallback'
+import { AvatarSizesDemo } from './demos/sizes'
+
+<Demo preview={<AvatarHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- **Name a standalone avatar**: Give `Avatar` `role="img"` and the person's full name through `aria-label`, and give `AvatarImage` an empty `alt`. The name stays stable while the image loads or after it fails.
+- **Hide an avatar next to its name**: When adjacent text or the surrounding control already identifies the person, set `aria-hidden="true"` on `Avatar` so the name is not announced twice.
+- **Supply the fallback content**: `Avatar` does not derive initials from a name. Pass initials or an icon to `AvatarFallback`, and put a custom background color on `AvatarFallback`, not on the root, so transparent images keep their transparency.
+- **Set the size on the root**: `size` on `Avatar` sizes the image and the fallback text together, from `xxs` (16px) to `3xl` (64px). The default is `md` (32px).
+- **Compute overflow yourself**: `AvatarGroup` only overlaps its children and shares a size. The caller picks which avatars to show, renders the `+N` count in `AvatarGroupCount`, and names that count.
+
+## Anatomy
+
+```tsx
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarGroup,
+  AvatarGroupCount,
+  AvatarImage,
+} from '@langgenius/dify-ui/avatar'
+```
+
+```tsx
+<AvatarGroup>
+  <Avatar>
+    <AvatarFallback />
+    <AvatarImage />
+  </Avatar>
+  <AvatarGroupCount />
+</AvatarGroup>
+```
+
+Place `AvatarFallback` before `AvatarImage`. `AvatarGroup` and `AvatarGroupCount` are Dify additions and render plain `<span>` elements.
+
+## Examples
+
+### Sizes
+
+Eight sizes cover dense table rows to profile headers. The fallback text scales with the avatar.
+
+<Demo preview={<AvatarSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
+
+### Image fallback
+
+The fallback shows while the image loads and stays when it fails. Use an icon when there are no initials to show.
+
+<Demo preview={<AvatarImageFallbackDemo />}>
+  <include meta='title="image-fallback.tsx"'>./demos/image-fallback.tsx</include>
+</Demo>
+
+### Group
+
+`AvatarGroup` overlaps its children from the inline start and passes its `size` to them; an explicit `size` on a child wins. Put `AvatarGroupCount` last so it sits behind the avatars. When a visible label describes the group, give it `role="group"` and point `aria-labelledby` at the label.
+
+<Demo preview={<AvatarGroupDemo />}>
+  <include meta='title="group.tsx"'>./demos/group.tsx</include>
+</Demo>
+
+### Beside a name
+
+In a member list the visible name identifies the person, so the avatar is hidden from assistive technology.
+
+<Demo preview={<AvatarDecorativeDemo />}>
+  <include meta='title="decorative.tsx"'>./demos/decorative.tsx</include>
+</Demo>
+
+## API reference
+
+<ApiReference module="avatar" />

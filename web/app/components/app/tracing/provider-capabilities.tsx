@@ -1,6 +1,6 @@
 import type { TraceProviderSupportResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { ConfigurableTracingProvider } from './providers'
-import type { TracingResource } from './resource'
+import type { NativeTracingResource } from './resource'
 import { Button } from '@langgenius/dify-ui/button'
 import { Collapsible, CollapsiblePanel } from '@langgenius/dify-ui/collapsible'
 import { useQuery } from '@tanstack/react-query'
@@ -31,7 +31,7 @@ export function ProviderCapabilities({
   resource,
   provider,
 }: {
-  resource: TracingResource
+  resource: NativeTracingResource
   provider: ConfigurableTracingProvider
 }) {
   const { t } = useTranslation(['app', 'common'])
