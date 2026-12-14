@@ -2138,7 +2138,7 @@ def _generate_result_xlsx(
     Postcondition: metric identities keep distinct columns; strings are literal
     cells, numeric scores remain numeric, and only public errors and target
     failure details are rendered.
-    Result rows wrap text at the existing column widths.
+    Cells are vertically centered. Result rows wrap text at the existing column widths.
     """
     wb = Workbook()
     ws = wb.active
@@ -2149,7 +2149,7 @@ def _generate_result_xlsx(
     header_font = Font(bold=True, color="FFFFFF")
     header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
     header_alignment = Alignment(horizontal="center", vertical="center")
-    result_alignment = Alignment(wrap_text=True)
+    result_alignment = Alignment(vertical="center", wrap_text=True)
     thin_border = Border(
         left=Side(style="thin"),
         right=Side(style="thin"),
