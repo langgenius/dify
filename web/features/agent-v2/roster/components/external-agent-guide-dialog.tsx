@@ -249,7 +249,6 @@ function SampleAgentPopover() {
     >
       <PopoverTrigger
         openOnHover
-        delay={150}
         className="inline-flex items-center gap-1 rounded-md system-xs-regular text-text-tertiary hover:text-text-secondary data-popup-open:text-text-secondary"
       >
         <span aria-hidden className="i-ri-flask-line size-3.5" />
