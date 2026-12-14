@@ -28,9 +28,10 @@ async function openActions(name: string) {
     .click()
 }
 
-it('tabs from the active roster tab to filters and from the card link to actions before tags', async () => {
+it('tabs from the active roster tab to filters and reaches More actions last on each card', async () => {
   server.assets[0] = {
     ...server.assets[0]!,
+    reference_count: 2,
     tags: [{ id: '00000000-0000-4000-8000-000000000011', name: 'Research', type: 'agent' }],
   }
   await setup({ pageOwner: true, searchParams: '?agent_type=external' })
@@ -44,9 +45,13 @@ it('tabs from the active roster tab to filters and from the card link to actions
   await expect.element(link).toBeVisible()
   link.element().focus()
   await userEvent.keyboard('{Tab}')
+  await expect.element(vendor.getByRole('button', { name: /Research/ })).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(vendor.getByRole('button', { name: /Apps using/ })).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
   await expect.element(vendor.getByRole('button', { name: /More actions/ })).toHaveFocus()
   await userEvent.keyboard('{Tab}')
-  await expect.element(vendor.getByRole('button', { name: /Research/ })).toHaveFocus()
+  await expect.element(page.getByRole('link', { name: 'Contract Review Agent' })).toHaveFocus()
 })
 
 it('offers a references retry without presenting the failed request as zero apps', async () => {

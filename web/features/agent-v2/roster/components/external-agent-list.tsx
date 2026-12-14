@@ -155,6 +155,28 @@ function ExternalAgentCard({
           />
         </span>
       )}
+      <div className={cn('absolute inset-x-3 bottom-9', !canEditTags && 'pointer-events-none')}>
+        <AgentRosterTags
+          id={agent.key}
+          name={agent.name}
+          tags={agent.tags}
+          canEdit={canEditTags}
+          onOpenTagManagement={onOpenTagManagement}
+        />
+      </div>
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-9 min-w-0 items-center gap-1.5 ps-4 pe-3 pt-2 pb-3 system-xs-regular text-text-tertiary">
+        {canReadDetails && (
+          <>
+            <ExternalAgentReferences agent={agent} />
+            <span aria-hidden className="text-text-quaternary">
+              ·
+            </span>
+          </>
+        )}
+        <span className="min-w-0 truncate">
+          {t(($) => $['external.updated'], { time: formatTimeFromNow(agent.updatedAt) })}
+        </span>
+      </div>
       {editDialog && confirmation && (
         <div className="pointer-events-none absolute inset-e-[-0.5px] top-[-0.5px] flex h-16 w-30 items-start justify-end bg-[linear-gradient(67deg,var(--color-components-card-bg-alt-transparent)_0%,var(--color-components-card-bg-alt)_75%)] p-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-data-popup-open:opacity-100 rtl:bg-[linear-gradient(293deg,var(--color-components-card-bg-alt-transparent)_0%,var(--color-components-card-bg-alt)_75%)] [@media(hover:none)]:opacity-100">
           <div className="pointer-events-none rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-lg backdrop-blur-xs group-focus-within:pointer-events-auto group-hover:pointer-events-auto has-data-popup-open:pointer-events-auto [@media(hover:none)]:pointer-events-auto">
@@ -210,28 +232,6 @@ function ExternalAgentCard({
           </div>
         </div>
       )}
-      <div className={cn('absolute inset-x-3 bottom-9', !canEditTags && 'pointer-events-none')}>
-        <AgentRosterTags
-          id={agent.key}
-          name={agent.name}
-          tags={agent.tags}
-          canEdit={canEditTags}
-          onOpenTagManagement={onOpenTagManagement}
-        />
-      </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-9 min-w-0 items-center gap-1.5 ps-4 pe-3 pt-2 pb-3 system-xs-regular text-text-tertiary">
-        {canReadDetails && (
-          <>
-            <ExternalAgentReferences agent={agent} />
-            <span aria-hidden className="text-text-quaternary">
-              ·
-            </span>
-          </>
-        )}
-        <span className="min-w-0 truncate">
-          {t(($) => $['external.updated'], { time: formatTimeFromNow(agent.updatedAt) })}
-        </span>
-      </div>
     </li>
   )
 }
