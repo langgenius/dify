@@ -7,6 +7,7 @@ import noAlwaysOpenOverlay from './rules/no-always-open-overlay.ts'
 import noCrossDomainParentImports from './rules/no-cross-domain-parent-imports.ts'
 import noExtraKeys from './rules/no-extra-keys.ts'
 import noFileWideDisable from './rules/no-file-wide-disable.ts'
+import noFocusOutlineTransition from './rules/no-focus-outline-transition.ts'
 import noFocusRing from './rules/no-focus-ring.ts'
 import noManualQueryKeyConcat from './rules/no-manual-query-key-concat.ts'
 import noModuleScopeClock from './rules/no-module-scope-clock.ts'
@@ -43,6 +44,7 @@ const plugin: ESLint.Plugin = {
     'no-cross-domain-parent-imports': noCrossDomainParentImports,
     'no-extra-keys': noExtraKeys,
     'no-file-wide-disable': noFileWideDisable,
+    'no-focus-outline-transition': noFocusOutlineTransition,
     'no-focus-ring': noFocusRing,
     'no-manual-query-key-concat': noManualQueryKeyConcat,
     'no-module-scope-clock': noModuleScopeClock,

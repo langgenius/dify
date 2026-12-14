@@ -154,6 +154,34 @@ describe('Button', () => {
         expect([style.backgroundColor, style.boxShadow]).toEqual(resting)
       }
     })
+
+    it('outlines a disabled destructive primary button with the disabled border token', async () => {
+      const previousTheme = document.documentElement.getAttribute('data-theme')
+      document.documentElement.setAttribute('data-theme', 'dark')
+      try {
+        const screen = await render(
+          <div>
+            <Button variant="primary" tone="destructive" disabled>
+              Delete
+            </Button>
+            <span
+              data-testid="token"
+              style={{
+                color: 'var(--color-components-button-destructive-primary-border-disabled)',
+              }}
+            />
+          </div>,
+        )
+        const borderColor = getComputedStyle(screen.getByTestId('token').element()).color
+
+        expect(getComputedStyle(screen.getByRole('button').element()).boxShadow).toContain(
+          `${borderColor} 0px 0px 0px 0.5px inset`,
+        )
+      } finally {
+        if (previousTheme === null) document.documentElement.removeAttribute('data-theme')
+        else document.documentElement.setAttribute('data-theme', previousTheme)
+      }
+    })
   })
 
   describe('events', () => {
