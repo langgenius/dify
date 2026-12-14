@@ -1,10 +1,11 @@
 import type { NodeKey, SerializedLexicalNode } from 'lexical'
 import { DecoratorNode } from 'lexical'
+import { LAST_RUN_BLOCK_NODE_TYPE } from './commands'
 import LastRunBlockComponent from './component'
 
 export class LastRunBlockNode extends DecoratorNode<React.JSX.Element> {
   static override getType(): string {
-    return 'last-run-block'
+    return LAST_RUN_BLOCK_NODE_TYPE
   }
 
   static override clone(node: LastRunBlockNode): LastRunBlockNode {

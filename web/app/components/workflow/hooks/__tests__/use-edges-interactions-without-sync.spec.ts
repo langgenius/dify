@@ -11,8 +11,7 @@ type EdgeRuntimeState = {
   _waitingRun?: boolean
 }
 
-const getEdgeRuntimeState = (edge?: { data?: unknown }): EdgeRuntimeState =>
-  (edge?.data ?? {}) as EdgeRuntimeState
+const getEdgeRuntimeState = (edge?: { data?: unknown }): EdgeRuntimeState => edge?.data ?? {}
 
 const createFlowNodes = () => [
   createNode({ id: 'a' }),

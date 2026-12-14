@@ -10,8 +10,8 @@ import pytest
 from enums.agent import WorkflowAgentBindingType
 from machinery.context import RequestContext
 from repositories.workflow.definition_repository import workflow_snapshot
+from services.agent.workflow_binding_service import WorkflowAgentPublishService
 from services.agent.workflow_contracts import WorkflowAgentBindingStore
-from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.errors.base import NoPermissionError
 from services.errors.llm import InvokeRateLimitError
 from services.workflow import console_service as module

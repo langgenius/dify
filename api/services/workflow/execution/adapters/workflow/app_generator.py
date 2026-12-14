@@ -29,7 +29,6 @@ from core.helper.trace_id_helper import (
     extract_parent_trace_context_from_args,
     extract_trace_session_id_from_args,
 )
-from core.repositories.factory import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from extensions.tracing import create_trace_scope
 from factories import file_factory
 from graphon.engine.filter import ResponseStreamFilter
@@ -57,6 +56,7 @@ from services.workflow.execution.adapters.workflow.generate_response_converter i
 from services.workflow.execution.adapters.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
 from services.workflow.execution.generation_service import generate_response
 from services.workflow.execution.ports import WorkflowRuntime
+from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 
 if TYPE_CHECKING:
     from services.workflow.execution.contracts import WorkflowRunDriver

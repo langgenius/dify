@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { TransferMethod } from '@/types/app'
-import { FileContextProvider } from '../../store'
+import { FileContextProvider } from '../../provider'
 import FileUploaderInChatInput from '../index'
 
 // Loading files belongs to the upload hook; this owner chooses the permitted sources.

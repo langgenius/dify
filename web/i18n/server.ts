@@ -1,4 +1,4 @@
-import type { Locale } from '.'
+import type { Locale } from './locale'
 import type { Namespace, NamespaceInFileName } from './resources'
 import { match } from '@formatjs/intl-localematcher'
 import { createInstance } from 'i18next'
@@ -33,7 +33,7 @@ export async function getTranslation<
 >(lng: Locale, ns: T) {
   const i18nextInstance = await getOrCreateI18next(lng)
 
-  await i18nextInstance.loadNamespaces(typeof ns === 'string' ? [ns] : [...ns])
+  await i18nextInstance.loadNamespaces(typeof ns === 'string' ? [ns] : Array.from(ns))
 
   return {
     t: i18nextInstance.getFixedT<T>(lng, ns),

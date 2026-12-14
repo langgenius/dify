@@ -16,8 +16,10 @@ function renderPlacement(placing = true) {
   const result = renderWorkflowComponent(
     <HotkeysProvider>
       <ReactFlowProvider>
-        <button>Canvas action</button>
-        <button onKeyDown={(event) => event.preventDefault()}>Local escape owner</button>
+        <button type="button">Canvas action</button>
+        <button type="button" onKeyDown={(event) => event.preventDefault()}>
+          Local escape owner
+        </button>
         <input aria-label="Node input" />
         <CommentPlacementPreview onSubmit={vi.fn()} onCancel={onCancel} />
       </ReactFlowProvider>

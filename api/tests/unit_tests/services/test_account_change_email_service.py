@@ -61,7 +61,7 @@ def service(
     redis, commands = redis_transport
     commands.return_value = 0
     with sqlite_session_factory.begin() as session:
-        session.add(make_account(email="old@example.com"))
+        session.add(make_account(email="old@example.com", interface_language="ja-JP"))
         session.add(
             AccountIntegrate(account_id="account-1", provider="github", open_id="external-id", encrypted_token="")
         )
@@ -97,14 +97,17 @@ def boundaries(service: AccountChangeEmailService, mocker: MockerFixture) -> dic
     }
 
 
+@pytest.mark.parametrize(("language", "expected"), [(None, "ja-JP"), ("zh-Hans", "zh-Hans")])
 def test_send_old_email_code_coerces_unexpected_phase_to_initial_state(
     service: AccountChangeEmailService,
     boundaries: dict[str, MagicMock],
+    language: str | None,
+    expected: str,
 ) -> None:
     token = service.send_code(
         _context(),
         requested_email="OLD@example.com",
-        language="en-US",
+        language=language,
         phase="unexpected",
         predecessor_token=None,
         ip_address="127.0.0.1",
@@ -121,7 +124,7 @@ def test_send_old_email_code_coerces_unexpected_phase_to_initial_state(
     boundaries["send_code"].assert_called_once_with(
         email="old@example.com",
         code="123456",
-        language="en-US",
+        language=expected,
         phase=AccountChangeEmailPhase.OLD_EMAIL,
     )
     boundaries["record"].assert_called_once_with("old@example.com")
@@ -285,7 +288,7 @@ def test_reset_updates_account_and_unbinds_integrations_before_external_notifica
     boundaries["revoke"].assert_called_once_with("verified-token")
     boundaries["send_completed"].assert_called_once_with(
         email="new@example.com",
-        language="en-US",
+        language="ja-JP",
     )
 
 

@@ -1,5 +1,5 @@
 import type { LexicalEditor } from 'lexical'
-import type { WorkflowNodesMap } from '../../workflow-variable-block/node'
+import type { WorkflowNodesMap } from '../../../types'
 import type { Var } from '@/app/components/workflow/types'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -8,7 +8,7 @@ import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { TestLexicalComposer } from '@/test/lexical'
 import { CaptureEditorPlugin } from '../../__tests__/test-utils'
-import { UPDATE_WORKFLOW_NODES_MAP } from '../../workflow-variable-block'
+import { UPDATE_WORKFLOW_NODES_MAP } from '../../workflow-variable-block/commands'
 import { HITLInputNode } from '../node'
 import HITLInputVariableBlockComponent from '../variable-block'
 
@@ -244,8 +244,8 @@ describe('HITLInputVariableBlockComponent', () => {
         variables: ['env', 'api_key'],
         workflowNodesMap: {},
         environmentVariables: [
-          { variable: 'env.other_key', type: 'string' } as Var,
-          { variable: 'env.api_key', type: 'string' } as Var,
+          { variable: 'env.other_key', type: 'string' },
+          { variable: 'env.api_key', type: 'string' },
         ],
       })
       await user.hover(container.firstElementChild as HTMLElement)
@@ -258,8 +258,8 @@ describe('HITLInputVariableBlockComponent', () => {
         variables: ['conversation', 'session_id'],
         workflowNodesMap: {},
         conversationVariables: [
-          { variable: 'conversation.other', type: 'string' } as Var,
-          { variable: 'conversation.session_id', type: 'string' } as Var,
+          { variable: 'conversation.other', type: 'string' },
+          { variable: 'conversation.session_id', type: 'string' },
         ],
       })
       await user.hover(container.firstElementChild as HTMLElement)
@@ -272,8 +272,8 @@ describe('HITLInputVariableBlockComponent', () => {
         variables: ['rag', 'node-rag', 'chunk'],
         workflowNodesMap: createWorkflowNodesMap(),
         ragVariables: [
-          { variable: 'rag.node-rag.other', type: 'string', isRagVariable: true } as Var,
-          { variable: 'rag.node-rag.chunk', type: 'string', isRagVariable: true } as Var,
+          { variable: 'rag.node-rag.other', type: 'string', isRagVariable: true },
+          { variable: 'rag.node-rag.chunk', type: 'string', isRagVariable: true },
         ],
       })
       await user.hover(container.firstElementChild as HTMLElement)

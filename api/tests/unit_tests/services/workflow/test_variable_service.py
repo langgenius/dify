@@ -13,18 +13,15 @@ from extensions.application_services.workflow_variables import build_workflow_va
 from extensions.ext_storage import storage
 from graphon.nodes import BuiltinNodeTypes
 from graphon.nodes.variable_assigner.common.helpers import UpdatedVariable, set_updated_variables
-from graphon.variable_loader import VariableLoader
 from graphon.variables import IntegerSegment, SegmentType, StringSegment, StringVariable
 from machinery.context import RequestContext
 from models import Conversation, UploadFile
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.workflow import WorkflowDraftVariable, WorkflowDraftVariableFile
-from repositories.factory import DifyAPIRepositoryFactory
-from repositories.workflow.definition_repository import workflow_from_snapshot
-from repositories.workflow.draft_variable_repository import WorkflowDraftVariableRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
+from repositories.workflow.runtime_variable_repository import WorkflowDraftVariableRepository
 from services.app.generation.input_adapter import AppInputAdapter
-from services.file_service import FileService
-from services.workflow.contracts import WorkflowSnapshot
+from services.file_adapters import build_file_service
 from services.workflow.draft_variable_contracts import DraftVariableFileWriteCommand, DraftVariableWriteCommand
 from services.workflow.variable_file_gateway import WorkflowDraftFileUploader, WorkflowVariableFileGateway
 from services.workflow.variable_service import WorkflowVariableService
@@ -73,12 +70,8 @@ def test_core_saver_and_loader_use_injected_database_without_open_transactions_d
     monkeypatch.setattr(storage, "load", download)
     monkeypatch.setattr(storage, "delete", delete)
     variables = build_workflow_variable_service(database_client=factory)
-
-    def load_draft_variables(workflow: WorkflowSnapshot, user_id: str) -> VariableLoader:
-        return variables.workflow_loader(workflow_from_snapshot(workflow), user_id)
-
     generator = AppInputAdapter(
-        draft_variable_loader=load_draft_variables, draft_variable_saver=variables.saver_factory
+        draft_variable_loader=variables.workflow_loader, draft_variable_saver=variables.saver_factory
     )
     account = make_account()
     workflow = make_workflow()
@@ -319,8 +312,8 @@ def test_offloaded_variables_use_injected_storage_outside_transactions(
     variables = WorkflowVariableService(
         file_inputs=WorkflowVariableFileGateway(factory, DatabaseFileAccessController()),
         repository=WorkflowDraftVariableRepository(sessions=factory),
-        files=WorkflowDraftFileUploader(FileService(factory)),
-        executions=DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(factory),
+        files=WorkflowDraftFileUploader(build_file_service(session_factory=factory)),
+        executions=WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(factory),
         storage=IsolatedStorage(),
         defer_file_cleanup=lambda _file_ids: None,
     )

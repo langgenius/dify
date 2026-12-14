@@ -1,6 +1,6 @@
 import type { ResourceAccessTokenListResponse } from '@dify/contracts/api/console/resource-access-tokens/types.gen'
 import type { ConsolePolicies, ConsoleQuery } from './types'
-import { invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 export function resourceAccessTokenPolicies(
   consoleQuery: ConsoleQuery,
@@ -45,7 +45,7 @@ export function resourceAccessTokenPolicies(
                     total: Math.max(0, current.total - 1),
                   }
                 })
-                void client.invalidateQueries({ queryKey })
+                void invalidateQueryKeys(client, [queryKey])
               },
             },
           },

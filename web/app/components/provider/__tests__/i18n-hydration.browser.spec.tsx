@@ -32,7 +32,9 @@ function FeaturePage() {
   return (
     <>
       <CreateAppMenu onCreateBlank={() => {}} />
-      <button onClick={() => setOpen(true)}>Show deferred feature</button>
+      <button type="button" onClick={() => setOpen(true)}>
+        Show deferred feature
+      </button>
       {open && <DeferredFeature />}
     </>
   )

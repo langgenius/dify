@@ -99,7 +99,7 @@ describe('IterationLogTrigger', () => {
       )
 
       expect(
-        screen.getByRole('button', { name: /workflowLogic\.nodes\.iteration\.iteration/ }),
+        screen.getByRole('button', { name: 'workflowLogic.nodes.iteration.iterations 1' }),
       ).toBeInTheDocument()
 
       await user.click(screen.getByRole('button'))
@@ -157,7 +157,9 @@ describe('IterationLogTrigger', () => {
       )
 
       expect(
-        screen.getByRole('button', { name: /workflowLogic\.nodes\.iteration\.error/i }),
+        screen.getByRole('button', {
+          name: /workflowLogic\.nodes\.iteration\.iterations 2 workflow\.tracing\.errorCount:\{"count":1\}/,
+        }),
       ).toBeInTheDocument()
 
       await user.click(screen.getByRole('button'))

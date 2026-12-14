@@ -132,6 +132,7 @@ it('records successful registration and returns to the console home', async () =
   expect(tracking.rememberCreateAppExternalAttribution).toHaveBeenCalledWith({ utmInfo: null })
   expect(tracking.sendGAEvent).toHaveBeenCalledWith('user_registration_success', {
     method: 'email',
+    entry_mode: 'console',
   })
   expect(navigation.router.replace).toHaveBeenCalledWith('/')
 })
@@ -174,6 +175,7 @@ it('records UTM attribution and clears its browser cookie after registration', a
   })
   expect(tracking.sendGAEvent).toHaveBeenCalledWith('user_registration_success_with_utm', {
     method: 'email',
+    entry_mode: 'console',
     utm_source: 'community',
     slug: 'partner-launch',
   })

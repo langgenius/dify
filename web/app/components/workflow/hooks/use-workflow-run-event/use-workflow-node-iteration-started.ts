@@ -3,7 +3,8 @@ import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useReactFlow, useStoreApi } from 'reactflow'
 import { DEFAULT_ITER_TIMES } from '@/app/components/workflow/constants'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { startNodeTrace } from '@/app/components/workflow/run/utils/update-tracing'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { useCollaborativeWorkflow } from '../use-collaborative-workflow'
 
@@ -27,10 +28,7 @@ export const useWorkflowNodeIterationStarted = () => {
       const nodes = getNodes()
       setWorkflowRunningData(
         produce(workflowRunningData!, (draft) => {
-          draft.tracing!.push({
-            ...data,
-            status: NodeRunningStatus.Running,
-          })
+          startNodeTrace(draft.tracing!, data)
         }),
       )
       setIterTimes(DEFAULT_ITER_TIMES)
@@ -41,7 +39,8 @@ export const useWorkflowNodeIterationStarted = () => {
       const position = currentNode!.position
       const zoom = transform[2]
 
-      if (!currentNode!.parentId) {
+      const state = workflowStore.getState()
+      if (!currentNode!.parentId && state.autoFollowExecution) {
         setViewport({
           x:
             (containerParams.clientWidth - 400 - currentNode!.width! * zoom) / 2 -

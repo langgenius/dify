@@ -3,8 +3,7 @@ import type { Shape } from '@/app/components/workflow/store/workflow'
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { WorkflowContext } from '@/app/components/workflow/context'
-import { createWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import {
@@ -87,6 +86,8 @@ const renderWithProviders = createNuqsTestRenderer(
 
     return {
       ...result,
+      rerender: (element: ReactElement) =>
+        result.rerender(<WorkflowContext value={store}>{element}</WorkflowContext>),
       store,
     }
   },
@@ -307,5 +308,63 @@ describe('VariableModal', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
 
     expect(onSave).toHaveBeenCalledWith(env)
+  })
+
+  it('syncs form fields when the edited env prop changes', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn()
+    const firstEnv = createEnv({
+      id: 'env-1',
+      name: 'first_key',
+      value: 'first_value',
+      value_type: 'string',
+      description: 'first desc',
+    })
+    const secondEnv = createEnv({
+      id: 'env-2',
+      name: 'secret_key',
+      value: '[__HIDDEN__]',
+      value_type: 'secret',
+      description: 'second desc',
+    })
+
+    const { rerender } = renderWithProviders(
+      <VariableModal env={firstEnv} onClose={vi.fn()} onSave={onSave} />,
+      {
+        storeState: {
+          environmentVariables: [firstEnv, secondEnv],
+          envSecrets: { 'env-2': 'resolved-secret' },
+        },
+      },
+    )
+
+    expect(screen.getByPlaceholderText('workflow.env.modal.namePlaceholder')).toHaveValue(
+      'first_key',
+    )
+    expect(screen.getByPlaceholderText('workflow.env.modal.valuePlaceholder')).toHaveValue(
+      'first_value',
+    )
+
+    rerender(<VariableModal env={secondEnv} onClose={vi.fn()} onSave={onSave} />)
+
+    expect(screen.getByPlaceholderText('workflow.env.modal.namePlaceholder')).toHaveValue(
+      'secret_key',
+    )
+    expect(screen.getByPlaceholderText('workflow.env.modal.valuePlaceholder')).toHaveValue(
+      'resolved-secret',
+    )
+    expect(screen.getByPlaceholderText('workflow.env.modal.descriptionPlaceholder')).toHaveValue(
+      'second desc',
+    )
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+
+    expect(onSave).toHaveBeenCalledWith({
+      id: 'env-2',
+      name: 'secret_key',
+      value: 'resolved-secret',
+      value_type: 'secret',
+      description: 'second desc',
+    })
   })
 })

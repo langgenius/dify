@@ -7,6 +7,7 @@ import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -185,14 +186,9 @@ export function BuiltInAccessPoints({
             {t(($) => $['studio.accessPoint.triggerExclusiveNotice'], {
               ns: 'deployments',
             })}{' '}
-            <Link
-              href={docLink('/use-dify/nodes/start')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-text-accent hover:underline"
-            >
+            <TextLink href={docLink('/use-dify/nodes/start')} target="_blank">
               {t(($) => $['operation.learnMore'], { ns: 'common' })}
-            </Link>
+            </TextLink>
           </span>
         </div>
       )}
