@@ -18,17 +18,20 @@ class FileUploadPolicy:
     audio_size_limit_mib: int
     blocked_extensions: frozenset[str]
 
-    def size_limit(self, *, extension: str, default_file_size_limit: int | None = None) -> int:
-        """Return bytes allowed; a non-media override of zero permits empty files only."""
+    def _size_limit_mib(self, *, extension: str, default_file_size_limit: int | None) -> int:
+        """Return the media limit or the non-media override in MiB, preserving an explicit zero."""
         if extension in IMAGE_EXTENSIONS:
-            limit = self.image_size_limit_mib
-        elif extension in VIDEO_EXTENSIONS:
-            limit = self.video_size_limit_mib
-        elif extension in AUDIO_EXTENSIONS:
-            limit = self.audio_size_limit_mib
-        else:
-            limit = self.file_size_limit_mib if default_file_size_limit is None else default_file_size_limit
-        return limit * _BYTES_PER_MIB
+            return self.image_size_limit_mib
+        if extension in VIDEO_EXTENSIONS:
+            return self.video_size_limit_mib
+        if extension in AUDIO_EXTENSIONS:
+            return self.audio_size_limit_mib
+        return self.file_size_limit_mib if default_file_size_limit is None else default_file_size_limit
+
+    def size_limit(self, *, extension: str, default_file_size_limit: int | None = None) -> int:
+        """Return the inclusive byte limit for the extension and optional non-media override."""
+        limit_mib = self._size_limit_mib(extension=extension, default_file_size_limit=default_file_size_limit)
+        return limit_mib * _BYTES_PER_MIB
 
     def prepare_upload(
         self,
@@ -52,9 +55,9 @@ class FileUploadPolicy:
             raise BlockedFileExtensionError(f"File extension '.{extension}' is not allowed for security reasons")
         if allowed_extensions is not None and extension not in allowed_extensions:
             raise UnsupportedFileTypeError()
-        limit = self.size_limit(extension=extension, default_file_size_limit=default_file_size_limit)
-        if size > limit:
-            raise FileTooLargeError(f"File size exceeded. The limit is {limit // _BYTES_PER_MIB} MiB.")
+        limit_mib = self._size_limit_mib(extension=extension, default_file_size_limit=default_file_size_limit)
+        if size > limit_mib * _BYTES_PER_MIB:
+            raise FileTooLargeError(f"File size exceeded. The limit is {limit_mib} MiB.")
         return filename, extension
 
 

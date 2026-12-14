@@ -25,10 +25,12 @@ def test_prepare_upload_reports_effective_limit(filename: str, override: int | N
         blocked_extensions=frozenset(),
     )
     limit_bytes = limit_mib * 1024 * 1024
+    extension = filename.rsplit(".", 1)[1].lower()
 
+    assert policy.size_limit(extension=extension, default_file_size_limit=override) == limit_bytes
     assert policy.prepare_upload(
         filename=filename, size=limit_bytes, allowed_extensions=None, default_file_size_limit=override
-    ) == (filename, filename.rsplit(".", 1)[1].lower())
+    ) == (filename, extension)
 
     with pytest.raises(FileTooLargeError) as raised:
         policy.prepare_upload(
