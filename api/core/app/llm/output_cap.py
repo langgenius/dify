@@ -8,7 +8,10 @@ from typing import Any
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ParameterRule
 
 DEFAULT_METERED_OUTPUT_TOKEN_CAP = 16384
-_OUTPUT_ALIASES = frozenset({"max_tokens", "max_output_tokens", "max_completion_tokens", "maxtoken"})
+# Anthropic can translate max_tokens_to_sample after dispatch, overriding max_tokens.
+_OUTPUT_ALIASES = frozenset(
+    {"max_tokens", "max_output_tokens", "max_completion_tokens", "maxtoken", "max_tokens_to_sample"}
+)
 
 
 def positive_schema_limit(value: object) -> int | None:

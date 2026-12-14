@@ -83,3 +83,38 @@ def test_tightest_schema_rule_and_custom_template() -> None:
     result = resolve_metered_output_cap(schema, {"max_tokens": 10000, "custom_limit": 5000})
     assert result.effective_output_cap == 4096
     assert result.enforced_model_parameters == {"custom_limit": 4096}
+
+
+@pytest.mark.parametrize(
+    ("model", "parameter", "maximum", "expected"),
+    [
+        ("gpt-4o-mini", "max_tokens", 16384, 16384),
+        ("claude-opus-4-8", "max_tokens", 128000, 20000),
+        ("claude-opus-4-8", "max_tokens_to_sample", 64000, 20000),
+        ("gemini-2.5-flash", "max_output_tokens", 65536, 20000),
+        ("qwen-max", "max_tokens", 8192, 8192),
+        ("grok-4.5", "max_tokens", None, 20000),
+        ("deepseek-chat", "max_tokens", None, 20000),
+    ],
+)
+def test_hosted_output_cap_uses_declared_parameter_and_tightest_limit(
+    model: str, parameter: str, maximum: int | None, expected: int
+) -> None:
+    schema = _schema(maximum, parameter)
+    schema.model = model
+    if parameter == "max_output_tokens":
+        schema.parameter_rules[0].use_template = "max_tokens"
+    assert resolve_schema_output_limit(schema) == (parameter, maximum)
+    parameters = {"max_tokens": 24000, "max_completion_tokens": 20000}
+    result = resolve_metered_output_cap(schema, parameters)
+    assert result.effective_output_cap == expected
+    assert result.enforced_model_parameters == {parameter: expected}
+
+
+@pytest.mark.parametrize("parameter", ["max_tokens", "max_tokens_to_sample"])
+def test_anthropic_legacy_alias_cannot_override_reserved_cap(parameter: str) -> None:
+    schema = _schema(64000, parameter)
+    for legacy, expected in [(12000, 4000), (1000, 1000)]:
+        result = resolve_metered_output_cap(schema, {"max_tokens": 4000, "max_tokens_to_sample": legacy})
+        assert result.enforced_model_parameters == {parameter: expected}
+        assert result.effective_output_cap == expected

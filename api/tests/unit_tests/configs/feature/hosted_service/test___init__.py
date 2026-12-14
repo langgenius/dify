@@ -77,3 +77,27 @@ def test_metered_hosted_credits_require_both_exact_allowlists() -> None:
     assert not config.is_hosted_credits_metered_enabled("tenant", provider, model)
     assert not config.is_hosted_credits_metered_enabled("tenant-1", provider, model + "-2024")
     assert not config.is_hosted_credits_metered_enabled("tenant-1", "other", model)
+
+
+def test_hosted_metered_models_only_allow_exact_provider_model_pairs() -> None:
+    models = {
+        "langgenius/openai/openai": "gpt-5-mini",
+        "langgenius/anthropic/anthropic": "claude-opus-4-8",
+        "langgenius/gemini/google": "gemini-2.5-flash",
+        "langgenius/tongyi/tongyi": "qwen-max",
+        "langgenius/x/x": "grok-4.5",
+        "langgenius/deepseek/deepseek": "deepseek-chat",
+    }
+    entries = [f"{provider}:{model}" for provider, model in models.items()]
+    config = HostedCreditConfig(
+        HOSTED_CREDITS_METERED_TENANT_IDS="tenant",
+        HOSTED_CREDITS_METERED_MODELS=",".join([*entries, "*", "langgenius/openai/openai:*"]),
+    )
+    for provider, model in models.items():
+        assert config.is_hosted_credits_metered_enabled("tenant", provider, model)
+        assert not config.is_hosted_credits_metered_enabled("other", provider, model)
+        assert not config.is_hosted_credits_metered_enabled("tenant", provider, model + "-preview")
+        assert not config.is_hosted_credits_metered_enabled("tenant", "other/provider/name", model)
+    # Provider aliases are resolved before reaching the canonical allowlist.
+    assert not config.is_hosted_credits_metered_enabled("tenant", "google", "gemini-2.5-flash")
+    assert not config.is_hosted_credits_metered_enabled("tenant", "langgenius/openai/openai", "deepseek-chat")

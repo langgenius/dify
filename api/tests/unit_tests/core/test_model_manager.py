@@ -28,7 +28,7 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.app.entities.queue_entities import QueueLLMChunkEvent, QueueMessageEndEvent
 from core.app.llm.model_access import DifyCredentialsProvider
-from core.app.llm.quota import HostedMeteredInvocationManager
+from core.app.llm.quota import HostedMeteredInvocationManager, reserve_model_quota_for_configuration
 from core.entities.model_entities import DefaultModelEntity, DefaultModelProviderEntity, ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations, ProviderModelBundle
 from core.entities.provider_entities import (
@@ -82,15 +82,19 @@ from graphon.model_runtime.entities.llm_entities import (
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessageTool, UserPromptMessage
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelFeature, ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
+from graphon.model_runtime.entities.rerank_entities import RerankResult
 from graphon.model_runtime.entities.text_embedding_entities import EmbeddingResult
 from graphon.model_runtime.errors.invoke import InvokeError
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
+from graphon.model_runtime.model_providers.base.rerank_model import RerankModel
+from graphon.model_runtime.model_providers.base.speech2text_model import Speech2TextModel
 from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel
 from graphon.model_runtime.model_providers.base.tts_model import TTSModel
 from graphon.model_runtime.protocols.tts_runtime import TTSChunk
 from models.account import Tenant
 from models.model import AppMode, Conversation, Message
 from models.provider import Provider, ProviderType
+from models.provider_ids import ModelProviderID
 from services.agent.llm_inner_service import AgentLLMInnerService
 from services.app_definition_query_service import AppRuntimeIdentity
 from services.billing_client import billing, transport
@@ -1235,24 +1239,30 @@ class _HostedMeteredHarness:
 
 
 @pytest.fixture
+def metered_target() -> tuple[str, str]:
+    return _METERED_PROVIDER, _METERED_MODEL
+
+
+@pytest.fixture
 def metered_harness(
-    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], metered_target: tuple[str, str]
 ) -> Iterator[_HostedMeteredHarness]:
+    provider, name = metered_target
     config_overrides(
         DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
         HOSTED_MODERATION_ENABLED=False,
         HOSTED_CREDITS_METERED_TENANT_IDS=_METERED_TENANT,
-        HOSTED_CREDITS_METERED_MODELS=f"{_METERED_PROVIDER}:{_METERED_MODEL}",
-        HOSTED_MODEL_CREDIT_CONFIG="gpt-4o-mini:1",
+        HOSTED_CREDITS_METERED_MODELS=f"{ModelProviderID(provider)}:{name}",
+        HOSTED_MODEL_CREDIT_CONFIG=f"{name}:1",
         BILLING_API_URL="http://billing.test/v1",
         BILLING_QUOTA_API_URL="http://quota.test/v1",
         BILLING_API_SECRET_KEY="local-billing-test-secret",
     )
-    config = make_model_config(provider=_METERED_PROVIDER, model=_METERED_MODEL, mode="chat")
+    config = make_model_config(provider=provider, model=name, mode="chat")
     schema = AIModelEntity.model_validate(
         {
-            "model": _METERED_MODEL,
-            "label": {"en_US": "GPT-4o mini"},
+            "model": name,
+            "label": {"en_US": name},
             "model_type": "llm",
             "fetch_from": "predefined-model",
             "model_properties": {"context_size": 128000, "mode": "chat"},
@@ -1274,7 +1284,7 @@ def metered_harness(
                 quota_limit=100,
                 quota_used=0,
                 is_valid=True,
-                restrict_models=[RestrictModel(model=_METERED_MODEL, model_type=ModelType.LLM)],
+                restrict_models=[RestrictModel(model=name, model_type=ModelType.LLM)],
             )
         ],
     )
@@ -1289,12 +1299,112 @@ def metered_harness(
     llm = LargeLanguageModel(provider_schema=configuration.provider, model_runtime=runtime)
     bundle = ProviderModelBundle(configuration=configuration, model_type_instance=llm)
     manager = ModelManager(RecordingProviderManager(bundle))
-    instance = manager.get_model_instance(_METERED_TENANT, _METERED_PROVIDER, ModelType.LLM, _METERED_MODEL)
+    instance = manager.get_model_instance(_METERED_TENANT, provider, ModelType.LLM, name)
     assert isinstance(instance, HostedCreditFallbackModelInstance)
     billing_http = _HostedBillingHTTP()
     with httpx.Client(transport=httpx.MockTransport(billing_http.handle)) as http_client:
         monkeypatch.setattr(transport, "_http_client", http_client)
         yield _HostedMeteredHarness(instance, manager, billing_http, plugin, runtime)
+
+
+@pytest.mark.parametrize(
+    ("metered_target", "canonical", "parameter", "maximum", "expected"),
+    [
+        (("openai", "gpt-5-mini"), _METERED_PROVIDER, "max_tokens", 128000, 20000),
+        (("anthropic", "claude-opus-4-8"), "langgenius/anthropic/anthropic", "max_tokens", 128000, 20000),
+        (("anthropic", "claude-opus-4-8"), "langgenius/anthropic/anthropic", "max_tokens_to_sample", 64000, 20000),
+        (("google", "gemini-2.5-flash"), "langgenius/gemini/google", "max_output_tokens", 65536, 20000),
+        (
+            ("langgenius/gemini/google", "gemini-2.5-flash"),
+            "langgenius/gemini/google",
+            "max_output_tokens",
+            65536,
+            20000,
+        ),
+        (("tongyi", "qwen-max"), "langgenius/tongyi/tongyi", "max_tokens", 8192, 8192),
+        (("x", "grok-4.5"), "langgenius/x/x", "max_tokens", None, 20000),
+        (("deepseek", "deepseek-chat"), "langgenius/deepseek/deepseek", "max_tokens", None, 20000),
+    ],
+)
+def test_metered_providers_prepare_and_dispatch_the_same_cap(
+    metered_harness: _HostedMeteredHarness,
+    metered_target: tuple[str, str],
+    canonical: str,
+    parameter: str,
+    maximum: int | None,
+    expected: int,
+) -> None:
+    harness = metered_harness
+    _, name = metered_target
+    rule = harness.instance.get_model_schema().parameter_rules[0]
+    rule.name = parameter
+    rule.max = maximum
+    if parameter == "max_output_tokens":
+        rule.use_template = "max_tokens"
+
+    harness.instance.invoke_llm(
+        [UserPromptMessage(content="Please summarize the report.")],
+        model_parameters={"max_completion_tokens": 20000},
+        stream=False,
+    )
+
+    assert harness.billing.paths == ["/v1/hosted-credits/prepare", "/v1/hosted-credits/finish"]
+    (prepare,) = harness.billing.prepares
+    assert (prepare["provider"], prepare["model_name"], prepare["bucket"]) == (canonical, name, "paid")
+    assert prepare["output_token_cap"] == str(expected)
+    (call,) = harness.plugin.calls
+    assert call["model"] == name
+    assert call["model_parameters"] == {parameter: expected}
+    assert call["credentials"]["__dify_strict_actual_usage__"] is True
+    (finish,) = harness.billing.finishes
+    assert finish["invocation_id"] == prepare["invocation_id"]
+    assert (finish["actual_input_tokens"], finish["actual_output_tokens"]) == ("100", "50")
+
+
+@pytest.mark.parametrize("metered_target", [("anthropic", "claude-opus-4-8")])
+def test_trial_cannot_borrow_paid_only_anthropic_model(
+    metered_harness: _HostedMeteredHarness, metered_target: tuple[str, str]
+) -> None:
+    system = metered_harness.instance.provider_model_bundle.configuration.system_configuration
+    trial = system.quota_configurations[0].model_copy(deep=True)
+    trial.quota_type = system.current_quota_type = ProviderQuotaType.TRIAL
+    trial.restrict_models = [RestrictModel(model="trial-only", model_type=ModelType.LLM)]
+    system.quota_configurations.append(trial)
+    provider, name = metered_target
+    with pytest.raises(ModelCurrentlyNotSupportError, match="not allowed"):
+        metered_harness.manager.get_model_instance(_METERED_TENANT, provider, ModelType.LLM, name)
+    assert not metered_harness.billing.paths
+    assert not metered_harness.plugin.calls
+
+
+@pytest.mark.parametrize("metered_target", [("x", "grok-4.5")])
+@pytest.mark.parametrize("stream", [False, True])
+def test_metered_grok_without_output_rule_fails_before_prepare(
+    metered_harness: _HostedMeteredHarness, stream: bool
+) -> None:
+    metered_harness.instance.get_model_schema().parameter_rules.clear()
+    with pytest.raises(ValueError, match="must declare an output token parameter"):
+        _consume_metered(metered_harness.instance, stream=stream)
+    assert not metered_harness.billing.paths
+    assert not metered_harness.plugin.calls
+
+
+def test_allowlisted_llm_in_free_token_pool_stays_on_local_quota(metered_harness: _HostedMeteredHarness) -> None:
+    configuration = metered_harness.instance.provider_model_bundle.configuration
+    system = configuration.system_configuration
+    system.current_quota_type = system.quota_configurations[0].quota_type = ProviderQuotaType.FREE
+    system.quota_configurations[0].quota_unit = QuotaUnit.TOKENS
+    instance = metered_harness.manager.get_model_instance(
+        _METERED_TENANT, _METERED_PROVIDER, ModelType.LLM, _METERED_MODEL
+    )
+    assert type(instance) is QuotaManagedModelInstance
+    assert HostedMeteredInvocationManager.for_instance(instance) is None
+    reservation = reserve_model_quota_for_configuration(
+        configuration, model_type=ModelType.LLM, model=_METERED_MODEL, request_id=None, app_type=None, created_by=None
+    )
+    assert reservation.requires_settlement
+    assert reservation.credit_pool_reservation is None
+    assert not metered_harness.billing.paths
 
 
 def test_metered_stream_integrates_prepare_incremental_delivery_finish_and_uuid(
@@ -1574,53 +1684,71 @@ def test_metered_only_uses_finite_paid_or_trial_credits(
     assert HostedMeteredInvocationManager.for_instance(metered_harness.instance) is None
 
 
+@pytest.mark.parametrize(
+    "model_type", [ModelType.TEXT_EMBEDDING, ModelType.RERANK, ModelType.SPEECH2TEXT, ModelType.TTS]
+)
 def test_metered_non_llm_keeps_fixed_credits(
-    metered_harness: _HostedMeteredHarness, monkeypatch: pytest.MonkeyPatch
+    metered_harness: _HostedMeteredHarness, monkeypatch: pytest.MonkeyPatch, model_type: ModelType
 ) -> None:
     harness = metered_harness
     configuration = harness.instance.provider_model_bundle.configuration
-    embedding_schema = AIModelEntity.model_validate(
+    schema = AIModelEntity.model_validate(
         {
             "model": _METERED_MODEL,
             "label": {"en_US": "test"},
-            "model_type": "text-embedding",
+            "model_type": model_type,
             "fetch_from": "predefined-model",
             "model_properties": {},
         }
     )
-    configuration.provider.models = [embedding_schema]
-    configuration.provider.supported_model_types = [ModelType.TEXT_EMBEDDING]
+    configuration.provider.models = [schema]
+    configuration.provider.supported_model_types = [model_type]
     configuration.system_configuration.quota_configurations[0].restrict_models = [
-        RestrictModel(model=_METERED_MODEL, model_type=ModelType.TEXT_EMBEDDING)
+        RestrictModel(model=_METERED_MODEL, model_type=model_type)
     ]
-    embedding = EmbeddingResult.model_validate(
-        {
-            "model": _METERED_MODEL,
-            "embeddings": [[0.1]],
-            "usage": {
-                "tokens": 1,
-                "total_tokens": 1,
-                "unit_price": 0,
-                "price_unit": 0,
-                "total_price": 0,
-                "currency": "USD",
-                "latency": 0,
-            },
-        }
-    )
-    monkeypatch.setattr(harness.runtime.client, "invoke_text_embedding", lambda **_kwargs: embedding)
+    model_class = {
+        ModelType.TEXT_EMBEDDING: TextEmbeddingModel,
+        ModelType.RERANK: RerankModel,
+        ModelType.SPEECH2TEXT: Speech2TextModel,
+        ModelType.TTS: TTSModel,
+    }[model_type]
     model = HostedCreditFallbackModelInstance(
         ProviderModelBundle(
             configuration=configuration,
-            model_type_instance=TextEmbeddingModel(
-                provider_schema=configuration.provider, model_runtime=harness.runtime
-            ),
+            model_type_instance=model_class(provider_schema=configuration.provider, model_runtime=harness.runtime),
         ),
         _METERED_MODEL,
         credentials={"api_key": "hosted"},
     )
     assert HostedMeteredInvocationManager.for_instance(model) is None
-    assert model.invoke_text_embedding(["text"]) == embedding
+    if model_type == ModelType.TEXT_EMBEDDING:
+        embedding = EmbeddingResult.model_validate(
+            {
+                "model": _METERED_MODEL,
+                "embeddings": [[0.1]],
+                "usage": {
+                    "tokens": 1,
+                    "total_tokens": 1,
+                    "unit_price": 0,
+                    "price_unit": 0,
+                    "total_price": 0,
+                    "currency": "USD",
+                    "latency": 0,
+                },
+            }
+        )
+        monkeypatch.setattr(harness.runtime.client, "invoke_text_embedding", lambda **_kwargs: embedding)
+        assert model.invoke_text_embedding(["text"]) == embedding
+    elif model_type == ModelType.RERANK:
+        result = RerankResult(model=_METERED_MODEL, docs=[])
+        monkeypatch.setattr(harness.runtime.client, "invoke_rerank", lambda **_kwargs: result)
+        assert model.invoke_rerank("question", ["document"]) == result
+    elif model_type == ModelType.SPEECH2TEXT:
+        monkeypatch.setattr(harness.runtime.client, "invoke_speech_to_text", lambda **_kwargs: "transcript")
+        assert model.invoke_speech2text(BytesIO(b"audio")) == "transcript"
+    else:
+        monkeypatch.setattr(harness.runtime.client, "invoke_tts", lambda **_kwargs: iter([b"audio"]))
+        assert list(model.invoke_tts("text")) == [b"audio"]
     assert harness.billing.paths == ["/v1/quota/reserve", "/v1/quota/commit"]
 
 
