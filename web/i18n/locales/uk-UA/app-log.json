@@ -180,7 +180,7 @@
   "table.header.output": "Виведення",
   "table.header.runtime": "ЧАС ВИКОНАННЯ",
   "table.header.startTime": "ЧАС ПОЧАТКУ",
-  "table.header.status": "Статус",
+  "table.header.status": "Стан запуску",
   "table.header.summary": "Заголовок",
   "table.header.time": "Час створення",
   "table.header.tokens": "ТОКЕНИ",

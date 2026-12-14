@@ -236,9 +236,11 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
           ref={isField ? fieldAnchorRef : undefined}
           className={cn(
             'flex h-8 w-full min-w-0 items-center gap-1 rounded-lg',
-            isField
-              ? 'bg-components-input-bg-normal text-components-input-text-filled hover:bg-state-base-hover-alt has-data-popup-open:bg-state-base-hover-alt'
+            isField || !hasSelection
+              ? 'bg-components-input-bg-normal hover:bg-state-base-hover-alt has-data-popup-open:bg-state-base-hover-alt'
               : 'border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg text-text-secondary shadow-xs hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover has-data-popup-open:border-components-button-secondary-border-hover has-data-popup-open:bg-components-button-secondary-bg-hover',
+            isField && 'text-components-input-text-filled',
+            !isField && !hasSelection && 'text-text-tertiary',
             hasSelection && 'pe-1.5',
             disabled &&
               'cursor-not-allowed bg-components-input-bg-disabled text-components-input-text-disabled hover:bg-components-input-bg-disabled',

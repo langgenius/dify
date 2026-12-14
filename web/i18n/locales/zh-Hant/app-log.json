@@ -168,7 +168,7 @@
   "table.header.output": "輸出",
   "table.header.runtime": "執行時間",
   "table.header.startTime": "開始時間",
-  "table.header.status": "狀態",
+  "table.header.status": "執行狀態",
   "table.header.summary": "標題",
   "table.header.time": "建立時間",
   "table.header.tokens": "TOKENS",

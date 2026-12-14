@@ -168,7 +168,7 @@
   "table.header.output": "Hasil",
   "table.header.runtime": "WAKTU BERJALAN",
   "table.header.startTime": "WAKTU MULAI",
-  "table.header.status": "Status",
+  "table.header.status": "Status eksekusi",
   "table.header.summary": "Ringkasan",
   "table.header.time": "Waktu yang dibuat",
   "table.header.tokens": "TOKEN",

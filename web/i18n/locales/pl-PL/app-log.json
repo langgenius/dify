@@ -180,7 +180,7 @@
   "table.header.output": "Wyjście",
   "table.header.runtime": "CZAS DZIAŁANIA",
   "table.header.startTime": "CZAS STARTU",
-  "table.header.status": "Status",
+  "table.header.status": "Stan wykonania",
   "table.header.summary": "Tytuł",
   "table.header.time": "Czas utworzenia",
   "table.header.tokens": "TOKENY",

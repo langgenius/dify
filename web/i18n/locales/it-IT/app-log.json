@@ -174,7 +174,7 @@
   "table.header.output": "Output",
   "table.header.runtime": "TEMPO DI ESECUZIONE",
   "table.header.startTime": "ORA INIZIO",
-  "table.header.status": "Stato",
+  "table.header.status": "Stato esecuzione",
   "table.header.summary": "Titolo",
   "table.header.time": "Ora di creazione",
   "table.header.tokens": "TOKEN",

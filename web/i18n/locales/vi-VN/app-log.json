@@ -168,7 +168,7 @@
   "table.header.output": "Đầu ra",
   "table.header.runtime": "THỜI GIAN CHẠY",
   "table.header.startTime": "THỜI GIAN BẮT ĐẦU",
-  "table.header.status": "Trạng thái",
+  "table.header.status": "Trạng thái chạy",
   "table.header.summary": "Tóm tắt",
   "table.header.time": "Thời gian tạo",
   "table.header.tokens": "TOKEN",

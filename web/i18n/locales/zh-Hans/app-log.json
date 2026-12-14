@@ -168,7 +168,7 @@
   "table.header.output": "输出",
   "table.header.runtime": "运行时间",
   "table.header.startTime": "开始时间",
-  "table.header.status": "状态",
+  "table.header.status": "运行状态",
   "table.header.summary": "标题",
   "table.header.time": "创建时间",
   "table.header.tokens": "TOKENS",

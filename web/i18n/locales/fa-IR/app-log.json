@@ -168,7 +168,7 @@
   "table.header.output": "خروجی",
   "table.header.runtime": "زمان اجرا",
   "table.header.startTime": "زمان شروع",
-  "table.header.status": "وضعیت",
+  "table.header.status": "وضعیت اجرا",
   "table.header.summary": "عنوان",
   "table.header.time": "زمان ایجاد",
   "table.header.tokens": "توکن‌ها",

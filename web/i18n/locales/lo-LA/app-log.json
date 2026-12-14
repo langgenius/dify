@@ -168,7 +168,7 @@
   "table.header.output": "ຂໍ້ມູນສົ່ງອອກ",
   "table.header.runtime": "ເວລາເຮັດວຽກ",
   "table.header.startTime": "ເວລາເລີ່ມຕົ້ນ",
-  "table.header.status": "ສະຖານະ",
+  "table.header.status": "ສະຖານະການແລ່ນ",
   "table.header.summary": "ຫົວຂໍ້",
   "table.header.time": "ເວລາສ້າງ",
   "table.header.tokens": "TOKENS",

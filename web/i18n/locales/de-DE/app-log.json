@@ -168,7 +168,7 @@
   "table.header.output": "Ausgabe",
   "table.header.runtime": "LAUFZEIT",
   "table.header.startTime": "STARTZEIT",
-  "table.header.status": "Status",
+  "table.header.status": "Laufstatus",
   "table.header.summary": "Titel",
   "table.header.time": "Erstellungszeit",
   "table.header.tokens": "TOKEN",

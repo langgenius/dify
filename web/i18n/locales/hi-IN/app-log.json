@@ -168,7 +168,7 @@
   "table.header.output": "आउटपुट",
   "table.header.runtime": "रन टाइम",
   "table.header.startTime": "शुरू करने का समय",
-  "table.header.status": "स्थिति",
+  "table.header.status": "रन की स्थिति",
   "table.header.summary": "शीर्षक",
   "table.header.time": "बनाने का समय",
   "table.header.tokens": "टोकन",

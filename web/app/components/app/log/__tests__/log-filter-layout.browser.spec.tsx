@@ -104,7 +104,7 @@ it('keeps toolbar filter controls and Export logs visible without overlapping', 
     screen.getByRole('button', { name: /^time\.picker\.startDate/ }),
     screen.getByRole('button', { name: /^time\.picker\.endDate/ }),
     screen.getByRole('combobox', {
-      name: `${appLog['table.header.status']} ${appLog['filter.annotation.all']}`,
+      name: `${appLog['export.annotationStatus']} ${appLog['filter.annotation.all']}`,
     }),
     screen.getByRole('combobox', { name: appLog['table.header.endUser'] }),
     screen.getByPlaceholder(common['operation.search']),

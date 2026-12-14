@@ -34,6 +34,7 @@ type Props<T extends ItemValue> = {
   leftIcon?: ReactNode
   showItemIndicator?: boolean
   value: T
+  emptyValue?: T
   items: Item<T>[]
   onSelect: (item: Item<T>) => void
   onClear: () => void
@@ -50,6 +51,7 @@ function Chip<T extends ItemValue>({
   leftIcon,
   showItemIndicator = true,
   value,
+  emptyValue,
   items,
   onSelect,
   onClear,
@@ -58,7 +60,8 @@ function Chip<T extends ItemValue>({
   const selectedItem = items.find((item) => Object.is(item.value, value))
   const triggerContent = selectedItem?.triggerName || selectedItem?.name || ''
   const triggerLabel = [label, triggerContent].filter(Boolean).join(' ')
-  const hasValue = selectedItem !== undefined && value !== ''
+  const isEmpty = Object.is(value, emptyValue)
+  const hasValue = selectedItem !== undefined && value !== '' && !isEmpty
   const clearLabel = triggerLabel
     ? `${t(($) => $['operation.clear'], { ns: 'common' })} ${triggerLabel}`
     : t(($) => $['operation.clear'], { ns: 'common' })
@@ -123,7 +126,7 @@ function Chip<T extends ItemValue>({
                   label && 'system-sm-medium',
                 )}
               >
-                {triggerContent}
+                {isEmpty && label ? '' : triggerContent}
               </SelectValue>
             </span>
           </span>

@@ -168,7 +168,7 @@
   "table.header.output": "ผลิตภัณฑ์",
   "table.header.runtime": "เวลาทํางาน",
   "table.header.startTime": "เวลาเริ่มต้น",
-  "table.header.status": "สถานะ",
+  "table.header.status": "สถานะการรัน",
   "table.header.summary": "ชื่อเรื่อง",
   "table.header.time": "เวลาที่สร้าง",
   "table.header.tokens": "โท เค็น",

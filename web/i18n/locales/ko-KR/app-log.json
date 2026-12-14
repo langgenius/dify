@@ -168,7 +168,7 @@
   "table.header.output": "출력",
   "table.header.runtime": "실행 시간",
   "table.header.startTime": "시작 시간",
-  "table.header.status": "상태",
+  "table.header.status": "실행 상태",
   "table.header.summary": "요약",
   "table.header.time": "생성 시간",
   "table.header.tokens": "토큰",

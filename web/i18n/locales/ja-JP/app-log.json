@@ -168,7 +168,7 @@
   "table.header.output": "出力",
   "table.header.runtime": "ランタイム",
   "table.header.startTime": "開始時間",
-  "table.header.status": "ステータス",
+  "table.header.status": "実行ステータス",
   "table.header.summary": "タイトル",
   "table.header.time": "作成時間",
   "table.header.tokens": "トークン",

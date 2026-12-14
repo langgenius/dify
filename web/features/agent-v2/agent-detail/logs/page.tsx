@@ -142,26 +142,12 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
       panelClassName="max-lg:overflow-y-auto"
     >
       <header className="shrink-0 px-3 pt-3 pb-2 lg:px-6">
-        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0">
-            <PageTitle
-              title={t(($) => $['agentDetail.logs.title'])}
-              description={t(($) => $['agentDetail.logs.description'])}
-              learnMoreHref={docLink('/use-dify/monitor/logs')}
-              learnMoreLabel={t(($) => $['agentDetail.logs.learnMore'])}
-            />
-          </div>
-          {canExportLogs && timezone && (
-            <AgentLogExportDialog
-              agentId={agentId}
-              currentFilters={effectiveFilters}
-              sourcePicker={sourcePicker}
-              identityOptions={identityOptions}
-              planState={planState}
-              timezone={timezone}
-            />
-          )}
-        </div>
+        <PageTitle
+          title={t(($) => $['agentDetail.logs.title'])}
+          description={t(($) => $['agentDetail.logs.description'])}
+          learnMoreHref={docLink('/use-dify/monitor/logs')}
+          learnMoreLabel={t(($) => $['agentDetail.logs.learnMore'])}
+        />
 
         <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2">
           {timezone && (
@@ -205,14 +191,15 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
             aria-label={t(($) => $['agentDetail.logs.filters.search.label'])}
             value={keyword}
             placeholder={t(($) => $['agentDetail.logs.filters.search.placeholder'])}
-            className="w-full min-w-0 sm:w-50"
+            className="max-w-50 min-w-24 flex-1"
             onValueChange={(nextKeyword) => {
               setPage(1)
               setKeyword(nextKeyword)
             }}
           />
 
-          <div className="ms-auto max-w-full">
+          <div className="flex max-w-full min-w-0 items-center gap-3">
+            <div className="hidden h-3.5 w-px shrink-0 bg-divider-regular sm:block" />
             <Sort
               value={sort}
               items={[
@@ -231,6 +218,19 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
               }}
             />
           </div>
+
+          {canExportLogs && timezone && (
+            <div className="ms-auto shrink-0">
+              <AgentLogExportDialog
+                agentId={agentId}
+                currentFilters={effectiveFilters}
+                sourcePicker={sourcePicker}
+                identityOptions={identityOptions}
+                planState={planState}
+                timezone={timezone}
+              />
+            </div>
+          )}
         </div>
       </header>
 

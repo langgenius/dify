@@ -192,7 +192,7 @@
   "table.header.output": "الإخراج",
   "table.header.runtime": "وقت التشغيل",
   "table.header.startTime": "وقت البدء",
-  "table.header.status": "الحالة",
+  "table.header.status": "حالة التشغيل",
   "table.header.summary": "العنوان",
   "table.header.time": "الوقت",
   "table.header.tokens": "الرموز",

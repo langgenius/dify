@@ -168,7 +168,7 @@
   "table.header.output": "Çıktı",
   "table.header.runtime": "ÇALIŞMA SÜRESİ",
   "table.header.startTime": "BAŞLANGIÇ ZAMANI",
-  "table.header.status": "Durum",
+  "table.header.status": "Çalıştırma durumu",
   "table.header.summary": "Başlık",
   "table.header.time": "Oluşturulma zamanı",
   "table.header.tokens": "TOKENLAR",

@@ -174,7 +174,7 @@
   "table.header.output": "Sortie",
   "table.header.runtime": "TEMPS D'EXÉCUTION",
   "table.header.startTime": "HEURE DE DÉBUT",
-  "table.header.status": "Statut",
+  "table.header.status": "État d’exécution",
   "table.header.summary": "Titre",
   "table.header.time": "Heure de création",
   "table.header.tokens": "JETONS",
