@@ -225,3 +225,54 @@ it('keeps filename navigation inactive when preview is disabled or limited to th
   await page.getByText('document.pdf').click()
   expect(open).not.toHaveBeenCalled()
 })
+
+it.each([
+  {
+    name: 'clip.mp4',
+    type: 'video/mp4',
+    supportFileType: 'video',
+  },
+  {
+    name: 'voice.mp3',
+    type: 'audio/mpeg',
+    supportFileType: 'audio',
+  },
+])(
+  'opens and dismisses the inline preview dialog for $type attachments',
+  async ({ name, type, supportFileType }) => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    await render(
+      <FileInAttachmentItem
+        file={createFile({
+          name,
+          type,
+          supportFileType,
+          url: undefined,
+          originalFile: new File(['media'], name, { type }),
+        })}
+        canPreview
+      />,
+    )
+    await action('view', name).click()
+    const dialog = page.getByRole('dialog', { name })
+    await expect.element(dialog).toBeVisible()
+    await expect.element(dialog.getByTitle(name)).toBeVisible()
+    expect(open).not.toHaveBeenCalled()
+    await dialog.getByRole('button', { name: 'common.operation.close' }).click()
+    await expect.element(dialog).not.toBeInTheDocument()
+  },
+)
+
+it('does not render a view button for non-previewable file types', async () => {
+  await render(
+    <FileInAttachmentItem
+      file={createFile({
+        name: 'notes.txt',
+        type: 'text/plain',
+        supportFileType: 'document',
+      })}
+      canPreview
+    />,
+  )
+  await expect.element(action('view', 'notes.txt')).not.toBeInTheDocument()
+})

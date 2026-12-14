@@ -1,5 +1,6 @@
 import type { FileEntity } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { ProgressCircle } from '@langgenius/dify-ui/progress'
 import { memo, useState } from 'react'
@@ -10,8 +11,14 @@ import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { downloadUrl } from '@/utils/download'
 import { formatFileSize } from '@/utils/format'
 import FileImageRender from '../file-image-render'
+import { FilePreviewContent } from '../file-preview-content'
 import FileTypeIcon from '../file-type-icon'
-import { fileIsUploaded, getFileAppearanceType, getFileExtension } from '../utils'
+import {
+  fileIsUploaded,
+  getFileAppearanceType,
+  getFileExtension,
+  getFilePreviewKind,
+} from '../utils'
 
 type FileInAttachmentItemProps = {
   file: FileEntity
@@ -37,6 +44,7 @@ const FileInAttachmentItem = ({
   const isImageFile = supportFileType === SupportUploadFileTypes.image
   const fileUrl = url || base64Url
   const [imagePreviewUrl, setImagePreviewUrl] = useState('')
+  const previewKind = canPreview && !isImageFile ? getFilePreviewKind(file) : undefined
   const canOpenNewPage = Boolean(canPreview && previewMode === PreviewMode.NewPage && fileUrl)
   const fileInfoContent = (
     <>
@@ -124,6 +132,22 @@ const FileInAttachmentItem = ({
             >
               <span aria-hidden="true" className="i-ri-eye-line size-4" />
             </IconButton>
+          )}
+          {previewKind && (
+            <Dialog disablePointerDismissal>
+              <DialogTrigger
+                render={
+                  <IconButton
+                    aria-label={`${t(($) => $['operation.view'], { ns: 'common' })} ${name}`}
+                    className="me-1"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <span aria-hidden="true" className="i-ri-eye-line size-4" />
+                  </IconButton>
+                }
+              />
+              <FilePreviewContent file={file} kind={previewKind} />
+            </Dialog>
           )}
           {showDownloadAction && (
             <IconButton
