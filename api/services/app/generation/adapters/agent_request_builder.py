@@ -165,7 +165,7 @@ class AgentAppRuntimeRequestBuilder:
             agent_soul,
             agent_id=context.agent_id,
             config_version_id=context.agent_config_snapshot_id,
-            config_version_kind=context.agent_config_version_kind,
+            config_version_kind=context.agent_config_version_kind.value,
             runtime_config_skills=runtime_config_skills,
         )
         append_runtime_warnings(metadata, config_warnings)

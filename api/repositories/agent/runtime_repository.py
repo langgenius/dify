@@ -109,7 +109,14 @@ class WorkflowAgentBindingResolver:
         session_generation: str = "",
         session_branch: str = "",
     ) -> WorkflowAgentBindingBundle:
-        """Resolve the generation pinned by an execution or a Chatflow conversation participant."""
+        """Resolve an owned config generation within the frozen session policy.
+
+        Pre: caller identity and policy came from the run graph or a persisted
+        execution; explicit binding and snapshot must be supplied together.
+        Post: Chatflow participants pin config only within their allowed
+        conversation/run generation. Disabled runs never inherit a previous
+        message's participant. Unavailable identities fail closed.
+        """
 
         if (binding_id is None) != (snapshot_id is None):
             raise WorkflowAgentBindingError(
@@ -175,7 +182,8 @@ class WorkflowAgentBindingResolver:
                     f"Agent {binding.agent_id} is not available or has not been published.",
                 )
 
-            # Preserve a continuing participant's config/Home generation when a new run freezes its graph.
+            # Keep the participant's config/Home generation within its allowed
+            # lifetime, including sequential repeated executions in a disabled run.
             can_resolve_participant = (
                 continue_agent_session or workflow_run_id is not None or node_execution_id is not None
             )
