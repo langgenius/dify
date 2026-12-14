@@ -351,25 +351,26 @@ class AppService:
 
         return app
 
-    def delete_app(self, app: App):
-        """
-        Delete app
-        :param app: App instance
-        """
+    def delete_app(self, app: App, *, workspace_cleanup: bool = False) -> None:
+        """Delete the app and schedule cleanup of its related data."""
         app_was_deleted.send(app)
+
+        # Workspace retries discover unprocessed apps through their database rows.
+        if workspace_cleanup:
+            remove_app_and_related_data_task.delay(tenant_id=app.tenant_id, app_id=app.id)
 
         db.session.delete(app)
         db.session.commit()
 
-        # clean up web app settings
+        # Keep access restrictions in place until the app deletion is committed.
         if FeatureService.get_system_features().webapp_auth.enabled:
             EnterpriseService.WebAppAuth.cleanup_webapp(app.id)
 
         if dify_config.BILLING_ENABLED:
             BillingService.clean_billing_info_cache(app.tenant_id)
 
-        # Trigger asynchronous deletion of app and related data
-        remove_app_and_related_data_task.delay(tenant_id=app.tenant_id, app_id=app.id)
+        if not workspace_cleanup:
+            remove_app_and_related_data_task.delay(tenant_id=app.tenant_id, app_id=app.id)
 
     def get_app_meta(self, app_model: App):
         """
