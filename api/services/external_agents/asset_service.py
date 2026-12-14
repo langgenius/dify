@@ -32,6 +32,7 @@ from .contracts import (
     VerificationFailureReason,
 )
 from .file_profile import InputFileType, normalize_media_type, supported_input_file_types
+from .icons import ExternalIconResolver
 from .protocol import TRACEABILITY_URI, ConnectionSpec, GatewayError, GatewayPort, NoAuth, SealedBearerAuth
 
 
@@ -114,7 +115,7 @@ class ExternalAssetService:
         self._access = access
         self._permissions = permissions
         self._reference_access = reference_access
-        self._icons = icons
+        self._icons = ExternalIconResolver(store, icons)
         self._gateway = gateway
         self._secrets = secrets
         self._clock = clock
@@ -190,9 +191,7 @@ class ExternalAssetService:
             tenant_id=context.active_workspace_id, agent_ids=tuple(asset.id for asset in assets)
         )
         keys = self._permissions.permission_keys(context, assets)
-        image_ids = tuple(asset.icon for asset in assets if asset.icon_type == "image" and asset.icon is not None)
-        owned = self._store.owned_icon_file_ids(tenant_id=context.active_workspace_id, file_ids=image_ids)
-        urls = self._icons.image_urls(tuple(owned))
+        urls = self._icons.image_urls(context.active_workspace_id, ((asset.icon_type, asset.icon) for asset in assets))
         return tuple(
             replace(
                 asset,
@@ -485,9 +484,7 @@ class ExternalAssetService:
         self._visible(context, agent_id)
         app_ids = self._reference_access.reference_app_ids(context, agent_id)
         result = self._store.references(tenant_id=context.active_workspace_id, agent_id=agent_id, app_ids=app_ids)
-        image_ids = tuple(app.icon for app in result.apps if app.icon_type == "image" and app.icon is not None)
-        owned = self._store.owned_icon_file_ids(tenant_id=context.active_workspace_id, file_ids=image_ids)
-        urls = self._icons.image_urls(tuple(owned))
+        urls = self._icons.image_urls(context.active_workspace_id, ((app.icon_type, app.icon) for app in result.apps))
         return replace(
             result,
             apps=tuple(

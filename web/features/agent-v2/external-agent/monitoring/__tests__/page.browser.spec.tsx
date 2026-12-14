@@ -5,6 +5,7 @@ import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createDeferred } from '@/test/deferred'
 import { apiError, setupFakeApi } from '@/test/fake-api'
+import { createGifFile } from '@/test/fixtures/image-files'
 import {
   agentId,
   appId,
@@ -204,6 +205,45 @@ it('keeps Today consistent with the browser calendar while requesting account-ti
       params: { agent_id: agentId },
       query: { ...todayWindow, app_id: appId },
     })
+})
+
+it('shows the current app avatars in the filter and falls back when an image is unavailable', async () => {
+  const url = URL.createObjectURL(createGifFile('app.gif'))
+  onTestFinished(() => URL.revokeObjectURL(url))
+  api().monitoring.mockResolvedValue({
+    ...response(),
+    apps: [
+      {
+        id: appId,
+        name: 'Contracts',
+        type: 'workflow',
+        icon_type: 'image',
+        icon: 'file-id',
+        icon_url: url,
+      },
+      {
+        id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        name: 'Support',
+        type: 'advanced-chat',
+        icon_type: 'emoji',
+        icon: '🐙',
+      },
+      {
+        id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        name: 'Review',
+        type: 'workflow',
+        icon_type: 'image',
+        icon: 'missing-file',
+      },
+    ],
+  })
+  await setup()
+  await page.getByRole('combobox', { name: 'Apps' }).click()
+  const contracts = page.getByRole('option', { name: 'Contracts' })
+  await expect.element(contracts).toBeVisible()
+  await expect.poll(() => contracts.element().querySelector('img')?.currentSrc).toBe(url)
+  await expect.element(page.getByRole('option', { name: 'Support' }).getByText('🐙')).toBeVisible()
+  await expect.element(page.getByRole('option', { name: 'Review' }).getByText('🔄')).toBeVisible()
 })
 
 it('keeps the Apps filter mounted during a new read and clears a removed App', async () => {

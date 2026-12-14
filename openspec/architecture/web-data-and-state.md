@@ -100,6 +100,8 @@ now refuses so it can never be saved.
 
 - `aeb882288dd` — "a selected copy that left its group falls back to the newest"; "Editing a
   connection drops knowledge bases that are blocked or gone".
+- `a4047a3880a` feat: connect external A2A agents (#47361) — opening the connection editor
+  refetched fresh details to initialize a local copy before the user had made any edits.
 - `30d7fbbf4cc` fix(web): stop overview snapshot polling once tasks finish and re-enable skipped
   specs (#47127) — a second store "can briefly report an older result after a task finishes".
 - `9d920ce8bb1` refactor(web): read tool actions, code defaults and log rows from queries instead

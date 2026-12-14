@@ -92,10 +92,10 @@ export default function RosterPage() {
           <TabsIndicator />
         </TabsList>
       </div>
-      <TabsPanel value="dify" className="flex min-h-0 flex-1 flex-col">
+      <TabsPanel value="dify" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
         {type === 'dify' && <DifyRoster labelledBy={titleId} />}
       </TabsPanel>
-      <TabsPanel value="external" className="flex min-h-0 flex-1 flex-col">
+      <TabsPanel value="external" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
         {type === 'external' && <ExternalRoster />}
       </TabsPanel>
     </Tabs>

@@ -5,6 +5,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.external_agents.control_adapters import DifyExternalIconURLs
 from adapters.external_agents.runtime_io import ExternalOutputNormalizer
 from models.base import TypeBase
 from models.external_agent import ExternalAgentHead, ExternalAgentInvocation
@@ -17,11 +18,13 @@ from models.external_agent_trace import (
     ExternalAgentTraceUsageSummary,
     ExternalAgentTracingConfig,
 )
+from repositories.external_agents.asset_repository import ExternalAssetRepository
 from repositories.external_agents.observability_repository import (
     DatabaseExternalObservationAccess,
     ExternalObservabilityRepository,
 )
 from repositories.external_agents.runtime_repository import ExternalRuntimeRepository
+from services.external_agents.icons import ExternalIconResolver
 from services.external_agents.invocation_service import ExternalInvocationService
 from services.external_agents.io_contracts import OutputField, OutputFieldKind
 from services.external_agents.observability import ExternalObservabilityService
@@ -79,7 +82,11 @@ def test_runtime_observe_before_terminal_commit_is_recovered_after_process_gap(
     store = ExternalObservabilityRepository(sessions=sessions, limits=limits)
     access = DatabaseExternalObservationAccess(sessions=sessions, assets=Access(sessions), permissions=Permissions())
     observations = ExternalObservabilityService(
-        store=store, access=access, normalizer=TraceabilityNormalizer(limits), secrets=Secrets()
+        store=store,
+        access=access,
+        normalizer=TraceabilityNormalizer(limits),
+        secrets=Secrets(),
+        icons=ExternalIconResolver(ExternalAssetRepository(session_factory=sessions), DifyExternalIconURLs()),
     )
     delivery = ExternalTraceDeliveryService(
         secrets=Secrets(), limits=TraceLimits(), store=store, sender=UnexpectedIO(), access=access, clock=clock.now
