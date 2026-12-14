@@ -1,6 +1,9 @@
-import type { CallLogSummary } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  CallLogSummary,
+  ConsoleCallLogDetail,
+  ConsoleCallLogsResponse,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { Ref } from 'react'
-import type { WorkflowLogRun } from './context'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -21,12 +24,15 @@ import { SubagentCallDetail } from './call-detail'
 const workflowNodeCallLogs =
   consoleQuery.apps.byAppId.workflowAppLogs.byWorkflowRunId.nodeExecutions.byNodeExecutionId
     .agentCalls.get
+const draftNodeCallLogs =
+  consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls.get
 
-type CallLogParams = {
-  app_id: string
-  workflow_run_id: string
-  node_execution_id: string
-}
+type CallLogSource =
+  | {
+      kind: 'workflow'
+      params: { app_id: string; workflow_run_id: string; node_execution_id: string }
+    }
+  | { kind: 'draft'; params: { app_id: string; node_id: string; node_execution_id: string } }
 
 function CallLogLoadError({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation(['agentV2', 'common'])
@@ -88,14 +94,16 @@ function CallStatus({ call }: { call: CallLogSummary }) {
 
 function SubagentCallRow({
   call,
-  params,
+  liveDetail,
+  source,
   open,
   onOpenChange,
   onOpenPreviousCall,
   triggerRef,
 }: {
   call: CallLogSummary
-  params: CallLogParams
+  liveDetail?: ConsoleCallLogDetail
+  source?: CallLogSource
   open: boolean
   onOpenChange: (open: boolean) => void
   onOpenPreviousCall?: (callId: string) => void
@@ -118,27 +126,38 @@ function SubagentCallRow({
       retry: false,
     }),
   )
+  const detailQuery = (afterSequence: number | null) => ({
+    call_id: call.call_id,
+    ...(afterSequence === null ? {} : { after_sequence: afterSequence }),
+  })
+  const detailOptions = {
+    initialPageParam: null as number | null,
+    getNextPageParam: (response: ConsoleCallLogsResponse) =>
+      response.detail?.has_more ? response.detail.next_sequence : undefined,
+    enabled: open,
+    meta: { errorToast: false } as const,
+    retry: false,
+  }
   const detailPages = useInfiniteQuery(
-    workflowNodeCallLogs.infiniteOptions({
-      input: (afterSequence: number | null) => ({
-        params,
-        query: {
-          call_id: call.call_id,
-          ...(afterSequence === null ? {} : { after_sequence: afterSequence }),
-        },
-      }),
-      initialPageParam: null as number | null,
-      getNextPageParam: (response) =>
-        response.detail?.has_more ? response.detail.next_sequence : undefined,
-      enabled: open,
-      meta: { errorToast: false },
-    }),
+    source?.kind === 'draft'
+      ? draftNodeCallLogs.infiniteOptions({
+          ...detailOptions,
+          input: (cursor) => ({ params: source.params, query: detailQuery(cursor) }),
+        })
+      : workflowNodeCallLogs.infiniteOptions({
+          ...detailOptions,
+          input: source
+            ? (cursor) => ({ params: source.params, query: detailQuery(cursor) })
+            : skipToken,
+        }),
   )
   const latestDetail = detailPages.data?.pages.at(-1)?.detail
-  const detail = latestDetail && {
-    ...latestDetail,
-    messages: detailPages.data?.pages.flatMap((page) => page.detail?.messages ?? []),
-  }
+  const detail = latestDetail
+    ? {
+        ...latestDetail,
+        messages: detailPages.data?.pages.flatMap((page) => page.detail?.messages ?? []),
+      }
+    : liveDetail
   const agent = nativeAgent ?? externalAgent
   const agentName =
     kind === 'temporary'
@@ -189,7 +208,7 @@ function SubagentCallRow({
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div>
-          {detailPages.isPending && <CallLogLoading />}
+          {source && detailPages.isPending && !detail && <CallLogLoading />}
           {detail && (
             <SubagentCallDetail
               detail={detail}
@@ -200,7 +219,7 @@ function SubagentCallRow({
               isLoadingMoreMessages={detailPages.isFetchingNextPage}
             />
           )}
-          {!detailPages.isPending && !detail && (
+          {source && !detailPages.isPending && !detail && (
             <CallLogLoadError onRetry={() => void detailPages.refetch()} />
           )}
         </div>
@@ -227,40 +246,51 @@ function CallLogLoading() {
 }
 
 export function SubagentCallsSection({
-  appId,
-  workflowRunId,
-  nodeExecutionId,
-}: WorkflowLogRun & { nodeExecutionId: string }) {
+  source,
+  liveCalls,
+}: {
+  source?: CallLogSource
+  liveCalls?: ConsoleCallLogDetail[]
+}) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
   const [expandedCallId, setExpandedCallId] = useState<string>()
   const callTriggersRef = useRef(new Map<string, HTMLButtonElement>())
-  const params = {
-    app_id: appId,
-    workflow_run_id: workflowRunId,
-    node_execution_id: nodeExecutionId,
+  const listQuery = (afterCallId: string | null) => ({
+    historical: false,
+    limit: 100,
+    ...(afterCallId ? { after_call_id: afterCallId } : {}),
+  })
+  const listOptions = {
+    initialPageParam: null as string | null,
+    getNextPageParam: (response: ConsoleCallLogsResponse) =>
+      response.page?.next_call_id ?? undefined,
+    meta: { errorToast: false } as const,
+    retry: false,
   }
   const logs = useInfiniteQuery(
-    workflowNodeCallLogs.infiniteOptions({
-      input: (afterCallId: string | null) => ({
-        params,
-        query: {
-          historical: false,
-          limit: 100,
-          ...(afterCallId ? { after_call_id: afterCallId } : {}),
-        },
-      }),
-      initialPageParam: null as string | null,
-      getNextPageParam: (response) => response.page?.next_call_id ?? undefined,
-      meta: { errorToast: false },
-    }),
+    source?.kind === 'draft'
+      ? draftNodeCallLogs.infiniteOptions({
+          ...listOptions,
+          input: (cursor) => ({ params: source.params, query: listQuery(cursor) }),
+        })
+      : workflowNodeCallLogs.infiniteOptions({
+          ...listOptions,
+          input: source
+            ? (cursor) => ({ params: source.params, query: listQuery(cursor) })
+            : skipToken,
+        }),
   )
-  if (logs.isPending) return <CallLogLoading />
-  if (!logs.data) return <CallLogLoadError onRetry={() => void logs.refetch()} />
+  if (source?.kind === 'workflow' && logs.isPending) return <CallLogLoading />
+  if (source?.kind === 'workflow' && logs.isError && !logs.data)
+    return <CallLogLoadError onRetry={() => void logs.refetch()} />
 
-  const calls = logs.data.pages.flatMap((response) => response.page?.items ?? [])
-  if (!calls.length) return null
-  const availableCallIds = new Set(calls.map((call) => call.call_id))
-  const count = `${calls.length}${logs.hasNextPage ? '+' : ''}`
+  const liveById = new Map(liveCalls?.map((call) => [call.call_id, call]))
+  const callsById = new Map<string, CallLogSummary>(liveById)
+  for (const response of logs.data?.pages ?? []) {
+    for (const call of response.page?.items ?? []) callsById.set(call.call_id, call)
+  }
+  if (!callsById.size) return null
+  const count = `${callsById.size}${logs.hasNextPage ? '+' : ''}`
 
   return (
     <Collapsible
@@ -303,11 +333,12 @@ export function SubagentCallsSection({
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div className="flex flex-col gap-1 px-1 pb-1">
-          {calls.map((call) => (
+          {[...callsById.values()].map((call) => (
             <SubagentCallRow
               key={call.call_id}
               call={call}
-              params={params}
+              source={source}
+              liveDetail={liveById.get(call.call_id)}
               open={expandedCallId === call.call_id}
               triggerRef={(element) => {
                 if (element) callTriggersRef.current.set(call.call_id, element)
@@ -315,7 +346,7 @@ export function SubagentCallsSection({
               }}
               onOpenChange={(open) => setExpandedCallId(open ? call.call_id : undefined)}
               onOpenPreviousCall={
-                call.previous_call_id && availableCallIds.has(call.previous_call_id)
+                call.previous_call_id && callsById.has(call.previous_call_id)
                   ? (callId) => {
                       setExpandedCallId(callId)
                       callTriggersRef.current.get(callId)?.focus()

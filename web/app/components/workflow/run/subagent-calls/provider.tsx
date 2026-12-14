@@ -22,7 +22,7 @@ export function WorkflowSubagentCallsProvider({
 
   return (
     <WorkflowSubagentCallsContext
-      value={nodeExecutionIds ? { appId, workflowRunId, nodeExecutionIds } : null}
+      value={nodeExecutionIds ? { kind: 'workflow', appId, workflowRunId, nodeExecutionIds } : null}
     >
       {children}
     </WorkflowSubagentCallsContext>

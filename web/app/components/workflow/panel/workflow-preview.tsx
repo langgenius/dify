@@ -365,6 +365,7 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
           {currentTab === 'TRACING' && (
             <TracingPanel
               key={workflowRunningData?.result.id}
+              workflowDraftAppId={appId || undefined}
               externalTraceRun={
                 appId && workflowRunningData?.result?.id
                   ? { appId, workflowRunId: workflowRunningData.result.id }

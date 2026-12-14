@@ -2,6 +2,7 @@ import type {
   CallLogSummary,
   ConsoleCallLogDetail,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { ComponentProps, PropsWithChildren } from 'react'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
@@ -72,12 +73,36 @@ const failedCall: ConsoleCallLogDetail = {
     call_id: successfulCall.call_id,
   },
 }
+const retainedPreviewCall: ConsoleCallLogDetail = {
+  ...successfulCall,
+  status_details: { lifecycle_status: 'succeeded', terminal_at: '2026-12-14T02:00:03Z' },
+  input: { task: 'Find the current stock.' },
+  output: { text: 'Stock confirmed: 120 units.' },
+}
 
 const fake = setupFakeApi({
   console: {
     agent: { byAgentId: { get: () => analyst } },
     apps: {
       byAppId: {
+        workflows: {
+          draft: {
+            nodes: {
+              byNodeId: {
+                lastRun: {
+                  byNodeExecutionId: {
+                    agentCalls: {
+                      get: ({ query }) =>
+                        query?.call_id
+                          ? { detail: retainedPreviewCall }
+                          : { page: { items: [retainedPreviewCall] } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
         workflowAppLogs: {
           byWorkflowRunId: {
             agentCallNodeExecutions: {
@@ -107,7 +132,7 @@ const fake = setupFakeApi({
   },
 })
 
-it('opens a failed subagent call for the exact recorded Agent node execution', async () => {
+async function renderTracing(props: ComponentProps<typeof TracingPanel>) {
   await page.viewport(1000, 800)
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper()
   onTestFinished(() => queryClient.clear())
@@ -130,33 +155,39 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
     },
   })
 
-  const screen = await render(
-    <I18nextProvider i18n={i18n}>
-      <Providers>
-        <TracingPanel
-          workflowLogRun={{ appId: TEST_APP_ID, workflowRunId }}
-          list={[
-            createNodeTracing({
-              id: otherExecutionId,
-              node_execution_id: nodeExecutionId,
-              node_id: 'other-agent-node',
-              node_type: BlockEnum.Agent,
-              title: 'Other agent',
-              status: NodeRunningStatus.Succeeded,
-            }),
-            createNodeTracing({
-              id: nodeExecutionId,
-              node_execution_id: graphAttemptId,
-              node_id: 'agent-node',
-              node_type: BlockEnum.Agent,
-              title: 'Research agent',
-              status: NodeRunningStatus.Succeeded,
-            }),
-          ]}
-        />
-      </Providers>
-    </I18nextProvider>,
-  )
+  function Wrapper({ children }: PropsWithChildren) {
+    return (
+      <I18nextProvider i18n={i18n}>
+        <Providers>{children}</Providers>
+      </I18nextProvider>
+    )
+  }
+
+  return await render(<TracingPanel {...props} />, { wrapper: Wrapper })
+}
+
+it('opens a failed subagent call for the exact recorded Agent node execution', async () => {
+  const screen = await renderTracing({
+    workflowLogRun: { appId: TEST_APP_ID, workflowRunId },
+    list: [
+      createNodeTracing({
+        id: otherExecutionId,
+        node_execution_id: nodeExecutionId,
+        node_id: 'other-agent-node',
+        node_type: BlockEnum.Agent,
+        title: 'Other agent',
+        status: NodeRunningStatus.Succeeded,
+      }),
+      createNodeTracing({
+        id: nodeExecutionId,
+        node_execution_id: graphAttemptId,
+        node_id: 'agent-node',
+        node_type: BlockEnum.Agent,
+        title: 'Research agent',
+        status: NodeRunningStatus.Succeeded,
+      }),
+    ],
+  })
 
   const log = fake.console.apps.byAppId.workflowAppLogs.byWorkflowRunId
   const calls = log.nodeExecutions.byNodeExecutionId.agentCalls.get
@@ -210,5 +241,92 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
   expect(calls).toHaveBeenNthCalledWith(3, {
     params: callParams,
     query: expect.objectContaining({ call_id: successfulCall.call_id }),
+  })
+})
+
+it('updates a subagent call in place during editor preview and enriches it after the node finishes', async () => {
+  const streamedCall: ConsoleCallLogDetail = {
+    call_id: successfulCall.call_id,
+    target_id: analyst.id,
+    target_kind: 'dify',
+    created_at: '2026-12-14T02:00:00Z',
+    status: 'running',
+    status_details: { lifecycle_status: 'running' },
+    reply_state: 'pending',
+    input: retainedPreviewCall.input,
+  }
+  const draftAgent = createNodeTracing({
+    id: graphAttemptId,
+    node_execution_id: graphAttemptId,
+    node_id: 'agent-node',
+    node_type: BlockEnum.Agent,
+    title: 'Research agent',
+    status: NodeRunningStatus.Running,
+  })
+  const preview = { workflowDraftAppId: TEST_APP_ID }
+  const draftCalls =
+    fake.console.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls
+      .get
+  const screen = await renderTracing({
+    ...preview,
+    list: [{ ...draftAgent, subagentCalls: [streamedCall] }],
+  })
+
+  await screen.getByRole('button', { name: /Research agent/i }).click()
+  await screen.getByRole('button', { name: /Subagent calls\s*1/i }).click()
+  const running = screen.getByRole('button', { name: /Schedule analyst.*Running/i })
+  await running.click()
+  await expect.element(running).toHaveAttribute('aria-expanded', 'true')
+  await expect.element(screen.getByRole('code')).toMatchTextContent(/Find\s+the\s+current\s+stock/)
+  const publishedRun = fake.console.apps.byAppId.workflowAppLogs.byWorkflowRunId
+  expect(publishedRun.agentCallNodeExecutions.get).not.toHaveBeenCalled()
+  expect(publishedRun.nodeExecutions.byNodeExecutionId.agentCalls.get).not.toHaveBeenCalled()
+  expect(draftCalls).not.toHaveBeenCalled()
+
+  const streamedResult: ConsoleCallLogDetail = {
+    ...streamedCall,
+    status: 'succeeded',
+    status_details: retainedPreviewCall.status_details,
+    reply_state: 'received',
+    output: retainedPreviewCall.output,
+  }
+  await screen.rerender(
+    <TracingPanel {...preview} list={[{ ...draftAgent, subagentCalls: [streamedResult] }]} />,
+  )
+  await expect
+    .element(screen.getByRole('button', { name: /Schedule analyst.*Success/i }))
+    .toHaveAttribute('aria-expanded', 'true')
+  await expect
+    .element(screen.getByRole('code').nth(1))
+    .toMatchTextContent(/Stock\s+confirmed:\s+120\s+units/)
+  expect(draftCalls).not.toHaveBeenCalled()
+
+  await screen.rerender(
+    <TracingPanel
+      {...preview}
+      list={[
+        {
+          ...draftAgent,
+          status: NodeRunningStatus.Succeeded,
+          subagentCalls: [streamedResult],
+        },
+      ]}
+    />,
+  )
+  await expect
+    .element(screen.getByRole('link', { name: 'Open agent logs' }))
+    .toHaveAttribute('href', `/agents/${analyst.id}/logs`)
+  const draftParams = {
+    app_id: TEST_APP_ID,
+    node_id: draftAgent.node_id,
+    node_execution_id: draftAgent.id,
+  }
+  expect(draftCalls).toHaveBeenCalledWith({
+    params: draftParams,
+    query: expect.objectContaining({ historical: false, limit: 100 }),
+  })
+  expect(draftCalls).toHaveBeenCalledWith({
+    params: draftParams,
+    query: expect.objectContaining({ call_id: streamedResult.call_id }),
   })
 })

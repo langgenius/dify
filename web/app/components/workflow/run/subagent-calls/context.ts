@@ -6,5 +6,7 @@ export type WorkflowLogRun = {
 }
 
 export const WorkflowSubagentCallsContext = createContext<
-  (WorkflowLogRun & { nodeExecutionIds: ReadonlySet<string> }) | null
+  | (WorkflowLogRun & { kind: 'workflow'; nodeExecutionIds: ReadonlySet<string> })
+  | { kind: 'draft'; appId: string }
+  | null
 >(null)

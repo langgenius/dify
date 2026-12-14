@@ -1,4 +1,5 @@
 import type {
+  ConsoleCallLogDetail,
   WorkflowDraftVariableResponse,
   WorkflowDraftVariableWithoutValueResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
@@ -129,6 +130,7 @@ export type NodeTracing = {
   parent_parallel_id?: string
   parent_parallel_start_node_id?: string
   agentLog?: AgentLogItemWithChildren[] // agent log
+  subagentCalls?: ConsoleCallLogDetail[]
 }
 
 type VersionEnvironment = {

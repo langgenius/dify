@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { BlockEnum } from '../types'
 import { useCollapsedNodes, useLogs } from './hooks'
 import SpecialResultPanel from './special-result-panel'
+import { WorkflowSubagentCallsContext } from './subagent-calls/context'
 import { WorkflowSubagentCallsProvider } from './subagent-calls/provider'
 import { ToolCallsPanel } from './tool-calls/tool-calls-panel'
 import TracingList from './tracing-list'
@@ -21,6 +22,7 @@ export type TracingPanelProps = {
   list: NodeTracing[]
   externalTraceRun?: ExternalTraceRun
   workflowLogRun?: WorkflowLogRun
+  workflowDraftAppId?: string
   className?: string
   hideNodeInfo?: boolean
   hideNodeProcessDetail?: boolean
@@ -39,6 +41,7 @@ const TracingPanel = ({
   list,
   externalTraceRun,
   workflowLogRun,
+  workflowDraftAppId,
   className,
   hideNodeInfo = false,
   hideNodeProcessDetail = false,
@@ -61,13 +64,15 @@ const TracingPanel = ({
 
   const content =
     workflowTool && currentWorkflowRun ? (
-      <WorkflowToolTracing
-        key={workflowTool.id}
-        node={workflowTool}
-        workflowRun={currentWorkflowRun}
-        onBack={() => setWorkflowTool(null)}
-        renderTracingPanel={renderTracingPanel}
-      />
+      <WorkflowSubagentCallsContext value={null}>
+        <WorkflowToolTracing
+          key={workflowTool.id}
+          node={workflowTool}
+          workflowRun={currentWorkflowRun}
+          onBack={() => setWorkflowTool(null)}
+          renderTracingPanel={renderTracingPanel}
+        />
+      </WorkflowSubagentCallsContext>
     ) : toolCallsNode ? (
       <ToolCallsPanel nodeInfo={toolCallsNode} onBack={() => setContainerId(null)} />
     ) : container || logs.showSpecialResultPanel ? (
@@ -121,6 +126,10 @@ const TracingPanel = ({
     >
       {workflowLogRun ? (
         <WorkflowSubagentCallsProvider {...workflowLogRun}>{content}</WorkflowSubagentCallsProvider>
+      ) : workflowDraftAppId ? (
+        <WorkflowSubagentCallsContext value={{ kind: 'draft', appId: workflowDraftAppId }}>
+          {content}
+        </WorkflowSubagentCallsContext>
       ) : (
         content
       )}

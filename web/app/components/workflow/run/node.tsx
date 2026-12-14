@@ -155,6 +155,30 @@ const NodePanel = ({
   const isAgentNode = nodeInfo.node_type === BlockEnum.Agent && !!nodeInfo.agentLog?.length
   const isToolNode = nodeInfo.node_type === BlockEnum.Tool && !!nodeInfo.agentLog?.length
   const toolCalls = getToolCalls(nodeInfo)
+  const liveSubagentCalls = subagentCalls?.kind === 'draft' ? nodeInfo.subagentCalls : undefined
+  const subagentCallSource =
+    subagentCalls?.kind === 'workflow' && subagentCalls.nodeExecutionIds.has(nodeInfo.id)
+      ? {
+          kind: 'workflow' as const,
+          params: {
+            app_id: subagentCalls.appId,
+            workflow_run_id: subagentCalls.workflowRunId,
+            node_execution_id: nodeInfo.id,
+          },
+        }
+      : subagentCalls?.kind === 'draft' &&
+          nodeInfo.status !== 'running' &&
+          nodeInfo.status !== 'paused' &&
+          (liveSubagentCalls?.length || isBoundAgentV2Execution(nodeInfo))
+        ? {
+            kind: 'draft' as const,
+            params: {
+              app_id: subagentCalls.appId,
+              node_id: nodeInfo.node_id,
+              node_execution_id: nodeInfo.id,
+            },
+          }
+        : undefined
 
   const localizedError = localizeKnowledgeRetrievalV2Error(nodeInfo.error, (key) =>
     t(($) => $[key], { ns: 'workflow' }),
@@ -280,12 +304,8 @@ const NodePanel = ({
                 {(!!toolCalls.length || isToolCallHistoryPartial(nodeInfo)) && onShowToolCalls && (
                   <ToolCallsTrigger toolCalls={toolCalls} onShowToolCalls={onShowToolCalls} />
                 )}
-                {subagentCalls?.nodeExecutionIds.has(nodeInfo.id) && (
-                  <SubagentCallsSection
-                    appId={subagentCalls.appId}
-                    workflowRunId={subagentCalls.workflowRunId}
-                    nodeExecutionId={nodeInfo.id}
-                  />
+                {(subagentCallSource || !!liveSubagentCalls?.length) && (
+                  <SubagentCallsSection source={subagentCallSource} liveCalls={liveSubagentCalls} />
                 )}
                 {(isAgentNode || isToolNode) && onShowAgentOrToolLog && (
                   <AgentLogTrigger

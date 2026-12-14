@@ -1,5 +1,7 @@
+import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/apps/types.gen'
 import type { Emoji } from '@/app/components/tools/types'
 import type { AgentLogItem, AgentLogStreamData, NodeTracing } from '@/types/workflow'
+import { zConsoleCallLogDetail } from '@dify/contracts/api/console/apps/zod.gen'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
@@ -36,11 +38,34 @@ const agentLogItemFromStream = (data: AgentLogStreamData): AgentLogItem => ({
   metadata: agentLogMetadata(data.metadata),
 })
 
+function recordSubagentCall(trace: NodeTracing, snapshot: ConsoleCallLogDetail) {
+  const calls = (trace.subagentCalls ??= [])
+  const index = calls.findIndex((call) => call.call_id === snapshot.call_id)
+  const current = calls[index]
+
+  // Each frame carries the current call state and the messages committed since its last cursor.
+  const messages = new Map(current?.messages?.map((message) => [message.sequence, message]))
+  for (const message of snapshot.messages ?? []) messages.set(message.sequence, message)
+
+  const call = {
+    ...snapshot,
+    messages: [...messages.values()].sort((first, second) => first.sequence - second.sequence),
+  }
+  if (current) calls[index] = call
+  else calls.push(call)
+}
+
 export function recordAgentTraceLog(tracing: NodeTracing[], data: AgentLogStreamData) {
   const trace = tracing.find(
     (node) => (node.node_execution_id ?? node.id) === data.node_execution_id,
   )
   if (!trace) return
+
+  if (data.metadata?.type === 'agent_call') {
+    const snapshot = zConsoleCallLogDetail.safeParse(data.data)
+    if (snapshot.success) recordSubagentCall(trace, snapshot.data)
+    return
+  }
 
   const existing = trace.execution_metadata?.agent_log
   if (existing && !Array.isArray(existing)) return
