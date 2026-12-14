@@ -118,7 +118,7 @@ function Chip<T extends ItemValue>({
                 label && 'gap-1 px-1',
               )}
             >
-              {label && (
+              {label && (emptyValue === undefined || !hasValue) && (
                 <span className="shrink-0 system-sm-regular text-text-tertiary">{label}</span>
               )}
               <SelectValue

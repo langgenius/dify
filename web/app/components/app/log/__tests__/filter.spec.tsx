@@ -138,14 +138,18 @@ it('changes period and annotation through real selectors while preserving the ot
     'aria-selected',
     'true',
   )
-  await user.click(await screen.findByRole('option', { name: /annotation.annotated/ }))
+  const annotated = await screen.findByRole('option', { name: /annotation.annotated.*10/ })
+  const annotatedText = annotated.textContent
+  await user.click(annotated)
   expect(onChange).toHaveBeenLastCalledWith({
     ...initialQuery,
     period: '9',
     annotation_status: 'annotated',
   })
   expect(screen.queryByRole('button', { name: /operation.clear/ })).not.toBeInTheDocument()
-  await user.click(screen.getByRole('combobox', { name: /annotation.annotated.*10/ }))
+  expect(annotation).toHaveAccessibleName(/annotationStatus.*annotation.annotated.*10/)
+  expect(annotation.textContent).toBe(annotatedText)
+  await user.click(annotation)
   await user.click(await screen.findByRole('option', { name: /annotation.all/ }))
   expect(onChange).toHaveBeenLastCalledWith({ ...initialQuery, period: '9' })
   expect(annotation.textContent).toBe('appLog.export.annotationStatus')

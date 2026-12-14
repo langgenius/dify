@@ -49,22 +49,21 @@ it.each(['running', 'paused', 'scheduled'] as const)(
   async (status) => {
     const screen = await setup({ initial: { keyword: 'invoice', period: '3' } })
     const search = screen.getByRole('searchbox', { name: 'common.operation.search' })
-    await screen
-      .getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' })
-      .click()
+    const allStatuses = screen.getByRole('combobox', {
+      name: 'appLog.table.header.status appLog.status.all',
+    })
+    await allStatuses.click()
     await screen.getByRole('option', { name: `appLog.status.${status}`, exact: true }).click()
-    await screen
-      .getByRole('combobox', {
-        name: `appLog.table.header.status appLog.status.${status}`,
-        exact: true,
-      })
-      .click()
+    const selected = screen.getByRole('combobox', {
+      name: `appLog.table.header.status appLog.status.${status}`,
+      exact: true,
+    })
+    await expect.element(selected).toBeVisible()
+    expect(selected.element().textContent).toBe(`appLog.status.${status}`)
+    await selected.click()
     await screen.getByRole('option', { name: 'appLog.status.all', exact: true }).click()
-    await expect
-      .element(
-        screen.getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' }),
-      )
-      .toBeVisible()
+    await expect.element(allStatuses).toBeVisible()
+    expect(allStatuses.element().textContent).toBe('appLog.table.header.status')
     await expect.element(search).toHaveValue('invoice')
     await expect
       .element(screen.getByRole('combobox', { name: 'appLog.filter.period.last4weeks' }))
