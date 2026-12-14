@@ -14,6 +14,7 @@ from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from core.rag.index_processor.constant.index_type import IndexStructureType
+from enums import DeploymentEdition
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
 from tasks.clean_notion_document_task import clean_notion_document_task
@@ -38,7 +39,11 @@ class TestCleanNotionDocumentTask:
     def vector_deletions(self, monkeypatch: pytest.MonkeyPatch, db_session_with_containers: Session) -> VectorDeletions:
         """Allow test account creation and record vector deletes until fixture teardown."""
         apply_config_overrides(
-            monkeypatch, ALLOW_REGISTER=True, VECTOR_STORE="pgvector", VECTOR_STORE_WHITELIST_ENABLE=False
+            monkeypatch,
+            DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
+            ALLOW_REGISTER=True,
+            VECTOR_STORE="pgvector",
+            VECTOR_STORE_WHITELIST_ENABLE=False,
         )
         return record_vector_deletions(monkeypatch, db_session_with_containers)
 
