@@ -46,6 +46,7 @@ from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueMa
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from models import Account
 from models.agent import Agent, AgentScope, AgentSource
+from models.agent_call import AgentCall
 from models.enums import ConversationFromSource, CreatorUserRole, MessageStatus
 from models.model import App, AppMode, MessageAgentThought
 from services.enterprise.base import EnterpriseRequest
@@ -327,6 +328,70 @@ def test_agent_chat_history_and_logs_return_persisted_activity_without_tracing(h
             harness.client.get(f"/console/api/agent/{foreign_agent_id}/{path}", headers=harness.headers).status_code
             == HTTPStatus.NOT_FOUND
         )
+
+
+# spec: agent-v2-conversation-runtime/distinguish-direct-runs-from-incoming-delegations
+# spec: agent-v2-conversation-runtime/read-a-continued-delegation
+def test_agent_logs_distinguish_direct_and_continued_child_conversations(harness: Harness) -> None:
+    """Read the same Agent's direct and delegated logs without exposing the parent or duplicating turns."""
+    agent_id, app_id, direct_id, _ = _persist_native_activity_message(harness)
+    context_id, parent_run_id = str(uuid4()), str(uuid4())
+    first, follow = str(uuid4()), str(uuid4())
+    with harness.sessions.begin() as session:
+        session.add(
+            make_conversation(
+                conversation_id=context_id,
+                app_id=app_id,
+                mode=AppMode.AGENT,
+                from_source=ConversationFromSource.CONSOLE,
+                from_account_id=harness.account_id,
+            )
+        )
+        for call_id in (first, follow):
+            session.add(
+                AgentCall(
+                    id=call_id,
+                    tenant_id=harness.tenant_id,
+                    parent_run_id=parent_run_id,
+                    root_run_id=parent_run_id,
+                    target_kind="dify",
+                    target_id=agent_id,
+                    context_id=context_id,
+                    previous_call_id=first if call_id == follow else None,
+                    idempotency_digest=call_id,
+                    request_fingerprint=call_id,
+                    status="succeeded",
+                )
+            )
+            session.add(
+                make_message(
+                    message_id=call_id,
+                    app_id=app_id,
+                    conversation_id=context_id,
+                    query="Run again" if call_id == follow else "Run",
+                    message={},
+                    answer="Complete",
+                    from_source=ConversationFromSource.CONSOLE,
+                    from_account_id=harness.account_id,
+                )
+            )
+    base = f"/console/api/agent/{agent_id}/logs"
+    listing = harness.client.get(base, headers=harness.headers)
+    assert listing.status_code == HTTPStatus.OK
+    assert listing.get_json()["total"] == 2
+    rows = {row["conversation_id"]: row for row in listing.get_json()["data"]}
+    assert rows[direct_id]["is_sub_agent"] is False
+    assert rows[context_id]["is_sub_agent"] is True
+    assert rows[context_id]["message_count"] == 2
+    detail_path = f"{base}/{context_id}/messages"
+    detail = harness.client.get(detail_path, headers=harness.headers)
+    assert detail.status_code == HTTPStatus.OK
+    assert {message["id"] for message in detail.get_json()["data"]} == {first, follow}
+    for response in (listing, detail):
+        assert parent_run_id not in response.get_data(as_text=True)
+    for path in (base, detail_path):
+        filtered = harness.client.get(f"{path}?sources=webapp:{uuid4()}", headers=harness.headers)
+        assert filtered.get_json()["total"] == 0
 
 
 def test_logs_and_messages_respect_agent_scope_and_account_timezone(harness: Harness) -> None:

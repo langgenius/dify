@@ -1408,6 +1408,7 @@ export type AgentLogConversationItemResponse = {
   created_at?: number | null
   end_user_id?: string | null
   id: string
+  is_sub_agent: boolean
   message_count: number
   operation_rate?: number | null
   source?: AgentLogSourceResponse | null

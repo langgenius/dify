@@ -24035,6 +24035,7 @@ authorizes execution. Names/descriptions are author guidance, not authority.
 | created_at | integer |  | No |
 | end_user_id | string |  | No |
 | id | string |  | Yes |
+| is_sub_agent | boolean | True only for a conversation delegated by a parent agent to a configured Dify Agent. | Yes |
 | message_count | integer |  | Yes |
 | operation_rate | number |  | No |
 | source | [AgentLogSourceResponse](#agentlogsourceresponse) |  | No |

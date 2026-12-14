@@ -51,6 +51,7 @@ from models.agent_call import AgentCallParentRun
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource, CreatorUserRole
 from models.model import App, AppMode, AppModelConfig, Conversation, Message
+from repositories.agent.agent_observability_repository import AgentLogQueryParams, AgentObservabilityQueries
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
@@ -456,6 +457,43 @@ def test_real_sdk_request_uses_own_pinned_resources_explicit_inputs_and_private_
         assert conversation.agent_workspace_binding_id == binding.id
         assert binding.agent_id == native.target.id
         assert binding.agent_config_version_id == native.snapshot_id
+
+
+def test_native_terminal_is_visible_in_agent_logs_without_expanding_explicit_sources(native: _Native) -> None:
+    """Only the delegated terminal in a child conversation qualifies for logs with a missing source."""
+    run, attempt = native.start(native.attempt())
+    event = RunSucceededEvent(
+        id="1-0", run_id=run, data=RunSucceededEventData(output="child result", session_snapshot=_history("child"))
+    )
+    native.adapter.record_terminal(attempt, event)
+    call_id = attempt.permit.call_id
+    with native.sessions.begin() as session:
+        stored = session.get_one(Message, call_id)
+        assert stored.invoke_from is None
+        # The same conversation and copied metadata cannot establish another message's ownership.
+        session.add(replace(stored, id=_id(), answer="Unrelated"))
+
+    with native.sessions() as session:
+        app = session.get_one(App, native.app_id)
+        logs = AgentObservabilityQueries(session)
+        conversation_id = attempt.permit.context_id
+        assert conversation_id is not None
+        for sources in ((), ("webapp",), (f"webapp:{app.id}",), ("api",), ("dev",)):
+            params = AgentLogQueryParams(sources=sources)
+            listing = logs.list_logs(app=app, agent_id=native.target.id, params=params)
+            detail = logs.list_log_messages(
+                app=app, agent_id=native.target.id, conversation_id=conversation_id, params=params
+            )
+            if sources in (("api",), ("dev",)):
+                assert listing["data"] == detail["data"] == []
+            else:
+                (row,) = listing["data"]
+                assert row["conversation_id"] == conversation_id
+                assert row["is_sub_agent"] is True
+                assert row["message_count"] == 1
+                (message,) = detail["data"]
+                assert message["message_id"] == call_id
+                assert message["answer"] == "child result"
 
 
 def test_continuation_keeps_v7_history_while_independent_context_uses_new_v8(native: _Native) -> None:

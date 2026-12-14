@@ -1527,6 +1527,7 @@ export const zAgentLogConversationItemResponse = z.object({
   created_at: z.int().nullish(),
   end_user_id: z.string().nullish(),
   id: z.string(),
+  is_sub_agent: z.boolean(),
   message_count: z.int(),
   operation_rate: z.number().nullish(),
   source: zAgentLogSourceResponse.nullish(),
