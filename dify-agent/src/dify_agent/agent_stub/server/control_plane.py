@@ -1,7 +1,9 @@
 """Shared Agent Stub HTTP control-plane service.
 
 This layer owns authenticated delegation for file and config operations.
-The HTTP adapter validates transport DTOs before calling into this service.
+The HTTP adapter validates transport payloads and resolves ``AgentStubPrincipal``
+(either from a trusted in-process ASGI scope key or via ``authenticate``)
+before calling into this service.
 """
 
 from __future__ import annotations
@@ -61,8 +63,9 @@ class AgentStubConfigurationError(AgentStubControlPlaneError):
 class AgentStubControlPlaneService:
     """Shared business service for authenticated Agent Stub control-plane calls.
 
-    The HTTP adapter validates transport payloads before calling this service,
-    which focuses on auth, connection-id generation, and request delegation.
+    The HTTP adapter validates transport payloads and resolves the request
+    principal before calling this service, which focuses on JWE decoding (when
+    needed), connection-id generation, and request delegation.
     """
 
     token_codec: AgentStubTokenCodec | None
@@ -70,24 +73,40 @@ class AgentStubControlPlaneService:
     config_request_handler: AgentStubConfigRequestHandler | None = None
     connection_id_factory: Callable[[], str] = field(default=lambda: str(uuid4()))
 
-    def authenticate(self, *, authorization: str | None) -> AgentStubPrincipal:
-        """Shared authentication boundary for additional typed read-only bridges."""
-        return self._authenticate(authorization, expose_expiration=True)
+    def authenticate(
+        self,
+        *,
+        authorization: str | None,
+        expose_expiration: bool = True,
+    ) -> AgentStubPrincipal:
+        """Decode and validate an ``Authorization`` header into an ``AgentStubPrincipal``."""
+        token_codec = self.token_codec
+        if token_codec is None:
+            raise AgentStubConfigurationError(503, "Agent Stub is not configured")
+        try:
+            return token_codec.decode_authorization_header(authorization)
+        except AgentStubTokenExpiredError as exc:
+            detail = (
+                _AGENT_STUB_AUTHORIZATION_EXPIRED_DETAIL
+                if expose_expiration
+                else "invalid or missing Agent Stub authorization"
+            )
+            raise AgentStubAuthenticationError(401, detail) from exc
+        except AgentStubTokenError as exc:
+            raise AgentStubAuthenticationError(401, "invalid or missing Agent Stub authorization") from exc
 
-    async def connect(self, *, authorization: str | None) -> AgentStubConnectResponse:
-        """Authenticate and handle one connect request."""
-        _ = self._authenticate(authorization, expose_expiration=True)
+    async def connect(self, *, principal: AgentStubPrincipal) -> AgentStubConnectResponse:
+        """Handle one authenticated connect request."""
+        del principal
         return AgentStubConnectResponse(connection_id=self.connection_id_factory(), status="connected")
 
     async def create_file_upload_request(
         self,
         *,
         request: AgentStubFileUploadRequest,
-        authorization: str | None,
-        expose_expiration: bool = False,
+        principal: AgentStubPrincipal,
     ) -> AgentStubFileUploadResponse:
-        """Authenticate and delegate one already-validated file-upload request."""
-        principal = self._authenticate(authorization, expose_expiration=expose_expiration)
+        """Delegate one authenticated, already-validated file-upload request."""
         handler = self._require_file_request_handler()
         try:
             return await handler.create_upload_request(principal=principal, request=request)
@@ -98,10 +117,9 @@ class AgentStubControlPlaneService:
         self,
         *,
         request: AgentStubFileDownloadRequest,
-        authorization: str | None,
+        principal: AgentStubPrincipal,
     ) -> AgentStubFileDownloadResponse:
-        """Authenticate and delegate one already-validated file-download request."""
-        principal = self._authenticate(authorization, expose_expiration=True)
+        """Delegate one authenticated, already-validated file-download request."""
         if request.config is not None:
             handler = self._require_config_request_handler()
             try:
@@ -118,9 +136,8 @@ class AgentStubControlPlaneService:
     async def get_config_manifest(
         self,
         *,
-        authorization: str | None,
+        principal: AgentStubPrincipal,
     ) -> AgentStubConfigManifestResponse:
-        principal = self._authenticate(authorization, expose_expiration=True)
         handler = self._require_config_request_handler()
         try:
             return await handler.manifest(principal=principal)
@@ -131,9 +148,8 @@ class AgentStubControlPlaneService:
         self,
         *,
         name: str,
-        authorization: str | None,
+        principal: AgentStubPrincipal,
     ) -> dict[str, object]:
-        principal = self._authenticate(authorization, expose_expiration=True)
         handler = self._require_config_request_handler()
         try:
             return await handler.inspect_skill(principal=principal, name=name)
@@ -144,9 +160,8 @@ class AgentStubControlPlaneService:
         self,
         *,
         request: AgentStubConfigPushRequest,
-        authorization: str | None,
+        principal: AgentStubPrincipal,
     ) -> AgentStubConfigPushResponse:
-        principal = self._authenticate(authorization, expose_expiration=True)
         handler = self._require_config_request_handler()
         try:
             return await handler.push(principal=principal, request=request)
@@ -157,9 +172,8 @@ class AgentStubControlPlaneService:
         self,
         *,
         env_text: str,
-        authorization: str | None,
+        principal: AgentStubPrincipal,
     ) -> dict[str, object]:
-        principal = self._authenticate(authorization, expose_expiration=True)
         handler = self._require_config_request_handler()
         try:
             return await handler.update_env(principal=principal, env_text=env_text)
@@ -170,46 +184,32 @@ class AgentStubControlPlaneService:
         self,
         *,
         note: str,
-        authorization: str | None,
+        principal: AgentStubPrincipal,
     ) -> dict[str, object]:
-        principal = self._authenticate(authorization, expose_expiration=True)
         handler = self._require_config_request_handler()
         try:
             return await handler.update_note(principal=principal, note=note)
         except AgentStubConfigRequestError as exc:
             raise AgentStubControlPlaneError(exc.status_code, exc.detail) from exc
 
-    async def get_config_prompt(self, *, authorization: str | None) -> AgentStubConfigPromptResponse:
-        principal = self._authenticate(authorization, expose_expiration=True)
+    async def get_config_prompt(self, *, principal: AgentStubPrincipal) -> AgentStubConfigPromptResponse:
         handler = self._require_config_request_handler()
         try:
             return await handler.get_prompt(principal=principal)
         except AgentStubConfigRequestError as exc:
             raise AgentStubControlPlaneError(exc.status_code, exc.detail) from exc
 
-    async def update_config_prompt(self, *, prompt: str, authorization: str | None) -> AgentStubConfigPromptResponse:
-        principal = self._authenticate(authorization, expose_expiration=True)
+    async def update_config_prompt(
+        self,
+        *,
+        prompt: str,
+        principal: AgentStubPrincipal,
+    ) -> AgentStubConfigPromptResponse:
         handler = self._require_config_request_handler()
         try:
             return await handler.update_prompt(principal=principal, prompt=prompt)
         except AgentStubConfigRequestError as exc:
             raise AgentStubControlPlaneError(exc.status_code, exc.detail) from exc
-
-    def _authenticate(self, authorization: str | None, *, expose_expiration: bool = False) -> AgentStubPrincipal:
-        token_codec = self.token_codec
-        if token_codec is None:
-            raise AgentStubConfigurationError(503, "Agent Stub is not configured")
-        try:
-            return token_codec.decode_authorization_header(authorization)
-        except AgentStubTokenExpiredError as exc:
-            detail = (
-                _AGENT_STUB_AUTHORIZATION_EXPIRED_DETAIL
-                if expose_expiration
-                else "invalid or missing Agent Stub authorization"
-            )
-            raise AgentStubAuthenticationError(401, detail) from exc
-        except AgentStubTokenError as exc:
-            raise AgentStubAuthenticationError(401, "invalid or missing Agent Stub authorization") from exc
 
     def _require_file_request_handler(self) -> AgentStubFileRequestHandler:
         if self.file_request_handler is None:

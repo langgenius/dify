@@ -12,7 +12,6 @@ from pydantic_ai.messages import (
     UserPromptPart,
     ModelRequest,
     ModelResponse,
-    RetryPromptPart,
     ToolCallPart,
     ToolReturnPart,
 )
@@ -361,7 +360,11 @@ async def test_native_structured_output_uses_output_module(monkeypatch, invalid_
             arguments = '{"answer":42}'
         else:
             if invalid_first:
-                assert any(isinstance(part, RetryPromptPart) for message in messages for part in message.parts)
+                assert any(
+                    isinstance(part, ToolReturnPart) and part.outcome == "retried" and part.tool_call_id == "out"
+                    for message in messages
+                    for part in message.parts
+                )
             arguments = '{"answer":"done"}'
         yield {0: DeltaToolCall(name=info.output_tools[0].name, json_args=arguments, tool_call_id="out")}
 
@@ -395,7 +398,8 @@ class Commands:
         self.block_tail = False
         self.bootstrap_failures = 0
 
-    async def run(self, script, *, cwd=None, env=None, timeout=10, mode="pty"):
+    async def run(self, script, *, cwd=None, env=None, timeout=10, mode="pty", tunnel_id=None):
+        del tunnel_id
         self.scripts.append(script)
         if mode == "stdio":
             failed = self.bootstrap_failures > 0

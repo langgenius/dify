@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { NodeProps } from '../../types'
 import type { ToolIconProps } from './components/tool-icon'
 import type { AgentNodeType } from './types'
@@ -12,7 +11,7 @@ import { ModelBar } from './components/model-bar'
 import { ToolIcon } from './components/tool-icon'
 import useConfig from './use-config'
 
-const AgentNode: FC<NodeProps<AgentNodeType>> = (props) => {
+const AgentNode = (props: NodeProps<AgentNodeType>) => {
   const { inputs, currentStrategy, currentStrategyStatus, pluginDetail } = useConfig(
     props.id,
     props.data,
@@ -54,9 +53,21 @@ const AgentNode: FC<NodeProps<AgentNodeType>> = (props) => {
         const value = inputs.agent_parameters?.[field]?.value
         if (Array.isArray(value)) {
           value.forEach((item, idx) => {
+            const providerName =
+              item?.provider_show_name ||
+              item?.provider_name ||
+              item?.provider_id ||
+              item?.plugin_id
+            if (!providerName) return
+            const providerType = item.type ?? item.provider_type
             tools.push({
               id: `${param.name}-${idx}`,
-              providerName: item.provider_name,
+              providerName,
+              providerId:
+                item.provider_id ??
+                (providerType || item.provider_show_name ? item.provider_name : undefined),
+              providerType,
+              pluginId: item.plugin_id,
             })
           })
         }
@@ -111,8 +122,8 @@ const AgentNode: FC<NodeProps<AgentNodeType>> = (props) => {
           }
         >
           <div className="grid grid-cols-10 gap-0.5">
-            {tools.map((tool, i) => (
-              <ToolIcon key={tool.id + i} {...tool} />
+            {tools.map((tool) => (
+              <ToolIcon key={tool.id} {...tool} />
             ))}
           </div>
         </Group>

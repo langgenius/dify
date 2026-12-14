@@ -9,7 +9,7 @@ import json
 from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Protocol, override
+from typing import Any, override
 from unittest.mock import MagicMock
 
 import pytest
@@ -43,7 +43,6 @@ from pydantic_ai.messages import (
     FunctionToolResultEvent,
     PartDeltaEvent,
     PartStartEvent,
-    RetryPromptPart,
     TextPartDelta,
     ThinkingPartDelta,
     ToolCallPart,
@@ -68,6 +67,7 @@ from core.app.apps.agent_app import app_runner as app_runner_module
 from core.app.apps.agent_app.app_runner import AgentAppRunner
 from core.app.apps.agent_app.runtime_request_builder import (
     AgentAppRuntimeBuildContext,
+    AgentAppRuntimeRequest,
     AgentAppRuntimeRequestBuilder,
 )
 from core.app.apps.agent_app.session_store import (
@@ -98,11 +98,7 @@ from models.agent_config_entities import (
 )
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
-from models.model import App, AppMode, Conversation, Message, MessageAgentThought
-from repositories.app.generation_repository import AppGenerationRepository
-from services.app.generation.adapters import agent_request_builder as service_requests
-from services.app.generation.adapters import agent_runner as service_runner
-from tests.helpers.unit.model_factories import make_app, make_conversation
+from models.model import AppMode, Message, MessageAgentThought
 
 
 @pytest.fixture(autouse=True)
@@ -695,99 +691,7 @@ def _runner(
     )
 
 
-class AppRunnerFactory(Protocol):
-    def __call__(
-        self,
-        client: FakeAgentBackendRunClient,
-        store: _FakeSessionStore,
-        *,
-        text_delta_debounce_seconds: float = 0,
-        tool_labels: Mapping[str, I18nObjectDict] | None = None,
-    ) -> AgentAppRunner | service_runner.AgentAppRunner: ...
-
-
-@pytest.fixture(params=["core", "service"])
-def make_runner(
-    request: pytest.FixtureRequest, sqlite_session: Session, app_records: AppGenerationRepository
-) -> AppRunnerFactory:
-    if request.param == "core":
-        return _runner
-
-    def build(
-        client: FakeAgentBackendRunClient,
-        store: _FakeSessionStore,
-        *,
-        text_delta_debounce_seconds: float = 0,
-        tool_labels: Mapping[str, I18nObjectDict] | None = None,
-    ) -> service_runner.AgentAppRunner:
-        _persist_message_owner(sqlite_session)
-        return service_runner.AgentAppRunner(
-            records=app_records,
-            request_builder=service_requests.AgentAppRuntimeRequestBuilder(
-                dify_tools_builder=_NoToolsBuilder(tool_labels)
-            ),
-            agent_backend_client=client,
-            event_adapter=AgentBackendRunEventAdapter(),
-            session_store=store,
-            text_delta_debounce_seconds=text_delta_debounce_seconds,
-        )
-
-    return build
-
-
-def _persist_message_owner(session: Session) -> None:
-    if session.get(App, "app-1") is None:
-        session.add(make_app(app_id="app-1", tenant_id="tenant-1"))
-    if session.get(Conversation, "conv-1") is None:
-        session.add(
-            make_conversation(
-                conversation_id="conv-1", app_id="app-1", inputs={}, from_source=ConversationFromSource.API
-            )
-        )
-    if session.get(Message, "msg-1") is None:
-        session.add(_message_record())
-    session.commit()
-
-
-class ProcessRecorderFactory(Protocol):
-    def __call__(
-        self,
-        *,
-        dify_context: DifyRunContext,
-        message_id: str,
-        queue_manager: AppQueueManager,
-        tool_labels: Mapping[str, I18nObjectDict] | None = None,
-    ) -> app_runner_module._AgentProcessRecorder | service_runner._AgentProcessRecorder: ...
-
-
-@pytest.fixture(params=["core", "service"])
-def make_recorder(
-    request: pytest.FixtureRequest, sqlite_session: Session, app_records: AppGenerationRepository
-) -> ProcessRecorderFactory:
-    if request.param == "core":
-        return app_runner_module._AgentProcessRecorder
-
-    def build(
-        *,
-        dify_context: DifyRunContext,
-        message_id: str,
-        queue_manager: AppQueueManager,
-        tool_labels: Mapping[str, I18nObjectDict] | None = None,
-    ) -> service_runner._AgentProcessRecorder:
-        _persist_message_owner(sqlite_session)
-        return service_runner._AgentProcessRecorder(
-            dify_context=dify_context,
-            message_id=message_id,
-            queue_manager=queue_manager,
-            tool_labels=tool_labels,
-            records=app_records,
-            conversation_id="conv-1",
-        )
-
-    return build
-
-
-def _run(runner: AgentAppRunner | service_runner.AgentAppRunner, qm: _FakeQueueManager) -> None:
+def _run(runner: AgentAppRunner, qm: _FakeQueueManager) -> None:
     runner.run(
         dify_context=_dify_ctx(),
         agent_id="agent-1",
@@ -848,12 +752,12 @@ def _saved_user_query(qm: _FakeQueueManager) -> str:
     return content
 
 
-def test_successful_turn_publishes_chunk_and_message_end_and_saves_session(make_runner: AppRunnerFactory) -> None:
+def test_successful_turn_publishes_chunk_and_message_end_and_saves_session() -> None:
     client = FakeAgentBackendRunClient()  # SUCCESS: output {"text": "hello agent"}
     store = _FakeSessionStore()
     qm = _FakeQueueManager()
 
-    _run(make_runner(client, store), qm)
+    _run(_runner(client, store), qm)
 
     assert client.request is not None
     # One LLM chunk + one message-end, carrying the backend's answer text.
@@ -874,11 +778,11 @@ def test_successful_turn_publishes_chunk_and_message_end_and_saves_session(make_
     assert saved_snapshot is not None
 
 
-def test_turn_uses_resolved_backend_binding_before_backend_invocation(make_runner: AppRunnerFactory) -> None:
+def test_turn_uses_resolved_backend_binding_before_backend_invocation() -> None:
     client = FakeAgentBackendRunClient()
     store = _FakeSessionStore(binding_id="binding-2", backend_binding_ref="backend-binding-2")
 
-    _run(make_runner(client, store), _FakeQueueManager())
+    _run(_runner(client, store), _FakeQueueManager())
 
     assert client.request is not None
     layers = {layer["name"]: layer for layer in client.request.model_dump(mode="json")["composition"]["layers"]}
@@ -888,14 +792,13 @@ def test_turn_uses_resolved_backend_binding_before_backend_invocation(make_runne
 
 
 def test_successful_turn_routes_stream_text_to_agent_message_and_uses_terminal_output(
-    make_runner: AppRunnerFactory,
     sqlite_session: Session,
 ) -> None:
     client = _StreamingFakeAgentBackendRunClient()
     store = _FakeSessionStore()
     qm = _FakeQueueManager()
 
-    _run(make_runner(client, store), qm)
+    _run(_runner(client, store), qm)
 
     chunk_events = [e for e in qm.events if isinstance(e, QueueLLMChunkEvent)]
     agent_message_events = [e for e in qm.events if isinstance(e, QueueAgentMessageEvent)]
@@ -917,14 +820,12 @@ def test_successful_turn_routes_stream_text_to_agent_message_and_uses_terminal_o
     assert store.saved
 
 
-def test_successful_turn_persists_usage_without_a_queue_consumer(
-    make_runner: AppRunnerFactory, sqlite_session: Session
-) -> None:
+def test_successful_turn_persists_usage_without_a_queue_consumer(sqlite_session: Session) -> None:
     sqlite_session.add(_message_record())
     sqlite_session.flush()
 
     _run(
-        make_runner(_StreamingFakeAgentBackendRunClient(), _FakeSessionStore()),
+        _runner(_StreamingFakeAgentBackendRunClient(), _FakeSessionStore()),
         _FakeQueueManager(),
     )
 
@@ -938,14 +839,12 @@ def test_successful_turn_persists_usage_without_a_queue_consumer(
     assert json.loads(message.message_metadata)["usage"]["total_tokens"] == 8
 
 
-def test_successful_turn_routes_single_agent_message_delta(
-    make_runner: AppRunnerFactory, sqlite_session: Session
-) -> None:
+def test_successful_turn_routes_single_agent_message_delta(sqlite_session: Session) -> None:
     client = _StreamingSingleAgentMessageDeltaFakeAgentBackendRunClient()
     store = _FakeSessionStore()
     qm = _FakeQueueManager()
 
-    _run(make_runner(client, store), qm)
+    _run(_runner(client, store), qm)
 
     chunk_events = [e for e in qm.events if isinstance(e, QueueLLMChunkEvent)]
     agent_message_events = [e for e in qm.events if isinstance(e, QueueAgentMessageEvent)]
@@ -988,14 +887,12 @@ def test_thought_commit_failure_rolls_back_and_turn_continues(sqlite_session: Se
     assert _llm_result(qm).message.content == "hello agent"
 
 
-def test_successful_turn_with_null_terminal_output_publishes_empty_answer_not_literal_null(
-    make_runner: AppRunnerFactory,
-) -> None:
+def test_successful_turn_with_null_terminal_output_publishes_empty_answer_not_literal_null() -> None:
     client = _NullOutputFakeAgentBackendRunClient()
     store = _FakeSessionStore()
     qm = _FakeQueueManager()
 
-    _run(make_runner(client, store), qm)
+    _run(_runner(client, store), qm)
 
     chunk_events = [e for e in qm.events if isinstance(e, QueueLLMChunkEvent)]
     agent_message_events = [e for e in qm.events if isinstance(e, QueueAgentMessageEvent)]
@@ -1007,14 +904,13 @@ def test_successful_turn_with_null_terminal_output_publishes_empty_answer_not_li
 
 
 def test_successful_turn_with_stream_text_and_null_terminal_output_keeps_empty_message(
-    make_runner: AppRunnerFactory,
     sqlite_session: Session,
 ) -> None:
     client = _StreamingTextNullOutputFakeAgentBackendRunClient()
     store = _FakeSessionStore()
     qm = _FakeQueueManager()
 
-    _run(make_runner(client, store), qm)
+    _run(_runner(client, store), qm)
 
     chunk_events = [e for e in qm.events if isinstance(e, QueueLLMChunkEvent)]
     agent_message_events = [e for e in qm.events if isinstance(e, QueueAgentMessageEvent)]
@@ -1028,14 +924,12 @@ def test_successful_turn_with_stream_text_and_null_terminal_output_keeps_empty_m
     assert rows[0].answer == "streamed answer"
 
 
-def test_successful_turn_routes_agent_answer_to_agent_message(
-    make_runner: AppRunnerFactory, sqlite_session: Session
-) -> None:
+def test_successful_turn_routes_agent_answer_to_agent_message(sqlite_session: Session) -> None:
     client = _AgentAnswerStreamingFakeAgentBackendRunClient()
     store = _FakeSessionStore()
     qm = _FakeQueueManager()
 
-    _run(make_runner(client, store), qm)
+    _run(_runner(client, store), qm)
 
     chunk_events = [e for e in qm.events if isinstance(e, QueueLLMChunkEvent)]
     agent_message_events = [e for e in qm.events if isinstance(e, QueueAgentMessageEvent)]
@@ -1055,14 +949,14 @@ def test_successful_turn_routes_agent_answer_to_agent_message(
 
 
 def test_agent_message_deltas_are_debounced_to_agent_message(
-    make_runner: AppRunnerFactory, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     monkeypatch.setattr(app_runner_module.time, "monotonic", _MonotonicClock(0.0, 0.2))
     client = _StreamingFakeAgentBackendRunClient()
     store = _FakeSessionStore()
     qm = _FakeQueueManager()
 
-    _run(make_runner(client, store, text_delta_debounce_seconds=0.5), qm)
+    _run(_runner(client, store, text_delta_debounce_seconds=0.5), qm)
 
     chunk_events = [e for e in qm.events if isinstance(e, QueueLLMChunkEvent)]
     agent_message_events = [e for e in qm.events if isinstance(e, QueueAgentMessageEvent)]
@@ -1073,7 +967,6 @@ def test_agent_message_deltas_are_debounced_to_agent_message(
 
 
 def test_successful_turn_persists_thinking_and_tool_process_events(
-    make_runner: AppRunnerFactory,
     sqlite_session: Session,
 ) -> None:
     client = _ProcessStreamingFakeAgentBackendRunClient()
@@ -1081,7 +974,7 @@ def test_successful_turn_persists_thinking_and_tool_process_events(
     qm = _FakeQueueManager()
 
     _run(
-        make_runner(client, store, tool_labels={"bash": I18nObject(en_US="Run Command", zh_Hans="运行命令").to_dict()}),
+        _runner(client, store, tool_labels={"bash": I18nObject(en_US="Run Command", zh_Hans="运行命令").to_dict()}),
         qm,
     )
 
@@ -1104,7 +997,6 @@ def test_successful_turn_persists_thinking_and_tool_process_events(
 
 
 def test_streaming_turn_cancels_after_persisting_seen_agent_answer(
-    make_runner: AppRunnerFactory,
     sqlite_session: Session,
 ) -> None:
     store = _FakeSessionStore()
@@ -1112,7 +1004,7 @@ def test_streaming_turn_cancels_after_persisting_seen_agent_answer(
     client = _StreamingStopAfterFirstDeltaFakeAgentBackendRunClient(queue_manager=qm)
 
     with pytest.raises(GenerateTaskStoppedError):
-        _run(make_runner(client, store), qm)
+        _run(_runner(client, store), qm)
 
     chunk_events = [e for e in qm.events if isinstance(e, QueueLLMChunkEvent)]
     agent_message_events = [e for e in qm.events if isinstance(e, QueueAgentMessageEvent)]
@@ -1126,11 +1018,10 @@ def test_streaming_turn_cancels_after_persisting_seen_agent_answer(
 
 
 def test_tool_result_without_identity_does_not_attach_to_previous_tool(
-    make_recorder: ProcessRecorderFactory,
     sqlite_session: Session,
 ) -> None:
     qm = _FakeQueueManager()
-    recorder = make_recorder(
+    recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
         queue_manager=qm,
@@ -1171,11 +1062,9 @@ def test_tool_result_without_identity_does_not_attach_to_previous_tool(
     assert rows[1].observation == "Knowledge base search results: browser skill"
 
 
-def test_trusted_knowledge_receipts_reach_chat_sources_once(
-    make_recorder: ProcessRecorderFactory, sqlite_session: Session
-) -> None:
+def test_trusted_knowledge_receipts_reach_chat_sources_once(sqlite_session: Session) -> None:
     qm = _FakeQueueManager()
-    recorder = make_recorder(
+    recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
         queue_manager=qm,
@@ -1210,11 +1099,9 @@ def test_trusted_knowledge_receipts_reach_chat_sources_once(
     assert _thought_rows(sqlite_session)[0].tool == "shell_run"
 
 
-def test_answer_suffix_trim_keeps_non_terminal_prefix(
-    make_recorder: ProcessRecorderFactory, sqlite_session: Session
-) -> None:
+def test_answer_suffix_trim_keeps_non_terminal_prefix(sqlite_session: Session) -> None:
     qm = _FakeQueueManager()
-    recorder = make_recorder(
+    recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
         queue_manager=qm,
@@ -1228,11 +1115,9 @@ def test_answer_suffix_trim_keeps_non_terminal_prefix(
     assert rows[0].answer == "intermediate "
 
 
-def test_tool_call_part_binds_late_call_id_to_delta_row(
-    make_recorder: ProcessRecorderFactory, sqlite_session: Session
-) -> None:
+def test_tool_call_part_binds_late_call_id_to_delta_row(sqlite_session: Session) -> None:
     qm = _FakeQueueManager()
-    recorder = make_recorder(
+    recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
         queue_manager=qm,
@@ -1289,11 +1174,9 @@ def test_tool_call_part_binds_late_call_id_to_delta_row(
     assert rows[0].observation == "Knowledge base search results: browser skill"
 
 
-def test_thinking_after_tool_starts_new_snapshot_row(
-    make_recorder: ProcessRecorderFactory, sqlite_session: Session
-) -> None:
+def test_thinking_after_tool_starts_new_snapshot_row(sqlite_session: Session) -> None:
     qm = _FakeQueueManager()
-    recorder = make_recorder(
+    recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
         queue_manager=qm,
@@ -1348,11 +1231,10 @@ def test_thinking_after_tool_starts_new_snapshot_row(
 
 
 def test_tool_result_without_call_id_matches_unique_open_tool_name(
-    make_recorder: ProcessRecorderFactory,
     sqlite_session: Session,
 ) -> None:
     qm = _FakeQueueManager()
-    recorder = make_recorder(
+    recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
         queue_manager=qm,
@@ -1393,11 +1275,10 @@ def test_tool_result_without_call_id_matches_unique_open_tool_name(
 
 
 def test_repeated_tool_calls_without_call_id_or_index_create_distinct_rows(
-    make_recorder: ProcessRecorderFactory,
     sqlite_session: Session,
 ) -> None:
     qm = _FakeQueueManager()
-    recorder = make_recorder(
+    recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
         queue_manager=qm,
@@ -1467,11 +1348,10 @@ def test_repeated_tool_calls_without_call_id_or_index_create_distinct_rows(
 
 
 def test_repeated_tool_calls_with_placeholder_call_id_and_reused_index_create_distinct_rows(
-    make_recorder: ProcessRecorderFactory,
     sqlite_session: Session,
 ) -> None:
     qm = _FakeQueueManager()
-    recorder = make_recorder(
+    recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
         message_id="msg-1",
         queue_manager=qm,
@@ -1518,38 +1398,38 @@ def test_repeated_tool_calls_with_placeholder_call_id_and_reused_index_create_di
     assert rows[1].observation == "out output"
 
 
-def test_prior_session_snapshot_is_threaded_into_request(make_runner: AppRunnerFactory) -> None:
+def test_prior_session_snapshot_is_threaded_into_request() -> None:
     prior = _compatible_session_snapshot()
     client = FakeAgentBackendRunClient()
     store = _FakeSessionStore(loaded=prior)
     qm = _FakeQueueManager()
 
-    _run(make_runner(client, store), qm)
+    _run(_runner(client, store), qm)
 
     assert client.request is not None
     assert client.request.session_snapshot is prior
 
 
-def test_snapshot_with_removed_optional_prompt_is_forwarded_to_runtime(make_runner: AppRunnerFactory) -> None:
+def test_snapshot_with_removed_optional_prompt_is_forwarded_to_runtime() -> None:
     compatible = _compatible_session_snapshot()
     snapshot = SessionSnapshot(
         layers={name: state for name, state in compatible.layers.items() if name != "agent_soul_prompt"}
     )
     client = FakeAgentBackendRunClient()
     store = _FakeSessionStore(loaded=snapshot)
-    _run(make_runner(client, store), _FakeQueueManager())
+    _run(_runner(client, store), _FakeQueueManager())
     assert client.request is not None
     assert client.request.session_snapshot is snapshot
     assert len(store.saved) == 1
 
 
-def test_debug_session_scope_can_reuse_conversation_across_config_snapshots(make_runner: AppRunnerFactory) -> None:
+def test_debug_session_scope_can_reuse_conversation_across_config_snapshots() -> None:
     prior = _compatible_session_snapshot()
     client = FakeAgentBackendRunClient()
     store = _FakeSessionStore(loaded=prior)
     qm = _FakeQueueManager()
 
-    make_runner(client, store).run(
+    _runner(client, store).run(
         dify_context=_dify_ctx(),
         agent_id="agent-1",
         agent_config_snapshot_id="snap-new",
@@ -1569,24 +1449,24 @@ def test_debug_session_scope_can_reuse_conversation_across_config_snapshots(make
     assert store.saved[0][0].agent_config_snapshot_id == "snap-new"
 
 
-def test_failed_run_raises_agent_backend_error(make_runner: AppRunnerFactory) -> None:
+def test_failed_run_raises_agent_backend_error() -> None:
     client = FakeAgentBackendRunClient(scenario=FakeAgentBackendScenario.FAILED)
     store = _FakeSessionStore()
     qm = _FakeQueueManager()
 
     with pytest.raises(AgentBackendRunFailedError, match="fake failure .*agent_run_id=fake-run-1"):
-        _run(make_runner(client, store), qm)
+        _run(_runner(client, store), qm)
     # No message-end on failure; post-exit session state is still saved.
     assert not [e for e in qm.events if isinstance(e, QueueMessageEndEvent)]
     assert store.saved[0][2] == SessionSnapshot(layers={})
 
 
-def test_failed_run_persists_partial_usage(make_runner: AppRunnerFactory, sqlite_session: Session) -> None:
+def test_failed_run_persists_partial_usage(sqlite_session: Session) -> None:
     sqlite_session.add(_message_record())
     sqlite_session.flush()
 
     with pytest.raises(AgentBackendRunFailedError, match="failed after model calls"):
-        _run(make_runner(_UsageFailedClient(), _FakeSessionStore()), _FakeQueueManager())
+        _run(_runner(_UsageFailedClient(), _FakeSessionStore()), _FakeQueueManager())
 
     sqlite_session.expire_all()
     message = sqlite_session.get(Message, "msg-1")
@@ -1639,7 +1519,7 @@ def test_partial_usage_persistence_rolls_back_database_error(monkeypatch: pytest
 
 
 @pytest.mark.parametrize("outcome", ["failed", "stopped"])
-def test_snapshot_save_failure_preserves_original_app_outcome(make_runner: AppRunnerFactory, outcome: str) -> None:
+def test_snapshot_save_failure_preserves_original_app_outcome(outcome: str) -> None:
     store = _ExplodingSessionStore()
     queue_manager: _FakeQueueManager = _FakeQueueManager() if outcome == "failed" else _StoppedQueueManager()
     client = FakeAgentBackendRunClient(
@@ -1648,7 +1528,7 @@ def test_snapshot_save_failure_preserves_original_app_outcome(make_runner: AppRu
     expected_error = AgentBackendRunFailedError if outcome == "failed" else GenerateTaskStoppedError
 
     with pytest.raises(expected_error, match="fake failure" if outcome == "failed" else None):
-        _run(make_runner(client, store), queue_manager)
+        _run(_runner(client, store), queue_manager)
 
     assert store.save_attempts == [SessionSnapshot(layers={})]
 
@@ -1658,7 +1538,6 @@ def test_snapshot_save_failure_preserves_original_app_outcome(make_runner: AppRu
     [("failed", AgentBackendRunFailedError), ("cancelled", AgentBackendError)],
 )
 def test_terminal_without_snapshot_preserves_prior_app_session_without_write(
-    make_runner: AppRunnerFactory,
     terminal_type: str,
     expected_error: type[Exception],
 ) -> None:
@@ -1666,17 +1545,17 @@ def test_terminal_without_snapshot_preserves_prior_app_session_without_write(
     client = _TerminalWithoutSnapshotFakeAgentBackendRunClient(terminal_type=terminal_type)
 
     with pytest.raises(expected_error):
-        _run(make_runner(client, store), _FakeQueueManager())
+        _run(_runner(client, store), _FakeQueueManager())
 
     assert store.saved == []
 
 
-def test_failed_run_prefers_run_failure_type_over_binding_lost_reason(make_runner: AppRunnerFactory) -> None:
+def test_failed_run_prefers_run_failure_type_over_binding_lost_reason() -> None:
     client = _RunLimitBindingLostFakeAgentBackendRunClient()
     store = _FakeSessionStore()
 
     with pytest.raises(AgentBackendRunFailedError) as raised:
-        _run(make_runner(client, store), _FakeQueueManager())
+        _run(_runner(client, store), _FakeQueueManager())
 
     assert raised.value.error_type is RunFailureType.AGENT_RUN_LIMIT_EXCEEDED
     assert raised.value.reason == "binding_lost"
@@ -1737,26 +1616,26 @@ def test_agent_backend_failure_to_exception_prefers_run_failure_type_over_known_
     }
 
 
-def test_stopped_task_waits_for_cancelled_snapshot_and_saves_session(make_runner: AppRunnerFactory) -> None:
+def test_stopped_task_waits_for_cancelled_snapshot_and_saves_session() -> None:
     client = _RecordingFakeAgentBackendRunClient()
     store = _FakeSessionStore()
     qm = _StoppedQueueManager()
 
     with pytest.raises(GenerateTaskStoppedError):
-        _run(make_runner(client, store), qm)
+        _run(_runner(client, store), qm)
 
     assert client.cancelled_run_ids == ["fake-run-1"]
     assert len(store.saved) == 1
     assert store.saved[0][2] == SessionSnapshot(layers={})
 
 
-def test_stopped_task_persists_partial_usage(make_runner: AppRunnerFactory, sqlite_session: Session) -> None:
+def test_stopped_task_persists_partial_usage(sqlite_session: Session) -> None:
     sqlite_session.add(_message_record())
     sqlite_session.flush()
     client = _UsageCancellationClient()
 
     with pytest.raises(GenerateTaskStoppedError):
-        _run(make_runner(client, _FakeSessionStore()), _StoppedQueueManager())
+        _run(_runner(client, _FakeSessionStore()), _StoppedQueueManager())
 
     sqlite_session.expire_all()
     message = sqlite_session.get(Message, "msg-1")
@@ -1768,12 +1647,12 @@ def test_stopped_task_persists_partial_usage(make_runner: AppRunnerFactory, sqli
     assert json.loads(message.message_metadata)["usage"]["total_tokens"] == 21
 
 
-def test_cancel_and_wait_failure_preserves_stopped_app_outcome(make_runner: AppRunnerFactory) -> None:
+def test_cancel_and_wait_failure_preserves_stopped_app_outcome() -> None:
     client = _CancelAndWaitFailingClient()
     store = _FakeSessionStore()
 
     with pytest.raises(GenerateTaskStoppedError):
-        _run(make_runner(client, store), _StoppedQueueManager())
+        _run(_runner(client, store), _StoppedQueueManager())
 
     assert client.cancel_after == [None]
     assert store.saved == []
@@ -1786,10 +1665,19 @@ def test_terminal_output_to_answer_handles_plain_string_and_dict() -> None:
     assert AgentAppRunner._terminal_output_to_answer({"a": 1}) == '{"a": 1}'
 
 
-def test_run_forwards_inputs_to_runtime_context(make_runner: AppRunnerFactory, monkeypatch: pytest.MonkeyPatch) -> None:
-    runner = make_runner(FakeAgentBackendRunClient(), _FakeSessionStore())
-    build = MagicMock(wraps=runner._request_builder.build)
-    monkeypatch.setattr(runner._request_builder, "build", build)
+def test_run_forwards_inputs_to_runtime_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    contexts: list[AgentAppRuntimeBuildContext] = []
+    build = AgentAppRuntimeRequestBuilder.build
+
+    def record_build(
+        self: AgentAppRuntimeRequestBuilder,
+        context: AgentAppRuntimeBuildContext,
+    ) -> AgentAppRuntimeRequest:
+        contexts.append(context)
+        return build(self, context)
+
+    monkeypatch.setattr(AgentAppRuntimeRequestBuilder, "build", record_build)
+    runner = _runner(FakeAgentBackendRunClient(), _FakeSessionStore())
     inputs = {"name": "世界", "count": 0}
     runner.run(
         dify_context=_dify_ctx(),
@@ -1804,10 +1692,44 @@ def test_run_forwards_inputs_to_runtime_context(make_runner: AppRunnerFactory, m
         model_name="gpt-4o-mini",
         queue_manager=_FakeQueueManager(),
     )
-    build.assert_called_once()
-    context = build.call_args.args[0]
-    assert context.inputs == inputs
-    assert context.user_query == "hello"
+    assert len(contexts) == 1
+    assert contexts[0].inputs == inputs
+    assert contexts[0].user_query == "hello"
+
+
+def test_run_forwards_difyctl_pat_encrypted_to_runtime_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    contexts: list[AgentAppRuntimeBuildContext] = []
+    build = AgentAppRuntimeRequestBuilder.build
+
+    def record_build(
+        self: AgentAppRuntimeRequestBuilder,
+        context: AgentAppRuntimeBuildContext,
+    ) -> AgentAppRuntimeRequest:
+        contexts.append(context)
+        return build(self, context)
+
+    monkeypatch.setattr(AgentAppRuntimeRequestBuilder, "build", record_build)
+    monkeypatch.setattr(
+        "core.workflow.nodes.agent_v2.runtime_request_builder.decrypt_token",
+        lambda tenant_id, ciphertext: f"decrypted:{tenant_id}:{ciphertext}",
+    )
+    runner = _runner(FakeAgentBackendRunClient(), _FakeSessionStore())
+    runner.run(
+        dify_context=_dify_ctx(),
+        agent_id="agent-1",
+        agent_config_snapshot_id="snap-1",
+        agent_soul=_soul(),
+        home_snapshot_id="home-1",
+        conversation_id="conv-1",
+        query="hello",
+        inputs={},
+        message_id="msg-1",
+        model_name="gpt-4o-mini",
+        queue_manager=_FakeQueueManager(),
+        difyctl_pat_encrypted="enc:runner-pat",
+    )
+    assert len(contexts) == 1
+    assert contexts[0].difyctl_pat_encrypted == "enc:runner-pat"
 
 
 @pytest.fixture
@@ -1850,9 +1772,7 @@ def _activity_result(
     )
 
 
-def _deliver_activity_event(
-    recorder: app_runner_module._AgentProcessRecorder | service_runner._AgentProcessRecorder, event: RunEvent
-) -> None:
+def _deliver_activity_event(recorder: app_runner_module._AgentProcessRecorder, event: RunEvent) -> None:
     internal = [
         item for item in AgentBackendRunEventAdapter().adapt(event) if isinstance(item, AgentBackendStreamInternalEvent)
     ]
@@ -1891,9 +1811,7 @@ def _activity_terminal(status: str, *reserved_ids: str) -> RunSucceededEvent | R
     )
 
 
-def _finish_activity(
-    recorder: app_runner_module._AgentProcessRecorder | service_runner._AgentProcessRecorder, event: RunEvent
-) -> None:
+def _finish_activity(recorder: app_runner_module._AgentProcessRecorder, event: RunEvent) -> None:
     terminals = [
         item
         for item in AgentBackendRunEventAdapter().adapt(event)
@@ -1916,11 +1834,12 @@ def _stored_activity(row: MessageAgentThought) -> AgentToolActivity:
 
 @pytest.mark.usefixtures("activity_message")
 def test_tool_activity_persists_parallel_same_name_calls_without_reusing_an_active_index(
-    make_recorder: ProcessRecorderFactory,
     sqlite_session: Session,
 ) -> None:
     queue = _FakeQueueManager()
-    recorder = make_recorder(dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue)
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+    )
     # Native part indexes can be reused across calls; stable ids remain distinct.
     _deliver_activity_event(recorder, _activity_call("first", index=0))
     _deliver_activity_event(recorder, _activity_call("second", index=0))
@@ -1946,12 +1865,12 @@ def test_tool_activity_persists_parallel_same_name_calls_without_reusing_an_acti
 
 
 @pytest.mark.usefixtures("activity_message")
-def test_tool_activity_replay_is_idempotent_in_one_recorder_and_after_reconstruction(
-    make_recorder: ProcessRecorderFactory, sqlite_session: Session
-) -> None:
+def test_tool_activity_replay_is_idempotent_in_one_recorder_and_after_reconstruction(sqlite_session: Session) -> None:
     queue = _FakeQueueManager()
     labels = {"search": I18nObject(en_US="Search", zh_Hans="搜索").to_dict()}
-    recorder = make_recorder(dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue, tool_labels=labels)
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue, tool_labels=labels
+    )
     labels["search"]["en_US"] = "Renamed"
     call = _activity_call("first")
     result = _activity_result("first")
@@ -1965,7 +1884,9 @@ def test_tool_activity_replay_is_idempotent_in_one_recorder_and_after_reconstruc
         _deliver_activity_event(recorder, replay_event)
     assert len(_thought_rows(sqlite_session)) == 1
     assert len(queue.events) == event_count
-    reconstructed = make_recorder(dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue, tool_labels=labels)
+    reconstructed = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue, tool_labels=labels
+    )
     for replay_event in (call, result):
         _deliver_activity_event(reconstructed, replay_event)
     assert len(_thought_rows(sqlite_session)) == 1
@@ -1983,10 +1904,12 @@ def test_tool_activity_replay_is_idempotent_in_one_recorder_and_after_reconstruc
 @pytest.mark.parametrize("failure", ["denied", "execution", "validation"])
 @pytest.mark.usefixtures("activity_message")
 def test_tool_activity_records_runtime_failure_dispositions_independently_of_observation_text(
-    make_recorder: ProcessRecorderFactory, sqlite_session: Session, failure: str
+    sqlite_session: Session, failure: str
 ) -> None:
     queue = _FakeQueueManager()
-    recorder = make_recorder(dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue)
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+    )
     _deliver_activity_event(recorder, _activity_call("call"))
     if failure == "denied":
         metadata = ToolCallLimitMetadata(
@@ -2024,10 +1947,12 @@ def test_tool_activity_records_runtime_failure_dispositions_independently_of_obs
 @pytest.mark.parametrize("terminal_status", ["succeeded", "failed", "cancelled"])
 @pytest.mark.usefixtures("activity_message")
 def test_tool_activity_terminal_summary_marks_pending_reservations_without_regressing_completed_calls(
-    make_recorder: ProcessRecorderFactory, sqlite_session: Session, terminal_status: str
+    sqlite_session: Session, terminal_status: str
 ) -> None:
     queue = _FakeQueueManager()
-    recorder = make_recorder(dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue)
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+    )
     for call_id in ("complete", "pending", "not-reserved"):
         _deliver_activity_event(recorder, _activity_call(call_id))
     confirmed = ToolCallLimitMetadata(
@@ -2056,11 +1981,12 @@ def test_tool_activity_terminal_summary_marks_pending_reservations_without_regre
 
 @pytest.mark.usefixtures("activity_message")
 def test_stopped_queue_does_not_prevent_all_pending_tool_summaries_from_being_committed(
-    make_recorder: ProcessRecorderFactory,
     sqlite_session: Session,
 ) -> None:
     queue = _FakeQueueManager()
-    recorder = make_recorder(dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue)
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+    )
     for call_id in ("first", "second"):
         _deliver_activity_event(recorder, _activity_call(call_id))
     before_stop_events = len(queue.events)
@@ -2127,11 +2053,11 @@ class _ActivityEventClient(_RecordingFakeAgentBackendRunClient):
 @pytest.mark.parametrize("terminal_status", ["succeeded", "failed", "cancelled"])
 @pytest.mark.usefixtures("activity_message")
 def test_agent_app_consume_stream_persists_terminal_tool_summary_before_finishing_or_raising(
-    make_runner: AppRunnerFactory, sqlite_session: Session, terminal_status: str
+    sqlite_session: Session, terminal_status: str
 ) -> None:
     queue = _FakeQueueManager()
     client = _ActivityEventClient(terminal_status=terminal_status)
-    runner = make_runner(client, _FakeSessionStore())
+    runner = _runner(client, _FakeSessionStore())
     if terminal_status == "succeeded":
         _run(runner, queue)
     else:
@@ -2150,12 +2076,12 @@ def test_agent_app_consume_stream_persists_terminal_tool_summary_before_finishin
 @pytest.mark.parametrize("cleanup_only", [False, True])
 @pytest.mark.usefixtures("activity_message")
 def test_agent_app_cancel_paths_persist_tool_summary_when_stop_arrives_after_call(
-    make_runner: AppRunnerFactory, sqlite_session: Session, cleanup_only: bool
+    sqlite_session: Session, cleanup_only: bool
 ) -> None:
     queue = _FakeQueueManager()
     client = _ActivityEventClient(terminal_status="cancelled", stop_queue=queue, cleanup_only=cleanup_only)
     with pytest.raises(GenerateTaskStoppedError):
-        _run(make_runner(client, _FakeSessionStore()), queue)
+        _run(_runner(client, _FakeSessionStore()), queue)
     rows = _thought_rows(sqlite_session)
     assert len(rows) == 1
     activity = _stored_activity(rows[0])
@@ -2168,13 +2094,12 @@ def test_agent_app_cancel_paths_persist_tool_summary_when_stop_arrives_after_cal
 
 @pytest.mark.usefixtures("activity_message")
 def test_stopped_debounced_message_flush_cannot_bypass_cancel_or_drop_reserved_tool_summary(
-    make_runner: AppRunnerFactory,
     sqlite_session: Session,
 ) -> None:
     queue = _FakeQueueManager(reject_when_stopped=True)
     client = _ActivityEventClient(terminal_status="cancelled", stop_queue=queue, cleanup_only=True, pending_text=True)
     store = _FakeSessionStore()
-    runner = make_runner(client, store, text_delta_debounce_seconds=60)
+    runner = _runner(client, store, text_delta_debounce_seconds=60)
     with pytest.raises(GenerateTaskStoppedError):
         _run(runner, queue)
     assert client.cancelled_run_ids == [_ACTIVITY_RUN_ID]
@@ -2195,10 +2120,12 @@ def test_stopped_debounced_message_flush_cannot_bypass_cancel_or_drop_reserved_t
 @pytest.mark.parametrize("opaque_id", [" call ", "call:null", "工具调用-🔎"])
 @pytest.mark.usefixtures("activity_message")
 def test_native_opaque_call_ids_remain_distinct_and_match_raw_terminal_reservation_hashes(
-    make_recorder: ProcessRecorderFactory, sqlite_session: Session, opaque_id: str
+    sqlite_session: Session, opaque_id: str
 ) -> None:
     queue = _FakeQueueManager()
-    recorder = make_recorder(dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue)
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+    )
     for call_id in (opaque_id, "call"):
         _deliver_activity_event(recorder, _activity_call(call_id))
     _finish_activity(recorder, _activity_terminal("cancelled", opaque_id, "call"))
@@ -2218,11 +2145,12 @@ def test_native_opaque_call_ids_remain_distinct_and_match_raw_terminal_reservati
 
 @pytest.mark.usefixtures("activity_message")
 def test_orphan_rejected_tool_result_persists_authoritative_metadata_and_ignores_late_replay(
-    make_recorder: ProcessRecorderFactory,
     sqlite_session: Session,
 ) -> None:
     queue = _FakeQueueManager()
-    recorder = make_recorder(dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue)
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+    )
     quota = ToolCallLimitMetadata(
         tool_identity=_ACTIVITY_TOOL_IDENTITY,
         limit=3,
@@ -2254,18 +2182,31 @@ def test_orphan_rejected_tool_result_persists_authoritative_metadata_and_ignores
 
 
 @pytest.mark.usefixtures("activity_message")
-def test_retry_prompt_without_tool_name_uses_stable_call_identity_and_records_failure_without_quota(
-    make_recorder: ProcessRecorderFactory,
+@pytest.mark.parametrize(
+    "retry_fields",
+    [
+        pytest.param({"part_kind": "retry-prompt"}, id="legacy-without-tool-name"),
+        pytest.param({"part_kind": "tool-return", "tool_name": "search", "outcome": "retried"}, id="retried-return"),
+    ],
+)
+def test_tool_retry_uses_stable_call_identity_and_records_failure_without_quota(
     sqlite_session: Session,
+    retry_fields: dict[str, str],
 ) -> None:
+    """A retry for a recorded call must update its original row with the error."""
     queue = _FakeQueueManager()
-    recorder = make_recorder(dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue)
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+    )
     _deliver_activity_event(recorder, _activity_call("retry"))
-    retry_part = RetryPromptPart(content="query must not be empty", tool_call_id="retry")
-    assert retry_part.tool_name is None
-    _deliver_activity_event(
-        recorder,
-        PydanticAIStreamRunEvent(run_id=_ACTIVITY_RUN_ID, data=FunctionToolResultEvent(part=retry_part)),
+    recorder.handle_stream_event(
+        AgentBackendStreamInternalEvent(
+            run_id=_ACTIVITY_RUN_ID,
+            data={
+                "event_kind": "function_tool_result",
+                "part": {**retry_fields, "content": "query must not be empty", "tool_call_id": "retry"},
+            },
+        )
     )
     rows = _thought_rows(sqlite_session)
     assert len(rows) == 1
@@ -2281,11 +2222,12 @@ def test_retry_prompt_without_tool_name_uses_stable_call_identity_and_records_fa
 
 @pytest.mark.usefixtures("activity_message")
 def test_recorder_restores_a_running_identity_and_continues_positions_past_legacy_thoughts(
-    make_recorder: ProcessRecorderFactory,
     sqlite_session: Session,
 ) -> None:
     queue = _FakeQueueManager()
-    original_recorder = make_recorder(dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue)
+    original_recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+    )
     _deliver_activity_event(original_recorder, _activity_call("pending"))
     original = _thought_rows(sqlite_session)[0]
     legacy = MessageAgentThought(
@@ -2299,7 +2241,9 @@ def test_recorder_restores_a_running_identity_and_continues_positions_past_legac
     )
     sqlite_session.add(legacy)
     sqlite_session.commit()
-    restored = make_recorder(dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue)
+    restored = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+    )
     quota = ToolCallLimitMetadata(tool_identity=_ACTIVITY_TOOL_IDENTITY, limit=3, used=1, execution_status="executed")
     _deliver_activity_event(restored, _activity_result("pending", call_limit=quota))
     _deliver_activity_event(restored, _activity_call("next"))
@@ -2317,11 +2261,12 @@ def test_recorder_restores_a_running_identity_and_continues_positions_past_legac
 
 @pytest.mark.usefixtures("activity_message")
 def test_completed_part_start_and_idless_delta_replay_do_not_reopen_a_call_or_block_a_new_id(
-    make_recorder: ProcessRecorderFactory,
     sqlite_session: Session,
 ) -> None:
     queue = _FakeQueueManager()
-    recorder = make_recorder(dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue)
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+    )
     _deliver_activity_event(recorder, _activity_call("complete"))
     _deliver_activity_event(recorder, _activity_result("complete"))
     original = _thought_rows(sqlite_session)[0]
@@ -2351,11 +2296,11 @@ def test_completed_part_start_and_idless_delta_replay_do_not_reopen_a_call_or_bl
 
 
 @pytest.mark.usefixtures("activity_message")
-def test_recorder_rejects_a_different_native_run_before_sql_or_queue_changes(
-    make_recorder: ProcessRecorderFactory, sqlite_session: Session
-) -> None:
+def test_recorder_rejects_a_different_native_run_before_sql_or_queue_changes(sqlite_session: Session) -> None:
     queue = _FakeQueueManager()
-    recorder = make_recorder(dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue)
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+    )
     _deliver_activity_event(recorder, _activity_call("known"))
     original = _thought_rows(sqlite_session)[0]
     before = (original.id, original.tool_input, original.observation, original.tool_meta_str)
@@ -2395,11 +2340,12 @@ def test_recorder_rejects_a_different_native_run_before_sql_or_queue_changes(
 
 @pytest.mark.usefixtures("activity_message")
 def test_preview_merges_thinking_and_replaces_fragmented_tool_input_on_the_same_thought(
-    make_recorder: ProcessRecorderFactory,
     sqlite_session: Session,
 ) -> None:
     queue = _FakeQueueManager()
-    recorder = make_recorder(dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue)
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
+    )
     for delta in ("I will ", "search."):
         _deliver_activity_event(
             recorder,

@@ -436,7 +436,7 @@ export default function IpPoliciesPage() {
               </div>
             </ScrollAreaContent>
           </ScrollAreaViewport>
-          <ScrollAreaScrollbar orientation="horizontal" className="bottom-0">
+          <ScrollAreaScrollbar orientation="horizontal">
             <ScrollAreaThumb />
           </ScrollAreaScrollbar>
         </ScrollArea>

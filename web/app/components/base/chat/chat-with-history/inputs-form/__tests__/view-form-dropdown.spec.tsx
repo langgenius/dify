@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { InputVarType } from '@/app/components/workflow/types'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChatWithHistoryContext, useChatWithHistoryContext } from '../../context'
 import ViewFormDropdown from '../view-form-dropdown'
 
@@ -10,7 +11,8 @@ function Conversation() {
   const [inputs, setInputs] = useState({ topic: 'Original topic' })
   const inputsRef = useRef(inputs)
   return (
-    <ChatWithHistoryContext.Provider
+    <ContextSelectorProvider
+      context={ChatWithHistoryContext}
       value={{
         ...defaults,
         currentConversationId: 'conversation-1',
@@ -25,7 +27,7 @@ function Conversation() {
       }}
     >
       <ViewFormDropdown />
-    </ChatWithHistoryContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 

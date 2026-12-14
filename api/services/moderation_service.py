@@ -11,9 +11,11 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Protocol
 
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import BaseModel, ConfigDict
 
 from machinery.context import AppRequestContext
+from services.moderation_tracing import get_moderation_tracer, serialize_flagged_segments
 
 type ModerationPhase = Literal["input", "output"]
 type ModerationAction = Literal["direct_output", "overridden"]
@@ -179,8 +181,55 @@ class ModerationService:
             backend_request = replace(
                 request, inputs={key: value for key, value in request.inputs.items() if isinstance(value, str)}
             )
-        verdict = self._gateway.check(context, rule=rule, request=backend_request, phase=phase)
-        replacement = verdict.replacement
+        with get_moderation_tracer().start_as_current_span(
+            "moderation.evaluate",
+            kind=SpanKind.INTERNAL,
+            record_exception=False,
+            set_status_on_exception=False,
+        ) as span:
+            if span.is_recording():
+                span.set_attribute("dify.tenant_id", context.tenant_id)
+                if context.app_id:
+                    span.set_attribute("dify.app_id", context.app_id)
+                span.set_attribute("dify.moderation.rule_type", rule.type)
+                span.set_attribute("dify.moderation.phase", phase)
+            try:
+                verdict = self._gateway.check(context, rule=rule, request=backend_request, phase=phase)
+            except Exception as error:
+                # Never record raw third-party gateway exceptions on spans.
+                span.set_status(Status(StatusCode.ERROR, type(error).__name__))
+                raise
+            replacement = verdict.replacement
+            if span.is_recording():
+                span.set_attribute("dify.moderation.flagged", verdict.flagged)
+                if replacement is not None:
+                    span.set_attribute("dify.moderation.action", replacement.action)
+                if verdict.flagged:
+                    text = (
+                        backend_request.text
+                        if backend_request.inputs is None
+                        else "\n".join(
+                            [*(f"{k}: {v}" for k, v in backend_request.inputs.items() if v), backend_request.query]
+                        ).strip()
+                    )
+                    flagged_json = serialize_flagged_segments(
+                        [
+                            {
+                                "source": rule.type,
+                                "action": replacement.action if replacement is not None else None,
+                                "preset_response": (
+                                    replacement.preset_response
+                                    if replacement is not None and replacement.preset_response
+                                    else verdict.message
+                                )
+                                or None,
+                                "text": text,
+                            }
+                        ]
+                    )
+                    if flagged_json:
+                        span.set_attribute("dify.moderation.flagged_segments", flagged_json)
+            span.set_status(Status(StatusCode.OK))
         if (
             phase == "input"
             and request.inputs is not None

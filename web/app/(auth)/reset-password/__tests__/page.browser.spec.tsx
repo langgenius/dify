@@ -64,7 +64,7 @@ it('replaces an invalid-email error with the required error on the same focused 
   await expect.element(email).toHaveAttribute('aria-invalid', 'true')
   await expect.element(email).toHaveAccessibleDescription('login.error.emailInValid')
   await expect.element(email).toHaveFocus()
-  const nativeEmail = (await email.element()) as HTMLInputElement
+  const nativeEmail = email.element() as HTMLInputElement
   expect(nativeEmail.validity.typeMismatch).toBe(true)
   expect(fake.console.forgotPassword.post).not.toHaveBeenCalled()
 

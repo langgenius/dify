@@ -1,10 +1,6 @@
 import type { OutputVar } from '../../../../code/types'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import OutputVarList from '../output-var-list'
-
-vi.mock('@/app/notifications', () => ({
-  toast: { error: vi.fn() },
-}))
 
 describe('OutputVarList', () => {
   const createOutputs = (entries: Record<string, string> = {}): OutputVar => {
@@ -51,12 +47,12 @@ describe('OutputVarList', () => {
       const outputs = createOutputs({ var_1: 'string' })
       const outputKeyOrders = ['var_1', 'var_1']
 
-      const newOutputs = collectRenameResult(outputs, outputKeyOrders, 1, '')
+      const newOutputs = collectRenameResult(outputs, outputKeyOrders, 1, 'renamed')
 
-      // Renamed entry gets a new key ''
-      expect(newOutputs['']).toEqual({ type: 'string', children: null })
-      // Original key 'var_1' must survive because index 0 still uses it
-      expect(newOutputs.var_1).toEqual({ type: 'string', children: null })
+      expect(newOutputs).toEqual({
+        var_1: { type: 'string', children: null },
+        renamed: { type: 'string', children: null },
+      })
     })
 
     it('should delete old key when renamed entry is the only one using it', () => {
@@ -68,25 +64,6 @@ describe('OutputVarList', () => {
       expect(newOutputs.renamed).toEqual({ type: 'number', children: null })
       expect(newOutputs.var_2).toBeUndefined()
       expect(newOutputs.var_1).toEqual({ type: 'string', children: null })
-    })
-
-    it('should keep outputs key alive when duplicate is renamed back to unique name', () => {
-      // Step 1: rename var_2 -> var_1 (creates duplicate)
-      const outputs = createOutputs({ var_1: 'string', var_2: 'number' })
-      const afterFirst = collectRenameResult(outputs, ['var_1', 'var_2'], 1, 'var_1')
-
-      expect(afterFirst.var_2).toBeUndefined()
-      expect(afterFirst.var_1).toBeDefined()
-
-      // Clean up first render before the second to avoid DOM collision
-      cleanup()
-
-      // Step 2: rename second var_1 -> var_2 (restores unique names)
-      const afterSecond = collectRenameResult(afterFirst, ['var_1', 'var_1'], 1, 'var_2')
-
-      // var_1 must survive because index 0 still uses it
-      expect(afterSecond.var_1).toBeDefined()
-      expect(afterSecond.var_2).toBeDefined()
     })
   })
 

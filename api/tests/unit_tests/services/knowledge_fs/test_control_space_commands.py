@@ -85,6 +85,7 @@ def _provision_intent() -> KnowledgeFSProvisionIntent:
     ],
     indirect=True,
 )
+# spec: knowledge-spaces/creator-is-the-owner
 def test_create_provision_intent_persists_default_access_revision_and_outbox_atomically(
     sqlite_session: Session,
 ) -> None:
@@ -322,6 +323,7 @@ def test_workspace_finalizer_cannot_bypass_remote_deletion_and_purges_only_delet
         assert session.scalar(select(func.count()).select_from(KnowledgeFSLifecycleOutbox)) == 0
 
 
+# spec: knowledge-spaces/api-key-scoped-only-to-the-deleted-knowledge-base
 def test_deletion_invalidates_token_cache_after_commit(sqlite_session: Session) -> None:
     space = KnowledgeFSControlSpace(
         tenant_id="tenant-1",
@@ -477,6 +479,7 @@ def test_initial_members_and_visibility_are_committed_with_the_space_and_outbox(
     assert sqlite_session.scalar(select(func.count()).select_from(KnowledgeFSExternalAccessPolicy)) == 1
 
 
+# spec: knowledge-spaces/members-that-cannot-be-accepted
 @pytest.mark.parametrize("member_ids", [(), ("owner-1",), ("member-1", "member-1"), ("outsider",), ("missing",)])
 def test_initial_member_validation_precedes_any_creation(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], member_ids: tuple[str, ...]
@@ -545,6 +548,7 @@ def test_creation_replay_does_not_restore_revoked_members_or_initial_visibility(
         (KnowledgeFSControlSpaceVisibility.ONLY_ME, ()),
     ],
 )
+# spec: knowledge-spaces/replay-with-different-access
 def test_creation_replay_cannot_change_initial_access(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],

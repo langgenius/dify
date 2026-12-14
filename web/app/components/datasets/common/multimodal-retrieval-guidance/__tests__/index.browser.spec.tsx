@@ -49,7 +49,7 @@ it('keeps help available while dismissal persists across guidance variants', asy
   )
 
   const help = screen.getByRole('link', {
-    name: 'datasetSettings.form.multimodalRetrievalGuidance.helpLink',
+    name: 'datasetSettings.form.multimodalRetrievalGuidance.helpLink common.operation.opensInNewTab',
   })
   await expect
     .element(help)

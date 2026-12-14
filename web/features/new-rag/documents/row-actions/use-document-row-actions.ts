@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
@@ -74,16 +75,16 @@ function useDocumentInvalidation() {
   const queryClient = useQueryClient()
   const knowledgeSpaceId = useAtomValue(documentsKnowledgeSpaceIdAtom)
   const invalidateDocuments = useCallback(() => {
-    void Promise.allSettled([
-      queryClient.invalidateQueries({
+    void invalidateQueryKeys(
+      queryClient,
+      [
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.get.key(),
+      ],
+      {
         predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.get.key(),
-      }),
-    ])
+      },
+    ).catch(() => undefined)
   }, [knowledgeSpaceId, queryClient])
   return { invalidateDocuments, knowledgeSpaceId }
 }
@@ -115,7 +116,7 @@ export function useRenameDocumentAction(document: LogicalDocument) {
         })
         return true
       } catch (error) {
-        if (getHttpErrorStatus(error) === 403) onWriteDenied()
+        if (getHttpErrorStatus(error) === 403) void onWriteDenied()
         else
           toast.error(
             getErrorMessage(error) ?? t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
@@ -203,7 +204,7 @@ export function useToggleDocumentAvailabilityAction(
       })
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else if (getHttpErrorStatus(error) === 409) {
         invalidateDocuments()
         toast.warning(t(($) => $.taskActionFailed))
@@ -264,7 +265,7 @@ export function useRemoveDocumentAction() {
       onDocumentRemoved(documentId)
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else toast.error(getErrorMessage(error) ?? t(($) => $.documentsErrorDescription))
       return false
     } finally {
@@ -309,7 +310,7 @@ export function useRetryDocumentTaskAction(
         onTaskUpdated(updated as DocumentProcessingTask)
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else {
         const messageKey = await knowledgeFsRequestFailureMessageKey(error)
         toast.error(
@@ -379,7 +380,7 @@ export function useReindexDocumentAction(document: LogicalDocument, status: Docu
       } else toast.success(t(($) => $.documentsReindexStarted, { ns: 'knowledgeDocuments' }))
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else {
         const messageKey = await knowledgeFsRequestFailureMessageKey(error)
         toast.error(

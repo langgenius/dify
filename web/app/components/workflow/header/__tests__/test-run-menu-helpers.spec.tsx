@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { getNormalizedShortcutKey, SingleOptionTrigger } from '../test-run-menu-helpers'
+import { SingleOptionTrigger } from '../single-option-trigger'
+import { getNormalizedShortcutKey } from '../test-run-menu-helpers'
 
 describe('test-run-menu helpers', () => {
   it('should normalize shortcut keys', () => {

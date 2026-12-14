@@ -8,8 +8,8 @@ describe('/create slash command', () => {
   })
 
   describe('search()', () => {
-    it('should surface auto, workflow and chatflow when args is empty', async () => {
-      const results = await createCommand.search('', context)
+    it('should surface auto, workflow and chatflow when args is empty', () => {
+      const results = createCommand.search('', context)
       expect(results.map((r) => r.id)).toEqual([
         'create-auto',
         'create-workflow',
@@ -18,25 +18,25 @@ describe('/create slash command', () => {
       expect(results[0]!.data.args).toEqual({ mode: 'advanced-chat', auto: true, instruction: '' })
     })
 
-    it('should filter by query and attach the right command payload', async () => {
-      const results = await createCommand.search('chat', context)
+    it('should filter by query and attach the right command payload', () => {
+      const results = createCommand.search('chat', context)
       expect(results.map((r) => r.id)).toEqual(['create-chatflow'])
       expect(results[0]!.data.command).toBe('create')
       expect(results[0]!.data.args).toEqual({ mode: 'advanced-chat', auto: false, instruction: '' })
     })
 
-    it('should return an empty list when a single-token query matches nothing', async () => {
-      const results = await createCommand.search('zzz', context)
+    it('should return an empty list when a single-token query matches nothing', () => {
+      const results = createCommand.search('zzz', context)
       expect(results).toEqual([])
     })
 
-    it('should filter by the localised label, not just the id', async () => {
-      const results = await createCommand.search('createChatflow', context)
+    it('should filter by the localised label, not just the id', () => {
+      const results = createCommand.search('createChatflow', context)
       expect(results.map((r) => r.id)).toEqual(['create-chatflow'])
     })
 
     it('should capture a trailing instruction when the first word names a mode', async () => {
-      const results = await createCommand.search('workflow summarize a URL', context)
+      const results = createCommand.search('workflow summarize a URL', context)
       expect(results.map((r) => r.id)).toEqual(['create-workflow'])
       expect(results[0]!.data.args).toEqual({
         mode: 'workflow',
@@ -52,8 +52,8 @@ describe('/create slash command', () => {
       })
     })
 
-    it('should keep all options with the full text when no leading mode word', async () => {
-      const results = await createCommand.search('summarize a URL', context)
+    it('should keep all options with the full text when no leading mode word', () => {
+      const results = createCommand.search('summarize a URL', context)
       expect(results.map((r) => r.id)).toEqual([
         'create-auto',
         'create-workflow',

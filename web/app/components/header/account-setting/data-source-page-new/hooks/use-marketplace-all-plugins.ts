@@ -1,5 +1,5 @@
 import type { PluginsSearchParams } from '@dify/contracts/marketplace'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useMemo } from 'react'
 import { useMarketplacePluginsByCollectionId } from '@/app/components/plugins/marketplace/hooks'
 import {
@@ -15,7 +15,7 @@ export const useMarketplaceAllPlugins = (providers: any[], searchText: string) =
   const { plugins: collectionPlugins = [], isLoading: isCollectionLoading } =
     useMarketplacePluginsByCollectionId('__datasource-settings-pinned-datasources')
   // Typing waits 500 ms before searching; clearing the search lists the whole category at once.
-  const debouncedSearchText = useDebounce(searchText, { wait: 500 })
+  const debouncedSearchText = useDebouncedValue(searchText, 500)
   const marketplaceSearchParams = useMemo<PluginsSearchParams>(() => {
     if (searchText && debouncedSearchText) {
       return {

@@ -13,6 +13,7 @@ from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.model_context import use_credit_usage_metadata
 from core.prompt.agent_history_prompt_transform import AgentHistoryPromptTransform
 from core.tools.entities.tool_entities import ToolInvokeMeta
+from core.tools.utils.dataset_retriever_tool import DatasetRetrieverTool
 from graphon.file import file_manager
 from graphon.model_runtime.entities import (
     AssistantPromptMessage,
@@ -30,7 +31,6 @@ from graphon.model_runtime.entities import (
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent, PromptMessageContentUnionTypes
 from models.model import Message
 from services.agent.chat.base_runner import BaseAgentRunner
-from services.tools.dataset.tool import DatasetRetrieverTool
 
 logger = logging.getLogger(__name__)
 
