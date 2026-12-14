@@ -57,7 +57,7 @@ function OperationSelector({
         disabled={disabled}
         className={cn(
           'group flex items-center gap-0.5 rounded-lg bg-components-input-bg-normal px-2 py-1 data-popup-open:bg-state-base-hover-alt',
-          'cursor-pointer hover:bg-state-base-hover-alt data-disabled:cursor-not-allowed data-disabled:bg-components-input-bg-disabled! data-disabled:hover:bg-components-input-bg-disabled!',
+          'hover:bg-state-base-hover-alt data-disabled:cursor-not-allowed data-disabled:bg-components-input-bg-disabled! data-disabled:hover:bg-components-input-bg-disabled!',
           className,
         )}
       >
@@ -93,9 +93,9 @@ function OperationSelector({
               if (item && isOperationItem(item)) onSelect(item)
             }}
           >
-            {items.map((item) =>
+            {items.map((item, index) =>
               !isOperationItem(item) ? (
-                <MenuSeparator key="divider" />
+                <MenuSeparator key={`divider-${items[index - 1]?.value ?? 'start'}`} />
               ) : (
                 <MenuRadioItem key={item.value} className="py-1" value={item.value} closeOnClick>
                   <div className="flex min-h-5 grow items-center gap-1 px-1">

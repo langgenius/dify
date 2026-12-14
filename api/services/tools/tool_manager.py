@@ -53,7 +53,7 @@ from services.files.signature import sign_upload_file_url
 from services.tools.api.contracts import ApiToolProviderRecord
 from services.tools.api.provider import ApiToolProviderController
 from services.tools.provider_queries import ToolProviderIcons, ToolProviders
-from services.tools.tools_transform_service import ToolTransformService
+from services.tools.provider_transform import ToolTransformService
 from services.tools.workflow.provider import WorkflowToolProviderController
 from services.tools.workflow.tool import WorkflowTool
 from services.workflow.execution.ports import WorkflowRuntime
@@ -101,7 +101,7 @@ class ToolCredentialResolver(Protocol):
         provider_id: str,
         workspace_id: str,
         credential_id: str | None,
-    ) -> tuple[Mapping[str, object], CredentialType]: ...
+    ) -> tuple[Mapping[str, object], CredentialType, str]: ...
 
 
 class ToolManager:
@@ -256,7 +256,7 @@ class ToolManager:
                 )
                 if cls._credential_resolver is None:
                     raise RuntimeError("Tool credential resolver is not configured")
-                credentials, credential_type = cls._credential_resolver(
+                credentials, credential_type, resolved_credential_id = cls._credential_resolver(
                     controller=provider_controller,
                     provider_id=provider_id,
                     workspace_id=tenant_id,
@@ -269,6 +269,7 @@ class ToolManager:
                         user_id=user_id,
                         credentials=dict(credentials),
                         credential_type=credential_type,
+                        credential_id=resolved_credential_id,
                         runtime_parameters={},
                         invoke_from=invoke_from,
                         tool_invoke_from=tool_invoke_from,

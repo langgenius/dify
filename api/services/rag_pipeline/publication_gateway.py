@@ -3,11 +3,10 @@
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
 from core.workflow.llm_environment_variable import validate_llm_environment_model_references
-from graphon.model_runtime.entities.model_entities import ModelType
+from graphon.model_runtime.entities.model_entities import ModelFeature, ModelType
 from models.provider_ids import ModelProviderID
 from repositories.workflow.definition_repository import workflow_from_snapshot
 from services.errors.rag_pipeline import RagPipelinePublicationError
-from services.knowledge.dataset_service import DatasetService
 from services.rag_pipeline.publication_contracts import EmbeddingModel, PipelineIndexAction
 from services.workflow.contracts import WorkflowSnapshot
 from tasks.deal_dataset_index_update_task import deal_dataset_index_update_task
@@ -38,7 +37,7 @@ class PipelinePublicationModelGateway:
             return EmbeddingModel(
                 provider=model.provider,
                 name=model.model_name,
-                is_multimodal=DatasetService.check_is_multimodal_model(tenant_id, provider, name),
+                is_multimodal=ModelFeature.VISION in (model.get_model_schema().features or ()),
             )
         except LLMBadRequestError as error:
             raise RagPipelinePublicationError(

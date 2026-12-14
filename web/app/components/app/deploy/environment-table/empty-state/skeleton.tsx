@@ -20,7 +20,7 @@ function EmptyTableHeader() {
           <th
             key={label}
             className={cn(
-              'ps-3 pe-2 text-start',
+              'ps-3 pe-2',
               index === 0 && 'rounded-s-lg',
               index === SKELETON_HEADER_LABELS.length - 1 && 'rounded-e-lg',
             )}

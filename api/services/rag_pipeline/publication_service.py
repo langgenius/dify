@@ -110,7 +110,7 @@ class PipelinePublicationService:
                 indexing_technique=config.indexing_technique,
                 retrieval_model=config.retrieval_model.model_dump(),
                 summary_index_setting=(
-                    config.summary_index_setting
+                    dict(config.summary_index_setting)
                     if config.summary_index_setting is not None
                     else state.summary_index_setting
                 ),

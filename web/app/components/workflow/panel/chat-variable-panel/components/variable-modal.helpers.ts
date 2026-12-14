@@ -11,12 +11,17 @@ import {
   arrayStringPlaceholder,
   objectPlaceholder,
 } from '../utils'
-import { DEFAULT_OBJECT_VALUE } from './object-value-item'
 
 export type ObjectValueItem = {
   key: string
   type: ChatVarType
   value: string | number | undefined
+}
+
+export const DEFAULT_OBJECT_VALUE: ObjectValueItem = {
+  key: '',
+  type: ChatVarTypeEnum.String,
+  value: undefined,
 }
 
 export type ToastPayload = {

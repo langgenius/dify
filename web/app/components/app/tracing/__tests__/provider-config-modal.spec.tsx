@@ -3,7 +3,7 @@ import type {
   TraceConfigPayload,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { ConfigurableTracingProvider } from '../providers'
-import type { TracingResource } from '../resource'
+import type { NativeTracingResource } from '../resource'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -265,7 +265,7 @@ const renderProviderConfigModal = ({
   type?: ConfigurableTracingProvider
   config?: TraceAppConfigResponse
   inUse?: boolean
-  resource?: TracingResource
+  resource?: NativeTracingResource
 } = {}) => {
   const callbacks = {
     onCancel: vi.fn(),

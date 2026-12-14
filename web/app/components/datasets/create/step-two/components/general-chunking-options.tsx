@@ -1,14 +1,13 @@
 'use client'
 
 import type { PreProcessingRule } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC, MouseEventHandler } from 'react'
+import type { MouseEventHandler } from 'react'
 import type { SummaryIndexSetting as SummaryIndexSettingType } from '@/models/datasets'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiSearchEyeLine } from '@remixicon/react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -25,7 +24,7 @@ type TextLabelProps = {
   children: React.ReactNode
 }
 
-const TextLabel: FC<TextLabelProps> = ({ children }) => {
+const TextLabel = ({ children }: TextLabelProps) => {
   return <label className="system-sm-semibold text-text-secondary">{children}</label>
 }
 
@@ -58,7 +57,7 @@ type GeneralChunkingOptionsProps = {
   onSummaryIndexSettingChange?: (payload: SummaryIndexSettingType) => void
 }
 
-export const GeneralChunkingOptions: FC<GeneralChunkingOptionsProps> = ({
+export const GeneralChunkingOptions = ({
   segmentIdentifier,
   maxChunkLength,
   overlap,
@@ -81,7 +80,7 @@ export const GeneralChunkingOptions: FC<GeneralChunkingOptionsProps> = ({
   showSummaryIndexSetting,
   summaryIndexSetting,
   onSummaryIndexSettingChange,
-}) => {
+}: GeneralChunkingOptionsProps) => {
   const qaLabelId = useId()
 
   const { t } = useTranslation(['datasetCreation'])
@@ -119,7 +118,7 @@ export const GeneralChunkingOptions: FC<GeneralChunkingOptionsProps> = ({
       actions={
         <>
           <Button variant="secondary-accent" onClick={onPreview}>
-            <RiSearchEyeLine className="size-4" />
+            <span aria-hidden="true" className="i-ri-search-eye-line size-4" />
             {t(($) => $['stepTwo.previewChunk'], { ns: 'datasetCreation' })}
           </Button>
           <Button variant="ghost" onClick={onReset}>

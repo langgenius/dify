@@ -1,7 +1,7 @@
 'use client'
 
 import type { StepByStepTourTaskId } from './types'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 
 const STEP_BY_STEP_TOUR_ANALYTICS_EVENT = 'step_tour'
 

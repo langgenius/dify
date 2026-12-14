@@ -96,6 +96,7 @@ class AgentNode(Node[AgentNodeData]):
     def _run(self) -> Generator[NodeEventPayload]:
         """Run the Agent node, adding best-effort tool metadata only for evaluation.
 
+        The running node has an execution ID that identifies its streamed logs.
         Normal executions retain their existing tool metadata; a snapshot failure
         during evaluation does not interrupt the Agent invocation.
         """
@@ -194,7 +195,7 @@ class AgentNode(Node[AgentNodeData]):
                 conversation_id=conversation_id,
                 node_type=self.node_type,
                 node_id=self._node_id,
-                node_execution_id=self.id,
+                node_execution_id=self.execution_id,
             )
         except PluginDaemonClientSideError as e:
             transform_error = AgentMessageTransformError(

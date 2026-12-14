@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DataSourceType } from '@/models/datasets'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -31,8 +32,8 @@ const createWrapper = () => {
     return (
       <NavigationProvider>
         <QueryClientWrapper>
-          {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
-          <DatasetDetailContext.Provider
+          <ContextSelectorProvider
+            context={DatasetDetailContext}
             value={{ dataset: createDatasetFixture({ permission_keys: ['dataset.acl.edit'] }) }}
           >
             <CheckboxGroup value={selected} onValueChange={setSelected} allValues={['doc-1']}>
@@ -40,7 +41,7 @@ const createWrapper = () => {
                 <tbody>{children}</tbody>
               </table>
             </CheckboxGroup>
-          </DatasetDetailContext.Provider>
+          </ContextSelectorProvider>
         </QueryClientWrapper>
       </NavigationProvider>
     )

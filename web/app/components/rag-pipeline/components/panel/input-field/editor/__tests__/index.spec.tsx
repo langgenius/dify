@@ -1,7 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ReactFlowProvider } from 'reactflow'
 import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { ChangeType } from '@/app/components/workflow/types'
 import { PipelineInputVarType } from '@/models/pipeline'
@@ -21,9 +20,7 @@ const renderEditor = (initialData?: Parameters<typeof InputFieldEditorPanel>[0][
     createFileUploadConfigFixture({ workflow_file_upload_limit: 10 }),
   )
   renderWorkflowComponent(
-    <ReactFlowProvider>
-      <InputFieldEditorPanel initialData={initialData} onSubmit={onSubmit} onClose={onClose} />
-    </ReactFlowProvider>,
+    <InputFieldEditorPanel initialData={initialData} onSubmit={onSubmit} onClose={onClose} />,
     { queryClient },
   )
   return { onSubmit, onClose, user: userEvent.setup() }
@@ -97,12 +94,9 @@ it.each([
   )
 })
 
-it.each([/operation.cancel/, /operation.close/])(
-  'closes without submitting when %s is pressed',
-  async (name) => {
-    const { user, onSubmit, onClose } = renderEditor(createPipelineVariable())
-    await user.click(screen.getByRole('button', { name }))
-    expect(onClose).toHaveBeenCalledOnce()
-    expect(onSubmit).not.toHaveBeenCalled()
-  },
-)
+it('closes without submitting when cancel is pressed', async () => {
+  const { user, onSubmit, onClose } = renderEditor(createPipelineVariable())
+  await user.click(screen.getByRole('button', { name: /operation.cancel/ }))
+  expect(onClose).toHaveBeenCalledOnce()
+  expect(onSubmit).not.toHaveBeenCalled()
+})

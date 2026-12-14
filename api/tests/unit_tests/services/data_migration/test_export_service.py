@@ -2,13 +2,17 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from core.tools.entities.tool_bundle import ApiToolBundle
+from core.tools.tool_manager import ApiToolProviderDetail
 from models.tools import MCPToolProvider
 from services.data_migration.dependency_discovery_service import DiscoveredDependency
 from services.data_migration.entities import (
     ConflictStrategy,
     DependencyKind,
+    ExportedApiTool,
     IdStrategy,
     MigrationDataError,
+    ResourceReportItem,
     ResourceType,
 )
 from services.data_migration.export_service import ExportConfigParser, MigrationExportService
@@ -98,32 +102,106 @@ def test_export_config_parser_rejects_unsupported_app_modes() -> None:
         )
 
 
-def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = []
-
-    def fake_get_api_provider(provider: str, tenant_id: str, mask: bool = True) -> dict[str, object]:
-        calls.append((provider, tenant_id, mask))
-        return {"credentials": {"api_key": "masked"}, "schema": {"openapi": "3.0.0"}, "tools": ["unused"]}
-
-    monkeypatch.setattr(
-        "services.data_migration.export_service.ToolManager.user_get_api_provider",
-        fake_get_api_provider,
+def _api_provider_detail(credentials: dict[str, str]) -> ApiToolProviderDetail:
+    return ApiToolProviderDetail(
+        schema_type="openapi",
+        schema='{"openapi": "3.0.0"}',
+        tools=[
+            ApiToolBundle(
+                server_url="https://weather.example.com",
+                method="get",
+                author="caller",
+                openapi={},
+                operation_id="forecast",
+            )
+        ],
+        icon={"background": "#252525", "content": "W"},
+        description="Weather",
+        credentials=credentials,
+        privacy_policy=None,
+        custom_disclaimer="",
+        labels=[],
     )
-    service = MigrationExportService()
-    tools: list[dict[str, object]] = []
-    report_items = []
 
-    service._export_api_tools(
+
+def _fake_user_get_api_provider(
+    provider: str, tenant_id: str, mask: bool = True, *, session: Session
+) -> ApiToolProviderDetail:
+    """Serve one provider named ``weather`` in ``tenant-1``, masking its secret when asked."""
+    session.get_bind()  # like the real lookup, fail when the session is not bound
+    if (tenant_id, provider) != ("tenant-1", "weather"):
+        raise ValueError(f"you have not added provider {provider}")
+    return _api_provider_detail({"api_key": "******" if mask else "secret"})
+
+
+def _exported_weather_tool() -> ExportedApiTool:
+    return ExportedApiTool(
+        schema_type="openapi",
+        schema='{"openapi": "3.0.0"}',
+        icon={"background": "#252525", "content": "W"},
+        description="Weather",
+        privacy_policy=None,
+        custom_disclaimer="",
+        labels=[],
+        provider_name="weather",
+        source_tenant_id="tenant-1",
+    )
+
+
+@pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+def test_secret_free_api_tool_export_omits_credentials_and_tools(sqlite_session: Session) -> None:
+    service = MigrationExportService(api_tool_provider_reader=_fake_user_get_api_provider)
+    report_items: list[ResourceReportItem] = []
+
+    tools = service._export_api_tools(
         "tenant-1",
         ["weather"],
         include_secrets=False,
-        exported_tools=tools,
         report_items=report_items,
+        session=sqlite_session,
     )
 
-    assert calls == [("weather", "tenant-1", True)]
-    assert tools == [{"schema": {"openapi": "3.0.0"}, "provider_name": "weather", "source_tenant_id": "tenant-1"}]
-    assert report_items[0].resource_type == ResourceType.API_TOOL
+    assert tools == [_exported_weather_tool()]
+    assert report_items == [ResourceReportItem(ResourceType.API_TOOL, "weather", "weather", "exported")]
+
+
+@pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+def test_api_tool_export_with_secrets_keeps_unmasked_credentials(sqlite_session: Session) -> None:
+    service = MigrationExportService(api_tool_provider_reader=_fake_user_get_api_provider)
+    report_items: list[ResourceReportItem] = []
+
+    tools = service._export_api_tools(
+        "tenant-1",
+        ["weather"],
+        include_secrets=True,
+        report_items=report_items,
+        session=sqlite_session,
+    )
+
+    expected = _exported_weather_tool()
+    expected["credentials"] = {"api_key": "secret"}
+    assert tools == [expected]
+
+
+@pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+def test_api_tool_export_reports_a_missing_provider_as_unresolved(sqlite_session: Session) -> None:
+    service = MigrationExportService(api_tool_provider_reader=_fake_user_get_api_provider)
+    report_items: list[ResourceReportItem] = []
+
+    tools = service._export_api_tools(
+        "tenant-1",
+        ["missing"],
+        include_secrets=False,
+        report_items=report_items,
+        session=sqlite_session,
+    )
+
+    assert tools == []
+    assert report_items == [
+        ResourceReportItem(
+            ResourceType.API_TOOL, "missing", "missing", "unresolved", "you have not added provider missing"
+        )
+    ]
 
 
 @pytest.mark.parametrize("sqlite_session", [()], indirect=True)

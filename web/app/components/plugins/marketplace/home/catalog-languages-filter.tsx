@@ -64,7 +64,7 @@ export default function CatalogLanguagesFilter() {
               size="medium"
               aria-label={triggerLabel}
               className={cn(
-                'h-8 justify-start px-2 py-1 text-text-tertiary focus-visible:ring-inset',
+                'h-8 justify-start px-2 py-1 text-text-tertiary focus-visible:-outline-offset-2',
                 !!selectedCount &&
                   'border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg pe-8 shadow-xs shadow-shadow-shadow-3',
                 !selectedCount && 'data-popup-open:bg-state-base-hover',
@@ -111,7 +111,7 @@ export default function CatalogLanguagesFilter() {
               ns: 'plugin',
               label: triggerLabel,
             })}
-            className="absolute inset-e-1 focus-visible:ring-inset"
+            className="absolute inset-e-1 focus-visible:-outline-offset-2"
             onClick={() => {
               shouldRestoreFocusRef.current = true
               handleLanguagesChange([])

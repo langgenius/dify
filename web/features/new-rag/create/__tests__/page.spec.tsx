@@ -49,13 +49,13 @@ const serviceMock = vi.hoisted(() => ({
 const datasourceQueryMock = vi.hoisted(() => ({
   auth: {
     data: { result: [] as Array<Record<string, unknown>> },
-    error: null as unknown,
+    error: null as Error | null,
     isPending: false,
     refetch: vi.fn(),
   },
   plugins: {
     data: [] as Array<Record<string, unknown>>,
-    error: null as unknown,
+    error: null as Error | null,
     isPending: false,
     refetch: vi.fn(),
   },
@@ -140,7 +140,12 @@ vi.mock('@/service/console', async (importOriginal) => {
       server.inflight -= 1
     }
   }
-  type Resource = { data: unknown; error: unknown; isPending: boolean; refetch: () => unknown }
+  type Resource = {
+    data: unknown
+    error: Error | null | undefined
+    isPending: boolean
+    refetch: () => unknown
+  }
   const datasource = (name: string, state: Resource) => () =>
     state.isPending
       ? new Promise<never>(() => {})
@@ -173,6 +178,8 @@ vi.mock('@/service/console', async (importOriginal) => {
       [`${space}.sources.bySourceId.syncPolicy.get`]: serviceMock.getSyncPolicy,
       [`${space}.sources.bySourceId.syncPolicy.put`]: serviceMock.updateSyncPolicy,
       [`${space}.sources.post`]: serviceMock.createKfsSource,
+      'website.crawl.post': serviceMock.createCrawl,
+      'website.crawl.status.byJobId.get': serviceMock.getCrawlStatus,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.defaultModel.get': (input) =>
@@ -187,15 +194,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-
-vi.mock('@/service/datasets', () => ({
-  checkFirecrawlTaskStatus: serviceMock.getCrawlStatus,
-  checkJinaReaderTaskStatus: serviceMock.getCrawlStatus,
-  checkWatercrawlTaskStatus: serviceMock.getCrawlStatus,
-  createFirecrawlTask: serviceMock.createCrawl,
-  createJinaReaderTask: serviceMock.createCrawl,
-  createWatercrawlTask: serviceMock.createCrawl,
-}))
 
 const firecrawlDatasourcePlugin = {
   declaration: {
@@ -627,6 +625,10 @@ const workspacePermissions = (datasetKeys: string[]) => ({
   workspace: { permission_keys: [] },
 })
 
+function uploadInput() {
+  return document.querySelector<HTMLInputElement>('input[type="file"]')!
+}
+
 async function renderPage(
   queryClient = createConsoleQueryClient(),
   { preloadMembers = true }: { preloadMembers?: boolean } = {},
@@ -1042,6 +1044,7 @@ describe('CreateKnowledgePage', () => {
     })
   })
 
+  // spec: knowledge-spaces/name-of-41-characters
   it('keeps a 41-character name visible, identifies the field, and blocks the request', async () => {
     const user = userEvent.setup()
     const invalidName = '知'.repeat(41)
@@ -1068,6 +1071,7 @@ describe('CreateKnowledgePage', () => {
     await waitFor(() => expect(serviceMock.create).toHaveBeenCalledOnce())
   })
 
+  // spec: knowledge-spaces/name-made-only-of-spaces
   it('rejects a whitespace-only name and submits trimmed fields after correction', async () => {
     const user = userEvent.setup()
     await renderPage()
@@ -1094,6 +1098,7 @@ describe('CreateKnowledgePage', () => {
     )
   })
 
+  // spec: knowledge-spaces/description-at-the-boundary
   it('blocks an overlong description and accepts its Unicode boundary after correction', async () => {
     const user = userEvent.setup()
     await renderPage()
@@ -1120,6 +1125,7 @@ describe('CreateKnowledgePage', () => {
     )
   })
 
+  // spec: knowledge-spaces/create-an-empty-knowledge-base
   it('creates a private empty knowledge space, invalidates the list, and navigates', async () => {
     const user = userEvent.setup()
     const queryClient = createConsoleQueryClient()
@@ -1172,6 +1178,7 @@ describe('CreateKnowledgePage', () => {
     )
   })
 
+  // spec: knowledge-spaces/creator-who-may-configure-access-under-role-based-access-control
   it('creates the default all-members visibility atomically', async () => {
     const user = userEvent.setup()
     await renderPage()
@@ -1189,6 +1196,7 @@ describe('CreateKnowledgePage', () => {
     })
   })
 
+  // spec: knowledge-spaces/selected-members-without-a-selection
   it('requires another member and creates partial access in the same request, retaining it on retry', async () => {
     const user = userEvent.setup()
     serviceMock.create.mockRejectedValueOnce(createHttpError(new Response(null, { status: 503 })))
@@ -1200,9 +1208,9 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createTitle' })).toBeDisabled()
     expect(serviceMock.create).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: /Alice alice@example.com/ }))
-    expect(screen.getByRole('button', { name: /Alice alice@example.com/ })).toHaveAttribute(
-      'aria-pressed',
+    await user.click(screen.getByRole('option', { name: /Alice alice@example.com/ }))
+    expect(screen.getByRole('option', { name: /Alice alice@example.com/ })).toHaveAttribute(
+      'aria-selected',
       'true',
     )
     expect(screen.queryByText('knowledgeSettings.settings.membersRequired')).not.toBeInTheDocument()
@@ -1223,12 +1231,13 @@ describe('CreateKnowledgePage', () => {
     expect(routerMock.replace).toHaveBeenCalled()
   })
 
+  // spec: knowledge-spaces/switching-back-to-private
   it('does not grant selected members when switching back to private access', async () => {
     const user = userEvent.setup()
     await renderPage()
     await fillRequiredFields(user)
     await choosePermission(user, 'datasetSettings.form.permissionsInvitedMembers')
-    await user.click(screen.getByRole('button', { name: /Alice alice@example.com/ }))
+    await user.click(screen.getByRole('option', { name: /Alice alice@example.com/ }))
     await user.click(
       screen.getByRole('radio', { name: /datasetSettings\.form\.permissionsOnlyMe/ }),
     )
@@ -1248,9 +1257,10 @@ describe('CreateKnowledgePage', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
     await choosePermission(user, 'datasetSettings.form.permissionsInvitedMembers')
-    expect(screen.getByRole('button', { name: /Alice alice@example.com/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Alice alice@example.com/ })).toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/workspace-without-role-based-access-control
   it('keeps the legacy private default editable when RBAC is disabled', async () => {
     const user = userEvent.setup()
     permissionStateMock.keys = []
@@ -1274,6 +1284,7 @@ describe('CreateKnowledgePage', () => {
     })
   })
 
+  // spec: knowledge-spaces/creator-without-access-configuration-permission
   it('forces RBAC users without access-config permission to create a private space', async () => {
     const user = userEvent.setup()
     permissionStateMock.keys = []
@@ -1295,6 +1306,7 @@ describe('CreateKnowledgePage', () => {
     })
   })
 
+  // spec: knowledge-spaces/double-submission
   it('prevents duplicate pending submissions', async () => {
     const user = userEvent.setup()
     let resolveCreate: (value: typeof createdKnowledge) => void = () => undefined
@@ -1317,6 +1329,8 @@ describe('CreateKnowledgePage', () => {
     resolveCreate(createdKnowledge)
   })
 
+  // spec: knowledge-spaces/fields-are-locked-after-submission
+  // spec: knowledge-spaces/other-failure
   it('keeps the same idempotency key for a safe retry after failure', async () => {
     const user = userEvent.setup()
     serviceMock.create.mockRejectedValueOnce(new Error('upstream unavailable'))
@@ -1334,6 +1348,7 @@ describe('CreateKnowledgePage', () => {
     )
   })
 
+  // spec: knowledge-spaces/workspace-has-no-default-rerank-model
   it('requires missing defaults to be selected before creating an empty knowledge base', async () => {
     const user = userEvent.setup()
     serviceMock.getDefaultModel.mockResolvedValue({ data: null })
@@ -1351,6 +1366,7 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByText('knowledgeSettings.settings.rerankModelRequired')).toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/model-catalogue-fails-to-load
   it('keeps the draft when model loading fails and retries before creation', async () => {
     const user = userEvent.setup()
     serviceMock.getModels.mockRejectedValueOnce(new Error('model service unavailable'))
@@ -1370,6 +1386,7 @@ describe('CreateKnowledgePage', () => {
     await waitFor(() => expect(serviceMock.create).toHaveBeenCalledOnce())
   })
 
+  // spec: knowledge-spaces/models-need-setup-before-the-first-upload
   it('creates the space but prompts for model setup before uploading', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'upload'
@@ -1379,12 +1396,7 @@ describe('CreateKnowledgePage', () => {
     })
     await renderPage()
     await fillRequiredFields(user)
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
-      new File(['content'], 'guide.txt', { type: 'text/plain' }),
-    )
+    await user.upload(uploadInput(), new File(['content'], 'guide.txt', { type: 'text/plain' }))
 
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' }))
 
@@ -1477,9 +1489,7 @@ describe('CreateKnowledgePage', () => {
     serviceMock.upload.mockRejectedValueOnce(new Error('upload unavailable'))
     await renderPage(queryClient)
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
     await waitFor(() =>
@@ -1552,10 +1562,10 @@ describe('CreateKnowledgePage', () => {
       ),
     )
     await renderPage(queryClient)
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', { selector: 'input[type="file"]' }),
-      [new File(['first'], 'first.md'), new File(['second'], 'second.md')],
-    )
+    await user.upload(uploadInput(), [
+      new File(['first'], 'first.md'),
+      new File(['second'], 'second.md'),
+    ])
     await waitFor(() => expect(serviceMock.stageUpload).toHaveBeenCalledTimes(2))
     expect(screen.queryByText('knowledgeCreate.uploadCompleted')).not.toBeInTheDocument()
     await fillRequiredFields(user)
@@ -1584,6 +1594,7 @@ describe('CreateKnowledgePage', () => {
     ])
   })
 
+  // spec: knowledge-spaces/the-response-to-a-successful-creation-is-lost
   it('converges after an atomic creation response is lost', async () => {
     const user = userEvent.setup()
     serviceMock.create.mockRejectedValueOnce(new Error('response lost'))
@@ -1658,14 +1669,11 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByText(/^knowledgeSources\.pagesSelected/)).toHaveTextContent('1')
     await user.click(uploadFiles)
     expect(uploadFiles).toBeChecked()
-    const uploadInput = screen.getByLabelText('knowledgeSpace.uploadFiles', {
-      selector: 'input[type="file"]',
+    const uploadTrigger = screen.getByRole('button', {
+      name: /knowledgeCreate\.uploadDropZoneTitle/,
     })
-    expect(uploadInput).toBeInTheDocument()
-    expect(uploadInput).not.toHaveAttribute('hidden')
-    expect(uploadInput.nextElementSibling).toHaveClass('peer-focus-visible:ring-2')
-    uploadInput.focus()
-    expect(uploadInput).toHaveFocus()
+    await user.tab()
+    expect(uploadTrigger).toHaveFocus()
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' })).toBeDisabled()
   })
 
@@ -1724,6 +1732,7 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createTitle' })).toBeDisabled()
   })
 
+  // spec: knowledge-spaces/upload-start-requested-where-upload-is-unavailable
   it('disables upload before creating a space when direct upload is unavailable', async () => {
     navigationMock.startMode = 'upload'
     systemFeaturesStateMock.uploadEnabled = false
@@ -1752,7 +1761,7 @@ describe('CreateKnowledgePage', () => {
     await renderPage()
 
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', { selector: 'input[type="file"]' }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
 
@@ -1779,7 +1788,7 @@ describe('CreateKnowledgePage', () => {
       .mockResolvedValueOnce(undefined)
     await renderPage()
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', { selector: 'input[type="file"]' }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
     await waitFor(() => expect(serviceMock.stageUpload).toHaveBeenCalledOnce())
@@ -1813,9 +1822,7 @@ describe('CreateKnowledgePage', () => {
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     uploadQuotaMock.mockResolvedValueOnce('taskFailure.documentCountQuotaExceeded')
     await renderPage()
-    const input = screen.getByLabelText('knowledgeSpace.uploadFiles', {
-      selector: 'input[type="file"]',
-    })
+    const input = uploadInput()
     const file = new File(['content'], 'handbook.md', { type: 'text/markdown' })
 
     await user.upload(input, file)
@@ -1841,9 +1848,7 @@ describe('CreateKnowledgePage', () => {
     await renderPage()
 
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
 
@@ -1872,10 +1877,7 @@ describe('CreateKnowledgePage', () => {
       .mockReturnValueOnce('00000000-0000-4000-8000-000000000002')
     serviceMock.upload.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('Quota full'))
     await renderPage()
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', { selector: 'input[type="file"]' }),
-      [new File(['one'], 'one.txt'), new File(['two'], 'two.txt')],
-    )
+    await user.upload(uploadInput(), [new File(['one'], 'one.txt'), new File(['two'], 'two.txt')])
     await fillRequiredFields(user)
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' }))
     await screen.findByRole('alert')
@@ -1896,6 +1898,7 @@ describe('CreateKnowledgePage', () => {
     expect(serviceMock.create).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-spaces/landing-page-per-start-mode
   it('continues from the upload mode after real creation succeeds', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'upload'
@@ -1903,9 +1906,7 @@ describe('CreateKnowledgePage', () => {
 
     expect(screen.getByRole('radio', { name: 'knowledgeSpace.uploadFiles' })).toBeChecked()
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
     await fillRequiredFields(user)
@@ -1924,6 +1925,7 @@ describe('CreateKnowledgePage', () => {
     expect(uploadQuotaMock).toHaveBeenCalled()
   })
 
+  // spec: knowledge-spaces/upload-mode-with-staged-files
   it('shows the model cost notice beside the upload action without starting processing', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'upload'
@@ -1938,9 +1940,7 @@ describe('CreateKnowledgePage', () => {
     )
 
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
     expect(await screen.findByText(/knowledgeSpace\.modelCost\.uploadSummary/)).toBeVisible()
@@ -1969,9 +1969,7 @@ describe('CreateKnowledgePage', () => {
     try {
       await renderPage()
       await user.upload(
-        screen.getByLabelText('knowledgeSpace.uploadFiles', {
-          selector: 'input[type="file"]',
-        }),
+        uploadInput(),
         new File(['content'], 'handbook.md', { type: 'text/markdown' }),
       )
 
@@ -2994,6 +2992,7 @@ describe('CreateKnowledgePage', () => {
     expect(serviceMock.create.mock.calls[0]?.[0].body.initial_source.selection).toHaveLength(200)
   })
 
+  // spec: knowledge-spaces/source-mode-without-a-complete-selection
   it('requires a selected website preview page before creating with an initial source', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'source'
@@ -3024,6 +3023,7 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createTitle' })).toBeEnabled()
   })
 
+  // spec: knowledge-spaces/upload-mode-without-a-valid-file
   it('keeps an invalid upload visible and prevents creating the knowledge space', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'upload'
@@ -3031,12 +3031,7 @@ describe('CreateKnowledgePage', () => {
     await fillRequiredFields(user)
     const oversizedFile = new File(['content'], 'oversized.pdf', { type: 'application/pdf' })
     Object.defineProperty(oversizedFile, 'size', { value: 16 * 1024 * 1024 })
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
-      oversizedFile,
-    )
+    await user.upload(uploadInput(), oversizedFile)
 
     expect(screen.getByText('oversized.pdf')).toBeInTheDocument()
     expect(
@@ -3047,29 +3042,38 @@ describe('CreateKnowledgePage', () => {
     expect(serviceMock.create).not.toHaveBeenCalled()
   })
 
-  it.each(['sandbox', 'professional', 'team'])(
-    'shows the upload rules before file selection for the %s plan',
+  const prepareUploadRulesForPlan = async (plan: string) => {
+    navigationMock.startMode = 'upload'
+    systemFeaturesStateMock.deploymentEdition = 'CLOUD'
+    uploadPlanMock.plan = plan
+    await renderPage()
+    expect(serviceMock.stageUpload).not.toHaveBeenCalled()
+    expect(screen.getByText(/knowledgeSpace\.documentUploadFormats:.*"size":15/)).toBeVisible()
+  }
+
+  it('shows the upload rules and upgrade notice before file selection for the sandbox plan', async () => {
+    await prepareUploadRulesForPlan('sandbox')
+    const title = screen.getByText('billing.upgrade.uploadMultiplePages.title')
+    expect(title).toBeVisible()
+    const notice = title.parentElement!.parentElement!
+    expect(
+      within(notice).getByText(
+        /datasetCreation\.stepOne\.uploader\.tip:.*"size":15.*"batchCount":1/,
+      ),
+    ).toBeVisible()
+    expect(
+      within(notice).getByRole('button', { name: 'billing.triggerLimitModal.upgrade' }),
+    ).toBeVisible()
+    expect(notice).not.toHaveTextContent('50')
+  })
+
+  it.each(['professional', 'team'])(
+    'shows the upload rules without the upgrade notice before file selection for the %s plan',
     async (plan) => {
-      navigationMock.startMode = 'upload'
-      systemFeaturesStateMock.deploymentEdition = 'CLOUD'
-      uploadPlanMock.plan = plan
-      await renderPage()
-      expect(serviceMock.stageUpload).not.toHaveBeenCalled()
-      expect(screen.getByText(/knowledgeSpace\.documentUploadFormats:.*"size":15/)).toBeVisible()
-      const title = screen.queryByText('billing.upgrade.uploadMultiplePages.title')
-      if (plan === 'sandbox') {
-        expect(title).toBeVisible()
-        const notice = title!.parentElement!.parentElement!
-        expect(
-          within(notice).getByText(
-            /datasetCreation\.stepOne\.uploader\.tip:.*"size":15.*"batchCount":1/,
-          ),
-        ).toBeVisible()
-        expect(
-          within(notice).getByRole('button', { name: 'billing.triggerLimitModal.upgrade' }),
-        ).toBeVisible()
-        expect(notice).not.toHaveTextContent('50')
-      } else expect(title).not.toBeInTheDocument()
+      await prepareUploadRulesForPlan(plan)
+      expect(
+        screen.queryByText('billing.upgrade.uploadMultiplePages.title'),
+      ).not.toBeInTheDocument()
     },
   )
 
@@ -3080,15 +3084,13 @@ describe('CreateKnowledgePage', () => {
     uploadPlanMock.plan = 'sandbox'
     await renderPage()
     await fillRequiredFields(user)
-    const input = screen.getByLabelText('knowledgeSpace.uploadFiles', {
-      selector: 'input[type="file"]',
-    })
+    const input = uploadInput()
     expect(input).not.toHaveAttribute('multiple')
     const files = [new File(['one'], 'one.md'), new File(['two'], 'two.md')]
     if (entry === 'picker') fireEvent.change(input, { target: { files } })
     else
-      fireEvent.drop(screen.getByText('knowledgeCreate.uploadDropZoneTitle').closest('label')!, {
-        dataTransfer: { files },
+      fireEvent.drop(screen.getByRole('button', { name: /knowledgeCreate\.uploadDropZoneTitle/ }), {
+        dataTransfer: { types: ['Files'], files },
       })
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'datasetCreation.stepOne.uploader.validation.filesNumber',
@@ -3098,6 +3100,25 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' })).toBeDisabled()
   })
 
+  it('lists supported and unsupported files from one drop together', async () => {
+    const user = userEvent.setup()
+    navigationMock.startMode = 'upload'
+    await renderPage()
+    await fillRequiredFields(user)
+    fireEvent.drop(screen.getByRole('button', { name: /knowledgeCreate\.uploadDropZoneTitle/ }), {
+      dataTransfer: {
+        types: ['Files'],
+        files: [new File(['ok'], 'ok.md'), new File(['bad'], 'bad.exe')],
+      },
+    })
+
+    expect(await screen.findByText('ok.md')).toBeInTheDocument()
+    expect(screen.getByText('bad.exe')).toBeInTheDocument()
+    expect(
+      screen.getByText(/knowledgeSpace\.documentUploadExclusion\.fileType/),
+    ).toBeInTheDocument()
+  })
+
   it('allows one Sandbox file and blocks accumulated selections before staging', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'upload'
@@ -3105,9 +3126,7 @@ describe('CreateKnowledgePage', () => {
     uploadPlanMock.plan = 'sandbox'
     await renderPage()
     await fillRequiredFields(user)
-    const input = screen.getByLabelText('knowledgeSpace.uploadFiles', {
-      selector: 'input[type="file"]',
-    })
+    const input = uploadInput()
     await user.upload(input, new File(['one'], 'one.md'))
     await waitFor(() => expect(input).toBeEnabled())
     await user.upload(input, new File(['two'], 'two.md'))
@@ -3133,9 +3152,7 @@ describe('CreateKnowledgePage', () => {
       .mockReturnValueOnce('00000000-0000-4000-8000-000000000003')
     await renderPage(queryClient)
     await fillRequiredFields(user)
-    const input = screen.getByLabelText('knowledgeSpace.uploadFiles', {
-      selector: 'input[type="file"]',
-    })
+    const input = uploadInput()
     const createButton = screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' })
     await user.upload(input, [
       new File(['one'], 'one.md'),
@@ -3189,9 +3206,7 @@ describe('CreateKnowledgePage', () => {
         }),
     )
     await renderPage()
-    const input = screen.getByLabelText('knowledgeSpace.uploadFiles', {
-      selector: 'input[type="file"]',
-    })
+    const input = uploadInput()
     fireEvent.change(input, { target: { files: [new File(['one'], 'one.md')] } })
     fireEvent.change(input, { target: { files: [new File(['two'], 'two.md')] } })
     await act(async () => resolveQuota(undefined))
@@ -3210,9 +3225,7 @@ describe('CreateKnowledgePage', () => {
       .mockReturnValueOnce('00000000-0000-4000-8000-000000000002')
     await renderPage()
     await fillRequiredFields(user)
-    const input = screen.getByLabelText('knowledgeSpace.uploadFiles', {
-      selector: 'input[type="file"]',
-    })
+    const input = uploadInput()
     expect(input).toHaveAttribute('multiple')
     await user.upload(input, [new File(['one'], 'one.md'), new File(['two'], 'two.md')])
     await waitFor(() => expect(input).toBeEnabled())
@@ -3221,40 +3234,40 @@ describe('CreateKnowledgePage', () => {
     await waitFor(() => expect(serviceMock.upload).toHaveBeenCalledTimes(2))
   })
 
-  it.each([
-    ['sandbox', 0],
-    ['sandbox', 1],
-    ['professional', 0],
-    ['professional', 1],
-  ] as const)(
-    'enforces the %s 15MB creation boundary despite legacy 50MB configuration with %s extra bytes',
-    async (plan, extraBytes) => {
-      const user = userEvent.setup()
-      navigationMock.startMode = 'upload'
-      systemFeaturesStateMock.deploymentEdition = 'CLOUD'
-      uploadPlanMock.plan = plan
-      await renderPage()
-      await fillRequiredFields(user)
-      const file = new File(['content'], 'boundary.pdf', { type: 'application/pdf' })
-      Object.defineProperty(file, 'size', { value: 15 * 1024 * 1024 + extraBytes })
-      await user.upload(
-        screen.getByLabelText('knowledgeSpace.uploadFiles', { selector: 'input[type="file"]' }),
-        file,
-      )
-      if (extraBytes) {
-        expect(serviceMock.stageUpload).not.toHaveBeenCalled()
+  const uploadCreationBoundaryFile = async (plan: string, extraBytes: number) => {
+    const user = userEvent.setup()
+    navigationMock.startMode = 'upload'
+    systemFeaturesStateMock.deploymentEdition = 'CLOUD'
+    uploadPlanMock.plan = plan
+    await renderPage()
+    await fillRequiredFields(user)
+    const file = new File(['content'], 'boundary.pdf', { type: 'application/pdf' })
+    Object.defineProperty(file, 'size', { value: 15 * 1024 * 1024 + extraBytes })
+    await user.upload(uploadInput(), file)
+  }
+
+  it.each(['sandbox', 'professional'] as const)(
+    'allows the %s 15MB creation boundary despite legacy 50MB configuration',
+    async (plan) => {
+      await uploadCreationBoundaryFile(plan, 0)
+      await waitFor(() => expect(serviceMock.stageUpload).toHaveBeenCalledTimes(1))
+      await waitFor(() =>
         expect(
           screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' }),
-        ).toBeDisabled()
-        expect(screen.getByText(/knowledgeSpace\.documentUploadExclusion\.fileSize/)).toBeVisible()
-      } else {
-        await waitFor(() => expect(serviceMock.stageUpload).toHaveBeenCalledTimes(1))
-        await waitFor(() =>
-          expect(
-            screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' }),
-          ).toBeEnabled(),
-        )
-      }
+        ).toBeEnabled(),
+      )
+    },
+  )
+
+  it.each(['sandbox', 'professional'] as const)(
+    'rejects the %s 15MB+1 creation boundary despite legacy 50MB configuration',
+    async (plan) => {
+      await uploadCreationBoundaryFile(plan, 1)
+      expect(serviceMock.stageUpload).not.toHaveBeenCalled()
+      expect(
+        screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' }),
+      ).toBeDisabled()
+      expect(screen.getByText(/knowledgeSpace\.documentUploadExclusion\.fileSize/)).toBeVisible()
     },
   )
 
@@ -3266,10 +3279,7 @@ describe('CreateKnowledgePage', () => {
     const file = new File(['content'], 'handbook.pdf', { type: 'application/pdf' })
     Object.defineProperty(file, 'size', { value: 16 * 1024 * 1024 })
     expect(screen.getByText(/knowledgeSpace\.documentUploadFormats:.*"size":15/)).toBeVisible()
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', { selector: 'input[type="file"]' }),
-      file,
-    )
+    await user.upload(uploadInput(), file)
     expect(serviceMock.stageUpload).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' })).toBeDisabled()
     expect(
@@ -3284,12 +3294,7 @@ describe('CreateKnowledgePage', () => {
     await fillRequiredFields(user)
     const emptyFile = new File([], 'empty.txt', { type: 'text/plain' })
 
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
-      emptyFile,
-    )
+    await user.upload(uploadInput(), emptyFile)
 
     expect(screen.getByText('empty.txt')).toBeInTheDocument()
     expect(screen.getByText('knowledgeSpace.documentUploadExclusion.fileEmpty')).toBeInTheDocument()
@@ -3310,12 +3315,7 @@ describe('CreateKnowledgePage', () => {
     const emptyFile = new File([], 'empty.txt', { type: 'text/plain' })
     const oneByteFile = new File(['x'], 'one-byte.txt', { type: 'text/plain' })
 
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
-      [emptyFile, oneByteFile],
-    )
+    await user.upload(uploadInput(), [emptyFile, oneByteFile])
 
     expect(screen.getByText('empty.txt')).toBeInTheDocument()
     expect(screen.getByText(/knowledgeCreate\.selectedFiles:.*"total":2.*"valid":1/)).toBeVisible()
@@ -3351,19 +3351,14 @@ describe('CreateKnowledgePage', () => {
     serviceMock.upload.mockImplementation(() => new Promise(() => {}))
     await renderPage()
     await fillRequiredFields(user)
-    fireEvent.change(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
-      {
-        target: {
-          files: [
-            new File(['content'], 'handbook.md', { type: 'text/markdown' }),
-            new File(['content'], 'policy.pdf', { type: 'application/pdf' }),
-          ],
-        },
+    fireEvent.change(uploadInput(), {
+      target: {
+        files: [
+          new File(['content'], 'handbook.md', { type: 'text/markdown' }),
+          new File(['content'], 'policy.pdf', { type: 'application/pdf' }),
+        ],
       },
-    )
+    })
     const queue = await screen.findByRole('list', { name: 'knowledgeSpace.uploadFiles' })
     const handbookRow = within(queue).getByText('handbook.md').closest('li')
     const policyRow = within(queue).getByText('policy.pdf').closest('li')
@@ -3410,9 +3405,7 @@ describe('CreateKnowledgePage', () => {
     await renderPage()
     await fillRequiredFields(user)
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
 
@@ -3446,12 +3439,7 @@ describe('CreateKnowledgePage', () => {
     const open = vi.spyOn(globalThis, 'open').mockReturnValue(null)
     await renderPage()
 
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
-      file,
-    )
+    await user.upload(uploadInput(), file)
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.preview' }))
 
     const preview = await screen.findByRole('dialog', { name: 'handbook.md' })
@@ -3467,9 +3455,7 @@ describe('CreateKnowledgePage', () => {
     await renderPage()
     await fillRequiredFields(user)
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
 
@@ -3541,15 +3527,14 @@ describe('CreateKnowledgePage', () => {
     expect(event.defaultPrevented).toBe(false)
   })
 
+  // spec: knowledge-spaces/closing-after-the-knowledge-base-exists
   it('leaves a partially created knowledge space without confirmation', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'upload'
     serviceMock.upload.mockRejectedValueOnce(new Error('upload unavailable'))
     await renderPage()
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
     await fillRequiredFields(user)
