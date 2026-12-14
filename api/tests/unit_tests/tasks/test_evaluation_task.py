@@ -2012,7 +2012,6 @@ def test_execute_agent_target_persists_backend_checkpoint_and_terminal_result(
     )
     runtime_request = AgentAppRuntimeRequest(
         request=CreateRunRequest(composition=RunComposition(layers=[])),
-        redacted_request={},
         metadata={},
         binding_id=binding_id,
     )

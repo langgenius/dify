@@ -34,7 +34,7 @@ from clients.agent_backend import (
     AgentBackendAgentAppRunInput,
     AgentBackendModelConfig,
     AgentBackendRunRequestBuilder,
-    redact_for_agent_backend_log,
+    redact_run_request_for_log,
 )
 from configs import dify_config
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
@@ -112,11 +112,15 @@ class AgentAppRuntimeRequest:
     """
 
     request: CreateRunRequest
-    redacted_request: dict[str, Any]
     metadata: dict[str, Any]
     binding_id: str
     available_tools: tuple[AgentAppRuntimeToolDefinition, ...] = ()
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+
+    @property
+    def redacted_request(self) -> dict[str, Any]:
+        """Redact the current request on demand so normal turns never copy the session history for logs."""
+        return redact_run_request_for_log(self.request)
 
 
 class AgentAppRuntimeRequestBuilder:
@@ -251,10 +255,8 @@ class AgentAppRuntimeRequestBuilder:
                 metadata=metadata,
             )
         )
-        redacted = cast(dict[str, Any], redact_for_agent_backend_log(request))
         return AgentAppRuntimeRequest(
             request=request,
-            redacted_request=redacted,
             metadata=metadata,
             binding_id=context.binding_id,
             tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},

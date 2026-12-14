@@ -519,6 +519,15 @@ def _workflow_user_prompt(result) -> str:
     return cast(str, layer["config"]["user"])
 
 
+def test_retry_redacts_the_current_request_only_when_read() -> None:
+    """Diagnostics requested for a retry must mask metadata added after the build."""
+    result = WorkflowAgentRuntimeRequestBuilder().build(replace(_context(), attempt=1))
+    result.request.metadata["access_token"] = "private"
+
+    assert result.redacted_request["metadata"]["access_token"] == "[REDACTED]"
+    assert result.request.metadata["access_token"] == "private"
+
+
 def test_retry_builds_safe_feedback_and_passes_explicit_reservations() -> None:
     context = _context()
     failure = FailedOutput(

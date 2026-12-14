@@ -315,6 +315,14 @@ def _snapshot_for_layer_names(layer_names: list[str]) -> SessionSnapshot:
 
 
 class TestAgentAppRuntimeRequestBuilder:
+    def test_redaction_reads_current_request_without_changing_it(self) -> None:
+        """A credential added after preparation must be masked when diagnostics are requested."""
+        result = AgentAppRuntimeRequestBuilder().build(_ctx(_soul_with_model()))
+        result.request.metadata["access_token"] = "private"
+
+        assert result.redacted_request["metadata"]["access_token"] == "[REDACTED]"
+        assert result.request.metadata["access_token"] == "private"
+
     def test_build_maps_soul_to_run_request(self, model_context_window_calls: list[tuple[object, str, str]]):
         builder = AgentAppRuntimeRequestBuilder(
             dify_tools_builder=_NoToolsBuilder(),  # type: ignore[arg-type]
