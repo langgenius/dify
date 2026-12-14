@@ -1,109 +1,154 @@
 """ResourceAccessService.whitelist_config adds the auto-include policy name for the confirmation dialog."""
 
 from dataclasses import dataclass, field
-from unittest.mock import MagicMock
+from typing import override
 
 import pytest
+from pydantic import JsonValue
 
 from configs import dify_config
 from machinery.context import RequestContext
+from services.enterprise.base import EnterpriseRequest
 from services.rbac import contracts as dto
 from services.rbac.gateways import DeploymentRBACSettings
-from services.rbac.resources import ResourceAccessService
+from tests.helpers.unit.rbac_fakes import RBACDomain, RBACTransport
 
 CONTEXT = RequestContext("request", None, "actor", "workspace")
+POLICIES_ENDPOINT = "/rbac/access-policies"
 
 
-def _policy(policy_key: str, name: str) -> dto.AccessPolicy:
-    return dto.AccessPolicy(id=f"id-{policy_key}", resource_type="app", policy_key=policy_key, name=name)
+def _policy(policy_key: str, name: str) -> dict[str, JsonValue]:
+    return {"id": f"id-{policy_key}", "resource_type": "app", "policy_key": policy_key, "name": name}
 
 
 @dataclass
-class _Settings:
-    policy_key: str | None
-    kinds: list[dto.RBACResourceType] = field(default_factory=list)
+class _PagedTransport(RBACTransport):
+    """Answers the access-policies endpoint page by page and other endpoints like RBACTransport."""
 
-    def auto_include_policy_key(self, kind: dto.RBACResourceType) -> str | None:
-        self.kinds.append(kind)
-        return self.policy_key
+    policy_pages: list[JsonValue] = field(default_factory=list)
+
+    @override
+    def send(
+        self,
+        method: str,
+        endpoint: str,
+        *,
+        tenant_id: str,
+        account_id: str | None,
+        json: dict[str, object] | None,
+        params: dict[str, object] | None,
+        timeout: float,
+    ) -> JsonValue:
+        response = super().send(
+            method, endpoint, tenant_id=tenant_id, account_id=account_id, json=json, params=params, timeout=timeout
+        )
+        if endpoint != POLICIES_ENDPOINT:
+            return response
+        page = int(str((params or {}).get("page_number", 1)))
+        return self.policy_pages[page - 1]
+
+    @property
+    def policy_requests(self) -> list[dict[str, object] | None]:
+        return [request.params for request in self.requests if request.endpoint == POLICIES_ENDPOINT]
 
 
-def _service(policies: MagicMock, settings: _Settings, *, enabled: bool = True) -> ResourceAccessService:
-    resource = MagicMock()
-    resource.whitelist_config.return_value = dto.ResourceWhitelistConfig(automatic_include_workspace_members=enabled)
-    clients = MagicMock()
-    clients.resource.return_value = resource
-    return ResourceAccessService(
-        clients=clients,
-        members=MagicMock(),
-        apps=MagicMock(),
-        datasets=MagicMock(),
-        initializer=MagicMock(),
-        policies=policies,
-        settings=settings,
-    )
+def _page(policy: dict[str, JsonValue], page: int, total_pages: int) -> JsonValue:
+    return {"data": [policy], "pagination": {"current_page": page, "total_pages": total_pages}}
 
 
-def test_whitelist_config_has_no_policy_name_for_the_default_policy() -> None:
-    policies = MagicMock()
-    settings = _Settings(policy_key=None)
+def _use(transport: RBACTransport, monkeypatch: pytest.MonkeyPatch) -> RBACTransport:
+    monkeypatch.setattr(EnterpriseRequest, "send_inner_rbac_request", transport.send)
+    return transport
 
-    result = _service(policies, settings).whitelist_config(CONTEXT, dto.RBACResourceType.APP, "app", language="ja-JP")
+
+def _whitelist_responses(enabled: bool) -> dict[str, JsonValue]:
+    config: JsonValue = {"account_ids": [], "automatic_include_workspace_members": enabled}
+    return {f"/rbac/{segment}/whitelist": config for segment in ("apps", "datasets", "agents")}
+
+
+def test_whitelist_config_has_no_policy_name_for_the_default_policy(
+    rbac_domain: RBACDomain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dify_config, "RBAC_AUTO_INCLUDE_APP_ACCESS_POLICY_KEY", "default")
+    transport = _use(RBACTransport(responses=_whitelist_responses(True)), monkeypatch)
+
+    result = rbac_domain.rbac.resources.whitelist_config(CONTEXT, dto.RBACResourceType.APP, "app", language="ja-JP")
 
     assert result.automatic_include_workspace_members is True
     assert result.automatic_include_access_policy_name is None
-    assert settings.kinds == [dto.RBACResourceType.APP]
-    policies.list.assert_not_called()
+    assert [request.endpoint for request in transport.requests] == ["/rbac/apps/whitelist"]
 
 
 @pytest.mark.parametrize("enabled", [True, False])
-def test_whitelist_config_returns_the_localized_name_of_the_configured_policy(enabled: bool) -> None:
-    policies = MagicMock()
-    policies.list.side_effect = [
-        dto.Paginated[dto.AccessPolicy](
-            data=[_policy("app.full_control", "Full Control")],
-            pagination=dto.Pagination(current_page=1, total_pages=2),
-        ),
-        dto.Paginated[dto.AccessPolicy](
-            data=[_policy("app.can_preview", "アプリをプレビュー")],
-            pagination=dto.Pagination(current_page=2, total_pages=2),
-        ),
-    ]
+def test_whitelist_config_returns_the_localized_name_of_the_configured_policy(
+    rbac_domain: RBACDomain, monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    monkeypatch.setattr(dify_config, "RBAC_AUTO_INCLUDE_DATASET_ACCESS_POLICY_KEY", "app.can_preview")
+    transport = _PagedTransport(
+        responses=_whitelist_responses(enabled),
+        policy_pages=[
+            _page(_policy("app.full_control", "Full Control"), 1, 2),
+            _page(_policy("app.can_preview", "アプリをプレビュー"), 2, 2),
+        ],
+    )
+    _use(transport, monkeypatch)
 
-    result = _service(policies, _Settings(policy_key="app.can_preview"), enabled=enabled).whitelist_config(
+    result = rbac_domain.rbac.resources.whitelist_config(
         CONTEXT, dto.RBACResourceType.DATASET, "dataset", language="ja-JP"
     )
 
     assert result.automatic_include_workspace_members is enabled
     assert result.automatic_include_access_policy_name == "アプリをプレビュー"
-    assert [call.kwargs["options"].page_number for call in policies.list.call_args_list] == [1, 2]
-    first_call = policies.list.call_args_list[0]
-    assert first_call.args == ("workspace", "actor")
-    assert first_call.kwargs["resource_type"] == dto.RBACResourceType.DATASET
-    assert first_call.kwargs["language"] == "ja-JP"
+    assert transport.policy_requests == [
+        {"resource_type": "dataset", "page_number": 1, "language": "ja-JP"},
+        {"resource_type": "dataset", "page_number": 2, "language": "ja-JP"},
+    ]
+    assert {request.account_id for request in transport.requests} == {"actor"}
 
 
-def test_whitelist_config_has_no_policy_name_when_the_configured_key_is_missing() -> None:
-    policies = MagicMock()
-    policies.list.return_value = dto.Paginated[dto.AccessPolicy](
-        data=[_policy("app.full_control", "Full Control")], pagination=None
+def test_whitelist_config_has_no_policy_name_when_the_configured_key_is_missing(
+    rbac_domain: RBACDomain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dify_config, "RBAC_AUTO_INCLUDE_APP_ACCESS_POLICY_KEY", "app.can_preview")
+    transport = _PagedTransport(
+        responses=_whitelist_responses(True), policy_pages=[{"data": [_policy("app.full_control", "Full Control")]}]
     )
+    _use(transport, monkeypatch)
 
-    result = _service(policies, _Settings(policy_key="app.can_preview")).whitelist_config(
-        CONTEXT, dto.RBACResourceType.APP, "app", language=None
-    )
+    result = rbac_domain.rbac.resources.whitelist_config(CONTEXT, dto.RBACResourceType.APP, "app", language=None)
 
     assert result.automatic_include_access_policy_name is None
-    policies.list.assert_called_once()
+    assert len(transport.policy_requests) == 1
 
 
-def test_whitelist_config_still_succeeds_when_the_policy_lookup_fails() -> None:
-    policies = MagicMock()
-    policies.list.side_effect = RuntimeError("rbac unavailable")
+def test_whitelist_config_still_succeeds_when_the_policy_lookup_fails(
+    rbac_domain: RBACDomain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dify_config, "RBAC_AUTO_INCLUDE_AGENT_ACCESS_POLICY_KEY", "agent.can_view")
 
-    result = _service(policies, _Settings(policy_key="app.can_preview")).whitelist_config(
-        CONTEXT, dto.RBACResourceType.AGENT, "agent", language=None
-    )
+    @dataclass
+    class _PolicyLookupFails(RBACTransport):
+        @override
+        def send(
+            self,
+            method: str,
+            endpoint: str,
+            *,
+            tenant_id: str,
+            account_id: str | None,
+            json: dict[str, object] | None,
+            params: dict[str, object] | None,
+            timeout: float,
+        ) -> JsonValue:
+            if endpoint == POLICIES_ENDPOINT:
+                raise RuntimeError("rbac unavailable")
+            return super().send(
+                method, endpoint, tenant_id=tenant_id, account_id=account_id, json=json, params=params, timeout=timeout
+            )
+
+    _use(_PolicyLookupFails(responses=_whitelist_responses(True)), monkeypatch)
+
+    result = rbac_domain.rbac.resources.whitelist_config(CONTEXT, dto.RBACResourceType.AGENT, "agent", language=None)
 
     assert result.automatic_include_workspace_members is True
     assert result.automatic_include_access_policy_name is None
