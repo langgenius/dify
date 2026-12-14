@@ -10,8 +10,9 @@ import type {
 import type { ComponentType } from 'react'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
 import { zConsentSection, zGrantScope, zReach } from '@dify/contracts/api/console/mcp/zod.gen'
-import { Alert, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
-import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
+import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
+import { Button } from '@langgenius/dify-ui/button'
+import { Field, FieldDescription, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
@@ -47,6 +48,8 @@ const MCP_AUTHORIZE_PATH = '/account/mcp/authorize'
 // Where the member sees and disconnects their signed-in agents.
 const ACCOUNT_PATH = '/account'
 const SIGN_IN_LIMIT_REACHED = 'sign_in_limit_reached'
+const WORKSPACE_CHANGED = 'workspace_changed'
+const WRITE_SCOPE = zGrantScope.enum['openapi:write']
 
 type AuthorizationParams = Partial<Record<(typeof MCP_AUTHORIZATION_PARAMS)[number], string>>
 type SectionAnswers = NonNullable<McpAuthorizationPayload['sections']>
@@ -91,6 +94,11 @@ function signInLimit(error: unknown): number | undefined {
       ? details.limit
       : undefined
   return typeof limit === 'number' ? limit : undefined
+}
+
+/** Whether the server refused because the workspace on this page is no longer the active one. */
+function isWorkspaceChanged(error: unknown): boolean {
+  return error instanceof ORPCError && error.code === WORKSPACE_CHANGED
 }
 
 function authorizationParams(searchParams: URLSearchParams): AuthorizationParams {
@@ -168,7 +176,7 @@ type ConsentFormProps = {
 }
 
 function ConsentForm({ described, params, account }: ConsentFormProps) {
-  const { t } = useTranslation(['knowledgeSpace', 'oauth'])
+  const { t } = useTranslation(['knowledgeSpace', 'oauth', 'common'])
   const { client, form, resource, workspace } = described
   const [reach, setReach] = useState<Reach | undefined>(form.reaches[0])
   const [access, setAccess] = useState(0)
@@ -192,9 +200,15 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
   // one-time request must not be answered again while this page is still on screen.
   const decided = decide.isPending || decide.isSuccess
   const answered = form.sections.every((section) => answers[section] !== undefined)
+  // The switch ends in a reload; until then this page still shows the previous workspace.
+  const switching = switchWorkspace.isPending || switchWorkspace.isSuccess
+  const writeNotChosen =
+    described.scopes.includes(WRITE_SCOPE) && resource.scopes.indexOf(WRITE_SCOPE) > access
   const limit = signInLimit(decide.error)
+  const workspaceChanged = isWorkspaceChanged(decide.error)
   const explained =
     limit !== undefined ||
+    workspaceChanged ||
     form.sections.some((section) => CONSENT_SECTIONS[section].explains(decide.error))
   const workspaceList = workspaces.data?.workspaces ?? []
   const labelValues = { workspace: workspace.name }
@@ -262,7 +276,7 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
             >
               <SelectTrigger
                 aria-label={t(($) => $['agents.workspace'])}
-                disabled={switchWorkspace.isPending || decided}
+                disabled={switching || decided}
               >
                 <SelectValue>{workspace.name}</SelectValue>
                 <SelectIcon />
@@ -306,6 +320,11 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
               </FieldItem>
             ))}
           </Fieldset>
+          {writeNotChosen && (
+            <FieldDescription>
+              {t(($) => $['agents.scopeOpenapiWriteRequested'], { client: client.name })}
+            </FieldDescription>
+          )}
         </Field>
       ) : (
         resource.scopes.map((scope) => (
@@ -349,6 +368,18 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
         </Alert>
       )}
 
+      {workspaceChanged && (
+        <Alert type="error">
+          <AlertTitle>{t(($) => $['agents.workspaceChangedTitle'])}</AlertTitle>
+          <AlertDescription>{t(($) => $['agents.workspaceChangedDescription'])}</AlertDescription>
+          <AlertActions>
+            <Button size="small" onClick={() => window.location.reload()}>
+              {t(($) => $['errorBoundary.reloadPage'], { ns: 'common' })}
+            </Button>
+          </AlertActions>
+        </Alert>
+      )}
+
       {decide.isError && !explained && (
         <p role="alert" className="body-xs-regular text-text-destructive">
           {t(($) => $['agents.errorGeneric'])}
@@ -357,20 +388,23 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
 
       <ConsentActions
         allowLabel={t(($) => $['agents.allow'])}
-        allowDisabled={!answered}
+        allowDisabled={!answered || switching || workspaceChanged}
         pending={decided}
         onAllow={() =>
           decide.mutate({
             body: {
               ...params,
               approve: true,
+              workspace_id: workspace.id,
               reach,
               scopes: resource.scopes.slice(0, access + 1),
               sections: answers,
             },
           })
         }
-        onCancel={() => decide.mutate({ body: { ...params, approve: false } })}
+        onCancel={() =>
+          decide.mutate({ body: { ...params, approve: false, workspace_id: workspace.id } })
+        }
       />
     </div>
   )

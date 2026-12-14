@@ -60,6 +60,13 @@ class SignInLimitReachedError(AuthorizationServerError):
         )
 
 
+class WorkspaceChangedError(AuthorizationServerError):
+    """The member approved for a workspace that is no longer the active one, so the page showed another."""
+
+    def __init__(self) -> None:
+        super().__init__("workspace_changed", "Your workspace changed. Reload the page and review the request again.")
+
+
 class InvalidAuthorizationRequestError(AuthorizationServerError):
     """An authorization request or consent answer the server or the resource cannot accept."""
 

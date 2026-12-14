@@ -5232,6 +5232,7 @@ export default interface Resources {
     'agents.saveChanges': 'Save changes'
     'agents.scopeOpenapiRead': 'Read-only'
     'agents.scopeOpenapiWrite': 'Read and write'
+    'agents.scopeOpenapiWriteRequested': "{{client}} asked for read and write access. With read-only, it can't make changes or read API keys."
     'agents.selectAll': 'Select all'
     'agents.selectedCount': '{{selected}} of {{total}} selected'
     'agents.signInLimitDescription': 'Disconnect one before connecting another.'
@@ -5245,6 +5246,8 @@ export default interface Resources {
     'agents.tokenNamePlaceholder': 'e.g. Local development'
     'agents.unavailable': "Agent connections aren't available on this deployment."
     'agents.workspace': 'Workspace'
+    'agents.workspaceChangedDescription': 'Reload this page to check which workspace the agent will use.'
+    'agents.workspaceChangedTitle': 'Your workspace has changed'
     'agents.workspaceDisabled': "An admin has turned off agent connections for this workspace. Existing connections stop working until it's turned back on."
     'agents.workspaceTitle': 'Workspace access'
     apiAccessActive: 'Active'

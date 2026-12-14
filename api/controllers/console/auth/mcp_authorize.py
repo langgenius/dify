@@ -107,6 +107,7 @@ class McpAuthorizationQuery(BaseModel):
 
 class McpAuthorizationPayload(McpAuthorizationQuery):
     approve: bool
+    workspace_id: str = Field(description="The workspace the page showed; refused unless it is still the active one")
     reach: Reach | None = Field(default=None, description="Absent: this workspace")
     scopes: list[str] | None = Field(default=None, max_length=16, description="Absent: the server's least access")
     sections: dict[ConsentSection, KnowledgeBasesConsentAnswer] = Field(
@@ -116,6 +117,7 @@ class McpAuthorizationPayload(McpAuthorizationQuery):
     def consent_answer(self) -> ConsentAnswer:
         return ConsentAnswer(
             approve=self.approve,
+            workspace_id=self.workspace_id,
             reach=self.reach,
             scopes=None if self.scopes is None else tuple(self.scopes),
             sections={section: answer.model_dump(mode="json") for section, answer in self.sections.items()},

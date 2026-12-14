@@ -50,7 +50,7 @@ def test_a_consent_answer_without_reach_or_scopes_means_this_workspace_and_read_
 @pytest.mark.parametrize("scopes", [["knowledge:read"], []])
 def test_a_scope_the_server_does_not_offer_is_refused_not_widened(world: World, scopes: list[str]) -> None:
     with pytest.raises(AuthorizationServerError) as refused:
-        decide(world, client_id=register(world), resource=OPENAPI_URL, answer=consent_answer(scopes=scopes))
+        decide(world, client_id=register(world), resource=OPENAPI_URL, answer=consent_answer(world, scopes=scopes))
     assert (type(refused.value), refused.value.code) == (InvalidAuthorizationRequestError, "invalid_scope")
 
 
@@ -61,7 +61,9 @@ def test_knowledge_offers_one_workspace_only(world: World) -> None:
             client_id=register(world),
             resource=MCP_URL,
             answer=consent_answer(
-                reach=Reach.ALL, sections={ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": ["kb-handbook"]}}
+                world,
+                reach=Reach.ALL,
+                sections={ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": ["kb-handbook"]}},
             ),
         )
     assert refused.value.code == "invalid_request"

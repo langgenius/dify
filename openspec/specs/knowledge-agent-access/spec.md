@@ -98,6 +98,12 @@ When the agent's redirect address is on the member's own device (a loopback addr
 - **WHEN** the member picks another workspace on the consent page
 - **THEN** the member's current workspace is switched and the request is reloaded for it
 
+#### Scenario: Workspace changed after the consent page opened
+
+- **GIVEN** a consent page that shows one workspace, and a member who has since switched to another
+- **WHEN** the member allows the agent
+- **THEN** it is refused with `workspace_changed`, no connection is created, and the page asks the member to reload
+
 ### Requirement: Limit what a connection can be given
 
 A connection SHALL be given between 1 and 100 knowledge bases, each of which the member can read at that moment and none of which has personal agents turned off. A choice that breaks this SHALL be refused with an error that names the offending knowledge bases. In the picker, knowledge bases with personal agents turned off SHALL be listed but not selectable. New connections SHALL be refused while the workspace switch is off. A member SHALL have at most 50 agents signed in to the MCP server at a time; personal tokens SHALL NOT count.

@@ -40,6 +40,7 @@ export type McpAuthorizationPayload = {
     [key in ConsentSection]?: KnowledgeBasesConsentAnswer
   }
   state?: string | null
+  workspace_id: string
 }
 
 export type McpAuthorizationDecisionResponse = {

@@ -48,6 +48,7 @@ from services.authorization_server.errors import (
     OAuthErrorCode,
     ResourceUnavailableError,
     SignInLimitReachedError,
+    WorkspaceChangedError,
 )
 from services.authorization_server.oauth import (
     ACCESS_TOKEN_TTL_SECONDS,
@@ -167,6 +168,8 @@ class AuthorizationServer:
             return _with_query(redirect, {"error": "access_denied"})
         account_id = context.account_id
         tenant_id = context.active_workspace_id
+        if answer.workspace_id != tenant_id:
+            raise WorkspaceChangedError()
         reach = _chosen_reach(answer.reach, entry.spec)
         grant_tenant_id = reach.grant_tenant_id(tenant_id)
         kept = self._grants.count_other_sign_ins(

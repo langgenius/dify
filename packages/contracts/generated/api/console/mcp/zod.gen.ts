@@ -100,6 +100,7 @@ export const zMcpAuthorizationPayload = z.object({
   scopes: z.array(z.string()).max(16).nullish(),
   sections: z.record(z.string(), zKnowledgeBasesConsentAnswer).optional(),
   state: z.string().max(1024).nullish(),
+  workspace_id: z.string(),
 })
 
 /**

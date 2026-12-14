@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import pytest
 from flask import Flask
@@ -82,7 +83,8 @@ def test_consent_for_the_openapi_server_works_with_knowledge_off(console: FlaskC
     }
     assert described["form"] == {"reaches": ["workspace", "all"], "sections": []}
     assert described["sections"] == {}
-    decided = console.post("/console/api/mcp/authorize", json={**query, "approve": True, "reach": "all"}).get_json()
+    answer = {"approve": True, "workspace_id": world.tenant, "reach": "all"}
+    decided = console.post(AUTHORIZE, json={**query, **answer}).get_json()
     assert "code=" in decided["redirect_to"]
 
 
@@ -90,7 +92,7 @@ def test_a_disabled_server_is_refused_like_the_authorize_endpoint(console: Flask
     world.deployment.on = False
     query = authorization_query(world, resource=MCP_URL)
     described = console.get(AUTHORIZE, query_string=query)
-    decided = console.post(AUTHORIZE, json={**query, "approve": False})
+    decided = console.post(AUTHORIZE, json={**query, "approve": False, "workspace_id": world.tenant})
     for response in (described, decided):
         assert response.status_code == 404
         assert response.get_json()["code"] == "agent_access_unavailable"
@@ -115,7 +117,8 @@ def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(conso
     verifier, challenge = pkce()
     query = authorization_query(world, resource=MCP_URL, code_challenge=challenge)
     sections = {"knowledge_bases": {"knowledge_base_ids": ["kb-finance"]}}
-    decided = console.post(AUTHORIZE, json={**query, "approve": True, "sections": sections}).get_json()
+    answer = {"approve": True, "workspace_id": world.tenant, "sections": sections}
+    decided = console.post(AUTHORIZE, json={**query, **answer}).get_json()
     assert set(decided) == {"redirect_to"}
     redirect = urlsplit(decided["redirect_to"])
     returned = parse_qs(redirect.query)
@@ -139,6 +142,24 @@ def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(conso
     assert (principal.account_id, principal.control_space_ids) == (world.member, ("kb-finance",))
 
 
+# spec: openapi-auth/workspace-changed-after-the-consent-page-opened
+# spec: knowledge-agent-access/workspace-changed-after-the-consent-page-opened
+@pytest.mark.parametrize("resource", [OPENAPI_URL, MCP_URL])
+def test_approving_for_a_workspace_that_is_no_longer_active_is_refused(
+    console: FlaskClient, world: World, resource: str
+) -> None:
+    query = authorization_query(world, resource=resource)
+    sections = {} if resource == OPENAPI_URL else {"knowledge_bases": {"knowledge_base_ids": ["kb-finance"]}}
+    shown_before = {"workspace_id": str(uuid4()), "sections": sections}
+
+    refused = console.post(AUTHORIZE, json={**query, **shown_before, "approve": True})
+    assert (refused.status_code, refused.get_json()["code"]) == (409, "workspace_changed")
+    assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
+
+    denied = console.post(AUTHORIZE, json={**query, **shown_before, "approve": False})
+    assert "error=access_denied" in denied.get_json()["redirect_to"]
+
+
 # spec: knowledge-agent-access/a-chosen-knowledge-base-has-personal-agents-turned-off
 # spec: knowledge-agent-access/invalid-or-expired-request
 def test_a_refused_request_keeps_its_code_and_details(console: FlaskClient, world: World) -> None:
@@ -146,7 +167,8 @@ def test_a_refused_request_keeps_its_code_and_details(console: FlaskClient, worl
 
     def decide(knowledge_base_ids: list[str], **changes: object) -> dict[str, object]:
         sections = {"knowledge_bases": {"knowledge_base_ids": knowledge_base_ids}}
-        response = console.post(AUTHORIZE, json={**query, "approve": True, "sections": sections, **changes})
+        answer = {"approve": True, "workspace_id": world.tenant, "sections": sections}
+        response = console.post(AUTHORIZE, json={**query, **answer, **changes})
         return {**response.get_json(), "status": response.status_code}
 
     blocked = decide(["kb-handbook", "kb-board"])

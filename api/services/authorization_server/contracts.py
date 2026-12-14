@@ -256,11 +256,13 @@ class AuthorizationRequest:
 class ConsentAnswer:
     """The member's answer on the consent page.
 
-    ``reach`` None means this workspace and ``scopes`` None the resource's least access.
-    ``sections`` holds the JSON-shaped answer to each section of the resource's consent form.
+    ``workspace_id`` is the workspace the page showed. ``reach`` None means this workspace and
+    ``scopes`` None the resource's least access. ``sections`` holds the JSON-shaped answer to each
+    section of the resource's consent form.
     """
 
     approve: bool
+    workspace_id: str
     reach: Reach | None
     scopes: tuple[str, ...] | None
     sections: Mapping[ConsentSection, object]

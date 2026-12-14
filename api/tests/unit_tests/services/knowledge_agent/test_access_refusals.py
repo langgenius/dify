@@ -49,7 +49,7 @@ from tests.helpers.unit.knowledge_agent import (
     token_request,
 )
 
-_HANDBOOK = consent_answer(sections={ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": ["kb-handbook"]}})
+_HANDBOOK = {ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": ["kb-handbook"]}}
 
 
 @pytest.fixture
@@ -164,8 +164,9 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_are_r
         world.authorization.require_enabled()
     assert type(required.value) is ResourceUnavailableError
     assert _refused_request(world, sign_in_request(client_id)).code == "agent_access_unavailable"
+    answer = consent_answer(world, sections=_HANDBOOK)
     with pytest.raises(AuthorizationServerError) as decided:
-        world.authorization.decide(console(world), sign_in_request(client_id), _HANDBOOK, urls=URLS)
+        world.authorization.decide(console(world), sign_in_request(client_id), answer, urls=URLS)
     assert (type(decided.value), decided.value.code) == (ResourceUnavailableError, "agent_access_unavailable")
     assert bearer_refusal(world, token) is InvalidBearerError
     # The member still sees their connection, and that the feature is off.
@@ -218,8 +219,9 @@ def test_the_workspace_switch_stops_new_and_existing_connections_until_it_is_tur
     # The consent page still opens, and says the switch is off; approving is what is refused.
     page = world.authorization.describe(console(world), sign_in_request(client_id), urls=URLS)
     assert page.sections[ConsentSection.KNOWLEDGE_BASES]["agent_access_enabled"] is False
+    answer = consent_answer(world, sections=_HANDBOOK)
     with pytest.raises(AuthorizationServerError) as approved:
-        world.authorization.decide(console(world), sign_in_request(client_id), _HANDBOOK, urls=URLS)
+        world.authorization.decide(console(world), sign_in_request(client_id), answer, urls=URLS)
     assert (type(approved.value), approved.value.code) == (AgentAccessDisabledError, "agent_access_disabled")
     assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
     assert world.agent_connections.list_mine(console(world), urls=URLS).agent_access_enabled is False

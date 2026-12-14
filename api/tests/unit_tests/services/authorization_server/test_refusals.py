@@ -107,7 +107,7 @@ def test_state_is_echoed_when_it_is_given_and_refused_when_it_is_too_long(world:
 
     def decide(state: str | None) -> str:
         request = sign_in_request(client_id, state=state)
-        return world.authorization.decide(console(world), request, consent_answer(approve=False), urls=URLS)
+        return world.authorization.decide(console(world), request, consent_answer(world, approve=False), urls=URLS)
 
     assert "state=" + "s" * 1024 in decide("s" * 1024)
     # Nothing to echo, and the request is otherwise fine.

@@ -819,15 +819,17 @@ def authorization_request(**params: str | None) -> AuthorizationRequest:
 
 
 def consent_answer(
+    world: World,
     *,
     approve: bool = True,
     reach: Reach | None = None,
     scopes: Iterable[str] | None = None,
     sections: Mapping[ConsentSection, object] | None = None,
 ) -> ConsentAnswer:
-    """The member's answer as the consent page sends it; ``None`` leaves that answer out."""
+    """The member's answer as the consent page sends it for the world's workspace; ``None`` leaves that answer out."""
     return ConsentAnswer(
         approve=approve,
+        workspace_id=world.tenant,
         reach=reach,
         scopes=None if scopes is None else tuple(scopes),
         sections=sections or {},
@@ -859,7 +861,7 @@ def decide(
         resource=resource,
         scope=scope,
     )
-    decided = world.authorization.decide(console(world), request, answer or consent_answer(), urls=URLS)
+    decided = world.authorization.decide(console(world), request, answer or consent_answer(world), urls=URLS)
     query = parse_qs(urlsplit(decided).query)
     assert query["state"] == ["s-1"]
     assert query["iss"] == [URLS.issuer]
@@ -886,7 +888,7 @@ def authorize(
     member's other answers. Each left None is left out of the answer.
     """
     sections = None if spaces is None else {ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": spaces}}
-    answer = consent_answer(reach=reach, scopes=scopes, sections=sections)
+    answer = consent_answer(world, reach=reach, scopes=scopes, sections=sections)
     return decide(world, client_id=client_id, resource=resource, redirect_uri=redirect_uri, scope=scope, answer=answer)
 
 

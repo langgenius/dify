@@ -37833,6 +37833,7 @@ The API key limit has been reached.
 | scopes | [ string ] | Absent: the server's least access | No |
 | sections | object | The answer to each section of the form | No |
 | state | string |  | No |
+| workspace_id | string | The workspace the page showed; refused unless it is still the active one | Yes |
 
 #### McpAuthorizationQuery
 

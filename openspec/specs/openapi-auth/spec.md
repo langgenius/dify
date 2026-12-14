@@ -144,6 +144,23 @@ A `dfoa_` credential issued when an account signs an MCP client in to this surfa
 - **WHEN** it is presented to the MCP endpoint
 - **THEN** it is accepted, and each operation run through it is admitted as if the credential had called that operation directly
 
+### Requirement: Show what an MCP sign-in is approved for
+
+The consent page SHALL start at read-only access, whatever the client asked for. A one-workspace sign-in SHALL belong to the workspace the page showed when the account allowed it.
+
+#### Scenario: Agent asks for write access
+
+- **GIVEN** a client whose authorization request asks for `openapi:write`
+- **WHEN** the consent page is shown with read-only chosen
+- **THEN** the page says that the client asked for read and write access and what it cannot do with read-only
+
+#### Scenario: Workspace changed after the consent page opened
+
+- **GIVEN** a consent page that shows one workspace, and an account that has since switched to another
+- **WHEN** the account allows the client
+- **THEN** it is refused with 409 `workspace_changed` and no code is issued
+- **AND** the page asks the account to reload and cannot be allowed again before that
+
 ### Requirement: Authenticate a personal access token
 
 A `dpat_` credential SHALL authenticate the account that owns it, only on operations that declare a personal-access policy; every other operation SHALL answer 403 `personal_access_token_not_supported`. The token's workspace and resource scopes SHALL decide what it reaches, and OAuth scopes SHALL NOT apply to it. Workspace discovery SHALL include the workspace owning each visible resource as well as those the workspace scope grants. An expired token SHALL answer 401 `invalid bearer`.

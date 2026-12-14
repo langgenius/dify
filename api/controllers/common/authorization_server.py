@@ -16,6 +16,7 @@ from services.authorization_server.errors import (
     RegistrationThrottledError,
     ResourceUnavailableError,
     SignInLimitReachedError,
+    WorkspaceChangedError,
 )
 from services.knowledge_agent.errors import (
     AgentAccessDisabledError,
@@ -36,6 +37,7 @@ _STATUS: Mapping[type[Exception], HTTPStatus] = {
     RegistrationClosedError: HTTPStatus.FORBIDDEN,
     RegistrationThrottledError: HTTPStatus.TOO_MANY_REQUESTS,
     SignInLimitReachedError: HTTPStatus.CONFLICT,
+    WorkspaceChangedError: HTTPStatus.CONFLICT,
     GrantNotFoundError: HTTPStatus.NOT_FOUND,
     InvalidBearerError: HTTPStatus.UNAUTHORIZED,
     AgentAccessDisabledError: HTTPStatus.FORBIDDEN,

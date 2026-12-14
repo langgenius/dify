@@ -20,7 +20,9 @@ const api = vi.hoisted(() => ({
   decide: vi.fn<typeof consoleClient.mcp.authorize.post>(),
   spaces: vi.fn<typeof consoleClient.knowledgeFs.spaces.get>(),
   workspaces: vi.fn<typeof consoleClient.workspaces.get>(),
+  switchWorkspace: vi.fn<typeof consoleClient.workspaces.switch.post>(),
   assign: vi.fn(),
+  reload: vi.fn(),
   searchParams: new URLSearchParams(),
 }))
 
@@ -38,6 +40,7 @@ vi.mock('react-i18next', async (importOriginal) => {
         (await import('@/i18n/locales/en-US/knowledge-space.json')).default,
       ),
       ...withNamespace('oauth', (await import('@/i18n/locales/en-US/oauth.json')).default),
+      ...withNamespace('common', (await import('@/i18n/locales/en-US/common.json')).default),
       ...withNamespace('login', (await import('@/i18n/locales/en-US/login.json')).default),
     }),
   }
@@ -57,6 +60,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'mcp.authorize.post': api.decide,
       'knowledgeFs.spaces.get': api.spaces,
       'workspaces.get': api.workspaces,
+      'workspaces.switch.post': api.switchWorkspace,
     }),
   }
 })
@@ -172,6 +176,7 @@ beforeEach(() => {
     search: window.location.search,
     hash: window.location.hash,
     assign: api.assign,
+    reload: api.reload,
   })
 })
 
@@ -196,6 +201,7 @@ describe('McpAuthorizePage', () => {
         body: {
           ...REQUEST,
           approve: true,
+          workspace_id: 'tenant-1',
           reach: 'all',
           scopes: ['openapi:read', 'openapi:write'],
           sections: {},
@@ -290,6 +296,7 @@ describe('McpAuthorizePage', () => {
         body: {
           ...REQUEST,
           approve: true,
+          workspace_id: 'tenant-1',
           reach: 'workspace',
           scopes: ['knowledge:read'],
           sections: { knowledge_bases: { knowledge_base_ids: ['kb-handbook'] } },
@@ -346,7 +353,9 @@ describe('McpAuthorizePage', () => {
     const deny = screen.getByRole('button', { name: /cancel/i })
     await user.click(deny)
     await waitFor(() => expect(api.assign).toHaveBeenCalledTimes(1))
-    expect(api.decide).toHaveBeenCalledWith({ body: { ...REQUEST, approve: false } })
+    expect(api.decide).toHaveBeenCalledWith({
+      body: { ...REQUEST, approve: false, workspace_id: 'tenant-1' },
+    })
 
     // The request was answered; this page only waits for the navigation.
     expect(deny).toHaveAttribute('aria-disabled', 'true')
@@ -432,6 +441,65 @@ describe('McpAuthorizePage', () => {
       screen.getByRole('link', { name: enKnowledgeSpace['agents.manageSignedInAgents'] }),
     ).toHaveAttribute('href', '/account')
     expect(screen.getByRole('button', { name: /allow/i })).toBeEnabled()
+  })
+
+  // spec: openapi-auth/workspace-changed-after-the-consent-page-opened
+  // spec: knowledge-agent-access/workspace-changed-after-the-consent-page-opened
+  it('asks for a reload instead of another approval once the workspace has changed', async () => {
+    api.describe.mockResolvedValue(describedOpenapi)
+    api.decide.mockRejectedValue(
+      createHttpError(new Response(null, { status: 409 }), {
+        code: 'workspace_changed',
+        message: 'changed',
+      }),
+    )
+    const user = userEvent.setup()
+    renderWithConsoleQuery(<McpAuthorizePage />)
+
+    await user.click(await screen.findByRole('button', { name: /allow/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      enKnowledgeSpace['agents.workspaceChangedTitle'],
+    )
+    expect(screen.queryByText(enKnowledgeSpace['agents.errorGeneric'])).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /allow/i })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: /reload/i }))
+    expect(api.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes no approval while the page is switching workspace', async () => {
+    api.describe.mockResolvedValue(describedOpenapi)
+    api.switchWorkspace.mockReturnValue(new Promise(() => {}))
+    const user = userEvent.setup()
+    renderWithConsoleQuery(<McpAuthorizePage />)
+
+    await user.click(await screen.findByRole('combobox', { name: /workspace/i }))
+    await user.click(await screen.findByRole('option', { name: 'Globex' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /allow/i })).toBeDisabled())
+  })
+
+  // spec: openapi-auth/agent-asks-for-write-access
+  it('says the agent asked for write while read-only is chosen, and keeps read-only the default', async () => {
+    api.describe.mockResolvedValue({ ...describedOpenapi, scopes: ['openapi:write'] })
+    const user = userEvent.setup()
+    renderWithConsoleQuery(<McpAuthorizePage />)
+
+    expect(
+      await screen.findByText(/Claude Code asked for read and write access/),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /read-only/i })).toBeChecked()
+
+    await user.click(screen.getByRole('radio', { name: /read and write/i }))
+    expect(screen.queryByText(/asked for read and write access/)).not.toBeInTheDocument()
+  })
+
+  it('says nothing about write access the agent did not ask for', async () => {
+    api.describe.mockResolvedValue(describedOpenapi)
+    renderWithConsoleQuery(<McpAuthorizePage />)
+
+    expect(await screen.findByRole('radio', { name: /read-only/i })).toBeChecked()
+    expect(screen.queryByText(/asked for read and write access/)).not.toBeInTheDocument()
   })
 
   it('falls back to the generic error when a limit refusal carries no limit', async () => {
