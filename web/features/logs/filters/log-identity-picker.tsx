@@ -74,7 +74,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
 }) {
   const { t } = useTranslation(['appLog', 'common'])
   const direction = useDirection()
-  const fieldAnchorRef = useRef<HTMLDivElement>(null)
+  const anchorRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [search, setSearch] = useState('')
   const searchTerm = search.trim()
@@ -113,33 +113,25 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
     selectedBySource['end-user'] >= MAX_LOG_IDENTITIES_PER_SOURCE ||
     selectedBySource.account >= MAX_LOG_IDENTITIES_PER_SOURCE
   const label = t(($) => $['table.header.endUser'], { ns: 'appLog' })
-  const allLabel = t(($) => $[isField ? 'export.identitiesAll' : 'status.all'], { ns: 'appLog' })
+  const emptyLabel = isField ? t(($) => $['export.identitiesAll'], { ns: 'appLog' }) : label
   const searchLabel = t(($) => $['operation.search'], { ns: 'common' })
   const selectedCountLabel = t(($) => $['dynamicSelect.selected'], {
     ns: 'common',
     count: value.length,
   })
-  const visibleSelectedCount = isField
-    ? filteredItems.filter((item) => selectedKeys.has(identityKey(item))).length
-    : 0
+  const visibleSelectedCount = filteredItems.filter((item) =>
+    selectedKeys.has(identityKey(item)),
+  ).length
   const allVisibleSelected =
     filteredItems.length > 0 && visibleSelectedCount === filteredItems.length
-  const canSelectMoreVisible =
-    isField &&
-    filteredItems.some(
-      (item) =>
-        !selectedKeys.has(identityKey(item)) &&
-        selectedBySource[item.source] < MAX_LOG_IDENTITIES_PER_SOURCE,
-    )
+  const canSelectMoreVisible = filteredItems.some(
+    (item) =>
+      !selectedKeys.has(identityKey(item)) &&
+      selectedBySource[item.source] < MAX_LOG_IDENTITIES_PER_SOURCE,
+  )
 
   const summary =
-    value.length === 0
-      ? isField
-        ? allLabel
-        : label
-      : value.length === 1
-        ? value[0]!.label
-        : selectedCountLabel
+    value.length === 0 ? emptyLabel : value.length === 1 ? value[0]!.label : selectedCountLabel
 
   function toggleVisibleIdentities() {
     if (allVisibleSelected || !canSelectMoreVisible) {
@@ -151,16 +143,12 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
   }
 
   const searchBox = (
-    <ComboboxInputGroup
-      className={
-        isField ? 'in-data-dify-combobox-popup:mx-3 in-data-dify-combobox-popup:mt-3' : undefined
-      }
-    >
+    <ComboboxInputGroup className="in-data-dify-combobox-popup:mx-3 in-data-dify-combobox-popup:mt-3">
       <span className="i-ri-search-line size-4 shrink-0 text-text-tertiary" aria-hidden />
       <ComboboxInput
         aria-label={searchLabel}
         aria-description={
-          isField && hasSelection
+          hasSelection
             ? t(
                 ($) =>
                   $[
@@ -175,7 +163,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
               )
             : undefined
         }
-        placeholder={isField ? t(($) => $['export.identitySearchPlaceholder']) : searchLabel}
+        placeholder={t(($) => $['export.identitySearchPlaceholder'])}
         enterKeyHint="search"
       />
     </ComboboxInputGroup>
@@ -233,7 +221,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
       >
         {isField && <ComboboxLabel>{label}</ComboboxLabel>}
         <div
-          ref={isField ? fieldAnchorRef : undefined}
+          ref={anchorRef}
           className={cn(
             'flex h-8 w-full min-w-0 items-center gap-1 rounded-lg',
             isField || !hasSelection
@@ -247,7 +235,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
           )}
         >
           <ComboboxTrigger
-            ref={isField ? triggerRef : undefined}
+            ref={triggerRef}
             aria-label={isField ? undefined : label}
             className={cn(
               'flex h-full min-w-0 flex-1 items-center gap-1 rounded-lg text-start system-sm-regular disabled:cursor-not-allowed',
@@ -269,81 +257,71 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
             >
               {summary}
             </span>
-            {!isField && !hasSelection && (
-              <span className="shrink-0 system-sm-medium whitespace-nowrap">{allLabel}</span>
-            )}
             {!hasSelection && <ComboboxIcon />}
           </ComboboxTrigger>
           {hasSelection && (
             <ComboboxClear
-              tabIndex={isField ? 0 : -1}
+              tabIndex={0}
               aria-label={t(($) => $['export.clearFilter'], { ns: 'appLog', label })}
-              onClick={isField ? () => triggerRef.current?.focus() : undefined}
+              onClick={() => triggerRef.current?.focus()}
             >
-              {isField ? (
-                <span className="i-ri-close-circle-fill size-3.5" aria-hidden />
-              ) : undefined}
+              <span className="i-ri-close-circle-fill size-3.5" aria-hidden />
             </ComboboxClear>
           )}
         </div>
       </div>
       <ComboboxPortal>
-        <ComboboxPositioner anchor={isField ? fieldAnchorRef : undefined}>
-          <ComboboxPopup aria-label={label}>
-            {isField ? (
-              <>
-                <ComboboxValue<LogIdentity, true>>
-                  {(selected) => (
-                    <ComboboxChips
-                      className="block shrink-0"
-                      aria-label={selected?.length ? selectedCountLabel : undefined}
+        <ComboboxPositioner anchor={anchorRef}>
+          <ComboboxPopup
+            aria-label={label}
+            className={isField ? undefined : 'min-w-[min(26rem,var(--available-width))]'}
+          >
+            <ComboboxValue<LogIdentity, true>>
+              {(selected) => (
+                <ComboboxChips
+                  className="block shrink-0"
+                  aria-label={selected?.length ? selectedCountLabel : undefined}
+                >
+                  {searchBox}
+                  {!!selected?.length && (
+                    /* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Preserve native scrollbar dragging inside ComboboxChips. */
+                    <div
+                      className="flex max-h-20 flex-wrap items-start gap-1 overflow-y-auto px-3 py-2"
+                      onMouseDown={(event) => {
+                        if (event.target === event.currentTarget) event.stopPropagation()
+                      }}
                     >
-                      {searchBox}
-                      {!!selected?.length && (
-                        /* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Preserve native scrollbar dragging inside ComboboxChips. */
-                        <div
-                          className="flex max-h-20 flex-wrap items-start gap-1 overflow-y-auto px-3 py-2"
-                          onMouseDown={(event) => {
-                            if (event.target === event.currentTarget) event.stopPropagation()
-                          }}
+                      {selected.map((item) => (
+                        <ComboboxChip
+                          key={identityKey(item)}
+                          className="gap-0.5 rounded-lg pe-1"
+                          aria-description={t(($) => $['export.identityRemoveHint'])}
                         >
-                          {selected.map((item) => (
-                            <ComboboxChip
-                              key={identityKey(item)}
-                              className="gap-0.5 rounded-lg pe-1"
-                              aria-description={t(($) => $['export.identityRemoveHint'])}
-                            >
-                              <span className="min-w-0 truncate">{item.label}</span>
-                              <ComboboxChipRemove
-                                aria-label={t(($) => $['export.removeIdentity'], {
-                                  name: item.label,
-                                })}
-                              />
-                            </ComboboxChip>
-                          ))}
-                        </div>
-                      )}
-                    </ComboboxChips>
+                          <span className="min-w-0 truncate">{item.label}</span>
+                          <ComboboxChipRemove
+                            aria-label={t(($) => $['export.removeIdentity'], {
+                              name: item.label,
+                            })}
+                          />
+                        </ComboboxChip>
+                      ))}
+                    </div>
                   )}
-                </ComboboxValue>
-                {filteredItems.length > 0 && (
-                  <label className="mx-1 mt-1 flex min-h-8 shrink-0 items-center gap-2 border-y border-divider-subtle px-2 py-1.5 system-sm-medium text-text-secondary">
-                    <Checkbox
-                      checked={allVisibleSelected}
-                      indeterminate={visibleSelectedCount > 0 && !allVisibleSelected}
-                      disabled={
-                        disabled ||
-                        searching ||
-                        (visibleSelectedCount === 0 && !canSelectMoreVisible)
-                      }
-                      onCheckedChange={toggleVisibleIdentities}
-                    />
-                    {t(($) => $['operation.selectAll'], { ns: 'common' })}
-                  </label>
-                )}
-              </>
-            ) : (
-              searchBox
+                </ComboboxChips>
+              )}
+            </ComboboxValue>
+            {filteredItems.length > 0 && (
+              <label className="mx-1 mt-1 flex min-h-8 shrink-0 items-center gap-2 border-y border-divider-subtle px-2 py-1.5 system-sm-medium text-text-secondary">
+                <Checkbox
+                  checked={allVisibleSelected}
+                  indeterminate={visibleSelectedCount > 0 && !allVisibleSelected}
+                  disabled={
+                    disabled || searching || (visibleSelectedCount === 0 && !canSelectMoreVisible)
+                  }
+                  onCheckedChange={toggleVisibleIdentities}
+                />
+                {t(($) => $['operation.selectAll'], { ns: 'common' })}
+              </label>
             )}
             {statusMessage ? <ComboboxStatus>{statusMessage}</ComboboxStatus> : null}
             {!searching && !searchQuery.isError && (
@@ -360,35 +338,30 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
                     key={key}
                     value={item}
                     disabled={itemDisabled}
-                    className={isField ? 'grid-cols-[auto_minmax(0,1fr)]' : undefined}
+                    className="grid-cols-[auto_minmax(0,1fr)]"
                   >
-                    {isField && (
-                      <span
-                        aria-hidden
-                        className="flex size-4 shrink-0 items-center justify-center rounded-sm border border-components-checkbox-border bg-components-checkbox-bg-unchecked shadow-xs shadow-shadow-shadow-3 in-data-selected:border-transparent in-data-selected:bg-components-checkbox-bg in-data-selected:text-components-checkbox-icon"
-                      >
-                        <ComboboxItemIndicator className="ms-0 text-current">
-                          <span className="i-ri-check-line size-3" />
-                        </ComboboxItemIndicator>
+                    <span
+                      aria-hidden
+                      className="flex size-4 shrink-0 items-center justify-center rounded-sm border border-components-checkbox-border bg-components-checkbox-bg-unchecked shadow-xs shadow-shadow-shadow-3 in-data-selected:border-transparent in-data-selected:bg-components-checkbox-bg in-data-selected:text-components-checkbox-icon"
+                    >
+                      <ComboboxItemIndicator className="ms-0 text-current">
+                        <span className="i-ri-check-line size-3" />
+                      </ComboboxItemIndicator>
+                    </span>
+                    <ComboboxItemText className="flex items-center gap-1">
+                      <span className="min-w-0 truncate">{item.label}</span>
+                      <span className="shrink-0 text-text-tertiary">
+                        {'· '}
+                        {t(
+                          ($) =>
+                            $[
+                              item.source === 'account'
+                                ? 'export.identityAccount'
+                                : 'export.identityEndUser'
+                            ],
+                        )}
                       </span>
-                    )}
-                    <ComboboxItemText>
-                      {item.label}
-                      {isField && (
-                        <span className="text-text-tertiary">
-                          {' · '}
-                          {t(
-                            ($) =>
-                              $[
-                                item.source === 'account'
-                                  ? 'export.identityAccount'
-                                  : 'export.identityEndUser'
-                              ],
-                          )}
-                        </span>
-                      )}
                     </ComboboxItemText>
-                    {!isField && <ComboboxItemIndicator />}
                   </ComboboxItem>
                 )
               }}
