@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterator
 from uuid import uuid4
 
@@ -141,3 +142,54 @@ def test_explicit_upload_cannot_reuse_a_previous_tool_file_reference(
 
     assert error.value.missing_file_ids == (tool_file.id,)
     assert read_tables == ["upload_files"]
+
+
+def test_lock_new_references_handles_tool_schema_with_dict_transfer_method(
+    sqlite_session: Session, tool_file: ToolFile, read_tables: list[str]
+) -> None:
+    upload = make_upload_file(tenant_id=tool_file.tenant_id)
+    sqlite_session.add(upload)
+    encoded_inputs = json.dumps(
+        {
+            "agent_backend_request": {
+                "composition": {
+                    "layers": [
+                        {
+                            "config": {
+                                "tools": [
+                                    {
+                                        "name": "md_to_docx",
+                                        "parameters_json_schema": {
+                                            "type": "object",
+                                            "properties": {
+                                                "docx_template_file": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "transfer_method": {
+                                                            "enum": ["remote_url"],
+                                                            "type": "string",
+                                                        },
+                                                        "url": {"type": "string"},
+                                                    },
+                                                }
+                                            },
+                                        },
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                }
+            },
+            "attachment": {"transfer_method": "local_file", "upload_file_id": upload.id},
+        }
+    )
+    results = ({"text": f"Generated {build_file_reference(record_id=tool_file.id)}"},)
+
+    assert lock_new_workflow_upload_file_references(
+        sqlite_session,
+        tenant_id=tool_file.tenant_id,
+        current_payloads=(encoded_inputs,),
+        current_result_payloads=results,
+    ) == {upload.id}
+    assert read_tables == ["upload_files", "tool_files"]
