@@ -393,6 +393,32 @@ def test_agent_logs_distinguish_direct_and_continued_child_conversations(harness
         filtered = harness.client.get(f"{path}?sources=webapp:{uuid4()}", headers=harness.headers)
         assert filtered.get_json()["total"] == 0
 
+    # Search can select only a later direct message without changing how the conversation originated.
+    with harness.sessions.begin() as session:
+        session.add(
+            make_message(
+                message_id=str(uuid4()),
+                app_id=app_id,
+                conversation_id=context_id,
+                query="Review results",
+                message={},
+                answer="Reviewed",
+                from_source=ConversationFromSource.CONSOLE,
+                from_account_id=harness.account_id,
+                invoke_from=InvokeFrom.EXPLORE,
+            )
+        )
+    for filters, count in (
+        ("keyword=Reviewed", 1),
+        ("sources=webapp&sources=explore", 3),
+        ("sources=explore&sources=webapp", 3),
+    ):
+        result = harness.client.get(f"{base}?{filters}", headers=harness.headers).get_json()
+        child = next(row for row in result["data"] if row["conversation_id"] == context_id)
+        assert child["is_sub_agent"] is True
+        assert child["message_count"] == count
+        assert harness.client.get(f"{detail_path}?{filters}", headers=harness.headers).get_json()["total"] == count
+
 
 def test_logs_and_messages_respect_agent_scope_and_account_timezone(harness: Harness) -> None:
     agent_id, app_id = harness.create_agent()

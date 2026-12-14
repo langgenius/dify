@@ -176,6 +176,14 @@ class AgentObservabilityQueries:
             filters.append(source_filter)
         return filters
 
+    @classmethod
+    def _log_source_filters(cls, app: App, sources: tuple[str, ...]) -> list[AgentSourceFilter]:
+        """Avoid replacing a broad conversation count with a subset from an overlapping legacy source."""
+        filters = cls.resolve_source_filters(sources)
+        if any(f.kind == "webapp" and f.app_id in (None, app.id) and f.invoke_from is None for f in filters):
+            return [f for f in filters if f.invoke_from in (None, InvokeFrom.DEBUGGER)]
+        return filters
+
     @staticmethod
     def _message_status(message: Message) -> str:
         if message.error or message.status == MessageStatus.ERROR:
@@ -223,7 +231,7 @@ class AgentObservabilityQueries:
 
     def list_logs(self, *, app: App, agent_id: str, params: AgentLogQueryParams) -> dict[str, Any]:
         """List the admitted Agent's conversations and direct node runs with their incoming delegation flag."""
-        source_filters = self.resolve_source_filters(params.sources)
+        source_filters = self._log_source_filters(app, params.sources)
         rows: list[dict[str, Any]] = []
         for source_filter in source_filters:
             if source_filter.kind in {"all", "webapp"}:
@@ -479,7 +487,7 @@ class AgentObservabilityQueries:
         presence does not change message status, ownership or source filters.
         No thought queries are issued per message, and an empty page adds none.
         """
-        source_filters = self.resolve_source_filters(params.sources)
+        source_filters = self._log_source_filters(app, params.sources)
         rows: list[dict[str, Any]] = []
         webapp_message_ids: set[str] = set()
         for source_filter in source_filters:
@@ -582,12 +590,20 @@ class AgentObservabilityQueries:
     def _list_webapp_conversation_logs(
         self, *, app: App, agent_id: str, params: AgentLogQueryParams, source_filter: AgentSourceFilter
     ) -> list[dict[str, Any]]:
-        """Group matching messages once per owned conversation, including any verified incoming Call."""
+        """Count matching messages but classify the conversation independently of search and source filters."""
+        terminal = aliased(Message)
+        delegated = (
+            self._incoming_calls(app, agent_id)
+            .join(terminal, terminal.id == AgentCall.id)
+            .where(terminal.app_id == app.id, terminal.conversation_id == Conversation.id)
+            .correlate(Conversation)
+            .exists()
+        )
         stmt = (
             self._select_webapp_log_rows(app=app, agent_id=agent_id, params=params, source_filter=source_filter)
             .add_columns(
                 func.count(Message.id).label("message_count"),
-                (func.count(AgentCall.id) > 0).label("is_sub_agent"),
+                delegated.label("is_sub_agent"),
                 func.max(Message.created_at).label("created_at"),
                 func.max(Message.updated_at).label("updated_at"),
                 func.sum(sa.case((Message.status == MessageStatus.PAUSED, 1), else_=0)).label("paused_count"),
@@ -619,14 +635,24 @@ class AgentObservabilityQueries:
         ]
 
     @staticmethod
+    def _incoming_calls(app: App, agent_id: str) -> Select[tuple[str]]:
+        """Scope candidate Calls to the admitted target and outer conversation. Readers must match the message ID."""
+        return select(AgentCall.id).where(
+            AgentCall.tenant_id == app.tenant_id,
+            AgentCall.target_kind == TargetKind.DIFY,
+            AgentCall.target_id == agent_id,
+            AgentCall.context_id == Conversation.id,
+            Conversation.is_deleted.is_(False),
+        )
+
+    @classmethod
     def _select_message_source(
-        *, app: App, agent_id: str | None, source_filter: AgentSourceFilter
+        cls, *, app: App, agent_id: str | None, source_filter: AgentSourceFilter
     ) -> Select[tuple[Conversation]]:
         """Scope both target log views to one admitted App and its selected source.
 
-        Native children have no direct invocation source. Their terminal message and Call
-        share a primary key, so this join cannot multiply rows. Only a verified incoming
-        delegation can admit a sourceless message. Export and identity queries pass no
+        Native children have no direct invocation source. Only an incoming Call with the
+        exact terminal message ID can admit a sourceless message. Export and identity queries pass no
         target Agent and retain their original direct-source filtering.
         """
         statement = (
@@ -637,22 +663,14 @@ class AgentObservabilityQueries:
         )
         if source_filter.app_id is not None and source_filter.app_id != app.id:
             statement = statement.where(sa.false())
-        visible = Message.invoke_from != InvokeFrom.DEBUGGER
-        if agent_id is not None:
-            statement = statement.outerjoin(
-                AgentCall,
-                and_(
-                    AgentCall.id == Message.id,
-                    AgentCall.tenant_id == app.tenant_id,
-                    AgentCall.target_kind == TargetKind.DIFY,
-                    AgentCall.target_id == agent_id,
-                    AgentCall.context_id == Conversation.id,
-                    Conversation.is_deleted.is_(False),
-                ),
-            )
-            visible = or_(visible, and_(Message.invoke_from.is_(None), AgentCall.id.is_not(None)))
         if source_filter.invoke_from is not None:
             return statement.where(Message.invoke_from == source_filter.invoke_from)
+        visible = Message.invoke_from != InvokeFrom.DEBUGGER
+        if agent_id is not None:
+            incoming = (
+                cls._incoming_calls(app, agent_id).where(AgentCall.id == Message.id).correlate(Conversation, Message)
+            )
+            visible = or_(visible, and_(Message.invoke_from.is_(None), incoming.exists()))
         return statement.where(visible)
 
     def _select_webapp_log_rows(
