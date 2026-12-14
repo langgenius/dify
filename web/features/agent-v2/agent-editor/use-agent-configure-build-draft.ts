@@ -161,7 +161,10 @@ export function useAgentConfigureBuildDraftData({
     input: {
       params: { agent_id: agentId },
     },
-    meta: { errorToast: false },
+    // The editor keeps the draft current: writes store their response, a build chat refetches it,
+    // and leaving Build mode removes it. Another agent write, such as the conversation reset
+    // that follows a discard, must not read the removed draft again.
+    meta: { errorToast: false, invalidateAfterWrites: false },
   })
   const buildDraftQuery = useQuery(
     queryOptions({
