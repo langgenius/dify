@@ -1,19 +1,26 @@
 """CLI contracts for vector database migration."""
 
+import json
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
+from flask import Flask
 from sqlalchemy import Engine, event, select
+from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
 
 from commands import vector
+from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory
+from core.rag.datasource.vdb.vector_type import VectorType
 from core.rag.entities import ParentMode
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.rag.models.document import ChildDocument
 from core.rag.models.document import Document as VectorDocument
+from extensions.ext_database import db
 from models.dataset import ChildChunk, Dataset, DatasetCollectionBinding, DatasetProcessRule, Document, DocumentSegment
 from models.enums import (
     CollectionBindingType,
@@ -25,24 +32,31 @@ from models.enums import (
 )
 from services.knowledge.indexing.adapters import vector_migration
 
+_KNOWLEDGE_DONE = "Migration complete. Created 0 dataset indexes. Skipped 0 datasets."
+_ANNOTATION_DONE = "Migration complete. Created 0 app annotation indexes. Skipped 0 apps."
+
 
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        ([], ["knowledge", "annotation"]),
-        (["--scope", "knowledge"], ["knowledge"]),
-        (["--scope", "annotation"], ["annotation"]),
+        ([], [_KNOWLEDGE_DONE, _ANNOTATION_DONE]),
+        (["--scope", "knowledge"], [_KNOWLEDGE_DONE]),
+        (["--scope", "annotation"], [_ANNOTATION_DONE]),
     ],
 )
-def test_vdb_migrate_dispatch(monkeypatch: pytest.MonkeyPatch, args: list[str], expected: list[str]) -> None:
-    calls: list[str] = []
-    monkeypatch.setattr(vector, "migrate_knowledge_vector_database", lambda: calls.append("knowledge"))
-    monkeypatch.setattr(vector, "migrate_annotation_vector_database", lambda: calls.append("annotation"))
-
-    result = CliRunner().invoke(vector.vdb_migrate, args, catch_exceptions=False)
+def test_vdb_migrate_dispatch(sqlite_engine: Engine, args: list[str], expected: list[str]) -> None:
+    """Run both real migration paths on an empty database and check scope and order."""
+    app = Flask(__name__)
+    app.config["SQLALCHEMY_DATABASE_URI"] = sqlite_engine.url
+    db.init_app(app)
+    with app.app_context():
+        try:
+            result = CliRunner().invoke(vector.vdb_migrate, args, catch_exceptions=False)
+        finally:
+            db.engine.dispose()
 
     assert result.exit_code == 0
-    assert calls == expected
+    assert [line for line in result.output.splitlines() if line.startswith("Migration complete.")] == expected
 
 
 def test_empty_database() -> None:
@@ -51,7 +65,7 @@ def test_empty_database() -> None:
     assert result.exit_code == 0
     assert result.output.splitlines() == [
         "Starting vector database migration.",
-        "Migration complete. Created 0 dataset indexes. Skipped 0 datasets.",
+        _KNOWLEDGE_DONE,
     ]
 
 
@@ -179,7 +193,7 @@ def test_empty_dataset_clears_only_its_own_local_qdrant_points(
 
 def _seed_documents(session: Session, *, doc_form: IndexStructureType, with_children: bool) -> None:
     previous = _dataset(1)
-    previous.index_struct = '{"type":"milvus","vector_store":{"class_prefix":"previous"}}'
+    previous.index_struct = json.dumps(AbstractVectorFactory.gen_index_struct_dict(VectorType.MILVUS, "previous"))
     session.add_all([previous, _dataset(2)])
     rule = DatasetProcessRule(
         dataset_id="1",
@@ -269,14 +283,14 @@ def test_rebuild_releases_connections(
 
     calls: list[str] = []
     batches: list[list[VectorDocument | ChildDocument]] = []
-    leases: set[object] = set()
+    leases: set[ConnectionPoolEntry] = set()
 
     @event.listens_for(sqlite_engine, "checkout")
-    def checkout(_connection: object, record: object, _proxy: object) -> None:
+    def checkout(_connection: DBAPIConnection, record: ConnectionPoolEntry, _proxy: PoolProxiedConnection) -> None:
         leases.add(record)
 
     @event.listens_for(sqlite_engine, "checkin")
-    def checkin(_connection: object, record: object) -> None:
+    def checkin(_connection: DBAPIConnection | None, record: ConnectionPoolEntry) -> None:
         leases.remove(record)
 
     class RecordingVector:
@@ -309,14 +323,14 @@ def test_rebuild_releases_connections(
     assert calls == steps[:stop] + ["2:delete"]
     assert result.output.count("Error creating dataset index: OSError offline") == int(failure is not None)
     with sqlite_session_factory() as session:
-        stored = {row.id: row.index_struct_dict for row in session.scalars(select(Dataset))}
-        assert stored["2"]
-        assert stored["2"]["type"] == "chroma"
-        if failure:
-            assert stored["1"] == {"type": "milvus", "vector_store": {"class_prefix": "previous"}}
-        else:
-            assert stored["1"]
-            assert stored["1"]["type"] == "chroma"
+        for dataset_id in ("1", "2"):
+            dataset = session.get_one(Dataset, dataset_id)
+            if failure and dataset_id == "1":
+                expected = AbstractVectorFactory.gen_index_struct_dict(VectorType.MILVUS, "previous")
+            else:
+                name = Dataset.gen_collection_name_by_id(dataset_id).lower()
+                expected = AbstractVectorFactory.gen_index_struct_dict(VectorType.CHROMA, name)
+            assert dataset.index_struct_dict == expected
     if not with_children:
         assert len(batches) == 1
         assert len(batches[0]) == 1
