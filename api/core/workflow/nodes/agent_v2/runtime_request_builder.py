@@ -47,7 +47,7 @@ from clients.agent_backend import (
     AgentBackendOutputConfig,
     AgentBackendRunRequestBuilder,
     AgentBackendWorkflowNodeRunInput,
-    redact_for_agent_backend_log,
+    redact_run_request_for_log,
 )
 from configs import dify_config
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
@@ -159,7 +159,6 @@ class WorkflowAgentRuntimeBuildContext:
 @dataclass(frozen=True, slots=True)
 class WorkflowAgentRuntimeRequest:
     request: CreateRunRequest
-    redacted_request: dict[str, Any]
     agent_soul: AgentSoulConfig
     node_job: WorkflowNodeJobConfig
     metadata: dict[str, Any]
@@ -167,6 +166,11 @@ class WorkflowAgentRuntimeRequest:
     # Display labels and icons belong to the prepared API run, never the native request.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
     tool_icons: Mapping[str, str | EmojiIconDict] = field(default_factory=dict)
+
+    @property
+    def redacted_request(self) -> dict[str, Any]:
+        """Serialize and redact the full request on every read. Only the first attempt needs this copy."""
+        return redact_run_request_for_log(self.request)
 
 
 class WorkflowAgentRuntimeRequestBuilder:
@@ -339,10 +343,8 @@ class WorkflowAgentRuntimeRequestBuilder:
                 metadata=metadata,
             )
         )
-        redacted = cast(dict[str, Any], redact_for_agent_backend_log(request))
         return WorkflowAgentRuntimeRequest(
             request=request,
-            redacted_request=redacted,
             agent_soul=agent_soul,
             node_job=node_job,
             metadata=metadata,

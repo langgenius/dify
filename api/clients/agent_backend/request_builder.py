@@ -660,3 +660,15 @@ def redact_for_agent_backend_log(value: object) -> object:
     if isinstance(value, list):
         return [redact_for_agent_backend_log(item) for item in value]
     return value
+
+
+def redact_run_request_for_log(request: CreateRunRequest) -> dict[str, JsonValue]:
+    """Return a fresh diagnostic copy of the current request without modifying it.
+
+    A run request must serialize to a JSON object. Propagate serialization errors
+    and reject any other shape instead of exposing the original request.
+    """
+    redacted = redact_for_agent_backend_log(request)
+    if not isinstance(redacted, dict):
+        raise TypeError("Expected an Agent run request to serialize to a JSON object")
+    return redacted

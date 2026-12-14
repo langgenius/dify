@@ -14,11 +14,13 @@ from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.layers.prompt import Config as PromptConfig
 from dify_agent.layers.user_prompt import DifyUserPromptLayerConfig
 from dify_agent.layers.user_prompt import layer as user_prompt_layer
+from dify_agent.protocol import CreateRunRequest
 from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_trace_sdk.events import TraceEvent
 from flask import Flask
 from pydantic import ValidationError
 from pydantic_ai.messages import BinaryContent, ImageUrl
+from pytest_mock import MockerFixture
 
 from clients.agent_backend import (
     DIFY_CONFIG_LAYER_ID,
@@ -315,6 +317,17 @@ def _snapshot_for_layer_names(layer_names: list[str]) -> SessionSnapshot:
 
 
 class TestAgentAppRuntimeRequestBuilder:
+    def test_redaction_reads_current_request_without_changing_it(self, mocker: MockerFixture) -> None:
+        """Skip serialization during preparation and mask credentials when diagnostics are requested."""
+        serialize = mocker.spy(CreateRunRequest, "model_dump")
+        result = AgentAppRuntimeRequestBuilder().build(_ctx(_soul_with_model()))
+        serialize.assert_not_called()
+        result.request.metadata["access_token"] = "private"
+
+        assert result.redacted_request["metadata"]["access_token"] == "[REDACTED]"
+        serialize.assert_called_once()
+        assert result.request.metadata["access_token"] == "private"
+
     def test_build_maps_soul_to_run_request(self, model_context_window_calls: list[tuple[object, str, str]]):
         builder = AgentAppRuntimeRequestBuilder(
             dify_tools_builder=_NoToolsBuilder(),  # type: ignore[arg-type]
