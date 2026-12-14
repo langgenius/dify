@@ -346,6 +346,9 @@ class Capability(AbstractCapability[Deps]):
             publication = artifact.model_dump(mode="json", exclude={"path"}, exclude_none=True)
             publication["reference"] = reference
             response = await self._assigned(ctx.deps, "publish_artifact", publication, budget=_MAIL_SECONDS)
+            reason = response.get("reason")
+            if response.get("kind") == "error" and reason in ("file_position_conflict", "file_variable_type_conflict"):
+                return {"kind": "unavailable", "reason": reason}
             if response.get("kind") != "published":
                 raise ChildMailboxError("agent_call_artifact_receipt_unavailable")
             file = CallArtifact.model_validate(response.get("file"))

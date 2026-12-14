@@ -50,7 +50,7 @@ class _RemovedObjectStorage(OpenDALStorage):
     @override
     def load_stream(self, filename: str) -> Generator[bytes]:
         self.delete(filename)
-        raise FileNotFoundError(filename)
+        yield from super().load_stream(filename)
 
 
 @dataclass(frozen=True, slots=True)

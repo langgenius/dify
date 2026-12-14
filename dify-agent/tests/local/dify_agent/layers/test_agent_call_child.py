@@ -47,6 +47,7 @@ class Gateway:
     question: dict | None = None
     reads_after_question: int = 0
     published_file: dict[str, JsonValue] | None = None
+    publication_error: dict[str, JsonValue] | None = None
 
     def app(self) -> FastAPI:
         app = FastAPI()
@@ -71,6 +72,8 @@ class Gateway:
                     self.messages.append({"sequence": 3, "payload": {"old": "preserve before question"}})
                 return {"kind": "accepted", "sequence": 4}
             if body["action"] == "publish_artifact":
+                if self.publication_error is not None:
+                    return self.publication_error
                 assert self.published_file is not None
                 assert body["reference"] == self.published_file["reference"]
                 return {"kind": "published", "file": self.published_file}
@@ -272,6 +275,29 @@ async def test_invalid_file_variable_is_rejected_before_upload_or_publication(sl
         result = await Capability("agent_call_child").deliver_file(ctx, path="delivery.txt", **slot)
         assert result == {"kind": "unavailable", "reason": "agent_call_artifact_selection_invalid"}
         assert gateway.requests == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("kind", "reason", "expected"),
+    [
+        ("error", "file_position_conflict", "file_position_conflict"),
+        ("error", "file_variable_type_conflict", "file_variable_type_conflict"),
+        ("error", "file_position_conflict: " + _TOKEN, "agent_call_artifact_receipt_unavailable"),
+        ("error", {"private": _TOKEN}, "agent_call_artifact_receipt_unavailable"),
+        ("unexpected", "file_position_conflict", "agent_call_artifact_receipt_unavailable"),
+    ],
+)
+async def test_file_publication_exposes_only_known_conflict_codes(kind, reason, expected):
+    gateway = Gateway(publication_error={"kind": kind, "reason": reason, "detail": _SECRET})
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+        model = FunctionModel(lambda messages, info: ModelResponse(parts=[TextPart("unused")]))
+        ctx = RunContext(deps=_deps(http), model=model, usage=None, prompt="work")
+        result = await Capability("agent_call_child").deliver_file(
+            ctx, reference=file_reference(str(uuid4())), variable_name="report", variable_type="file"
+        )
+        assert result == {"kind": "unavailable", "reason": expected}
+        assert len(gateway.requests) == 1
 
 
 @pytest.mark.parametrize("answer", [True, False])
