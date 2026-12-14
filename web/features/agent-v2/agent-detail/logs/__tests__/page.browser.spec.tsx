@@ -20,7 +20,7 @@ import appLog from '@/i18n/locales/en-US/app-log.json'
 import common from '@/i18n/locales/en-US/common.json'
 import { consoleQuery } from '@/service/console'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
-import { TEST_AGENT_ID, TEST_WORKSPACE_ID } from '@/test/console/ids'
+import { TEST_AGENT_ID, TEST_APP_ID, TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
@@ -163,7 +163,7 @@ it('keeps log filters and pagination reachable at a 320 by 256 viewport', async 
   }
 })
 
-it('keeps identities selectable after narrowing the list and exports both selected types', async () => {
+it('preserves both identity types when editing log sources in the list and export', async () => {
   const logs: AgentLogListResponse['data'] = [
     {
       id: 'account-log',
@@ -190,9 +190,18 @@ it('keeps identities selectable after narrowing the list and exports both select
     app_id: sourceAppId,
     app_name: 'Customer portal',
   }
+  const workflow = {
+    id: `workflow:${TEST_APP_ID}`,
+    type: 'workflow' as const,
+    app_id: TEST_APP_ID,
+    app_name: 'Ticket routing',
+  }
   logSources.get.mockResolvedValue({
-    data: [source],
-    groups: [{ type: 'webapp', label: 'Webapp', sources: [source] }],
+    data: [source, workflow],
+    groups: [
+      { type: 'webapp', label: 'Webapp', sources: [source] },
+      { type: 'workflow', label: 'Workflow', sources: [workflow] },
+    ],
   })
   logApi.get.mockImplementation(({ query }) => {
     const endUserIds = query?.end_user_ids ?? []
@@ -244,8 +253,17 @@ it('keeps identities selectable after narrowing the list and exports both select
     const identities = { end_user_ids: [endUserId], account_ids: [accountId] }
     await screen.getByRole('combobox', { name: 'Last 7 days' }).click()
     await page.getByRole('option', { name: 'All time' }).click()
-    await screen.getByRole('combobox', { name: 'Log source' }).click()
-    await page.getByRole('option', { name: 'Customer portal' }).click()
+    const listSource = screen.getByRole('combobox', { name: 'Log source' })
+    await listSource.click()
+    const picker = page.getByRole('dialog', { name: 'Log source' })
+    await picker.getByRole('option', { name: workflow.app_name }).click()
+    await picker.getByRole('option', { name: source.app_name }).click()
+    await expect.element(listSource).toHaveTextContent('2 selected')
+    await expect
+      .element(picker.getByRole('checkbox', { name: 'Select All' }))
+      .not.toBeInTheDocument()
+    await picker.getByRole('button', { name: 'Remove Ticket routing' }).click()
+    await expect.element(listSource).toHaveTextContent(source.app_name)
     await userEvent.keyboard('{Escape}')
     const listQuery = () => logApi.get.mock.lastCall?.[0].query
     await expect.poll(listQuery).toMatchObject({ ...identities, sources: [source.id] })
@@ -311,6 +329,10 @@ it('keeps identities selectable after narrowing the list and exports both select
     })
 
     await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
+    await screen.getByRole('button', { name: 'Clear Log source' }).click()
+    await expect.element(listSource).toHaveFocus()
+    await expect.element(listSource).toHaveTextContent('Source')
+    await expect.element(identityFilter).toHaveTextContent('2 selected')
     exportApi.latest.get.mockResolvedValue({
       task: {
         task_id: exportTaskId,
