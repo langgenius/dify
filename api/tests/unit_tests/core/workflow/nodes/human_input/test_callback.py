@@ -23,7 +23,6 @@ from core.workflow.nodes.human_input.entities import (
 )
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus, ValueSourceType
 from core.workflow.nodes.human_input.session_binding import SessionBinding, paused_v1_form_ids_by_node
-from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.nodes.human_input.entities import Completed, Expired, HITLContext, PauseRequested
 from graphon.runtime import VariablePool
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
@@ -442,19 +441,10 @@ def test_dify_hitl_callback_keeps_execution_scoped_lookup_without_a_paused_form(
 
 
 def test_paused_v1_form_ids_by_node_reads_the_session_form_id() -> None:
-    reasons = [
-        HitlRequired(session_id="root-form", node_id="node-1", node_title="Approval"),
-        HitlRequired(session_id="hitlv2:form-2", node_id="node-2", node_title="Approval"),
-    ]
-
-    assert paused_v1_form_ids_by_node(reasons) == {"node-1": "root-form"}
+    assert paused_v1_form_ids_by_node([("node-1", "root-form"), ("node-2", "hitlv2:form-2")]) == {"node-1": "root-form"}
 
 
 def test_paused_v1_form_ids_by_node_skips_nodes_with_several_pending_forms() -> None:
-    reasons = [
-        HitlRequired(session_id="form-a", node_id="node-1", node_title="Approval"),
-        HitlRequired(session_id="form-b", node_id="node-1", node_title="Approval"),
-        HitlRequired(session_id="form-c", node_id="node-2", node_title="Approval"),
-    ]
-
-    assert paused_v1_form_ids_by_node(reasons) == {"node-2": "form-c"}
+    assert paused_v1_form_ids_by_node([("node-1", "form-a"), ("node-1", "form-b"), ("node-2", "form-c")]) == {
+        "node-2": "form-c"
+    }

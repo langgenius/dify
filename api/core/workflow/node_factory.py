@@ -64,6 +64,7 @@ from domain.workflow.agent_node import is_dify_agent_node_data
 from extensions.application_services.data_sources import build_data_source_credentials
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType, NodeType
 from graphon.file.file_manager import file_manager
 from graphon.graph.graph import NodeFactory
@@ -855,7 +856,13 @@ class DifyNodeFactory(NodeFactory):
         node_data: DifyHumanInputNodeData,
         execution_id_getter: Callable[[], str | None],
     ) -> DifyHITLCallback:
-        paused_form_ids = paused_v1_form_ids_by_node(self.runtime_state.graph_execution.pause_reasons)
+        paused_form_ids = paused_v1_form_ids_by_node(
+            [
+                (reason.node_id, reason.session_id)
+                for reason in self.runtime_state.graph_execution.pause_reasons
+                if isinstance(reason, HitlRequired)  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
+            ]
+        )
         return DifyHITLCallback(
             form_repository=self._human_input_runtime.build_form_repository(),
             node_data=node_data,
