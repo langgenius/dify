@@ -642,6 +642,21 @@ def test_scoped_file_handoff_survives_retirement_and_borrowed_tickets_are_revoke
     published = transport.client.post(publish_url, headers=_HEADERS, json={**publish, "reference": proof.reference})
     assert published.get_json() == {"kind": "published", "file": proof.visible_metadata()}
     assert files.publish_child(child, proof.reference) == proof
+    # Named uses of one stored file retain their positions without changing the legacy receipt or file grants.
+    report = {"variable_name": "  report ", "variable_type": "file"}
+    appendix = {"variable_name": "appendices", "variable_type": "array[file]"}
+    for fields in (appendix, {**report, "variable_index": 1}, {**appendix, "variable_index": False}):
+        invalid = {**publish, "reference": proof.reference, **fields}
+        assert transport.client.post(publish_url, headers=_HEADERS, json=invalid).status_code == 400
+    for slot in (report, {**appendix, "variable_index": 1}, {**appendix, "variable_index": 0}, report):
+        named = {**publish, "reference": proof.reference, **slot}
+        assert transport.client.post(publish_url, headers=_HEADERS, json=named).get_json() == published.get_json()
+    detail = AgentCallLogs(SQLAlchemyAgentCallLogs(sqlite_session_factory)).detail(launch.scope, call_id)
+    assert [(item.variable_name, item.variable_type, item.reference) for item in detail.files] == [
+        ("report", "file", proof.reference),
+        ("appendices", "array[file]", proof.reference),
+        ("appendices", "array[file]", proof.reference),
+    ]
     query = transport.post(launch, run, "query", call_id=call_id).get_json()
     assert isinstance(query, dict)
     assert query["files"] == [proof.visible_metadata()]

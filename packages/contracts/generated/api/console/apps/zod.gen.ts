@@ -4496,20 +4496,6 @@ export const zWorkflowRunForLogResponse = z.object({
 })
 
 /**
- * ConsoleCallLogFile
- *
- * An optional Console address that still requires current file authorization.
- */
-export const zConsoleCallLogFile = z.object({
-  download_url: z.string().nullish(),
-  mime_type: z.string(),
-  name: z.string(),
-  reference: z.string(),
-  size: z.int(),
-  source_url: z.string().nullish(),
-})
-
-/**
  * CallLogTraceResponse
  */
 export const zCallLogTraceResponse = z.object({
@@ -5866,6 +5852,33 @@ export const zWorkflowAppLogPaginationResponse = z.object({
 })
 
 /**
+ * CallLogFileAvailability
+ */
+export const zCallLogFileAvailability = z.enum(['available', 'deleted', 'permission_denied'])
+
+/**
+ * CallFileVariableType
+ */
+export const zCallFileVariableType = z.enum(['array[file]', 'file'])
+
+/**
+ * ConsoleCallLogFile
+ *
+ * Availability for the current viewer. A download checks access again.
+ */
+export const zConsoleCallLogFile = z.object({
+  availability: zCallLogFileAvailability,
+  download_url: z.string().nullish(),
+  mime_type: z.string(),
+  name: z.string(),
+  reference: z.string(),
+  size: z.int(),
+  source_url: z.string().nullish(),
+  variable_name: z.string().nullish(),
+  variable_type: zCallFileVariableType.nullish(),
+})
+
+/**
  * CallLogMessageRole
  */
 export const zCallLogMessageRole = z.enum(['parent', 'subagent'])
@@ -5960,6 +5973,7 @@ export const zConsoleCallLogDetail = z.object({
   call_id: z.string(),
   context_id: z.string().nullish(),
   created_at: z.iso.datetime(),
+  error_message: z.string().nullish(),
   files: z.array(zConsoleCallLogFile).optional(),
   has_more: z.boolean().optional().default(false),
   input: zJsonValue.optional(),

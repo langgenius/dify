@@ -7,7 +7,19 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from pydantic_ai import Agent, Tool
-from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    ModelAuthenticationError,
+    ModelConnectionError,
+    ModelHTTPError,
+    ModelNotFoundError,
+    ModelQuotaExceededError,
+    ModelRateLimitError,
+    ModelRequestTimeout,
+    ModelTimeoutError,
+    ModelUnavailableError,
+    UsageLimitExceeded,
+)
 from pydantic_ai.messages import (
     UserPromptPart,
     ModelRequest,
@@ -34,8 +46,9 @@ from dify_agent.protocol.schemas import (
 from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_agent.runtime.context import Services
 from dify_agent.runtime.event_sink import InMemoryRunEventSink
-from dify_agent.runtime.runner import AgentRunRunner
+from dify_agent.runtime.runner import AgentRunRunner, _run_failed_error_payload
 from dify_agent.runtime_backend import RuntimeBackendProfile, RuntimeLayout
+from tests.local.dify_agent.adapters.llm._test_support import build_stream_error
 
 
 def request(*extra, snapshot=None, instruction="Current instruction", user="hello"):
@@ -280,6 +293,103 @@ async def test_failure_saves_user_history_and_classified_event(monkeypatch):
         assert isinstance(saved.messages[0], ModelRequest)
         assert saved.messages[0].instructions is None
         assert saved.messages[-1].state == "interrupted"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("failure", "reason", "direct_reason"),
+    [
+        (httpx.ReadTimeout("no response"), "InvokeTimeoutError", None),
+        (httpx.PoolTimeout("local pool"), "InvokeConnectionError", None),
+        (httpx.Response(408), "InvokeTimeoutError", None),
+        (httpx.Response(504), "InvokeTimeoutError", None),
+        (httpx.Response(504, json={"error_type": "PoolTimeout"}), "InvokeConnectionError", None),
+        (build_stream_error("ReadTimeout", "opaque"), "InvokeTimeoutError", None),
+        (build_stream_error("PoolTimeout", "opaque"), "InvokeConnectionError", None),
+        (build_stream_error("ModelTimeoutError", "opaque"), "InvokeTimeoutError", None),
+        (build_stream_error("ModelRequestTimeout", "opaque"), "InvokeTimeoutError", None),
+        (build_stream_error("InvokeTimeoutError", "opaque"), "InvokeTimeoutError", None),
+        (build_stream_error("InvokeConnectionError", "timed out"), "InvokeConnectionError", "InvokeConnectionError"),
+        (build_stream_error("Unknown", "ReadTimeout: timed out"), None, None),
+        (httpx.Response(401), "InvokeAuthorizationError", None),
+        (httpx.Response(403), "InvokeAuthorizationError", None),
+        (httpx.Response(429), "InvokeRateLimitError", "InvokeRateLimitError"),
+        (
+            httpx.Response(429, json={"code": "agent_llm_quota_exceeded"}),
+            "AgentLLMQuotaExceededError",
+            "InvokeRateLimitError",
+        ),
+        (httpx.Response(404, json={"code": "model_not_found"}), "AgentLLMModelNotFoundError", None),
+        (httpx.Response(404, json={"code": "app_not_found"}), None, None),
+        (httpx.Response(502), "InvokeServerUnavailableError", None),
+        (httpx.Response(503, text="timeout"), "InvokeServerUnavailableError", None),
+    ],
+)
+# spec: agent-v2-backend-run/identify-a-model-request-timeout
+async def test_agent_call_classifies_model_failures_without_reinterpreting_direct_runs(failure, reason, direct_reason):
+    async def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/inner/api/agent-call/child-runtime":
+            return httpx.Response(200, json={"kind": "ready", "messages": [], "has_more": False, "next_sequence": 0})
+        assert req.url.path == "/inner/api/agent/llm/invoke"
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    child = RunLayerSpec(
+        name="agent_call_child",
+        config={
+            "call_id": "00000000-0000-0000-0000-000000000001",
+            "dispatch_token": "00000000-0000-0000-0000-000000000002",
+        },
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        services = Services(client, client, inner_api_url="http://dify-api", inner_api_key="test-key")
+        for incoming, expected in ((request(child), reason), (request(), direct_reason)):
+            sink = InMemoryRunEventSink()
+            runner = AgentRunRunner(sink=sink, request=incoming, run_id="test", services=services)
+            with pytest.raises(ModelAPIError):
+                await runner.run()
+            terminal = sink.events["test"][-1]
+            assert isinstance(terminal, RunFailedEvent)
+            assert terminal.data.reason == expected
+            assert terminal.data.error_type is None
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        (ModelRequestTimeout("demo", 1), "InvokeTimeoutError"),
+        (ModelTimeoutError("demo", "opaque"), "InvokeTimeoutError"),
+        (ModelTimeoutError("demo", "opaque", phase="pool"), "InvokeConnectionError"),
+        (ModelQuotaExceededError("demo", "opaque"), "QuotaExceededError"),
+        (ModelRateLimitError("demo", "opaque"), "InvokeRateLimitError"),
+        (ModelConnectionError("demo", "opaque"), "InvokeConnectionError"),
+        (ModelAuthenticationError("demo", "opaque"), "InvokeAuthorizationError"),
+        (ModelNotFoundError("demo", "opaque"), "AgentLLMModelNotFoundError"),
+        (ModelUnavailableError("demo", "opaque"), "InvokeServerUnavailableError"),
+        (ModelAPIError("demo", "HTTP 504: timed out"), None),
+        (TimeoutError("waiting for a Call"), None),
+        (httpx.ReadTimeout("not from the model adapter"), None),
+    ],
+)
+def test_child_model_reasons_require_a_structured_model_signal(failure, reason):
+    assert _run_failed_error_payload(failure, agent_call_child=True)[1:] == (None, reason)
+    assert _run_failed_error_payload(failure)[1:] == (None, None)
+
+
+@pytest.mark.parametrize("alias", ["ReadTimeout", "ModelTimeoutError", "ModelRequestTimeout"])
+def test_model_http_timeout_aliases_are_normalized_only_for_delegated_runs(alias):
+    failure = ModelHTTPError(504, "demo", {"error_type": alias, "message": "opaque"})
+    assert _run_failed_error_payload(failure, agent_call_child=True) == ("opaque", None, "InvokeTimeoutError")
+    assert _run_failed_error_payload(failure) == ("opaque", None, alias)
+
+
+def test_child_run_limit_does_not_become_a_model_request_timeout():
+    failure = UsageLimitExceeded("Agent run exceeded the configured limit of 60 seconds")
+    assert _run_failed_error_payload(failure, agent_call_child=True)[1:] == (
+        RunFailureType.AGENT_RUN_LIMIT_EXCEEDED,
+        None,
+    )
 
 
 class FailingAppendSink(InMemoryRunEventSink):

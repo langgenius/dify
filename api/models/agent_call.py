@@ -117,6 +117,10 @@ class AgentCall(TypeBase, kw_only=True):
     input_data: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
     log_input: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
     output_format: Mapped[str | None] = mapped_column(sa.String(32), default=None)
+    # Ordered output positions only. AgentCallFile remains the authority for file delivery.
+    output_file_slots: Mapped[list[dict[str, JsonValue]] | None] = mapped_column(
+        AdjustedJSON(), nullable=True, default=None, repr=False
+    )
     material_ids: Mapped[list[str]] = mapped_column(AdjustedJSON(), default_factory=list, repr=False)
     dispatch_token: Mapped[str | None] = mapped_column(StringUUID, default=None)
     execution_ref: Mapped[str | None] = mapped_column(sa.String(255), default=None)

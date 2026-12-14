@@ -19,7 +19,6 @@ from .contracts import (
     AgentCallError,
     CallStatus,
     DispatchInput,
-    MessageKind,
     OutputFormat,
     TerminalResult,
     coerce_structured_output,
@@ -32,6 +31,23 @@ type NativeTerminal = RunSucceededEvent | RunFailedEvent | RunCancelledEvent
 
 _UNCERTAIN = (CallStatus.OUTCOME_UNKNOWN, CallStatus.STOP_UNCONFIRMED)
 _OBSERVABLE = (CallStatus.RUNNING, *_UNCERTAIN)
+
+# Only normalized runtime codes can enter the durable reason and the Parent's delivery.
+_NATIVE_FAILURE_REASONS = {
+    "InvokeTimeoutError": "native_model_provider_timeout",
+    "InvokeRateLimitError": "native_model_rate_limited",
+    "AgentLLMQuotaExceededError": "native_model_quota_exceeded",
+    "QuotaExceededError": "native_model_quota_exceeded",
+    "InvokeAuthorizationError": "native_model_authorization_failed",
+    "PluginDaemonUnauthorizedError": "native_model_authorization_failed",
+    "PluginPermissionDeniedError": "native_model_authorization_failed",
+    "CredentialsValidateFailedError": "native_model_authorization_failed",
+    "InvokeServerUnavailableError": "native_model_unavailable",
+    "AgentLLMModelNotFoundError": "native_model_not_found",
+    "InvokeConnectionError": "native_model_connection_failed",
+    "InvokeBadRequestError": "native_model_request_invalid",
+    "binding_lost": "native_binding_lost",
+}
 
 
 class NativeChildUnavailableError(AgentCallError):
@@ -240,22 +256,12 @@ class NativeAgentCallWorker:
             self._cancel_if_needed(attempt, poll, now >= boundary)
             self._uncertain(attempt, "native_execution_mismatch")
             return None
-        pending_delta_chunks: list[str] = []
-        pending_delta_id: str | None = None
+        pending_deltas: list[tuple[str, str]] = []
 
         def flush_progress() -> None:
-            nonlocal pending_delta_id
-            if pending_delta_chunks and pending_delta_id is not None:
-                self._calls.append_child_message(
-                    work.scope,
-                    poll.call_id,
-                    work.dispatch_token,
-                    f"native-progress:{pending_delta_id}",
-                    MessageKind.PROGRESS,
-                    {"text": "".join(pending_delta_chunks)},
-                )
-                pending_delta_chunks.clear()
-                pending_delta_id = None
+            """Commit one page of visible deltas before recording its terminal or advancing the cursor."""
+            if pending_deltas:
+                self._calls.append_native_progress(work.scope, poll.call_id, work.dispatch_token, tuple(pending_deltas))
 
         for event in page.events:
             if isinstance(event, RunSucceededEvent | RunFailedEvent | RunCancelledEvent):
@@ -275,8 +281,7 @@ class NativeAgentCallWorker:
                 )
                 return None
             if isinstance(event, PydanticAIStreamRunEvent) and event.agent_message_delta and event.id is not None:
-                pending_delta_chunks.append(event.agent_message_delta)
-                pending_delta_id = event.id
+                pending_deltas.append((event.id, event.agent_message_delta))
         flush_progress()
         next_poll = replace(poll, cursor=page.next_cursor or poll.cursor)
         # Drain a backlog before losing the opportunity to observe a terminal.
@@ -317,5 +322,9 @@ def _terminal(event: NativeTerminal, *, expected_output_format: OutputFormat | N
             confirmation_source="native_run_event",
             execution_state="cancelled",
         )
-    reason = f"native_{event.data.error_type.value}" if event.data.error_type is not None else "native_execution_failed"
+    reason = (
+        f"native_{event.data.error_type.value}"
+        if event.data.error_type is not None
+        else _NATIVE_FAILURE_REASONS.get(event.data.reason or "", "native_execution_failed")
+    )
     return TerminalResult(key, CallStatus.FAILED, reason=reason)

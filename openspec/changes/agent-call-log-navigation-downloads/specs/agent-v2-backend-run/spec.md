@@ -17,7 +17,7 @@ The Console SHALL let a reader admitted to a retained Workflow log discover the 
 
 ### Requirement: Offer Scoped Downloads for Delivered Call Log Files
 
-The Console SHALL supply a scoped download address for a delivered file when the owning Call log can address it. Existing stable file references SHALL remain usable. A download SHALL recheck the reader's authorization and the recorded association between the selected execution, Call, and file before streaming any bytes.
+The Console SHALL supply a scoped download address for a delivered file only when the reader can access it and the file is available. Existing stable file references SHALL remain usable. A download SHALL recheck the reader's authorization and the recorded association between the selected execution, Call, and file before streaming any bytes.
 
 #### Scenario: A log reader downloads a retained file from the original Call
 

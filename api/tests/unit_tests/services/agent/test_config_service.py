@@ -10,7 +10,6 @@ from datetime import datetime
 from functools import partial
 from http import HTTPStatus
 from pathlib import Path
-from types import SimpleNamespace
 from typing import override
 from unittest.mock import patch
 
@@ -57,6 +56,7 @@ from services.agent.config_service import (
     ConfigPushSkillItem,
 )
 from services.agent.skill_package_service import SkillPackageError
+from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill, make_test_agent_snapshot
 from tests.helpers.unit.model_factories import make_upload_file
 
 MODULE = "services.agent.config_service"
@@ -1065,87 +1065,67 @@ def test_inspect_skill_maps_invalid_archives_to_service_errors(sqlite_session: S
     assert exc_info.value.status_code == 500
 
 
-def test_request_download_falls_back_to_workspace_runtime_skill(sqlite_session: Session) -> None:
-    service = _service(sqlite_session)
-    target = _target(kind=AgentConfigVersionKind.DRAFT, writable=False, soul=_soul(config_skills=[]))
-    expected = SimpleNamespace(
-        filename="workspace-skill.zip",
-        mime_type="application/zip",
-        size=123,
-        download_uri="/files/tools/workspace.zip?signature=1",
-    )
-
-    with (
-        patch.object(service, "resolve_target", return_value=target),
-        patch(f"{MODULE}.SkillManagementService") as skill_management_service,
-        patch.object(service, "_resolve_download_request", return_value=expected) as resolve_download_request,
-    ):
-        skill_management_service.return_value.list_runtime_agent_skills.return_value = [
-            {
-                "name": "workspace-skill",
-                "file_id": "workspace-archive-id",
-            }
-        ]
-        download = service.request_download(
-            tenant_id=TENANT,
-            agent_id=AGENT,
-            config_version_id="draft-1",
-            config_version_kind=AgentConfigVersionKind.DRAFT,
-            kind="skill",
+# spec: agent-v2-skills/use-an-earlier-snapshot-after-publishing-different-bindings
+# spec: agent-v2-skills/use-draft-bindings-before-publishing
+@pytest.mark.parametrize("kind", list(AgentConfigVersionKind))
+def test_workspace_skill_assets_use_the_selected_bindings(
+    sqlite_session_factory: sessionmaker[Session], tmp_path: Path, kind: AgentConfigVersionKind
+) -> None:
+    """Offer, sign and inspect only the selected version's workspace Skill, including its published metadata."""
+    agent = _agent()
+    active = make_test_agent_snapshot(tenant_id=TENANT, agent_id=AGENT, snapshot_id="active", version=2)
+    agent.active_config_snapshot_id = active.id
+    if kind == AgentConfigVersionKind.SNAPSHOT:
+        version = _snapshot()
+    elif kind == AgentConfigVersionKind.BUILD_DRAFT:
+        version = _draft(version_id=BUILD_DRAFT, draft_type=AgentConfigDraftType.DEBUG_BUILD, account_id=USER)
+    else:
+        version = _draft()
+    skill_md = "---\nname: workspace-skill\ndescription: Published description\n---\n# Workspace"
+    archive = _zip_bytes({"SKILL.md": skill_md.encode(), "references/policy.md": b"Policy"})
+    with sqlite_session_factory() as session:
+        session.add_all([agent, active, version])
+        add_bound_workspace_skill(session, agent=agent, snapshot_id=active.id, name="active-only")
+        file = add_bound_workspace_skill(
+            session,
+            agent=agent,
+            snapshot_id=version.id if kind == AgentConfigVersionKind.SNAPSHOT else None,
             name="workspace-skill",
-            user_id=USER,
+            size=len(archive),
         )
+        session.commit()
 
-    assert download is expected
-    resolve_download_request.assert_called_once_with(
-        tenant_id=TENANT,
-        file_kind="tool_file",
-        file_id="workspace-archive-id",
-        filename="workspace-skill.zip",
-        default_mime_type="application/zip",
-        missing_code="config_skill_not_found",
-        missing_message="config skill payload is missing",
-    )
+    service = _service_for_sessions(sqlite_session_factory)
+    target: _PromptTarget = {
+        "tenant_id": TENANT,
+        "agent_id": AGENT,
+        "config_version_id": version.id,
+        "config_version_kind": kind,
+        "user_id": USER,
+    }
+    skills = service.manifest(**target)["skills"]
+    assert isinstance(skills, dict)
+    (item,) = skills["items"]
+    assert (item["name"], item["file_id"]) == ("workspace-skill", file.id)
+    download = service.request_download(**target, kind="skill", name="workspace-skill")
+    assert download.download_uri.startswith(f"/files/tools/{file.id}.zip?")
+    assert download.filename == "workspace-skill.zip"
 
-
-def test_inspect_skill_falls_back_to_workspace_runtime_skill(sqlite_session: Session) -> None:
-    service = _service(sqlite_session)
-    target = _target(kind=AgentConfigVersionKind.DRAFT, writable=False, soul=_soul(config_skills=[]))
-    archive = _zip_bytes(
-        {
-            "SKILL.md": b"---\nname: workspace-skill\ndescription: Workspace skill.\n---\n# Workspace",
-            "references/policy.md": b"Policy",
-        }
-    )
-
-    with (
-        patch.object(service, "resolve_target", return_value=target),
-        patch(f"{MODULE}.SkillManagementService") as skill_management_service,
-    ):
-        skill_management_service.return_value.pull_runtime_agent_skill.return_value = SimpleNamespace(payload=archive)
-        skill_management_service.return_value.list_runtime_agent_skills.return_value = [
-            {
-                "id": "skill-1",
-                "name": "workspace-skill",
-                "description": "Workspace skill.",
-                "size": len(archive),
-                "hash": "hash",
-                "mime_type": "application/zip",
-            }
-        ]
-        result = service.inspect_skill(
-            tenant_id=TENANT,
-            agent_id=AGENT,
-            config_version_id="draft-1",
-            config_version_kind=AgentConfigVersionKind.DRAFT,
-            name="workspace-skill",
-            user_id=USER,
-        )
-
-    assert result["id"] == "skill-1"
+    with _observe_config_storage_reads(tmp_path, sqlite_session_factory) as (local_storage, read_transactions):
+        local_storage.save(file.file_key, archive)
+        result = service.inspect_skill(**target, name="workspace-skill")
+    assert read_transactions == [False]
+    assert {key: result[key] for key in item} == item
     assert result["source"] == "config_skill_zip"
-    assert result["skill_md"]["text"] == "---\nname: workspace-skill\ndescription: Workspace skill.\n---\n# Workspace"
-    assert [item["path"] for item in result["files"]] == ["SKILL.md", "references", "references/policy.md"]
+    assert isinstance(result["skill_md"], dict)
+    assert result["skill_md"]["text"] == skill_md
+    assert isinstance(result["files"], list)
+    assert [entry["path"] for entry in result["files"]] == ["SKILL.md", "references", "references/policy.md"]
+
+    with pytest.raises(AgentConfigServiceError, match="config skill not found"):
+        service.request_download(**target, kind="skill", name="active-only")
+    with pytest.raises(AgentConfigServiceError, match="config skill not found"):
+        service.inspect_skill(**target, name="active-only")
 
 
 def test_manifest_uses_items_shape_without_download_urls() -> None:

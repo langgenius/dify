@@ -16,7 +16,14 @@ from extensions.ext_storage import storage
 from repositories.agent_calls.files import AgentCallFileRepository, OwnedFileContent, record_id
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration, agent_app_call_root_id
 from services.agent_calls.contracts import AgentCallError, DispatchInput, ParentScope
-from services.agent_calls.files import CallFile, CallFileError, FileAuthority, RunFileOwner
+from services.agent_calls.files import (
+    CallFile,
+    CallFileError,
+    CallFileSlot,
+    CallLogFileAvailability,
+    FileAuthority,
+    RunFileOwner,
+)
 from services.agent_calls.ports import ParentExecutionAccess
 from services.errors.file import FileTooLargeError
 from services.file_upload_policy import configured_file_upload_policy
@@ -165,8 +172,7 @@ class AgentCallFiles:
         """Authorize this reference and mint a fresh link without storing a transport token."""
         file_id = record_id(reference)
         content = self._repository.content(owner, file_id, local_file=local_file)
-        if not storage.exists(content.storage_key):
-            raise CallFileError("file_deleted")
+        self._require_stored(content.storage_key)
         claims = self._ticket(owner, file_id, local_file=local_file)
         ticket = self._signer.dumps(claims.model_dump(), salt="agent-call-files:download")
         return content.description, f"/files/agent-call/download?ticket={ticket}"
@@ -175,12 +181,7 @@ class AgentCallFiles:
         """Recheck revocation and existence after authenticating an expiring link."""
         claims, owner = self._read_ticket(ticket, purpose="download")
         content = self._repository.content(owner, claims.file_id, local_file=claims.local_file)
-        if not storage.exists(content.storage_key):
-            raise CallFileError("file_deleted")
-        try:
-            return content.description, storage.load(content.storage_key, stream=True)
-        except FileNotFoundError as exc:
-            raise CallFileError("file_deleted") from exc
+        return self._download_content(content)
 
     def supplement_materials(
         self, owner: RunFileOwner, references: tuple[str, ...]
@@ -191,20 +192,19 @@ class AgentCallFiles:
         available = [
             {"transfer_method": kind, "reference": member.description.reference}
             for kind, member in members
-            if storage.exists(member.storage_key)
+            if self._storage_status(member.storage_key) == CallLogFileAvailability.AVAILABLE
         ]
         return available, len(available) != len({record_id(reference) for reference in references})
 
-    def publish_child(self, owner: RunFileOwner, reference: str) -> CallFile:
-        """Publish a stored, child-owned file while its Call is still live."""
+    def publish_child(self, owner: RunFileOwner, reference: str, *, slot: CallFileSlot | None = None) -> CallFile:
+        """Publish a live child's stored file at its optional output position after authorization."""
         if not reference.startswith("dify-file-ref:"):
             raise CallFileError("invalid_material_reference")
         self._require_access(owner.scope)
         file_id = record_id(reference)
         content = self._repository.content(owner, file_id, local_file=False)
-        if not storage.exists(content.storage_key):
-            raise CallFileError("file_deleted")
-        return self._repository.publish_child(owner, file_id)
+        self._require_stored(content.storage_key)
+        return self._repository.publish_child(owner, file_id, slot=slot)
 
     def list_delivered(self, scope: ParentScope, call_id: str) -> tuple[CallFile, ...]:
         """Recover file metadata for an exact historical or active Call."""
@@ -219,6 +219,7 @@ class AgentCallFiles:
         mime_type: str,
         content: bytes,
         source_url: str | None,
+        slot: CallFileSlot | None = None,
     ) -> CallFile:
         """Persist a verified original Invocation's file with safe source provenance."""
         self._require_access(attempt.scope)
@@ -228,7 +229,14 @@ class AgentCallFiles:
         key = self._save(attempt.scope.tenant_id, file_id, content)
         try:
             return self._repository.publish_external(
-                attempt, file_id, key=key, name=name, mime_type=mime_type, size=len(content), source_url=source_url
+                attempt,
+                file_id,
+                key=key,
+                name=name,
+                mime_type=mime_type,
+                size=len(content),
+                source_url=source_url,
+                slot=slot,
             )
         finally:
             self._discard_uncommitted(attempt.scope.tenant_id, key)
@@ -300,7 +308,7 @@ class AgentCallFiles:
             call_id=call_id,
             file_id=file_id,
         )
-        return self._download_log_content(content)
+        return self._download_content(content)
 
     def download_workflow_log_file(
         self, *, tenant_id: str, account_id: str, app_id: str, workflow_run_id: str, call_id: str, file_id: str
@@ -314,20 +322,61 @@ class AgentCallFiles:
             call_id=call_id,
             file_id=file_id,
         )
-        return self._download_log_content(content)
+        return self._download_content(content)
 
     def download_scoped_log_file(
         self, scope: ParentScope, *, account_id: str, call_id: str, file_id: str
     ) -> tuple[CallFile, Iterator[bytes]]:
         """Stream a direct delivery after Console log admission and independent file authorization."""
-        return self._download_log_content(
+        return self._download_content(
             self._repository.scoped_log_content(scope, account_id=account_id, call_id=call_id, file_id=file_id)
         )
 
+    def log_file_availability(
+        self, scope: ParentScope, *, account_id: str, call_id: str, file_ids: frozenset[str]
+    ) -> dict[str, CallLogFileAvailability]:
+        """Check storage once per authorized object, after releasing the database session."""
+        deliveries = self._repository.scoped_log_deliveries(
+            scope, account_id=account_id, call_id=call_id, file_ids=file_ids
+        )
+        checked: dict[str, CallLogFileAvailability] = {}
+        result = dict.fromkeys(file_ids, CallLogFileAvailability.PERMISSION_DENIED)
+        for file_id, content in deliveries.items():
+            if content is None:
+                result[file_id] = CallLogFileAvailability.DELETED
+            else:
+                key = content.storage_key
+                if key not in checked:
+                    checked[key] = self._storage_status(key)
+                result[file_id] = checked[key]
+        return result
+
     @staticmethod
-    def _download_log_content(content: OwnedFileContent) -> tuple[CallFile, Iterator[bytes]]:
-        if not storage.exists(content.storage_key):
+    def _storage_status(key: str) -> CallLogFileAvailability:
+        """An indeterminate storage failure must not imply deletion or disclose the object key."""
+        try:
+            return (
+                CallLogFileAvailability.AVAILABLE if storage.exists_for_read(key) else CallLogFileAvailability.DELETED
+            )
+        except FileNotFoundError:
+            return CallLogFileAvailability.DELETED
+        except Exception:
+            logger.warning("Could not check Agent Call file availability")
+            return CallLogFileAvailability.PERMISSION_DENIED
+
+    @classmethod
+    def _require_stored(cls, key: str) -> None:
+        """Reject absent or inaccessible objects after validating the caller's ownership."""
+        status = cls._storage_status(key)
+        if status == CallLogFileAvailability.DELETED:
             raise CallFileError("file_deleted")
+        if status != CallLogFileAvailability.AVAILABLE:
+            raise CallFileError("permission_denied")
+
+    @classmethod
+    def _download_content(cls, content: OwnedFileContent) -> tuple[CallFile, Iterator[bytes]]:
+        """Stream freshly authorized content only after rechecking its current storage status."""
+        cls._require_stored(content.storage_key)
         try:
             return content.description, storage.load(content.storage_key, stream=True)
         except FileNotFoundError as exc:

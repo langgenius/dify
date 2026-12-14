@@ -19,7 +19,19 @@ from types import ModuleType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from pydantic import JsonValue, TypeAdapter
 from pydantic_ai import capture_run_messages
-from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    ModelAuthenticationError,
+    ModelConnectionError,
+    ModelHTTPError,
+    ModelNotFoundError,
+    ModelQuotaExceededError,
+    ModelRateLimitError,
+    ModelRequestTimeout,
+    ModelTimeoutError,
+    ModelUnavailableError,
+    UsageLimitExceeded,
+)
 from pydantic_ai.messages import AgentStreamEvent, PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
 from pydantic_ai.usage import RunUsage, UsageLimits
 
@@ -84,7 +96,57 @@ class AgentRunValidationError(ValueError):
     """Raised when a run request is valid JSON but cannot execute."""
 
 
-def _run_failed_error_payload(exc: Exception) -> tuple[str, RunFailureType | None, str | None]:
+def _agent_call_model_reason(exc: ModelAPIError, typed_reason: str | None) -> str | None:
+    """Classify only model request failures from typed SDK, gateway or plugin signals."""
+    error_type = typed_reason or exc.provider_error_type
+    # Acquiring a pooled connection can time out before the request is sent.
+    if error_type == "PoolTimeout" or (isinstance(exc, ModelConnectionError) and exc.phase == "pool"):
+        return "InvokeConnectionError"
+    if error_type in {
+        "InvokeTimeoutError",
+        "ModelRequestTimeout",
+        "ModelTimeoutError",
+        "APITimeoutError",
+        "TimeoutError",
+        "TimeoutException",
+        "ConnectTimeout",
+        "ReadTimeout",
+        "WriteTimeout",
+    }:
+        return "InvokeTimeoutError"
+    if typed_reason is not None:
+        return typed_reason
+    if isinstance(exc, ModelRequestTimeout | ModelTimeoutError):
+        return "InvokeTimeoutError"
+    if isinstance(exc, ModelQuotaExceededError):
+        return "QuotaExceededError"
+    if isinstance(exc, ModelRateLimitError):
+        return "InvokeRateLimitError"
+    if isinstance(exc, ModelAuthenticationError):
+        return "InvokeAuthorizationError"
+    if isinstance(exc, ModelNotFoundError):
+        return "AgentLLMModelNotFoundError"
+    if isinstance(exc, ModelConnectionError):
+        return "InvokeConnectionError"
+    if isinstance(exc, ModelUnavailableError):
+        return "InvokeServerUnavailableError"
+    if isinstance(exc, ModelHTTPError):
+        if exc.status_code == 429 and exc.provider_error_code == "agent_llm_quota_exceeded":
+            return "AgentLLMQuotaExceededError"
+        if exc.status_code == 404 and exc.provider_error_code == "model_not_found":
+            return "AgentLLMModelNotFoundError"
+        if exc.status_code in (408, 504):
+            return "InvokeTimeoutError"
+        if exc.status_code in (401, 403):
+            return "InvokeAuthorizationError"
+        if exc.status_code in (502, 503):
+            return "InvokeServerUnavailableError"
+    return None
+
+
+def _run_failed_error_payload(
+    exc: Exception, *, agent_call_child: bool = False
+) -> tuple[str, RunFailureType | None, str | None]:
     """Return the public failed-run error text, type, and structured reason."""
     message = str(exc) or type(exc).__name__
     reason: str | None = None
@@ -106,8 +168,12 @@ def _run_failed_error_payload(exc: Exception) -> tuple[str, RunFailureType | Non
             if isinstance(error_type, str) and error_type:
                 reason = error_type
 
-        if reason is None and exc.status_code == 429:
-            reason = "InvokeRateLimitError"
+    # Preserve existing typed reasons and direct-run behavior. Parent waits,
+    # tool timeouts and whole-run budgets are outside the model boundary.
+    if agent_call_child and isinstance(exc, ModelAPIError):
+        reason = _agent_call_model_reason(exc, reason)
+    if reason is None and isinstance(exc, ModelHTTPError) and exc.status_code == 429:
+        reason = "InvokeRateLimitError"
 
     if isinstance(exc, DifyKnowledgeBaseClientError):
         reason = exc.error_code or "DifyKnowledgeBaseClientError"
@@ -260,7 +326,9 @@ class AgentRunRunner:
         except Exception as exc:
             if self.is_cancelled():
                 return
-            message, error_type, reason = _run_failed_error_payload(exc)
+            message, error_type, reason = _run_failed_error_payload(
+                exc, agent_call_child=any(layer.name == "agent_call_child" for layer in self.request.composition.layers)
+            )
             finalization = await emit_run_failed(
                 self.sink,
                 run_id=self.run_id,

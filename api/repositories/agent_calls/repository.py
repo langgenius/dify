@@ -930,6 +930,14 @@ def _matches_output_format(value: JsonValue, expected: str | None) -> bool:
             return False
 
 
+def _native_event_position(event_id: str) -> tuple[int, int] | None:
+    """Order Redis stream IDs and in-memory sequence numbers. Other event IDs only support exact matching."""
+    first, separator, second = event_id.partition("-")
+    if first.isdecimal() and (not separator or second.isdecimal()):
+        return int(first), int(second or 0)
+    return None
+
+
 def _message_fingerprint(kind: MessageKind, payload: JsonValue, material_ids: tuple[str, ...]) -> str:
     return _fingerprint(
         {"kind": kind.value, "payload": payload, **({"material_ids": list(material_ids)} if material_ids else {})}
@@ -1783,6 +1791,54 @@ class SqlAlchemyAgentCallRepository:
             if call.terminal_at is None:
                 _require_claim(call, context)
             return _append_message(session, call, message_key, kind, payload, now)
+
+    def append_native_progress(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        deltas: tuple[tuple[str, str], ...],
+        now: datetime,
+    ) -> None:
+        """Append at most one coalesced message for a nonempty page of one Native run.
+
+        A retry may start at the old cursor after a message committed. Use the
+        previous end ID to trim the page, retaining the normal fingerprint check
+        for an exact replay ending at the same ID.
+        """
+        with self._sessions.begin() as session:
+            _, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            if call.target_kind not in (TargetKind.DIFY, TargetKind.TEMPORARY) or call.execution_ref is None:
+                raise InvalidCallStateError("native_execution_unavailable")
+            if call.terminal_at is None:
+                _require_claim(call, context)
+            prefix = "native-progress:"
+            end_id = deltas[-1][0]
+            key = prefix + end_id
+            previous = session.scalar(
+                select(AgentCallMessage.message_key)
+                .where(
+                    AgentCallMessage.tenant_id == call.tenant_id,
+                    AgentCallMessage.call_id == call.id,
+                    AgentCallMessage.kind == MessageKind.PROGRESS,
+                    AgentCallMessage.message_key.startswith(prefix),
+                    AgentCallMessage.message_key != key,
+                )
+                .order_by(AgentCallMessage.sequence.desc())
+                .limit(1)
+            )
+            if previous is not None:
+                anchor = previous.removeprefix(prefix)
+                start = next((index + 1 for index, (event_id, _) in enumerate(deltas) if event_id == anchor), 0)
+                if not start:
+                    # A slower observer may finish a shorter page after its lease expired.
+                    prior, end = _native_event_position(anchor), _native_event_position(end_id)
+                    if prior is not None and end is not None and end < prior:
+                        return
+                deltas = deltas[start:]
+            text = "".join(fragment for _, fragment in deltas)
+            _append_message(session, call, key, MessageKind.PROGRESS, {"text": text}, now)
 
     def record_started(
         self, scope: ParentScope, call_id: str, dispatch_token: str, execution_ref: str, now: datetime

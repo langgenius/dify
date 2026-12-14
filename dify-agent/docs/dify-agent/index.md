@@ -105,6 +105,14 @@ the trimmed name, limited to 64 characters. A blank name leaves the Call
 unnamed. Continuations inherit the original name. Configured Agent targets
 ignore this field.
 
+Both configured Dify children and temporary children can call
+`deliver_agent_call_file` with a workspace `path` or a stored `reference`.
+To name a single output, pass `variable_name="report"` and `variable_type="file"`.
+To deliver an array, call the tool once per member with the same name,
+`variable_type="array[file]"` and an explicit zero-based `variable_index`
+from 0 to 9999. Names are trimmed and limited to 128 characters. Omit all
+three fields for an unnamed file. The returned receipt is unchanged.
+
 Only matching waits receive actionable questions. Ready terminals enter the
 next natural model request, sharing one delivery ledger with explicit waits.
 A wait timeout leaves the Call running. An execution deadline returns an

@@ -116,12 +116,29 @@ class _Question(BaseModel):
 
 
 class _ArtifactSelection(BaseModel):
-    """Select one workspace file or a stored file produced by this child."""
+    """Select one child-owned file and optionally identify its position in a named output."""
 
     path: str | None = Field(default=None, min_length=1, max_length=1024)
     reference: str | None = Field(default=None, min_length=1, max_length=512)
+    variable_name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description="Optional output variable name, paired with variable_type.",
+    )
+    variable_type: Literal["file", "array[file]"] | None = Field(
+        default=None, description="Use file for a single file or array[file] for each member of a named array."
+    )
+    variable_index: int | None = Field(
+        default=None, strict=True, ge=0, le=9999, description="Required zero-based position for array[file]."
+    )
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    @field_validator("variable_name", mode="before")
+    @classmethod
+    def trim_variable_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def validate_selection(self) -> _ArtifactSelection:
@@ -129,6 +146,16 @@ class _ArtifactSelection(BaseModel):
             raise ValueError("Provide one workspace path or one canonical Dify file reference")
         if self.reference is not None and not is_canonical_dify_file_reference(self.reference):
             raise ValueError("Invalid artifact file reference")
+        if self.variable_name is None and self.variable_type is None and self.variable_index is None:
+            return self
+        if self.variable_name is None or self.variable_type is None:
+            raise ValueError("Named file outputs require both variable_name and variable_type")
+        if any(ord(char) < 32 or ord(char) == 127 for char in self.variable_name):
+            raise ValueError("Invalid output variable name")
+        if self.variable_type == "array[file]" and self.variable_index is None:
+            raise ValueError("File arrays require an explicit variable_index")
+        if self.variable_type == "file" and self.variable_index not in (None, 0):
+            raise ValueError("Single file outputs can only have index zero")
         return self
 
 
@@ -316,9 +343,12 @@ class Capability(AbstractCapability[Deps]):
                 reference = mapping.reference
             if reference is None:
                 raise ChildMailboxError("agent_call_artifact_reference_unavailable")
-            response = await self._assigned(
-                ctx.deps, "publish_artifact", {"reference": reference}, budget=_MAIL_SECONDS
-            )
+            publication = artifact.model_dump(mode="json", exclude={"path"}, exclude_none=True)
+            publication["reference"] = reference
+            response = await self._assigned(ctx.deps, "publish_artifact", publication, budget=_MAIL_SECONDS)
+            reason = response.get("reason")
+            if response.get("kind") == "error" and reason in ("file_position_conflict", "file_variable_type_conflict"):
+                return {"kind": "unavailable", "reason": reason}
             if response.get("kind") != "published":
                 raise ChildMailboxError("agent_call_artifact_receipt_unavailable")
             file = CallArtifact.model_validate(response.get("file"))

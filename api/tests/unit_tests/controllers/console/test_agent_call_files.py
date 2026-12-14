@@ -50,7 +50,7 @@ class _RemovedObjectStorage(OpenDALStorage):
     @override
     def load_stream(self, filename: str) -> Generator[bytes]:
         self.delete(filename)
-        raise FileNotFoundError(filename)
+        yield from super().load_stream(filename)
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,29 +200,9 @@ def _workflow_log(harness: Harness, *, source_id: str, other_source_id: str, dra
     )
 
 
-@pytest.mark.parametrize(
-    ("make_log", "rbac_scene", "unrelated_status"),
-    [
-        (_agent_log, "agent_log_manage", HTTPStatus.FORBIDDEN),
-        (_workflow_log, "app_log_and_annotation", HTTPStatus.FORBIDDEN),
-        (partial(_workflow_log, draft=True), "app_view_layout", HTTPStatus.NOT_FOUND),
-    ],
-)
-def test_console_download_checks_current_log_permission_and_exact_call_file(
-    harness: Harness,
-    rbac_domain: RBACDomain,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    make_log: Callable[..., _LogPaths],
-    rbac_scene: str,
-    unrelated_status: HTTPStatus,
-) -> None:
-    source_id, other_source_id = str(uuid4()), str(uuid4())
-    log_paths = make_log(harness, source_id=source_id, other_source_id=other_source_id)
-    call_id, file_id, context_id, target_id = (str(uuid4()) for _ in range(4))
-    key, name, content = "protected/file", "报告.txt", b"Delivered proof"
-    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
-    storage.save(key, content)
+def _record_call(harness: Harness, log_paths: _LogPaths) -> str:
+    """Record a completed direct Call under an existing log and return its ID."""
+    call_id, context_id, target_id = (str(uuid4()) for _ in range(3))
     with harness.sessions.begin() as session:
         parent = session.get_one(AgentCallParentRun, log_paths.parent_run_id)
         session.add(
@@ -250,11 +230,38 @@ def test_console_download_checks_current_log_permission_and_exact_call_file(
                 target_kind=TargetKind.DIFY,
                 target_id=target_id,
                 context_id=context_id,
-                idempotency_digest="idempotency",
+                idempotency_digest=call_id,
                 request_fingerprint="fingerprint",
                 status=CallStatus.SUCCEEDED,
             )
         )
+    return call_id
+
+
+@pytest.mark.parametrize(
+    ("make_log", "rbac_scene", "unrelated_status"),
+    [
+        (_agent_log, "agent_log_manage", HTTPStatus.FORBIDDEN),
+        (_workflow_log, "app_log_and_annotation", HTTPStatus.FORBIDDEN),
+        (partial(_workflow_log, draft=True), "app_view_layout", HTTPStatus.NOT_FOUND),
+    ],
+)
+def test_console_download_checks_current_log_permission_and_exact_call_file(
+    harness: Harness,
+    rbac_domain: RBACDomain,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    make_log: Callable[..., _LogPaths],
+    rbac_scene: str,
+    unrelated_status: HTTPStatus,
+) -> None:
+    source_id, other_source_id = str(uuid4()), str(uuid4())
+    log_paths = make_log(harness, source_id=source_id, other_source_id=other_source_id)
+    call_id, file_id = _record_call(harness, log_paths), str(uuid4())
+    key, name, content = "protected/file", "报告.txt", b"Delivered proof"
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+    storage.save(key, content)
+    with harness.sessions.begin() as session:
         file = ToolFile(
             tenant_id=harness.tenant_id,
             user_id=harness.account_id,
@@ -282,6 +289,7 @@ def test_console_download_checks_current_log_permission_and_exact_call_file(
     assert detail.status_code == HTTPStatus.OK
     [delivered] = detail.get_json()["detail"]["files"]
     assert delivered["reference"].startswith("dify-file-ref:")
+    assert delivered["availability"] == "available"
     path = delivered["download_url"]
     assert path == f"{log_paths.download_prefix}/{call_id}/files/{file_id}"
     response = harness.client.get(path, headers=harness.headers)
@@ -335,7 +343,11 @@ def test_console_download_checks_current_log_permission_and_exact_call_file(
             log_paths.call_log, headers=reviewer_headers, query_string={"call_id": call_id}
         )
     assert reviewer_detail.status_code == HTTPStatus.OK
-    assert reviewer_detail.get_json()["detail"]["files"][0]["download_url"] == path
+    [restricted] = reviewer_detail.get_json()["detail"]["files"]
+    assert restricted["availability"] == "permission_denied"
+    assert restricted["reference"] == delivered["reference"]
+    assert "download_url" not in restricted
+    assert "source_url" not in restricted
 
     with harness.sessions.begin() as session:
         session.get_one(ToolFile, file_id).user_id = reviewer.id
@@ -363,6 +375,18 @@ def test_console_download_checks_current_log_permission_and_exact_call_file(
     assert gone.status_code == HTTPStatus.NOT_FOUND
     assert b"file_deleted" in gone.data
 
+    for client, headers, expected in (
+        (harness.client, harness.headers, "deleted"),
+        (reviewer_client, reviewer_headers, "permission_denied"),
+    ):
+        with config_overrides_context(RBAC_ENABLED=True):
+            refreshed = client.get(log_paths.call_log, headers=headers, query_string={"call_id": call_id})
+        assert refreshed.status_code == HTTPStatus.OK
+        [unavailable] = refreshed.get_json()["detail"]["files"]
+        assert unavailable["availability"] == expected
+        assert "download_url" not in unavailable
+        assert "source_url" not in unavailable
+
     # Existing deliveries remain tied to their actual retained Console log source.
     with harness.sessions.begin() as session:
         parent = session.get_one(AgentCallParentRun, log_paths.parent_run_id)
@@ -381,3 +405,89 @@ def test_console_download_checks_current_log_permission_and_exact_call_file(
     assert removed_log.status_code == unrelated_status
     unknown_app = harness.client.get(path.replace(owner_id, str(uuid4())), headers=harness.headers)
     assert unknown_app.status_code == unrelated_status
+
+
+# spec: agent-v2-conversation-runtime/check-each-output-file-for-the-current-viewer
+def test_log_checks_each_delivery_without_disclosing_other_files(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An admitted viewer sees every slot, but only authorized deliveries are checked and linked."""
+    paths = _agent_log(harness, source_id=str(uuid4()), other_source_id=str(uuid4()))
+    call_id = _record_call(harness, paths)
+    sibling_id = _record_call(harness, paths)
+    source = "https://files.example"
+    expected = {
+        "report": "available",
+        "other-owner": "permission_denied",
+        "missing-object": "deleted",
+        "missing-record": "deleted",
+        "storage-error": "permission_denied",
+    }
+    with harness.sessions.begin() as session:
+        ids: dict[str, str] = {}
+        for name in (*expected, "sibling"):
+            file = ToolFile(
+                tenant_id=harness.tenant_id,
+                user_id=str(uuid4()) if name == "other-owner" else harness.account_id,
+                conversation_id=None,
+                file_key=f"private/{name}",
+                name=name,
+                mimetype="text/plain",
+                size=7,
+            )
+            if name != "missing-record":
+                session.add(file)
+            ids[name] = file.id
+            session.add(
+                AgentCallFile(
+                    id=str(uuid4()),
+                    tenant_id=harness.tenant_id,
+                    call_id=sibling_id if name == "sibling" else call_id,
+                    file_id=file.id,
+                    name=name,
+                    mime_type=file.mimetype,
+                    size=file.size,
+                    source_url=f"{source}/private/{name}",
+                )
+            )
+        session.get_one(AgentCall, call_id).output_file_slots = [
+            {"variable_name": "main", "variable_type": "file", "file_id": ids["report"]},
+            {"variable_name": "outputs", "variable_type": "array[file]", "variable_index": 1, "file_id": ids["report"]},
+            {
+                "variable_name": "outputs",
+                "variable_type": "array[file]",
+                "variable_index": 0,
+                "file_id": ids["other-owner"],
+            },
+        ]
+
+    checked: list[str] = []
+
+    def exists(key: str) -> bool:
+        """Track the storage checks and simulate an isolated transient error."""
+        checked.append(key)
+        if key == "private/storage-error":
+            raise TimeoutError(key)
+        return key == "private/report"
+
+    monkeypatch.setattr(storage, "exists_for_read", exists)
+    result = harness.client.get(paths.call_log, headers=harness.headers, query_string={"call_id": call_id})
+    assert result.status_code == HTTPStatus.OK
+    assert b"private/" not in result.data
+    files = result.get_json()["detail"]["files"]
+    assert {item["name"]: item["availability"] for item in files} == expected
+    assert [(item["variable_name"], item["variable_type"], item["name"]) for item in files[:3]] == [
+        ("main", "file", "report"),
+        ("outputs", "array[file]", "other-owner"),
+        ("outputs", "array[file]", "report"),
+    ]
+    assert files[0]["download_url"] == files[2]["download_url"]
+    assert all("variable_name" not in item and "variable_type" not in item for item in files[3:])
+    assert sorted(checked) == ["private/missing-object", "private/report", "private/storage-error"]
+    for item in files:
+        if item["name"] == "report":
+            assert item["download_url"].startswith(f"{paths.download_prefix}/{call_id}/files/")
+            assert item["source_url"] == source
+        else:
+            assert "download_url" not in item
+            assert "source_url" not in item
