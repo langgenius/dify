@@ -7,7 +7,7 @@ import type { AgentPreviewChatController } from '../chat-conversation'
 import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { notifyManager } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
@@ -19,6 +19,7 @@ import { createModelCatalogFixture, seedModelProviderQueries } from '@/test/cons
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { AgentBuildChat } from '../build-chat'
 import { AgentPreviewChat } from '../preview-chat'
 
@@ -28,6 +29,7 @@ const api = vi.hoisted(() => ({
   suggestions: vi.fn(),
   stop: vi.fn(),
   transcribe: vi.fn(),
+  uploadLocal: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
   uploadRemote: vi.fn(),
   error: vi.fn<typeof import('@/app/notifications').toast.error>(),
   record: vi.fn<typeof import('@/app/components/base/voice-input/recorder').startVoiceRecorder>(),
@@ -68,12 +70,15 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'agent.byAgentId.chatMessages.get': api.history,
+      'files.upload.get': () =>
+        createFileUploadConfigFixture({ file_size_limit: 50, image_file_size_limit: 1 }),
       'remoteFiles.upload.post': api.uploadRemote,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'agent.byAgentId.chatMessages.byMessageId.suggestedQuestions.get': api.suggestions,
       'agent.byAgentId.chatMessages.byTaskId.stop.post': api.stop,
       'agent.byAgentId.audioToText.post': api.transcribe,
+      'files.upload.post': api.uploadLocal,
     }),
   }
 })
@@ -598,6 +603,37 @@ describe('Agent attachments and notices', () => {
     ).not.toBeInTheDocument()
   })
 
+  it.each(['build', 'preview'] as const)(
+    'applies the system file size limits in %s',
+    async (mode) => {
+      renderChat({
+        mode,
+        agentSoulConfig: {
+          schema_version: 1,
+          app_features: {
+            file_upload: {
+              enabled: true,
+              allowed_file_types: ['document', 'image'],
+              number_limits: 2,
+            },
+          },
+        },
+      })
+      await screen.findByRole('button', { name: 'common.fileUploader.uploadFromComputer' })
+      const mib = 1024 * 1024
+      const pdf = new File([new ArrayBuffer(Math.round(28.62 * mib))], 'report.pdf', {
+        type: 'application/pdf',
+      })
+      const image = new File([new ArrayBuffer(2 * mib)], 'photo.png', { type: 'image/png' })
+      api.uploadLocal.mockResolvedValue({ id: 'uploaded-1', name: pdf.name, size: pdf.size })
+      fireEvent.drop(input(), { dataTransfer: { types: ['Files'], files: [pdf, image] } })
+
+      await waitFor(() => expect(api.uploadLocal).toHaveBeenCalledTimes(1))
+      expect(api.uploadLocal.mock.calls[0]?.[0].body.file).toHaveProperty('name', pdf.name)
+      expect(api.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('1.00 MB'))
+    },
+  )
+
   it('sends an uploaded document in Build even when the selected model has no vision capability', async () => {
     const user = userEvent.setup()
     renderChat({
@@ -614,7 +650,9 @@ describe('Agent attachments and notices', () => {
         },
       },
     })
-    await user.click(screen.getByRole('button', { name: 'common.fileUploader.uploadFromComputer' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'common.fileUploader.uploadFromComputer' }),
+    )
     await user.type(
       screen.getByPlaceholderText('common.fileUploader.pasteFileLinkInputPlaceholder'),
       'https://example.com/brief.docx',

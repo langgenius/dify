@@ -30,26 +30,6 @@ Web App plugin README and asset lookups SHALL admit only plugins declared in the
 
 Execution SHALL enforce app mode compatibility (`workflow`, `completion`, and `chat`/`agent-chat`/`advanced-chat`/`agent`, with `agent` rejecting `blocking`). Chat SHALL validate supplied `conversation_id` ownership before launching and set `auto_generate_name: false`. With Account Passport enabled, workflow/chatflow launches SHALL recheck ownership and identity fences (`end_user_busy`, `webapp_resources_changed`) and settle unfinished runs on failure.
 
-#### Executable Scenarios
-
-```gherkin
-@apps @core
-Feature: Use a shared workflow app
-
-  @unauthenticated
-  Scenario: Access a shared workflow app without authentication
-    Given a workflow app has been published and shared via API
-    When I open the shared app URL
-    Then the shared app page should be accessible
-
-  @unauthenticated
-  Scenario: Run a shared workflow app without authentication
-    Given a workflow app has been published and shared via API
-    When I open the shared app URL
-    And I run the shared workflow app
-    Then the shared workflow run should succeed
-```
-
 #### Scenario: Mode mismatches and blocking requests on Agent apps are rejected
 
 - **GIVEN** a published `workflow` Web App and a published `agent` Web App
@@ -70,54 +50,21 @@ Workflow event streaming (`workflow` and `advanced-chat`) SHALL admit only end-u
 
 When a published `chatbot` or `chatflow` answer fails before the server returns a structured error (such as an aborted or dropped network connection), the Web App SHALL display the generic failure reason (`Action failed`). When the server rejects a published chat request with a specific error reason (such as referencing a deleted conversation), the Web App SHALL display the reason returned by the server rather than the generic fallback.
 
-#### Executable Scenarios
+#### Scenario: Connection lost before the answer starts shows the generic failure reason
 
-```gherkin
-@apps @web-app-runtime @core @unauthenticated
-Feature: Published chat answer failures
-  Scenario Outline: A connection lost before the answer starts shows the generic reason in a <app type>
-    Given a shared "<app type>" app has been created via API
-    When I open the shared app URL
-    And the connection drops while I send "connection-drop-marker" to the published chat
-    Then the failed answer should show the generic failure reason
+- **GIVEN** an end user on a published `chatbot` or `chatflow` Web App
+- **WHEN** the connection drops before the server returns a structured error for a sent message
+- **THEN** the failed answer displays the generic failure reason (`Action failed`)
 
-    Examples:
-      | app type |
-      | chatbot  |
-      | chatflow |
+#### Scenario: Server-reported chat failure displays the server's reason
 
-  Scenario: A failure reported by the server shows the server's reason
-    Given a shared "chatflow" app has been created via API
-    When I open the shared app URL
-    And I send "before-deletion-marker" to the published chat
-    Then the published Chatflow should answer "Echo: before-deletion-marker"
-    When the conversation is deleted in another tab
-    And I send "after-deletion-marker" to the published chat
-    Then the failed answer should show the reason the server returned
-```
+- **GIVEN** an end user continuing a published `chatflow` conversation that has been deleted
+- **WHEN** the end user sends a follow-up message and the server rejects the request with a specific error reason
+- **THEN** the failed answer displays the error reason returned by the server rather than the generic fallback
 
 ### Requirement: Manage end-user Web App conversations and preserve history across reloads
 
 Chat-mode Web Apps (`chat`, `agent-chat`, `advanced-chat`, `agent`) SHALL let an end user list non-deleted conversations (`last_id`, `limit` 1–100, `pinned`, `sort_by` defaulting to `-updated_at`), delete, rename (manual or auto-generated from first message), and pin/unpin (unpinning an already unpinned conversation succeeds). Conversation history SHALL persist across reloads for the same visitor, while non-chat apps and unowned conversations SHALL be rejected.
-
-#### Executable Scenario
-
-```gherkin
-@apps @chatflow @web-app-runtime @core @unauthenticated
-Feature: Published Chatflow conversation history
-  Scenario: An anonymous visitor resumes a conversation after reloading
-    Given a model-free echo Chatflow has been published via API
-    When I open the shared app URL
-    And I send "first-history-marker" to the published Chatflow
-    Then the published Chatflow should answer "Echo: first-history-marker"
-    When I refresh the current page
-    Then the published Chatflow should answer "Echo: first-history-marker"
-    When I send "second-history-marker" to the published Chatflow
-    Then the published Chatflow should answer "Echo: second-history-marker"
-    When I refresh the current page
-    Then the published Chatflow should answer "Echo: first-history-marker"
-    And the published Chatflow should answer "Echo: second-history-marker"
-```
 
 #### Scenario: Conversation operations enforce chat mode and end-user isolation
 

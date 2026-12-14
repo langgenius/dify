@@ -76,7 +76,9 @@ jobs:
               - 'api/models/model.py'
               - 'api/repositories/workspace/workspace_repository.py'
               - 'api/services/workspace/member_service.py'
-              - 'api/services/agent_tool_inner_service.py'
+              - 'api/services/agent/tool_inner_service.py'
+              - 'api/services/agent/tool_runtime_gateway.py'
+              - 'api/repositories/file/tool_file_repository.py'
               - 'api/services/enterprise/rbac_service.py'
               - 'api/services/entities/agent_tool_inner.py'
               - 'api/services/vector_space_admission_service.py'
@@ -97,7 +99,8 @@ jobs:
               - 'api/tests/unit_tests/repositories/workspace/test_workspace_repository.py'
               - 'api/tests/unit_tests/services/workspace/test_member_service.py'
               - 'api/tests/unit_tests/services/workspace/test_provisioning_service.py'
-              - 'api/tests/unit_tests/services/test_agent_tool_inner_service.py'
+              - 'api/tests/unit_tests/services/agent/test_tool_inner_service.py'
+              - 'api/tests/unit_tests/repositories/test_tool_file_repository.py'
               - 'api/tests/unit_tests/services/test_vector_space_admission_service.py'
               - 'api/tests/unit_tests/services/test_knowledge_fs_capability.py'
               - 'api/tests/unit_tests/services/knowledge_fs/test_product_operations.py'
@@ -226,7 +229,9 @@ jobs:
             api/models/model.py
             api/repositories/workspace/workspace_repository.py
             api/services/workspace/member_service.py
-            api/services/agent_tool_inner_service.py
+            api/services/agent/tool_inner_service.py
+            api/services/agent/tool_runtime_gateway.py
+            api/repositories/file/tool_file_repository.py
             api/services/enterprise/rbac_service.py
             api/services/entities/agent_tool_inner.py
             api/services/vector_space_admission_service.py
@@ -280,7 +285,8 @@ jobs:
             api/tests/unit_tests/repositories/workspace/test_workspace_repository.py
             api/tests/unit_tests/services/workspace/test_member_service.py
             api/tests/unit_tests/services/workspace/test_provisioning_service.py
-            api/tests/unit_tests/services/test_agent_tool_inner_service.py
+            api/tests/unit_tests/services/agent/test_tool_inner_service.py
+            api/tests/unit_tests/repositories/test_tool_file_repository.py
             api/tests/unit_tests/services/test_vector_space_admission_service.py
             api/tests/unit_tests/services/test_tidb_binding_service.py
           )

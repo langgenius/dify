@@ -53,8 +53,12 @@ from core.evaluation.entities.evaluation_entity import (
 from core.evaluation.entities.judgment_entity import JudgmentConfig, JudgmentResult
 from core.evaluation.evaluation_manager import EvaluationManager
 from core.evaluation.exceptions import (
+    WORKFLOW_TARGET_FAILURE_METADATA_KEY,
     EvaluationErrorCode,
     EvaluationWorkflowVersionNotFoundError,
+    WorkflowTargetError,
+    WorkflowTargetFailure,
+    load_workflow_target_failure,
     new_public_evaluation_error,
     safe_evaluation_error_text,
 )
@@ -1141,7 +1145,7 @@ def _resume_workflow_rows(
     }
     session.rollback()
 
-    evaluation_inputs: dict[int, tuple[dict[str, NodeRunResult], str | None, str | None]] = {}
+    evaluation_inputs: dict[int, tuple[dict[str, NodeRunResult], str | None, WorkflowTargetError | None]] = {}
     pending_items: list[EvaluationDatasetInput] = []
     pending_positions: list[int] = []
     target_ready_count = 0
@@ -1154,14 +1158,16 @@ def _resume_workflow_rows(
         if checkpoint is not None and checkpoint.status == EvaluationRunItemStatus.TARGET_COMPLETED:
             target_ready_count += 1
             if checkpoint.workflow_run_id:
-                checkpoint_node_results = EvaluationService._query_node_run_results(
+                checkpoint_node_results, _ = EvaluationService._query_node_run_results(
                     session=session,
                     tenant_id=run_data.tenant_id,
                     app_id=run_data.target_id,
                     workflow_run_id=checkpoint.workflow_run_id,
                 )
                 session.rollback()
-                target_error = checkpoint.error
+                target_error: WorkflowTargetError | None = (
+                    load_workflow_target_failure(checkpoint.error, checkpoint.metadata_dict) or checkpoint.error
+                )
                 if not checkpoint_node_results and target_error is None:
                     target_error = "Checkpointed target workflow results are no longer available."
                 evaluation_inputs[position] = (
@@ -1187,7 +1193,7 @@ def _resume_workflow_rows(
             local_position: int,
             node_results: dict[str, NodeRunResult],
             workflow_run_id: str | None,
-            error: str | None,
+            error: WorkflowTargetError | None,
         ) -> None:
             if workflow_run_id:
                 _persist_target_checkpoint(
@@ -1253,13 +1259,13 @@ def _persist_target_checkpoint(
     lease: EvaluationRunLease,
     item_input: EvaluationDatasetInput,
     workflow_run_id: str,
-    target_error: str | None = None,
+    target_error: WorkflowTargetError | None = None,
 ) -> None:
     """Persist target state without exposing raw workflow errors.
 
     Precondition: the run is owned by ``lease`` and has a workflow run ID.
-    Postcondition: a completed target checkpoint can be resumed, and its error
-    is either absent or approved public text.
+    Postcondition: a completed target checkpoint can be resumed with any public
+    failure details. Its error is either absent or approved public text.
     """
     _assert_execution_lease(session, lease)
     run_item = session.scalar(
@@ -1281,7 +1287,14 @@ def _persist_target_checkpoint(
     run_item.workflow_run_id = workflow_run_id
     run_item.inputs = json.dumps(item_input.inputs, ensure_ascii=False)
     run_item.expected_output = item_input.serialize_expected_output()
-    run_item.error = safe_evaluation_error_text(target_error)
+    if isinstance(target_error, WorkflowTargetFailure):
+        run_item.error = target_error.error_text
+        run_item.metadata_json = json.dumps(
+            {WORKFLOW_TARGET_FAILURE_METADATA_KEY: target_error.model_dump(mode="json")}
+        )
+    else:
+        run_item.error = safe_evaluation_error_text(target_error)
+        run_item.metadata_json = None
     _touch_execution_lease(session, lease)
     session.commit()
 
@@ -1373,17 +1386,24 @@ def _execute_evaluation_runner(
     node_run_result_mapping_list: list[dict[str, NodeRunResult]],
     lease: EvaluationRunLease,
     workflow_run_id_map: dict[int, str] | None = None,
-    target_errors: Sequence[str | None] | None = None,
+    target_errors: Sequence[WorkflowTargetError | None] | None = None,
     task_positions: Sequence[int] | None = None,
     report_progress: bool = True,
 ) -> list[EvaluationItemResult]:
     """Evaluate configured node/metric pairs and persist one result per row.
 
     Precondition: input rows align with target node results and task positions.
-    Postcondition: row-level failures carry public diagnostics; their original
-    exceptions remain in server logs and do not enter persisted results.
+    Postcondition: row-level failures carry public diagnostics even alongside
+    scores. Raw exceptions do not enter persisted results.
     """
     results_by_index: dict[int, EvaluationItemResult] = {}
+    for item, target_error in zip(run_data.input_list, target_errors or (), strict=False):
+        if isinstance(target_error, WorkflowTargetFailure):
+            results_by_index[item.index] = EvaluationItemResult(
+                index=item.index,
+                error=target_error.error_text,
+                metadata={WORKFLOW_TARGET_FAILURE_METADATA_KEY: target_error.model_dump(mode="json")},
+            )
     resolved_task_positions = (
         list(task_positions) if task_positions is not None else list(range(len(run_data.input_list)))
     )
@@ -1752,7 +1772,7 @@ def _merge_customized_results(
 def _build_missing_result_errors(
     input_list: Sequence[EvaluationDatasetInput],
     node_run_result_mapping_list: Sequence[dict[str, NodeRunResult]],
-    target_errors: Sequence[str | None] | None = None,
+    target_errors: Sequence[WorkflowTargetError | None] | None = None,
 ) -> dict[int, str]:
     """Build safe fallback errors for input rows without metric results.
 
@@ -1762,9 +1782,10 @@ def _build_missing_result_errors(
     errors: dict[int, str] = {}
     for position, (item, node_results) in enumerate(zip(input_list, node_run_result_mapping_list, strict=False)):
         target_error = target_errors[position] if target_errors and position < len(target_errors) else None
+        error_text = target_error.error_text if isinstance(target_error, WorkflowTargetFailure) else target_error
         errors[item.index] = (
-            safe_evaluation_error_text(target_error)
-            if target_error
+            safe_evaluation_error_text(error_text)
+            if error_text
             else (
                 "No evaluation metrics were generated for this row."
                 if node_results
@@ -2114,7 +2135,9 @@ def _generate_result_xlsx(
     Precondition: structured metric values are JSON-serializable, as they are
     in saved checkpoints. Unsupported values raise during serialization.
     Postcondition: metric identities keep distinct columns; strings are literal
-    cells, numeric scores remain numeric, and legacy/raw errors are masked.
+    cells, numeric scores remain numeric, and only public errors and target
+    failure details are rendered.
+    Result rows wrap text at the existing column widths.
     """
     wb = Workbook()
     ws = wb.active
@@ -2125,6 +2148,7 @@ def _generate_result_xlsx(
     header_font = Font(bold=True, color="FFFFFF")
     header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
     header_alignment = Alignment(horizontal="center", vertical="center")
+    result_alignment = Alignment(wrap_text=True)
     thin_border = Border(
         left=Side(style="thin"),
         right=Side(style="thin"),
@@ -2133,7 +2157,7 @@ def _generate_result_xlsx(
     )
 
     def write_cell(row: int, column: int, value: Any) -> Cell:
-        """Write an openpyxl-supported value and return its bordered cell.
+        """Write an openpyxl-supported value and return its styled cell.
 
         Strings stay literal after serialization; other values retain their
         native cell type. Unsupported values raise from openpyxl.
@@ -2142,6 +2166,7 @@ def _generate_result_xlsx(
         if isinstance(value, str):
             cell.data_type = "s"
         cell.border = thin_border
+        cell.alignment = result_alignment
         return cell
 
     metric_columns = _metric_columns(results)
@@ -2219,7 +2244,12 @@ def _generate_result_xlsx(
             write_cell(row_idx, col, judgment_value)
             col += 1
 
-        write_cell(row_idx, col, safe_evaluation_error_text(row_result.error) if row_result else "")
+        error_text = safe_evaluation_error_text(row_result.error) if row_result else None
+        if row_result and error_text:
+            failure = load_workflow_target_failure(error_text, row_result.metadata)
+            if failure is not None:
+                error_text = error_text.replace(failure.error_text, failure.format_for_export(), 1)
+        write_cell(row_idx, col, error_text or "")
 
     output = io.BytesIO()
     wb.save(output)

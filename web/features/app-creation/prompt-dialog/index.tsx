@@ -1,13 +1,15 @@
 'use client'
 
 import type { CreateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { Hotkey } from '@tanstack/react-hotkeys'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
-import { memo, useEffect, useId, useRef, useState } from 'react'
+import { memo, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import TextareaAutosize from 'react-textarea-autosize'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
@@ -25,10 +27,8 @@ const DEFAULT_APP_KEYBINDINGS = {
 
 export type PromptAppMode = Extract<CreateAppPayload['mode'], 'workflow' | 'advanced-chat'>
 
-type CreateAppPromptDialogProps = {
-  show: boolean
+type CreateAppPromptDialogProps = Pick<DialogProps, 'open' | 'onOpenChange' | 'actionsRef'> & {
   mode: PromptAppMode
-  onClose: () => void
   onCreate: (prompt?: string) => void
   onCreateTemplate?: () => void
   isCreating: boolean
@@ -44,7 +44,7 @@ function StarterContent({
   disabled,
   isAppsFull,
   error,
-}: Omit<CreateAppPromptDialogProps, 'show' | 'onClose' | 'onCreateTemplate'>) {
+}: Omit<CreateAppPromptDialogProps, 'open' | 'onOpenChange' | 'actionsRef' | 'onCreateTemplate'>) {
   const { t } = useTranslation(['app', 'workflow', 'difyBuilder'])
   const formatForDisplay = useFormatForDisplay()
   const [prompt, setPrompt] = useState('')
@@ -58,7 +58,7 @@ function StarterContent({
   } = useImproveAppPrompt(mode, setPrompt)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const isComposingRef = useRef(false)
-  const compositionEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const compositionEndTimeout = useTimeout()
   const titleId = useId()
   const errorId = useId()
   const errorMessage = error || optimizeError
@@ -68,13 +68,6 @@ function StarterContent({
     { label: t(($) => $['newApp.starter.tickets'], { ns: 'app' }), icon: 'i-ri-file-list-2-line' },
     { label: t(($) => $['newApp.starter.translate'], { ns: 'app' }), icon: 'i-ri-translate-2' },
   ]
-
-  useEffect(
-    () => () => {
-      if (compositionEndTimerRef.current) clearTimeout(compositionEndTimerRef.current)
-    },
-    [],
-  )
 
   return (
     <div className="flex min-h-128 flex-1 items-center justify-center px-4 pt-16 pb-22 sm:px-8">
@@ -140,15 +133,13 @@ function StarterContent({
                   setPrompt(event.currentTarget.value)
                 }}
                 onCompositionStart={() => {
-                  if (compositionEndTimerRef.current) clearTimeout(compositionEndTimerRef.current)
-                  compositionEndTimerRef.current = null
+                  compositionEndTimeout.clear()
                   isComposingRef.current = true
                 }}
                 onCompositionEnd={() => {
-                  compositionEndTimerRef.current = setTimeout(() => {
-                    compositionEndTimerRef.current = null
+                  compositionEndTimeout.start(COMPOSITION_END_DELAY, () => {
                     isComposingRef.current = false
-                  }, COMPOSITION_END_DELAY)
+                  })
                 }}
                 disabled={isCreating}
                 minRows={4}
@@ -256,16 +247,18 @@ function StarterContent({
 }
 
 export default function CreateAppPromptDialog({
-  show,
-  onClose,
+  open,
+  onOpenChange,
+  actionsRef,
   onCreateTemplate,
   ...props
 }: CreateAppPromptDialogProps) {
   const { t } = useTranslation(['app', 'difyBuilder'])
   return (
     <CreateAppDialogShell
-      show={show}
-      onClose={onClose}
+      open={open}
+      onOpenChange={onOpenChange}
+      actionsRef={actionsRef}
       title={
         props.mode === 'workflow'
           ? t(($) => $['newApp.starter.workflowTitle'], { ns: 'app' })

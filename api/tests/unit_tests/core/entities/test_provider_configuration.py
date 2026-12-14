@@ -1348,6 +1348,28 @@ class TestEntitiesProviderConfigurationCases:
         )
 
     @staticmethod
+    def test_delete_custom_model_keeps_its_saved_credentials(sqlite_provider_session: Session) -> None:
+        configuration = _build_provider_configuration()
+        with (
+            patch.object(ProviderConfiguration, "validate_custom_model_credentials", return_value={"api_key": "enc"}),
+            _mock_cache_boundaries(),
+        ):
+            configuration.create_custom_model_credential(ModelType.LLM, "gpt-4o", {"api_key": "raw"}, "Main")
+        credential = sqlite_provider_session.scalar(select(ProviderModelCredential))
+        model = sqlite_provider_session.scalar(select(ProviderModel))
+        assert credential is not None
+        assert model is not None
+        credential_id = credential.id
+        model_id = model.id
+
+        with _mock_cache_boundaries():
+            configuration.delete_custom_model(ModelType.LLM, "gpt-4o")
+
+        sqlite_provider_session.expire_all()
+        assert sqlite_provider_session.get(ProviderModel, model_id) is None
+        assert sqlite_provider_session.get(ProviderModelCredential, credential_id) is not None
+
+    @staticmethod
     def test_add_and_switch_custom_model_credential(sqlite_provider_session: Session) -> None:
         configuration = _build_provider_configuration()
         first = _model_credential(sqlite_provider_session, name="First")

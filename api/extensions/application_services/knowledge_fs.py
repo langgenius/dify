@@ -12,12 +12,12 @@ from repositories.knowledge_fs.staged_upload_repository import SQLAlchemyStagedU
 from repositories.sqlalchemy_knowledge_fs_capability_issuance_auditor import (
     SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor,
 )
+from services.authorization_server.contracts import utcnow
 from services.feature_service import FeatureService
 from services.file_scan import FileScanService
 from services.file_service import UploadFileCreator
 from services.knowledge_agent import fetch_client_metadata
 from services.knowledge_agent.components import KnowledgeAgentComponents, build_knowledge_agent_components
-from services.knowledge_agent.contracts import utcnow
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
 from services.knowledge_agent.spaces import SQLKnowledgeAgentSpacePort
 from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent

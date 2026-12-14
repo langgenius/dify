@@ -10,6 +10,7 @@ import { useAtomValue } from 'jotai'
 import { memo, useCallback, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppCardSummary from '@/app/components/app/app-card-summary'
+import { CardStatus } from '@/app/components/base/card-status'
 import { CollaboratorAvatarStack } from '@/app/components/workflow/collaboration/components/collaborator-avatar'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -25,7 +26,6 @@ import {
   hasPermission,
 } from '@/utils/permission'
 import { formatTime } from '@/utils/time'
-import { AppPublishStatus } from '../app-publish-status'
 import { showsAppPublishStatus } from '../app-type'
 import { StudioListLink } from '../list-navigation'
 import { AppCardInteractions } from './interactions'
@@ -57,7 +57,7 @@ export const AppCard = memo(
     stepByStepTourActionMenuHighlightPart,
   }: AppCardProps) => {
     const itemRef = useRef<HTMLLIElement>(null)
-    const { t } = useTranslation(['app', 'common', 'time'])
+    const { t } = useTranslation(['app', 'common', 'time', 'workflow'])
     const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
     const { data: currentUserId } = useSuspenseQuery({
       ...userProfileQueryOptions(),
@@ -152,17 +152,7 @@ export const AppCard = memo(
           app={app}
           nameId={appNameId}
           descriptionId={appDescriptionId}
-          typeLabel={
-            publishStatusId ? (
-              <span className="wrap-anywhere whitespace-normal">
-                {appModeLabel}
-                <span aria-hidden="true"> · </span>
-                <AppPublishStatus id={publishStatusId} />
-              </span>
-            ) : (
-              appModeLabel
-            )
-          }
+          typeLabel={appModeLabel}
         >
           {onlinePresenceUsers.length > 0 && (
             <div className="ms-3 flex shrink-0 items-start">
@@ -197,6 +187,11 @@ export const AppCard = memo(
             'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
         )}
       >
+        {publishStatusId && (
+          <CardStatus id={publishStatusId} data-testid="app-publish-status">
+            {t(($) => $['common.unpublished'], { ns: 'workflow' })}
+          </CardStatus>
+        )}
         {isPreviewOnly ? (
           <button
             type="button"

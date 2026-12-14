@@ -60,6 +60,7 @@ from libs.infinite_scroll_pagination import InfiniteScrollPagination
 from libs.time_parser import get_time_threshold
 from models import Message
 from models.enums import MessageStatus, WorkflowRunTriggeredFrom
+from models.external_agent import ExternalAgentInvocation
 from models.human_input import HumanInputForm, HumanInputFormRecipient
 from models.human_input_v2 import HumanInputForm as HumanInputV2Form
 from models.workflow import (
@@ -84,6 +85,7 @@ from repositories.types import (
     DailyTokenCostStats,
 )
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from services.external_agents.runtime_contracts import LocalState
 from services.retention.workflow_run.tenant_prefix import tenant_prefix_condition
 
 logger = logging.getLogger(__name__)
@@ -98,6 +100,12 @@ class WorkflowRunMessageRef(NamedTuple):
 class WorkflowRunPauseRecord(NamedTuple):
     status: WorkflowExecutionStatus
     pause: WorkflowPauseEntity | None
+
+
+class SentExternalCancellation(NamedTuple):
+    invocation_id: str
+    external_task_id: str | None
+    cancellation_state: str
 
 
 class _WorkflowRunError(Exception):
@@ -364,6 +372,39 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
         pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run.id).with_for_update())
         if pause is not None and pause.resumed_at is None:
             pause.resumed_at = finished_at
+
+    def get_sent_external_cancellations(
+        self, *, tenant_id: str, app_id: str, run_id: str
+    ) -> dict[str, SentExternalCancellation]:
+        """Read actual cancellation requests sent for stopped External Agent nodes in this run."""
+        snapshot = ExternalAgentInvocation.runtime_snapshot
+        with self._session_maker() as session:
+            rows = session.execute(
+                select(
+                    ExternalAgentInvocation.node_execution_id,
+                    ExternalAgentInvocation.id,
+                    ExternalAgentInvocation.remote_task_id,
+                    ExternalAgentInvocation.cancel_state,
+                )
+                .where(
+                    ExternalAgentInvocation.tenant_id == tenant_id,
+                    ExternalAgentInvocation.app_id == app_id,
+                    ExternalAgentInvocation.workflow_run_id == run_id,
+                    ExternalAgentInvocation.deleted_at.is_(None),
+                    ExternalAgentInvocation.local_state == LocalState.STOPPED,
+                    snapshot["cancel_request_sent"].as_boolean().is_(True),
+                )
+                .order_by(ExternalAgentInvocation.sequence)
+            )
+            return {
+                node_id: SentExternalCancellation(
+                    invocation_id=invocation_id,
+                    external_task_id=remote_task_id,
+                    cancellation_state=cancel_state,
+                )
+                for node_id, invocation_id, remote_task_id, cancel_state in rows
+                if node_id is not None
+            }
 
     @override
     def get_workflow_run_by_id_without_tenant(

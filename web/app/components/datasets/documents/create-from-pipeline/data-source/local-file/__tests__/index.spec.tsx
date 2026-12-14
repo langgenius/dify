@@ -56,11 +56,11 @@ const setup = ({
 
 beforeEach(() => {
   upload.mockReset().mockResolvedValue({
-    id: 'csv-file',
-    name: 'data.csv',
-    size: 3,
-    extension: 'csv',
-    mime_type: 'text/csv',
+    id: 'hwpx-file',
+    name: 'document.hwpx',
+    size: 8,
+    extension: 'hwpx',
+    mime_type: 'application/octet-stream',
   } satisfies FileResponse)
 })
 afterEach(() => toast.dismiss())
@@ -90,21 +90,25 @@ async function setupWithFormatOverride(allowedExtensions: string[], expectedAcce
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
   expect(input).toHaveAttribute('accept', expectedAccept)
   expect(supportedFormats).not.toHaveBeenCalled()
-  await user.upload(input, new File(['row'], 'data.csv', { type: 'text/csv' }))
-  return { user, store, input }
+  const file = new File(['document'], 'document.hwpx', { type: 'application/octet-stream' })
+  await user.upload(input, file)
+  return { user, store, input, file }
 }
 
 it('uses the pipeline format override to upload matching files without fetching default supported formats', async () => {
-  const { user, store } = await setupWithFormatOverride(['csv'], '.csv')
+  const { user, store, file } = await setupWithFormatOverride(['hwpx'], '.hwpx')
   await waitFor(() =>
     expect(store.getState().localFileList[0]).toMatchObject({
-      file: { id: 'csv-file', name: 'data.csv' },
+      file: { id: 'hwpx-file', name: 'document.hwpx' },
       progress: 100,
     }),
   )
-  await user.click(screen.getByText('data.csv'))
-  expect(store.getState().currentLocalFile?.id).toBe('csv-file')
-  expect(upload).toHaveBeenCalledOnce()
+  await user.click(screen.getByText('document.hwpx'))
+  expect(store.getState().currentLocalFile?.id).toBe('hwpx-file')
+  expect(upload).toHaveBeenCalledExactlyOnceWith(
+    { body: { file, source: 'knowledge_pipeline' } },
+    { context: { onUploadProgress: expect.any(Function) } },
+  )
 })
 
 it('disables uploading when pipeline format override is empty without fetching default supported formats', async () => {

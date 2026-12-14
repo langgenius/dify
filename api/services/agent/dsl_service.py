@@ -43,6 +43,7 @@ from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.workflow import Workflow
 from repositories.agent.agent_package_resources import load_package_soul_facts, read_agent_package_source
 from repositories.agent.agent_roster_queries import unique_roster_name
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app, create_hidden_backing_app
 from repositories.agent.agent_skill_bindings import read_package_workspace_skills
 from repositories.external_agents.workflow_bindings import project_external_bindings
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
@@ -50,13 +51,14 @@ from services.agent.dependency_service import extract_agent_soul_dependencies
 from services.agent.dsl_entities import (
     AGENT_NODE_JOB_DSL_KEY,
     AGENT_PACKAGE_REF_KEY,
+    AgentNodeBindingDict,
+    AgentNodeGraphDict,
     AgentPackage,
     AgentPackageMetadata,
     make_portable_agent_package,
 )
 from services.agent.package_resource import AgentPackageResourceExporter
 from services.agent.package_soul import resolve_package_soul
-from services.agent.roster_service import AgentRosterService
 from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
     merge_workflow_agent_session_policy,
@@ -85,7 +87,7 @@ class AgentDslService:
         self,
         *,
         workflow: Workflow,
-        graph: Mapping[str, Any],
+        graph: AgentNodeGraphDict,
         resource_exporter: AgentPackageResourceExporter | None = None,
     ) -> tuple[dict[str, Any], dict[str, AgentPackage]]:
         """Replace owned bindings with portable packages and their saved node policies.
@@ -154,10 +156,11 @@ class AgentDslService:
                             include_draft=False,
                         ),
                     )
-            node_data["agent_binding"] = {
+            portable_binding: AgentNodeBindingDict = {
                 "binding_type": binding.binding_type.value,
                 AGENT_PACKAGE_REF_KEY: package_ref,
             }
+            node_data["agent_binding"] = portable_binding
             node_job = WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict)
             node_data[AGENT_NODE_JOB_DSL_KEY] = node_job.model_dump(mode="json")
             apply_workflow_agent_session_policy_to_node_data(node_data=node_data, node_job=node_job)
@@ -198,7 +201,8 @@ class AgentDslService:
             app.app_model_config_id = model_config.id
 
         metadata = package.metadata
-        agent = AgentRosterService(self.session).create_backing_agent_for_app(
+        agent = create_backing_agent_for_app(
+            self.session,
             tenant_id=app.tenant_id,
             account_id=account.id,
             app_id=app.id,
@@ -337,11 +341,12 @@ class AgentDslService:
                     tenant_id=workflow.tenant_id,
                     upload_file_ids=tuple(node_job_file_ids),
                 )
-            node_data["agent_binding"] = {
+            inline_binding: AgentNodeBindingDict = {
                 "binding_type": WorkflowAgentBindingType.INLINE_AGENT.value,
                 "agent_id": imported.agent.id,
                 "current_snapshot_id": imported.snapshot.id,
             }
+            node_data["agent_binding"] = inline_binding
             node_data.pop(AGENT_NODE_JOB_DSL_KEY, None)
             warnings.extend(imported.warnings)
 
@@ -483,7 +488,8 @@ class AgentDslService:
         source: AgentSource,
         operation: AgentConfigRevisionOperation,
     ) -> tuple[Agent, AgentConfigSnapshot]:
-        backing_app = AgentRosterService(self.session).create_hidden_backing_app_for_workflow_agent(
+        backing_app = create_hidden_backing_app(
+            self.session,
             tenant_id=workflow.tenant_id,
             account_id=account_id,
             name=metadata.name,

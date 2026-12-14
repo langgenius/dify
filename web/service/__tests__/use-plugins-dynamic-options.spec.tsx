@@ -4,7 +4,7 @@ import { renderHook, waitFor } from '@testing-library/react'
 import {
   pluginDynamicOptionsMutationOptions,
   pluginDynamicTreeOptionsMutationOptions,
-} from '../plugin-list-queries'
+} from '@/service/plugin-list-queries'
 
 const { mockDynamicOptionsGet, mockDynamicTreeGet } = vi.hoisted(() => ({
   mockDynamicOptionsGet: vi.fn(),

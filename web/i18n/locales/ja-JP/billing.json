@@ -37,7 +37,7 @@
   "plansCommon.priority.standard": "標準",
   "plansCommon.priority.top-priority": "最優先",
   "plansCommon.receiptInfo": "チームオーナーとチーム管理者のみが購読および請求情報を表示できます",
-  "plansCommon.taxTip": "すべてのサブスクリプション料金（月額／年額）は、適用される税金（例：消費税、付加価値税）を含みません。",
+  "plansCommon.taxTip": "表示価格は税抜です。適用される税金はチェックアウト時に別途加算される場合があります。",
   "plansCommon.title.description": "あなたのAIの旅に最適な価格",
   "plansCommon.triggerEvents.tooltip": "スケジュール、Webhook、またはプラグイントリガーによってワークフローを自動的に開始するイベント。",
   "plansCommon.unavailable": "利用不可",

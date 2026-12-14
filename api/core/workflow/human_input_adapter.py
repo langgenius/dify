@@ -19,6 +19,7 @@ import markdown
 from markdown.extensions.tables import TableExtension
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, TypeAdapter
 
+from domain.workflow.agent_node import is_dify_agent_node_data
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from graphon.runtime import VariablePool
@@ -307,6 +308,7 @@ def is_human_input_webapp_enabled(node_data: Mapping[str, Any] | BaseModel) -> b
 
 
 def adapt_node_data_for_graph(node_data: Mapping[str, Any] | BaseModel) -> dict[str, Any]:
+    """Return a new node payload with persisted editor spellings normalized for Graphon."""
     normalized = _copy_mapping(node_data)
     if normalized is None:
         raise TypeError(f"node data must be a mapping, got {type(node_data).__name__}")
@@ -314,6 +316,10 @@ def adapt_node_data_for_graph(node_data: Mapping[str, Any] | BaseModel) -> dict[
     node_type = normalized.get("type")
     if node_type == BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR:
         normalized["type"] = BuiltinNodeTypes.VARIABLE_AGGREGATOR
+    if node_type == "agent-v2":
+        agent_data = {**normalized, "type": BuiltinNodeTypes.AGENT}
+        if is_dify_agent_node_data(agent_data):
+            return agent_data
     if node_type == BuiltinNodeTypes.HUMAN_INPUT:
         return adapt_human_input_node_data_for_graph(normalized)
     if node_type == BuiltinNodeTypes.TOOL:

@@ -139,7 +139,7 @@ class RemoteFileService:
             raise RemoteFileInvalidUrlError("The remote file URL is invalid")
 
         try:
-            return remote_fetcher.make_request(method, url=url, **kwargs)
+            return remote_fetcher.make_request(method, url=url, headers=ssrf_proxy.IDENTITY_ENCODING_HEADERS, **kwargs)
         except httpx.InvalidURL as error:
             raise RemoteFileInvalidUrlError("The remote file URL is invalid") from error
         except ToolSSRFError as error:

@@ -4,7 +4,6 @@ import type {
   ToastManager as BaseToastManager,
   ToastManagerAddOptions,
   ToastManagerUpdateOptions,
-  ToastObject,
 } from '@base-ui/react/toast'
 import type * as React from 'react'
 import type { ButtonProps } from '../button'
@@ -20,9 +19,25 @@ type ToastData = Record<string, never>
 // `loading` is reserved for `promise`, which resolves it into `success` or `error`.
 type ToastType = 'success' | 'error' | 'warning' | 'info'
 
-const toastCloseLabel = 'Close notification'
+type ToastLabels = {
+  /**
+   * The accessible name of the notifications region.
+   * @default 'Notifications'
+   */
+  notifications: string
+  /**
+   * The accessible name of the button that closes a toast.
+   * @default 'Close notification'
+   */
+  close: string
+}
 
-type ToastActionProps = React.ComponentPropsWithoutRef<'button'> & Pick<ButtonProps, 'variant'>
+const defaultLabels: ToastLabels = {
+  notifications: 'Notifications',
+  close: 'Close notification',
+}
+
+type ToastActionProps = React.ComponentProps<'button'> & Pick<ButtonProps, 'variant'>
 
 type ToastAddOptions = Omit<
   ToastManagerAddOptions<ToastData>,
@@ -94,6 +109,11 @@ type ToasterProps = Pick<BaseToast.Provider.Props, 'timeout' | 'limit'> & {
    * Overrides the distance of the notifications from the top edge of the viewport.
    */
   offset?: ToasterOffset
+  /**
+   * Accessible names for the notifications region and close button, usually translated strings.
+   * Missing entries fall back to English.
+   */
+  labels?: Partial<ToastLabels>
 }
 
 type ToastDismiss = (toastId?: string) => void
@@ -209,9 +229,11 @@ function createToastManager(): ToastManager {
 function ToastCard({
   toast: toastItem,
   direction,
+  closeLabel,
 }: {
-  toast: ToastObject<ToastData>
+  toast: BaseToast.Root.ToastObject<ToastData>
   direction: TextDirection
+  closeLabel: string
 }) {
   return (
     <BaseToast.Root
@@ -268,7 +290,7 @@ function ToastCard({
           </div>
           <div className="flex shrink-0 items-center justify-center rounded-md p-0.5">
             <BaseToast.Close
-              aria-label={toastCloseLabel}
+              aria-label={closeLabel}
               className={cn(
                 iconButtonVariants({ size: 'sm' }),
                 'focus-visible:bg-state-base-hover',
@@ -286,9 +308,11 @@ function ToastCard({
   )
 }
 
-function ToastCards({ direction }: { direction: TextDirection }) {
+function ToastList({ direction, closeLabel }: { direction: TextDirection; closeLabel: string }) {
   const { toasts } = BaseToast.useToastManager<ToastData>()
-  return toasts.map((item) => <ToastCard key={item.id} toast={item} direction={direction} />)
+  return toasts.map((item) => (
+    <ToastCard key={item.id} toast={item} direction={direction} closeLabel={closeLabel} />
+  ))
 }
 
 /**
@@ -300,18 +324,23 @@ function ToastCards({ direction }: { direction: TextDirection }) {
  *
  * Upstream: [Base UI Toast](https://base-ui.com/react/components/toast)
  */
-function Toaster({ toastManager, timeout, limit, offset }: ToasterProps) {
+function Toaster({ toastManager, timeout, limit, offset, labels }: ToasterProps) {
   const direction = useDirection()
+  const resolvedLabels: ToastLabels = {
+    notifications: labels?.notifications ?? defaultLabels.notifications,
+    close: labels?.close ?? defaultLabels.close,
+  }
 
   return (
     <BaseToast.Provider toastManager={toastManager} timeout={timeout} limit={limit}>
       <BaseToast.Portal>
         <BaseToast.Viewport
+          aria-label={resolvedLabels.notifications}
           dir={direction === 'rtl' ? 'rtl' : undefined}
           className="pointer-events-none fixed inset-e-4 top-4 z-50 w-90 max-w-[calc(100vw-2rem)] overflow-visible sm:inset-e-8"
           style={offset}
         >
-          <ToastCards direction={direction} />
+          <ToastList direction={direction} closeLabel={resolvedLabels.close} />
         </BaseToast.Viewport>
       </BaseToast.Portal>
     </BaseToast.Provider>
@@ -324,6 +353,7 @@ export type {
   ToastActionProps,
   ToastApi,
   ToasterProps,
+  ToastLabels,
   ToastManager,
   ToastOptions,
   ToastPromiseOptions,

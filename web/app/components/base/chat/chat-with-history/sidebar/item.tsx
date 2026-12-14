@@ -1,7 +1,7 @@
 import type { ConversationItem } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
-import Operation from '@/app/components/base/chat/chat-with-history/sidebar/operation'
+import Operation from './operation'
 
 type ItemProps = {
   isPin?: boolean

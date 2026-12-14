@@ -67,9 +67,8 @@ Produces binaries in `bin/`:
 
 ```bash
 docker build -f dify-agent-runtime/docker/Dockerfile \
-  --build-context agent=./dify-agent \
   -t dify-agent-runtime:latest \
-  dify-agent-runtime/
+  .
 ```
 
 ### Running a Local docker container
@@ -162,8 +161,14 @@ script executes. Deployments may explicitly set
   as the HTTP/2 client and `dify-agent` acts as the HTTP/2 server. Returns
   `404 tunnel_not_found` for unknown or closed tunnels. Local sandbox CLI
   requests arrive over the shared `<RuntimeDir>/proxy.sock` Unix domain socket
-  authenticated by `X-Dify-Tunnel-Token` (validated and stripped before
-  forwarding). Supports a 30s reconnect grace window and a 5s pending wait for
+  authenticated by `X-Dify-Tunnel-Token` (or `Authorization: Bearer <token>` on
+  `/difyctl/*`; both headers are validated and stripped unconditionally before
+  forwarding). Unauthenticated `GET /difyctl/openapi/v1/_catalog` and
+  `GET /difyctl/openapi/v1/_version` fall back to any active connected tunnel
+  (returning `503 tunnel_unavailable` if none is connected). The shared image
+  ships `/usr/local/libexec/dify-agent/difyctl` (invoked via
+  `dify-agent difyctl`) and the read-only skill bundle under
+  `/usr/local/share/dify-agent/skills/difyctl`. Supports a 30s reconnect grace window and a 5s pending wait for
   reconnection; in-flight requests are never auto-retried on disconnect
   (`502 tunnel_disconnected`).
 - `DELETE /v1/tunnels/{tunnel_id}` — authenticated, idempotent teardown that

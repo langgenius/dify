@@ -88,6 +88,8 @@
   "export.noIdentities": "No se encontraron coincidencias.",
   "export.noMatches": "No hay registros coincidentes",
   "export.noMatchesDescription": "Prueba otro intervalo de fechas o ajusta los filtros. Debe coincidir al menos un registro para poder exportar.",
+  "export.notificationFailed": "Error al exportar los registros",
+  "export.notificationReady": "Exportación de registros lista",
   "export.previewAgentDescription": "Cada fila contiene una pregunta y respuesta de la WebApp o una ejecución de un nodo de agente del flujo de trabajo, con origen, identificadores, identidad, fecha y hora, estado y comentarios.",
   "export.previewChatflowDescription": "Cada fila incluye una pregunta y su respuesta, la identidad, los ID de conversación y mensaje, la fecha y hora, el estado de la conversación y los comentarios.",
   "export.previewCompletionDescription": "Cada fila incluye las entradas y la salida de una generación, la identidad, el ID del mensaje, la fecha y hora y los comentarios.",

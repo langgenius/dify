@@ -135,6 +135,7 @@ it('accepts an external file drop on nested content without consuming text drags
     return (
       <>
         <button
+          type="button"
           draggable
           onDragStart={(event) => event.dataTransfer.setData('text/plain', 'Dragged text')}
         >

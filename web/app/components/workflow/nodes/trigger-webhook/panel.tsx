@@ -12,6 +12,7 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -84,6 +85,7 @@ const WebhookMethodSelector = ({
     >
       <SelectTrigger aria-label={label}>
         <SelectValue>{selectedMethod?.name}</SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent className="w-26 min-w-26">
         {HTTP_METHODS.map((item) => (
@@ -241,6 +243,7 @@ const Panel = ({ id, data }: NodePanelProps<WebhookTriggerNodeType>) => {
             </SelectLabel>
             <SelectTrigger>
               <SelectValue>{selectedContentType?.name}</SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {CONTENT_TYPES.map((item) => (

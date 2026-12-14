@@ -20,7 +20,7 @@ const AgentLogItem = ({ item, onShowAgentOrToolLog }: AgentLogItemProps) => {
   const toolIcon = useMemo(() => {
     const icon = metadata?.icon
 
-    if (icon) {
+    if (typeof icon === 'string' && icon) {
       if (icon.includes('http')) return icon
 
       return getIconUrl(icon)

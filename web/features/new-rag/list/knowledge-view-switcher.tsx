@@ -14,10 +14,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
-import {
-  useNewKnowledgeGuideDismissedValue,
-  useSetNewKnowledgeGuideDismissed,
-} from '@/features/new-rag/list/storage'
+import { useNewKnowledgeGuideDismissedValue, useSetNewKnowledgeGuideDismissed } from './storage'
 
 export type KnowledgeViewSwitcherProps = {
   value: 'classic' | 'agent'

@@ -27,6 +27,9 @@ class ConsoleFeatureResponse(FeatureModel, ResponseModel):
         description="Whether Console exposes EndUser authentication configuration for workflow tool nodes. "
         "Does not control WebApp login, Guest personal Connections, or runtime authorization."
     )
+    webapp_account_login_enabled: bool = Field(
+        description="Whether Account login is enabled for Web Apps and the personal Web App portal."
+    )
 
 
 class TrialModelsResponse(ResponseModel):
@@ -72,19 +75,20 @@ class FeatureApi(Resource):
     @console_account_admission()
     @cloud_utm_record
     def get(self, request_context: RequestContext):
-        """Get workspace features and Console EndUser auth configuration availability.
+        """Get workspace features and availability of Console EndUser entry points.
 
-        Preconditions: an admitted Console account has an active workspace; the
-        Console feature flag comes only from trusted deployment configuration.
-        Postconditions: preserve workspace features and report the Console-only
-        configuration gate without changing WebApp login, Guest personal-Connection
-        policies, runtime authorization, or state. Feature-query failures propagate unchanged.
+        Preconditions: an admitted Console account has an active workspace, and
+        trusted deployment configuration supplies the EndUser feature flags.
+        Postconditions: preserve workspace features and report the independent
+        workflow tool configuration and Web App Account login gates. Issue no
+        credentials and change no state. Feature-query failures propagate unchanged.
         """
         return dump_response(
             ConsoleFeatureResponse,
             {
                 **application_services().feature_queries.get_features(request_context).model_dump(mode="json"),
                 "end_user_auth_enabled": dify_config.CONSOLE_END_USER_AUTH_ENABLED,
+                "webapp_account_login_enabled": dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
             },
         )
 

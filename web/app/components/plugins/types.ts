@@ -6,10 +6,9 @@ import type {
   PluginInstallTask,
   PluginInstallTaskPluginStatus,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FormTypeEnum } from '../base/form/types'
-import type { CredentialFormSchemaBase } from '../header/account-setting/model-provider-page/declarations'
 import type { AutoUpdateConfig } from './reference-setting-modal/auto-update-setting/types'
-import type { TypeWithI18N } from '@/app/components/base/form/types'
+import type { FormTypeEnum, TypeWithI18N } from '@/app/components/base/form/types'
+import type { CredentialFormSchemaBase } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { ToolCredential } from '@/app/components/tools/types'
 import type { Locale } from '@/i18n/locale'
 import type { PluginLanguage } from '@/i18n/metadata'

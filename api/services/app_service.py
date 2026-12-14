@@ -46,6 +46,7 @@ from models.agent_soul_state import build_initial_agent_soul
 from models.model import App, AppMode, AppModelConfig, IconType, Site, load_annotation_reply_config
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow, resolve_workflow_kind
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError
@@ -363,11 +364,10 @@ class AppService:
         # atomically; the Agent Soul starts with the workspace model selection.
         backing_agent: Agent | None = None
         if app_mode == AppMode.AGENT:
-            from services.agent.roster_service import AgentRosterService
-
             icon_type = AgentIconType(params.icon_type) if params.icon_type else None
             try:
-                backing_agent = AgentRosterService(session).create_backing_agent_for_app(
+                backing_agent = create_backing_agent_for_app(
+                    session,
                     tenant_id=tenant_id,
                     account_id=account.id,
                     app_id=app.id,

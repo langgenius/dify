@@ -1,5 +1,6 @@
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DialogClose } from '@langgenius/dify-ui/dialog'
 import { useTranslation } from 'react-i18next'
 import { AppTypeIcon, AppTypeLabel } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
@@ -127,8 +128,7 @@ export function StarterTemplateEntry({
 
   return (
     <div className="group/template relative mx-auto w-160 max-w-[calc(100%-2rem)] shrink-0">
-      <button
-        type="button"
+      <DialogClose
         disabled={disabled}
         className="flex min-h-20 w-full items-start rounded-t-xl bg-background-body p-4 text-start transition-colors hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:pointer-events-none"
         onClick={onClick}
@@ -141,7 +141,7 @@ export function StarterTemplateEntry({
             {t(($) => $['newApp.starter.templateDescription'], { ns: 'app' })}
           </span>
         </span>
-      </button>
+      </DialogClose>
       {templatePreview}
     </div>
   )

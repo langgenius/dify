@@ -152,8 +152,8 @@ class AgentObservability(Protocol):
         """
         ...
 
-    def require_log_export_scope(self, context: RequestContext, agent_id: str) -> None:
-        """Require an existing Agent and runtime App in the caller's active workspace.
+    def get_log_export_target_name(self, context: RequestContext, agent_id: str) -> str:
+        """Resolve an existing Agent's runtime App name in the caller's active workspace.
 
         Raise AgentObservabilityNotFoundError without provisioning a backing App.
         """

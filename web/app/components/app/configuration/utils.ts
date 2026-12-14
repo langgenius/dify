@@ -1,4 +1,4 @@
-import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
+import type { ConfigurationAppMode } from './hooks/configuration-lifecycle/types'
 import type { Features as FeaturesData, FileUpload } from '@/app/components/base/features/types'
 import type { Collection } from '@/app/components/tools/types'
 import type {
