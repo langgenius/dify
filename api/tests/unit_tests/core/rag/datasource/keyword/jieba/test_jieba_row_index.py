@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
-from types import SimpleNamespace
 
 from pytest_mock import MockerFixture
 from sqlalchemy import Table, create_engine
@@ -32,7 +31,13 @@ def _make_session() -> Session:
 
 
 def _make_dataset(dataset_id: str = "ds-1", tenant_id: str = "tenant-1") -> Dataset:
-    return SimpleNamespace(id=dataset_id, tenant_id=tenant_id, keyword_number=10)  # type: ignore[return-value]
+    return Dataset(
+        id=dataset_id,
+        tenant_id=tenant_id,
+        name="test-dataset",
+        created_by="u1",
+        keyword_number=10,
+    )
 
 
 def _patch_lock(mocker: MockerFixture) -> None:
