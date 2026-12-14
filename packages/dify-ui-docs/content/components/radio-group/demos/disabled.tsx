@@ -10,14 +10,14 @@ export function RadioGroupDisabledDemo() {
       >
         <FieldsetLegend>Parent chunk</FieldsetLegend>
         <FieldItem>
-          <FieldLabel className="flex items-start gap-2">
-            <Radio value="paragraph" className="mt-0.5" />
+          <FieldLabel className="flex items-center gap-2">
+            <Radio value="paragraph" />
             Paragraph
           </FieldLabel>
         </FieldItem>
         <FieldItem disabled>
-          <FieldLabel className="flex items-start gap-2">
-            <Radio value="full-doc" className="mt-0.5" />
+          <FieldLabel className="flex items-center gap-2">
+            <Radio value="full-doc" />
             Full document
           </FieldLabel>
           <FieldDescription className="ps-6">
@@ -25,8 +25,8 @@ export function RadioGroupDisabledDemo() {
           </FieldDescription>
         </FieldItem>
         <FieldItem>
-          <FieldLabel className="flex items-start gap-2">
-            <Radio value="section" className="mt-0.5" />
+          <FieldLabel className="flex items-center gap-2">
+            <Radio value="section" />
             Section heading
           </FieldLabel>
         </FieldItem>
