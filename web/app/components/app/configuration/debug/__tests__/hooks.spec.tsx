@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import DebugConfigurationContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptMode } from '@/models/debug'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import {
@@ -97,9 +98,9 @@ describe('configuration debug hooks', () => {
 
     const { result } = renderHook(() => useConfigFromDebugContext(), {
       wrapper: ({ children }: PropsWithChildren) => (
-        <DebugConfigurationContext.Provider value={configuration}>
+        <ContextSelectorProvider context={DebugConfigurationContext} value={configuration}>
           {children}
-        </DebugConfigurationContext.Provider>
+        </ContextSelectorProvider>
       ),
     })
 
@@ -135,12 +136,13 @@ describe('configuration debug hooks', () => {
       function Session() {
         const [formattingChanged, setFormattingChanged] = useState(initiallyChanged)
         return (
-          <DebugConfigurationContext.Provider
+          <ContextSelectorProvider
+            context={DebugConfigurationContext}
             value={createDebugConfigurationFixture({ formattingChanged, setFormattingChanged })}
           >
             <Conversation />
             <output>{formattingChanged ? 'Refresh required' : 'Up to date'}</output>
-          </DebugConfigurationContext.Provider>
+          </ContextSelectorProvider>
         )
       }
       const user = userEvent.setup()

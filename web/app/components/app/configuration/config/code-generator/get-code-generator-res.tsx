@@ -1,24 +1,21 @@
-import type { FC } from 'react'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import type { GenRes } from '@/service/debug'
 import type { CompletionParams, Model, ModelModeType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean, useSessionStorageState } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
+import { languageMap } from '@/app/components/workflow/nodes/_base/components/editor/code-editor/utils'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { generateRule } from '@/service/debug'
-import { languageMap } from '../../../../workflow/nodes/_base/components/editor/code-editor/index'
 import { useAutoGenModel } from '../auto-gen-model-storage'
 import IdeaOutput from '../automatic/idea-output'
 import InstructionEditor from '../automatic/instruction-editor-in-workflow'
@@ -27,6 +24,7 @@ import Result from '../automatic/result'
 import s from '../automatic/style.module.css'
 import { GeneratorType } from '../automatic/types'
 import useGenData from '../automatic/use-gen-data'
+import { useImproveInstructionStorage } from '../improve-instruction-storage'
 
 const i18nPrefix = 'generate'
 const defaultCompletionParams = {
@@ -50,7 +48,7 @@ type IGetCodeGeneratorResProps = {
   onFinished: (res: GenRes) => void
 }
 
-export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
+export const GetCodeGeneratorResModal = ({
   flowId,
   nodeId,
   currentCode,
@@ -59,10 +57,10 @@ export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
   codeLanguages,
   onClose,
   onFinished,
-}) => {
+}: IGetCodeGeneratorResProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'appGeneration'])
   const [storedModel, setStoredModel] = useAutoGenModel()
-  const [selectedModel, setSelectedModel] = React.useState<Model>()
+  const [selectedModel, setSelectedModel] = useState<Model>()
   const { defaultModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
     ModelTypeEnum.textGeneration,
   )
@@ -86,11 +84,11 @@ export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
     }
   }, [defaultModel, modelMode, selectedModel, storedModel])
   const [instructionFromSessionStorage, setInstructionFromSessionStorage] =
-    useSessionStorageState<string>(`improve-instruction-${flowId}-${nodeId}`)
+    useImproveInstructionStorage({ flowId, nodeId })
 
   const [ideaOutput, setIdeaOutput] = useState<string>('')
 
-  const [isLoading, { setTrue: setLoadingTrue, setFalse: setLoadingFalse }] = useBoolean(false)
+  const [isLoading, setIsLoading] = useState(false)
   const storageKey = `${flowId}-${nodeId}`
   const { addVersion, current, currentVersionIndex, setCurrentVersionIndex, versions } = useGenData(
     {
@@ -149,7 +147,7 @@ export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
   const onGenerate = async () => {
     if (!isValid()) return
     if (isLoading) return
-    setLoadingTrue()
+    setIsLoading(true)
     try {
       const { error, ...res } = await generateRule({
         flow_id: flowId,
@@ -172,13 +170,13 @@ export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
     } catch (error) {
       reportRequestError(error)
     } finally {
-      setLoadingFalse()
+      setIsLoading(false)
     }
   }
 
   const renderLoading = (
     <div className="flex h-full w-0 grow flex-col items-center justify-center space-y-3">
-      <LoadingPlaceholder />
+      <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
       <div className="text-[13px] text-text-tertiary">
         {t(($) => $['codegen.loading'], { ns: 'appGeneration' })}
       </div>
@@ -255,11 +253,11 @@ export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
           {!isLoading && current && (
             <div className="h-full w-0 grow bg-background-default-subtle p-6 pb-0">
               <Result
-                current={current!}
+                current={current}
                 currentVersionIndex={currentVersionIndex || 0}
                 setCurrentVersionIndex={setCurrentVersionIndex}
                 versions={versions || []}
-                onApply={() => onFinished(current!)}
+                onApply={() => onFinished(current)}
                 generatorType={GeneratorType.code}
               />
             </div>
@@ -270,4 +268,4 @@ export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
   )
 }
 
-export default React.memo(GetCodeGeneratorResModal)
+export default memo(GetCodeGeneratorResModal)

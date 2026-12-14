@@ -88,8 +88,9 @@ configuration. A stale filesystem cache caused this failure locally with
 Next.js 16.3.6; rebuilding the cache let the unchanged configuration complete.
 
 Check import chains before adding configuration. Next.js already optimizes
-imports from libraries such as `ahooks` and Heroicons. `serverExternalPackages`
-affects server bundling; it does not remove dependencies from browser bundles.
+imports from common libraries such as `date-fns` and Heroicons.
+`serverExternalPackages` affects server bundling; it does not remove
+dependencies from browser bundles.
 
 A lazy component can still have eager dependencies if shared utilities import
 its SDK statically. Console analytics keeps its initialization state and event

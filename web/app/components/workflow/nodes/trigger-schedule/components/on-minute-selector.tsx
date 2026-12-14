@@ -7,7 +7,6 @@ import {
   SliderTrack,
   SliderValue,
 } from '@langgenius/dify-ui/slider'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 type OnMinuteSelectorProps = {

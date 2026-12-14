@@ -14,4 +14,4 @@ def handle(sender, *, session: Session | None = None, created_records_initialize
     app = sender
     account = kwargs.get("account")
     if account is not None:
-        create_site_record(app=app, account=account, session=session)
+        create_site_record(app=app, interface_language=account.interface_language, session=session)

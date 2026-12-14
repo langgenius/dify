@@ -22,7 +22,6 @@ from core.rag.entities import (
     DatasourceErrorEvent,
     DatasourceProcessingEvent,
 )
-from core.repositories.factory import WorkflowNodeExecutionRepository
 from core.workflow.system_variables import (
     SystemVariableKey,
     build_bootstrap_variables,
@@ -58,6 +57,7 @@ from models.workflow import (
 from services.data_source.provider_service import DatasourceProviderService
 from services.workflow.execution.adapters.workflow_entry import WorkflowEntry
 from services.workflow.execution.ports import WorkflowRuntime
+from services.workflow.persistence import WorkflowNodeExecutionRepository
 from services.workflow.variable_contracts import WorkflowExecutionVariables
 
 logger = logging.getLogger(__name__)

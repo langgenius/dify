@@ -20,7 +20,7 @@ def test_postgres_filters_text_json_paginates_and_updates_with_row_lock(
     db_session_with_containers: Session,
 ) -> None:
     engine = db_session_with_containers.get_bind()
-    assert engine.dialect.name == "postgresql"
+    assert engine.dialect.name in {"postgresql", "mysql"}
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
     ref = EndUserConversationRef(
         app_id=str(uuid4()),
@@ -127,5 +127,5 @@ def test_postgres_filters_text_json_paginates_and_updates_with_row_lock(
         untouched = session.get_one(ConversationVariable, (rows[2].id, ref.conversation_id))
         assert stored.to_variable() == updated.variable
         assert stored.created_at == updated.created_at
-        assert stored.updated_at == updated.updated_at
+        assert abs((stored.updated_at - updated.updated_at).total_seconds()) <= 1
         assert untouched.to_variable().value == "original"

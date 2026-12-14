@@ -1,12 +1,11 @@
 'use client'
-import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import StatusPanel from '@/app/components/workflow/run/status'
 import useTimestamp from '@/hooks/use-timestamp'
 
-type ResultPanelProps = Readonly<{
+type ResultPanelProps = {
   status: string
   elapsed_time?: number
   total_tokens?: number
@@ -18,9 +17,9 @@ type ResultPanelProps = Readonly<{
   agentMode?: string
   tools?: string[]
   iterations?: number
-}>
+}
 
-const ResultPanel: FC<ResultPanelProps> = ({
+const ResultPanel = ({
   status,
   elapsed_time,
   total_tokens,
@@ -32,7 +31,7 @@ const ResultPanel: FC<ResultPanelProps> = ({
   agentMode,
   tools,
   iterations,
-}) => {
+}: ResultPanelProps) => {
   const { t } = useTranslation(['appDebug', 'appLog', 'runLog'])
   const { formatTime } = useTimestamp()
 

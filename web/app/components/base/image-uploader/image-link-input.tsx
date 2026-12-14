@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ImageFile } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { useState } from 'react'
@@ -10,7 +9,7 @@ type ImageLinkInputProps = {
   disabled?: boolean
 }
 const regex = /^(?:https?|ftp):\/\//
-const ImageLinkInput: FC<ImageLinkInputProps> = ({ onUpload, disabled }) => {
+const ImageLinkInput = ({ onUpload, disabled }: ImageLinkInputProps) => {
   const { t } = useTranslation(['common'])
   const [imageLink, setImageLink] = useState('')
 

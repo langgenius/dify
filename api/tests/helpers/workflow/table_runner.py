@@ -18,18 +18,17 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from unittest.mock import create_autospec
 
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, InvokeFrom, UserFrom
 from core.tools.utils.yaml_utils import _load_yaml_file
+from core.workflow.node_factory import DifyNodeFactory, get_default_root_node_id
 from core.workflow.system_variables import build_bootstrap_variables, build_system_variables
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
+from core.workflow.workflow_entry import iter_dify_graph_engine_events
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel
-from graphon.engine_events import (
-    EngineEvent,
-    GraphRunStartedEvent,
-    GraphRunSucceededEvent,
-)
+from graphon.engine_events import EngineEvent, GraphRunStartedEvent, GraphRunSucceededEvent
 from graphon.graph import Graph
 from graphon.runtime import InitParams, RuntimeState, VariablePool
 from graphon.variables import (
@@ -41,11 +40,10 @@ from graphon.variables import (
     ObjectVariable,
     StringVariable,
 )
-from services.workflow.execution.adapters.node_factory import DifyNodeFactory, get_default_root_node_id
-from services.workflow.execution.adapters.workflow_entry import iter_dify_graph_engine_events
+from services.file_service import UploadFileCreator
 from tests.helpers.workflow.mock_config import MockConfig
 from tests.helpers.workflow.mock_factory import MockNodeFactory
-from tests.unit_tests.workflow_execution import NO_HUMAN_INPUT_FORMS
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +106,7 @@ class TestSuiteResult:
 class WorkflowRunner:
     """Core workflow execution engine for tests."""
 
-    def __init__(self, fixtures_dir: Path | None = None) -> None:
+    def __init__(self, fixtures_dir: Path | None = None):
         """Initialize the workflow runner."""
         if fixtures_dir is None:
             # Use the new central fixtures location
@@ -219,10 +217,19 @@ class WorkflowRunner:
 
         if use_mock_factory:
             node_factory = MockNodeFactory(
-                init_params=graph_init_params, runtime_state=graph_runtime_state, mock_config=mock_config
+                init_params=graph_init_params,
+                runtime_state=graph_runtime_state,
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=create_autospec(UploadFileCreator, instance=True),
+                mock_config=mock_config,
             )
         else:
-            node_factory = DifyNodeFactory(init_params=graph_init_params, runtime_state=graph_runtime_state)
+            node_factory = DifyNodeFactory(
+                init_params=graph_init_params,
+                runtime_state=graph_runtime_state,
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=create_autospec(UploadFileCreator, instance=True),
+            )
 
         graph = Graph.init(
             graph_config=graph_config,
@@ -253,7 +260,7 @@ class TableTestRunner:
         enable_logging: bool = False,
         log_level: str = "INFO",
         graph_engine_max_workers: int = 1,
-    ) -> None:
+    ):
         """
         Initialize the table test runner.
 
@@ -323,7 +330,7 @@ class TableTestRunner:
 
             # Execute and collect events
             events: list[EngineEvent] = []
-            for event in iter_dify_graph_engine_events(engine, human_form_reader=NO_HUMAN_INPUT_FORMS):
+            for event in iter_dify_graph_engine_events(engine):
                 events.append(event)
 
             # Check execution success

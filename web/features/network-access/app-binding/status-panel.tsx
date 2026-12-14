@@ -182,7 +182,11 @@ export function AccessControlStatusPanel({
                     size="tiny"
                     decorative
                     icon={appIcon}
-                    className="rounded-sm bg-util-colors-orange-orange-100"
+                    fallback={{
+                      content: '🤖',
+                      background: 'var(--color-util-colors-orange-orange-100)',
+                    }}
+                    className="rounded-sm"
                   />
                 ) : (
                   <span

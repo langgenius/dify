@@ -71,13 +71,12 @@ const ImageList = ({ images, size, limit = 9, className, onImageError }: ImageLi
           <More count={images.length - limitedImages.length} onClick={handleShowMore} />
         )}
       </div>
-      {previewImages.length > 0 && (
-        <ImagePreviewer
-          images={previewImages}
-          initialIndex={previewIndex}
-          onClose={handleClosePreview}
-        />
-      )}
+      <ImagePreviewer
+        open={previewImages.length > 0}
+        images={previewImages}
+        initialIndex={previewIndex}
+        onClose={handleClosePreview}
+      />
     </>
   )
 }

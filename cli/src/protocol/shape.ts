@@ -121,15 +121,14 @@ export function shapeOf(schema: JsonSchema): ShapeNode {
   if (type === ARRAY_TYPE)
     return {
       shape: SHAPE.List,
-      item: isRecord(schema.items) ? shapeOf(schema.items as JsonSchema) : JSON_NODE,
+      item: isRecord(schema.items) ? shapeOf(schema.items) : JSON_NODE,
     }
   if (type === OBJECT_TYPE && isRecord(schema.properties)) return { shape: SHAPE.Object }
   if (type === OBJECT_TYPE) {
     const extra = schema.additionalProperties
     return {
       shape: SHAPE.Map,
-      item:
-        isRecord(extra) && Object.keys(extra).length > 0 ? shapeOf(extra as JsonSchema) : JSON_NODE,
+      item: isRecord(extra) && Object.keys(extra).length > 0 ? shapeOf(extra) : JSON_NODE,
     }
   }
   return JSON_NODE

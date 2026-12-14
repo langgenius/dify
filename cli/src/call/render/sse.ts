@@ -9,9 +9,9 @@ import { isRecord } from '@/util/is-record'
 const dec = new TextDecoder()
 const STREAM_ENDED_EARLY_PREFIX = 'stream ended early: '
 
-function parseEventData(data: Uint8Array): Record<string, unknown> {
+function parseEventData(data: string): Record<string, unknown> {
   try {
-    const obj = JSON.parse(dec.decode(data)) as unknown
+    const obj = JSON.parse(data) as unknown
     return isRecord(obj) ? obj : {}
   } catch {
     return {}
@@ -32,8 +32,11 @@ export const sseRenderer: Renderer = async (res, io, options) => {
   if (res.body !== null) {
     try {
       for await (const ev of normalizeDifyStream(parseSSE(res.body))) {
-        foldEvent(result, ev.name, parseEventData(ev.data))
-        if (stream && matchesOnly(ev.name, options.only)) await io.raw(`${dec.decode(ev.data)}\n`)
+        const data = dec.decode(ev.data)
+        foldEvent(result, ev.name, parseEventData(data))
+        // SSE joins multiple data fields with newlines. Keep each JSON event on one line.
+        if (stream && matchesOnly(ev.name, options.only))
+          await io.raw(`${data.replaceAll('\n', ' ')}\n`)
       }
     } catch (err) {
       if (isBrokenPipe(err)) throw err

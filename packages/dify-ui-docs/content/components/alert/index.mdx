@@ -1,0 +1,75 @@
+---
+title: Alert
+description: An in-page status message with a type icon, optional actions and close button.
+---
+
+import { AlertActionsDemo } from './demos/actions'
+import { AlertDismissibleDemo } from './demos/dismissible'
+import { AlertHeroDemo } from './demos/hero'
+import { AlertTypesDemo } from './demos/types'
+
+<Demo preview={<AlertHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Alert` for a status that stays relevant while the user works on the surrounding content, such as an archived range, a conflicting edit or a form rejection that belongs to no field. Feedback on an action that is over once it is seen is a `Toast`, and a decision the user must answer before continuing is an `AlertDialog`.
+- `type` sets the icon, the halo and the default role. An `error` alert uses `role="alert"` and interrupts assistive technology; the other types use `role="status"` and wait for a pause.
+- Pass `role` when the default does not fit. An error that is already present when the page loads, rather than the result of something the user did, takes a non-live role such as `note` so it does not interrupt.
+- The icon comes from `type` and cannot be replaced. A banner that needs a product or business icon is not an `Alert`.
+- Every alert has an `AlertTitle`. A one-sentence message uses the title alone; add `AlertDescription` for detail and `AlertActions` for buttons below the text, using small `Button`s.
+- `AlertClose` is a stateless button with a required `aria-label`. The caller owns whether the alert is visible, whether the dismissal persists and where focus goes, because the focused close button leaves the page with the alert.
+
+## Anatomy
+
+```tsx
+import {
+  Alert,
+  AlertActions,
+  AlertClose,
+  AlertDescription,
+  AlertTitle,
+} from '@langgenius/dify-ui/alert'
+```
+
+```tsx
+<Alert type="warning">
+  <AlertTitle />
+  <AlertDescription />
+  <AlertActions />
+  <AlertClose aria-label="Dismiss" />
+</Alert>
+```
+
+`Alert` renders the icon and halo for its `type` and lays out the content beside it. `AlertClose` sits at the inline end and the content reserves space for it.
+
+## Examples
+
+### Types
+
+`info`, `success`, `warning` and `error` set the icon, the halo and the default role. These alerts are present when the page loads, so the error alert passes `role="note"`.
+
+<Demo preview={<AlertTypesDemo />}>
+  <include meta='title="types.tsx"'>./demos/types.tsx</include>
+</Demo>
+
+### Actions
+
+`AlertActions` places buttons below the title and description.
+
+<Demo preview={<AlertActionsDemo />}>
+  <include meta='title="actions.tsx"'>./demos/actions.tsx</include>
+</Demo>
+
+### Dismissible
+
+`AlertClose` only reports the click. The caller removes the alert, moves focus to the button that replaces it and decides when the alert comes back.
+
+<Demo preview={<AlertDismissibleDemo />}>
+  <include meta='title="dismissible.tsx"'>./demos/dismissible.tsx</include>
+</Demo>
+
+## API reference
+
+<ApiReference module="alert" />

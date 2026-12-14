@@ -62,7 +62,7 @@ describe('Partner collection header layout', () => {
       )
 
       await expect.element(screen.getByRole('button', { name: 'Previous page' })).toBeVisible()
-      await expect.element(screen.getByRole('link', { name: 'Become a Partner' })).toBeVisible()
+      await expect.element(screen.getByRole('link', { name: /^Become a Partner\b/ })).toBeVisible()
       const titleRect = screen
         .getByText('Partners', { exact: true })
         .element()
@@ -72,7 +72,7 @@ describe('Partner collection header layout', () => {
         .element()
         .getBoundingClientRect()
       const partnerLinkRect = screen
-        .getByRole('link', { name: 'Become a Partner' })
+        .getByRole('link', { name: /^Become a Partner\b/ })
         .element()
         .getBoundingClientRect()
       const previousButtonRect = screen

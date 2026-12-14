@@ -1,32 +1,33 @@
 import json
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from dify_agent.protocol import DestroyExecutionBindingRequest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.agent_backend import FakeAgentBackendRunClient, FakeAgentBackendScenario
-from core.app.apps.pipeline.pipeline_queue_manager import PipelineQueueManager
 from core.app.apps.pipeline.pipeline_runner import PipelineRunner
-from core.app.apps.workflow.app_config_manager import WorkflowAppConfig as CoreWorkflowAppConfig
-from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager as CoreWorkflowAppQueueManager
-from core.app.apps.workflow.app_runner import WorkflowAppRunner as CoreWorkflowAppRunner
+from core.app.apps.workflow.app_config_manager import WorkflowAppConfig
+from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
+from core.app.apps.workflow.app_runner import WorkflowAppRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
+    AppQueueEvent,
     QueueNodeStartedEvent,
     QueueWorkflowFailedEvent,
     QueueWorkflowPausedEvent,
     QueueWorkflowSucceededEvent,
 )
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig, WorkflowResumptionContext
+from core.app.layers.trigger_post_layer import TriggerPostLayer
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
-from extensions.application_services.workflow import WorkflowExecutionDependencies
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from graphon.engine_events import (
@@ -37,12 +38,12 @@ from graphon.engine_events import (
     GraphRunStartedEvent,
     GraphRunSucceededEvent,
 )
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import WorkflowExecutionStatus
 from graphon.nodes.start.entities import StartNodeData
 from graphon.runtime import RuntimeState
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER
-from models.account import Account
+from models import Account
 from models.agent import AgentWorkspace, AgentWorkspaceBinding, WorkflowAgentBindingType
 from models.dataset import Document
 from models.enums import AppTriggerType, CreatorUserRole, WorkflowRunTriggeredFrom, WorkflowTriggerStatus
@@ -60,33 +61,26 @@ from models.workflow import (
 )
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.human_input_v2.form_repository import Form
-from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
-from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerExecutionRepository
-from repositories.workflow.definition_repository import workflow_snapshot
-from services.agent.workspace_service import AgentWorkspaceService
-from services.trigger.execution_layer import TriggerPostLayer
-from services.trigger.execution_store import TriggerExecutionRef
-from services.workflow.execution.adapters.workflow.app_config_manager import WorkflowAppConfig
-from services.workflow.execution.adapters.workflow.app_queue_manager import WorkflowAppQueueManager
-from services.workflow.execution.adapters.workflow.app_runner import WorkflowAppRunner
+from services.file_adapters import build_file_service
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.unit_tests.core.app.apps.pipeline.test_pipeline_runner import (
     _build_app_generate_entity,
+    _build_runner,
     _document,
     _persist_scope,
     _workflow,
 )
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.unit_tests.core.workflow.nodes.agent_v2.test_binding_resolver import _agent, _binding, _snapshot
 from tests.unit_tests.core.workflow.nodes.agent_v2.test_session_store import _install_backend_client
 from tests.unit_tests.core.workflow.nodes.human_input_v2.test_node import form as _v2_form_fixture
+from tests.unit_tests.services.agent.test_resource_collection_service import _serve_collection_backend
 
 """Pipeline tool lifecycle through the real Engine and SQLAlchemy repositories."""
 
 
 def _pipeline_tool_runner(
-    sqlite_engine: Engine,
-    invoke_from: InvokeFrom,
-    source_node_data: dict[str, object],
+    sqlite_engine: Engine, invoke_from: InvokeFrom, source_node_data: dict[str, object]
 ) -> tuple[PipelineRunner, SQLAlchemyWorkflowExecutionRepository, SQLAlchemyWorkflowNodeExecutionRepository]:
     source_graph = {
         "nodes": [
@@ -134,7 +128,7 @@ def _pipeline_tool_runner(
         )
         session.add(provider)
         session.flush()
-        graph: dict[str, object] = {
+        graph = {
             "nodes": [
                 {"id": "start", "data": {"type": "start", "title": "Start", "variables": list[object]()}},
                 {
@@ -158,19 +152,7 @@ def _pipeline_tool_runner(
     entity = _build_app_generate_entity().model_copy(
         update={"invoke_from": invoke_from, "document_id": None if invoke_from == InvokeFrom.DEBUGGER else "doc"}
     )
-    runner = PipelineRunner(
-        application_generate_entity=entity,
-        queue_manager=PipelineQueueManager(
-            task_id=entity.task_id,
-            user_id=entity.user_id,
-            invoke_from=entity.invoke_from,
-            app_mode=AppMode.RAG_PIPELINE,
-        ),
-        variable_loader=DUMMY_VARIABLE_LOADER,
-        workflow=workflow,
-        system_user_id="sys",
-        documents=SQLAlchemyDocumentRepository(session_factory=sessionmaker(bind=sqlite_engine)),
-    )
+    runner = _build_runner(entity, sqlite_engine, workflow)
     user = Account(name="User", email="pipeline@example.com")
     user.id = entity.user_id
     runs = SQLAlchemyWorkflowExecutionRepository(
@@ -183,7 +165,12 @@ def _pipeline_tool_runner(
         else WorkflowRunTriggeredFrom.RAG_PIPELINE_RUN,
     )
     nodes = SQLAlchemyWorkflowNodeExecutionRepository(
-        sqlite_engine, "tenant", user, "pipe", WorkflowNodeExecutionTriggeredFrom.RAG_PIPELINE_RUN
+        sqlite_engine,
+        "tenant",
+        user,
+        "pipe",
+        WorkflowNodeExecutionTriggeredFrom.RAG_PIPELINE_RUN,
+        files=build_file_service(session_factory=sessionmaker(bind=sqlite_engine, expire_on_commit=False)),
     )
     return runner, runs, nodes
 
@@ -254,7 +241,7 @@ class TestPipelineWorkflowToolsCases:
                 )
             )
             session.commit()
-        backend_client = _install_backend_client(monkeypatch)
+        _install_backend_client(monkeypatch)
         monkeypatch.setattr(
             "clients.agent_backend.factory.create_agent_backend_run_client",
             lambda **_kwargs: FakeAgentBackendRunClient(scenario=scenario),
@@ -294,8 +281,13 @@ class TestPipelineWorkflowToolsCases:
                 "purge_agent_ids": [],
             }
         ]
-        AgentWorkspaceService.collect_retired_workspace(tenant_id="tenant", workspace_id=workspace_id)
-        backend_client.destroy_execution_binding_sync.assert_called_once()
+        with _serve_collection_backend(sessionmaker(bind=sqlite_engine)) as (collector, backend):
+            collector.collect_retired_workspace(tenant_id="tenant", workspace_id=workspace_id)
+        assert backend.bindings == [
+            DestroyExecutionBindingRequest(
+                binding_ref="backend-binding-1", workspace_ref="workspace-1-ref", destroy_workspace=True
+            )
+        ]
         with Session(sqlite_engine) as session:
             assert session.get(AgentWorkspace, workspace_id) is None
             assert session.get(AgentWorkspaceBinding, binding_id) is None
@@ -305,10 +297,7 @@ class TestPipelineWorkflowToolsCases:
 
 
 def make_workflow_runner(
-    sqlite_engine: Engine,
-    workflow_runtime: WorkflowExecutionDependencies,
-    *,
-    human_input: bool = False,
+    sqlite_engine: Engine, *, human_input: bool = False
 ) -> tuple[WorkflowAppRunner, SQLAlchemyWorkflowExecutionRepository, SQLAlchemyWorkflowNodeExecutionRepository]:
     """Build the same runner/repositories/queue used by a workflow worker."""
     tenant_id, app_id, workflow_id, user_id, run_id = (str(uuid4()) for _ in range(5))
@@ -377,94 +366,12 @@ def make_workflow_runner(
         user=user,
         app_id=app_id,
         triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        files=build_file_service(session_factory=sessionmaker(bind=sqlite_engine, expire_on_commit=False)),
     )
     runner = WorkflowAppRunner(
-        runtime=workflow_runtime,
         application_generate_entity=entity,
         queue_manager=queue,
-        variable_loader=DUMMY_VARIABLE_LOADER,
-        workflow=workflow_snapshot(workflow),
-        system_user_id=user_id,
-    )
-    return runner, workflow_repository, node_repository
-
-
-def _make_legacy_workflow_runner(
-    sqlite_engine: Engine, *, human_input: bool = False
-) -> tuple[
-    CoreWorkflowAppRunner,
-    SQLAlchemyWorkflowExecutionRepository,
-    SQLAlchemyWorkflowNodeExecutionRepository,
-]:
-    """Build the live core runner retained until atomic source activation migrates in #43680."""
-    tenant_id, app_id, workflow_id, user_id, run_id = (str(uuid4()) for _ in range(5))
-    graph: dict[str, list[dict[str, object]]] = {
-        "nodes": [{"id": "start", "data": {"type": "start", **StartNodeData(title="Start").model_dump(mode="json")}}],
-        "edges": [],
-    }
-    if human_input:
-        data = HumanInputNodeData(
-            title="Approval",
-            form_content="Decision: {{#$output.answer#}}",
-            inputs=[ParagraphInputConfig(output_variable_name="answer")],
-            user_actions=[UserActionConfig(id="approve", title="Approve")],
-        )
-        graph["nodes"].append({"id": "approval", "data": {"type": "human-input", **data.model_dump(mode="json")}})
-        graph["edges"].append({"id": "start-approval", "source": "start", "target": "approval"})
-        graph["nodes"].append(
-            {
-                "id": "end",
-                "data": {
-                    "type": "end",
-                    "title": "End",
-                    "outputs": [{"variable": "answer", "value_selector": ["approval", "answer"]}],
-                },
-            }
-        )
-        graph["edges"].append({"id": "approval-end", "source": "approval", "target": "end", "sourceHandle": "approve"})
-    workflow = Workflow(
-        id=workflow_id,
-        tenant_id=tenant_id,
-        app_id=app_id,
-        type=ModelWorkflowType.WORKFLOW,
-        version="draft",
-        graph=json.dumps(graph),
-        _features="{}",
-        created_by=user_id,
-    )
-    entity = WorkflowAppGenerateEntity(
-        user_from=UserFrom.ACCOUNT,
-        task_id=str(uuid4()),
-        app_config=CoreWorkflowAppConfig(
-            tenant_id=tenant_id, app_id=app_id, workflow_id=workflow_id, app_mode=AppMode.WORKFLOW
-        ),
-        inputs={},
-        files=[],
-        user_id=user_id,
-        stream=True,
-        invoke_from=InvokeFrom.DEBUGGER,
-        workflow_execution_id=run_id,
-    )
-    user = Account(name="Workflow Tester", email=f"{user_id}@example.com")
-    user.id = user_id
-    queue = CoreWorkflowAppQueueManager(entity.task_id, user_id, entity.invoke_from, AppMode.WORKFLOW)
-    workflow_repository = SQLAlchemyWorkflowExecutionRepository(
-        sqlite_engine,
-        tenant_id=tenant_id,
-        user=user,
-        app_id=app_id,
-        triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
-    )
-    node_repository = SQLAlchemyWorkflowNodeExecutionRepository(
-        sqlite_engine,
-        tenant_id=tenant_id,
-        user=user,
-        app_id=app_id,
-        triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-    )
-    runner = CoreWorkflowAppRunner(
-        application_generate_entity=entity,
-        queue_manager=queue,
+        knowledge_retrieval=make_knowledge_retriever(),
         variable_loader=DUMMY_VARIABLE_LOADER,
         workflow=workflow,
         system_user_id=user_id,
@@ -475,10 +382,8 @@ def _make_legacy_workflow_runner(
 
 class TestWorkflowRunAggCases:
     @staticmethod
-    def test_driver_publishes_persisted_start_index_and_success(
-        sqlite_engine: Engine, workflow_runtime: WorkflowExecutionDependencies
-    ) -> None:
-        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, workflow_runtime)
+    def test_driver_publishes_persisted_start_index_and_success(sqlite_engine: Engine) -> None:
+        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine)
         WorkflowRunAgg.run(runner, None, workflow_repository, node_repository)
         events = [message.event for message in runner._queue_manager.listen()]
         starts = [event for event in events if isinstance(event, QueueNodeStartedEvent)]
@@ -494,12 +399,10 @@ class TestWorkflowRunAggCases:
 
     @staticmethod
     @pytest.mark.parametrize("snapshot", [None, {}, {"tools": []}])
-    def test_invalid_saved_tool_snapshot_is_rejected(
-        sqlite_engine: Engine, workflow_runtime: WorkflowExecutionDependencies, snapshot: object
-    ) -> None:
+    def test_invalid_saved_tool_snapshot_is_rejected(sqlite_engine: Engine, snapshot: object) -> None:
         from pydantic import ValidationError
 
-        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, workflow_runtime)
+        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine)
         runner.application_generate_entity.extras["workflow_tool_snapshot"] = snapshot
         with pytest.raises(ValidationError):
             WorkflowRunAgg.run(runner, None, workflow_repository, node_repository)
@@ -510,22 +413,19 @@ class TestWorkflowRunAggCases:
     @pytest.fixture
     def _local_storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
-        from services.workflow.execution.adapters import events
+        from core.app.apps import workflow_app_runner
 
-        monkeypatch.setattr(events.dispatch_human_input_form_delivery_task, "apply_async", lambda **_kwargs: None)
+        monkeypatch.setattr(
+            workflow_app_runner.dispatch_human_input_form_delivery_task, "apply_async", lambda **_kwargs: None
+        )
 
     @staticmethod
     @pytest.mark.usefixtures("_local_storage")
     @pytest.mark.parametrize("persist_snapshot", [False, True])
     def test_pause_publication_persists_summary_and_optional_snapshot(
-        sqlite_engine: Engine,
-        workflow_runtime: WorkflowExecutionDependencies,
-        persist_snapshot: bool,
-        caplog: pytest.LogCaptureFixture,
+        sqlite_engine: Engine, persist_snapshot: bool, caplog: pytest.LogCaptureFixture
     ) -> None:
-        runner, workflow_repository, node_repository = make_workflow_runner(
-            sqlite_engine, workflow_runtime, human_input=True
-        )
+        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         config = (
             PauseStateLayerConfig(sqlite_engine, runner.application_generate_entity.user_id)
             if persist_snapshot
@@ -556,8 +456,35 @@ class TestWorkflowRunAggCases:
 
     @staticmethod
     @pytest.mark.usefixtures("_local_storage")
+    def test_trigger_projection_failure_preserves_committed_pause(
+        sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
+        layer = TriggerPostLayer(datetime.now(UTC), "trigger")
+
+        def fail_publication(*, require_ownership: bool = True) -> None:
+            del require_ownership
+            raise RuntimeError("trigger store unavailable")
+
+        monkeypatch.setattr(layer, "publish_pending_terminal", fail_publication)
+        monkeypatch.setattr(runner, "_graph_engine_layers", (layer,))
+        config = PauseStateLayerConfig(sqlite_engine, runner.application_generate_entity.user_id)
+
+        WorkflowRunAgg.run(runner, config, workflow_repository, node_repository)
+
+        events = [message.event for message in runner._queue_manager.listen()]
+        assert isinstance(events[-1], QueueWorkflowPausedEvent)
+        with Session(sqlite_engine) as session:
+            run = session.get_one(WorkflowRun, runner.application_generate_entity.workflow_execution_id)
+            assert run.status == WorkflowExecutionStatus.PAUSED
+            pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run.id))
+            assert pause is not None
+            assert storage.load(pause.state_object_key)
+
+    @staticmethod
+    @pytest.mark.usefixtures("_local_storage")
     def test_pause_database_failure_publishes_failure_instead_of_resume_ready(
-        sqlite_engine: Engine, workflow_runtime: WorkflowExecutionDependencies, monkeypatch: pytest.MonkeyPatch
+        sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         def fail_pause(*_args: object, **_kwargs: object) -> None:
             raise RuntimeError("pause-write-failed")
@@ -581,9 +508,7 @@ class TestWorkflowRunAggCases:
             "core.workflow.nodes.agent_v2.workspace_retirement_layer.enqueue_agent_resource_collection",
             lambda **kwargs: collections.append(kwargs),
         )
-        runner, workflow_repository, node_repository = make_workflow_runner(
-            sqlite_engine, workflow_runtime, human_input=True
-        )
+        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         trigger_log = WorkflowTriggerLog(
             tenant_id=runner.application_generate_entity.app_config.tenant_id,
             app_id=runner.application_generate_entity.app_config.app_id,
@@ -607,18 +532,7 @@ class TestWorkflowRunAggCases:
             session.add(trigger_log)
             session.commit()
         start_time = datetime.now(UTC) - timedelta(seconds=10)
-        runner._graph_engine_layers = (
-            TriggerPostLayer(
-                logs=SQLAlchemyWorkflowTriggerExecutionRepository(session_factory=sessionmaker(sqlite_engine)),
-                log=TriggerExecutionRef(
-                    id=trigger_log.id,
-                    tenant_id=trigger_log.tenant_id,
-                    app_id=trigger_log.app_id,
-                    queue_name=trigger_log.queue_name,
-                ),
-                start_time=start_time,
-            ),
-        )
+        runner._graph_engine_layers = (TriggerPostLayer(start_time, trigger_log.id),)
         WorkflowRunAgg.run(
             runner,
             PauseStateLayerConfig(sqlite_engine, runner.application_generate_entity.user_id),
@@ -656,15 +570,13 @@ class TestWorkflowRunAggCases:
             assert session.scalar(select(WorkflowPause)) is None
 
     @staticmethod
-    def test_late_form_submission_is_refreshed_before_the_real_queue_closes(
-        sqlite_session: Session, workflow_runtime: WorkflowExecutionDependencies
-    ) -> None:
+    def test_late_form_submission_is_refreshed_before_the_real_queue_closes(sqlite_session: Session) -> None:
+        from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner
         from core.app.entities.queue_entities import QueueHumanInputFormFilledEvent
         from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
         from enums.human_input import HumanInputFormStatus
         from graphon.engine_events import NodeRunStartedEvent
         from tests.unit_tests.core.app.apps.test_workflow_app_runner import (
-            _build_runner,
             _make_paused_workflow,
             _resume_events,
             _save_form,
@@ -673,7 +585,11 @@ class TestWorkflowRunAggCases:
         first = _save_form(sqlite_session, status=HumanInputFormStatus.SUBMITTED)
         late = _save_form(sqlite_session, status=HumanInputFormStatus.WAITING)
         queue = WorkflowAppQueueManager("form-refresh-task", "user", InvokeFrom.DEBUGGER, AppMode.WORKFLOW)
-        runner = _build_runner(queue, workflow_runtime)
+        runner = WorkflowBasedAppRunner(
+            queue_manager=queue,
+            knowledge_retrieval=make_knowledge_retriever(),
+            app_id="app",
+        )
         entry = _make_paused_workflow(runner, [first, late])
         for event in _resume_events(runner, entry):
             runner.handle_event(entry, event)
@@ -694,16 +610,12 @@ class TestWorkflowRunAggCases:
 
     @staticmethod
     @pytest.mark.usefixtures("_local_storage")
-    def test_durable_pause_resumes_with_one_form_completion_and_continuing_indexes(
-        sqlite_engine: Engine, workflow_runtime: WorkflowExecutionDependencies
-    ) -> None:
+    def test_durable_pause_resumes_with_one_form_completion_and_continuing_indexes(sqlite_engine: Engine) -> None:
         from core.app.entities.queue_entities import QueueHumanInputFormFilledEvent, QueueWorkflowStartedEvent
         from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
         from models.human_input import HumanInputForm
 
-        original, workflow_repository, node_repository = make_workflow_runner(
-            sqlite_engine, workflow_runtime, human_input=True
-        )
+        original, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         config = PauseStateLayerConfig(sqlite_engine, original.application_generate_entity.user_id)
         WorkflowRunAgg.run(original, config, workflow_repository, node_repository)
         before = [message.event for message in original._queue_manager.listen()]
@@ -726,14 +638,15 @@ class TestWorkflowRunAggCases:
         entity = original.application_generate_entity.model_copy(update={"task_id": str(uuid4())})
         queue = WorkflowAppQueueManager(entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW)
         resumed = WorkflowAppRunner(
-            runtime=workflow_runtime,
             application_generate_entity=entity,
             queue_manager=queue,
+            knowledge_retrieval=make_knowledge_retriever(),
             variable_loader=DUMMY_VARIABLE_LOADER,
             workflow=original._workflow,
             system_user_id=entity.user_id,
             graph_runtime_state=RuntimeState.from_snapshot(snapshot.serialized_graph_runtime_state),
             response_stream_filter=snapshot.get_response_stream_filter(),
+            execution_driver=WorkflowRunAgg.run,
         )
         WorkflowRunAgg.run(resumed, config, workflow_repository, node_repository)
         after = [message.event for message in queue.listen()]
@@ -761,7 +674,7 @@ class TestWorkflowRunAggCases:
         from models.model import App
         from models.tools import WorkflowToolProvider
 
-        original, workflow_repository, node_repository = _make_legacy_workflow_runner(sqlite_engine, human_input=True)
+        original, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         original_entity = original.application_generate_entity
         tenant_id = original_entity.app_config.tenant_id
         source_app_id = str(uuid4())
@@ -887,10 +800,11 @@ class TestWorkflowRunAggCases:
         )
         entity = snapshot.get_generate_entity().model_copy(update={"task_id": str(uuid4())})
         assert isinstance(entity, WorkflowAppGenerateEntity)
-        queue = CoreWorkflowAppQueueManager(entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW)
-        resumed = CoreWorkflowAppRunner(
+        queue = WorkflowAppQueueManager(entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW)
+        resumed = WorkflowAppRunner(
             application_generate_entity=entity,
             queue_manager=queue,
+            knowledge_retrieval=make_knowledge_retriever(),
             variable_loader=DUMMY_VARIABLE_LOADER,
             workflow=original._workflow,
             system_user_id=entity.user_id,
@@ -918,12 +832,13 @@ class TestWorkflowRunAggCases:
         fresh_entity = original_entity.model_copy(
             update={"task_id": str(uuid4()), "workflow_execution_id": str(uuid4()), "extras": {}}
         )
-        fresh_queue = CoreWorkflowAppQueueManager(
+        fresh_queue = WorkflowAppQueueManager(
             fresh_entity.task_id, fresh_entity.user_id, fresh_entity.invoke_from, AppMode.WORKFLOW
         )
-        fresh = CoreWorkflowAppRunner(
+        fresh = WorkflowAppRunner(
             application_generate_entity=fresh_entity,
             queue_manager=fresh_queue,
+            knowledge_retrieval=make_knowledge_retriever(),
             variable_loader=DUMMY_VARIABLE_LOADER,
             workflow=original._workflow,
             system_user_id=fresh_entity.user_id,
@@ -935,14 +850,10 @@ class TestWorkflowRunAggCases:
         assert fresh_events[-1].outputs == {"result": [{"marker": "republished"}]}
 
     @staticmethod
-    def test_active_execution_snapshot_failure_is_not_published_as_a_pause(
-        sqlite_engine: Engine, workflow_runtime: WorkflowExecutionDependencies
-    ) -> None:
+    def test_active_execution_snapshot_failure_is_not_published_as_a_pause(sqlite_engine: Engine) -> None:
         from graphon.engine_events import GraphRunFailedEvent, GraphRunPausedEvent
 
-        runner, workflow_repository, node_repository = make_workflow_runner(
-            sqlite_engine, workflow_runtime, human_input=True
-        )
+        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         prepared = runner.prepare()
         assert prepared is not None
         aggregate = WorkflowRunAgg(
@@ -978,33 +889,30 @@ class TestWorkflowRunAggCases:
     def test_elapsed_time_accumulates_across_pauses_and_matches_delayed_stream_responses(
         monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
-        workflow_runtime: WorkflowExecutionDependencies,
         terminal_event: GraphRunSucceededEvent
         | GraphRunPartialSucceededEvent
         | GraphRunFailedEvent
         | GraphRunAbortedEvent,
         status: WorkflowExecutionStatus,
     ) -> None:
+        from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
         from core.app.entities.task_entities import WorkflowPauseStreamResponse
         from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
         from core.workflow.system_variables import build_system_variables
         from enums.human_input import HumanInputFormStatus
         from graphon.entities import WorkflowStartReason
         from models.human_input import HumanInputForm
-        from services.workflow.execution.adapters.response_converter import WorkflowResponseConverter
 
         clock = [100.0]
         monkeypatch.setattr("repositories.entities.workflow_execution.perf_counter", lambda: clock[0])
-        original, workflow_repository, node_repository = make_workflow_runner(
-            sqlite_engine, workflow_runtime, human_input=True
-        )
+        original, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         graph = original._workflow.graph_dict
         graph["nodes"].append({"id": "second-approval", "data": graph["nodes"][1]["data"]})
         graph["edges"][1]["target"] = "second-approval"
         graph["edges"].append(
             {"id": "second-end", "source": "second-approval", "target": "end", "sourceHandle": "approve"}
         )
-        original._workflow = replace(original._workflow, graph=json.dumps(graph))
+        original._workflow.graph = json.dumps(graph)
         runner = original
         run_id = runner.application_generate_entity.workflow_execution_id
         config = PauseStateLayerConfig(sqlite_engine, runner.application_generate_entity.user_id)
@@ -1054,8 +962,6 @@ class TestWorkflowRunAggCases:
                 application_generate_entity=entity,
                 user=account,
                 system_variables=build_system_variables(workflow_execution_id=run_id),
-                contexts=workflow_runtime.contexts,
-                tool_providers=workflow_runtime.tool_providers,
             )
             converter.workflow_start_to_stream_response(
                 task_id=entity.task_id,
@@ -1095,16 +1001,17 @@ class TestWorkflowRunAggCases:
                 )
                 entity.task_id = str(uuid4())
                 runner = WorkflowAppRunner(
-                    runtime=workflow_runtime,
                     application_generate_entity=entity,
                     queue_manager=WorkflowAppQueueManager(
                         entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW
                     ),
+                    knowledge_retrieval=make_knowledge_retriever(),
                     variable_loader=DUMMY_VARIABLE_LOADER,
                     workflow=original._workflow,
                     system_user_id=entity.user_id,
                     graph_runtime_state=RuntimeState.from_snapshot(snapshot.serialized_graph_runtime_state),
                     response_stream_filter=snapshot.get_response_stream_filter(),
+                    execution_driver=WorkflowRunAgg.run,
                 )
             else:
                 response = converter.workflow_finish_to_stream_response(
@@ -1120,10 +1027,7 @@ class TestWorkflowRunAggCases:
     @pytest.mark.usefixtures("_local_storage")
     @pytest.mark.parametrize("stop_timing", ["before_summary", "during_upload"])
     def test_stop_wins_while_engine_is_persisting_a_pause(
-        sqlite_engine: Engine,
-        workflow_runtime: WorkflowExecutionDependencies,
-        monkeypatch: pytest.MonkeyPatch,
-        stop_timing: str,
+        sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, stop_timing: str
     ) -> None:
         from sqlalchemy.orm import sessionmaker
 
@@ -1133,9 +1037,7 @@ class TestWorkflowRunAggCases:
         from models.human_input import HumanInputForm
         from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 
-        runner, workflow_repository, node_repository = make_workflow_runner(
-            sqlite_engine, workflow_runtime, human_input=True
-        )
+        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         entity = runner.application_generate_entity
         repository = DifyAPISQLAlchemyWorkflowRunRepository(sessionmaker(sqlite_engine))
         stop_calls = []
@@ -1190,7 +1092,7 @@ class TestWorkflowRunAggCases:
     def test_legacy_caller_rejects_human_input_before_creating_run_or_form(sqlite_engine: Engine) -> None:
         from models.human_input import HumanInputForm
 
-        runner, workflow_repository, node_repository = _make_legacy_workflow_runner(sqlite_engine, human_input=True)
+        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         runner.application_generate_entity.allow_human_input = False
         with pytest.raises(ValueError, match="Human Input nodes are not supported"):
             WorkflowRunAgg.run(runner, None, workflow_repository, node_repository)
@@ -1204,12 +1106,7 @@ v2_form = _v2_form_fixture
 
 @pytest.mark.parametrize("token", ["initiator-token", None])
 def test_v2_pause_persists_only_checkpoint_references_and_publishes_frozen_form(
-    sqlite_engine: Engine,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    token: str | None,
-    v2_form: Form,
-    workflow_runtime: WorkflowExecutionDependencies,
+    sqlite_engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, token: str | None, v2_form: Form
 ) -> None:
     from dataclasses import replace
 
@@ -1221,11 +1118,7 @@ def test_v2_pause_persists_only_checkpoint_references_and_publishes_frozen_form(
     from models.workflow import WorkflowPauseReason
 
     monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
-    runner, workflow_repository, node_repository = make_workflow_runner(
-        sqlite_engine,
-        workflow_runtime,
-        human_input=True,
-    )
+    runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
     entity = runner.application_generate_entity
     graph = runner._workflow.graph_dict
     graph["nodes"][1]["data"] = V2NodeData.model_validate(
@@ -1240,7 +1133,7 @@ def test_v2_pause_persists_only_checkpoint_references_and_publishes_frozen_form(
             "debug_mode": {"enabled": False, "channels": []},
         }
     ).model_dump(mode="json")
-    runner._workflow = replace(runner._workflow, graph=json.dumps(graph))
+    runner._workflow.graph = json.dumps(graph)
     source_form = v2_form
     prepared_forms: list[PreparedForm] = []
 
@@ -1264,7 +1157,10 @@ def test_v2_pause_persists_only_checkpoint_references_and_publishes_frozen_form(
     def reject_legacy_lookup(*_args: object, **_kwargs: object) -> None:
         pytest.fail("V2 forms must not be loaded from the legacy repository")
 
-    monkeypatch.setattr(runner.human_form_reader, "get_by_form_id", reject_legacy_lookup)
+    monkeypatch.setattr(
+        "core.repositories.human_input_repository.HumanInputFormSubmissionRepository.get_by_form_ids",
+        reject_legacy_lookup,
+    )
     WorkflowRunAgg.run(
         runner, PauseStateLayerConfig(sqlite_engine, entity.user_id), workflow_repository, node_repository
     )
@@ -1274,7 +1170,7 @@ def test_v2_pause_persists_only_checkpoint_references_and_publishes_frozen_form(
     assert isinstance(paused.reasons[0], HumanInputRequired)
     assert paused.reasons[0].form_version == "2"
     assert paused.reasons[0].form_content == source_form.resolved_form.legacy_form_content
-    assert paused.human_input_v2_forms[prepared_forms[0].form.id] is prepared_forms[0]
+    assert paused.human_input_v2_forms[prepared_forms[0].form.id] == prepared_forms[0]
     with Session(sqlite_engine) as session:
         pause = session.scalar(
             select(WorkflowPause).where(WorkflowPause.workflow_run_id == entity.workflow_execution_id)
@@ -1284,7 +1180,315 @@ def test_v2_pause_persists_only_checkpoint_references_and_publishes_frozen_form(
         saved_state = storage.load(pause.state_object_key).decode()
     context = WorkflowResumptionContext.loads(saved_state)
     restored = RuntimeState.from_snapshot(context.serialized_graph_runtime_state)
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     assert isinstance(restored.graph_execution.pause_reasons[0], HitlRequired)
     assert restored.graph_execution.pause_reasons[0].session_id == f"hitlv2:{prepared_forms[0].form.id}"
     if token is not None:
         assert token not in saved_state
+
+
+@pytest.mark.parametrize("container_type", ["loop", "iteration"])
+def test_chatflow_resumes_an_external_wait_after_streaming_a_child_answer(
+    container_type: str,
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    application_service_graph: ApplicationServices,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Resume the saved Reply and Engine checkpoints with one External Agent Send.
+
+    Start an owned Chatflow with a child Answer before a BYOA node. Once
+    that node pauses, load the committed checkpoint as a different runner
+    would after the remote task completes. The reply and invocation identities
+    must survive the boundary, with each answer shown once and in order.
+    """
+    from dataclasses import replace
+    from importlib.metadata import distribution
+
+    from flask import Flask
+
+    from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfig
+    from core.app.apps.advanced_chat.app_runner import AdvancedChatAppRunner
+    from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
+    from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
+    from core.app.entities.queue_entities import QueueTextChunkEvent
+    from extensions.application_services.external_agents import ExternalAgentServices
+    from graphon.entities.pause_reason import ExternalWait
+    from models.account import Tenant, TenantAccountJoin, TenantAccountRole
+    from models.agent import Agent, AgentKind, AgentScope, AgentSource, WorkflowAgentNodeBinding
+    from models.external_agent import ExternalAgentConnectionRevision, ExternalAgentHead, ExternalAgentInvocation
+    from models.model import ConversationFromSource
+    from services.external_agents.contracts import ExternalOrigin
+    from services.external_agents.runtime_contracts import LocalState, RuntimeScope
+    from services.external_agents.workflow_runtime import ExternalNodeJob
+    from tests.helpers.unit.model_factories import make_app, make_conversation, make_message
+    from tests.unit_tests.repositories.external_agents.test_runtime_repository import NOW, RemoteAgent, command, service
+
+    tenant_id, user_id, app_id, workflow_id, run_id = (str(uuid4()) for _ in range(5))
+    agent_id, revision_id = str(uuid4()), str(uuid4())
+    job = ExternalNodeJob(agent_task="Return the result")
+    container_settings = (
+        {"loop_count": 1, "break_conditions": [], "logical_operator": "and"}
+        if container_type == "loop"
+        else {"iterator_selector": ["start", "items"], "output_selector": ["external", "text"]}
+    )
+    graph = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "Start", "variables": list[object]()}},
+            {
+                "id": "container",
+                "data": {
+                    "type": container_type,
+                    "title": "Container",
+                    "start_node_id": "container-start",
+                    **container_settings,
+                },
+            },
+            {
+                "id": "container-start",
+                "data": {"type": f"{container_type}-start", "title": "Container start", "container_id": "container"},
+            },
+            {
+                "id": "before",
+                "data": {"type": "answer", "title": "First reply", "answer": "inside|", "container_id": "container"},
+            },
+            {
+                "id": "external",
+                "data": {
+                    "type": "agent",
+                    "version": "2",
+                    "title": "External",
+                    "agent_node_kind": "external_a2a",
+                    "container_id": "container",
+                    **job.model_dump(mode="json", exclude_unset=True),
+                },
+            },
+            {
+                "id": "result",
+                "data": {
+                    "type": "answer",
+                    "title": "Remote reply",
+                    "answer": "{{#external.text#}}|",
+                    "container_id": "container",
+                },
+            },
+            {"id": "after", "data": {"type": "answer", "title": "Last reply", "answer": "after"}},
+        ],
+        "edges": [
+            {"source": "start", "target": "container"},
+            {"source": "container-start", "target": "before"},
+            {"source": "before", "target": "external"},
+            {"source": "external", "target": "result"},
+            {"source": "container", "target": "after"},
+        ],
+    }
+    app = make_app(app_id=app_id, tenant_id=tenant_id, mode=AppMode.ADVANCED_CHAT, workflow_id=workflow_id)
+    workflow = Workflow(
+        id=workflow_id,
+        tenant_id=tenant_id,
+        app_id=app_id,
+        type=ModelWorkflowType.CHAT,
+        version="draft",
+        graph=json.dumps(graph),
+        _features="{}",
+        created_by=user_id,
+    )
+    account = Account(name="Owner", email="external-wait@example.test")
+    account.id = user_id
+    conversation = make_conversation(
+        conversation_id=str(uuid4()),
+        app_id=app_id,
+        mode=AppMode.ADVANCED_CHAT,
+        from_source=ConversationFromSource.CONSOLE,
+        from_account_id=user_id,
+    )
+    message = make_message(
+        message_id=str(uuid4()),
+        app_id=app_id,
+        conversation_id=conversation.id,
+        query="Start",
+        message=[],
+        answer="",
+        from_source=ConversationFromSource.CONSOLE,
+        from_account_id=user_id,
+    )
+    tenant = Tenant(name="BYOA workspace")
+    tenant.id = tenant_id
+    with sqlite_session_factory.begin() as session:
+        session.add_all((app, workflow, account, conversation, message, tenant))
+        session.add(TenantAccountJoin(tenant_id=tenant_id, account_id=user_id, role=TenantAccountRole.OWNER))
+        session.add(
+            Agent(
+                id=agent_id,
+                tenant_id=tenant_id,
+                name="External",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.ROSTER,
+                agent_kind=AgentKind.EXTERNAL_A2A,
+            )
+        )
+        session.add(
+            ExternalAgentConnectionRevision(
+                id=revision_id,
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                endpoint="https://example.test/a2a",
+                interface_url="https://example.test/a2a",
+                auth_type="none",
+                credential_ciphertext=None,
+                agent_card={"defaultInputModes": ["text/plain"]},
+                capabilities={},
+                fingerprint="a" * 64,
+                auth_check="not_exercised",
+                created_by=user_id,
+                verified_at=NOW.replace(tzinfo=None),
+            )
+        )
+        session.add(
+            ExternalAgentHead(agent_id=agent_id, tenant_id=tenant_id, active_connection_revision_id=revision_id)
+        )
+        session.add(
+            WorkflowAgentNodeBinding(
+                tenant_id=tenant_id,
+                app_id=app_id,
+                workflow_id=workflow_id,
+                workflow_version=workflow.version,
+                node_id="external",
+                binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                agent_id=agent_id,
+                node_job_config={},
+                binding_epoch="epoch",
+                external_job_config=job.model_dump(mode="json"),
+            )
+        )
+    dependencies = application_service_graph.external_agents
+    domain = (
+        dependencies.repository,
+        sqlite_session_factory,
+        RuntimeScope(tenant_id=tenant_id, initiator_id=user_id, app_id=app_id, origin=ExternalOrigin.WORKFLOW_DEBUG),
+        agent_id,
+        revision_id,
+    )
+    remote = RemoteAgent(direct=True)
+    runtime, clock, _, _ = service(domain, remote)
+    application = Flask(__name__)
+    application.extensions["application_services"] = replace(
+        application_service_graph,
+        external_agents=replace(dependencies, enabled=True, runtime=runtime, clock=clock),
+    )
+    # Commands are already durable; drive dispatch below rather than notifying a live broker.
+    monkeypatch.setattr(ExternalAgentServices, "enqueue", lambda _service: None)
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+    config = PauseStateLayerConfig(sqlite_engine, user_id)
+    workflow_repository = SQLAlchemyWorkflowExecutionRepository(
+        sqlite_engine,
+        tenant_id=tenant_id,
+        user=account,
+        app_id=app_id,
+        triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
+    )
+    node_repository = SQLAlchemyWorkflowNodeExecutionRepository(
+        sqlite_engine,
+        tenant_id=tenant_id,
+        user=account,
+        app_id=app_id,
+        triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        files=application_service_graph.files,
+    )
+
+    def run(
+        entity: AdvancedChatAppGenerateEntity, *, checkpoint: WorkflowResumptionContext | None = None
+    ) -> list[AppQueueEvent]:
+        """Run and drain the real Chatflow queue, optionally loading a committed checkpoint."""
+        queue = MessageBasedAppQueueManager(
+            entity.task_id, user_id, entity.invoke_from, conversation.id, AppMode.ADVANCED_CHAT, message.id
+        )
+        runner = AdvancedChatAppRunner(
+            application_generate_entity=entity,
+            queue_manager=queue,
+            knowledge_retrieval=make_knowledge_retriever(),
+            conversation=conversation,
+            message=message,
+            dialogue_count=1,
+            variable_loader=DUMMY_VARIABLE_LOADER,
+            workflow=workflow,
+            system_user_id=user_id,
+            app=app,
+            execution_driver=WorkflowRunAgg.run,
+            graph_runtime_state=RuntimeState.from_snapshot(checkpoint.serialized_graph_runtime_state)
+            if checkpoint
+            else None,
+            response_stream_filter=checkpoint.get_response_stream_filter() if checkpoint else None,
+        )
+        with application.app_context():
+            WorkflowRunAgg.run(runner, config, workflow_repository, node_repository)
+        return [item.event for item in queue.listen()]
+
+    first = run(
+        AdvancedChatAppGenerateEntity(
+            task_id=str(uuid4()),
+            user_id=user_id,
+            workflow_run_id=run_id,
+            conversation_id=conversation.id,
+            app_config=AdvancedChatAppConfig(
+                tenant_id=tenant_id,
+                app_id=app_id,
+                workflow_id=workflow_id,
+                app_mode=AppMode.ADVANCED_CHAT,
+            ),
+            inputs={"items": ["one"]},
+            files=[],
+            stream=True,
+            invoke_from=InvokeFrom.DEBUGGER,
+            query="Start",
+        )
+    )
+    first_text = "".join(event.text for event in first if isinstance(event, QueueTextChunkEvent))
+    assert first_text == "inside|", first
+    assert not remote.sent
+    with sqlite_session_factory() as session:
+        invocation = session.scalars(
+            select(ExternalAgentInvocation).where(ExternalAgentInvocation.workflow_run_id == run_id)
+        ).one()
+        invocation_id = invocation.id
+        assert invocation.local_state == LocalState.WAITING
+        pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run_id))
+        terminal = first[-1]
+        if isinstance(terminal, QueueWorkflowFailedEvent) and (
+            terminal.error == "Snapshots containing child response progress are not supported yet"
+        ):
+            # Only the temporary #446 archive may skip this regression. A Graphon release
+            # that still cannot save the child reply state must fail this test.
+            graphon_origin = distribution("graphon").read_text("direct_url.json")
+            if graphon_origin and json.loads(graphon_origin).get("url") == (
+                "https://github.com/langgenius/graphon/archive/58e5c313c8518b25d7db353c0a3262eebfb00186.tar.gz"
+            ):
+                assert pause is None
+                pytest.xfail("Graphon #412 must support checkpointing child response progress")
+        assert isinstance(terminal, QueueWorkflowPausedEvent), first
+        assert len(terminal.reasons) == 1
+        reason = terminal.reasons[0]
+        assert isinstance(reason, ExternalWait)
+        assert reason.wait_id == invocation_id
+        assert reason.frame_id == invocation.frame_id != "root"
+        assert pause is not None
+        snapshot = WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
+        assert snapshot.serialized_response_stream_filter_state is not None
+
+    command(domain, runtime, clock, "dispatch")
+    entity = snapshot.get_generate_entity()
+    assert isinstance(entity, AdvancedChatAppGenerateEntity)
+    entity.task_id = str(uuid4())
+    resumed = run(entity, checkpoint=snapshot)
+    assert isinstance(resumed[-1], QueueWorkflowSucceededEvent), resumed
+    assert first_text + "".join(event.text for event in resumed if isinstance(event, QueueTextChunkEvent)) == (
+        "inside|result|after"
+    )
+    assert len(remote.sent) == 1
+    with sqlite_session_factory() as session:
+        invocation = session.scalars(
+            select(ExternalAgentInvocation).where(ExternalAgentInvocation.workflow_run_id == run_id)
+        ).one()
+        assert invocation.id == invocation_id
+        assert invocation.local_state == LocalState.SUCCEEDED

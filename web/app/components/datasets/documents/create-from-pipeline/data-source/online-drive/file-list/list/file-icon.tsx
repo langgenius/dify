@@ -1,6 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
 import { OnlineDriveFileType } from '@/models/pipeline'
 import { getFileType } from './utils'
@@ -46,4 +45,4 @@ const FileIcon = ({ type, fileName, size = 'md', className }: FileIconProps) => 
   return <FileTypeIcon size={size} type={fileType} className={cn('size-4.5', className)} />
 }
 
-export default React.memo(FileIcon)
+export default memo(FileIcon)
