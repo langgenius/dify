@@ -99,6 +99,12 @@ def sanitize_log_payload(value: JsonValue, *, depth: int = 0) -> JsonValue:
     return value
 
 
+def temporary_task_name(value: str) -> str | None:
+    """Protect a Parent-supplied display label and omit blank names from stored Call history."""
+    name = value.replace("\x00", "").strip()
+    return _safe_text(name, 0)[:64].rstrip() or None
+
+
 def log_reason(value: str | None) -> str | None:
     """Expose an internal reason code without interpreting provider text as status."""
     if value is None:

@@ -39,6 +39,7 @@ from dify_agent.runtime.cancellation import RunScopeClosed
 from dify_agent.runtime.context import Deps
 
 _DELIVERY_PREFIX = "Agent Call update:\n"
+_TASK_NAME_LIMIT = 64
 
 
 class Config(AgentCallLayerConfig):
@@ -58,6 +59,13 @@ class _Start(_Arguments):
         description='Target Agent UUID from configured call_agents, or "temporary" when temporary sub-agents are enabled.'
     )
     input: JsonValue = Field(description="Task prompt or structured JSON input for the sub-agent.")
+    task_name: str | None = Field(
+        default=None,
+        description=(
+            'For selector "temporary" only, optionally summarize this assignment in a short display name '
+            f'(up to {_TASK_NAME_LIMIT} characters), e.g. "Quote comparison".'
+        ),
+    )
     material_ids: list[str] = Field(
         default_factory=list,
         description="Optional list of authorized file references (e.g. dify-file-ref:...) to pass to the sub-agent.",
@@ -334,9 +342,13 @@ class Capability(AbstractCapability[Deps]):
         candidates = {candidate.target_id: candidate for candidate in config.candidates}
         if isinstance(arguments, _Start):
             body.pop("selector")
+            body.pop("task_name", None)
             if arguments.selector == "temporary":
                 if not config.allow_temporary:
                     return {"kind": "rejected", "reason": "temporary_agents_disabled"}
+                task_name = (arguments.task_name or "").replace("\x00", "").strip()[:_TASK_NAME_LIMIT].rstrip()
+                if task_name:
+                    body["task_name"] = task_name
                 body["target_kind"] = "temporary"
                 body["target_id"] = str(uuid5(NAMESPACE_URL, _request_key(ctx, action)))
             else:

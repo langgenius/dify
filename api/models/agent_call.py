@@ -108,6 +108,8 @@ class AgentCall(TypeBase, kw_only=True):
     idempotency_digest: Mapped[str] = mapped_column(sa.String(64))
     request_fingerprint: Mapped[str] = mapped_column(sa.String(64))
     status: Mapped[str] = mapped_column(sa.String(32))
+    # Only named temporary Calls carry a label. Legacy and unnamed Calls retain NULL.
+    task_name: Mapped[str | None] = mapped_column(sa.String(64), default=None, repr=False)
     context_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
     context_generation: Mapped[int | None] = mapped_column(sa.Integer, default=None)
     previous_call_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
