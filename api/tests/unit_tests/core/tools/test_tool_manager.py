@@ -568,6 +568,26 @@ def test_get_tool_runtime_builtin_maps_oauth_refresh_failure_to_credential_error
             )
 
 
+def _plugin_controller() -> PluginToolProviderController:
+    """Build a plugin controller through its real constructor."""
+    return PluginToolProviderController(
+        entity=ToolProviderEntityWithPlugin.model_validate(
+            {
+                "identity": {
+                    "author": "langgenius",
+                    "name": "plugin-provider",
+                    "description": {"en_US": "plugin-provider"},
+                    "icon": "plugin.svg",
+                    "label": {"en_US": "plugin-provider"},
+                },
+            }
+        ),
+        plugin_id="langgenius/plugin-provider",
+        plugin_unique_identifier="langgenius/plugin-provider:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        tenant_id="00000000-0000-0000-0000-000000000001",
+    )
+
+
 def _plugin_controller_for_credential_test(plugin_name: str, tool_name: str) -> PluginToolProviderController:
     """Build a credential-requiring plugin controller containing the named tool."""
     tenant_id = "00000000-0000-0000-0000-000000000001"
@@ -1137,8 +1157,7 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
 ):
     tenant_id = "00000000-0000-0000-0000-000000000001"
     hardcoded_controller = SimpleNamespace(entity=SimpleNamespace(identity=SimpleNamespace(name="hardcoded")))
-    plugin_controller = object.__new__(PluginToolProviderController)
-    plugin_controller.entity = SimpleNamespace(identity=SimpleNamespace(name="plugin-provider"))
+    plugin_controller = _plugin_controller()
 
     api_db_provider_good = _api_provider(
         provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id, name="api-good"
@@ -1349,8 +1368,7 @@ def test_generate_tool_icon_urls_missing_workflow_and_api_use_default(
 
 
 def test_get_tool_icon_for_builtin_provider_variants():
-    plugin_provider = object.__new__(PluginToolProviderController)
-    plugin_provider.entity = SimpleNamespace(identity=SimpleNamespace(icon="plugin.svg"))
+    plugin_provider = _plugin_controller()
 
     with patch.object(ToolManager, "get_builtin_provider", return_value=plugin_provider):
         with patch.object(ToolManager, "generate_plugin_tool_icon_url", return_value="plugin-icon"):
@@ -1373,8 +1391,7 @@ def test_get_tool_icon_for_api_workflow_and_mcp():
 
 
 def test_get_tool_icon_plugin_error_returns_default():
-    plugin_provider = object.__new__(PluginToolProviderController)
-    plugin_provider.entity = SimpleNamespace(identity=SimpleNamespace(icon="plugin.svg"))
+    plugin_provider = _plugin_controller()
 
     with patch.object(ToolManager, "get_plugin_provider", return_value=plugin_provider):
         with patch.object(ToolManager, "generate_plugin_tool_icon_url", side_effect=RuntimeError("fail")):
