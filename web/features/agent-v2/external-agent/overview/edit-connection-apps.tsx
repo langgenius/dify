@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { getReferencedAppPath } from '../routes'
 
 export function EditConnectionApps({ agentId }: { agentId: string }) {
   const { t } = useTranslation(['agentRoster'])
@@ -27,7 +28,7 @@ export function EditConnectionApps({ agentId }: { agentId: string }) {
             <span key={app.app_id}>
               {index > 0 ? ', ' : null}
               <Link
-                href={`/app/${encodeURIComponent(app.app_id)}/overview`}
+                href={getReferencedAppPath(app.app_id)}
                 className="rounded-sm hover:text-text-secondary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
               >
                 {app.name}

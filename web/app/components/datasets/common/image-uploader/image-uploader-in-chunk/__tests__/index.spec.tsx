@@ -34,6 +34,9 @@ it('opens the selected attachment and removes it without activating preview', as
   const user = userEvent.setup()
   const onChange = vi.fn()
   render(<ImageUploaderInChunk value={files} onChange={onChange} />)
+  expect(
+    screen.getByRole('button', { name: 'dataset.imageUploader.browse' }),
+  ).toHaveAccessibleDescription(/dataset\.imageUploader\.tip/)
   await user.click(screen.getAllByRole('img', { name: 'Preview' })[1]!)
   const preview = await screen.findByRole('dialog', { name: 'second.png' })
   await user.click(within(preview).getByRole('button', { name: 'common.operation.close' }))

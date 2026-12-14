@@ -35,6 +35,35 @@ it('explains why app creation is disabled on hover and keyboard focus', async ()
   await unmountSession()
 })
 
+it('keeps the overview interactive beside the test panel and preserves the task when resizing', async () => {
+  const { unmountSession } = await setup()
+  await page.getByRole('button', { name: 'Test agent' }).click()
+  const panel = page.getByRole('dialog', { name: 'Test agent' })
+  const task = panel.getByRole('textbox', { name: 'Task' })
+  await task.fill('Review this contract.')
+  await page.getByRole('button', { name: 'Example requests', exact: true }).first().click()
+  await expect
+    .element(
+      page.getByText('Review this contract and identify clauses that may expose us to risk.'),
+    )
+    .toBeVisible()
+  await expect.element(task).toHaveValue('Review this contract.')
+
+  const expand = panel.getByRole('button', { name: 'Expand test panel' })
+  await expand.hover()
+  await expect.element(page.getByText('Expand test panel', { exact: true })).toBeVisible()
+  const width = panel.element().getBoundingClientRect().width
+  await expand.click()
+  await expect.poll(() => panel.element().getBoundingClientRect().width).toBeGreaterThan(width)
+  const collapse = panel.getByRole('button', { name: 'Collapse test panel' })
+  await task.hover()
+  await collapse.hover()
+  await expect.element(page.getByText('Collapse test panel', { exact: true })).toBeVisible()
+  await collapse.click()
+  await expect.element(task).toHaveValue('Review this contract.')
+  await unmountSession()
+})
+
 it('offers workflow and chatflow creation when the agent is enabled', async () => {
   const { unmountSession } = await setup()
   await page.getByRole('button', { name: 'Create app', exact: true }).click()
@@ -111,7 +140,7 @@ it('renders saved asset and service declarations and waits for the server before
   await expect.element(page.getByText('Example Agent Services', { exact: true })).toBeVisible()
   await expect
     .element(page.getByRole('link', { name: /Approvals/ }))
-    .toHaveAttribute('href', '/app/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/overview')
+    .toHaveAttribute('href', '/app/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/workflow')
   await expect
     .element(page.getByRole('link', { name: /^View documentation\b/ }))
     .toHaveAttribute('href', 'https://agents.example.test/docs')
