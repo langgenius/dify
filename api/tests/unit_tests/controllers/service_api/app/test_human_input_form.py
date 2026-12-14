@@ -18,11 +18,10 @@ from controllers.service_api.app.human_input_form import (
     HumanInputFormDefinitionResponse,
     WorkflowHumanInputFormApi,
 )
-from core.workflow.human_input_adapter import DeliveryMethodType
-from core.workflow.nodes.human_input.entities import FormDefinition, ParagraphInputConfig, UserActionConfig
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from enums.human_input import DeliveryMethodType, HumanInputFormKind, HumanInputFormStatus, RecipientType
 from models.enums import EndUserType
-from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient, RecipientType
+from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient
+from models.human_input_entities import FormDefinition, ParagraphInputConfig, UserActionConfig
 from models.model import App, AppMode, EndUser
 
 
