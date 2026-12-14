@@ -68,9 +68,9 @@ const toThoughtFiles = (item: MessageDetailResponse): VisionFile[] =>
 const toFileResponse = (file: MessageDetailResponse['message_files'][number]): FileResponse => ({
   related_id: file.id ?? file.upload_file_id,
   extension: '',
-  filename: '',
-  size: 0,
-  mime_type: '',
+  filename: file.filename ?? '',
+  size: file.size ?? 0,
+  mime_type: file.mime_type ?? '',
   transfer_method: isTransferMethod(file.transfer_method)
     ? file.transfer_method
     : TransferMethod.local_file,
