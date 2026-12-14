@@ -8,11 +8,14 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, event, select, text
+from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
 
 from models.dataset import TidbAuthBinding
 from models.enums import TidbAuthBindingStatus
 from schedule.create_tidb_serverless_task import (
+    ProvisionedTidbCluster,
     create_clusters,
     create_tidb_serverless_clusters,
     create_tidb_serverless_task,
@@ -39,7 +42,7 @@ class _CreatorCall:
 
 @dataclass
 class _RecordingClusterCreator:
-    batches: list[list[dict[str, str | None]]] = field(default_factory=list)
+    batches: list[list[ProvisionedTidbCluster]] = field(default_factory=list)
     error: Exception | None = None
     active_connections_counter: _ConnectionCounter | None = None
     calls: list[_CreatorCall] = field(default_factory=list)
@@ -54,7 +57,7 @@ class _RecordingClusterCreator:
         public_key: str,
         private_key: str,
         region: str,
-    ) -> Sequence[dict[str, str | None]]:
+    ) -> Sequence[ProvisionedTidbCluster]:
         checked_out = self.active_connections_counter.count if self.active_connections_counter is not None else 0
         self.calls.append(
             _CreatorCall(
@@ -110,6 +113,35 @@ assert create_tidb_serverless_task.queue == 'dataset'
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_provisioned_tidb_cluster_parses_boundary_payload() -> None:
+    with_endpoint = ProvisionedTidbCluster.model_validate(
+        {
+            "cluster_id": "cluster-1",
+            "cluster_name": "name-1",
+            "account": "root",
+            "password": "pw-1",
+            "qdrant_endpoint": "https://qdrant-1.example",
+        }
+    )
+    without_endpoint = ProvisionedTidbCluster.model_validate(
+        {
+            "cluster_id": "cluster-2",
+            "cluster_name": "name-2",
+            "account": "root",
+            "password": "pw-2",
+        }
+    )
+
+    assert with_endpoint == ProvisionedTidbCluster(
+        cluster_id="cluster-1",
+        cluster_name="name-1",
+        account="root",
+        password="pw-1",
+        qdrant_endpoint="https://qdrant-1.example",
+    )
+    assert without_endpoint.qdrant_endpoint is None
+
+
 def test_create_tidb_serverless_clusters_skips_when_idle_target_already_met(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -141,10 +173,17 @@ def test_create_tidb_serverless_clusters_releases_read_session_before_external_c
 
     checked_out = _ConnectionCounter()
 
-    def _on_checkout(*_args: object) -> None:
+    def _on_checkout(
+        _dbapi_connection: DBAPIConnection,
+        _connection_record: ConnectionPoolEntry,
+        _connection_proxy: PoolProxiedConnection,
+    ) -> None:
         checked_out.count += 1
 
-    def _on_checkin(*_args: object) -> None:
+    def _on_checkin(
+        _dbapi_connection: DBAPIConnection | None,
+        _connection_record: ConnectionPoolEntry,
+    ) -> None:
         checked_out.count -= 1
 
     event.listen(sqlite_engine, "checkout", _on_checkout)
@@ -153,35 +192,35 @@ def test_create_tidb_serverless_clusters_releases_read_session_before_external_c
     creator = _RecordingClusterCreator(
         batches=[
             [
-                {
-                    "cluster_id": "cluster-1",
-                    "cluster_name": "name-1",
-                    "account": "root",
-                    "password": "pw-1",
-                    "qdrant_endpoint": "https://qdrant-1.example",
-                },
-                {
-                    "cluster_id": "cluster-2",
-                    "cluster_name": "name-2",
-                    "account": "root",
-                    "password": "pw-2",
-                },
+                ProvisionedTidbCluster(
+                    cluster_id="cluster-1",
+                    cluster_name="name-1",
+                    account="root",
+                    password="pw-1",
+                    qdrant_endpoint="https://qdrant-1.example",
+                ),
+                ProvisionedTidbCluster(
+                    cluster_id="cluster-2",
+                    cluster_name="name-2",
+                    account="root",
+                    password="pw-2",
+                ),
             ],
             [
-                {
-                    "cluster_id": "cluster-3",
-                    "cluster_name": "name-3",
-                    "account": "root",
-                    "password": "pw-3",
-                    "qdrant_endpoint": None,
-                },
-                {
-                    "cluster_id": "cluster-4",
-                    "cluster_name": "name-4",
-                    "account": "root",
-                    "password": "pw-4",
-                    "qdrant_endpoint": "https://qdrant-4.example",
-                },
+                ProvisionedTidbCluster(
+                    cluster_id="cluster-3",
+                    cluster_name="name-3",
+                    account="root",
+                    password="pw-3",
+                    qdrant_endpoint=None,
+                ),
+                ProvisionedTidbCluster(
+                    cluster_id="cluster-4",
+                    cluster_name="name-4",
+                    account="root",
+                    password="pw-4",
+                    qdrant_endpoint="https://qdrant-4.example",
+                ),
             ],
         ],
         active_connections_counter=checked_out,
@@ -279,18 +318,18 @@ def test_create_clusters_rolls_back_partial_batch_on_write_error(
     creator = _RecordingClusterCreator(
         batches=[
             [
-                {
-                    "cluster_id": "cluster-ok",
-                    "cluster_name": "name-ok",
-                    "account": "root",
-                    "password": "pw-ok",
-                },
-                {
-                    "cluster_id": "cluster-fail",
-                    "cluster_name": "name-fail",
-                    "account": "root",
-                    "password": "pw-fail",
-                },
+                ProvisionedTidbCluster(
+                    cluster_id="cluster-ok",
+                    cluster_name="name-ok",
+                    account="root",
+                    password="pw-ok",
+                ),
+                ProvisionedTidbCluster(
+                    cluster_id="cluster-fail",
+                    cluster_name="name-fail",
+                    account="root",
+                    password="pw-fail",
+                ),
             ]
         ]
     )

@@ -1,10 +1,11 @@
 import time
-from collections.abc import Mapping, Sequence
-from typing import Any, Protocol
+from collections.abc import Sequence
+from typing import Protocol
 
 import click
 from celery import shared_task
 from dify_vdb_tidb_on_qdrant.tidb_service import TidbService
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -14,6 +15,16 @@ from models.dataset import TidbAuthBinding
 from models.enums import TidbAuthBindingStatus
 
 DEFAULT_CLUSTER_BATCH_SIZE = 20
+
+
+class ProvisionedTidbCluster(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    cluster_id: str
+    cluster_name: str
+    account: str
+    password: str
+    qdrant_endpoint: str | None = None
 
 
 class ClusterBatchCreator(Protocol):
@@ -27,7 +38,29 @@ class ClusterBatchCreator(Protocol):
         public_key: str,
         private_key: str,
         region: str,
-    ) -> Sequence[Mapping[str, Any]]: ...
+    ) -> Sequence[ProvisionedTidbCluster]: ...
+
+
+def _create_tidb_cluster_batch(
+    *,
+    batch_size: int,
+    project_id: str,
+    api_url: str,
+    iam_url: str,
+    public_key: str,
+    private_key: str,
+    region: str,
+) -> list[ProvisionedTidbCluster]:
+    raw_clusters = TidbService.batch_create_tidb_serverless_cluster(
+        batch_size=batch_size,
+        project_id=project_id,
+        api_url=api_url,
+        iam_url=iam_url,
+        public_key=public_key,
+        private_key=private_key,
+        region=region,
+    )
+    return [ProvisionedTidbCluster.model_validate(cluster) for cluster in raw_clusters]
 
 
 @shared_task(queue="dataset")
@@ -51,7 +84,7 @@ def create_tidb_serverless_clusters(
     *,
     target_idle_count: int,
     batch_size: int = DEFAULT_CLUSTER_BATCH_SIZE,
-    cluster_creator: ClusterBatchCreator = TidbService.batch_create_tidb_serverless_cluster,
+    cluster_creator: ClusterBatchCreator = _create_tidb_cluster_batch,
 ) -> None:
     while True:
         try:
@@ -78,7 +111,7 @@ def create_clusters(
     batch_size: int,
     *,
     session_maker: sessionmaker[Session],
-    cluster_creator: ClusterBatchCreator = TidbService.batch_create_tidb_serverless_cluster,
+    cluster_creator: ClusterBatchCreator = _create_tidb_cluster_batch,
 ) -> None:
     try:
         # TODO: maybe we can set the default value for the following parameters in the config file
@@ -97,11 +130,11 @@ def create_clusters(
             for new_cluster in new_clusters:
                 tidb_auth_binding = TidbAuthBinding(
                     tenant_id=None,
-                    cluster_id=new_cluster["cluster_id"],
-                    cluster_name=new_cluster["cluster_name"],
-                    account=new_cluster["account"],
-                    password=new_cluster["password"],
-                    qdrant_endpoint=new_cluster.get("qdrant_endpoint"),
+                    cluster_id=new_cluster.cluster_id,
+                    cluster_name=new_cluster.cluster_name,
+                    account=new_cluster.account,
+                    password=new_cluster.password,
+                    qdrant_endpoint=new_cluster.qdrant_endpoint,
                     active=False,
                     status=TidbAuthBindingStatus.CREATING,
                 )
