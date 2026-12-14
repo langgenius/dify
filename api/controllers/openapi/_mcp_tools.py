@@ -55,7 +55,8 @@ _CUT_NOTE: Final = (
     "The result was cut at {limit:,} of {length:,} characters. The operation ran; calling it again with the same "
     "input will not return the rest. Narrow the request with `limit`, a filter, or a more specific operation."
 )
-_PASSED_HEADERS: Final = ("WWW-Authenticate", "Cache-Control")
+_CHALLENGE_HEADER: Final = "WWW-Authenticate"
+_PASSED_HEADERS: Final = (_CHALLENGE_HEADER, "Cache-Control")
 _RETRY_AFTER_HEADER: Final = "Retry-After"
 _RETRY_AFTER_MESSAGE: Final = "Retry after {seconds} seconds."
 _TEXT_TYPE: Final = "text"
@@ -491,10 +492,21 @@ class Unauthenticated(Exception):  # noqa: N818
         super().__init__("unauthenticated")
         self.headers = dict(headers)
 
-    @classmethod
-    def from_result(cls, result: OpResult) -> Unauthenticated:
-        """Postcondition: carries only the challenge headers of ``result`` that are present."""
-        return cls({name: result.headers[name] for name in _PASSED_HEADERS if name in result.headers})
+
+class MoreAccessNeeded(Exception):  # noqa: N818
+    """An operation answered 403 with a challenge: the whole MCP request must answer that 403, so the client signs
+    in again for the access the challenge names."""
+
+    def __init__(self, body: Any, headers: Mapping[str, str]) -> None:
+        """Postcondition: keeps the operation's error ``body`` and a copy of the challenge ``headers``."""
+        super().__init__("more access needed")
+        self.body = body
+        self.headers = dict(headers)
+
+
+def _challenge_headers(result: OpResult) -> dict[str, str]:
+    """Postcondition: only the challenge headers of ``result`` that are present."""
+    return {name: result.headers[name] for name in _PASSED_HEADERS if name in result.headers}
 
 
 def tool_list() -> list[mcp_types.Tool]:
@@ -694,9 +706,12 @@ def _retry_after_note(result: OpResult) -> mcp_types.TextContent | None:
 def _map_result(
     result: OpResult, *, allowed: Mapping[str, CatalogOp], protocol_version: str
 ) -> mcp_types.CallToolResult:
-    """Postcondition: the op's response as a tool result; raises ``Unauthenticated`` on 401."""
+    """Postcondition: the op's response as a tool result; raises ``Unauthenticated`` on 401 and ``MoreAccessNeeded``
+    on a 403 that carries a challenge. A 403 without one, which no sign-in can lift, is a tool error."""
     if result.status == HTTPStatus.UNAUTHORIZED:
-        raise Unauthenticated.from_result(result)
+        raise Unauthenticated(_challenge_headers(result))
+    if result.status == HTTPStatus.FORBIDDEN and _CHALLENGE_HEADER in result.headers:
+        raise MoreAccessNeeded(result.body, _challenge_headers(result))
     if result.status >= HTTPStatus.BAD_REQUEST:
         if result.is_json:
             body = _without_uncallable_hints(result.body, allowed)
@@ -742,8 +757,8 @@ def run_tool(name: str, arguments: Mapping[str, Any], caller: McpCaller) -> mcp_
 
     Precondition: inside a Flask request; ``name`` is one of the five tool names (the route
     answers any other name with INVALID_PARAMS).
-    Postcondition: a result for the call, with ``isError`` set for every failure except a 401
-    from the op, which raises ``Unauthenticated``.
+    Postcondition: a result for the call, with ``isError`` set for every failure except those a
+    sign-in can lift, which raise as ``_map_result`` says.
     """
     runner = _NAMED_TOOLS.get(name)
     if runner is not None:

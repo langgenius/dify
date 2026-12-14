@@ -100,6 +100,13 @@ A `dfoa_` credential issued when an account signs an MCP client in to this surfa
 - **WHEN** it calls an operation that changes or deletes something, or one that reveals a secret such as an API key
 - **THEN** the response is 403 `insufficient_scope`, and its `WWW-Authenticate` header asks the client to sign in again for `openapi:write`
 
+#### Scenario: Read-only sign-in calls a write operation over MCP
+
+- **GIVEN** a sign-in approved for `openapi:read` only
+- **WHEN** a tool call on the MCP endpoint runs an operation that needs `openapi:write`
+- **THEN** the MCP endpoint itself answers that 403 with the same `WWW-Authenticate` header, instead of a tool error
+- **AND** a refusal that signing in again cannot lift, such as `workspace_not_granted`, stays a tool error
+
 #### Scenario: Sign-in with write access
 
 - **GIVEN** a sign-in approved for `openapi:write`

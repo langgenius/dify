@@ -32,7 +32,14 @@ from controllers.openapi._mcp_protocol import (
     request_id_of,
     success,
 )
-from controllers.openapi._mcp_tools import MCP_INSTRUCTIONS, McpCaller, Unauthenticated, run_tool, tool_list
+from controllers.openapi._mcp_tools import (
+    MCP_INSTRUCTIONS,
+    McpCaller,
+    MoreAccessNeeded,
+    Unauthenticated,
+    run_tool,
+    tool_list,
+)
 from controllers.openapi.auth.grant_access import openapi_challenge
 from controllers.openapi.auth.router import admit_bearer
 from core.mcp import types as mcp_types
@@ -120,7 +127,8 @@ def _call_tool(call: _Call) -> dict[str, Any]:
     """Precondition: ``call`` holds a ``tools/call`` request, inside a Flask request.
 
     Postcondition: an INVALID_PARAMS error for a name that is not one of the five tools, else
-    the tool's result; raises ``Unauthenticated`` when the operation answers 401.
+    the tool's result; raises ``Unauthenticated`` when the operation answers 401 and
+    ``MoreAccessNeeded`` when it answers 403 with a challenge.
     """
     params = call.message.params
     if params.name not in {tool.name for tool in tool_list()}:
@@ -167,7 +175,9 @@ class OpenApiMcpApi(Resource):
         read, when an ``Origin`` header is present and is neither this server's own nor in
         ``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). A missing or invalid bearer, on
         ``initialize``, ``tools/list`` or the op a ``tools/call`` runs, answers 401 with a challenge
-        that points to this server's sign-in. Otherwise ``initialize`` and ``tools/list`` answer as any
+        that points to this server's sign-in. A sign-in that lacks the access the op of a ``tools/call`` needs
+        answers the op's 403 with its challenge, so the client can sign in again for that access; an op's other
+        403 is a tool error. Otherwise ``initialize`` and ``tools/list`` answer as any
         request on this surface does, with its error body and headers: 429 with Retry-After above the
         per-token limit, 403 for a broken licence, 503 when bearer login is off. ``ping``, notifications,
         ``dify_find`` and ``dify_skill`` have no login check.
@@ -222,3 +232,5 @@ class OpenApiMcpApi(Resource):
         except Unauthenticated as error:
             # The operation's own challenge names no MCP server; the client signs in to this one.
             return _json_response(UNAUTHORIZED_BODY, HTTPStatus.UNAUTHORIZED, {**error.headers, **openapi_challenge()})
+        except MoreAccessNeeded as error:
+            return _json_response(error.body, HTTPStatus.FORBIDDEN, error.headers)

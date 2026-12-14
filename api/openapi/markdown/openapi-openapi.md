@@ -1374,7 +1374,9 @@ cut at the cap and answers 400 with a JSON-RPC parse error; 403 with a JSON-RPC 
 read, when an ``Origin`` header is present and is neither this server's own nor in
 ``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). A missing or invalid bearer, on
 ``initialize``, ``tools/list`` or the op a ``tools/call`` runs, answers 401 with a challenge
-that points to this server's sign-in. Otherwise ``initialize`` and ``tools/list`` answer as any
+that points to this server's sign-in. A sign-in that lacks the access the op of a ``tools/call`` needs
+answers the op's 403 with its challenge, so the client can sign in again for that access; an op's other
+403 is a tool error. Otherwise ``initialize`` and ``tools/list`` answer as any
 request on this surface does, with its error body and headers: 429 with Retry-After above the
 per-token limit, 403 for a broken licence, 503 when bearer login is off. ``ping``, notifications,
 ``dify_find`` and ``dify_skill`` have no login check.

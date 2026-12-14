@@ -296,6 +296,11 @@ MCP_PATH: Final = "/openapi/v1/mcp"
 LIST_TOOLS: Final = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
 
 
+def _tool_call(tool: str, op: str, op_input: dict[str, str]) -> dict[str, object]:
+    params = {"name": tool, "arguments": {"op": op, "input": op_input}}
+    return {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
+
+
 # spec: openapi-auth/other-credentials-on-the-mcp-endpoint
 def test_a_personal_access_token_is_admitted_on_the_mcp_endpoint_as_before(
     member_of_two: Flask,
@@ -329,6 +334,38 @@ def test_consenting_to_write_is_what_lets_a_signed_in_token_write(
     assert response.status_code == status
     if status == 403:
         assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
+
+
+# spec: openapi-auth/read-only-sign-in-calls-a-write-operation-over-mcp
+def test_a_read_only_sign_in_is_asked_to_sign_in_for_write_over_mcp(
+    app: Flask, world: World, sqlite_session: Session
+) -> None:
+    persist(sqlite_session, make_app(app_id=APP_IN_FIRST, tenant_id=world.tenant))
+    flow = authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL, scopes=["openapi:read"])
+    headers = bearer(exchange(world, flow).access_token)
+    call = _tool_call("dify_read", "get.app_api_key", {"app_id": APP_IN_FIRST})
+
+    response = app.test_client().post(MCP_PATH, json=call, headers=headers)
+    direct = app.test_client().get(f"/openapi/v1/apps/{APP_IN_FIRST}/api-keys", headers=headers)
+
+    assert response.status_code == 403
+    assert response.get_json()["message"] == "insufficient_scope"
+    challenge = response.headers["WWW-Authenticate"]
+    assert 'error="insufficient_scope"' in challenge
+    assert 'scope="openapi:write"' in challenge
+    assert challenge == direct.headers["WWW-Authenticate"]
+
+
+# spec: openapi-auth/sign-in-for-one-workspace
+def test_a_workspace_the_sign_in_does_not_reach_stays_a_tool_error_over_mcp(app: Flask, world: World) -> None:
+    flow = authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL, scopes=["openapi:read"])
+    call = _tool_call("dify_read", "describe.workspace", {"workspace_id": OTHER_TENANT_ID})
+
+    response = app.test_client().post(MCP_PATH, json=call, headers=bearer(exchange(world, flow).access_token))
+
+    assert response.status_code == 200
+    assert response.get_json()["result"]["isError"] is True
+    assert "workspace_not_granted" in response.get_json()["result"]["content"][0]["text"]
 
 
 # spec: openapi-auth/sign-in-for-one-workspace
