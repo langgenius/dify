@@ -17,6 +17,7 @@ from core.plugin.entities.plugin_daemon import (
     PluginInstallTaskStatus,
     PluginModelProviderDeclaration,
     PluginModelProviderEntity,
+    PluginVerification,
 )
 from core.provider_manager import ProviderConfigurationCacheSource, ProviderManager
 from enums import DeploymentEdition
@@ -1293,7 +1294,9 @@ class TestPluginModelProviderCacheInvalidation:
             installer = installer_cls.return_value
             installer.fetch_plugin_manifest.return_value = MagicMock()
             decode_response = MagicMock()
-            decode_response.verification = None
+            decode_response.verification = PluginVerification(
+                authorized_category=PluginVerification.AuthorizedCategory.Langgenius
+            )
             installer.decode_plugin_from_identifier.return_value = decode_response
             installer.upgrade_plugin.return_value = "task-id"
 
@@ -1400,7 +1403,9 @@ class TestPluginModelProviderCacheInvalidation:
             installer = installer_cls.return_value
             installer.fetch_plugin_manifest.return_value = MagicMock()
             decode_response = MagicMock()
-            decode_response.verification = None
+            decode_response.verification = PluginVerification(
+                authorized_category=PluginVerification.AuthorizedCategory.Langgenius
+            )
             installer.decode_plugin_from_identifier.return_value = decode_response
             installer.install_from_identifiers.return_value = "task-id"
 
@@ -1567,7 +1572,9 @@ class TestEnterpriseRetainsReplacedPluginVersion:
                 plugin_installation_scope=PluginInstallationScope.ALL,
             )
             installer = installer_cls.return_value
-            installer.decode_plugin_from_identifier.return_value.verification = None
+            installer.decode_plugin_from_identifier.return_value.verification = PluginVerification(
+                authorized_category=PluginVerification.AuthorizedCategory.Langgenius
+            )
             installer.upgrade_plugin.side_effect = record_upgrade
 
             from core.plugin.plugin_service import PluginService

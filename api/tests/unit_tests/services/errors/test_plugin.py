@@ -289,7 +289,58 @@ class TestUpgradePluginWithMarketplace:
     @patch("core.plugin.plugin_service.download_plugin_pkg")
     @patch("core.plugin.plugin_service.SystemFeatureService")
     @patch("core.plugin.plugin_service.PluginInstaller")
+    # spec: plugin-management/marketplace-install-verifies-downloaded-package-signatures
     def test_downloads_when_not_installed(
+        self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
+    ) -> None:
+        mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        installer = mock_installer_cls.return_value
+        installer.fetch_plugin_manifest.side_effect = RuntimeError("not found")
+        mock_download.return_value = b"pkg-bytes"
+        upload_resp = MagicMock()
+        upload_resp.verification = PluginVerification(
+            authorized_category=PluginVerification.AuthorizedCategory.Community
+        )
+        installer.upload_pkg.return_value = upload_resp
+        installer.upgrade_plugin.return_value = MagicMock()
+
+        PluginService.upgrade_plugin_with_marketplace("t1", "old-uid", "new-uid")
+
+        mock_download.assert_called_once_with("new-uid")
+        installer.upload_pkg.assert_called_once_with("t1", b"pkg-bytes", verify_signature=True)
+
+    @patch("core.plugin.plugin_service.download_plugin_pkg")
+    @patch("core.plugin.plugin_service.marketplace")
+    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("core.plugin.plugin_service.PluginInstaller")
+    # spec: plugin-management/marketplace-routes-reject-unsigned-cached-packages
+    def test_rejects_unsigned_cached_pkg(
+        self,
+        mock_installer_cls: MagicMock,
+        mock_fs: MagicMock,
+        mock_marketplace: MagicMock,
+        mock_download: MagicMock,
+    ) -> None:
+        mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        installer = mock_installer_cls.return_value
+        installer.fetch_plugin_manifest.return_value = MagicMock()
+        decode_resp = MagicMock()
+        decode_resp.verification = None
+        installer.decode_plugin_from_identifier.return_value = decode_resp
+
+        with pytest.raises(PluginInstallationForbiddenError, match="signature verification failed"):
+            PluginService.upgrade_plugin_with_marketplace("t1", "old-uid", "new-uid")
+
+        installer.upgrade_plugin.assert_not_called()
+        mock_marketplace.record_install_plugin_event.assert_not_called()
+        mock_download.assert_not_called()
+        installer.upload_pkg.assert_not_called()
+
+    @patch("core.plugin.plugin_service.download_plugin_pkg")
+    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("core.plugin.plugin_service.PluginInstaller")
+    # spec: plugin-management/marketplace-install-verifies-downloaded-package-signatures
+    def test_rejects_unsigned_downloaded_pkg(
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
     ) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission()
@@ -299,12 +350,12 @@ class TestUpgradePluginWithMarketplace:
         upload_resp = MagicMock()
         upload_resp.verification = None
         installer.upload_pkg.return_value = upload_resp
-        installer.upgrade_plugin.return_value = MagicMock()
 
-        PluginService.upgrade_plugin_with_marketplace("t1", "old-uid", "new-uid")
+        with pytest.raises(PluginInstallationForbiddenError, match="signature verification failed"):
+            PluginService.upgrade_plugin_with_marketplace("t1", "old-uid", "new-uid")
 
-        mock_download.assert_called_once_with("new-uid")
-        installer.upload_pkg.assert_called_once()
+        installer.upload_pkg.assert_called_once_with("t1", b"pkg-bytes", verify_signature=True)
+        installer.upgrade_plugin.assert_not_called()
 
     @pytest.mark.parametrize(
         "scope",
@@ -414,6 +465,7 @@ class TestInstallFromMarketplacePkg:
     @patch("core.plugin.plugin_service.download_plugin_pkg")
     @patch("core.plugin.plugin_service.SystemFeatureService")
     @patch("core.plugin.plugin_service.PluginInstaller")
+    # spec: plugin-management/marketplace-install-verifies-downloaded-package-signatures
     def test_downloads_when_not_cached(
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
     ) -> None:
@@ -422,7 +474,9 @@ class TestInstallFromMarketplacePkg:
         installer.fetch_plugin_manifest.side_effect = RuntimeError("not found")
         mock_download.return_value = b"pkg"
         upload_resp = MagicMock()
-        upload_resp.verification = None
+        upload_resp.verification = PluginVerification(
+            authorized_category=PluginVerification.AuthorizedCategory.Community
+        )
         upload_resp.unique_identifier = "resolved-uid"
         installer.upload_pkg.return_value = upload_resp
         installer.install_from_identifiers.return_value = "task-id"
@@ -430,6 +484,7 @@ class TestInstallFromMarketplacePkg:
         result = PluginService.install_from_marketplace_pkg("t1", ["uid-1"])
 
         assert result == "task-id"
+        installer.upload_pkg.assert_called_once_with("t1", b"pkg", verify_signature=True)
         installer.install_from_identifiers.assert_called_once()
         call_args = installer.install_from_identifiers.call_args[0]
         assert call_args[1] == ["resolved-uid"]
@@ -441,7 +496,9 @@ class TestInstallFromMarketplacePkg:
         installer = mock_installer_cls.return_value
         installer.fetch_plugin_manifest.return_value = MagicMock()
         decode_resp = MagicMock()
-        decode_resp.verification = None
+        decode_resp.verification = PluginVerification(
+            authorized_category=PluginVerification.AuthorizedCategory.Community
+        )
         installer.decode_plugin_from_identifier.return_value = decode_resp
         installer.install_from_identifiers.return_value = "task-id"
 
@@ -450,6 +507,48 @@ class TestInstallFromMarketplacePkg:
         installer.install_from_identifiers.assert_called_once()
         call_args = installer.install_from_identifiers.call_args[0]
         assert call_args[1] == ["uid-1"]
+
+    @patch("core.plugin.plugin_service.download_plugin_pkg")
+    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("core.plugin.plugin_service.PluginInstaller")
+    # spec: plugin-management/marketplace-routes-reject-unsigned-cached-packages
+    def test_rejects_unsigned_cached_pkg(
+        self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
+    ) -> None:
+        mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        installer = mock_installer_cls.return_value
+        installer.fetch_plugin_manifest.return_value = MagicMock()
+        decode_resp = MagicMock()
+        decode_resp.verification = None
+        installer.decode_plugin_from_identifier.return_value = decode_resp
+
+        with pytest.raises(PluginInstallationForbiddenError, match="signature verification failed"):
+            PluginService.install_from_marketplace_pkg("t1", ["uid-1"])
+
+        installer.install_from_identifiers.assert_not_called()
+        mock_download.assert_not_called()
+        installer.upload_pkg.assert_not_called()
+
+    @patch("core.plugin.plugin_service.download_plugin_pkg")
+    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("core.plugin.plugin_service.PluginInstaller")
+    # spec: plugin-management/marketplace-install-verifies-downloaded-package-signatures
+    def test_rejects_unsigned_downloaded_pkg(
+        self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
+    ) -> None:
+        mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        installer = mock_installer_cls.return_value
+        installer.fetch_plugin_manifest.side_effect = RuntimeError("not found")
+        mock_download.return_value = b"pkg"
+        upload_resp = MagicMock()
+        upload_resp.verification = None
+        installer.upload_pkg.return_value = upload_resp
+
+        with pytest.raises(PluginInstallationForbiddenError, match="signature verification failed"):
+            PluginService.install_from_marketplace_pkg("t1", ["uid-1"])
+
+        installer.upload_pkg.assert_called_once_with("t1", b"pkg", verify_signature=True)
+        installer.install_from_identifiers.assert_not_called()
 
     @patch("core.plugin.plugin_service.download_plugin_pkg")
     @patch("core.plugin.plugin_service.SystemFeatureService")
@@ -471,6 +570,52 @@ class TestInstallFromMarketplacePkg:
 
         installer.install_from_identifiers.assert_not_called()
         # the rejection must not fall through to the download branch and cache the pkg again
+        mock_download.assert_not_called()
+        installer.upload_pkg.assert_not_called()
+
+
+class TestFetchMarketplacePkg:
+    @patch("core.plugin.plugin_service.download_plugin_pkg")
+    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("core.plugin.plugin_service.PluginInstaller")
+    # spec: plugin-management/marketplace-install-verifies-downloaded-package-signatures
+    def test_downloads_with_signature_verification_when_not_cached(
+        self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
+    ) -> None:
+        mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        installer = mock_installer_cls.return_value
+        installer.fetch_plugin_manifest.side_effect = RuntimeError("not found")
+        mock_download.return_value = b"pkg"
+        manifest = MagicMock()
+        upload_resp = MagicMock()
+        upload_resp.verification = PluginVerification(
+            authorized_category=PluginVerification.AuthorizedCategory.Community
+        )
+        upload_resp.manifest = manifest
+        installer.upload_pkg.return_value = upload_resp
+
+        result = PluginService.fetch_marketplace_pkg("t1", "uid-1")
+
+        assert result is manifest
+        installer.upload_pkg.assert_called_once_with("t1", b"pkg", verify_signature=True)
+
+    @patch("core.plugin.plugin_service.download_plugin_pkg")
+    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("core.plugin.plugin_service.PluginInstaller")
+    # spec: plugin-management/marketplace-routes-reject-unsigned-cached-packages
+    def test_rejects_unsigned_cached_pkg(
+        self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
+    ) -> None:
+        mock_fs.get_plugin_installation_permission.return_value = _make_permission()
+        installer = mock_installer_cls.return_value
+        installer.fetch_plugin_manifest.return_value = MagicMock()
+        decode_resp = MagicMock()
+        decode_resp.verification = None
+        installer.decode_plugin_from_identifier.return_value = decode_resp
+
+        with pytest.raises(PluginInstallationForbiddenError, match="signature verification failed"):
+            PluginService.fetch_marketplace_pkg("t1", "uid-1")
+
         mock_download.assert_not_called()
         installer.upload_pkg.assert_not_called()
 

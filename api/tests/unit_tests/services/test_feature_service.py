@@ -209,6 +209,84 @@ def test_can_use_evaluation_looks_up_the_plan_only_when_enabled_on_cloud(
     assert plan_lookups == (["tenant-1"] if enabled and edition == DeploymentEdition.CLOUD else [])
 
 
+@pytest.mark.parametrize(
+    "capability",
+    [FeatureService.can_install_local_plugin_package, FeatureService.can_debug_plugin],
+)
+@pytest.mark.parametrize(
+    ("edition", "plan", "expected"),
+    [
+        (DeploymentEdition.CLOUD, CloudPlan.SANDBOX, False),
+        (DeploymentEdition.CLOUD, CloudPlan.PROFESSIONAL, True),
+        (DeploymentEdition.CLOUD, CloudPlan.TEAM, True),
+        (DeploymentEdition.COMMUNITY, None, True),
+        (DeploymentEdition.ENTERPRISE, None, True),
+    ],
+)
+def test_can_install_local_plugin_package_and_debug_gate_cloud_sandbox_only(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    capability: Callable[[str], bool],
+    edition: DeploymentEdition,
+    plan: CloudPlan | None,
+    expected: bool,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=edition)
+    plan_lookups: list[str] = []
+
+    def get_workspace_plan(tenant_id: str) -> CloudPlan:
+        plan_lookups.append(tenant_id)
+        assert plan is not None
+        return plan
+
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", get_workspace_plan)
+
+    assert capability("tenant-1") is expected
+    assert plan_lookups == (["tenant-1"] if edition == DeploymentEdition.CLOUD else [])
+
+
+@pytest.mark.parametrize(
+    "capability",
+    [FeatureService.can_install_local_plugin_package, FeatureService.can_debug_plugin],
+)
+def test_can_install_local_plugin_package_and_debug_deny_empty_tenant_on_cloud(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    capability: Callable[[str], bool],
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+
+    def fail_lookup(_tenant_id: str) -> CloudPlan:
+        raise AssertionError("billing must not be queried for an empty tenant")
+
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", fail_lookup)
+
+    assert capability("") is False
+
+
+@pytest.mark.parametrize(
+    "capability",
+    [FeatureService.can_install_local_plugin_package, FeatureService.can_debug_plugin],
+)
+def test_can_install_local_plugin_package_and_debug_propagate_billing_failures(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    capability: Callable[[str], bool],
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    error = BillingUpstreamUnavailableError("billing unavailable")
+
+    def fail_lookup(_tenant_id: str) -> CloudPlan:
+        raise error
+
+    monkeypatch.setattr(FeatureService, "get_workspace_plan", fail_lookup)
+
+    with pytest.raises(BillingUpstreamUnavailableError) as exc_info:
+        capability("tenant-1")
+
+    assert exc_info.value is error
+
+
 @pytest.mark.parametrize("plan", list(CloudPlan))
 def test_get_workspace_plan_reads_one_cloud_subscription(
     monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], plan: CloudPlan
