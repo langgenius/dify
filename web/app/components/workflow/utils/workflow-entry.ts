@@ -13,13 +13,6 @@ export function getWorkflowEntryNode(nodes: Node[]): Node | undefined {
 }
 
 /**
- * Check if a node type is a workflow entry node
- */
-export function isWorkflowEntryNode(nodeType: BlockEnum): boolean {
-  return nodeType === BlockEnum.Start || isTriggerNode(nodeType)
-}
-
-/**
  * Check if workflow is in trigger mode
  */
 export function isTriggerWorkflow(nodes: Node[]): boolean {

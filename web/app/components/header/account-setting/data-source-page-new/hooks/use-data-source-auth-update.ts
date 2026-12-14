@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 export const useDataSourceAuthUpdate = ({
   pluginId,
@@ -11,20 +12,14 @@ export const useDataSourceAuthUpdate = ({
 }) => {
   const queryClient = useQueryClient()
   const handleAuthUpdate = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.auth.plugin.datasource.list.get.queryKey(),
-    })
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.auth.plugin.datasource.defaultList.get.queryKey(),
-    })
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.rag.pipelines.datasourcePlugins.get.key(),
-    })
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.auth.plugin.datasource.byProviderId.get.queryKey({
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.auth.plugin.datasource.list.get.queryKey(),
+      consoleQuery.auth.plugin.datasource.defaultList.get.queryKey(),
+      consoleQuery.rag.pipelines.datasourcePlugins.get.key(),
+      consoleQuery.auth.plugin.datasource.byProviderId.get.queryKey({
         input: { params: { provider_id: `${pluginId}/${provider}` } },
       }),
-    })
+    ])
   }, [pluginId, provider, queryClient])
 
   return {

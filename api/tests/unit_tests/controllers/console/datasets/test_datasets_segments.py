@@ -4,14 +4,19 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from inspect import unwrap
 from typing import Never
-from unittest.mock import create_autospec, patch
+from unittest.mock import Mock, create_autospec, patch
+from uuid import uuid4
 
 import pytest
 from flask import Flask
+from flask.testing import FlaskClient
 from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.common.controller_schemas import ChildChunkCreatePayload, ChildChunkUpdatePayload
+from controllers.common.rbac import DatasetId, RBACPermission, RBACResourceScope, locators
+from controllers.console import flask_admission, wraps
 from controllers.console.app.error import ProviderNotInitializeError
+from controllers.console.datasets import datasets_segments as controller
 from controllers.console.datasets.datasets_segments import (
     BatchImportPayload,
     ChildChunkAddApi,
@@ -26,38 +31,54 @@ from controllers.console.datasets.datasets_segments import (
     SegmentCreatePayload,
     SegmentUpdatePayload,
     _raise_child_chunk_create_error,
-    _raise_child_chunk_delete_error,
     _raise_child_chunk_write_error,
     _raise_segment_embedding_error,
     _raise_segment_error,
     _raise_segment_status_error,
 )
 from controllers.console.datasets.error import ChildChunkDeleteIndexError, ChildChunkIndexingError, InvalidActionError
+from enums import DeploymentEdition
+from enums.account import TenantAccountRole
+from libs.external_api import ExternalApi
+from libs.login import AccountWithTenant
 from machinery.context import RequestContext
+from models.account import Account
+from services.enterprise.rbac_service import RBACService
 from services.knowledge.entities.segments import ChildChunkRecord, ChildChunkUpdateArgs, SegmentRecord
 from services.knowledge.segments.application import (
     ChildChunkDeleteIndexApplicationError,
     ChildChunkIndexingApplicationError,
     ChildChunkNotFoundError,
-    ChildChunkPage,
     DatasetSegmentApplicationService,
-    SegmentBatchImport,
     SegmentBatchImportDispatchError,
     SegmentBatchImportNotFoundError,
     SegmentDatasetModelUnavailableError,
     SegmentDatasetNotFoundError,
-    SegmentDetail,
     SegmentDocumentIndexingError,
     SegmentDocumentNotFoundError,
     SegmentEmbeddingModelUnavailableError,
     SegmentInvalidFileTypeError,
-    SegmentListFilter,
     SegmentNotFoundError,
-    SegmentPage,
     SegmentPermissionDeniedError,
     SegmentStatusUpdateError,
     SegmentUploadFileNotFoundError,
 )
+from services.knowledge.segments.contracts import (
+    ChildChunkListFilter,
+    ChildChunkPage,
+    SegmentBatchImport,
+    SegmentDetail,
+    SegmentImportIssue,
+    SegmentImportResult,
+    SegmentListFilter,
+    SegmentPage,
+)
+from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.model_factories import make_account
+
+
+def _admission_layer(method: Callable[..., object]) -> Callable[..., object]:
+    return unwrap(method, stop=lambda view: "inject_request_context" in view.__code__.co_qualname)
 
 
 def _context() -> RequestContext:
@@ -130,6 +151,13 @@ class ApplicationServiceStub:
     knowledge: KnowledgeServiceStub
 
 
+@dataclass(frozen=True)
+class BatchImportRoutes:
+    client: FlaskClient
+    account: Account
+    segments: Mock
+
+
 def _patch_services(segments: DatasetSegmentApplicationService) -> AbstractContextManager[object]:
     return patch(
         "controllers.console.datasets.datasets_segments.application_services",
@@ -137,10 +165,45 @@ def _patch_services(segments: DatasetSegmentApplicationService) -> AbstractConte
     )
 
 
+@pytest.fixture
+def batch_import_routes(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> BatchImportRoutes:
+    config_overrides(
+        DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
+        LOGIN_DISABLED=True,
+        RBAC_ENABLED=False,
+    )
+    app = Flask(__name__)
+    app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
+    api = ExternalApi(app)
+    api.add_resource(
+        DatasetDocumentSegmentBatchImportApi,
+        "/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/segments/batch_import",
+    )
+
+    api.add_resource(DatasetDocumentSegmentBatchImportStatusApi, "/datasets/batch_import_status/<uuid:job_id>")
+
+    account = make_account(account_id="account-1", role=TenantAccountRole.EDITOR)
+    identity = AccountWithTenant(account=account, tenant_id="workspace-1")
+    monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
+    monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: identity)
+    monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
+    segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
+    segments.start_batch_import.return_value = SegmentBatchImport(job_id="job-1", job_status="waiting")
+    monkeypatch.setattr(
+        controller,
+        "application_services",
+        lambda: ApplicationServiceStub(knowledge=KnowledgeServiceStub(segments=segments)),
+    )
+    return BatchImportRoutes(client=app.test_client(), account=account, segments=segments)
+
+
 def test_list_segments_delegates_typed_query_and_serializes_page(app: Flask) -> None:
     segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
     segments.list_segments.return_value = SegmentPage(
-        items=(_segment_data(),), total=1, total_pages=1, page=2, limit=10
+        items=(_segment_data(),), total=1, total_pages=1, page=2, limit=10, doc_form="text_model"
     )
     method = unwrap(DatasetDocumentSegmentListApi.get)
 
@@ -252,6 +315,24 @@ def test_update_and_delete_segment_delegate_owned_ids(app: Flask) -> None:
     assert segments.delete_segment.call_args.kwargs["segment_id"] == "segment-1"
 
 
+def test_existing_segment_update_does_not_use_add_segment_plan_gate() -> None:
+    def decorator_chain(view: Callable[..., object]) -> list[str]:
+        names = []
+        current = view
+        while True:
+            names.append(current.__code__.co_qualname)
+            wrapped = current.__dict__.get("__wrapped__")
+            if wrapped is None:
+                return names
+            current = wrapped
+
+    create_chain = decorator_chain(DatasetDocumentSegmentAddApi.post)
+    update_chain = decorator_chain(DatasetDocumentSegmentUpdateApi.patch)
+
+    assert any("cloud_edition_billing_knowledge_limit_check" in name for name in create_chain)
+    assert all("cloud_edition_billing_knowledge_limit_check" not in name for name in update_chain)
+
+
 def test_batch_import_delegates_and_preserves_dispatch_failure_response(app: Flask) -> None:
     segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
     segments.start_batch_import.return_value = SegmentBatchImport(job_id="job-1", job_status="waiting")
@@ -280,6 +361,95 @@ def test_batch_import_delegates_and_preserves_dispatch_failure_response(app: Fla
     assert (response, status) == ({"error": "redis down"}, 500)
 
 
+def test_batch_import_admission_rejects_community_normal_member(batch_import_routes: BatchImportRoutes) -> None:
+    batch_import_routes.account.role = TenantAccountRole.NORMAL
+
+    response = batch_import_routes.client.post(
+        "/datasets/00000000-0000-0000-0000-000000000001/"
+        "documents/00000000-0000-0000-0000-000000000002/segments/batch_import",
+        json={"upload_file_id": "file-1"},
+    )
+
+    assert response.status_code == 403
+    batch_import_routes.segments.start_batch_import.assert_not_called()
+
+
+def test_batch_import_admission_allows_community_editor(batch_import_routes: BatchImportRoutes) -> None:
+    response = batch_import_routes.client.post(
+        "/datasets/00000000-0000-0000-0000-000000000001/"
+        "documents/00000000-0000-0000-0000-000000000002/segments/batch_import",
+        json={"upload_file_id": "file-1"},
+    )
+
+    assert response.status_code == 200
+    assert response.get_json() == {"job_id": "job-1", "job_status": "waiting"}
+    call = batch_import_routes.segments.start_batch_import.call_args
+    assert call.args[0].account_id == "account-1"
+    assert call.args[0].active_workspace_id == "workspace-1"
+    assert call.kwargs == {
+        "dataset_id": "00000000-0000-0000-0000-000000000001",
+        "document_id": "00000000-0000-0000-0000-000000000002",
+        "upload_file_id": "file-1",
+    }
+
+
+def test_batch_import_maps_private_dataset_denial_after_admission(batch_import_routes: BatchImportRoutes) -> None:
+    batch_import_routes.segments.start_batch_import.side_effect = SegmentPermissionDeniedError("access denied")
+
+    response = batch_import_routes.client.post(
+        "/datasets/00000000-0000-0000-0000-000000000001/"
+        "documents/00000000-0000-0000-0000-000000000002/segments/batch_import",
+        json={"upload_file_id": "file-1"},
+    )
+
+    assert response.status_code == 403
+    batch_import_routes.segments.start_batch_import.assert_called_once()
+
+
+def test_batch_import_rejects_readonly_role_when_rbac_is_disabled(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    account = make_account(role=TenantAccountRole.NORMAL)
+    apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
+    monkeypatch.setattr(
+        flask_admission,
+        "current_account_with_tenant",
+        lambda: AccountWithTenant(account=account, tenant_id="tenant-1"),
+    )
+
+    with app.test_request_context(), pytest.raises(Forbidden):
+        _admission_layer(DatasetDocumentSegmentBatchImportApi.post)(
+            DatasetDocumentSegmentBatchImportApi(),
+            dataset_id="dataset-1",
+            document_id="document-1",
+        )
+
+
+def test_batch_import_status_requires_read_permission_on_the_jobs_dataset(
+    batch_import_routes: BatchImportRoutes,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(RBAC_ENABLED=True)
+    segments = batch_import_routes.segments
+    job_id = str(uuid4())
+    segments.get_batch_import_dataset_id.return_value = "dataset-1"
+    monkeypatch.setattr(locators, "application_services", controller.application_services)
+    monkeypatch.setattr(DatasetId, "owner_id", lambda _self, _tenant_id, _identity: None)
+    check = create_autospec(RBACService.CheckAccess.check, return_value=False)
+    monkeypatch.setattr(RBACService.CheckAccess, "check", check)
+
+    response = batch_import_routes.client.get(f"/datasets/batch_import_status/{job_id}")
+    assert response.status_code == 403
+    segments.get_batch_import_dataset_id.assert_called_once_with("workspace-1", job_id)
+    check.assert_called_once_with(
+        "workspace-1",
+        "account-1",
+        scene=RBACPermission.DATASET_READONLY,
+        resource_type=RBACResourceScope.DATASET,
+        resource_id="dataset-1",
+    )
+    segments.get_batch_import_status.assert_not_called()
+
+
 def test_batch_import_status_preserves_missing_job_contract(app: Flask) -> None:
     segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
     method = unwrap(DatasetDocumentSegmentBatchImportStatusApi.get)
@@ -292,12 +462,23 @@ def test_batch_import_status_preserves_missing_job_contract(app: Flask) -> None:
     ):
         method(DatasetDocumentSegmentBatchImportStatusApi(), _context(), "job-1")
 
+    segments.get_batch_import_status.side_effect = SegmentPermissionDeniedError("Dataset access denied")
+    with app.test_request_context("/"), _patch_services(segments), pytest.raises(Forbidden):
+        method(DatasetDocumentSegmentBatchImportStatusApi(), _context(), "job-1")
+
     segments.get_batch_import_status.side_effect = None
     segments.get_batch_import_status.return_value = SegmentBatchImport(job_id="job-1", job_status="completed")
     with app.test_request_context("/"), _patch_services(segments):
         response, status = method(DatasetDocumentSegmentBatchImportStatusApi(), _context(), "job-1")
     assert status == 200
     assert response == {"job_id": "job-1", "job_status": "completed"}
+
+    result = SegmentImportResult(success_count=1, failed_count=1, errors=(SegmentImportIssue(row=3, message="Empty"),))
+    segments.get_batch_import_status.return_value = SegmentBatchImport("job-1", "completed", result)
+    with app.test_request_context("/"), _patch_services(segments):
+        response, status = method(DatasetDocumentSegmentBatchImportStatusApi(), _context(), "job-1")
+    assert status == 200
+    assert response["result"] == {"success_count": 1, "failed_count": 1, "errors": [{"row": 3, "message": "Empty"}]}
 
 
 def test_child_chunk_create_and_list_delegate(app: Flask) -> None:
@@ -324,6 +505,13 @@ def test_child_chunk_create_and_list_delegate(app: Flask) -> None:
     assert create_response["data"]["id"] == "child-1"
     assert create_response["data"]["created_at"] == 1767225600
     assert list_response["data"][0]["id"] == "child-1"
+    segments.list_child_chunks.assert_called_once_with(
+        workspace_id="tenant-1",
+        dataset_id="dataset-1",
+        document_id="document-1",
+        segment_id="segment-1",
+        query=ChildChunkListFilter(),
+    )
 
 
 def test_child_chunk_mutations_delegate(app: Flask) -> None:
@@ -365,6 +553,25 @@ def test_child_chunk_mutations_delegate(app: Flask) -> None:
     assert (delete_response, delete_status) == ("", 204)
 
 
+def test_child_chunk_delete_maps_delete_index_failure(app: Flask) -> None:
+    segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
+    segments.delete_child_chunk.side_effect = ChildChunkDeleteIndexApplicationError("Delete child chunk index failed")
+
+    with (
+        app.test_request_context("/"),
+        _patch_services(segments),
+        pytest.raises(ChildChunkDeleteIndexError, match="Delete child chunk index failed"),
+    ):
+        unwrap(ChildChunkUpdateApi.delete)(
+            ChildChunkUpdateApi(),
+            _context(),
+            "dataset-1",
+            "document-1",
+            "segment-1",
+            "child-1",
+        )
+
+
 @pytest.mark.parametrize(
     ("translate", "error", "expected"),
     [
@@ -376,6 +583,7 @@ def test_child_chunk_mutations_delegate(app: Flask) -> None:
         (_raise_segment_error, SegmentPermissionDeniedError(), Forbidden),
         (_raise_segment_error, SegmentDatasetModelUnavailableError(), ValueError),
         (_raise_segment_error, SegmentInvalidFileTypeError(), ValueError),
+        (_raise_segment_error, SegmentDocumentIndexingError(), InvalidActionError),
         (_raise_segment_embedding_error, SegmentEmbeddingModelUnavailableError(), ProviderNotInitializeError),
         (_raise_segment_status_error, SegmentDocumentIndexingError(), InvalidActionError),
         (_raise_segment_status_error, SegmentStatusUpdateError(), InvalidActionError),
@@ -383,9 +591,6 @@ def test_child_chunk_mutations_delegate(app: Flask) -> None:
         (_raise_child_chunk_write_error, ChildChunkIndexingApplicationError(), ChildChunkIndexingError),
         (_raise_child_chunk_create_error, ChildChunkIndexingApplicationError(), ChildChunkIndexingError),
         (_raise_child_chunk_create_error, SegmentEmbeddingModelUnavailableError(), ProviderNotInitializeError),
-        (_raise_child_chunk_delete_error, ChildChunkDeleteIndexApplicationError(), ChildChunkDeleteIndexError),
-        # Every narrow translator falls back to the shared scope mapping.
-        (_raise_child_chunk_delete_error, SegmentNotFoundError(), NotFound),
     ],
 )
 def test_segment_application_errors_map_to_existing_http_contract(

@@ -16,8 +16,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from configs import dify_config
-from extensions.storage.storage_type import StorageType
-from libs.datetime_utils import naive_utc_now
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -31,13 +29,14 @@ from models.agent import (
     AgentStatus,
 )
 from models.agent_config_entities import AgentSoulConfig
-from models.enums import AppStatus, CreatorUserRole, CustomizeTokenStrategy
+from models.enums import AppStatus, CustomizeTokenStrategy
 from models.model import App, AppMode, IconType, Site
 from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
 from models.tools import ToolFile
-from services.agent import roster_package_exporter as roster_package_exporter_module
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from services.agent.dsl_entities import AgentAppDsl, AgentPackage, AgentPackageMetadata, make_agent_app_dsl
 from services.agent.errors import (
+    AgentNotFoundError,
     AgentVersionNotFoundError,
     InvalidRosterAgentPackageError,
     RosterAgentPackageExportFailedError,
@@ -45,7 +44,14 @@ from services.agent.errors import (
     RosterAgentPackageResourceUnavailableError,
     RosterAgentPackageTooLargeError,
 )
-from services.agent.package_resource_exporter import AgentPackageResourceExporter, _FileSource, _SkillSource
+from services.agent.package_resource import AgentPackageResourceExporter, _FileSource, _SkillSource
+from services.agent.package_store import (
+    AgentPackageExportSource,
+    AgentPackageFiles,
+    PackageFile,
+    PackageUploadFile,
+)
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.roster_package_entities import (
     ROSTER_AGENT_PACKAGE_FORMAT,
     ROSTER_AGENT_PACKAGE_FORMAT_VERSION,
@@ -54,9 +60,9 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageManifest,
     RosterAgentPackageSkill,
 )
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.app_dsl_service import AppDslService
+from services.entities.dsl_entities import make_app_dsl
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -110,7 +116,7 @@ def _package_app(soul: AgentSoulConfig | None = None) -> AgentAppDsl:
         }
     )
     return make_agent_app_dsl(
-        _app("app-1"),
+        make_app_dsl(_app("app-1")),
         package_ref="agent_1",
         packages={"agent_1": AgentPackage(metadata=AgentPackageMetadata(name="Research Agent"), soul=soul)},
         dependencies=[],
@@ -588,7 +594,9 @@ def test_preflight_rejects_oversized_skill_before_materializing(monkeypatch: pyt
     assert exc_info.value.code == 413
 
 
-def test_preflight_rejects_aggregate_nested_skill_expansion(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_preflight_rejects_aggregate_nested_skill_expansion(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     skill_payloads = {
         "s_000001.zip": _zip(
             {
@@ -641,7 +649,10 @@ def test_preflight_rejects_aggregate_nested_skill_expansion(monkeypatch: pytest.
     with pytest.raises(RosterAgentPackageTooLargeError, match="nested Skill contents"):
         RosterAgentPackageReader().read(io.BytesIO(package))
 
-    exporter = RosterAgentPackageExporter()
+    exporter = RosterAgentPackageExporter(
+        storage_backend=_MemoryStorage({}),
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+    )
     resources = AgentPackageResourceExporter(storage_backend=_MemoryStorage(skill_payloads))
     sources = [
         _SkillSource(
@@ -727,6 +738,7 @@ def test_export_rejects_unusable_or_oversized_skill_payload(
     message: str,
     monkeypatch: pytest.MonkeyPatch,
     local: bool,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     payload = _zip({"README.md": b"missing skill manifest"}) if case == "missing_manifest" else _skill_archive("other")
     if case == "size_limit":
@@ -740,7 +752,10 @@ def test_export_rejects_unusable_or_oversized_skill_payload(
     )
     app = _package_app()
     app.package.soul.config_files = []
-    exporter = RosterAgentPackageExporter()
+    exporter = RosterAgentPackageExporter(
+        storage_backend=_MemoryStorage({}),
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+    )
     resources = AgentPackageResourceExporter(
         storage_backend=_MemoryStorage({} if case == "missing_payload" else {"skill": payload})
     )
@@ -815,8 +830,6 @@ def test_export_accepts_legacy_agent_and_preserves_caller_transaction(
     def assert_read_session_closed() -> None:
         assert read_sessions
         assert not read_sessions[-1].in_transaction()
-
-    monkeypatch.setattr(roster_package_exporter_module.session_factory, "create_session", create_read_session)
 
     storage = _MemoryStorage(
         {"tools/skill.zip": skill_payload, "tools/guide.pdf": file_payload},
@@ -941,6 +954,7 @@ def test_export_accepts_legacy_agent_and_preserves_caller_transaction(
     assert caller_owned_file not in sqlite_session.new
 
     exporter = RosterAgentPackageExporter(
+        store=SQLAlchemyAgentRosterRepository(session_factory=create_read_session),
         storage_backend=storage,
         dependency_provider=lambda _tenant_id, _dependencies: [],
     )
@@ -1056,6 +1070,7 @@ def test_export_uses_current_workspace_skill_bindings(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", lambda **_kwargs: [])
     workspace_payload = _skill_archive("legacy-published")
@@ -1137,6 +1152,15 @@ def test_export_uses_current_workspace_skill_bindings(
     )
     snapshot.id = "66666666-6666-4666-8666-666666666666"
     agent.active_config_snapshot_id = snapshot.id
+    build_draft = AgentConfigDraft(
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        draft_type=AgentConfigDraftType.DEBUG_BUILD,
+        account_id="account-1",
+        draft_owner_key="account-1",
+        base_snapshot_id=snapshot.id,
+        config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "private build draft"}}),
+    )
     binding = AgentSkillBindingSnapshot(
         tenant_id="tenant-1",
         agent_id=agent.id,
@@ -1145,17 +1169,18 @@ def test_export_uses_current_workspace_skill_bindings(
         priority=0,
         created_by="account-1",
     )
-    sqlite_session.add_all(
-        [_app("44444444-4444-4444-8444-444444444444"), archive_file, skill, version, agent, snapshot, binding]
-    )
+    app = _app("44444444-4444-4444-8444-444444444444")
+    sqlite_session.add_all([app, archive_file, skill, version, agent, snapshot, build_draft, binding])
     sqlite_session.commit()
 
     exporter = RosterAgentPackageExporter(
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
         storage_backend=storage,
         dependency_provider=lambda _tenant_id, _dependencies: [],
     )
     with exporter.export(tenant_id="tenant-1", agent_id=agent.id, version_id=None) as exported:
         with RosterAgentPackageReader().read(exported.archive) as prepared:
+            assert prepared.apps["app.yaml"].package.soul.prompt.system_prompt == ""
             assert len(prepared.manifest.skills) == 1
             assert prepared.manifest.skills[0].scope == "workspace"
             assert set(prepared.manifest.skills[0].model_dump()) == {
@@ -1237,9 +1262,24 @@ def test_export_uses_current_workspace_skill_bindings(
     assert AgentAppDsl.model_validate(yaml.safe_load(exported_yaml)) == dsl
 
 
-@pytest.mark.parametrize("source", ["missing", "other_tenant", "other_agent", "internal_snapshot"])
+@pytest.mark.parametrize(
+    "source",
+    [
+        "missing",
+        "other_tenant",
+        "other_agent",
+        "internal_snapshot",
+        "archived",
+        "foreign_workspace",
+        "foreign_app",
+        "incompatible_backing",
+    ],
+)
 @pytest.mark.parametrize("export_format", ["ifpkg", "yaml"])
-def test_export_rejects_unavailable_agent_versions(sqlite_session: Session, source: str, export_format: str) -> None:
+def test_roster_export_rejects_unavailable_sources_and_versions(
+    sqlite_session: Session, source: str, export_format: str, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Both formats require an eligible Agent App and an owner-scoped visible snapshot."""
     app_model = _app("44444444-4444-4444-8444-444444444444")
     agent = Agent(
         tenant_id="tenant-1",
@@ -1256,6 +1296,12 @@ def test_export_rejects_unavailable_agent_versions(sqlite_session: Session, sour
         updated_by="account-1",
     )
     agent.id = "55555555-5555-4555-8555-555555555555"
+    if source == "archived":
+        agent.status = AgentStatus.ARCHIVED
+    elif source == "foreign_app":
+        app_model.tenant_id = "other-tenant"
+    elif source == "incompatible_backing":
+        agent.backing_app_id = "77777777-7777-4777-8777-777777777777"
     version_id = UUID("66666666-6666-4666-8666-666666666666")
     sqlite_session.add_all([app_model, agent])
     if source != "missing":
@@ -1285,12 +1331,43 @@ def test_export_rejects_unavailable_agent_versions(sqlite_session: Session, sour
         )
     sqlite_session.commit()
 
-    if export_format == "ifpkg":
-        with pytest.raises(AgentVersionNotFoundError):
-            RosterAgentPackageExporter().export(tenant_id=agent.tenant_id, agent_id=agent.id, version_id=version_id)
-    else:
-        with pytest.raises(AgentVersionNotFoundError):
-            AppDslService.export_dsl(app_model, session=sqlite_session, version_id=version_id)
+    expected_error = (
+        AgentNotFoundError
+        if source in {"archived", "foreign_workspace", "foreign_app", "incompatible_backing"}
+        else AgentVersionNotFoundError
+    )
+    request_tenant_id = "other-tenant" if source == "foreign_workspace" else agent.tenant_id
+    exporter = RosterAgentPackageExporter(
+        storage_backend=_MemoryStorage({}),
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+    )
+    export = exporter.export if export_format == "ifpkg" else exporter.export_yaml
+    with pytest.raises(expected_error):
+        export(tenant_id=request_tenant_id, agent_id=agent.id, version_id=version_id)
+
+
+def test_roster_export_without_draft_or_active_snapshot_rejects_default_version(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """A valid export source without a shared draft or active snapshot raises a version error."""
+    app_model = _app("44444444-4444-4444-8444-444444444444")
+    agent = Agent(
+        tenant_id=app_model.tenant_id,
+        name="Agent",
+        scope=AgentScope.ROSTER,
+        source=AgentSource.AGENT_APP,
+        app_id=app_model.id,
+        backing_app_id=app_model.id,
+        status=AgentStatus.ACTIVE,
+    )
+    sqlite_session.add_all([app_model, agent])
+    sqlite_session.commit()
+
+    with pytest.raises(AgentVersionNotFoundError):
+        RosterAgentPackageExporter(
+            storage_backend=_MemoryStorage({}),
+            store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+        ).export(tenant_id=agent.tenant_id, agent_id=agent.id, version_id=None)
 
 
 def test_manifest_yaml_ignores_unknown_fields() -> None:
@@ -1370,10 +1447,13 @@ def test_member_read_reports_closed_prepared_archive() -> None:
         reader.read_member_bytes(prepared, "f_000001.pdf", max_bytes=len(file_payload))
 
 
-def test_export_download_closes_owned_archive(app: Flask) -> None:
-    resources = AgentPackageResourceExporter()
+def test_export_download_closes_owned_archive(app: Flask, sqlite_session_factory: sessionmaker[Session]) -> None:
+    resources = AgentPackageResourceExporter(storage_backend=_MemoryStorage({}))
     resources.sources["agent_1"] = (list[_SkillSource](), list[_FileSource]())
-    exported = RosterAgentPackageExporter()._build_archive(app=_package_app(AgentSoulConfig()), resources=resources)
+    exported = RosterAgentPackageExporter(
+        storage_backend=_MemoryStorage({}),
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+    )._build_archive(app=_package_app(AgentSoulConfig()), resources=resources)
     with app.test_request_context("/"):
         response = send_file(
             exported.archive, mimetype="application/zip", as_attachment=True, download_name=exported.filename
@@ -1400,45 +1480,12 @@ def test_export_download_closes_owned_archive(app: Flask) -> None:
     ],
 )
 def test_export_preserves_file_metadata_in_dsl(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
     file_kind: str,
     declared_mime: str | None,
     stored_mime: str,
     expected_mime: str,
 ) -> None:
-    from unittest.mock import Mock
-
-    from models.model import UploadFile
-
     exporter = AgentPackageResourceExporter(storage_backend=_MemoryStorage({}))
-    tool_file = ToolFile(
-        user_id="account-1",
-        tenant_id="tenant-1",
-        conversation_id=None,
-        file_key="payload",
-        mimetype=stored_mime,
-        name="original.pdf",
-        size=1,
-        original_url=None,
-    )
-    tool_file.id = "source-id"
-    upload_file = UploadFile(
-        tenant_id="tenant-1",
-        storage_type=StorageType.LOCAL,
-        key="payload",
-        name="original.pdf",
-        size=1,
-        extension="pdf",
-        mime_type=stored_mime,
-        created_by_role=CreatorUserRole.ACCOUNT,
-        created_by="account-1",
-        created_at=naive_utc_now(),
-        used=False,
-    )
-    upload_file.id = "source-id"
-    monkeypatch.setattr(exporter, "_tool_files", Mock(return_value={"source-id": tool_file}))
-    monkeypatch.setattr(exporter, "_upload_files", Mock(return_value={"source-id": upload_file}))
     soul = AgentSoulConfig.model_validate(
         {
             "config_files": [
@@ -1446,10 +1493,27 @@ def test_export_preserves_file_metadata_in_dsl(
             ]
         }
     )
+    source = AgentPackageExportSource(
+        tenant_id="tenant-1",
+        agent_id="agent-1",
+        snapshot_id="snapshot-1",
+        include_draft=False,
+        metadata=AgentPackageMetadata(name="Agent"),
+        soul=soul,
+        files=AgentPackageFiles(
+            tool_files={"source-id": PackageFile(storage_key="payload", mime_type=stored_mime)}
+            if file_kind == "tool_file"
+            else {},
+            upload_files={"source-id": PackageUploadFile(storage_key="payload", mime_type=stored_mime, extension="pdf")}
+            if file_kind == "upload_file"
+            else {},
+        ),
+    )
 
-    portable_soul, _, sources = exporter._collect_payloads(session=sqlite_session, tenant_id="tenant-1", soul=soul)
+    exported = exporter.collect_package(source=source, package_ref="agent_1")
 
-    ref = portable_soul.config_files[0]
+    ref = exported.soul.config_files[0]
+    _, sources = exporter.sources["agent_1"]
     assert (ref.name, ref.file_kind, ref.mime_type, ref.file_id) == (
         "original.pdf",
         file_kind,

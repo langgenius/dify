@@ -9,9 +9,16 @@ import { useDatasetsDetailStore } from '../store'
 
 const mockFetchDatasets = vi.fn()
 
-vi.mock('@/service/datasets', () => ({
-  fetchDatasets: (params: unknown) => mockFetchDatasets(params),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'datasets.get': (input: unknown) => mockFetchDatasets(input),
+    }),
+  }
+})
 
 const Consumer = () => {
   const datasets = useDatasetsDetailStore((state) => state.datasetsDetail)
@@ -73,7 +80,7 @@ describe('datasets-detail-store provider', () => {
 
     await waitFor(() => {
       expect(mockFetchDatasets).toHaveBeenCalledWith({
-        params: {
+        query: {
           page: 1,
           ids: ['dataset-1', 'dataset-2'],
         },

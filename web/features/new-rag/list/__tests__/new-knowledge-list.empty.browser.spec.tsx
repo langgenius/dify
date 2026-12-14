@@ -1,6 +1,12 @@
 import { page } from 'vite-plus/test/browser'
 import { installFakeApi, pendingResponse } from '@/test/fake-api'
-import { datasetsPage, members, setup, spacesPage } from './new-knowledge-list-test-env'
+import {
+  datasetsPage,
+  members,
+  setup,
+  spaceDetail,
+  spacesPage,
+} from './new-knowledge-list-test-env'
 
 function installListApi() {
   return installFakeApi({
@@ -8,7 +14,10 @@ function installListApi() {
       knowledgeFs: {
         spaces: {
           get: async () => spacesPage(),
-          byControlSpaceId: { delete: async () => {} },
+          byControlSpaceId: {
+            get: async ({ params }) => spaceDetail(params.control_space_id),
+            delete: async () => {},
+          },
         },
       },
       workspaces: { current: { members: { get: async () => ({ accounts: members }) } } },
@@ -44,6 +53,7 @@ describe('NewKnowledgeList empty workspace', () => {
   })
 
   describe('empty workspace', () => {
+    // spec: knowledge-spaces/member-allowed-to-create-in-an-empty-workspace
     it('links available creation modes', async () => {
       await setup()
 
@@ -69,6 +79,7 @@ describe('NewKnowledgeList empty workspace', () => {
         .toHaveAttribute('href', '/datasets/new/create')
     })
 
+    // spec: knowledge-spaces/direct-upload-is-turned-off
     it('keeps upload unavailable when KnowledgeFS upload is disabled', async () => {
       await setup({ knowledgeFsFeatures: { upload_enabled: false } })
 

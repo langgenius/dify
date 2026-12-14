@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import services.remote_file_service as remote_file_service_module
+from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS
 from enums.human_input import HumanInputFormKind
 from graphon.enums import BuiltinNodeTypes
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
@@ -266,8 +267,8 @@ def test_human_input_delivery_test_form_accepts_remote_file_upload(
     upload_file_id = upload_response.get_json()["id"]
     assert upload_response.get_json()["url"]
     assert request_mock.call_args_list == [
-        call("HEAD", url=remote_url),
-        call("GET", url=remote_url),
+        call("HEAD", url=remote_url, headers=IDENTITY_ENCODING_HEADERS),
+        call("GET", url=remote_url, headers=IDENTITY_ENCODING_HEADERS, follow_redirects=True, stream_response=True),
     ]
 
     db_session_with_containers.expire_all()

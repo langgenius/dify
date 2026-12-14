@@ -150,19 +150,24 @@ describe('HTTP failure contract', () => {
     ).resolves.toMatchObject({ status: 304 })
   })
 
-  it('preserves network and abort errors without inventing HTTP status codes', async () => {
-    const fetch = vi.spyOn(globalThis, 'fetch')
-    for (const error of [
-      new TypeError('Failed to fetch'),
-      new DOMException('Cancelled', 'AbortError'),
-    ]) {
-      fetch.mockRejectedValueOnce(error)
-      const caught = await request('/test-errors', {}).catch((error: unknown) => error)
-      expect(caught).toBeInstanceOf(Error)
-      expect(caught).not.toBeInstanceOf(ORPCError)
-      if (error.name === 'AbortError') expect(caught).toBe(error)
-      else expect(caught).toMatchObject({ name: 'NetworkError', cause: error })
-    }
+  async function fetchRejectedError(error: Error) {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(error)
+    const caught = await request('/test-errors', {}).catch((reason: unknown) => reason)
+    expect(caught).toBeInstanceOf(Error)
+    expect(caught).not.toBeInstanceOf(ORPCError)
+    return caught
+  }
+
+  it('wraps network errors without inventing HTTP status codes', async () => {
+    const error = new TypeError('Failed to fetch')
+    const caught = await fetchRejectedError(error)
+    expect(caught).toMatchObject({ name: 'NetworkError', cause: error })
+  })
+
+  it('preserves abort errors without inventing HTTP status codes', async () => {
+    const error = new DOMException('Cancelled', 'AbortError')
+    const caught = await fetchRejectedError(error)
+    expect(caught).toBe(error)
   })
 
   it('preserves cancellation while reading a 401 body without starting authentication recovery', async () => {

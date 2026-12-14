@@ -20,6 +20,7 @@ afterEach(() => {
 })
 
 describe('Sources: import-retry', () => {
+  // spec: knowledge-sources/failed-first-import
   it('retries the failed Initial Source workflow instead of starting a generic sync', async () => {
     sourceResponses.data = {
       pages: [

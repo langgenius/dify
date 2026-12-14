@@ -4,6 +4,7 @@ import {
   DateTimePicker,
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
   DateTimePickerLabel,
   DateTimePickerTrigger,
 } from '@/app/components/base/date-time-picker/date-time-picker'
@@ -28,10 +29,10 @@ function ConditionDate({ value, disabled, onChange }: ConditionDateProps) {
       onValueChange={(next) => onChange(next ? Math.floor(next.getTime() / 1000) : undefined)}
     >
       <DateTimePickerLabel className="sr-only">{label}</DateTimePickerLabel>
-      <div className="flex items-center px-2">
-        <DateTimePickerTrigger className="min-w-0 flex-1 bg-transparent px-1" />
+      <DateTimePickerGroup className="w-full">
+        <DateTimePickerTrigger className="bg-transparent" />
         <DateTimePickerClear aria-label={t(($) => $['operation.clear'], { ns: 'common' })} />
-      </div>
+      </DateTimePickerGroup>
       <DateTimePickerContent />
     </DateTimePicker>
   )

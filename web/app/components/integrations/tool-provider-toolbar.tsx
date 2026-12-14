@@ -67,7 +67,7 @@ export function ToolProviderToolbar({
               value={option.value}
               nativeButton
               render={<button type="button" />}
-              className="relative me-1 flex h-8 min-w-0 touch-manipulation items-center justify-start rounded-lg border-[0.5px] border-transparent px-3 py-1.75 text-start text-[13px] leading-4.5 font-medium whitespace-normal text-text-tertiary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden data-checked:border-components-main-nav-nav-button-border data-checked:bg-state-base-hover data-checked:text-components-main-nav-nav-button-text-active data-checked:shadow-xs data-checked:shadow-shadow-shadow-3"
+              className="relative me-1 flex h-8 min-w-0 touch-manipulation items-center justify-start rounded-lg border-[0.5px] border-transparent px-3 py-1.75 text-start text-[13px] leading-4.5 font-medium whitespace-normal text-text-tertiary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid data-checked:border-components-main-nav-nav-button-border data-checked:bg-state-base-hover data-checked:text-components-main-nav-nav-button-text-active data-checked:shadow-xs data-checked:shadow-shadow-shadow-3"
             >
               {option.text}
             </RadioItem>

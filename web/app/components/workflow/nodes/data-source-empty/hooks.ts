@@ -1,7 +1,7 @@
 import type { OnSelectBlock } from '@/app/components/workflow/types'
 import { produce } from 'immer'
 import { useCallback } from 'react'
-import { generateNewNode } from '@/app/components/workflow/utils'
+import { generateNewNode } from '@/app/components/workflow/utils/node'
 import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
 import { useNodesMetaData } from '../../hooks/use-nodes-meta-data'
 

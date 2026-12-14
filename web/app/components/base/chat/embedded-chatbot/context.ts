@@ -5,7 +5,7 @@ import type { ChatConfig, ChatItem, OnFeedback } from '../types'
 import type { Theme } from './theme/theme'
 import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
 import { noop } from 'es-toolkit/function'
-import { createContext, useContext } from 'use-context-selector'
+import { createContext, useContextSelector } from 'use-context-selector'
 import { AppSourceType } from '@/service/share'
 
 export type EmbeddedChatbotContextValue = {
@@ -27,6 +27,7 @@ export type EmbeddedChatbotContextValue = {
   handleChangeConversation: (conversationId: string) => void
   handleNewConversationCompleted: (newConversationId: string) => void
   chatShouldReloadKey: string
+  conversationSession?: number
   isBelowSm: boolean
   isInstalledApp: boolean
   appSourceType: AppSourceType
@@ -82,4 +83,4 @@ export const EmbeddedChatbotContext = createContext<EmbeddedChatbotContextValue>
   allInputsHidden: false,
   initUserVariables: {},
 })
-export const useEmbeddedChatbotContext = () => useContext(EmbeddedChatbotContext)
+export const useEmbeddedChatbotContext = () => useContextSelector(EmbeddedChatbotContext, (v) => v)
