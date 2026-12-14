@@ -4,13 +4,16 @@ import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import KeyValueItem from '../base/key-value-item'
 import { PluginSidecarPanel } from './plugin-sidecar-panel'
+import { PluginUpgradeBadge } from './plugin-upgrade-badge'
+import { useOpenPluginPricing } from './use-open-plugin-pricing'
 
 const i18nPrefix = 'debugInfo'
 
@@ -20,41 +23,79 @@ type DebugInfoProps = {
   triggerVariant?: ButtonProps['variant']
 }
 
+function deniesPluginDebugging(features: object) {
+  return 'can_debug_plugin' in features && features.can_debug_plugin === false
+}
+
 function DebugInfo({
   triggerClassName,
   triggerContent,
   triggerVariant = 'secondary',
 }: DebugInfoProps) {
   const { t } = useTranslation(['plugin'])
-  const docLink = useDocLink()
-  const { data: info, isLoading } = useQuery(
-    consoleQuery.workspaces.current.plugin.debuggingKey.get.queryOptions(),
+  const openPricing = useOpenPluginPricing()
+  const { data: system } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const { data: debugEnabled } = useSuspenseQuery(
+    consoleQuery.features.get.queryOptions({
+      select: (features) =>
+        features.plugin_debug_enabled === true && !deniesPluginDebugging(features),
+    }),
   )
   const title = t(($) => $[`${i18nPrefix}.title`], { ns: 'plugin' })
-  const trigger = triggerContent ?? <span aria-hidden className="i-ri-bug-line size-4" />
   const triggerClassNames = cn(
     !triggerClassName && 'size-full p-2 text-components-button-secondary-text',
     triggerClassName,
   )
 
-  // info.key likes 4580bdb7-b878-471c-a8a4-bfd760263a53 mask the middle part using *.
-  const maskedKey = info?.key?.replace(/(.{8})(.*)(.{8})/, '$1********$3')
+  if (deniesPluginDebugging(system) || !debugEnabled) {
+    if (system.deployment_edition !== 'CLOUD') return null
 
-  if (isLoading) return null
-
-  if (!info) {
     return (
-      <Button variant={triggerVariant} className={triggerClassNames} aria-label={title} disabled>
-        {trigger}
+      <Button variant={triggerVariant} className={triggerClassNames} onClick={openPricing}>
+        {triggerContent ?? title}
+        <PluginUpgradeBadge />
       </Button>
     )
   }
 
   return (
+    <DebugConnection
+      title={title}
+      triggerClassName={triggerClassNames}
+      triggerContent={triggerContent}
+      triggerVariant={triggerVariant}
+    />
+  )
+}
+
+function DebugConnection({
+  title,
+  triggerClassName,
+  triggerContent,
+  triggerVariant,
+}: DebugInfoProps & { title: string }) {
+  const { t } = useTranslation(['plugin'])
+  const docLink = useDocLink()
+  const { data: info, isLoading } = useQuery(
+    consoleQuery.workspaces.current.plugin.debuggingKey.get.queryOptions(),
+  )
+  if (isLoading) return null
+
+  const trigger = triggerContent ?? <span aria-hidden className="i-ri-bug-line size-4" />
+  if (!info) {
+    return (
+      <Button variant={triggerVariant} className={triggerClassName} aria-label={title} disabled>
+        {trigger}
+      </Button>
+    )
+  }
+
+  const maskedKey = info.key?.replace(/(.{8})(.*)(.{8})/, '$1********$3')
+  return (
     <Popover>
       <PopoverTrigger
         render={
-          <Button variant={triggerVariant} className={triggerClassNames} aria-label={title}>
+          <Button variant={triggerVariant} className={triggerClassName} aria-label={title}>
             {trigger}
           </Button>
         }
