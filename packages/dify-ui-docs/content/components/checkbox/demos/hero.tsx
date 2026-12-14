@@ -24,7 +24,7 @@ export function CheckboxHeroDemo() {
       <div className="flex w-full flex-col gap-3">
         <Field name="includeSecrets">
           <FieldLabel className="flex items-start gap-2">
-            <Checkbox className="mt-0.5" />
+            <Checkbox />
             Include secret environment variables
           </FieldLabel>
           <FieldDescription className="ps-6">
@@ -33,7 +33,7 @@ export function CheckboxHeroDemo() {
         </Field>
         <Field name="stripLogs">
           <FieldLabel className="flex items-start gap-2">
-            <Checkbox defaultChecked className="mt-0.5" />
+            <Checkbox defaultChecked />
             Strip past run logs
           </FieldLabel>
           <FieldDescription className="ps-6">

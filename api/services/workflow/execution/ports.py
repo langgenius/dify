@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+# pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.entities.pause_reason import HitlRequired
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from models import Account, EndUser
@@ -28,7 +29,11 @@ if TYPE_CHECKING:
 
 class PauseReasonResolver(Protocol):
     def __call__(
-        self, *, reasons: Sequence[HitlRequired | PauseReason], variable_pool: ReadOnlyVariablePool | None
+        self,
+        *,
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
+        reasons: Sequence[HitlRequired | PauseReason],
+        variable_pool: ReadOnlyVariablePool | None,
     ) -> list[PauseReason]: ...
 
 
