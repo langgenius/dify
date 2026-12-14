@@ -47,7 +47,7 @@ from clients.agent_backend import (
     AgentBackendOutputConfig,
     AgentBackendRunRequestBuilder,
     AgentBackendWorkflowNodeRunInput,
-    redact_for_agent_backend_log,
+    redact_run_request_for_log,
 )
 from configs import dify_config
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
@@ -159,7 +159,6 @@ class WorkflowAgentRuntimeBuildContext:
 @dataclass(frozen=True, slots=True)
 class WorkflowAgentRuntimeRequest:
     request: CreateRunRequest
-    redacted_request: dict[str, Any]
     agent_soul: AgentSoulConfig
     node_job: WorkflowNodeJobConfig
     metadata: dict[str, Any]
@@ -167,6 +166,11 @@ class WorkflowAgentRuntimeRequest:
     # Display labels and icons belong to the prepared API run, never the native request.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
     tool_icons: Mapping[str, str | EmojiIconDict] = field(default_factory=dict)
+
+    @property
+    def redacted_request(self) -> dict[str, Any]:
+        """Serialize and redact the full request on every read. Only the first attempt needs this copy."""
+        return redact_run_request_for_log(self.request)
 
 
 class WorkflowAgentRuntimeRequestBuilder:
@@ -238,6 +242,7 @@ class WorkflowAgentRuntimeRequestBuilder:
         runtime_config_skills = load_runtime_agent_skill_configs(
             tenant_id=context.dify_context.tenant_id,
             agent_id=context.agent.id,
+            config_snapshot_id=context.snapshot.id,
         )
         config_layer_config, config_warnings = build_config_layer_config(
             agent_soul,
@@ -339,10 +344,8 @@ class WorkflowAgentRuntimeRequestBuilder:
                 metadata=metadata,
             )
         )
-        redacted = cast(dict[str, Any], redact_for_agent_backend_log(request))
         return WorkflowAgentRuntimeRequest(
             request=request,
-            redacted_request=redacted,
             agent_soul=agent_soul,
             node_job=node_job,
             metadata=metadata,
@@ -1085,12 +1088,19 @@ def build_config_aware_soul_mention_resolver(
     return _resolve
 
 
-def load_runtime_agent_skill_configs(*, tenant_id: str, agent_id: str) -> list[DifyConfigSkillConfig]:
-    """Return workspace-bound Skills as prompt-safe runtime config skills."""
+def load_runtime_agent_skill_configs(
+    *, tenant_id: str, agent_id: str, config_snapshot_id: str | None
+) -> list[DifyConfigSkillConfig]:
+    """Describe Skills for the selected snapshot. Pass None for shared and personal Build Draft runs."""
     from services.skill_management_service import SkillManagementService
 
     try:
-        runtime_skills = SkillManagementService().list_runtime_agent_skills(tenant_id=tenant_id, agent_id=agent_id)
+        runtime_skills = SkillManagementService().list_runtime_agent_skills(
+            tenant_id=tenant_id,
+            agent_id=agent_id,
+            include_draft=config_snapshot_id is None,
+            config_snapshot_id=config_snapshot_id,
+        )
     except OperationalError as exc:
         if "no such table: agent_skill_bindings" not in str(exc.orig):
             raise

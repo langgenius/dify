@@ -67,6 +67,7 @@ import ContactSupport from '@/app/components/main-nav/components/contact-support
 import HelpMenu from '@/app/components/main-nav/components/help-menu'
 import { toast } from '@/app/notifications'
 import Link from '@/next/link'
+import { isAbortError } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
@@ -521,12 +522,13 @@ export function SkillFileTree({
     let lastUploadedPath = ''
     let successCount = 0
     let failedCount = 0
+    let cancelledCount = 0
 
     for (const [index, file] of uploadableItems.map((item) => item.file).entries()) {
       const item = nextUploadItems[index]
       if (!item) continue
       if (cancelUploadRef.current) {
-        failedCount += 1
+        cancelledCount += 1
         patchUploadItem(item.id, {
           error: tCommon(($) => $['operation.cancel']),
           progress: 100,
@@ -573,12 +575,14 @@ export function SkillFileTree({
         patchUploadItem(item.id, { progress: 100, status: 'uploaded' })
       } catch (error) {
         activeUploadRef.current = undefined
-        failedCount += 1
+        const isCancelled = isAbortError(error)
+        if (isCancelled) cancelledCount += 1
+        else failedCount += 1
 
         const errorCode = getSkillErrorCode(error)
         let failureKind: SkillUploadQueueItem['failureKind'] = 'network'
         // Transport failures and cancellation carry browser text, not a user-facing message.
-        let errorMessage = cancelUploadRef.current
+        let errorMessage = isCancelled
           ? tCommon(($) => $['operation.cancel'])
           : error instanceof ORPCError
             ? error.message
@@ -622,6 +626,8 @@ export function SkillFileTree({
       return
     }
 
+    // The upload panel already marks the files the user cancelled.
+    if (cancelledCount > 0) return
     toast.success(t(($) => $['skillManagement.detail.uploadFileSuccess']))
   }
 

@@ -20,6 +20,8 @@ from graphon.engine import Engine
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.layer import Layer
 from graphon.engine_events import EngineEvent
+
+# pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.entities.pause_reason import HitlRequired
 from graphon.enums import WorkflowType
 from models.human_input_contracts import HumanInputFormRecord
@@ -65,6 +67,7 @@ class WorkflowRunRunner(Protocol):
     def publish_human_input_results(
         self,
         workflow_entry: WorkflowRunEntry,
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         pending_forms: Mapping[str, HitlRequired],
         forms: Mapping[str, HumanInputFormRecord],
         published_form_ids: set[str],
