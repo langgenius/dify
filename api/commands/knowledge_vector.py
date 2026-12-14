@@ -2,7 +2,7 @@
 
 import click
 
-from services.knowledge.indexing.vector_migration import Progress
+from services.knowledge.indexing.vector_migration import Progress, VectorMigration
 
 
 def _report(message: str, status: Progress) -> None:
@@ -11,8 +11,10 @@ def _report(message: str, status: Progress) -> None:
     click.echo(click.style(message, fg=colors[status]) if status in colors else message)
 
 
-def migrate_knowledge_vector_database() -> None:
-    """Rebuild knowledge indexes after app setup. Page errors and interrupts propagate."""
-    from extensions.application_services.knowledge import build_vector_migration
+def migrate_knowledge_vector_database(*, migration: VectorMigration | None = None) -> None:
+    """Run the supplied service or assemble it after app setup. Page errors and interrupts propagate."""
+    if migration is None:
+        from extensions.application_services.knowledge import build_vector_migration
 
-    build_vector_migration().run(_report)
+        migration = build_vector_migration()
+    migration.run(_report)

@@ -50,11 +50,7 @@ class VectorMigration:
     prepare: Callable[[DatasetRef], MigrationIndex]
 
     def run(self, report: Reporter) -> None:
-        """Report each attempted dataset. Page errors and process interrupts stop the run.
-
-        A dataset error leaves earlier commits intact and never counts as a skip or success.
-        Parse stored routes inside this boundary so malformed JSON affects just one dataset.
-        """
+        """Isolate per-dataset errors, including malformed routes. Page errors and interrupts propagate."""
         report("Starting vector database migration.", Progress.SUCCESS)
         created = skipped = total = 0
         page = 1
@@ -81,10 +77,9 @@ class VectorMigration:
         report(f"Migration complete. Created {created} dataset indexes. Skipped {skipped} datasets.", Progress.SUCCESS)
 
     def _rebuild(self, ref: DatasetRef, report: Reporter) -> str:
-        """Return the route after rebuilding so a failed database write cannot retain the vector client.
+        """Return only the new route so a failed database write cannot retain the vector client.
 
-        Deleting the previous target is irreversible. On failure the database keeps
-        the original route so a later run can retry the dataset.
+        External deletes cannot be rolled back. A failed rebuild leaves the stored route unchanged.
         """
         index = self.prepare(ref)
         report(f"Migrating dataset {ref.dataset_id}.", Progress.INFO)

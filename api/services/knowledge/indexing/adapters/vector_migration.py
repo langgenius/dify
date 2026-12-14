@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.datasource.vdb.vector_type import VectorType
+from core.rag.embedding.embedding_base import Embeddings
 from models.dataset import Dataset, DatasetCollectionBinding
 from services.knowledge.dataset_access import DatasetNotFoundError
 from services.knowledge.entities.resource_scope import DatasetRef
@@ -55,11 +56,12 @@ def _collection_name(dataset: Dataset, target: str | None, session: Session) -> 
     raise ValueError(f"Vector store {target} is not supported.")
 
 
-def prepare_index(ref: DatasetRef, *, session_factory: sessionmaker[Session], target: str | None) -> MigrationIndex:
-    """Prepare a tenant-owned target without publishing it or retaining a read transaction.
+def prepare_index(
+    ref: DatasetRef, *, session_factory: sessionmaker[Session], target: str | None, embeddings: Embeddings | None = None
+) -> MigrationIndex:
+    """Detach the tenant's dataset before binding queries can autoflush the new route.
 
-    The vector factory consults the new route and may query the binding. Detach the
-    row first so those queries cannot autoflush the route ahead of the rebuild.
+    With no explicit embeddings, Vector lazily resolves the dataset's model.
     """
     with session_factory() as session:
         dataset = session.scalar(
@@ -71,5 +73,5 @@ def prepare_index(ref: DatasetRef, *, session_factory: sessionmaker[Session], ta
         session.expunge(dataset)
         route = json.dumps({"type": target, "vector_store": {"class_prefix": name}})
         dataset.index_struct = route
-        vector = Vector(dataset, session=session)
+        vector = Vector(dataset, session=session, embeddings=embeddings)
     return MigrationIndex(name, route, vector)

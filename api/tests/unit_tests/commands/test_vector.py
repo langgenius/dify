@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 from contextlib import closing
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -15,15 +16,24 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
 
 from commands import vector
-from core.rag.datasource.vdb import vector_factory
 from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory, Vector
 from core.rag.datasource.vdb.vector_type import VectorType
+from core.rag.embedding.cached_embedding import CacheEmbedding
 from core.rag.entities import ParentMode
 from core.rag.index_processor.constant.index_type import IndexStructureType
-from core.rag.models.document import ChildDocument
-from core.rag.models.document import Document as VectorDocument
+from extensions.application_services.knowledge import build_vector_migration
 from extensions.ext_database import db
-from models.dataset import ChildChunk, Dataset, DatasetCollectionBinding, DatasetProcessRule, Document, DocumentSegment
+from libs.helper import generate_text_hash
+from models.base import TypeBase
+from models.dataset import (
+    ChildChunk,
+    Dataset,
+    DatasetCollectionBinding,
+    DatasetProcessRule,
+    Document,
+    DocumentSegment,
+    Embedding,
+)
 from models.enums import (
     CollectionBindingType,
     DataSourceType,
@@ -32,6 +42,10 @@ from models.enums import (
     ProcessRuleMode,
     SegmentStatus,
 )
+from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.indexing.adapters.vector_migration import prepare_index
+from services.knowledge.indexing.vector_migration import MigrationIndex
+from tests.helpers.unit.core.model_fixtures import make_model_instance
 
 _KNOWLEDGE_DONE = "Migration complete. Created 0 dataset indexes. Skipped 0 datasets."
 _ANNOTATION_DONE = "Migration complete. Created 0 app annotation indexes. Skipped 0 apps."
@@ -285,18 +299,33 @@ def test_rebuild_releases_connections(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     local_qdrant: str,
-    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     failure: str | None,
     doc_form: IndexStructureType,
     with_children: bool,
 ) -> None:
-    """Rebuild through the real vector client, observing connection leases and injecting one failure."""
+    """Run the command with cached embeddings and observe actual Qdrant deletes and writes."""
+    from qdrant_client import QdrantClient
+
     _seed_points(local_qdrant, range(1, 3))
+    model = make_model_instance(provider="test", model="embedding")
     with sqlite_session_factory.begin() as session:
         _seed_documents(session, doc_form=doc_form, with_children=with_children)
+        if failure == "delete":
+            missing = DatasetCollectionBinding(
+                provider_name="test", model_name="other", type=CollectionBindingType.DATASET, collection_name="missing"
+            )
+            session.add(missing)
+            session.get_one(Dataset, "1").collection_binding_id = missing.id
+        for text in ("active", "1", "2"):
+            row = Embedding(
+                model_name=model.model_name, provider_name=model.provider, hash=generate_text_hash(text), embedding=b""
+            )
+            # The shared collection accepts only one-dimensional vectors.
+            stage = "parents" if text == "active" else "children"
+            row.set_embedding([1.0, 0.0] if stage == failure else [1.0])
+            session.add(row)
 
-    calls: list[str] = []
-    batches: list[list[VectorDocument | ChildDocument]] = []
     leases: set[ConnectionPoolEntry] = set()
 
     @event.listens_for(sqlite_engine, "checkout")
@@ -307,50 +336,37 @@ def test_rebuild_releases_connections(
     def checkin(_connection: DBAPIConnection | None, record: ConnectionPoolEntry) -> None:
         leases.remove(record)
 
-    def record(client: Vector, operation: str) -> None:
+    embedded: list[str] = []
+
+    @event.listens_for(sqlite_session_factory, "loaded_as_persistent")
+    def track_embedding(_session: Session, row: TypeBase) -> None:
+        if isinstance(row, Embedding):
+            # Only the cache read may hold a connection while embedding a batch.
+            assert len(leases) == 1
+            embedded.append(row.hash)
+
+    def prepare(ref: DatasetRef) -> MigrationIndex:
+        index = prepare_index(
+            ref, session_factory=sqlite_session_factory, target=VectorType.QDRANT, embeddings=CacheEmbedding(model)
+        )
         assert not leases
-        assert client._session is not None
-        assert not client._session.in_transaction()
-        calls.append(f"{client._dataset.id}:{operation}")
-        if client._dataset.id == "1" and operation == failure:
-            raise OSError("offline")
+        assert isinstance(index.vector, Vector)
+        assert index.vector._session is not None
+        assert not index.vector._session.in_transaction()
+        return index
 
-    delete = Vector.delete
-    create = Vector.create
-
-    def checked_delete(client: Vector) -> None:
-        record(client, "delete")
-        delete(client)
-
-    def checked_create(client: Vector, documents: list[VectorDocument | ChildDocument]) -> None:
-        batches.append(documents)
-        record(client, "parents" if isinstance(documents[0], VectorDocument) else "children")
-        create(client, documents)
-
-    def embed(_model: vector_factory._LazyEmbeddings, texts: list[str]) -> list[list[float]]:
-        return [[1.0] for _ in texts]
-
-    monkeypatch.setattr(vector_factory._LazyEmbeddings, "embed_documents", embed)
-    monkeypatch.setattr(Vector, "delete", checked_delete)
-    monkeypatch.setattr(Vector, "create", checked_create)
-    result = CliRunner().invoke(vector.vdb_migrate, ["--scope", "knowledge"], catch_exceptions=False)
-    assert result.exit_code == 0
+    migration = replace(build_vector_migration(), prepare=prepare)
+    vector.migrate_knowledge_vector_database(migration=migration)
+    output = capsys.readouterr().out
     assert not leases
-    remaining = _remaining_points(local_qdrant)
-    assert 2 not in remaining
-    if failure == "delete":
-        assert remaining == {1}
-    elif failure == "parents":
-        assert remaining == set()
-    else:
-        assert 1 not in remaining
-        assert len(remaining) == (3 if with_children and not failure else 1)
-    steps = ["1:delete", "1:parents"]
-    if with_children:
-        steps.append("1:children")
-    stop = steps.index(f"1:{failure}") + 1 if failure else len(steps)
-    assert calls == steps[:stop] + ["2:delete"]
-    assert result.output.count("Error creating dataset index: OSError offline") == int(failure is not None)
+    assert output.count("Error creating dataset index:") == int(failure is not None)
+    assert "Successfully migrated dataset 2." in output
+    expected_texts = [] if failure == "delete" else ["active"]
+    if with_children and failure not in ("delete", "parents"):
+        expected_texts.extend(["1", "2"])
+    assert embedded == [generate_text_hash(text) for text in expected_texts]
+    if failure in ("parents", "children"):
+        assert "Failed to created vector index for dataset 1." in output
     with sqlite_session_factory() as session:
         for dataset_id in ("1", "2"):
             dataset = session.get_one(Dataset, dataset_id)
@@ -359,21 +375,23 @@ def test_rebuild_releases_connections(
             else:
                 expected = AbstractVectorFactory.gen_index_struct_dict(VectorType.QDRANT, "shared")
             assert dataset.index_struct_dict == expected
-    if not with_children:
-        assert len(batches) == 1
-        assert len(batches[0]) == 1
-        assert batches[0][0].page_content == "active"
-    elif not failure:
-        parents, children = batches
-        assert len(parents) == 1
-        parent = parents[0]
-        assert isinstance(parent, VectorDocument)
-        assert parent.metadata == {"doc_id": "parent", "doc_hash": "hash", "dataset_id": "1", "document_id": "active"}
-        assert parent.children == children
-        assert [child.page_content for child in children] == ["1", "2"]
-        assert children[0].metadata == {
-            "doc_id": "child-1",
-            "doc_hash": "hash-1",
-            "dataset_id": "1",
-            "document_id": "active",
-        }
+
+    with closing(QdrantClient(path=local_qdrant)) as client:
+        points, _ = client.scroll("shared")
+    if failure == "delete":
+        assert "Failed to delete vector index missing for dataset 1." in output
+        assert [point.id for point in points] == [1]
+    elif failure == "parents":
+        assert not points
+    else:
+        expected = [("parent", "active", "hash")]
+        if with_children and not failure:
+            expected.extend([("child-1", "1", "hash-1"), ("child-2", "2", "hash-2")])
+        payloads = [point.payload for point in points]
+        assert len(payloads) == len(expected)
+        for doc_id, text, doc_hash in expected:
+            assert {
+                "group_id": "1",
+                "page_content": text,
+                "metadata": {"doc_id": doc_id, "doc_hash": doc_hash, "dataset_id": "1", "document_id": "active"},
+            } in payloads
