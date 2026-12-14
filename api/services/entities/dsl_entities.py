@@ -1,6 +1,8 @@
+from __future__ import annotations
+
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, Self, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, Protocol, Self, TypedDict
 from uuid import UUID
 
 import yaml
@@ -15,6 +17,37 @@ from models.model import App, AppMode, IconType
 from services.entities.app_list_entities import AppListMode, app_list_mode_includes
 from services.entities.dsl_import_status import ImportStatus
 from services.errors.app import AppImportListModeMismatchError
+
+if TYPE_CHECKING:
+    from services.workflow.contracts import WorkflowSnapshot
+
+
+@dataclass(frozen=True, slots=True)
+class AppDslOverwriteTarget:
+    """Persistence-neutral overwrite facts; ``workflow=None`` means the App has no draft.
+
+    Workflow variables remain encrypted so loading a target never requires key I/O.
+    """
+
+    mode: AppMode
+    workflow: WorkflowSnapshot | None
+
+
+class AppDslOverwriteStore(Protocol):
+    def snapshot(
+        self, *, tenant_id: str, account_id: str, app_id: str, rbac_allowed: bool
+    ) -> AppDslOverwriteTarget | None:
+        """Authorize the target and materialize its encrypted draft in a short read session."""
+        ...
+
+    def load(self, *, tenant_id: str, account_id: str, app_id: str, rbac_allowed: bool) -> AppDslOverwriteTarget | None:
+        """Recheck the scoped target using the supplied RBAC verdict in the enclosing import transaction.
+
+        Return immutable facts, or None for a missing/non-normal App in the tenant; raise
+        NoPermissionError if neither RBAC nor maintainership permits overwriting. ORM state
+        stays inside the repository, and this read never commits or rolls back the import.
+        """
+        ...
 
 
 def dsl_app_mode(data: object) -> AppMode | None:
@@ -142,7 +175,7 @@ class AppImportPackage(Protocol):
         self, *, tenant_id: str, account_id: str
     ) -> tuple[dict[str, Any], list[DslImportWarning]]: ...
 
-    def open_workflow_tool(self, tool: PackagedWorkflowTool) -> "AppImportPackage": ...
+    def open_workflow_tool(self, tool: PackagedWorkflowTool) -> AppImportPackage: ...
 
     def close(self) -> None: ...
 
