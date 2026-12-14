@@ -6,6 +6,7 @@ import json
 from datetime import datetime
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from models import App
@@ -105,6 +106,57 @@ def test_legacy_tool_log_without_provider_metadata_uses_configured_tool_or_blank
         else []
     )
     assert calls == expected_calls
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_agent_logs_keep_each_call_result_and_fall_back_to_legacy_name_lookup(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, legacy: bool
+) -> None:
+    app = _persist_log(sqlite_session, monkeypatch)
+    thought = sqlite_session.scalars(select(MessageAgentThought)).one()
+    thought.tool = "search;translate;search"
+    first = {
+        "tool_call_id": "one",
+        "tool_name": "search",
+        "input": {"query": ["python"]},
+        "output": "timeout",
+        "meta": {"error": "timeout", "time_cost": 3, "tool_config": None},
+    }
+    middle = {
+        "tool_call_id": "two",
+        "tool_name": "translate",
+        "input": {"text": "hello"},
+        "output": "你好",
+        "meta": {"time_cost": 2},
+    }
+    last = {
+        "tool_call_id": "three",
+        "tool_name": "search",
+        "input": {"query": ["JS"]},
+        "output": "found",
+        "meta": {"time_cost": 1, "tool_parameters": {"limit": 5}},
+    }
+    thought.tool_input = json.dumps({"search": last["input"], "translate": middle["input"]})
+    thought.observation = json.dumps({"search": last["output"], "translate": middle["output"]})
+    thought.tool_meta_str = json.dumps({"search": last["meta"], "translate": middle["meta"]})
+    if not legacy:
+        thought.tool_process_data = json.dumps({"fc_tool_calls_v1": [first, middle, last]})
+    sqlite_session.commit()
+    sqlite_session.expire_all()
+
+    result = agent_service.AgentService.get_agent_logs(app, "conversation-1", "message-1", sqlite_session)
+
+    (iteration,) = result["iterations"]
+    assert iteration["tool_raw"] == {"inputs": thought.tool_input, "outputs": thought.observation}
+    calls = iteration["tool_calls"]
+    assert [call["tool_name"] for call in calls] == ["search", "translate", "search"]
+    expected = [last if legacy else first, middle, last]
+    assert [call["tool_input"] for call in calls] == [record["input"] for record in expected]
+    assert [call["tool_output"] for call in calls] == [record["output"] for record in expected]
+    assert [call["status"] for call in calls] == ["success" if legacy else "error", "success", "success"]
+    assert [call["error"] for call in calls] == [None if legacy else "timeout", None, None]
+    assert [call["time_cost"] for call in calls] == [1 if legacy else 3, 2, 1]
+    assert [call["tool_parameters"] for call in calls] == [{"limit": 5} if legacy else {}, {}, {"limit": 5}]
 
 
 @pytest.mark.parametrize("missing", ["conversation", "message"])

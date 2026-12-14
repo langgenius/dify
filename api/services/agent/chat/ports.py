@@ -5,8 +5,8 @@ from typing import Any, Protocol
 
 from core.app.app_config.entities import DatasetRetrieveConfigEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
+from core.callback_handler.index_tool_callback_handler import DatasetIndexToolCallbackHandler
 from core.tools.__base.tool import Tool
-from services.knowledge.retrieval.adapters.resource_events import DatasetIndexToolCallbackHandler
 
 
 class AgentDatasetTools(Protocol):

@@ -10,13 +10,11 @@ export function SnippetCollapsedPreview({
   inputFieldCount,
   snippetId,
   section,
-  isPublished,
   evaluationEnabled,
 }: {
   inputFieldCount: number
   snippetId?: string
   section: SnippetSection
-  isPublished?: boolean
   evaluationEnabled: boolean
 }) {
   const { t } = useTranslation(['snippet', 'evaluation', 'common'])
@@ -45,8 +43,6 @@ export function SnippetCollapsedPreview({
               name={evaluationLabel}
               href={`/snippets/${snippetId}/evaluation`}
               active={section === 'evaluation'}
-              disabled={!isPublished}
-              disabledReason={t(($) => $.unavailableUntilPublished, { ns: 'evaluation' })}
               iconMap={{ selected: 'i-ri-flask-fill', normal: 'i-ri-flask-line' }}
             />
           )}

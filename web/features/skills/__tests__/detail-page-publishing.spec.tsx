@@ -620,70 +620,87 @@ describe('SkillDetailPage publishing', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
-  it.each(['restore button', 'restore menu', 'delete menu'] as const)(
+  async function openVersionHistoryForPendingTest() {
+    const user = userEvent.setup()
+    const version = createSkillVersion({ version_name: 'Target version' })
+    mocks.skillVersionsQueryOptions.mockImplementation(() => ({
+      queryFn: async () => ({ data: [version] }),
+    }))
+    mocks.skillVersionDetailQueryOptions.mockImplementation(() => ({
+      queryFn: async () => ({ ...version, files: createSkillDetail().files }),
+    }))
+    renderSkillDetailPage()
+    await user.click(
+      await screen.findByRole('button', { name: 'skill.skillManagement.detail.versionHistory' }),
+    )
+    return user
+  }
+
+  async function verifyPendingAndRetryableConfirmDialog(
+    user: ReturnType<typeof userEvent.setup>,
+    action: 'restore' | 'delete',
+    confirmLabel: string,
+  ) {
+    const dialog = await screen.findByRole('alertdialog')
+    const confirm = within(dialog).getByRole('button', { name: confirmLabel })
+    const cancel = within(dialog).getByRole('button', { name: 'common.operation.cancel' })
+    let rejectRequest!: (error: Error) => void
+    mocks.request.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectRequest = reject
+        }),
+    )
+    await user.click(confirm)
+    await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'true'))
+    expect(cancel).toBeDisabled()
+    await user.click(confirm)
+    await user.click(cancel)
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    expect(getVersionRequests(action)).toHaveLength(1)
+
+    await act(async () => {
+      rejectRequest(new Error('Request failed'))
+    })
+    await waitFor(() => expect(cancel).toBeEnabled())
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    await user.click(confirm)
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  }
+
+  it('keeps restore button pending and retryable after failure', async () => {
+    const confirmLabel = 'skill.skillManagement.detail.restoreVersion'
+    const user = await openVersionHistoryForPendingTest()
+    const trigger = await screen.findByRole('button', { name: confirmLabel })
+    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await user.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'common.operation.cancel',
+      }),
+    )
+    await waitFor(() => expect(trigger).toHaveFocus())
+    await user.click(trigger)
+    await verifyPendingAndRetryableConfirmDialog(user, 'restore', confirmLabel)
+    expect(getVersionRequests('restore')).toHaveLength(2)
+  })
+
+  it.each(['restore menu', 'delete menu'] as const)(
     'keeps %s pending and retryable after failure',
     async (entry) => {
-      const user = userEvent.setup()
       const action = entry === 'delete menu' ? 'delete' : 'restore'
       const confirmLabel =
         action === 'delete'
           ? 'common.operation.delete'
           : 'skill.skillManagement.detail.restoreVersion'
-      const version = createSkillVersion({ version_name: 'Target version' })
-      mocks.skillVersionsQueryOptions.mockImplementation(() => ({
-        queryFn: async () => ({ data: [version] }),
-      }))
-      mocks.skillVersionDetailQueryOptions.mockImplementation(() => ({
-        queryFn: async () => ({ ...version, files: createSkillDetail().files }),
-      }))
-      renderSkillDetailPage()
-      await user.click(
-        await screen.findByRole('button', { name: 'skill.skillManagement.detail.versionHistory' }),
-      )
-      if (entry === 'restore button') {
-        const trigger = await screen.findByRole('button', { name: confirmLabel })
-        expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
-        expect(trigger).toHaveAttribute('aria-expanded', 'false')
-        await user.click(trigger)
-        expect(trigger).toHaveAttribute('aria-expanded', 'true')
-        await user.click(
-          within(await screen.findByRole('alertdialog')).getByRole('button', {
-            name: 'common.operation.cancel',
-          }),
-        )
-        await waitFor(() => expect(trigger).toHaveFocus())
-        await user.click(trigger)
-      } else {
-        const row = (await screen.findByRole('button', { name: /Target version/ })).closest('li')!
-        await user.click(within(row).getByRole('button', { name: 'common.operation.more' }))
-        await user.click(await screen.findByRole('menuitem', { name: confirmLabel }))
-      }
-      const dialog = await screen.findByRole('alertdialog')
-      const confirm = within(dialog).getByRole('button', { name: confirmLabel })
-      const cancel = within(dialog).getByRole('button', { name: 'common.operation.cancel' })
-      let rejectRequest!: (error: Error) => void
-      mocks.request.mockImplementationOnce(
-        () =>
-          new Promise((_, reject) => {
-            rejectRequest = reject
-          }),
-      )
-      await user.click(confirm)
-      await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'true'))
-      expect(cancel).toBeDisabled()
-      await user.click(confirm)
-      await user.click(cancel)
-      await user.keyboard('{Escape}')
-      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-      expect(getVersionRequests(action)).toHaveLength(1)
-
-      await act(async () => {
-        rejectRequest(new Error('Request failed'))
-      })
-      await waitFor(() => expect(cancel).toBeEnabled())
-      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-      await user.click(confirm)
-      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      const user = await openVersionHistoryForPendingTest()
+      const row = (await screen.findByRole('button', { name: /Target version/ })).closest('li')!
+      await user.click(within(row).getByRole('button', { name: 'common.operation.more' }))
+      await user.click(await screen.findByRole('menuitem', { name: confirmLabel }))
+      await verifyPendingAndRetryableConfirmDialog(user, action, confirmLabel)
       expect(getVersionRequests(action)).toHaveLength(2)
     },
   )

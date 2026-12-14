@@ -8,14 +8,12 @@ type SkillCardTagsProps = {
   skillId: string
   tags: string[]
   onOpenTagManagement?: () => void
-  onTagsChange?: () => void
 }
 
 export const SkillCardTags = ({
   skillId,
   tags,
   onOpenTagManagement = () => {},
-  onTagsChange,
 }: SkillCardTagsProps) => {
   const { data: tagList = [] } = useQuery(
     consoleQuery.tags.get.queryOptions({
@@ -38,9 +36,8 @@ export const SkillCardTags = ({
         targetId={skillId}
         value={selectedTags}
         canBindOrUnbindTags
-        className="focus-visible:ring-inset"
+        className="focus-visible:-outline-offset-2"
         onOpenTagManagement={onOpenTagManagement}
-        onTagsChange={onTagsChange}
       />
     </div>
   )

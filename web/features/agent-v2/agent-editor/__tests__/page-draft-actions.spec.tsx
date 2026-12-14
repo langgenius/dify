@@ -68,14 +68,9 @@ describe('Build draft actions', () => {
       const user = userEvent.setup()
       createEnvironment({ buildDraft: createBuildDraft() }).render()
       expect(await screen.findByText('Earlier answer')).toBeVisible()
-      if (action === 'restart') {
-        await user.click(restartButton())
-        expect(api.discard).not.toHaveBeenCalled()
-        await confirm(user)
-      } else {
-        await user.click(discardButton())
-        await confirm(user)
-      }
+      await user.click(action === 'restart' ? restartButton() : discardButton())
+      expect(api.discard).not.toHaveBeenCalled()
+      await confirm(user)
       await waitFor(() => expect(promptEditor()).toHaveAttribute('contenteditable', 'true'))
       expect(promptEditor()).toHaveTextContent('Draft instructions')
       expect(screen.queryByText('Earlier answer')).not.toBeInTheDocument()

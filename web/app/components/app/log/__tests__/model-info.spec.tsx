@@ -58,7 +58,7 @@ it('reveals the recorded parameters and preserves zero and multiple stop values'
     ['Max Token', '2048'],
     ['Stop', 'END,STOP'],
   ]) {
-    expect(screen.getByText(label!).parentElement).toHaveTextContent(value!)
+    expect(screen.getByText(label!).parentElement).toHaveTextContent(value)
   }
   await user.click(trigger)
   expect(screen.queryByText(/detail\.modelParams$/)).not.toBeInTheDocument()

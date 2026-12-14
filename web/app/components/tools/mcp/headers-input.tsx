@@ -3,8 +3,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
-import { RiAddLine, RiDeleteBinLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid } from 'uuid'
 
@@ -14,12 +13,12 @@ export type HeaderItem = {
   value: string
 }
 
-type Props = Readonly<{
+type Props = {
   headersItems: HeaderItem[]
   onChange: (headerItems: HeaderItem[]) => void
   readonly?: boolean
   isMasked?: boolean
-}>
+}
 
 const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = false }: Props) => {
   const { t } = useTranslation(['common', 'tools'])
@@ -51,7 +50,7 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
         </div>
         {!readonly && (
           <Button variant="secondary" size="small" onClick={handleAddItem} className="w-full">
-            <RiAddLine className="size-4" />
+            <span aria-hidden="true" className="i-ri-add-line size-4" />
             {t(($) => $['mcp.modal.addHeader'], { ns: 'tools' })}
           </Button>
         )}
@@ -108,7 +107,10 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
                   onClick={() => handleRemoveItem(index)}
                   className="me-2"
                 >
-                  <RiDeleteBinLine aria-hidden className="size-4 text-text-destructive" />
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-delete-bin-line size-4 text-text-destructive"
+                  />
                 </IconButton>
               )}
             </div>
@@ -117,7 +119,7 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
       </div>
       {!readonly && (
         <Button variant="secondary" size="small" onClick={handleAddItem} className="w-full">
-          <RiAddLine className="size-4" />
+          <span aria-hidden="true" className="i-ri-add-line size-4" />
           {t(($) => $['mcp.modal.addHeader'], { ns: 'tools' })}
         </Button>
       )}
@@ -125,4 +127,4 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
   )
 }
 
-export default React.memo(HeadersInput)
+export default memo(HeadersInput)

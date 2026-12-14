@@ -59,15 +59,22 @@ const renderWithProvider = (
 }
 
 describe('Question component', () => {
-  it.each([false, true])('shows a supplied avatar unless hidden=%s', async (hideAvatar) => {
+  it('shows a supplied avatar when hideAvatar is false', async () => {
     renderWithProvider(makeItem(), vi.fn(), {
       questionIcon: <span aria-label="Your avatar" role="img" />,
-      hideAvatar,
+      hideAvatar: false,
     })
     expect(await screen.findByText('This is the question content')).toBeInTheDocument()
-    if (hideAvatar)
-      expect(screen.queryByRole('img', { name: 'Your avatar' })).not.toBeInTheDocument()
-    else expect(screen.getByRole('img', { name: 'Your avatar' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Your avatar' })).toBeInTheDocument()
+  })
+
+  it('hides a supplied avatar when hideAvatar is true', async () => {
+    renderWithProvider(makeItem(), vi.fn(), {
+      questionIcon: <span aria-label="Your avatar" role="img" />,
+      hideAvatar: true,
+    })
+    expect(await screen.findByText('This is the question content')).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: 'Your avatar' })).not.toBeInTheDocument()
   })
 
   it('should copy the question content when copy action is clicked', async () => {

@@ -219,7 +219,7 @@ def install_vector(
             *,
             attributes: list[str],
             session: Session | None,
-            configuration: VectorConfiguration,
+            vector_type: str,
         ) -> None:
             assert (
                 dataset.id,
@@ -234,11 +234,12 @@ def install_vector(
                 IndexTechniqueType.HIGH_QUALITY,
                 "provider",
                 "model",
-                "binding-1",
+                None,
             )
             assert session is None
             assert pool.checkedout() == 0
-            assert configuration == VectorConfiguration("qdrant", "annotations")
+            assert vector_type == "qdrant"
+            assert dataset.index_struct_dict == {"type": "qdrant", "vector_store": {"class_prefix": "annotations"}}
             assert attributes == ["doc_id", "annotation_id", "app_id"]
 
         def search_by_vector(

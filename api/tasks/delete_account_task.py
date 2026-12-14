@@ -28,4 +28,4 @@ def delete_account_task(account_id):
             logger.error("Account %s not found.", account_id)
             return
         # send success email
-        send_deletion_success_task.delay(account.email)
+        send_deletion_success_task.delay(account.email, language=account.interface_language or "en-US")

@@ -16,10 +16,11 @@ from constants.oauth_bearer import Scope, SubjectType
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import ExternalIdentity
 from controllers.openapi.auth.loaders import load_app, load_workspace, route_has_app
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from libs.oauth_bearer import AuthContext
 from models.account import Account
-from models.enums import CreatorUserRole, EndUserType
+from models.enums import EndUserType
 from models.model import EndUser
 from services.enterprise.enterprise_service import WebAppAccessMode
 
@@ -70,6 +71,10 @@ class Subject(ABC):
 
     @abstractmethod
     def webapp_user_id(self, session: Session) -> str | None: ...
+
+    def bound_workspace_id(self, ctx: Context) -> str | None:
+        """The workspace this login is bound to whatever the request names; None for a login that may act in many."""
+        return None
 
 
 class AccountSubject(Subject):
@@ -167,6 +172,11 @@ class ResourceAccessSubject(Subject):
     @override
     def webapp_user_id(self, session: Session) -> str | None:
         return None
+
+    @override
+    def bound_workspace_id(self, ctx: Context) -> str | None:
+        """A workspace token's own workspace, which admission loaded from its grant."""
+        return str(ctx.workspace.id)
 
 
 def subject_from_auth(auth: AuthContext) -> Subject:

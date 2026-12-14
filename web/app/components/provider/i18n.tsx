@@ -1,7 +1,7 @@
 'use client'
 
 import type { Resource } from 'i18next'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { createInstance } from 'i18next'
 import resourcesToBackend from 'i18next-resources-to-backend'
 import { useState } from 'react'

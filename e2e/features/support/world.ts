@@ -73,6 +73,7 @@ export const createAgentBuilderWorldState = () => ({
   },
   configure: {
     concurrentPage: undefined as Page | undefined,
+    publishedSnapshotIdBeforeRestore: undefined as string | undefined,
   },
   speechToText: {
     request: undefined as AgentBuilderSpeechToTextRequest | undefined,
@@ -113,6 +114,11 @@ export class DifyWorld extends World {
   sharedAppPage: Page | undefined
   workflowPreview: WorkflowPreviewFixture | undefined
   appPackage: { sourceAppId: string; importedAppId?: string } | undefined
+  workspace: {
+    originalName?: string
+    renamedName?: string
+    invitedEmail?: string
+  } = {}
 
   constructor(options: IWorldOptions) {
     super(options)
@@ -120,6 +126,7 @@ export class DifyWorld extends World {
   }
 
   resetScenarioState() {
+    this.workspace = {}
     this.appPackage = undefined
     this.workflowPreview = undefined
     this.consoleErrors = []
