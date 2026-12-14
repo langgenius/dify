@@ -559,3 +559,12 @@ def workflow_suggestions(sqlite_session_factory: sessionmaker[Session]) -> Workf
     from extensions.application_services.workflow import build_workflow_suggestions
 
     return build_workflow_suggestions(sqlite_session_factory)
+
+
+@pytest.fixture
+def workflow_application(
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> ApplicationServices:
+    """Bind the service graph to this test's app without changing any global registry."""
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+    return application_service_graph
