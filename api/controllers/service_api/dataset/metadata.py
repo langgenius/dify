@@ -1,4 +1,3 @@
-from typing import Literal
 from uuid import UUID
 
 from flask_login import current_user
@@ -6,6 +5,7 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import NotFound
 
 from controllers.common.controller_schemas import MetadataUpdatePayload
+from controllers.common.errors import InvalidArgumentError
 from controllers.common.schema import register_response_schema_models, register_schema_model, register_schema_models
 from controllers.common.session import with_session
 from controllers.console.wraps import model_validate
@@ -290,8 +290,8 @@ class DatasetMetadataBuiltInFieldActionServiceApi(DatasetApiResource):
     )
     @cloud_edition_billing_rate_limit_check("knowledge", "dataset")
     @with_session
-    def post(self, session: Session, tenant_id, dataset_id: UUID, action: Literal["enable", "disable"]):
-        """Enable or disable built-in metadata field."""
+    def post(self, session: Session, tenant_id, dataset_id: UUID, action: str):
+        """After checking dataset access, toggle built-in fields or reject an unknown action without mutation."""
         dataset_id_str = str(dataset_id)
         dataset = DatasetService.get_dataset_for_tenant(dataset_id_str, str(tenant_id), session=session)
         if dataset is None:
@@ -309,6 +309,8 @@ class DatasetMetadataBuiltInFieldActionServiceApi(DatasetApiResource):
                     application_services().knowledge.metadata.disable_built_in_field(
                         DatasetRef(str(tenant_id), dataset_id_str)
                     )
+                case _:
+                    raise InvalidArgumentError("Invalid action. Must be 'enable' or 'disable'.")
         except MetadataResourceNotFoundError as exc:
             raise NotFound(str(exc)) from exc
         return dump_response(DatasetMetadataActionResponse, {"result": "success"}), 200

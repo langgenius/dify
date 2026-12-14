@@ -18,6 +18,7 @@ Decorator strategy:
 """
 
 import uuid
+from functools import wraps
 from inspect import unwrap
 from unittest.mock import ANY, MagicMock, Mock, create_autospec, patch
 
@@ -30,6 +31,7 @@ from werkzeug.exceptions import NotFound
 
 from controllers.common.controller_schemas import MetadataUpdatePayload
 from controllers.service_api import api as service_api
+from controllers.service_api import bp
 from controllers.service_api.dataset import metadata as metadata_module
 from controllers.service_api.dataset.metadata import (
     DatasetMetadataBuiltInFieldActionServiceApi,
@@ -38,7 +40,7 @@ from controllers.service_api.dataset.metadata import (
     DatasetMetadataServiceApi,
     DocumentMetadataEditServiceApi,
 )
-from models.account import Account, Tenant
+from models.account import Account, Tenant, TenantAccountRole
 from models.dataset import Dataset
 from models.enums import PermissionEnum
 from services.errors.base import NoPermissionError
@@ -531,6 +533,46 @@ class TestDatasetMetadataBuiltInFieldAction(_UsesSQLiteSession):
         api: DatasetMetadataBuiltInFieldActionServiceApi, session: Session, **kwargs: object
     ) -> tuple[dict[str, object], int]:
         return unwrap(api.post)(api, session, **kwargs)
+
+    @pytest.mark.parametrize("action", ["Enable", "unknown"])
+    def test_invalid_action_does_not_toggle_fields(
+        self,
+        app: Flask,
+        account: Account,
+        mock_tenant: Tenant,
+        mock_dataset: Dataset,
+        monkeypatch: pytest.MonkeyPatch,
+        action: str,
+    ) -> None:
+        """An authorized owner receives invalid_param for an unsupported action without either mutation."""
+        account._current_tenant = mock_tenant
+        account.role = TenantAccountRole.OWNER
+        self.session.add(mock_dataset)
+        self.session.commit()
+        resource = DatasetMetadataBuiltInFieldActionServiceApi
+        handler = unwrap(resource.post)
+
+        @wraps(resource.post)
+        def admitted_post(
+            api: DatasetMetadataBuiltInFieldActionServiceApi, dataset_id: uuid.UUID, action: str
+        ) -> ResponseReturnValue:
+            return handler(api, self.session, mock_tenant.id, dataset_id, action)
+
+        monkeypatch.setattr(resource, "method_decorators", [])
+        monkeypatch.setattr(resource, "post", admitted_post)
+        app.register_blueprint(bp)
+        with patch.object(metadata_module, "application_services") as services:
+            metadata = services.return_value.knowledge.metadata
+            response = app.test_client().post(f"/v1/datasets/{mock_dataset.id}/metadata/built-in/{action}")
+
+        assert response.status_code == 400
+        assert response.get_json() == {
+            "code": "invalid_param",
+            "message": "Invalid action. Must be 'enable' or 'disable'.",
+            "status": 400,
+        }
+        metadata.enable_built_in_field.assert_not_called()
+        metadata.disable_built_in_field.assert_not_called()
 
     @patch("controllers.service_api.dataset.metadata.application_services")
     @patch("controllers.service_api.dataset.metadata.DatasetService")
