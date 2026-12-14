@@ -127,6 +127,7 @@ def test_enrich_graph_pause_reasons_raises_when_hitl_form_record_is_missing(
 
     with pytest.raises(LookupError, match="form-123"):
         enrich_graph_pause_reasons(
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             reasons=[HitlRequired(session_id="form-123", node_id="node-1", node_title="Ask Name")],
             form_repository=form_repository,
             variable_pool=None,
