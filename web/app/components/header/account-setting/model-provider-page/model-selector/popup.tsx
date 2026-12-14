@@ -22,10 +22,10 @@ import useWorkspacePluginInstallPermission from '@/app/components/plugins/instal
 import { PluginCategoryEnum, TaskStatus } from '@/app/components/plugins/types'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useMarketplace } from '@/features/marketplace/client'
+import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { renderI18nObject } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
 import { CustomConfigurationStatusEnum, ModelFeatureEnum, ModelTypeEnum } from '../declarations'
 import { useLanguage } from '../hooks'
 import ModelIcon from '../model-icon'
@@ -147,7 +147,7 @@ function Popup({
       if (!org || !name) return
       setInstallingProvider(key)
       try {
-        const pluginInfo = await fetchPluginInfoFromMarketPlace({ org, name })
+        const pluginInfo = await fetchMarketplacePluginDetail({ org, name })
         const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
         if (!uniqueIdentifier) return
         const { all_installed, task_id } = await installPackageFromMarketPlace({

@@ -130,7 +130,7 @@ const BlockIcon = (props: BlockIconProps) => {
 
   if (isStart) {
     return (
-      <div
+      <span
         className={cn(
           'flex items-center justify-center border-[0.5px] border-white/2 bg-util-colors-blue-brand-blue-brand-500 text-white',
           ICON_CONTAINER_CLASSNAME_SIZE_MAP[size],
@@ -145,13 +145,13 @@ const BlockIcon = (props: BlockIconProps) => {
             iconClassName,
           )}
         />
-      </div>
+      </span>
     )
   }
 
   if (isStartPlaceholder) {
     return (
-      <div
+      <span
         className={cn(
           'flex items-center justify-center border border-dashed border-components-panel-border bg-state-base-hover text-text-tertiary shadow-none',
           ICON_CONTAINER_CLASSNAME_SIZE_MAP[size],
@@ -166,16 +166,16 @@ const BlockIcon = (props: BlockIconProps) => {
             iconClassName,
           )}
         />
-      </div>
+      </span>
     )
   }
 
   return (
-    <div
+    <span
       className={cn(
         'flex items-center justify-center border-[0.5px] border-white/2 text-white',
         ICON_CONTAINER_CLASSNAME_SIZE_MAP[size],
-        pluginCategory ? '[container-type:size] shadow-none!' : ICON_CONTAINER_BG_COLOR_MAP[type],
+        pluginCategory ? '@container-size shadow-none!' : ICON_CONTAINER_BG_COLOR_MAP[type],
         className,
       )}
     >
@@ -193,7 +193,7 @@ const BlockIcon = (props: BlockIconProps) => {
       ) : (
         getIcon(type, cn(ICON_CLASSNAME_SIZE_MAP[size], iconClassName))
       )}
-    </div>
+    </span>
   )
 }
 

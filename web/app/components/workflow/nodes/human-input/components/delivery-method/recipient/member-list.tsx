@@ -7,6 +7,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-u
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getAvatarInitial } from '@/utils/avatar'
+import { filterMembers } from './filter-members'
 
 const i18nPrefix = 'nodes.humanInput'
 
@@ -17,7 +18,43 @@ type Props = {
   list: AccountWithRoleResponse[]
   onSelect: (value: string) => void
   email: string
-  hideSearch?: boolean
+}
+
+export const MemberOption = ({
+  account,
+  email,
+  dimmed = false,
+}: {
+  account: AccountWithRoleResponse
+  email: string
+  dimmed?: boolean
+}) => {
+  const { t } = useTranslation(['workspaceMembers'])
+
+  return (
+    <>
+      <Avatar className={cn(dimmed && 'opacity-50')} size="sm" aria-hidden="true">
+        <AvatarFallback>{getAvatarInitial(account.name)}</AvatarFallback>
+        <AvatarImage src={account.avatar_url || undefined} alt="" />
+      </Avatar>
+      <div className={cn('grow', dimmed && 'opacity-50')}>
+        <div className="system-sm-medium text-text-secondary">
+          {account.name}
+          {account.status === 'pending' && (
+            <span className="ms-1 system-xs-medium text-text-warning">
+              {t(($) => $['members.invited'], { ns: 'workspaceMembers' })}
+            </span>
+          )}
+          {email === account.email && (
+            <span className="system-xs-regular text-text-tertiary">
+              {t(($) => $['members.you'], { ns: 'workspaceMembers' })}
+            </span>
+          )}
+        </div>
+        <div className="system-xs-regular text-text-tertiary">{account.email}</div>
+      </div>
+    </>
+  )
 }
 
 export const MemberList = ({
@@ -27,49 +64,33 @@ export const MemberList = ({
   onSearchChange,
   onSelect,
   email,
-  hideSearch,
 }: Props) => {
-  const { t } = useTranslation(['common', 'workspaceMembers', 'workflowHumanInput'])
+  const { t } = useTranslation(['common', 'workflowHumanInput'])
   const searchLabel = t(($) => $['operation.search'], { ns: 'common' })
 
-  const filteredList = useMemo(() => {
-    if (!list.length) return []
-    if (!searchValue) return list
-    return list.filter((account) => {
-      const name = account.name || ''
-      const email = account.email || ''
-      return (
-        name.toLowerCase().includes(searchValue.toLowerCase()) ||
-        email.toLowerCase().includes(searchValue.toLowerCase())
-      )
-    })
-  }, [list, searchValue])
-
-  if (hideSearch && filteredList.length === 0) return null
+  const filteredList = useMemo(() => filterMembers(list, searchValue), [list, searchValue])
 
   return (
     <div className="min-w-[320px] rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs">
-      {!hideSearch && (
-        <div className="p-2 pb-1">
-          <InputGroup>
-            <InputGroupInput
-              type="search"
-              aria-label={searchLabel}
-              autoComplete="off"
-              className="[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
-              placeholder={searchLabel}
-              value={searchValue}
-              onValueChange={onSearchChange}
+      <div className="p-2 pb-1">
+        <InputGroup>
+          <InputGroupInput
+            type="search"
+            aria-label={searchLabel}
+            autoComplete="off"
+            className="[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+            placeholder={searchLabel}
+            value={searchValue}
+            onValueChange={onSearchChange}
+          />
+          <InputGroupAddon className="ps-2 pe-0.5">
+            <span
+              aria-hidden="true"
+              className="i-ri-search-line size-4 text-components-input-text-placeholder"
             />
-            <InputGroupAddon className="ps-2 pe-0.5">
-              <span
-                aria-hidden="true"
-                className="i-ri-search-line size-4 text-components-input-text-placeholder"
-              />
-            </InputGroupAddon>
-          </InputGroup>
-        </div>
-      )}
+          </InputGroupAddon>
+        </InputGroup>
+      </div>
       {filteredList.length > 0 && (
         <div className="max-h-62 overflow-y-auto p-1">
           {filteredList.map((account) => {
@@ -86,26 +107,7 @@ export const MemberList = ({
                 )}
                 onClick={() => onSelect(account.id)}
               >
-                <Avatar className={cn(isSelected && 'opacity-50')} size="sm" aria-hidden="true">
-                  <AvatarFallback>{getAvatarInitial(account.name)}</AvatarFallback>
-                  <AvatarImage src={account.avatar_url || undefined} alt="" />
-                </Avatar>
-                <div className={cn('grow', isSelected && 'opacity-50')}>
-                  <div className="system-sm-medium text-text-secondary">
-                    {account.name}
-                    {account.status === 'pending' && (
-                      <span className="ms-1 system-xs-medium text-text-warning">
-                        {t(($) => $['members.invited'], { ns: 'workspaceMembers' })}
-                      </span>
-                    )}
-                    {email === account.email && (
-                      <span className="system-xs-regular text-text-tertiary">
-                        {t(($) => $['members.you'], { ns: 'workspaceMembers' })}
-                      </span>
-                    )}
-                  </div>
-                  <div className="system-xs-regular text-text-tertiary">{account.email}</div>
-                </div>
+                <MemberOption account={account} email={email} dimmed={isSelected} />
                 {!isSelected && (
                   <div className="hidden system-xs-medium text-text-accent group-hover:block">
                     {t(($) => $[`${i18nPrefix}.deliveryMethod.emailConfigure.memberSelector.add`], {

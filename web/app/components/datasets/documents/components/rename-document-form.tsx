@@ -16,9 +16,9 @@ import { Input } from '@langgenius/dify-ui/input'
 import { useIsMutating, useMutation } from '@tanstack/react-query'
 import { useImperativeHandle } from 'react'
 import { useTranslation } from 'react-i18next'
+import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { documentRenameFilter } from '@/service/datasets'
 
 export type DocumentToRename = Pick<DocumentWithSegmentsResponse, 'id' | 'name'>
 

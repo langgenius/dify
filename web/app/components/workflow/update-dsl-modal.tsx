@@ -18,7 +18,6 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { Uploader } from '@/features/dsl-import/uploader'
@@ -29,6 +28,7 @@ import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { getErrorMessage } from '@/utils/error-message'
 import { collaborationManager } from './collaboration/core/collaboration-manager'
 import { WORKFLOW_DATA_UPDATE } from './constants'
+import { usePluginDependencies } from './plugin-dependency/hooks'
 import {
   getImportNotificationPayload,
   isImportCompleted,

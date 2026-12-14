@@ -10,6 +10,7 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -28,6 +29,8 @@ import {
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
+import { useDocLink } from '@/context/i18n'
 
 export function ExternalAgentWaitLimit({
   value,
@@ -38,7 +41,8 @@ export function ExternalAgentWaitLimit({
   disabled: boolean
   onChange: (changes: Partial<ExternalAgentWorkflowWaitLimit>) => void
 }) {
-  const { t } = useTranslation(['agentRoster'])
+  const { t } = useTranslation(['agentRoster', 'common'])
+  const docLink = useDocLink({ product: 'self-host' })
   const titleId = useId()
   const helpId = useId()
   const isRetry = value.on_timeout === 'cancel_and_retry'
@@ -73,7 +77,15 @@ export function ExternalAgentWaitLimit({
           </FieldLabel>
           <Infotip>
             <InfotipTrigger aria-labelledby={titleId} />
-            <InfotipContent aria-labelledby={titleId}>{hint}</InfotipContent>
+            <InfotipContent aria-labelledby={titleId}>
+              {hint}{' '}
+              <TextLink
+                href={docLink('/use-dify/nodes/agent#external-time-limits')}
+                target="_blank"
+              >
+                {t(($) => $['operation.learnMore'], { ns: 'common' })}
+              </TextLink>
+            </InfotipContent>
           </Infotip>
           <Switch
             disabled={disabled}
@@ -110,6 +122,7 @@ export function ExternalAgentWaitLimit({
               </SelectLabel>
               <SelectTrigger aria-describedby={helpId} className="w-50 shrink-0">
                 <SelectValue />
+                <SelectIcon />
               </SelectTrigger>
             </div>
             <SelectContent className="bg-components-panel-bg-blur backdrop-blur-sm">

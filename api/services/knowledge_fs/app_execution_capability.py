@@ -9,12 +9,12 @@ from typing import Protocol, cast
 from pydantic import JsonValue
 
 from core.app.entities.app_invoke_entities import DifyRunContext
+from fields.knowledge_fs.documents import KnowledgeFSMetadataFieldListQuery
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
 from services.knowledge_fs.app_admission_service import KnowledgeFSAppAdmissionPort
 from services.knowledge_fs.capability_broker import KnowledgeFSAppCapabilityIssuer, KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.product_dto import (
-    KnowledgeFSMetadataFieldListQuery,
     KnowledgeFSMetadataFieldListResponse,
     KnowledgeFSResearchTaskCreatePayload,
     KnowledgeFSResearchTaskResponse,

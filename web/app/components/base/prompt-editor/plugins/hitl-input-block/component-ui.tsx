@@ -34,15 +34,18 @@ type HITLInputComponentUIProps = {
   readonly?: boolean
 }
 
+const EMPTY_STRING_ARRAY: string[] = []
+const EMPTY_WORKFLOW_NODES_MAP: WorkflowNodesMap = {}
+
 const HITLInputComponentUI = ({
   nodeId,
   varName,
   formInput,
-  unavailableVariableNames = [],
+  unavailableVariableNames = EMPTY_STRING_ARRAY,
   onChange,
   onRename,
   onRemove,
-  workflowNodesMap = {},
+  workflowNodesMap = EMPTY_WORKFLOW_NODES_MAP,
   getVarType,
   environmentVariables,
   conversationVariables,

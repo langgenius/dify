@@ -5,10 +5,10 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
-import VoiceSettings from '@/app/components/base/features/new-feature-panel/text-to-speech/voice-settings'
 import { FeatureEnum } from '@/app/components/base/features/types'
 import { languages } from '@/i18n/language'
 import { TtsAutoPlay } from '@/types/app'
+import VoiceSettings from './voice-settings'
 
 type Props = {
   disabled: boolean

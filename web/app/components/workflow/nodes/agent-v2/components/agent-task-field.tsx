@@ -21,8 +21,15 @@ import { useWorkflowVariableType } from '../../../hooks/use-workflow-variables'
 import { BlockEnum } from '../../../types'
 import { matchNotSystemVars } from '../../_base/components/variable/utils'
 import useAvailableVarList from '../../_base/hooks/use-available-var-list'
+import { getAgentTaskVariableError, isAgentTaskOutput } from '../task-variables'
 
 const i18nPrefix = 'nodes.agent'
+
+const taskVariableFilter = {
+  // Structured output fields are also checked individually, without their parent selector.
+  filterVar: (_variable: Var, selector: ValueSelector) =>
+    selector.length === 1 || isAgentTaskOutput(selector),
+}
 
 type AgentTaskVariableRules = {
   selectableVariables: (variables: NodeOutPutVar[]) => NodeOutPutVar[]
@@ -112,9 +119,12 @@ export function AgentTaskField({
   const external = variant === 'external'
 
   const { t } = useTranslation(['workflow', 'workflowAgent'])
-  const docLink = useDocLink()
+  const docLink = useDocLink(external ? { product: 'self-host' } : undefined)
   const getVarType = useWorkflowVariableType()
-  const { availableVars, availableNodesWithParent } = useAvailableVarList(id)
+  const { availableVars, availableNodesWithParent } = useAvailableVarList(
+    id,
+    external ? undefined : taskVariableFilter,
+  )
   const [isFocus, setIsFocus] = useState(false)
   const setFocus = useCallback(() => setIsFocus(true), [])
   const setBlur = useCallback(() => setIsFocus(false), [])
@@ -147,12 +157,14 @@ export function AgentTaskField({
     (selector: ValueSelector) => variableRules?.getWarning(selector, ruleVariables),
     [ruleVariables, variableRules],
   )
+  const taskError = external ? undefined : getAgentTaskVariableError(value, t)
   const warnings = variableRules
     ? matchNotSystemVars([value]).flatMap((selector) => {
         const message = getWarning(selector)
         return message ? [{ selector, message }] : []
       })
     : []
+  const hasWarnings = !!taskError || warnings.length > 0
 
   const workflowNodesMap = availableNodesWithParent.reduce<WorkflowNodesMap>((acc, node) => {
     acc[node.id] = {
@@ -186,15 +198,19 @@ export function AgentTaskField({
         <Infotip>
           <InfotipTrigger aria-labelledby={taskLabelId} />
           <InfotipContent aria-labelledby={taskLabelId}>
-            {t(($) => $[`${i18nPrefix}.task.tooltip`], { ns: 'workflowAgent' })}
-            {!external && (
-              <>
-                {' '}
-                <TextLink href={docLink('/use-dify/nodes/agent#give-it-a-task')} target="_blank">
-                  {t(($) => $[`${i18nPrefix}.task.learnMore`], { ns: 'workflowAgent' })}
-                </TextLink>
-              </>
-            )}
+            {t(($) => $[`${i18nPrefix}.task.tooltip`], { ns: 'workflowAgent' })}{' '}
+            <TextLink
+              href={docLink(
+                external
+                  ? '/use-dify/nodes/agent#external-task'
+                  : '/use-dify/nodes/agent#give-it-a-task',
+              )}
+              target="_blank"
+            >
+              {external
+                ? t(($) => $['nodes.agent.task.externalGuide'], { ns: 'workflowAgent' })
+                : t(($) => $[`${i18nPrefix}.task.learnMore`], { ns: 'workflowAgent' })}
+            </TextLink>
           </InfotipContent>
         </Infotip>
       </div>
@@ -225,8 +241,8 @@ export function AgentTaskField({
           <AgentOutputEditPopoverContext value={outputEditTrigger}>
             <PromptEditor
               aria-labelledby={taskLabelId}
-              aria-describedby={warnings.length ? warningId : undefined}
-              aria-invalid={warnings.length > 0 || undefined}
+              aria-describedby={hasWarnings ? warningId : undefined}
+              aria-invalid={hasWarnings || undefined}
               wrapperClassName="flex h-full flex-col"
               value={value}
               onChange={onChange}
@@ -264,12 +280,13 @@ export function AgentTaskField({
           </AgentOutputEditPopoverContext>
         </div>
       </div>
-      {external && (
+      {(external || taskError) && (
         <div
           id={warningId}
           role="status"
           className="space-y-1 system-xs-regular wrap-break-word text-text-warning empty:absolute"
         >
+          {taskError}
           {warnings.map(({ selector, message }) => (
             <p key={selector.join('.')}>{message}</p>
           ))}

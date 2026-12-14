@@ -1,4 +1,5 @@
 import type { MouseEventHandler } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useRef, useState } from 'react'
@@ -51,6 +52,7 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
   const [versions, setVersions] = useState<VersionInfo>()
   const [importId, setImportId] = useState<string>()
   const isCreatingRef = useRef(false)
+  const errorModalTimeout = useTimeout()
   const readFile = (file: File) => {
     const reader = new FileReader()
     reader.onload = (event) => {
@@ -118,14 +120,14 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
   const showVersionMismatch = useCallback(
     (id: string, importedVersion?: string, systemVersion?: string) => {
       setShow(false)
-      setTimeout(() => setShowErrorModal(true), 300)
+      errorModalTimeout.start(300, () => setShowErrorModal(true))
       setVersions({
         importedVersion: importedVersion ?? '',
         systemVersion: systemVersion ?? '',
       })
       setImportId(id)
     },
-    [],
+    [errorModalTimeout],
   )
   const handleImport: MouseEventHandler = useCallback(async () => {
     if (isCreatingRef.current) return

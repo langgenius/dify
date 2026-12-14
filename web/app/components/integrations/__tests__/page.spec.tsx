@@ -18,8 +18,9 @@ import IntegrationsPage from '../index'
 
 const api = vi.hoisted(() => ({
   push: vi.fn(),
-  manifest: vi.fn<typeof import('@/service/plugins').fetchManifestFromMarketPlace>(),
-  upload: vi.fn<typeof import('@/service/plugins').uploadFile>(),
+  manifest:
+    vi.fn<typeof import('@/features/marketplace/lookups').fetchMarketplacePluginByIdentifier>(),
+  upload: vi.fn<(file: File, isBundle: boolean) => Promise<unknown>>(),
   permission:
     vi.fn<
       typeof import('@/service/console').consoleClient.workspaces.current.plugin.permission.fetch.get
@@ -51,9 +52,16 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.upload.pkg.post': (input: { body: { pkg: File } }) =>
+        api.upload(input.body.pkg, false),
+      'workspaces.current.plugin.upload.bundle.post': (input: { body: { bundle: File } }) =>
+        api.upload(input.body.bundle, true),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.byCategory.list.get': api.category,
       'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
@@ -78,10 +86,9 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  fetchManifestFromMarketPlace: api.manifest,
-  uploadFile: api.upload,
+vi.mock('@/features/marketplace/lookups', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/marketplace/lookups')>()),
+  fetchMarketplacePluginByIdentifier: api.manifest,
 }))
 vi.mock('@/service/marketplace', async (importOriginal) => {
   const { withMarketplaceResponses } = await import('@/test/marketplace-service')
@@ -175,6 +182,7 @@ function renderPage({
   workspacePermissionKeys = permissions,
   rbacEnabled = true,
   restrictLocalPackages = false,
+  localPackageEnabled = true,
   fileScanEnabled = false,
   ui,
 }: {
@@ -183,12 +191,17 @@ function renderPage({
   workspacePermissionKeys?: string[]
   rbacEnabled?: boolean
   restrictLocalPackages?: boolean
+  localPackageEnabled?: boolean
   fileScanEnabled?: boolean
   ui?: ReactElement
 } = {}) {
   const { wrapper: QueryProvider, queryClient } = createConsoleQueryWrapper({
     workspacePermissionKeys,
-    features: { enable_file_scan: fileScanEnabled },
+    features: {
+      enable_file_scan: fileScanEnabled,
+      plugin_local_package_install_enabled: localPackageEnabled,
+      plugin_debug_enabled: true,
+    },
     systemFeatures: {
       rbac_enabled: rbacEnabled,
       enable_marketplace: true,
@@ -634,6 +647,14 @@ it.each([
     filename: 'tool.difypkg',
   },
   {
+    reason: 'workspace package entitlement',
+    section: 'builtin' as const,
+    workspacePermissionKeys: permissions,
+    restrictLocalPackages: false,
+    localPackageEnabled: false,
+    filename: 'tool.difypkg',
+  },
+  {
     reason: 'non-tool category',
     section: 'trigger' as const,
     workspacePermissionKeys: permissions,
@@ -642,8 +663,19 @@ it.each([
   },
 ])(
   'ignores a package drop excluded by $reason',
-  async ({ section, workspacePermissionKeys, restrictLocalPackages, filename }) => {
-    renderPage({ props: { section }, workspacePermissionKeys, restrictLocalPackages })
+  async ({
+    section,
+    workspacePermissionKeys,
+    restrictLocalPackages,
+    localPackageEnabled,
+    filename,
+  }) => {
+    renderPage({
+      props: { section },
+      workspacePermissionKeys,
+      restrictLocalPackages,
+      localPackageEnabled,
+    })
     await waitFor(() => expect(api.category).toHaveBeenCalled())
     fireEvent.drop(
       screen.getByRole('heading', {

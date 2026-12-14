@@ -81,6 +81,9 @@ const MULTIPLE_ITEMS_CHECK: Record<
   [DataSourceType.WEB]: ({ websitePages }) => websitePages.length > 1,
 }
 
+const EMPTY_NOTION_PAGES: NotionPage[] = []
+const EMPTY_WEBSITE_PAGES: CrawlResultItem[] = []
+
 const StepOne = ({
   datasetId,
   dataSourceType: inCreatePageDataSourceType,
@@ -91,11 +94,11 @@ const StepOne = ({
   files,
   updateFileList,
   updateFile,
-  notionPages = [],
+  notionPages = EMPTY_NOTION_PAGES,
   notionCredentialId,
   updateNotionPages,
   updateNotionCredentialId,
-  websitePages = [],
+  websitePages = EMPTY_WEBSITE_PAGES,
   updateWebsitePages,
   onWebsiteCrawlProviderChange,
   onWebsiteCrawlJobIdChange,
@@ -214,7 +217,7 @@ const StepOne = ({
         {/* Left Panel - Form */}
         <div className="relative w-full min-w-0 xl:h-full xl:w-1/2 xl:overflow-y-auto">
           <div className="flex min-w-0 justify-end">
-            <div className={cn(s.form)}>
+            <div className={cn(s.form, 'min-w-0')}>
               {shouldShowDataSourceTypeList && (
                 <>
                   <h1

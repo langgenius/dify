@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.enums import TagType
 from models.knowledge_fs import KnowledgeFSSpaceTagBinding
 from models.model import Tag
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_dto import KnowledgeFSSpaceTagResponse
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 
 
 class KnowledgeFSSpaceTagAuthorizationPort(Protocol):

@@ -8,6 +8,7 @@ import {
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { memo } from 'react'
 
@@ -70,7 +71,7 @@ const TypeSelector = <T extends string | number = string>({
         <SelectTrigger
           aria-label={triggerAriaLabel}
           className={cn(
-            'relative h-auto w-auto bg-transparent p-0 text-start select-none *:last:hidden hover:bg-transparent focus-visible:bg-transparent data-disabled:cursor-default data-disabled:bg-transparent data-disabled:hover:bg-transparent data-popup-open:bg-transparent',
+            'relative h-auto w-auto bg-transparent p-0 select-none hover:bg-transparent focus-visible:bg-transparent data-disabled:cursor-default data-disabled:bg-transparent data-disabled:hover:bg-transparent data-popup-open:bg-transparent',
             className,
           )}
         >
@@ -81,12 +82,12 @@ const TypeSelector = <T extends string | number = string>({
           aria-label={triggerAriaLabel}
           className={cn(
             !noLeft && '-inset-s-2',
-            'relative h-5 w-auto gap-0 rounded-md bg-transparent py-0 ps-1 pe-0.5 text-start text-xs font-semibold text-text-secondary select-none *:last:hidden hover:bg-state-base-hover focus-visible:bg-state-base-hover data-disabled:cursor-default data-disabled:bg-transparent data-disabled:text-text-secondary data-disabled:hover:bg-transparent data-popup-open:bg-state-base-hover',
+            'relative h-5 w-auto gap-0 rounded-md bg-transparent py-0 ps-1 pe-0.5 text-xs font-semibold text-text-secondary select-none hover:bg-state-base-hover focus-visible:bg-state-base-hover data-disabled:cursor-default data-disabled:bg-transparent data-disabled:text-text-secondary data-disabled:hover:bg-transparent data-popup-open:bg-state-base-hover',
             className,
           )}
         >
-          <span className="inline-flex items-center">
-            <span
+          <span className="inline-flex min-w-0 items-center">
+            <SelectValue
               className={cn(
                 'text-sm font-semibold',
                 uppercase && 'uppercase',
@@ -94,8 +95,8 @@ const TypeSelector = <T extends string | number = string>({
                 triggerClassName,
               )}
             >
-              {!noValue ? item?.label : placeholder}
-            </span>
+              {!noValue ? (item?.label ?? '') : placeholder}
+            </SelectValue>
             {!readonly && <span aria-hidden className={cn(dropdownIconClassName, 'size-3')} />}
           </span>
         </SelectTrigger>
@@ -113,7 +114,7 @@ const TypeSelector = <T extends string | number = string>({
             )}
           >
             <SelectItemText>{option.label}</SelectItemText>
-            {showChecked && <SelectItemIndicator className="text-text-primary" />}
+            {showChecked && <SelectItemIndicator />}
           </SelectItem>
         ))}
       </SelectContent>

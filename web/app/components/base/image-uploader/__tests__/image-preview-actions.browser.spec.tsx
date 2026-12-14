@@ -47,7 +47,9 @@ async function setup(props: Partial<ComponentProps<typeof ImagePreview>> = {}) {
     const [open, setOpen] = useState(false)
     return (
       <>
-        <button onClick={() => setOpen(true)}>Open preview</button>
+        <button type="button" onClick={() => setOpen(true)}>
+          Open preview
+        </button>
         {open && (
           <ImagePreview
             url={dataImage}

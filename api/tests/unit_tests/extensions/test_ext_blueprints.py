@@ -77,10 +77,6 @@ class TestCorsCases:
 
     error_response_contract = staticmethod(error_response_contract)
 
-    from tests.unit_tests.controllers.conftest import datasource_application_dependencies
-
-    datasource_application_dependencies = staticmethod(datasource_application_dependencies)
-
     from tests.unit_tests.controllers.conftest import pipeline_application
 
     pipeline_application = staticmethod(pipeline_application)

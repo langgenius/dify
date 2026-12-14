@@ -56,13 +56,7 @@ function WebSSOForm() {
     router.replace(url)
   }, [getSigninUrl, router])
 
-  if (!loginRedirect) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <LoadingPlaceholder />
-      </div>
-    )
-  }
+  if (!loginRedirect) return <LoadingPlaceholder />
 
   if (!systemFeatures.webapp_auth.enabled) {
     return (

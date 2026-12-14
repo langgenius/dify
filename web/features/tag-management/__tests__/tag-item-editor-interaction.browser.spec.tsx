@@ -1,7 +1,6 @@
 import type { TagResponse } from '@dify/contracts/api/console/tags/types.gen'
 import type { ReactElement } from 'react'
 import { createInstance } from 'i18next'
-import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { toast } from '@/app/notifications'
 import en from '@/i18n/locales/en-US/common.json'
@@ -46,11 +45,7 @@ async function renderLocalized(language: keyof typeof locales, ui: ReactElement)
     resources: { [language]: { common: locales[language] } },
     keySeparator: false,
   })
-  return renderWithTags(
-    <I18nextProvider i18n={i18n}>{ui}</I18nextProvider>,
-    [original],
-    ['agent.tag.manage'],
-  )
+  return renderWithTags(ui, [original], ['agent.tag.manage'], i18n)
 }
 
 beforeEach(() => {
@@ -64,10 +59,11 @@ async function assertConflictNotification(
   dialog: ReturnType<typeof page.getByRole>,
   input: ReturnType<typeof page.getByRole>,
   expected: string,
+  notificationsLabel: string,
 ) {
   await input.fill('Finance')
   await userEvent.keyboard('{Enter}')
-  const notifications = page.getByRole('region', { name: 'Notifications' })
+  const notifications = page.getByRole('region', { name: notificationsLabel })
   await expect.element(notifications.getByRole('dialog', { name: expected })).toBeVisible()
   await expect.element(dialog.getByText(expected, { exact: true })).not.toBeInTheDocument()
   await expect.element(input).toHaveAttribute('aria-invalid', 'true')
@@ -83,7 +79,7 @@ it('shows one ja-JP error notification for a create conflict and accepts a corre
   await renderLocalized(language, <TagManagementDialog type="agent" show onClose={() => {}} />)
   const dialog = page.getByRole('dialog', { name: common['tag.manageTags'] })
   const input = dialog.getByRole('textbox', { name: common['tag.addNew'] })
-  await assertConflictNotification(dialog, input, expected)
+  await assertConflictNotification(dialog, input, expected, common['toast.notifications'])
 
   await input.fill('Corrected')
   await userEvent.keyboard('{Enter}')
@@ -111,7 +107,7 @@ it.each([
     const dialog = page.getByRole('dialog', { name: common['tag.manageTags'] })
     await dialog.getByRole('button', { name: `${common['operation.edit']} Original` }).click()
     const input = dialog.getByRole('textbox', { name: `${common['operation.rename']} Original` })
-    await assertConflictNotification(dialog, input, expected)
+    await assertConflictNotification(dialog, input, expected, common['toast.notifications'])
 
     await input.fill('Corrected')
     await userEvent.keyboard('{Enter}')
@@ -130,7 +126,7 @@ it('shows a single Japanese notification when creating from a card races a concu
   await page.getByRole('combobox', { name: 'Original' }).click()
   await page.getByRole('combobox', { name: ja['tag.selectorPlaceholder'] }).fill('Finance')
   await page.getByRole('option', { name: /Finance/ }).click()
-  const notifications = page.getByRole('region', { name: 'Notifications' })
+  const notifications = page.getByRole('region', { name: ja['toast.notifications'] })
   await expect
     .element(notifications.getByRole('dialog', { name: '同じ名前のタグがすでに存在します。' }))
     .toBeVisible()

@@ -7,6 +7,7 @@ import type { UninstallPluginDialogPayload } from './uninstall-plugin-dialog'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isSearchResultEmpty } from '@/app/components/base/search-input/search-state'
@@ -17,10 +18,10 @@ import ProviderDetail from '@/app/components/tools/provider/detail'
 import { useGetLanguage } from '@/context/i18n'
 import { useMarketplace } from '@/features/marketplace/client'
 import { renderI18nObject } from '@/i18n/metadata'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import {
   normalizePluginCategoryListLanguage,
   useInstalledPluginList,
-  useInvalidateInstalledPluginList,
   useRemoveFilteredInstalledPluginPageOnUnmount,
 } from '@/service/use-plugins'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
@@ -125,7 +126,7 @@ const PluginsPanel = ({
     staleTime: isIntegrationCategoryPage ? INTEGRATION_PLUGIN_STALE_TIME : undefined,
   })
   const pluginListWithLatestVersion = usePluginsWithLatestVersion(pluginList?.plugins)
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
+  const queryClient = useQueryClient()
   useRemoveFilteredInstalledPluginPageOnUnmount(
     isIntegrationCategoryPage ? fixedCategory : undefined,
     INTEGRATION_PLUGIN_PAGE_SIZE,
@@ -226,10 +227,10 @@ const PluginsPanel = ({
   }, [hasEmbeddedMarketplace, hasToolMarketplacePanel])
   const handleUninstalled = useCallback(
     (category: PluginCategoryEnum) => {
-      void invalidateInstalledPluginList(fixedCategory)
+      void invalidateInstalledPluginList(queryClient, fixedCategory)
       refreshPluginList({ category })
     },
-    [fixedCategory, invalidateInstalledPluginList, refreshPluginList],
+    [fixedCategory, queryClient, refreshPluginList],
   )
   const contentPaddingClassName = pluginPageContentInsetClassNames[contentInset]
   const contentFrameClassName = cn(
@@ -360,7 +361,7 @@ const PluginsPanel = ({
       <PluginDetailPanel
         detail={currentPluginDetail}
         onUpdate={() => {
-          invalidateInstalledPluginList(fixedCategory)
+          void invalidateInstalledPluginList(queryClient, fixedCategory)
         }}
         onHide={handleDetailHide}
         canDeletePlugin={canDeletePlugin}
@@ -370,7 +371,9 @@ const PluginsPanel = ({
         <ProviderDetail
           collection={currentBuiltinTool}
           onHide={handleDetailHide}
-          onRefreshData={invalidateInstalledPluginList}
+          onRefreshData={() => {
+            void invalidateInstalledPluginList(queryClient)
+          }}
         />
       )}
       <UninstallPluginDialog

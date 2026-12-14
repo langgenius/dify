@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, cast
 
 from core.datasource.datasource_manager import DatasourceManager
@@ -14,7 +15,6 @@ from core.datasource.entities.datasource_entities import (
 from core.datasource.online_document.online_document_plugin import OnlineDocumentDatasourcePlugin
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
 from core.datasource.website_crawl.website_crawl_plugin import WebsiteCrawlDatasourcePlugin
-from models.account import Account
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
 from services.knowledge_fs.product_dto import (
     KnowledgeFSInitialSourcePreviewDocumentResponse,
@@ -26,6 +26,13 @@ from services.knowledge_fs.product_dto import (
 )
 
 _MAX_PREVIEW_ITEMS = 200
+
+
+@dataclass(frozen=True, slots=True)
+class _CredentialActor:
+    """The member a credential lookup acts for; the lookup reads only the id."""
+
+    id: str
 
 
 class KnowledgeFSInitialSourcePreviewCanceledError(RuntimeError):
@@ -45,12 +52,12 @@ class KnowledgeFSInitialSourcePreviewService:
         self,
         *,
         tenant_id: str,
-        account: Account,
+        account_id: str,
         payload: KnowledgeFSInitialSourcePreviewPayload | KnowledgeFSInitialWebsiteSourcePreviewPayload,
     ) -> None:
         credential = SQLAlchemyDatasourceCredentialRepository(session_factory=self._session_maker).get_visible(
             workspace_id=tenant_id,
-            actor_id=account.id,
+            actor_id=account_id,
             credential_id=payload.credential_id,
             provider=payload.provider,
             plugin_id=payload.plugin_id,
@@ -62,19 +69,19 @@ class KnowledgeFSInitialSourcePreviewService:
         self,
         *,
         tenant_id: str,
-        account: Account,
+        account_id: str,
         payload: KnowledgeFSInitialSourcePreviewPayload | KnowledgeFSInitialWebsiteSourcePreviewPayload,
         is_canceled: Callable[[], bool] | None = None,
     ) -> KnowledgeFSInitialSourcePreviewResponse:
         """Preview a visible credential without creating a Space.
 
-        The caller supplies valid plugin parameters and an account in the tenant. Each
+        The caller supplies valid plugin parameters and the id of an account in the tenant. Each
         online-document invocation returns only the pages emitted for that request;
         optional tree ancestry and cursor metadata remain intact. Previewing does not
         persist a source or alter credentials, and plugin failures propagate to the caller.
         """
         _raise_if_canceled(is_canceled)
-        self.require_visible_credential(tenant_id=tenant_id, account=account, payload=payload)
+        self.require_visible_credential(tenant_id=tenant_id, account_id=account_id, payload=payload)
         from extensions.application_services.data_sources import build_data_source_credentials
 
         providers = build_data_source_credentials(database_client=self._session_maker).providers
@@ -83,7 +90,7 @@ class KnowledgeFSInitialSourcePreviewService:
             provider=payload.provider,
             plugin_id=payload.plugin_id,
             credential_id=payload.credential_id,
-            current_user=account,
+            current_user=_CredentialActor(id=account_id),
         )
         if not credentials:
             raise PermissionError("Datasource credential is unavailable")
@@ -100,7 +107,7 @@ class KnowledgeFSInitialSourcePreviewService:
             website_runtime = cast(WebsiteCrawlDatasourcePlugin, runtime)
             pages_by_url: dict[str, KnowledgeFSInitialSourcePreviewPageResponse] = {}
             for website_message in website_runtime.get_website_crawl(
-                user_id=account.id,
+                user_id=account_id,
                 datasource_parameters=parameters,
                 provider_type=website_runtime.datasource_provider_type(),
             ):
@@ -126,7 +133,7 @@ class KnowledgeFSInitialSourcePreviewService:
             documents: list[KnowledgeFSInitialSourcePreviewDocumentResponse] = []
             next_cursor: str | None = None
             for document_message in document_runtime.get_online_document_pages(
-                user_id=account.id,
+                user_id=account_id,
                 datasource_parameters=parameters,
                 provider_type=document_runtime.datasource_provider_type(),
             ):
@@ -179,7 +186,7 @@ class KnowledgeFSInitialSourcePreviewService:
             ),
         )
         for drive_message in drive_runtime.online_drive_browse_files(
-            user_id=account.id,
+            user_id=account_id,
             request=request,
             provider_type=drive_runtime.datasource_provider_type(),
         ):

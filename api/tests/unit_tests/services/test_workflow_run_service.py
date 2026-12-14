@@ -13,7 +13,7 @@ from core.workflow.node_execution_process_data import (
 )
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from graphon.entities.pause_reason import SchedulingPause
-from graphon.enums import WorkflowExecutionStatus
+from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
 from machinery.context import RequestContext
 from models import WorkflowRun, WorkflowRunTriggeredFrom
@@ -25,6 +25,7 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
 )
 from repositories.sqlalchemy_api_workflow_run_repository import (
     DifyAPISQLAlchemyWorkflowRunRepository,
+    SentExternalCancellation,
     WorkflowRunMessageRef,
     WorkflowRunPauseRecord,
     _PrivateWorkflowPauseEntity,
@@ -292,6 +293,104 @@ class TestWorkflowRunServiceCases:
                 workflow_run_id="run-1",
             )
             mock_assemble.assert_called_once_with(expected_executions, node_executions, session=ANY)
+
+        def test_get_workflow_run_node_executions_projects_external_cancellations_into_agent_log_metadata(
+            self,
+            service_dependencies: tuple[MagicMock, MagicMock],
+            monkeypatch: pytest.MonkeyPatch,
+        ) -> None:
+            node_executions, workflow_runs = service_dependencies
+            service = _workflow_run_service_service(service_dependencies)
+            workflow_run = _workflow_run(status=WorkflowExecutionStatus.STOPPED)
+            workflow_run.error = "Aborted: User requested stop"
+            workflow_runs.get_workflow_run_by_id.return_value = workflow_run
+            workflow_runs.get_sent_external_cancellations.return_value = {
+                "exec-1": SentExternalCancellation(
+                    invocation_id="inv-1",
+                    external_task_id="task-072",
+                    cancellation_state="confirmed",
+                ),
+                "exec-2": SentExternalCancellation(
+                    invocation_id="inv-2",
+                    external_task_id="task-073",
+                    cancellation_state="unconfirmed",
+                ),
+            }
+            root_trace = WorkflowNodeExecutionTrace(
+                id="exec-1",
+                tenant_id="tenant-context",
+                app_id="app-1",
+                workflow_id="workflow-1",
+                triggered_from="workflow-run",
+                created_by="account-1",
+                status=WorkflowNodeExecutionStatus.PAUSED,
+                process_data=None,
+                execution_metadata={"agent_log": {"agent_id": "agent-1"}},
+            )
+            failed_trace = WorkflowNodeExecutionTrace(
+                id="exec-2",
+                tenant_id="tenant-context",
+                app_id="app-1",
+                workflow_id="workflow-1",
+                triggered_from="workflow-run",
+                created_by="account-1",
+                status=WorkflowNodeExecutionStatus.FAILED,
+                error="User requested stop",
+                process_data=None,
+                execution_metadata=None,
+            )
+            retry_trace = WorkflowNodeExecutionTrace(
+                id="exec-1",
+                tenant_id="tenant-context",
+                app_id="app-1",
+                workflow_id="workflow-1",
+                triggered_from="workflow-run",
+                created_by="account-1",
+                retry_index=1,
+                process_data=None,
+                execution_metadata=None,
+            )
+            monkeypatch.setattr(
+                service_module,
+                "assemble_workflow_node_execution_traces",
+                lambda *_args, **_kwargs: [retry_trace, root_trace, failed_trace],
+            )
+
+            result = service.get_workflow_run_node_executions(
+                _workflow_run_service_request_context(workspace_id="tenant-context"),
+                app_id="app-1",
+                run_id="run-1",
+            )
+
+            assert result == [retry_trace, root_trace, failed_trace]
+            workflow_runs.get_sent_external_cancellations.assert_called_once_with(
+                tenant_id="tenant-context",
+                app_id="app-1",
+                run_id="run-1",
+            )
+            assert root_trace.status == WorkflowNodeExecutionStatus.FAILED
+            assert root_trace.error == "Aborted: User requested stop"
+            assert root_trace.process_data is None
+            assert root_trace.execution_metadata == {
+                "agent_log": {
+                    "agent_id": "agent-1",
+                    "invocation_id": "inv-1",
+                    "external_task_id": "task-072",
+                    "cancellation_state": "confirmed",
+                    "cancel_request_sent": True,
+                }
+            }
+            assert failed_trace.status == WorkflowNodeExecutionStatus.FAILED
+            assert failed_trace.error == "User requested stop"
+            assert failed_trace.execution_metadata == {
+                "agent_log": {
+                    "invocation_id": "inv-2",
+                    "external_task_id": "task-073",
+                    "cancellation_state": "unconfirmed",
+                    "cancel_request_sent": True,
+                }
+            }
+            assert retry_trace.execution_metadata is None
 
         @pytest.mark.parametrize("tool_traces", [False, True])
         def test_trace_assembly_uses_a_session_from_the_injected_factory(

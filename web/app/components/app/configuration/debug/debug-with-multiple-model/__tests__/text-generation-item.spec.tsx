@@ -48,9 +48,18 @@ vi.mock('@/service/share', async (importOriginal) => ({
 }))
 vi.mock('@/service/debug', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/debug')>()),
-  fetchTextGenerationMessage: requests.log,
   appCompletionMessagesSender: streams.appCompletionMessagesSender,
 }))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.messages.byMessageId.get': (input) => requests.log(input),
+    }),
+  }
+})
 vi.mock('@/app/components/app/configuration/toast', () => ({
   toast: { error: requests.notifyError },
 }))
@@ -193,7 +202,9 @@ describe('TextGenerationItem', () => {
         }),
       ),
     )
-    expect(requests.log).toHaveBeenCalledWith({ appId: 'app-123', messageId: 'msg-123' })
+    expect(requests.log).toHaveBeenCalledWith({
+      params: { app_id: 'app-123', message_id: 'msg-123' },
+    })
   })
 
   it('sends the configured prompt, input schema, model and datasets to the completion service', () => {

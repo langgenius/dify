@@ -10,11 +10,10 @@ import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { noop } from 'es-toolkit/function'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import PickerStructurePanel from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/picker'
-import VariableIconWithColor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color'
 import { VarType } from '@/app/components/workflow/types'
 import { Type } from '../../../llm/types'
 import ManageInputField from './manage-input-field'
+import PickerStructurePanel from './object-child-tree-panel/picker'
 import { varTypeToStructType } from './utils'
 import {
   filterReferenceVars,
@@ -22,7 +21,9 @@ import {
   getVariableCategory,
   getVariableDisplayName,
   normalizeSpecialVariableSelector,
+  resolveSelectedChildVar,
 } from './var-reference-vars.helpers'
+import VariableIconWithColor from './variable-label/variable-icon-with-color'
 
 const VAR_SEARCH_INPUT_CLASS_NAME = 'var-search-input'
 export const VAR_REFERENCE_CHILD_POPUP_CLASS_NAME = 'var-reference-vars-child-popup'
@@ -323,12 +324,13 @@ const Item = ({
             }}
             payload={structuredOutput!}
             onHovering={setIsChildrenHovering}
-            onSelect={(valueSelector) => {
+            onSelect={(valueSelector, field) => {
               const selector = filterVar
                 ? normalizeSpecialVariableSelector(valueSelector)
                 : valueSelector
-              if (filterVar && !filterVar(itemData, selector)) return
-              onChange(selector, itemData)
+              const selectedItem = resolveSelectedChildVar(itemData, valueSelector, field)
+              if (filterVar && !filterVar(selectedItem, selector)) return
+              onChange(selector, selectedItem)
             }}
           />
         )}

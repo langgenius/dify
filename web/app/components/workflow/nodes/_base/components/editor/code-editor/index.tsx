@@ -3,6 +3,7 @@ import type { OnMount } from '@monaco-editor/react'
 import type { JSX, ReactNode } from 'react'
 import type { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { noop } from 'es-toolkit/function'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { getFilesInLogs } from '@/app/components/base/file-uploader/utils'
@@ -75,13 +76,7 @@ const CodeEditor = ({
   }, [value])
 
   const editorRef = useRef<{ getContentHeight: () => number } | null>(null)
-  const resizeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => {
-    return () => {
-      clearTimeout(resizeTimer.current)
-      resizeTimer.current = undefined
-    }
-  }, [])
+  const resizeTimeout = useTimeout()
 
   const resizeEditorToContent = () => {
     if (editorRef.current) {
@@ -91,12 +86,7 @@ const CodeEditor = ({
   }
 
   const handleEditorChange = (value: string | undefined) => {
-    if (resizeTimer.current === undefined) {
-      resizeTimer.current = setTimeout(() => {
-        resizeTimer.current = undefined
-        resizeEditorToContent()
-      }, 10)
-    }
+    if (!resizeTimeout.isStarted()) resizeTimeout.start(10, resizeEditorToContent)
     onChange(value || '')
   }
 
