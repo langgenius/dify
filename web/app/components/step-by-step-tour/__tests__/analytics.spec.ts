@@ -2,7 +2,7 @@ import { trackStepByStepTourEvent } from '../analytics'
 
 const mockTrackEvent = vi.hoisted(() => vi.fn())
 
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: mockTrackEvent,
 }))
 

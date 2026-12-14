@@ -4,18 +4,16 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiAddLine, RiBookOpenLine, RiCloseLine } from '@remixicon/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { ExternalApiDialogContent } from '@/app/components/datasets/external-api/external-api-modal/dialog-content'
 import { useSaveExternalApi } from '@/app/components/datasets/external-api/external-api-modal/use-save-external-api'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
-import { consoleQuery } from '@/service/console'
-import { fetchExternalAPI } from '@/service/datasets'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import ExternalKnowledgeAPICard from '../external-knowledge-api-card'
 import DeleteExternalApiDialog from './delete-external-api-dialog'
@@ -25,10 +23,7 @@ type ExternalAPIPanelProps = {
   onClose: () => void
 }
 
-const ExternalAPIPanel: React.FC<ExternalAPIPanelProps> = ({
-  canManageExternalKnowledgeApi,
-  onClose,
-}) => {
+const ExternalAPIPanel = ({ canManageExternalKnowledgeApi, onClose }: ExternalAPIPanelProps) => {
   const { t } = useTranslation(['common', 'dataset'])
   const docLink = useDocLink()
   const [dialog] = useState(() => createDialogHandle<ExternalKnowledgeApiResponse>())
@@ -37,7 +32,10 @@ const ExternalAPIPanel: React.FC<ExternalAPIPanelProps> = ({
   const details = useMutation({
     networkMode: 'always',
     meta: { errorToast: false },
-    mutationFn: (apiTemplateId: string) => fetchExternalAPI({ apiTemplateId }),
+    mutationFn: (apiTemplateId: string) =>
+      consoleClient.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.get({
+        params: { external_knowledge_api_id: apiTemplateId },
+      }),
   })
   const save = useSaveExternalApi()
   const externalKnowledgeApiQueryOptions =
@@ -64,23 +62,20 @@ const ExternalAPIPanel: React.FC<ExternalAPIPanelProps> = ({
               <div className="self-stretch body-xs-regular text-text-tertiary">
                 {t(($) => $.externalAPIPanelDescription, { ns: 'dataset' })}
               </div>
-              <a
-                className="flex cursor-pointer items-center justify-center gap-1 self-stretch"
+              <TextLink
+                className="body-xs-regular"
                 href={docLink('/use-dify/knowledge/external-knowledge-api')}
                 target="_blank"
               >
-                <RiBookOpenLine className="size-3 text-text-accent" />
-                <div className="grow body-xs-regular text-text-accent">
-                  {t(($) => $.externalAPIPanelDocumentation, { ns: 'dataset' })}
-                </div>
-              </a>
+                {t(($) => $.externalAPIPanelDocumentation, { ns: 'dataset' })}
+              </TextLink>
             </div>
             <div className="flex items-center">
               <IconButton
                 aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                 onClick={onClose}
               >
-                <RiCloseLine aria-hidden className="size-4 text-text-tertiary" />
+                <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
               </IconButton>
             </div>
           </div>
@@ -96,7 +91,10 @@ const ExternalAPIPanel: React.FC<ExternalAPIPanelProps> = ({
                   />
                 }
               >
-                <RiAddLine className="size-4 text-components-button-primary-text" />
+                <span
+                  aria-hidden="true"
+                  className="i-ri-add-line size-4 text-components-button-primary-text"
+                />
                 <div className="system-sm-medium text-components-button-primary-text">
                   {t(($) => $.createExternalAPI, { ns: 'dataset' })}
                 </div>

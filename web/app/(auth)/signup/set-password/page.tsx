@@ -19,7 +19,7 @@ import Cookies from 'js-cookie'
 import { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { resolvePostLoginRedirect } from '@/app/(auth)/signin/utils/post-login-redirect'
+import { resolvePostLoginRedirect } from '@/app/(auth)/signin/_utils/post-login-redirect'
 import { rememberRegistrationSuccess } from '@/app/components/base/amplitude/registration-tracking'
 import { validPassword } from '@/config'
 import useDocumentTitle from '@/hooks/use-document-title'
@@ -89,6 +89,7 @@ const ChangePasswordForm = () => {
             {
               method: 'email',
               ...utmInfo,
+              entry_mode: 'console',
             },
           )
           Cookies.remove('utm_info') // Clean up: remove utm_info cookie

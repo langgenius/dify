@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, create_autospec, patch
 from weakref import WeakKeyDictionary
 
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+
 # Ensure OpenDAL fs writes to tmp to avoid polluting workspace
 os.environ.setdefault("OPENDAL_SCHEME", "fs")
 os.environ.setdefault("OPENDAL_FS_ROOT", "/tmp/dify-storage")
@@ -25,13 +27,16 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import core.db.session_factory as session_factory_module
 from extensions import ext_redis
+from extensions.ext_storage import storage
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
+from models.engine import db
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.rbac_fakes import RBACDomain, build_rbac_domain
 from tests.helpers.unit.services.tracing_ports import deployment_provider_configs
 
 if TYPE_CHECKING:
     from extensions.ext_application_services import ApplicationServices
+    from services.workflow.generation.suggestions import WorkflowInstructionSuggestions
     from tests.helpers.unit.account_domain import AccountDomain
 
 # Getting the absolute path of the current file's directory
@@ -41,10 +46,21 @@ ABS_PATH = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.abspath(os.path.join(ABS_PATH, os.pardir, os.pardir))
 
 CACHED_APP = Flask(__name__)
+# Keep the default registry available when a test temporarily replaces db.session.
+_DEFAULT_APP_SCOPED_SESSION = db.session
+
+
+@CACHED_APP.teardown_appcontext
+def _remove_scoped_session(_error: BaseException | None) -> None:
+    """Clear the default registry entry for the active app context, even on error."""
+    # The default app skips db.init_app(), so Flask-SQLAlchemy never registers its usual cleanup.
+    _DEFAULT_APP_SCOPED_SESSION.remove()
+
 
 pytest_plugins = (
     "tests.helpers.unit.audio_runtime_fixtures",
     "tests.helpers.unit.agent_runtime_fixtures",
+    "tests.helpers.unit.log_export_fixtures",
     "tests.helpers.unit.model_provider_fixtures",
 )
 
@@ -77,9 +93,8 @@ if TYPE_CHECKING:
     from repositories.tools.workflow_repository import WorkflowToolRepository
     from repositories.workflow.runtime_context_repository import WorkflowRuntimeContextRepository
     from services.tag_application_service import TagApplicationService
-    from services.tools.workflow_tools_manage_service import WorkflowToolManageService
+    from services.tools.management.workflow_tools_manage_service import WorkflowToolManageService
     from services.workflow.console_variable_service import ConsoleWorkflowVariableService
-    from services.workflow.generation.suggestions import WorkflowInstructionSuggestions
     from services.workflow.variable_service import WorkflowVariableService
 
 
@@ -106,6 +121,19 @@ def redis_transport(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[ext_redis
         wrapper = ext_redis.RedisClientWrapper()
         wrapper.initialize(client)
         yield wrapper, commands
+
+
+@pytest.fixture
+def hosted_moderation_quota(
+    redis_transport: tuple[ext_redis.RedisClientWrapper, MagicMock], monkeypatch: pytest.MonkeyPatch
+) -> MagicMock:
+    """Run hosted RPM admission through the real Redis wrapper; accept requests unless the test denies them."""
+    from extensions.application_services import moderation
+
+    redis, commands = redis_transport
+    monkeypatch.setattr(moderation, "redis_client", redis)
+    commands.return_value = 0
+    return commands
 
 
 @pytest.fixture
@@ -358,6 +386,23 @@ def account_domain(
 
 
 @pytest.fixture
+def application_service_graph(
+    sqlite_session_factory: sessionmaker[Session], redis_transport: tuple[ext_redis.RedisClientWrapper, MagicMock]
+) -> ApplicationServices:
+    """Build the real composition root with SQLite and a network-free Redis transport."""
+    from configs import dify_config
+    from extensions.ext_application_services import build_application_services
+
+    redis, _ = redis_transport
+    return build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=dify_config.DEPLOYMENT_EDITION,
+        initialization_password="",
+        redis=redis,
+    )
+
+
+@pytest.fixture
 def account_application_services(
     sqlite_session_factory: sessionmaker[Session], account_domain: AccountDomain
 ) -> ApplicationServices:
@@ -394,17 +439,21 @@ def rbac_domain(sqlite_session_factory: sessionmaker[Session], monkeypatch: pyte
 def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBACDomain) -> AppServices:
     from unittest.mock import Mock
 
+    from extensions.application_services.agent import build_agent_app_repository
     from extensions.application_services.app import build_app_services
     from extensions.ext_application_services import _build_oauth_server_service
     from extensions.ext_redis import redis_client
+    from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
     from repositories.app.console_repository import ConsoleAppRepository
     from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
+    from services.agent.roster_package import RosterAgentPackageExporter
     from services.app_tracing_config_service import AppTracingConfigService
     from services.recommended_app_package_service import RecommendedAppPackageService
 
     return build_app_services(
         database_client=sqlite_session_factory,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
+        agent_repository=build_agent_app_repository(database_client=sqlite_session_factory),
         rbac_members=rbac_domain.rbac.members,
         tracing_configs=AppTracingConfigService(
             configs=SQLAlchemyAppTracingConfigRepository(session_factory=sqlite_session_factory),
@@ -413,6 +462,9 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
         ),
         oauth=_build_oauth_server_service(database_client=sqlite_session_factory, redis=redis_client),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
+        agent_packages=RosterAgentPackageExporter(
+            storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+        ),
     )
 
 
@@ -499,7 +551,7 @@ def workflow_contexts(sqlite_session_factory: sessionmaker[Session]) -> Workflow
 def workflow_runtime(sqlite_session_factory: sessionmaker[Session]) -> WorkflowExecutionDependencies:
     from extensions.application_services.workflow import build_workflow_execution_dependencies
 
-    return build_workflow_execution_dependencies(sqlite_session_factory)
+    return build_workflow_execution_dependencies(sqlite_session_factory, retrieval=make_knowledge_retriever())
 
 
 @pytest.fixture
@@ -507,21 +559,3 @@ def workflow_suggestions(sqlite_session_factory: sessionmaker[Session]) -> Workf
     from extensions.application_services.workflow import build_workflow_suggestions
 
     return build_workflow_suggestions(sqlite_session_factory)
-
-
-@pytest.fixture
-def workflow_application(
-    app: Flask, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-) -> ApplicationServices:
-    from enums import DeploymentEdition
-    from extensions.ext_application_services import build_application_services
-    from extensions.ext_redis import RedisClientWrapper
-
-    services = build_application_services(
-        database_client=sqlite_session_factory,
-        deployment_edition=DeploymentEdition.COMMUNITY,
-        initialization_password="",
-        redis=create_autospec(RedisClientWrapper, instance=True, spec_set=True),
-    )
-    monkeypatch.setitem(app.extensions, "application_services", services)
-    return services

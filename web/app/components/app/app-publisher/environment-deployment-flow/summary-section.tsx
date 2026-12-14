@@ -5,6 +5,7 @@ import {
   DeploymentOperationStatus,
   DeploymentOperationType,
 } from '@dify/contracts/enterprise-app-deploy/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
@@ -139,23 +140,19 @@ export function PublisherEnvironmentSummarySection({
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <span
-                      role="status"
-                      aria-label={versionsBehindLabel}
-                      className="inline-flex h-4.5 shrink-0 items-center rounded-[5px] border border-util-colors-orange-orange-500 px-1 system-2xs-medium text-util-colors-orange-orange-600"
-                    >
+                    <Badge role="status" aria-label={versionsBehindLabel} tone="warning" size="xs">
                       <span aria-hidden className="i-ri-arrow-up-line size-3" />
                       {versionsBehind}
-                    </span>
+                    </Badge>
                   }
                 />
                 <TooltipContent>{versionsBehindLabel}</TooltipContent>
               </Tooltip>
             )}
             {isLatestVersion && (
-              <span className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-text-accent bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent">
+              <Badge tone="accent" size="xs">
                 {t(($) => $['overview.chip.latest'], { ns: 'deployments' })}
-              </span>
+              </Badge>
             )}
           </div>
           {publishedAt !== undefined && publishedBy && (

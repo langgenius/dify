@@ -198,7 +198,13 @@ def store(monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain) -> Iterator[
                 message_files='["generated-file"]',
             )
         )
+    from repositories.file.file_grant_repository import FileGrantRepository
+    from services.app_generate_service import AppGenerateService
+    from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+
     service = build_agent_app_services(
+        app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
+        config_files=FileGrantRepository(session_factory=sessions),
         database_client=sessions,
         rbac_members=rbac_domain.rbac.members,
         apps=build_agent_app_repository(database_client=sessions),

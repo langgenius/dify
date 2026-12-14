@@ -1,6 +1,7 @@
 """Session-scoped queries for Agent version visibility."""
 
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 from sqlalchemy.sql.selectable import Subquery
 
 from models.agent import (
@@ -8,6 +9,7 @@ from models.agent import (
     Agent,
     AgentConfigRevision,
     AgentConfigRevisionOperation,
+    AgentConfigSnapshot,
     AgentScope,
     AgentSource,
 )
@@ -42,4 +44,23 @@ def visible_version_ids(*, tenant_id: str, agent_id: str, agent: Agent) -> Subqu
             AgentConfigRevision.operation.in_(visible_version_operations(agent)),
         )
         .subquery()
+    )
+
+
+def find_visible_agent_snapshot(
+    session: Session, *, tenant_id: str, agent: Agent, version_id: str
+) -> AgentConfigSnapshot | None:
+    """Read the requested snapshot from the admitted Agent's visible history.
+
+    Return None for unavailable, hidden or differently owned snapshots without
+    modifying the Agent or its draft. The caller owns the session and result.
+    """
+    visible_ids = visible_version_ids(tenant_id=tenant_id, agent_id=agent.id, agent=agent)
+    return session.scalar(
+        select(AgentConfigSnapshot).where(
+            AgentConfigSnapshot.tenant_id == tenant_id,
+            AgentConfigSnapshot.agent_id == agent.id,
+            AgentConfigSnapshot.id == version_id,
+            AgentConfigSnapshot.id.in_(select(visible_ids.c.current_snapshot_id)),
+        )
     )

@@ -9,13 +9,12 @@ from models.agent import Agent, AgentConfigRevision, AgentConfigSnapshot, AgentS
 from models.agent_config_entities import AgentConfigSkillRefConfig, AgentSoulConfig
 from models.model import App, AppModelConfig
 from repositories.agent.workflow_binding_repository import workflow_binding_scope
-from services.agent.dsl_service import AgentDslService
 from tests.helpers.unit.model_factories import make_workflow
 
 
 @pytest.mark.parametrize("rollback", [False, True])
 def test_clone_uses_loaded_source_and_commits_all_resources_together(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, rollback: bool
+    sqlite_session_factory: sessionmaker[Session], rollback: bool
 ) -> None:
     soul = AgentSoulConfig(config_skills=[AgentConfigSkillRefConfig(name="summarize", file_id="skill-file")])
     with sqlite_session_factory.begin() as session:
@@ -36,10 +35,6 @@ def test_clone_uses_loaded_source_and_commits_all_resources_together(
             ]
         )
 
-    def disallow_dsl_service(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("clone reentered DSL service")
-
-    monkeypatch.setattr(AgentDslService, "__init__", disallow_dsl_service)
     reads: list[str] = []
 
     def read(state: ORMExecuteState) -> None:

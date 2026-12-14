@@ -12,8 +12,8 @@ from machinery.context import RequestContext
 from models import App
 from models.workflow import Workflow
 from repositories.workflow.definition_repository import workflow_from_snapshot
+from services.agent.workflow_binding_service import WorkflowAgentPublishService
 from services.agent.workflow_contracts import AgentSkillReader, WorkflowAgentBindingStore
-from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.credentials.query import CredentialQuery
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.workflow.contracts import (

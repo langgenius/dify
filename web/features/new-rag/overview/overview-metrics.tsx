@@ -3,7 +3,7 @@
 import type { MetricChange } from './overview-format'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import ReactECharts from 'echarts-for-react/esm/core'
+import ReactECharts from 'echarts-for-react/lib/core'
 import { useAtomValueRawSync } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'

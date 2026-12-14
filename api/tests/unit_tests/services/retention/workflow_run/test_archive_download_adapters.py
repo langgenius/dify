@@ -4,9 +4,8 @@ from types import ModuleType
 
 import pytest
 
-from libs.archive_storage import ArchiveStorage
-from services.retention.workflow_run import archive_download_adapters
 from services.retention.workflow_run.archive_download_adapters import (
+    ArchiveDownloadSigningOptions,
     dispatch_workflow_run_archive_download_task,
     sign_workflow_run_archive_download_url,
 )
@@ -90,40 +89,44 @@ def test_dispatch_workflow_run_archive_download_task_propagates_enqueue_error(
     assert raised.value is failure
 
 
-def test_sign_workflow_run_archive_download_url_resolves_export_storage_lazily(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    storage = object.__new__(ArchiveStorage)
-    get_export_storage_calls: list[None] = []
-    generate_presigned_url_calls: list[tuple[str, int, str | None, str | None]] = []
+def test_sign_workflow_run_archive_download_url_resolves_export_storage_lazily() -> None:
+    """Resolve injected export storage once on demand and forward the ZIP signing options."""
+    signed_url = "https://download.example/archive.zip"
+    signing_calls: list[tuple[str, ArchiveDownloadSigningOptions]] = []
+    resolution_calls: list[None] = []
 
-    def generate_presigned_url(
-        key: str,
-        expires_in: int = 3600,
-        *,
-        filename: str | None = None,
-        content_type: str | None = None,
-    ) -> str:
-        generate_presigned_url_calls.append((key, expires_in, filename, content_type))
-        return "https://download.example/archive.zip"
+    class SigningStorage:
+        def generate_presigned_url(self, key: str, *, expires_in: int, filename: str, content_type: str) -> str:
+            signing_calls.append(
+                (
+                    key,
+                    ArchiveDownloadSigningOptions(expires_in=expires_in, filename=filename, content_type=content_type),
+                )
+            )
+            return signed_url
 
-    def get_export_storage() -> ArchiveStorage:
-        get_export_storage_calls.append(None)
-        return storage
+    def resolve_storage() -> SigningStorage:
+        resolution_calls.append(None)
+        return SigningStorage()
 
-    monkeypatch.setattr(storage, "generate_presigned_url", generate_presigned_url)
-    monkeypatch.setattr(archive_download_adapters, "get_export_storage", get_export_storage)
-
-    assert get_export_storage_calls == []
+    assert resolution_calls == []
 
     result = sign_workflow_run_archive_download_url(
         "downloads/archive.zip",
         expires_in=900,
         filename="workflow-run-logs-2025-03.zip",
+        resolve_storage=resolve_storage,
     )
 
-    assert result == "https://download.example/archive.zip"
-    assert get_export_storage_calls == [None]
-    assert generate_presigned_url_calls == [
-        ("downloads/archive.zip", 900, "workflow-run-logs-2025-03.zip", "application/zip")
+    assert result == signed_url
+    assert resolution_calls == [None]
+    assert signing_calls == [
+        (
+            "downloads/archive.zip",
+            ArchiveDownloadSigningOptions(
+                expires_in=900,
+                filename="workflow-run-logs-2025-03.zip",
+                content_type="application/zip",
+            ),
+        )
     ]

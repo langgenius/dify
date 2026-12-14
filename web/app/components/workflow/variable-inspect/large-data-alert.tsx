@@ -1,16 +1,16 @@
 'use client'
-import type { FC } from 'react'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 
-type Props = Readonly<{
+type Props = {
   textHasNoExport?: boolean
   downloadUrl?: string
   className?: string
-}>
+}
 
-const LargeDataAlert: FC<Props> = ({ textHasNoExport, downloadUrl, className }) => {
+const LargeDataAlert = ({ textHasNoExport, downloadUrl, className }: Props) => {
   const { t } = useTranslation(['workflowDebug'])
   return (
     <Alert type="info" className={className}>
@@ -20,16 +20,15 @@ const LargeDataAlert: FC<Props> = ({ textHasNoExport, downloadUrl, className }) 
           : t(($) => $['debug.variableInspect.largeData'], { ns: 'workflowDebug' })}
       </AlertTitle>
       {downloadUrl && (
-        <a
+        <TextLink
           href={downloadUrl}
           target="_blank"
-          rel="noopener noreferrer"
-          className="self-start system-xs-medium-uppercase text-text-accent"
+          className="self-start system-xs-medium-uppercase"
         >
           {t(($) => $['debug.variableInspect.export'], { ns: 'workflowDebug' })}
-        </a>
+        </TextLink>
       )}
     </Alert>
   )
 }
-export default React.memo(LargeDataAlert)
+export default memo(LargeDataAlert)

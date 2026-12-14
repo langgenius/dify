@@ -195,34 +195,42 @@ describe('useImageFiles', () => {
       expect(result.current.files[0]!.progress).toBe(100)
     })
 
-    it.each([false, true, 'cancelled'] as const)(
-      'sets failed re-upload progress and suppresses IP denial or cancellation (%s)',
+    function reUploadWithError(ipDenied: boolean | 'cancelled') {
+      const { result } = renderHook(() => useImageFiles())
+      const file = new File(['test'], 'test.png', { type: 'image/png' })
+      const imageFile = createImageFile({ _id: 'file-1', file, progress: -1 })
+
+      act(() => {
+        result.current.onUpload(imageFile)
+      })
+
+      act(() => {
+        result.current.onReUpload('file-1')
+      })
+
+      const uploadCall = mockImageUpload.mock.calls[0]![0]
+
+      act(() => {
+        uploadCall.onErrorCallback(createUploadError(ipDenied))
+      })
+      return result
+    }
+
+    it('sets failed re-upload progress and notifies on generic error', () => {
+      const result = reUploadWithError(false)
+      expect(result.current.files[0]!.progress).toBe(-1)
+      expect(mockNotify).toHaveBeenCalledWith({
+        type: 'error',
+        message: 'common.imageUploader.uploadFromComputerUploadError',
+      })
+    })
+
+    it.each([true, 'cancelled'] as const)(
+      'sets failed re-upload progress and suppresses notification (%s)',
       (ipDenied) => {
-        const { result } = renderHook(() => useImageFiles())
-        const file = new File(['test'], 'test.png', { type: 'image/png' })
-        const imageFile = createImageFile({ _id: 'file-1', file, progress: -1 })
-
-        act(() => {
-          result.current.onUpload(imageFile)
-        })
-
-        act(() => {
-          result.current.onReUpload('file-1')
-        })
-
-        const uploadCall = mockImageUpload.mock.calls[0]![0]
-
-        act(() => {
-          uploadCall.onErrorCallback(createUploadError(ipDenied))
-        })
-
+        const result = reUploadWithError(ipDenied)
         expect(result.current.files[0]!.progress).toBe(-1)
-        if (ipDenied) expect(mockNotify).not.toHaveBeenCalled()
-        else
-          expect(mockNotify).toHaveBeenCalledWith({
-            type: 'error',
-            message: 'common.imageUploader.uploadFromComputerUploadError',
-          })
+        expect(mockNotify).not.toHaveBeenCalled()
       },
     )
   })
@@ -349,30 +357,39 @@ describe('useLocalFileUploader', () => {
     )
   })
 
-  it.each([false, true, 'cancelled'] as const)(
-    'sets failed local upload progress and suppresses IP denial or cancellation (%s)',
+  async function localUploadWithError(ipDenied: boolean | 'cancelled') {
+    const onUpload = vi.fn()
+    const { result } = renderHook(() => useLocalFileUploader({ onUpload }))
+
+    const file = new File(['test'], 'test.png', { type: 'image/png' })
+
+    act(() => {
+      result.current.handleLocalFileUpload(file)
+    })
+
+    await vi.waitFor(() => {
+      expect(mockImageUpload).toHaveBeenCalled()
+    })
+
+    const uploadCall = mockImageUpload.mock.calls[0]![0]
+
+    act(() => {
+      uploadCall.onErrorCallback(createUploadError(ipDenied))
+    })
+    return onUpload
+  }
+
+  it('sets failed local upload progress and notifies on generic error', async () => {
+    const onUpload = await localUploadWithError(false)
+    expect(mockNotify).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }))
+    expect(onUpload).toHaveBeenCalledWith(expect.objectContaining({ progress: -1 }))
+  })
+
+  it.each([true, 'cancelled'] as const)(
+    'sets failed local upload progress and suppresses notification (%s)',
     async (ipDenied) => {
-      const onUpload = vi.fn()
-      const { result } = renderHook(() => useLocalFileUploader({ onUpload }))
-
-      const file = new File(['test'], 'test.png', { type: 'image/png' })
-
-      act(() => {
-        result.current.handleLocalFileUpload(file)
-      })
-
-      await vi.waitFor(() => {
-        expect(mockImageUpload).toHaveBeenCalled()
-      })
-
-      const uploadCall = mockImageUpload.mock.calls[0]![0]
-
-      act(() => {
-        uploadCall.onErrorCallback(createUploadError(ipDenied))
-      })
-
-      if (ipDenied) expect(mockNotify).not.toHaveBeenCalled()
-      else expect(mockNotify).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }))
+      const onUpload = await localUploadWithError(ipDenied)
+      expect(mockNotify).not.toHaveBeenCalled()
       expect(onUpload).toHaveBeenCalledWith(expect.objectContaining({ progress: -1 }))
     },
   )

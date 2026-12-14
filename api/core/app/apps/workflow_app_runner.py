@@ -1,13 +1,21 @@
 import logging
 import time
-from collections.abc import Mapping, Sequence
-from typing import Any, cast
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, cast
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
+from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.entities.agent_strategy import AgentStrategyInfo
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, build_dify_run_context
+from core.app.entities.app_invoke_entities import (
+    AdvancedChatAppGenerateEntity,
+    InvokeFrom,
+    UserFrom,
+    WorkflowAppGenerateEntity,
+    build_dify_run_context,
+)
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     NodeExecutionSnapshot,
@@ -35,8 +43,9 @@ from core.app.entities.queue_entities import (
     QueueWorkflowStartedEvent,
     QueueWorkflowSucceededEvent,
 )
+from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.credit_usage import CreditUsageAppType
-from core.rag.entities import RetrievalSourceMetadata
+from core.repositories.human_input_repository import HumanInputFormRecord
 from core.workflow.agent_log_events import NodeRunAgentLogEvent
 from core.workflow.node_factory import (
     DifyGraphInitContext,
@@ -44,6 +53,7 @@ from core.workflow.node_factory import (
     get_default_root_node_id,
     resolve_workflow_node_class,
 )
+from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input.boundary import resolve_human_input_node_id
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, PauseReason
@@ -94,23 +104,21 @@ from graphon.engine_events import (
 )
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDict
-from graphon.entities.pause_reason import HitlRequired
-from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
+from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey, WorkflowType
 from graphon.graph import Graph
 from graphon.graph.scoping import resolve_container_id
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_into_variable_pool
 from graphon.variables.factory import build_segment
-from models.human_input_contracts import HumanInputFormRecord
 from models.workflow import Workflow
-from services.human_input.ports import HumanInputFormReader
-from services.workflow.execution.contracts import (
-    PreparedWorkflowRun,
-    WorkflowRunDriver,
-    WorkflowRunEntry,
-)
+from services.knowledge.entities.citation import RetrievalSourceMetadata
+from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_node_variables import load_additional_node_variables
 from tasks.mail_human_input_delivery_task import dispatch_human_input_form_delivery_task
+
+if TYPE_CHECKING:
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
 
@@ -142,12 +150,26 @@ class _WorkflowGraphNodeConfig(BaseModel):
 
 
 class _WorkflowGraphEdgeConfig(BaseModel):
-    """Top-level edge wrapper used for selecting a single-node subgraph."""
+    """Top-level edge wrapper translating editor default handles for Graphon."""
 
     source: str | None = None
     target: str | None = None
 
     model_config = ConfigDict(extra="allow", strict=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_default_source_handle(cls, value: object) -> object:
+        """Copy editor edges with an empty default handle to Graphon's ``source``.
+
+        Preconditions: value is an unvalidated persisted edge payload.
+        Postconditions: empty editor handles use the engine's success path;
+        named handles and the original payload remain unchanged. Other invalid
+        values retain the existing model/graph validation failures.
+        """
+        if isinstance(value, Mapping) and value.get("sourceHandle") == "":
+            return {**value, "sourceHandle": "source"}
+        return value
 
 
 class _WorkflowGraphConfig(BaseModel):
@@ -175,34 +197,46 @@ def _merge_container_metadata(
     return {**lifecycle_metadata, **node_metadata}
 
 
+@dataclass(frozen=True, slots=True)
+class PreparedWorkflowRun:
+    """Prepared engine and workflow facts handed to the persistence-owning orchestrator."""
+
+    entry: WorkflowEntry
+    workflow_type: WorkflowType
+    workflow_version: str
+    generate_entity: AdvancedChatAppGenerateEntity | WorkflowAppGenerateEntity
+    application_layers: Sequence[Layer]
+    """Layers that also receive terminal failures raised after the engine closes."""
+
+
+type WorkflowRunDriver = Callable[
+    [
+        WorkflowBasedAppRunner,
+        PauseStateLayerConfig | None,
+        WorkflowExecutionRepository,
+        WorkflowNodeExecutionRepository,
+    ],
+    None,
+]
+
+
 class WorkflowBasedAppRunner:
     def __init__(
         self,
         *,
         queue_manager: AppQueueManager,
+        knowledge_retrieval: "KnowledgeRetriever",
         variable_loader: VariableLoader = DUMMY_VARIABLE_LOADER,
         app_id: str,
         graph_engine_layers: Sequence[Layer] = (),
         execution_driver: WorkflowRunDriver | None = None,
-        human_form_reader: HumanInputFormReader | None = None,
     ):
         self._queue_manager = queue_manager
+        self._knowledge_retrieval = knowledge_retrieval
         self._variable_loader = variable_loader
         self._app_id = app_id
         self._graph_engine_layers = graph_engine_layers
         self._execution_driver = execution_driver
-        self._human_form_reader = human_form_reader
-
-    @property
-    def human_form_reader(self) -> HumanInputFormReader:
-        """Return the injected reader, with a legacy fallback during runner migration."""
-        reader = self._human_form_reader
-        if reader is None:
-            from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
-
-            reader = HumanInputFormSubmissionRepository()
-            self._human_form_reader = reader
-        return reader
 
     def prepare(self) -> PreparedWorkflowRun | None:
         raise NotImplementedError
@@ -226,6 +260,7 @@ class WorkflowBasedAppRunner:
         root_node_id: str | None = None,
         app_type: CreditUsageAppType | None = None,
         trace_session_id: str | None = None,
+        connection_context: ConnectionExecutionContext | None = None,
         capture_agent_evaluation_trace: bool = False,
     ) -> Graph:
         """
@@ -235,6 +270,7 @@ class WorkflowBasedAppRunner:
 
         # Create explicit graph init context for Graph.init.
         run_context = build_dify_run_context(
+            connection_context=connection_context,
             tenant_id=tenant_id or "",
             app_id=self._app_id,
             user_id=user_id,
@@ -245,6 +281,8 @@ class WorkflowBasedAppRunner:
             capture_agent_evaluation_trace=capture_agent_evaluation_trace,
         )
         graph_init_context = DifyGraphInitContext(
+            knowledge_retrieval=self._knowledge_retrieval,
+            knowledge_index_files=build_knowledge_index_files(),
             execution_driver=self._execution_driver,
             workflow_id=workflow_id,
             graph_config=graph_config,
@@ -420,6 +458,8 @@ class WorkflowBasedAppRunner:
             trace_session_id=trace_session_id,
         )
         graph_init_context = DifyGraphInitContext(
+            knowledge_retrieval=self._knowledge_retrieval,
+            knowledge_index_files=build_knowledge_index_files(),
             execution_driver=self._execution_driver,
             workflow_id=workflow.id,
             graph_config=graph_config,
@@ -525,7 +565,8 @@ class WorkflowBasedAppRunner:
 
     def publish_human_input_results(
         self,
-        workflow_entry: WorkflowRunEntry,
+        workflow_entry: WorkflowEntry,
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         pending_forms: Mapping[str, HitlRequired],
         forms: Mapping[str, HumanInputFormRecord],
         published_form_ids: set[str],
@@ -553,14 +594,7 @@ class WorkflowBasedAppRunner:
                 )
                 if action is None:
                     raise ValueError(f"Submitted human input form has no matching action: {form_id}")
-                from core.workflow.node_runtime import DifyHumanInputNodeRuntime, resolve_dify_run_context
-
-                run_context = resolve_dify_run_context(workflow_entry.graph_engine.graph.root_node.run_context)
-                restored_data = DifyHumanInputNodeRuntime(run_context).restore_submitted_data(
-                    inputs=form.definition.inputs,
-                    submitted_data=form.submitted_data or {},
-                )
-                submitted_data = {name: build_segment(value) for name, value in restored_data.items()}
+                submitted_data = {name: build_segment(value) for name, value in (form.submitted_data or {}).items()}
                 self._publish_event(
                     QueueHumanInputFormFilledEvent(
                         form_id=form_id,
@@ -582,7 +616,7 @@ class WorkflowBasedAppRunner:
 
     def handle_event(
         self,
-        workflow_entry: WorkflowRunEntry,
+        workflow_entry: WorkflowEntry,
         event: EngineEvent,
         *,
         node_run_index: int = 1,
@@ -592,6 +626,9 @@ class WorkflowBasedAppRunner:
     ) -> None:
         """
         Project ordered engine events without reinterpreting Graphon's failure strategy or terminal cause.
+
+        Reply text is published from stream chunks; node completion publishes execution results.
+        The input events must have passed through Graphon's response stream filter.
         :param workflow_entry: workflow entry
         :param event: event
         """
@@ -739,17 +776,6 @@ class WorkflowBasedAppRunner:
                     outputs=node_run_result.outputs,
                 )
                 execution_metadata = node_run_result.metadata
-                if event.node_type == BuiltinNodeTypes.ANSWER and (iteration_id or loop_id):
-                    answer = outputs.get("answer")
-                    if isinstance(answer, str) and answer:
-                        self._publish_event(
-                            QueueTextChunkEvent(
-                                text=answer,
-                                from_variable_selector=[event.node_id, "answer"],
-                                in_iteration_id=iteration_id,
-                                in_loop_id=loop_id,
-                            )
-                        )
                 self._publish_event(
                     QueueNodeSucceededEvent(
                         node_execution_id=event.id,

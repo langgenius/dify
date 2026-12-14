@@ -8,7 +8,7 @@ import type { CrawlResultItem, DocumentItem, CustomFile as File } from '@/models
 import type { OnlineDriveFile } from '@/models/pipeline'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useRef } from 'react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import {
   isPipelineProcessingRun,
   selectPreviewRunEstimate,

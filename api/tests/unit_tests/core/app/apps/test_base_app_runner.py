@@ -2,15 +2,14 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from decimal import Decimal
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import event, func, select
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.entities import (
     AdvancedChatMessageEntity,
@@ -18,6 +17,7 @@ from core.app.app_config.entities import (
     AdvancedCompletionPromptTemplateEntity,
     PromptTemplateEntity,
 )
+from core.app.apps.base_app_runner import AppRunner
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import (
@@ -30,6 +30,7 @@ from core.app.entities.queue_entities import (
     QueueAgentMessageEvent,
     QueueLLMChunkEvent,
     QueueMessageEndEvent,
+    QueueMessageFileEvent,
 )
 from graphon.file import FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
@@ -41,38 +42,15 @@ from graphon.model_runtime.entities.message_entities import (
 )
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelPropertyKey
 from graphon.model_runtime.errors.invoke import InvokeBadRequestError
-from models.enums import ConversationFromSource, CreatorUserRole
-from models.model import App, AppMode, MessageFile
+from models.enums import CreatorUserRole
+from models.model import App, AppMode, Message, MessageFile
 from models.tools import ToolFile
-from services.app.generation.adapters.base_runner import AppRunner
-from tests.helpers.unit.model_factories import make_app, make_conversation, make_message
 
 """Test multimodal image output handling in BaseAppRunner."""
 
 
 class TestBaseAppRunnerMultimodal:
     """Test that BaseAppRunner correctly handles multimodal image content."""
-
-    @pytest.fixture(autouse=True)
-    def message_owner(self, sqlite_session: Session, mock_tenant_id: str, mock_message_id: str) -> None:
-        sqlite_session.add_all(
-            [
-                make_app(tenant_id=mock_tenant_id),
-                make_conversation(inputs={}, from_source=ConversationFromSource.API),
-                make_message(
-                    message_id=mock_message_id,
-                    inputs={},
-                    query="hi",
-                    answer="",
-                    message={},
-                    message_unit_price=Decimal(0),
-                    answer_unit_price=Decimal(0),
-                    currency="USD",
-                    from_source=ConversationFromSource.API,
-                ),
-            ]
-        )
-        sqlite_session.commit()
 
     @pytest.fixture
     def mock_user_id(self):
@@ -118,8 +96,6 @@ class TestBaseAppRunnerMultimodal:
         mock_queue_manager,
         tool_file,
         sqlite_session: Session,
-        *,
-        app_records,
     ):
         """Test handling image from URL."""
         # Arrange
@@ -130,13 +106,14 @@ class TestBaseAppRunnerMultimodal:
             mime_type="image/png",
         )
 
-        with patch("services.app.generation.adapters.base_runner.ToolFileManager", autospec=True) as mock_mgr_class:
+        with patch("core.app.apps.base_app_runner.ToolFileManager", autospec=True) as mock_mgr_class:
             # Setup mock tool file manager
             mock_mgr = MagicMock()
             mock_mgr.create_file_by_url.return_value = tool_file
             mock_mgr_class.return_value = mock_mgr
 
-            message_file_id = AppRunner(records=app_records)._handle_multimodal_image_content(
+            message_file_id = AppRunner()._handle_multimodal_image_content(
+                session=sqlite_session,
                 content=content,
                 message_id=mock_message_id,
                 user_id=mock_user_id,
@@ -168,8 +145,6 @@ class TestBaseAppRunnerMultimodal:
         mock_queue_manager,
         tool_file,
         sqlite_session: Session,
-        *,
-        app_records,
     ):
         """Test handling image from base64 data."""
         # Arrange
@@ -185,13 +160,14 @@ class TestBaseAppRunnerMultimodal:
             mime_type="image/png",
         )
 
-        with patch("services.app.generation.adapters.base_runner.ToolFileManager", autospec=True) as mock_mgr_class:
+        with patch("core.app.apps.base_app_runner.ToolFileManager", autospec=True) as mock_mgr_class:
             # Setup mock tool file manager
             mock_mgr = MagicMock()
             mock_mgr.create_file_by_raw.return_value = tool_file
             mock_mgr_class.return_value = mock_mgr
 
-            message_file_id = AppRunner(records=app_records)._handle_multimodal_image_content(
+            message_file_id = AppRunner()._handle_multimodal_image_content(
+                session=sqlite_session,
                 content=content,
                 message_id=mock_message_id,
                 user_id=mock_user_id,
@@ -219,8 +195,6 @@ class TestBaseAppRunnerMultimodal:
         mock_queue_manager,
         tool_file,
         sqlite_session: Session,
-        *,
-        app_records,
     ):
         """Test handling image from base64 data with URI prefix."""
         # Arrange
@@ -234,13 +208,14 @@ class TestBaseAppRunnerMultimodal:
             mime_type="image/png",
         )
 
-        with patch("services.app.generation.adapters.base_runner.ToolFileManager", autospec=True) as mock_mgr_class:
+        with patch("core.app.apps.base_app_runner.ToolFileManager", autospec=True) as mock_mgr_class:
             # Setup mock tool file manager
             mock_mgr = MagicMock()
             mock_mgr.create_file_by_raw.return_value = tool_file
             mock_mgr_class.return_value = mock_mgr
 
-            message_file_id = AppRunner(records=app_records)._handle_multimodal_image_content(
+            message_file_id = AppRunner()._handle_multimodal_image_content(
+                session=sqlite_session,
                 content=content,
                 message_id=mock_message_id,
                 user_id=mock_user_id,
@@ -260,8 +235,6 @@ class TestBaseAppRunnerMultimodal:
         mock_message_id,
         mock_queue_manager,
         sqlite_session: Session,
-        *,
-        app_records,
     ):
         """Test handling image content without URL or base64 data."""
         # Arrange
@@ -272,8 +245,9 @@ class TestBaseAppRunnerMultimodal:
             mime_type="image/png",
         )
 
-        with patch("services.app.generation.adapters.base_runner.ToolFileManager", autospec=True) as mock_mgr_class:
-            result = AppRunner(records=app_records)._handle_multimodal_image_content(
+        with patch("core.app.apps.base_app_runner.ToolFileManager", autospec=True) as mock_mgr_class:
+            result = AppRunner()._handle_multimodal_image_content(
+                session=sqlite_session,
                 content=content,
                 message_id=mock_message_id,
                 user_id=mock_user_id,
@@ -293,8 +267,6 @@ class TestBaseAppRunnerMultimodal:
         mock_message_id,
         mock_queue_manager,
         sqlite_session: Session,
-        *,
-        app_records,
     ):
         """Test handling image content when an error occurs."""
         # Arrange
@@ -305,12 +277,13 @@ class TestBaseAppRunnerMultimodal:
             mime_type="image/png",
         )
 
-        with patch("services.app.generation.adapters.base_runner.ToolFileManager", autospec=True) as mock_mgr_class:
+        with patch("core.app.apps.base_app_runner.ToolFileManager", autospec=True) as mock_mgr_class:
             mock_mgr = MagicMock()
             mock_mgr.create_file_by_url.side_effect = Exception("Network error")
             mock_mgr_class.return_value = mock_mgr
 
-            result = AppRunner(records=app_records)._handle_multimodal_image_content(
+            result = AppRunner()._handle_multimodal_image_content(
+                session=sqlite_session,
                 content=content,
                 message_id=mock_message_id,
                 user_id=mock_user_id,
@@ -330,8 +303,6 @@ class TestBaseAppRunnerMultimodal:
         mock_queue_manager,
         tool_file,
         sqlite_session: Session,
-        *,
-        app_records,
     ):
         """Test that debugger mode sets correct created_by_role."""
         # Arrange
@@ -343,12 +314,13 @@ class TestBaseAppRunnerMultimodal:
         )
         mock_queue_manager.invoke_from = InvokeFrom.DEBUGGER
 
-        with patch("services.app.generation.adapters.base_runner.ToolFileManager", autospec=True) as mock_mgr_class:
+        with patch("core.app.apps.base_app_runner.ToolFileManager", autospec=True) as mock_mgr_class:
             mock_mgr = MagicMock()
             mock_mgr.create_file_by_url.return_value = tool_file
             mock_mgr_class.return_value = mock_mgr
 
-            message_file_id = AppRunner(records=app_records)._handle_multimodal_image_content(
+            message_file_id = AppRunner()._handle_multimodal_image_content(
+                session=sqlite_session,
                 content=content,
                 message_id=mock_message_id,
                 user_id=mock_user_id,
@@ -368,8 +340,6 @@ class TestBaseAppRunnerMultimodal:
         mock_queue_manager,
         tool_file,
         sqlite_session: Session,
-        *,
-        app_records,
     ):
         """Test that service API mode sets correct created_by_role."""
         # Arrange
@@ -381,12 +351,13 @@ class TestBaseAppRunnerMultimodal:
         )
         mock_queue_manager.invoke_from = InvokeFrom.SERVICE_API
 
-        with patch("services.app.generation.adapters.base_runner.ToolFileManager", autospec=True) as mock_mgr_class:
+        with patch("core.app.apps.base_app_runner.ToolFileManager", autospec=True) as mock_mgr_class:
             mock_mgr = MagicMock()
             mock_mgr.create_file_by_url.return_value = tool_file
             mock_mgr_class.return_value = mock_mgr
 
-            message_file_id = AppRunner(records=app_records)._handle_multimodal_image_content(
+            message_file_id = AppRunner()._handle_multimodal_image_content(
+                session=sqlite_session,
                 content=content,
                 message_id=mock_message_id,
                 user_id=mock_user_id,
@@ -456,10 +427,8 @@ class _ClosableStream:
 
 
 class TestAppRunner:
-    def test_recalc_llm_max_tokens_updates_parameters(self, monkeypatch: pytest.MonkeyPatch, *, app_records):
-        runner = AppRunner(
-            records=app_records,
-        )
+    def test_recalc_llm_max_tokens_updates_parameters(self, monkeypatch: pytest.MonkeyPatch):
+        runner = AppRunner()
 
         model_schema = AIModelEntity.model_construct(
             model_properties={ModelPropertyKey.CONTEXT_SIZE: 100},
@@ -473,7 +442,7 @@ class TestAppRunner:
         )
 
         monkeypatch.setattr(
-            "services.app.generation.adapters.base_runner.ModelInstance",
+            "core.app.apps.base_app_runner.ModelInstance",
             lambda provider_model_bundle, model: _TokenCountingModel(80),
         )
 
@@ -481,12 +450,8 @@ class TestAppRunner:
 
         assert model_config.parameters["max_tokens"] == 20
 
-    def test_recalc_llm_max_tokens_returns_minus_one_when_no_context(
-        self, monkeypatch: pytest.MonkeyPatch, *, app_records
-    ):
-        runner = AppRunner(
-            records=app_records,
-        )
+    def test_recalc_llm_max_tokens_returns_minus_one_when_no_context(self, monkeypatch: pytest.MonkeyPatch):
+        runner = AppRunner()
 
         model_schema = AIModelEntity.model_construct(
             model_properties={},
@@ -500,16 +465,14 @@ class TestAppRunner:
         )
 
         monkeypatch.setattr(
-            "services.app.generation.adapters.base_runner.ModelInstance",
+            "core.app.apps.base_app_runner.ModelInstance",
             lambda provider_model_bundle, model: _TokenCountingModel(10),
         )
 
         assert runner.recalc_llm_max_tokens(model_config, prompt_messages=[]) == -1
 
-    def test_direct_output_streaming_publishes_chunks_and_end(self, *, app_records):
-        runner = AppRunner(
-            records=app_records,
-        )
+    def test_direct_output_streaming_publishes_chunks_and_end(self):
+        runner = AppRunner()
         queue = _queue_manager()
         model_config = ModelConfigWithCredentialsEntity.model_construct(model="mock")
         app_generate_entity = EasyUIBasedAppGenerateEntity.model_construct(model_conf=model_config, stream=True)
@@ -526,10 +489,8 @@ class TestAppRunner:
         assert any(isinstance(event, QueueLLMChunkEvent) for event in events)
         assert isinstance(events[-1], QueueMessageEndEvent)
 
-    def test_handle_invoke_result_direct_publishes_end_event(self, *, app_records):
-        runner = AppRunner(
-            records=app_records,
-        )
+    def test_handle_invoke_result_direct_publishes_end_event(self):
+        runner = AppRunner()
         queue = _queue_manager()
         llm_result = LLMResult(
             model="mock",
@@ -546,10 +507,8 @@ class TestAppRunner:
 
         assert isinstance(_published_events(queue)[-1], QueueMessageEndEvent)
 
-    def test_handle_invoke_result_invalid_type_raises(self, *, app_records):
-        runner = AppRunner(
-            records=app_records,
-        )
+    def test_handle_invoke_result_invalid_type_raises(self):
+        runner = AppRunner()
         queue = _queue_manager()
 
         with pytest.raises(NotImplementedError):
@@ -559,10 +518,8 @@ class TestAppRunner:
                 stream=True,
             )
 
-    def test_organize_prompt_messages_simple_template(self, monkeypatch: pytest.MonkeyPatch, *, app_records):
-        runner = AppRunner(
-            records=app_records,
-        )
+    def test_organize_prompt_messages_simple_template(self, monkeypatch: pytest.MonkeyPatch):
+        runner = AppRunner()
         model_config = ModelConfigWithCredentialsEntity.model_construct(mode="chat", stop=["STOP"])
         prompt_template_entity = PromptTemplateEntity(
             prompt_type=PromptTemplateEntity.PromptType.SIMPLE,
@@ -570,7 +527,7 @@ class TestAppRunner:
         )
 
         monkeypatch.setattr(
-            "services.app.generation.adapters.base_runner.SimplePromptTransform.get_prompt",
+            "core.app.apps.base_app_runner.SimplePromptTransform.get_prompt",
             lambda self, **kwargs: (["simple-message"], ["simple-stop"]),
         )
 
@@ -586,12 +543,8 @@ class TestAppRunner:
         assert prompt_messages == ["simple-message"]
         assert stop == ["simple-stop"]
 
-    def test_organize_prompt_messages_advanced_completion_template(
-        self, monkeypatch: pytest.MonkeyPatch, *, app_records
-    ):
-        runner = AppRunner(
-            records=app_records,
-        )
+    def test_organize_prompt_messages_advanced_completion_template(self, monkeypatch: pytest.MonkeyPatch):
+        runner = AppRunner()
         model_config = ModelConfigWithCredentialsEntity.model_construct(mode="completion", stop=["<END>"])
         captured: dict[str, object] = {}
         prompt_template_entity = PromptTemplateEntity(
@@ -606,9 +559,7 @@ class TestAppRunner:
             captured.update(kwargs)
             return ["advanced-completion-message"]
 
-        monkeypatch.setattr(
-            "services.app.generation.adapters.base_runner.AdvancedPromptTransform.get_prompt", _fake_advanced_prompt
-        )
+        monkeypatch.setattr("core.app.apps.base_app_runner.AdvancedPromptTransform.get_prompt", _fake_advanced_prompt)
 
         prompt_messages, stop = runner.organize_prompt_messages(
             app_record=App(mode=AppMode.CHAT.value),
@@ -625,10 +576,8 @@ class TestAppRunner:
         assert memory_config.role_prefix.user == "U"
         assert memory_config.role_prefix.assistant == "A"
 
-    def test_organize_prompt_messages_advanced_chat_template(self, monkeypatch: pytest.MonkeyPatch, *, app_records):
-        runner = AppRunner(
-            records=app_records,
-        )
+    def test_organize_prompt_messages_advanced_chat_template(self, monkeypatch: pytest.MonkeyPatch):
+        runner = AppRunner()
         model_config = ModelConfigWithCredentialsEntity.model_construct(mode="chat", stop=["<END>"])
         captured: dict[str, object] = {}
         prompt_template_entity = PromptTemplateEntity(
@@ -645,9 +594,7 @@ class TestAppRunner:
             captured.update(kwargs)
             return ["advanced-chat-message"]
 
-        monkeypatch.setattr(
-            "services.app.generation.adapters.base_runner.AdvancedPromptTransform.get_prompt", _fake_advanced_prompt
-        )
+        monkeypatch.setattr("core.app.apps.base_app_runner.AdvancedPromptTransform.get_prompt", _fake_advanced_prompt)
 
         prompt_messages, stop = runner.organize_prompt_messages(
             app_record=App(mode=AppMode.CHAT.value),
@@ -662,10 +609,8 @@ class TestAppRunner:
         assert stop == ["<END>"]
         assert len(captured["prompt_template"]) == 2
 
-    def test_organize_prompt_messages_advanced_missing_templates_raise(self, *, app_records):
-        runner = AppRunner(
-            records=app_records,
-        )
+    def test_organize_prompt_messages_advanced_missing_templates_raise(self):
+        runner = AppRunner()
 
         with pytest.raises(InvokeBadRequestError, match="Advanced completion prompt template is required"):
             runner.organize_prompt_messages(
@@ -685,12 +630,8 @@ class TestAppRunner:
                 files=[],
             )
 
-    def test_handle_invoke_result_stream_routes_chunks_and_builds_message(
-        self, caplog: pytest.LogCaptureFixture, *, app_records
-    ):
-        runner = AppRunner(
-            records=app_records,
-        )
+    def test_handle_invoke_result_stream_routes_chunks_and_builds_message(self, caplog: pytest.LogCaptureFixture):
+        runner = AppRunner()
         queue = _queue_manager()
 
         image_content = ImagePromptMessageContent(
@@ -712,7 +653,7 @@ class TestAppRunner:
                 ),
             )
 
-        with caplog.at_level(logging.WARNING, logger="services.app.generation.adapters.base_runner"):
+        with caplog.at_level(logging.WARNING, logger="core.app.apps.base_app_runner"):
             runner._handle_invoke_result(
                 invoke_result=_stream(),
                 queue_manager=queue,
@@ -727,11 +668,9 @@ class TestAppRunner:
         assert "Received multimodal output but missing required parameters" in caplog.messages
 
     def test_handle_invoke_result_stream_agent_mode_handles_multimodal_errors(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, *, app_records
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ):
-        runner = AppRunner(
-            records=app_records,
-        )
+        runner = AppRunner()
         queue = _queue_manager()
 
         def raise_multimodal_error(**kwargs):
@@ -764,7 +703,7 @@ class TestAppRunner:
                 ),
             )
 
-        with caplog.at_level(logging.ERROR, logger="services.app.generation.adapters.base_runner"):
+        with caplog.at_level(logging.ERROR, logger="core.app.apps.base_app_runner"):
             runner._handle_invoke_result_stream(
                 invoke_result=_stream(),
                 queue_manager=queue,
@@ -780,12 +719,67 @@ class TestAppRunner:
         assert events[-1].llm_result.usage == usage
         assert "Failed to handle multimodal image output" in caplog.messages
 
-    def test_handle_invoke_result_stream_closes_generator_when_stopped(
-        self, monkeypatch: pytest.MonkeyPatch, *, app_records
+    def test_handle_invoke_result_stream_commits_message_file_before_publish(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session_factory: sessionmaker[Session],
     ):
-        runner = AppRunner(
-            records=app_records,
+        runner = AppRunner()
+        monkeypatch.setattr(
+            runner,
+            "_handle_multimodal_image_content",
+            lambda **kwargs: "message-file-1",
         )
+        events: list[str] = []
+
+        def record_commit(session: Session) -> None:
+            events.append("commit")
+
+        event.listen(sqlite_session_factory.class_, "after_commit", record_commit)
+        queue = _queue_manager()
+        original_publish = queue.publish
+
+        def publish(event, pub_from):
+            if isinstance(event, QueueMessageFileEvent):
+                events.append("publish")
+            original_publish(event, pub_from)
+
+        queue.publish = publish
+
+        def stream():
+            yield LLMResultChunk(
+                model="model",
+                prompt_messages=[AssistantPromptMessage(content="prompt")],
+                delta=LLMResultChunkDelta(
+                    index=0,
+                    message=AssistantPromptMessage(
+                        content=[
+                            ImagePromptMessageContent(
+                                url="https://example.com/image.png",
+                                format="png",
+                                mime_type="image/png",
+                            )
+                        ]
+                    ),
+                ),
+            )
+
+        try:
+            runner._handle_invoke_result_stream(
+                invoke_result=stream(),
+                queue_manager=queue,
+                agent=False,
+                message_id="message-1",
+                user_id="user-1",
+                tenant_id="tenant-1",
+            )
+        finally:
+            event.remove(sqlite_session_factory.class_, "after_commit", record_commit)
+
+        assert events == ["commit", "publish"]
+
+    def test_handle_invoke_result_stream_closes_generator_when_stopped(self, monkeypatch: pytest.MonkeyPatch):
+        runner = AppRunner()
         chunk = LLMResultChunk(
             model="stream-model",
             prompt_messages=[AssistantPromptMessage(content="prompt")],
@@ -806,10 +800,11 @@ class TestAppRunner:
         assert stream.closed is True
 
     @pytest.mark.parametrize("sqlite_session", [(MessageFile,)], indirect=True)
-    def test_handle_multimodal_image_content_fallback_return_branch(self, sqlite_session: Session, *, app_records):
-        runner = AppRunner(
-            records=app_records,
-        )
+    def test_handle_multimodal_image_content_fallback_return_branch(
+        self,
+        sqlite_session: Session,
+    ):
+        runner = AppRunner()
 
         class _ToggleBool:
             def __init__(self, values: list[bool]):
@@ -831,6 +826,7 @@ class TestAppRunner:
         queue_manager = _queue_manager()
 
         runner._handle_multimodal_image_content(
+            session=sqlite_session,
             content=content,
             message_id="message-id",
             user_id="user-id",
@@ -841,10 +837,10 @@ class TestAppRunner:
         message_file_count = sqlite_session.scalar(select(func.count()).select_from(MessageFile))
         assert message_file_count == 0
 
-    def test_fill_in_inputs_from_external_data_tools(self, monkeypatch: pytest.MonkeyPatch, app_records):
-        runner = AppRunner(records=app_records)
+    def test_fill_in_inputs_from_external_data_tools(self, monkeypatch: pytest.MonkeyPatch):
+        runner = AppRunner()
         monkeypatch.setattr(
-            "services.app.generation.adapters.base_runner.ExternalDataFetch.fetch",
+            "core.app.apps.base_app_runner.ExternalDataFetch.fetch",
             lambda self, tenant_id, app_id, external_data_tools, inputs, query: {"foo": "bar"},
         )
 
@@ -858,17 +854,15 @@ class TestAppRunner:
 
         assert result == {"foo": "bar"}
 
-    def test_moderation_for_inputs_returns_result(self, monkeypatch: pytest.MonkeyPatch, *, app_records):
-        runner = AppRunner(
-            records=app_records,
-        )
+    def test_moderation_for_inputs_returns_result(self, monkeypatch: pytest.MonkeyPatch):
+        runner = AppRunner()
         moderation_calls: list[dict[str, object]] = []
 
         def check(self: object, **kwargs: object) -> tuple[bool, dict[str, object], str]:
             moderation_calls.append(kwargs)
             return True, {}, ""
 
-        monkeypatch.setattr("services.app.generation.adapters.base_runner.InputModeration.check", check)
+        monkeypatch.setattr("core.app.apps.base_app_runner.InputModeration.check", check)
         trace_scope = TraceScope(
             emitter=_TraceRecorder(),
             tenant_id="tenant",
@@ -910,3 +904,26 @@ class TestAppRunner:
                 "platform_owned": False,
             }
         ]
+
+    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+    def test_query_app_annotations_to_reply(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+    ):
+        runner = AppRunner()
+        monkeypatch.setattr(
+            "core.app.apps.base_app_runner.AnnotationReplyFeature.query",
+            lambda self, app_record, message, query, user_id, invoke_from, session: "reply",
+        )
+
+        response = runner.query_app_annotations_to_reply(
+            app_record=App(),
+            message=Message(),
+            query="hello",
+            user_id="user",
+            invoke_from=InvokeFrom.WEB_APP,
+            session=sqlite_session,
+        )
+
+        assert response == "reply"

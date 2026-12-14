@@ -172,7 +172,7 @@ describe('TriggerAccessPointCard', () => {
       screen.getByText('appOverview.overview.triggerInfo.triggerStatusDescription'),
     ).toBeInTheDocument()
     const learnLink = screen.getByRole('link', {
-      name: 'appOverview.overview.triggerInfo.learnAboutTriggers',
+      name: 'appOverview.overview.triggerInfo.learnAboutTriggers common.operation.opensInNewTab',
     })
     expect(learnLink).toHaveAttribute(
       'href',

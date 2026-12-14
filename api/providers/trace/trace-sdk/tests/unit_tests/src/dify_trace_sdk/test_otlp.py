@@ -11,7 +11,10 @@ from dify_trace_sdk.errors import (
 )
 from dify_trace_sdk.otlp import encode_trace, export_otlp_grpc, post_otlp, read_otlp_ack
 from dify_trace_sdk.testing import RecordingEgress, message_trace, response, tool_fragment
-from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceResponse
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
+    ExportTraceServiceRequest,
+    ExportTraceServiceResponse,
+)
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2_grpc import add_TraceServiceServicer_to_server
 
 
@@ -50,9 +53,9 @@ class _Collector:
     """An in-process OTLP collector; gRPC dispatches to ``Export`` by name."""
 
     def __init__(self) -> None:
-        self.received = []
+        self.received: list[tuple[ExportTraceServiceRequest, dict[str, str | bytes]]] = []
 
-    def Export(self, request, context):  # noqa: N802 - gRPC method name
+    def Export(self, request: ExportTraceServiceRequest, context: grpc.ServicerContext) -> ExportTraceServiceResponse:  # noqa: N802 - gRPC method name
         self.received.append((request, dict(context.invocation_metadata())))
         return ExportTraceServiceResponse()
 

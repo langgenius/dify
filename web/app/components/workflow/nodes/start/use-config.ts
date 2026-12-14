@@ -124,7 +124,7 @@ const useConfig = (id: string, payload: StartNodeType) => {
       setInputs(newInputs)
       return true
     },
-    [inputs, setInputs],
+    [inputs, setInputs, t],
   )
   return {
     readOnly,

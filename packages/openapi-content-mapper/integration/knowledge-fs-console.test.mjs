@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test, antfu/no-import-dist -- Verify standalone Console imports with the built mapper and bundler. */
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -8,7 +7,6 @@ import { gzipSync } from 'node:zlib'
 import { build } from 'vite'
 import { loadConsoleDocument } from '../../contracts/scripts/compose-console-openapi.mjs'
 import { openapi } from '../dist/tooling/vite.js'
-/* oxlint-enable vitest/no-import-node-test, antfu/no-import-dist */
 
 const repository = resolve(import.meta.dirname, '../../..')
 

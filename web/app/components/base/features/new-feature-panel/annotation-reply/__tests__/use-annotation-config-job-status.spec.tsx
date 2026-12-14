@@ -3,8 +3,7 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import {
@@ -144,176 +143,254 @@ describe('annotation reply job status', () => {
     expect(updatedConfig).toEqual({ ...annotationConfig, enabled: false })
   })
 
-  it.each(['completed', 'error'])(
-    'shows read-only details until the disable job reports %s',
-    async (jobStatus) => {
-      vi.useRealTimers()
-      const user = userEvent.setup()
-      let resolveJob: (response: Response) => void
-      const status = new Promise<Response>((resolve) => {
-        resolveJob = resolve
-      })
-      const actions: string[] = []
-      globalThis.fetch = async (input) => {
-        const request = new Request(input)
-        const path = new URL(request.url).pathname
-        if (path.endsWith('/default-model')) return Response.json({ data: null })
-        if (path.includes('/workspaces/')) return Response.json({ data: [] })
-        if (request.method === 'POST') {
-          actions.push(path)
-          return Response.json({ job_id: 'test-job', job_status: 'waiting' })
-        }
-        return status
+  async function startDisableJobAndSettle(jobStatus: 'completed' | 'error') {
+    vi.useRealTimers()
+    const user = userEvent.setup()
+    let resolveJob: (response: Response) => void
+    const status = new Promise<Response>((resolve) => {
+      resolveJob = resolve
+    })
+    const actions: string[] = []
+    globalThis.fetch = async (input) => {
+      const request = new Request(input)
+      const path = new URL(request.url).pathname
+      if (path.endsWith('/default-model')) return Response.json({ data: null })
+      if (path.includes('/workspaces/')) return Response.json({ data: [] })
+      if (request.method === 'POST') {
+        actions.push(path)
+        return Response.json({ job_id: 'test-job', job_status: 'waiting' })
       }
-      const store = createFeaturesStore()
-      store.getState().setFeatures({
-        ...store.getState().features,
-        annotationReply: annotationConfig,
-      })
-      renderWithConsoleQuery(
+      return status
+    }
+    const store = createFeaturesStore()
+    store.getState().setFeatures({
+      ...store.getState().features,
+      annotationReply: annotationConfig,
+    })
+    renderWithConsoleQuery(
+      <PathnameContext value="/app/test-app/configuration">
+        <FeaturesContext value={store}>
+          <AnnotationReply />
+        </FeaturesContext>
+        <AppToaster timeout={0} />
+      </PathnameContext>,
+      { features: unlimitedAnnotationQuota },
+    )
+
+    const toggle = screen.getByRole('switch')
+    await user.hover(toggle)
+    expect(screen.getByRole('button', { name: 'common.operation.params' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'appDebug.feature.annotation.cacheManagement' }),
+    ).toHaveAttribute('href', '/app/test-app/annotations')
+    await user.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    expect(toggle).toHaveAttribute('aria-busy', 'true')
+    await user.unhover(toggle)
+    await user.hover(toggle)
+    expect(
+      screen.queryByRole('button', { name: 'common.operation.params' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'appDebug.feature.annotation.cacheManagement' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('0.9')).toBeInTheDocument()
+    expect(screen.getByText(embeddingModel.embedding_model_name)).toBeInTheDocument()
+    await user.click(toggle)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(actions).toEqual(['/console/api/apps/test-app/annotation-reply/disable'])
+
+    await act(async () => {
+      resolveJob!(Response.json({ job_status: jobStatus, error_msg: 'Vector index unavailable' }))
+    })
+
+    expect(toggle).not.toHaveAttribute('aria-disabled', 'true')
+    expect(toggle).not.toHaveAttribute('aria-busy', 'true')
+    return toggle
+  }
+
+  it('shows read-only details until the disable job reports completed', async () => {
+    const toggle = await startDisableJobAndSettle('completed')
+    expect(toggle).not.toBeChecked()
+  })
+
+  it('shows read-only details until the disable job reports error', async () => {
+    const toggle = await startDisableJobAndSettle('error')
+    expect(toggle).toBeChecked()
+    expect(screen.getAllByRole('dialog', { name: 'Vector index unavailable' })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'common.operation.params' })).not.toBeDisabled()
+    expect(
+      screen.getByRole('link', { name: 'appDebug.feature.annotation.cacheManagement' }),
+    ).toHaveAttribute('href', '/app/test-app/annotations')
+  })
+
+  async function startPendingAnnotationJob(
+    action: 'enable' | 'disable',
+    failedMethod: 'POST' | 'GET',
+  ) {
+    vi.useRealTimers()
+    const user = userEvent.setup()
+    const pending = createDeferred<Response>()
+    const requests: string[] = []
+    globalThis.fetch = async (input) => {
+      const request = new Request(input)
+      const path = new URL(request.url).pathname
+      requests.push(`${request.method} ${path}`)
+      if (request.method === failedMethod) return pending.promise
+      return Response.json({ job_id: 'test-job', job_status: 'waiting' })
+    }
+    const config = { ...annotationConfig, enabled: action === 'disable' }
+    const store = createFeaturesStore()
+    store.getState().setFeatures({ ...store.getState().features, annotationReply: config })
+    const queryClient = createConsoleQueryClient()
+    seedModelProviderQueries(queryClient, [
+      createModelCatalogFixture({
+        models: [
+          createCatalogModelFixture({
+            model: embeddingModel.embedding_model_name,
+            model_type: 'text-embedding',
+          }),
+        ],
+      }),
+    ])
+    renderWithConsoleQuery(
+      <NuqsTestingAdapter>
         <PathnameContext value="/app/test-app/configuration">
           <FeaturesContext value={store}>
             <AnnotationReply />
           </FeaturesContext>
           <AppToaster timeout={0} />
-        </PathnameContext>,
-        { features: unlimitedAnnotationQuota },
-      )
+        </PathnameContext>
+      </NuqsTestingAdapter>,
+      { queryClient, features: unlimitedAnnotationQuota },
+    )
 
-      const toggle = screen.getByRole('switch')
-      await user.hover(toggle)
-      expect(screen.getByRole('button', { name: 'common.operation.params' })).toBeInTheDocument()
-      expect(
-        screen.getByRole('link', { name: 'appDebug.feature.annotation.cacheManagement' }),
-      ).toHaveAttribute('href', '/app/test-app/annotations')
-      await user.click(toggle)
+    const toggle = screen.getByRole('switch')
+    await user.click(toggle)
+    return { user, toggle, pending, requests, config, store }
+  }
 
-      expect(toggle).toHaveAttribute('aria-disabled', 'true')
-      expect(toggle).toHaveAttribute('aria-busy', 'true')
-      await user.unhover(toggle)
-      await user.hover(toggle)
-      expect(
-        screen.queryByRole('button', { name: 'common.operation.params' }),
-      ).not.toBeInTheDocument()
-      expect(
-        screen.queryByRole('link', { name: 'appDebug.feature.annotation.cacheManagement' }),
-      ).not.toBeInTheDocument()
-      expect(screen.getByText('0.9')).toBeInTheDocument()
-      expect(screen.getByText(embeddingModel.embedding_model_name)).toBeInTheDocument()
-      await user.click(toggle)
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-      expect(actions).toEqual(['/console/api/apps/test-app/annotation-reply/disable'])
+  async function settleAndAssertAnnotationFailure(params: {
+    action: 'enable' | 'disable'
+    failedMethod: 'POST' | 'GET'
+    failure: 'network' | 'json' | 'proxy' | 'job'
+    expectedMessage: string
+    pending: ReturnType<typeof createDeferred<Response>>
+    control: HTMLElement
+    config: typeof annotationConfig
+    store: ReturnType<typeof createFeaturesStore>
+    toggle: HTMLElement
+    requests: string[]
+  }) {
+    const {
+      action,
+      failedMethod,
+      failure,
+      expectedMessage,
+      pending,
+      control,
+      config,
+      store,
+      toggle,
+      requests,
+    } = params
 
-      await act(async () => {
-        resolveJob!(Response.json({ job_status: jobStatus, error_msg: 'Vector index unavailable' }))
-      })
+    await act(async () => {
+      if (failure === 'network') pending.reject(new TypeError(expectedMessage))
+      else if (failure === 'json')
+        pending.resolve(
+          Response.json(
+            { code: 'internal_server_error', message: expectedMessage },
+            { status: 500 },
+          ),
+        )
+      else if (failure === 'proxy')
+        pending.resolve(
+          new Response('<html>upstream unavailable</html>', {
+            status: 502,
+            statusText: expectedMessage,
+            headers: { 'content-type': 'text/html' },
+          }),
+        )
+      else pending.resolve(Response.json({ job_status: 'error', error_msg: expectedMessage }))
+    })
 
-      expect(toggle).not.toHaveAttribute('aria-disabled', 'true')
-      expect(toggle).not.toHaveAttribute('aria-busy', 'true')
-      if (jobStatus === 'completed') {
-        expect(toggle).not.toBeChecked()
-      } else {
-        expect(toggle).toBeChecked()
-        expect(screen.getAllByRole('dialog', { name: 'Vector index unavailable' })).toHaveLength(1)
-        expect(screen.getByRole('button', { name: 'common.operation.params' })).not.toBeDisabled()
-        expect(
-          screen.getByRole('link', { name: 'appDebug.feature.annotation.cacheManagement' }),
-        ).toHaveAttribute('href', '/app/test-app/annotations')
-      }
-    },
-  )
+    const toastName = failure === 'network' ? /network error/ : expectedMessage
+    expect(await screen.findByRole('dialog', { name: toastName })).toBeVisible()
+    expect(screen.getAllByRole('dialog', { name: toastName })).toHaveLength(1)
+    expect(control).not.toHaveAttribute('aria-busy', 'true')
+    expect(control).not.toHaveAttribute('aria-disabled', 'true')
+    expect(store.getState().features.annotationReply).toEqual(config)
+    expect(toggle).toHaveAttribute('aria-checked', String(config.enabled))
+    expect(requests).toEqual([
+      `POST /console/api/apps/test-app/annotation-reply/${action}`,
+      ...(failedMethod === 'GET'
+        ? [`GET /console/api/apps/test-app/annotation-reply/${action}/status/test-job`]
+        : []),
+    ])
+  }
+
   it.each([
-    ['enable', 'POST', 'network', 'Failed to fetch'],
-    ['disable', 'POST', 'network', 'Failed to fetch'],
-    ['enable', 'GET', 'network', 'Failed to fetch'],
-    ['disable', 'GET', 'network', 'Failed to fetch'],
-    ['enable', 'POST', 'json', 'Broker unavailable'],
-    ['disable', 'GET', 'proxy', 'Bad Gateway'],
-    ['enable', 'GET', 'job', 'Vector index unavailable'],
+    ['POST', 'network', 'Failed to fetch'],
+    ['GET', 'network', 'Failed to fetch'],
+    ['POST', 'json', 'Broker unavailable'],
+    ['GET', 'job', 'Vector index unavailable'],
   ] as const)(
-    'shows one error and preserves config when %s %s fails with %s',
-    async (action, failedMethod, failure, expectedMessage) => {
-      vi.useRealTimers()
-      const user = userEvent.setup()
-      const pending = createDeferred<Response>()
-      const requests: string[] = []
-      globalThis.fetch = async (input) => {
-        const request = new Request(input)
-        const path = new URL(request.url).pathname
-        requests.push(`${request.method} ${path}`)
-        if (request.method === failedMethod) return pending.promise
-        return Response.json({ job_id: 'test-job', job_status: 'waiting' })
-      }
-      const config = { ...annotationConfig, enabled: action === 'disable' }
-      const store = createFeaturesStore()
-      store.getState().setFeatures({ ...store.getState().features, annotationReply: config })
-      const queryClient = createConsoleQueryClient()
-      seedModelProviderQueries(queryClient, [
-        createModelCatalogFixture({
-          models: [
-            createCatalogModelFixture({
-              model: embeddingModel.embedding_model_name,
-              model_type: 'text-embedding',
-            }),
-          ],
-        }),
-      ])
-      renderWithConsoleQuery(
-        <NuqsTestingAdapter>
-          <PathnameContext value="/app/test-app/configuration">
-            <FeaturesContext value={store}>
-              <AnnotationReply />
-            </FeaturesContext>
-            <AppToaster timeout={0} />
-          </PathnameContext>
-        </NuqsTestingAdapter>,
-        { queryClient, features: unlimitedAnnotationQuota },
+    'shows one error and preserves config when enable %s fails with %s',
+    async (failedMethod, failure, expectedMessage) => {
+      const { user, toggle, pending, requests, config, store } = await startPendingAnnotationJob(
+        'enable',
+        failedMethod,
       )
-
-      const toggle = screen.getByRole('switch')
-      await user.click(toggle)
-      const control =
-        action === 'enable' ? screen.getByRole('button', { name: /initSetup.confirmBtn/ }) : toggle
-      if (action === 'enable') await user.click(control)
+      const control = screen.getByRole('button', { name: /initSetup.confirmBtn/ })
+      await user.click(control)
       await waitFor(() => expect(requests).toHaveLength(failedMethod === 'POST' ? 1 : 2))
       expect(control).toHaveAttribute('aria-disabled', 'true')
-      if (action === 'disable') expect(control).toHaveAttribute('aria-busy', 'true')
 
-      await act(async () => {
-        if (failure === 'network') pending.reject(new TypeError(expectedMessage))
-        else if (failure === 'json')
-          pending.resolve(
-            Response.json(
-              { code: 'internal_server_error', message: expectedMessage },
-              { status: 500 },
-            ),
-          )
-        else if (failure === 'proxy')
-          pending.resolve(
-            new Response('<html>upstream unavailable</html>', {
-              status: 502,
-              statusText: expectedMessage,
-              headers: { 'content-type': 'text/html' },
-            }),
-          )
-        else pending.resolve(Response.json({ job_status: 'error', error_msg: expectedMessage }))
+      await settleAndAssertAnnotationFailure({
+        action: 'enable',
+        failedMethod,
+        failure,
+        expectedMessage,
+        pending,
+        control,
+        config,
+        store,
+        toggle,
+        requests,
       })
+      expect(screen.getByRole('dialog', { name: /initSetup.title/ })).toBeVisible()
+    },
+  )
 
-      const toastName = failure === 'network' ? /network error/ : expectedMessage
-      expect(await screen.findByRole('dialog', { name: toastName })).toBeVisible()
-      expect(screen.getAllByRole('dialog', { name: toastName })).toHaveLength(1)
-      expect(control).not.toHaveAttribute('aria-busy', 'true')
-      expect(control).not.toHaveAttribute('aria-disabled', 'true')
-      expect(store.getState().features.annotationReply).toEqual(config)
-      expect(toggle).toHaveAttribute('aria-checked', String(config.enabled))
-      if (action === 'enable')
-        expect(screen.getByRole('dialog', { name: /initSetup.title/ })).toBeVisible()
-      expect(requests).toEqual([
-        `POST /console/api/apps/test-app/annotation-reply/${action}`,
-        ...(failedMethod === 'GET'
-          ? [`GET /console/api/apps/test-app/annotation-reply/${action}/status/test-job`]
-          : []),
-      ])
+  it.each([
+    ['POST', 'network', 'Failed to fetch'],
+    ['GET', 'network', 'Failed to fetch'],
+    ['GET', 'proxy', 'Bad Gateway'],
+  ] as const)(
+    'shows one error and preserves config when disable %s fails with %s',
+    async (failedMethod, failure, expectedMessage) => {
+      const { toggle, pending, requests, config, store } = await startPendingAnnotationJob(
+        'disable',
+        failedMethod,
+      )
+      await waitFor(() => expect(requests).toHaveLength(failedMethod === 'POST' ? 1 : 2))
+      expect(toggle).toHaveAttribute('aria-disabled', 'true')
+      expect(toggle).toHaveAttribute('aria-busy', 'true')
+
+      await settleAndAssertAnnotationFailure({
+        action: 'disable',
+        failedMethod,
+        failure,
+        expectedMessage,
+        pending,
+        control: toggle,
+        config,
+        store,
+        toggle,
+        requests,
+      })
     },
   )
 })
