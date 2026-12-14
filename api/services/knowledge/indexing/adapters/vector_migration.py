@@ -1,19 +1,16 @@
 """Prepare the existing vector backend for an administrative index rebuild."""
 
 import json
-from collections.abc import Sequence
-from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.models.document import ChildDocument, Document
 from models.dataset import Dataset, DatasetCollectionBinding
 from services.knowledge.dataset_access import DatasetNotFoundError
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.indexing.vector_migration import MigrationChild, MigrationSegment
+from services.knowledge.indexing.vector_migration import MigrationIndex
 
 _PRESERVE_CASE = {
     VectorType.MILVUS,
@@ -58,49 +55,7 @@ def _collection_name(dataset: Dataset, target: str | None, session: Session) -> 
     raise ValueError(f"Vector store {target} is not supported.")
 
 
-@dataclass(frozen=True)
-class PreparedIndex:
-    dataset_id: str
-    collection_name: str
-    index_struct: str
-    vector: Vector
-
-    def delete(self) -> None:
-        """Drop the destination index. Backend errors propagate to the per-dataset boundary."""
-        self.vector.delete()
-
-    def create(self, segments: Sequence[MigrationSegment]) -> None:
-        """Rebuild nonempty segment batches, preserving both nested and separately indexed children."""
-        documents = []
-        children = []
-        for segment in segments:
-            nested = [
-                ChildDocument(page_content=child.content, metadata=self._metadata(segment.document_id, child))
-                for child in segment.children
-            ]
-            documents.append(
-                Document(
-                    page_content=segment.content,
-                    metadata=self._metadata(segment.document_id, segment),
-                    children=nested or None,
-                )
-            )
-            children.extend(nested)
-        self.vector.create(documents)
-        if children:
-            self.vector.create(children)
-
-    def _metadata(self, document_id: str, node: MigrationSegment | MigrationChild) -> dict[str, str | None]:
-        """Map a persisted parent or child to the same document and dataset scope."""
-        return {
-            "doc_id": node.node_id,
-            "doc_hash": node.node_hash,
-            "document_id": document_id,
-            "dataset_id": self.dataset_id,
-        }
-
-
-def prepare_index(ref: DatasetRef, *, session_factory: sessionmaker[Session], target: str | None) -> PreparedIndex:
+def prepare_index(ref: DatasetRef, *, session_factory: sessionmaker[Session], target: str | None) -> MigrationIndex:
     """Prepare a tenant-owned target without publishing it or retaining a read transaction.
 
     The vector factory consults the new route and may query the binding. Detach the
@@ -117,4 +72,4 @@ def prepare_index(ref: DatasetRef, *, session_factory: sessionmaker[Session], ta
         route = json.dumps({"type": target, "vector_store": {"class_prefix": name}})
         dataset.index_struct = route
         vector = Vector(dataset, session=session)
-    return PreparedIndex(ref.dataset_id, name, route, vector)
+    return MigrationIndex(name, route, vector)

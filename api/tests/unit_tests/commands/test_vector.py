@@ -177,7 +177,7 @@ def test_empty_dataset_clears_only_its_own_local_qdrant_points(
         client.close()
 
 
-def _seed_hierarchy(session: Session, *, with_children: bool) -> None:
+def _seed_documents(session: Session, *, doc_form: IndexStructureType, with_children: bool) -> None:
     previous = _dataset(1)
     previous.index_struct = '{"type":"milvus","vector_store":{"class_prefix":"previous"}}'
     session.add_all([previous, _dataset(2)])
@@ -204,7 +204,7 @@ def _seed_hierarchy(session: Session, *, with_children: bool) -> None:
             indexing_status=IndexingStatus.WAITING if name == "incomplete" else IndexingStatus.COMPLETED,
             enabled=name != "disabled",
             archived=name == "archived",
-            doc_form=IndexStructureType.PARENT_CHILD_INDEX,
+            doc_form=doc_form,
         )
         doc.dataset_process_rule_id = rule.id
         session.add(doc)
@@ -244,19 +244,28 @@ def _seed_hierarchy(session: Session, *, with_children: bool) -> None:
 
 
 @pytest.mark.parametrize(
-    ("failure", "with_children"), [(None, True), (None, False), ("delete", True), ("parents", True), ("children", True)]
+    ("failure", "doc_form", "with_children"),
+    [
+        (None, IndexStructureType.PARAGRAPH_INDEX, False),
+        (None, IndexStructureType.PARENT_CHILD_INDEX, False),
+        (None, IndexStructureType.PARENT_CHILD_INDEX, True),
+        ("delete", IndexStructureType.PARENT_CHILD_INDEX, True),
+        ("parents", IndexStructureType.PARENT_CHILD_INDEX, True),
+        ("children", IndexStructureType.PARENT_CHILD_INDEX, True),
+    ],
 )
-def test_hierarchy_rebuild_releases_connections(
+def test_rebuild_releases_connections(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
     failure: str | None,
+    doc_form: IndexStructureType,
     with_children: bool,
 ) -> None:
     config_overrides(VECTOR_STORE="chroma")
     with sqlite_session_factory.begin() as session:
-        _seed_hierarchy(session, with_children=with_children)
+        _seed_documents(session, doc_form=doc_form, with_children=with_children)
 
     calls: list[str] = []
     batches: list[list[VectorDocument | ChildDocument]] = []

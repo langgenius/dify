@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models.dataset import Dataset, DatasetCollectionBinding
 from models.enums import CollectionBindingType
+from services.knowledge.dataset_access import DatasetNotFoundError
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.adapters import vector_migration
 
@@ -59,3 +60,12 @@ def test_unsupported_destination_is_rejected(sqlite_session_factory: sessionmake
         session.add(Dataset(id="d", tenant_id="t", name="docs", provider="vendor", created_by="owner"))
     with pytest.raises(ValueError, match="Vector store unknown is not supported"):
         vector_migration.prepare_index(DatasetRef("t", "d"), session_factory=sqlite_session_factory, target="unknown")
+
+
+def test_foreign_dataset_cannot_prepare_a_destination(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(Dataset(id="d", tenant_id="owner", name="docs", provider="vendor", created_by="owner"))
+    with pytest.raises(DatasetNotFoundError):
+        vector_migration.prepare_index(
+            DatasetRef("other", "d"), session_factory=sqlite_session_factory, target="qdrant"
+        )
