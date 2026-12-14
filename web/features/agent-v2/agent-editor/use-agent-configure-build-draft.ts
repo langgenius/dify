@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { agentSoulConfigToFormState } from '@/features/agent-v2/agent-composer/conversions'
 import { useAgentBuildDraftRefresh } from '@/features/agent-v2/build-draft-refresh'
+import { isAbortError } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
 import { getErrorMessage } from '@/utils/error-message'
@@ -175,7 +176,9 @@ export function useAgentConfigureBuildDraftData({
           return await buildDraftQueryOptions.queryFn(context)
         } catch (error) {
           if (isNotFoundError(error)) setSoulSourceOverride('draft')
-          else toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed']))
+          // Resetting the build draft cancels a running refresh, which is not a failure.
+          else if (!isAbortError(error))
+            toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed']))
           throw error
         }
       },
