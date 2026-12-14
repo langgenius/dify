@@ -4,6 +4,7 @@ import logging
 import sys
 import uuid
 from collections.abc import Generator, Iterable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
@@ -48,6 +49,9 @@ from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom, Workfl
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.sqlalchemy_api_workflow_run_repository import WorkflowRunNotPausedError
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
+from repositories.workflow.debug_reservation_repository import WorkflowDebugReservationRepository
+from repositories.workflow.definition_repository import workflow_from_snapshot
+from repositories.workflow.execution_write_repository import WorkflowExecutionWriteRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.app_definition_query_service import (
     ServiceApiEndUserAuthError,
@@ -56,9 +60,11 @@ from services.app_definition_query_service import (
 from services.app_task_service import AppTaskService
 from services.end_user_connection_execution_adapters import validate_connection_execution
 from services.end_user_connections.errors import ConnectionError, ConnectionIdentityError, ConnectionRequiredError
+from services.errors.workflow_service import WorkflowDebugReservationExpiredError
 from services.file_adapters import build_file_service
 from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.workflow.contracts import WorkflowSnapshot
 from services.workflow.tool_credentials import requires_end_user_connections
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
@@ -121,13 +127,14 @@ class AppExecutionParams(BaseModel):
     streaming: bool = True
     call_depth: int = 0
     root_node_id: str | None = None
+    workflow_snapshot: WorkflowSnapshot | None = Field(default=None, repr=False)
     workflow_run_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
 
     @classmethod
     def new(
         cls,
         app_model: App,
-        workflow: Workflow,
+        workflow: Workflow | WorkflowSnapshot,
         user: Account | EndUser,
         args: Mapping[str, Any],
         invoke_from: InvokeFrom,
@@ -136,6 +143,7 @@ class AppExecutionParams(BaseModel):
         root_node_id: str | None = None,
         workflow_run_id: str | None = None,
         connection_context: ConnectionExecutionContext | None = None,
+        workflow_snapshot: WorkflowSnapshot | None = None,
     ):
         user_params: _Account | _EndUser
         match user:
@@ -148,6 +156,7 @@ class AppExecutionParams(BaseModel):
         return cls(
             app_id=app_model.id,
             workflow_id=workflow.id,
+            workflow_snapshot=workflow_snapshot,
             tenant_id=app_model.tenant_id,
             app_mode=AppMode.value_of(app_model.mode),
             user=user_params,
@@ -188,16 +197,142 @@ class _AppRunner:
             yield
 
     def run(self):
+        self._validated_snapshot = False
+        self._execution_finalized = False
+        try:
+            return self._run()
+        except WorkflowDebugReservationExpiredError as error:
+            if self._exec_params.streaming and not self._validated_snapshot:
+                _publish_failed_workflow_terminal_events(exc=error, exec_params=self._exec_params)
+            raise
+        finally:
+            if self._validated_snapshot:
+                self._finalize_debug_run(None)
+
+    def _finalize_debug_run(self, status: WorkflowExecutionStatus | None) -> None:
+        """Commit the outcome before a subscriber can resume or retry the run."""
+        if self._execution_finalized:
+            return
+        params = self._exec_params
+        owner = params.user
+        assert isinstance(owner, _Account)
+        result = WorkflowExecutionWriteRepository(self._session_factory).finish(
+            tenant_id=params.tenant_id,
+            app_id=params.app_id,
+            workflow_id=params.workflow_id,
+            execution_id=params.workflow_run_id,
+            status=status,
+        )
+        self._execution_finalized = True
+        if result is not None and result.is_ended():
+            from extensions.application_services.agent_retirement import WorkflowExecutionRetirement
+
+            try:
+                WorkflowExecutionRetirement.retire_finished_execution(
+                    sessions=self._session_factory,
+                    tenant_id=params.tenant_id,
+                    app_id=params.app_id,
+                    workflow_id=params.workflow_id,
+                    execution_id=params.workflow_run_id,
+                    account_id=owner.user_id,
+                    delete_unstarted=False,
+                )
+            except Exception:
+                logger.exception("Retaining debug reservation for cleanup retry: %s", params.workflow_run_id)
+
+    def _debug_events(self, events: Generator) -> Generator:
+        with contextlib.closing(events):
+            for event in events:
+                name = _get_event_name(event)
+                if name == "workflow_paused":
+                    self._finalize_debug_run(WorkflowExecutionStatus.PAUSED)
+                elif name == "workflow_finished":
+                    data = _get_event_data(event) or {}
+                    self._finalize_debug_run(WorkflowExecutionStatus(data.get("data", {}).get("status", "failed")))
+                yield event
+
+    def _run(self):
         exec_params = self._exec_params
+        completed_run: WorkflowRun | None = None
+        completed_creator: Account | EndUser | None = None
         with self._session() as session:
-            workflow = session.get(Workflow, exec_params.workflow_id)
-            if workflow is None:
+            snapshot = exec_params.workflow_snapshot
+            reserved_run = None
+            if snapshot is not None and snapshot.execution_id is not None:
+                reserved_run = session.scalar(
+                    select(WorkflowRun)
+                    .where(
+                        WorkflowRun.id == exec_params.workflow_run_id,
+                        WorkflowRun.tenant_id == exec_params.tenant_id,
+                        WorkflowRun.app_id == exec_params.app_id,
+                        WorkflowRun.workflow_id == exec_params.workflow_id,
+                    )
+                    .with_for_update()
+                )
+                if (
+                    reserved_run is None
+                    or not isinstance(exec_params.user, _Account)
+                    or reserved_run.created_by != exec_params.user.user_id
+                    or reserved_run.triggered_from != WorkflowRunTriggeredFrom.DEBUGGING
+                    or (
+                        snapshot.execution_id,
+                        snapshot.tenant_id,
+                        snapshot.app_id,
+                        snapshot.id,
+                    )
+                    != (reserved_run.id, reserved_run.tenant_id, reserved_run.app_id, reserved_run.workflow_id)
+                ):
+                    raise ValueError("Workflow snapshot does not belong to this debugger invocation")
+            persisted_workflow = session.get(Workflow, exec_params.workflow_id)
+            if persisted_workflow is None:
                 logger.warning("Workflow %s not found for execution", exec_params.workflow_id)
                 return None
-            app = session.get(App, workflow.app_id)
+            app = session.get(App, persisted_workflow.app_id)
             if app is None:
-                logger.warning("App %s not found for workflow %s", workflow.app_id, exec_params.workflow_id)
+                logger.warning("App %s not found for workflow %s", persisted_workflow.app_id, exec_params.workflow_id)
                 return None
+
+            snapshot = exec_params.workflow_snapshot
+            if snapshot is not None:
+                if (
+                    (snapshot.execution_id is not None and snapshot.execution_id != exec_params.workflow_run_id)
+                    or not isinstance(exec_params.user, _Account)
+                    or not exec_params.streaming
+                    or exec_params.invoke_from != InvokeFrom.DEBUGGER
+                    or exec_params.app_mode != AppMode.WORKFLOW
+                    or app.mode != AppMode.WORKFLOW
+                    or (persisted_workflow.id, persisted_workflow.tenant_id, persisted_workflow.app_id)
+                    != (exec_params.workflow_id, exec_params.tenant_id, exec_params.app_id)
+                    or (snapshot.id, snapshot.tenant_id, snapshot.app_id)
+                    != (persisted_workflow.id, app.tenant_id, app.id)
+                ):
+                    raise ValueError("Workflow snapshot does not belong to this debugger invocation")
+                workflow = workflow_from_snapshot(snapshot)
+                if reserved_run is not None:
+                    workflow = workflow_from_snapshot(replace(snapshot, graph=reserved_run.graph or snapshot.graph))
+                    if WorkflowDebugReservationRepository.claim(session, reserved_run, naive_utc_now()):
+                        self._validated_snapshot = True
+                    else:
+                        completed_run = reserved_run
+                        self._execution_finalized = True
+                        if exec_params.streaming:
+                            completed_creator = _resolve_user_for_run(session, reserved_run)
+            else:
+                workflow = persisted_workflow
+
+        if completed_run is not None:
+            # Redelivery never claims a lease, runs the engine, or repeats cleanup.
+            # Replay the stored outcome after releasing the read transaction,
+            # including failures recorded by expiry recovery before worker startup.
+            if completed_creator is not None and completed_run.finished_at is not None:
+                response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
+                    task_id=exec_params.workflow_run_id,
+                    workflow_run=completed_run,
+                    creator_user=completed_creator,
+                )
+                topic = MessageBasedAppGenerator.get_response_topic(exec_params.app_mode, exec_params.workflow_run_id)
+                topic.publish(json.dumps(response.model_dump(mode="json"), ensure_ascii=False).encode())
+            return None
 
         pause_config = PauseStateLayerConfig(
             session_factory=self._session_factory,
@@ -231,7 +366,7 @@ class _AppRunner:
 
             assert isinstance(response, Generator)
             _publish_streaming_response(
-                response,
+                self._debug_events(response) if self._validated_snapshot else response,
                 exec_params.workflow_run_id,
                 exec_params.app_mode,
                 exec_params.workflow_id,

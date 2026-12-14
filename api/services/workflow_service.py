@@ -131,7 +131,7 @@ from services.errors.evaluation import (
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 from services.external_agents.workflow_runtime import is_external_node
-from services.feature_service import FeatureService
+from services.feature_service import FeatureService, WorkflowPublishEntitlement
 from services.file_adapters import build_file_service
 from services.human_input_service import HumanInputService
 from services.system_feature_service import SystemFeatureService
@@ -222,6 +222,7 @@ class WorkflowService:
         """Initialize WorkflowService with repository dependencies."""
         if session_maker is None:
             session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+        self._sessions = session_maker
         self._node_execution_service_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
             session_maker
         )
@@ -747,28 +748,16 @@ class WorkflowService:
 
         return draft_workflow
 
-    def publish_workflow(
-        self,
-        *,
-        session: Session,
-        app_model: App,
-        account: Account,
-        marked_name: str = "",
-        marked_comment: str = "",
-        workflow_kind: WorkflowKind | None = None,
-    ) -> Workflow:
-        """Publish an existing draft, preserving the active kind unless one is requested.
+    def validate_publication(self, app_model: App, draft_workflow: Workflow) -> WorkflowKind:
+        """Apply the same publication policies to a detached draft before the repository rechecks its revision."""
+        with self._sessions() as session:
+            kind, entitlement = self._publication_policy(session, app_model, None)
+            self._validate_publication_policy(session, app_model, draft_workflow, kind, entitlement)
+            return kind
 
-        The caller supplies the app, account and session. A successful call adds
-        a version with the resolved kind. Evaluator publication requires Evaluation
-        to be enabled and a paid plan on Cloud.
-
-        Preconditions: the caller has admitted the App and account. Postconditions:
-        the refreshed draft is locked until the caller commits or rolls back, so
-        the copied graph and Agent node jobs represent the same session-policy
-        generation. On Cloud each branch must fit the tenant's current depth limit;
-        validation or entitlement failure publishes no version.
-        """
+    def _publication_policy(
+        self, session: Session, app_model: App, workflow_kind: WorkflowKind | None
+    ) -> tuple[WorkflowKind, WorkflowPublishEntitlement | None]:
         workflow_kind = self._resolve_publish_workflow_kind(
             session=session,
             app_model=app_model,
@@ -790,9 +779,16 @@ class WorkflowService:
                 plan=publish_entitlement.plan if publish_entitlement is not None else None,
             )
 
-        draft_workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
-        if not draft_workflow:
-            raise ValueError("No valid workflow found.")
+        return workflow_kind, publish_entitlement
+
+    def _validate_publication_policy(
+        self,
+        session: Session,
+        app_model: App,
+        draft_workflow: Workflow,
+        workflow_kind: WorkflowKind,
+        publish_entitlement: WorkflowPublishEntitlement | None,
+    ) -> None:
         if publish_entitlement is not None:
             validate_workflow_tree_depth(draft_workflow.graph_dict, publish_entitlement.workflow_max_tree_depth)
 
@@ -862,6 +858,34 @@ class WorkflowService:
             if tool_id is not None:
                 raise WorkflowToolEndUserAuthError(node_id)
 
+    def publish_workflow(
+        self,
+        *,
+        session: Session,
+        app_model: App,
+        account: Account,
+        marked_name: str = "",
+        marked_comment: str = "",
+        workflow_kind: WorkflowKind | None = None,
+    ) -> Workflow:
+        """Publish an existing draft, preserving the active kind unless one is requested.
+
+        The caller supplies the app, account and session. A successful call adds
+        a version with the resolved kind. Evaluator publication requires Evaluation
+        to be enabled and a paid plan on Cloud.
+
+        Preconditions: the caller has admitted the App and account. Postconditions:
+        the refreshed draft is locked until the caller commits or rolls back, so
+        the copied graph and Agent node jobs represent the same session-policy
+        generation. On Cloud each branch must fit the tenant's current depth limit;
+        validation or entitlement failure publishes no version.
+        """
+        workflow_kind, publish_entitlement = self._publication_policy(session, app_model, workflow_kind)
+        draft_workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
+        if not draft_workflow:
+            raise ValueError("No valid workflow found.")
+        self._validate_publication_policy(session, app_model, draft_workflow, workflow_kind, publish_entitlement)
+
         # create new workflow
         workflow = Workflow.new(
             tenant_id=app_model.tenant_id,
@@ -887,6 +911,8 @@ class WorkflowService:
             current_payloads=(workflow.graph, workflow._conversation_variables),
         )
         session.add(workflow)
+        from services.agent.workflow_publish_service import WorkflowAgentPublishService
+
         WorkflowAgentPublishService.copy_agent_node_bindings_to_published(
             session=session,
             draft_workflow=draft_workflow,

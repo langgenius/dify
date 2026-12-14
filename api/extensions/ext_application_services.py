@@ -60,6 +60,7 @@ from extensions.application_services.end_user_connections import (
     build_end_user_connections,
 )
 from extensions.application_services.external_agents import ExternalAgentServices, build_external_agent_services
+from extensions.application_services.human_input import build_human_input_debug_service
 from extensions.application_services.installed_app import InstalledAppServices, build_installed_app_services
 from extensions.application_services.knowledge import (
     KnowledgeServices,
@@ -75,7 +76,16 @@ from extensions.application_services.tools import ToolServices, build_tool_servi
 from extensions.application_services.tracing import TracingServices, build_tracing_services
 from extensions.application_services.trial_app import TrialAppServices, build_trial_app_services
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
-from extensions.application_services.workflow import build_workflow_suggestions
+from extensions.application_services.workflow import (
+    build_console_workflow_service,
+    build_workflow_drafts,
+    build_workflow_execution_dependencies,
+    build_workflow_suggestions,
+)
+from extensions.application_services.workflow_variables import (
+    build_console_workflow_variables,
+    build_workflow_variable_service,
+)
 from extensions.application_services.workspace import (
     WorkspaceServices,
     build_workspace_membership_services,
@@ -94,6 +104,7 @@ from repositories.account_activation_repository import SQLAlchemyAccountActivati
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
+from repositories.agent.runtime_repository import WorkflowAgentBindingResolver
 from repositories.annotation_import_job_repository import RedisAnnotationImportJobRepository
 from repositories.annotation_reply_job_repository import RedisAnnotationReplyJobRepository
 from repositories.annotation_repository import AnnotationRepository
@@ -169,6 +180,7 @@ from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerStore
+from services.agent.workflow_contracts import WorkflowAgentBindingStore
 from services.annotation_command_service import AnnotationCommandService
 from services.annotation_import_service import AnnotationImportLimits, AnnotationImportQuota, AnnotationImportService
 from services.annotation_query import AnnotationQuery
@@ -177,6 +189,7 @@ from services.api_based_extension_adapters import APIBasedExtensionPingProbe, Wo
 from services.api_based_extension_application_service import APIBasedExtensionApplicationService
 from services.app.advanced_prompt_template_service import AdvancedPromptTemplateService
 from services.app.api_key_service import AppApiKeyService
+from services.app.generation.runtime import AppGenerationRuntime
 from services.app.mcp_server_service import AppMCPServerService
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
 from services.app.workflow_comment_service import WorkflowCommentService
@@ -235,6 +248,7 @@ from services.file_transfer import (
     FileTransferService,
     TransferLimits,
 )
+from services.human_input.debug_service import HumanInputDebugService
 from services.human_input_file_upload_service import HumanInputFileUploadService
 from services.init_validation_service import InitValidationService
 from services.inner_mail_service import InnerMailService
@@ -346,7 +360,11 @@ from services.web_passport_gateways import (
 from services.web_passport_service import WebPassportService
 from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
 from services.webapp_access_query_service import WebAppAccessQueryService, WebAppAccessUnavailableError
+from services.workflow.console_service import ConsoleWorkflowService
+from services.workflow.console_variable_service import ConsoleWorkflowVariableService
+from services.workflow.draft_service import WorkflowDraftService
 from services.workflow.generation.suggestions import WorkflowInstructionSuggestions
+from services.workflow.variable_service import WorkflowVariableService
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from services.workflow_run_agg import WorkflowRunAgg
@@ -420,6 +438,13 @@ class AppScopedEndUserServices:
 
 @dataclass(frozen=True, slots=True)
 class ApplicationServices:
+    workflow_runtime: AppGenerationRuntime
+    workflow_agent_bindings: WorkflowAgentBindingResolver
+    human_input_debug: HumanInputDebugService
+    console_workflows: ConsoleWorkflowService[WorkflowAgentBindingStore]
+    workflow_drafts: WorkflowDraftService[WorkflowAgentBindingStore]
+    workflow_variables: WorkflowVariableService
+    console_workflow_variables: ConsoleWorkflowVariableService
     tools: ToolServices
     workflow_suggestions: WorkflowInstructionSuggestions
     consumer: ConsumerService
@@ -938,7 +963,25 @@ def build_application_services(
         database_client=database_client, retirement=workflow_agent_retirement
     )
 
+    workflow_runtime = build_workflow_execution_dependencies(database_client, retrieval=knowledge.retrieval)
+    workflow_variables = build_workflow_variable_service(database_client=database_client)
     return ApplicationServices(
+        workflow_runtime=workflow_runtime,
+        workflow_agent_bindings=WorkflowAgentBindingResolver(database_client),
+        workflow_variables=workflow_variables,
+        console_workflow_variables=build_console_workflow_variables(
+            database_client=database_client, variables=workflow_variables
+        ),
+        human_input_debug=build_human_input_debug_service(database_client=database_client),
+        console_workflows=build_console_workflow_service(
+            database_client=database_client,
+            redis=redis,
+            variables=workflow_variables,
+            runtime=workflow_runtime,
+            rbac_members=rbac.members,
+            trigger_debug=lambda: triggers.debug,
+        ),
+        workflow_drafts=build_workflow_drafts(database_client),
         tools=build_tool_services(database_client),
         workflow_suggestions=build_workflow_suggestions(database_client),
         consumer=build_consumer_service(

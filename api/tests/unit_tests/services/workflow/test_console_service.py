@@ -7,6 +7,7 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 
+from enums import WorkflowKind
 from enums.agent import WorkflowAgentBindingType
 from machinery.context import RequestContext
 from repositories.workflow.definition_repository import workflow_snapshot
@@ -53,7 +54,7 @@ def dependencies() -> tuple[ConsoleWorkflowService[WorkflowAgentBindingStore], M
     lifecycle = create_autospec(WorkflowDefinitionLifecycle, instance=True, spec_set=True)
     publication = create_autospec(WorkflowPublicationTransaction, instance=True, spec_set=True)
     definitions.publication.return_value = nullcontext(publication)
-    lifecycle.validate_publish.return_value = ValidatedWorkflowPublication(SNAPSHOT, ())
+    lifecycle.validate_publish.return_value = ValidatedWorkflowPublication(SNAPSHOT, (), WorkflowKind.STANDARD)
     service = ConsoleWorkflowService(
         conversion=create_autospec(WorkflowConversion, instance=True, spec_set=True),
         agent_services=WorkflowAgentPublishService,
@@ -230,22 +231,22 @@ def test_online_users_authorizes_before_reading_presence_and_signing(
             {"user_id": "u3", "username": "Third", "avatar": "https://example.com/avatar"},
         ]
     }
-    access.avatar_url.return_value = "signed"
+    access.avatar_urls.return_value = {"u": "current-avatar", "u3": "https://example.com/current"}
     assert service.online_users(CONTEXT, ["b", "a", "foreign"]) == [
         {
             "app_id": "a",
             "users": [
-                {"user_id": "u", "username": "User", "avatar": "signed"},
+                {"user_id": "u", "username": "User", "avatar": "current-avatar"},
                 {"user_id": "u2", "username": "Second", "avatar": None},
-                {"user_id": "u3", "username": "Third", "avatar": "https://example.com/avatar"},
+                {"user_id": "u3", "username": "Third", "avatar": "https://example.com/current"},
             ],
         }
     ]
     presence.online_users.assert_called_once_with(["a"])
-    access.avatar_url.assert_called_once_with("file-id")
+    access.avatar_urls.assert_called_once_with(("u", "u2", "u3"))
 
 
-def test_online_users_signing_failure_preserves_original(
+def test_online_users_avatar_lookup_failure_omits_stale_reference(
     dependencies: tuple[ConsoleWorkflowService[WorkflowAgentBindingStore], Mock, Mock, Mock, Mock, Mock],
 ) -> None:
     service, _, _, apps, presence, access = dependencies
@@ -253,8 +254,8 @@ def test_online_users_signing_failure_preserves_original(
     apps.maintainers.return_value = maintainers
     access.accessible_app_ids.return_value = {"a"}
     presence.online_users.return_value = {"a": [{"user_id": "u", "username": "User", "avatar": "file-id"}]}
-    access.avatar_url.side_effect = RuntimeError("unavailable")
-    assert service.online_users(CONTEXT, ["a"])[0]["users"][0]["avatar"] == "file-id"
+    access.avatar_urls.side_effect = RuntimeError("unavailable")
+    assert service.online_users(CONTEXT, ["a"])[0]["users"][0]["avatar"] is None
 
 
 def test_online_users_rejects_large_input_before_io(
