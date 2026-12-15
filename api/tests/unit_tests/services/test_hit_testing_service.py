@@ -237,7 +237,10 @@ class TestHitTestingService:
 
         retrieval_model = {
             "search_method": "semantic_search",
-            "metadata_filtering_conditions": {"some": "condition"},
+            "metadata_filtering_conditions": {
+                "logical_operator": "and",
+                "conditions": [{"name": "category", "comparison_operator": "is", "value": "finance"}],
+            },
             "top_k": 5,
             "reranking_enable": False,
             "score_threshold_enabled": False,
@@ -257,6 +260,49 @@ class TestHitTestingService:
         mock_retrieve.assert_called_once()
         assert mock_retrieve.call_args.kwargs["document_ids_filter"] == ["doc_id1"]
 
+    @pytest.mark.parametrize(
+        "metadata_filtering_conditions",
+        [
+            {},
+            {"logical_operator": "and"},
+            {"conditions": None},
+            {"logical_operator": "and", "conditions": []},
+        ],
+    )
+    @patch("core.rag.datasource.retrieval_service.RetrievalService.retrieve")
+    @patch("core.rag.retrieval.dataset_retrieval.DatasetRetrieval.get_metadata_filter_condition")
+    @patch("extensions.ext_database.db.session.add")
+    @patch("extensions.ext_database.db.session.commit")
+    def test_retrieve_should_skip_empty_metadata_filtering_conditions(
+        self, mock_commit, mock_add, mock_get_meta, mock_retrieve, metadata_filtering_conditions
+    ):
+        """Test that retrieve skips metadata filtering when conditions are missing, null, or empty."""
+        dataset = MagicMock(spec=Dataset)
+        dataset.id = "dataset_id"
+        account = MagicMock()
+        account.id = "account_id"
+        mock_retrieve.return_value = []
+
+        retrieval_model = {
+            "search_method": "semantic_search",
+            "metadata_filtering_conditions": metadata_filtering_conditions,
+            "top_k": 5,
+            "reranking_enable": False,
+            "score_threshold_enabled": False,
+        }
+
+        HitTestingService.retrieve(
+            dataset=dataset,
+            query="test query",
+            account=account,
+            retrieval_model=retrieval_model,
+            external_retrieval_model={},
+        )
+
+        mock_get_meta.assert_not_called()
+        mock_retrieve.assert_called_once()
+        assert mock_retrieve.call_args.kwargs["document_ids_filter"] is None
+
     @patch("core.rag.datasource.retrieval_service.RetrievalService.retrieve")
     @patch("core.rag.retrieval.dataset_retrieval.DatasetRetrieval.get_metadata_filter_condition")
     def test_retrieve_should_return_empty_if_metadata_filtering_fails(self, mock_get_meta, mock_retrieve):
@@ -269,7 +315,10 @@ class TestHitTestingService:
 
         retrieval_model = {
             "search_method": "semantic_search",
-            "metadata_filtering_conditions": {"some": "condition"},
+            "metadata_filtering_conditions": {
+                "logical_operator": "and",
+                "conditions": [{"name": "category", "comparison_operator": "is", "value": "finance"}],
+            },
             "top_k": 5,
             "reranking_enable": False,
             "score_threshold_enabled": False,

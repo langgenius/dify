@@ -227,6 +227,24 @@ class TestHitTestingApiPost:
         assert passed_retrieval_model is not None
         assert passed_retrieval_model["metadata_filtering_conditions"] == metadata_filtering_conditions
 
+    def test_base_retrieval_model_excludes_metadata_filtering_conditions(self):
+        """Dataset persistence RetrievalModel should remain scoped without hit-testing filters."""
+        from services.entities.knowledge_entities.knowledge_entities import RetrievalModel
+
+        model = RetrievalModel.model_validate(
+            {
+                "search_method": "semantic_search",
+                "reranking_enable": False,
+                "score_threshold_enabled": False,
+                "top_k": 4,
+                "metadata_filtering_conditions": {
+                    "logical_operator": "and",
+                    "conditions": [{"name": "category", "comparison_operator": "is", "value": "finance"}],
+                },
+            }
+        )
+        assert "metadata_filtering_conditions" not in model.model_dump()
+
     @patch("controllers.service_api.dataset.hit_testing.service_api_ns")
     @patch("controllers.console.datasets.hit_testing_base.DatasetService")
     @patch("controllers.console.datasets.hit_testing_base.current_user", new_callable=lambda: Mock(spec=Account))

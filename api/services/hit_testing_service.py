@@ -46,26 +46,26 @@ class HitTestingService:
         document_ids_filter = None
         metadata_filtering_conditions = retrieval_model.get("metadata_filtering_conditions", {})
         if metadata_filtering_conditions and query:
-            dataset_retrieval = DatasetRetrieval()
-
             from core.app.app_config.entities import MetadataFilteringCondition
 
             metadata_filtering_conditions = MetadataFilteringCondition.model_validate(metadata_filtering_conditions)
+            if metadata_filtering_conditions.conditions:
+                dataset_retrieval = DatasetRetrieval()
 
-            metadata_filter_document_ids, metadata_condition = dataset_retrieval.get_metadata_filter_condition(
-                dataset_ids=[dataset.id],
-                query=query,
-                metadata_filtering_mode="manual",
-                metadata_filtering_conditions=metadata_filtering_conditions,
-                inputs={},
-                tenant_id="",
-                user_id="",
-                metadata_model_config=ModelConfig(provider="", name="", mode=LLMMode.CHAT, completion_params={}),
-            )
-            if metadata_filter_document_ids:
-                document_ids_filter = metadata_filter_document_ids.get(dataset.id, [])
-            if metadata_condition and not document_ids_filter:
-                return cls.compact_retrieve_response(query, [])
+                metadata_filter_document_ids, metadata_condition = dataset_retrieval.get_metadata_filter_condition(
+                    dataset_ids=[dataset.id],
+                    query=query,
+                    metadata_filtering_mode="manual",
+                    metadata_filtering_conditions=metadata_filtering_conditions,
+                    inputs={},
+                    tenant_id="",
+                    user_id="",
+                    metadata_model_config=ModelConfig(provider="", name="", mode=LLMMode.CHAT, completion_params={}),
+                )
+                if metadata_filter_document_ids:
+                    document_ids_filter = metadata_filter_document_ids.get(dataset.id, [])
+                if metadata_condition and not document_ids_filter:
+                    return cls.compact_retrieve_response(query, [])
         all_documents = RetrievalService.retrieve(
             retrieval_method=RetrievalMethod(retrieval_model.get("search_method", RetrievalMethod.SEMANTIC_SEARCH)),
             dataset_id=dataset.id,
