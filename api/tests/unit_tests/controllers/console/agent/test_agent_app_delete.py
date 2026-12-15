@@ -12,7 +12,6 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.resource_access_token import ResourceAccessTokenResourceType
-from domain.app_quota import AppQuotaAllowance
 from events.app_event import app_was_deleted
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin, TenantAccountRole
@@ -76,9 +75,7 @@ def cleanup(harness: Harness) -> RecordedCleanup:
         services,
         agent_apps=replace(
             services.agent_apps,
-            lifecycle=AgentAppDeletionService(
-                store=repository, notify_deleted=recorded.deleted, resolve_quota=lambda _: AppQuotaAllowance(limit=5)
-            ),
+            lifecycle=AgentAppDeletionService(store=repository, notify_deleted=recorded.deleted, backfill=True),
         ),
     )
     return recorded

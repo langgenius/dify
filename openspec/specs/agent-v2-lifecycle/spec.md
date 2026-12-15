@@ -107,12 +107,12 @@ Authorized editors SHALL be able to create, copy, and delete Roster Agents. A co
 
 ### Requirement: Replace one released Cloud Apps slot
 
-After an authorized deletion of an available, counted App or Roster Agent, a Cloud workspace SHALL restore at most one disabled resource if its remaining available count is below the Apps limit. Deletion and restoration SHALL succeed or fail together and be serialized with plan adjustments. Restoration SHALL change only availability, preserving permissions, publication, configuration, credentials and edit time.
+In Cloud, deleting an available ordinary App or native Roster Agent SHALL transfer its slot to the highest-ranked eligible disabled resource, if any. External A2A Agents neither release nor receive slots. Deletion and restoration SHALL succeed or fail together and serialize with plan adjustments. Restoration SHALL preserve permissions, publication, configuration, credentials and edit time.
 
 #### Scenario: Restore across resource kinds
 
 - **GIVEN** a disabled ordinary App and a more recently run disabled native Roster Agent without a backing App
-- **WHEN** an available App is deleted and capacity is available
+- **WHEN** an available App is deleted
 - **THEN** only the Roster Agent becomes available
 
 #### Scenario: Release only one slot
@@ -123,14 +123,14 @@ After an authorized deletion of an available, counted App or Roster Agent, a Clo
 
 #### Scenario: Do not replace an ineligible deletion
 
-- **WHEN** a disabled or exempt resource is deleted, or the remaining available count still reaches the limit
+- **WHEN** a disabled or exempt resource is deleted
 - **THEN** no resource is restored
 
-#### Scenario: Unknown capacity during deletion
+#### Scenario: Transfer a slot without a new admission check
 
-- **GIVEN** the workspace limit cannot be determined
-- **WHEN** a deletion would release an available slot and a disabled candidate exists
-- **THEN** the deletion fails without changing either resource, while deletions without a possible replacement remain available
+- **GIVEN** a plan upgrade has restored some resources and one eligible disabled resource remains
+- **WHEN** a user deletes an available App while subscription information is unavailable
+- **THEN** the remaining candidate becomes available and the workspace keeps its post-upgrade available count
 
 #### Scenario: Restoration fails
 

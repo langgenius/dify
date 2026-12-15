@@ -163,7 +163,6 @@ from services.audio_types import AudioAppRef
 from services.entities.app_entities import (
     AppCreationSettings,
     AppDeletion,
-    AppDeletionQuota,
     AppListParams,
     AppRecord,
     AppUpdateArguments,
@@ -627,14 +626,14 @@ class AgentAppRepository:
         ).all()
         return sorted({str(app_id) for app_id in app_ids if app_id})
 
-    def delete_agent(self, context: RequestContext, agent_id: str, *, quota: AppDeletionQuota | None) -> AppDeletion:
+    def delete_agent(self, context: RequestContext, agent_id: str, *, backfill: bool) -> AppDeletion:
         """Delete a non-archived Roster Agent App in its workspace or raise if absent.
 
-        Cloud supplies the quota lookup result. Lock before reading the Agent so a concurrent
-        plan change cannot alter its status between lookup and archival.
+        Lock before reading the Agent so a concurrent plan change cannot alter
+        its status between lookup and archival.
         """
         with self._session_factory.begin() as session:
-            if quota is not None:
+            if backfill:
                 lock_tenant_app_quota(session, tenant_id=context.active_workspace_id)
             app = self._resolve_roster_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
             ResourceAccessTokenCleanupRepository(session=session).delete_resource_relations(
@@ -644,7 +643,7 @@ class AgentAppRepository:
             )
             return ConsoleAppRepository.delete_app_record(
                 app,
-                quota=quota,
+                backfill=backfill,
                 account_id=context.account_id,
                 session=session,
                 stage_evaluation_cleanup=self._stage_evaluation_cleanup,

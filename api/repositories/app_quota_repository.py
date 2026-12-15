@@ -21,8 +21,6 @@ from models.agent import (
 from models.enums import AppStatus
 from models.model import App, AppMode, IconType
 from services.app.run_recency import ResourceKind
-from services.entities.app_entities import AppDeletionQuota
-from services.errors.app import AppQuotaCheckError
 from services.errors.base import NoPermissionError
 
 APP_QUOTA_EXCEEDED_MESSAGE = "The number of apps has reached the limit of your subscription."
@@ -71,24 +69,6 @@ def _ordinary_app(tenant_id: str) -> ColumnElement[bool]:
     return and_(App.tenant_id == tenant_id, App.is_universal.is_(False), App.mode != AppMode.AGENT)
 
 
-def _native_roster_agent(tenant_id: str) -> ColumnElement[bool]:
-    """Scope a quota query to non-external Roster Agents regardless of backing App ownership."""
-    return and_(
-        Agent.tenant_id == tenant_id, Agent.scope == AgentScope.ROSTER, Agent.agent_kind != AgentKind.EXTERNAL_A2A
-    )
-
-
-def count_available_app_slots(session: Session, *, tenant_id: str) -> int:
-    """Count available Apps and native Roster Agents, not disabled resources retained for creation admission."""
-    apps = select(func.count()).select_from(App).where(_ordinary_app(tenant_id), App.status == AppStatus.NORMAL)
-    agents = (
-        select(func.count())
-        .select_from(Agent)
-        .where(_native_roster_agent(tenant_id), Agent.status == AgentStatus.ACTIVE)
-    )
-    return session.execute(select(apps.scalar_subquery() + agents.scalar_subquery())).scalar_one()
-
-
 def releases_available_slot(app: App, backing_agent: Agent | None) -> bool:
     """Before deletion, check the current slot owner. A runtime App never releases a second slot."""
     if app.mode != AppMode.AGENT:
@@ -96,16 +76,16 @@ def releases_available_slot(app: App, backing_agent: Agent | None) -> bool:
     return (
         backing_agent is not None
         and backing_agent.scope == AgentScope.ROSTER
-        and backing_agent.agent_kind != AgentKind.EXTERNAL_A2A
+        and backing_agent.agent_kind == AgentKind.DIFY_AGENT
         and backing_agent.status == AgentStatus.ACTIVE
     )
 
 
-def backfill_deleted_app_slot(session: Session, *, tenant_id: str, quota: AppDeletionQuota) -> None:
+def backfill_deleted_app_slot(session: Session, *, tenant_id: str) -> None:
     """After staging one available deletion under the tenant lock, restore at most one disabled resource.
 
-    Use Billing's reconciliation order, including the cross-table ID tie-break. Never
-    commit here: a lost status transition or any other write failure aborts deletion too.
+    Transferring an existing slot cannot increase availability. Plan reconciliation
+    owns limit changes; a lost status transition must roll back the deletion too.
     """
     session.flush()
     apps = select(
@@ -113,7 +93,12 @@ def backfill_deleted_app_slot(session: Session, *, tenant_id: str, quota: AppDel
     ).where(_ordinary_app(tenant_id), App.status == AppStatus.DISABLED)
     agents = select(
         literal(ResourceKind.ROSTER_AGENT.value), Agent.id, Agent.last_run_at, Agent.updated_at, Agent.created_at
-    ).where(_native_roster_agent(tenant_id), Agent.status == AgentStatus.DISABLED)
+    ).where(
+        Agent.tenant_id == tenant_id,
+        Agent.scope == AgentScope.ROSTER,
+        Agent.agent_kind == AgentKind.DIFY_AGENT,
+        Agent.status == AgentStatus.DISABLED,
+    )
     pool = apps.union_all(agents).subquery()
     candidate = session.execute(
         select(pool.c.kind, pool.c.id)
@@ -128,10 +113,6 @@ def backfill_deleted_app_slot(session: Session, *, tenant_id: str, quota: AppDel
         .limit(1)
     ).first()
     if candidate is None:
-        return
-    if isinstance(quota, AppQuotaCheckError):
-        raise quota
-    if quota.limit is not None and count_available_app_slots(session, tenant_id=tenant_id) >= quota.limit:
         return
 
     kind, resource_id = candidate
@@ -398,7 +379,12 @@ def set_agent_quota_status(
     source = AgentStatus.ACTIVE if status == AgentStatus.DISABLED else AgentStatus.DISABLED
     result = session.execute(
         update(Agent)
-        .where(_native_roster_agent(tenant_id), Agent.id == agent_id, Agent.status == source)
+        .where(
+            Agent.tenant_id == tenant_id,
+            Agent.id == agent_id,
+            Agent.scope == AgentScope.ROSTER,
+            Agent.status == source,
+        )
         .values(status=status, updated_at=Agent.updated_at)
     )
     return isinstance(result, CursorResult) and bool(result.rowcount)

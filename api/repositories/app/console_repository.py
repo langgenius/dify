@@ -78,7 +78,6 @@ from services.entities.app_entities import (
     AppChange,
     AppCreationSettings,
     AppDeletion,
-    AppDeletionQuota,
     AppEvent,
     AppFieldChanges,
     AppListBaseParams,
@@ -1455,12 +1454,12 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         account_id: str | None,
         session: Session,
         stage_evaluation_cleanup: StageTargetEvaluationCleanup,
-        quota: AppDeletionQuota | None,
+        backfill: bool,
     ) -> AppDeletion:
         """Stage deletion, cleanup and at most one replacement together.
 
-        A quota requires the workspace lock before target lookup. None skips replacement
-        for non-Cloud and compensation. A failed restoration aborts the transaction.
+        Backfill requires the workspace lock before target lookup. A failed
+        restoration aborts the transaction.
 
         Preconditions: app belongs to the admitted tenant's write transaction
         and the caller supplies its evaluation cleanup adapter. Postconditions:
@@ -1480,7 +1479,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
-        released = releases_available_slot(app, backing_agent)
+        released = backfill and releases_available_slot(app, backing_agent)
         if backing_agent is not None:
             stage_evaluation_cleanup(
                 session=session,
@@ -1564,8 +1563,8 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             else []
         )
         retired_workspace_ids = resources.retire_all_for_app(tenant_id=app.tenant_id, app_id=app.id)
-        if released and quota is not None:
-            backfill_deleted_app_slot(session, tenant_id=app.tenant_id, quota=quota)
+        if released:
+            backfill_deleted_app_slot(session, tenant_id=app.tenant_id)
         return AppDeletion(
             app=app_event,
             workflow_agent_ids=workflow_agent_ids,
