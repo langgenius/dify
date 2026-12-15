@@ -2,14 +2,14 @@
 
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import dify_vdb_tidb_on_qdrant.tidb_service as tidb_service_module
 import httpx
 import pytest
-from sqlalchemy import Engine, event, select
+from dify_vdb_tidb_on_qdrant.tidb_service import TidbHttpGetClient, TidbService
+from sqlalchemy import Engine, event, select, text
 from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
@@ -78,9 +78,9 @@ class _RecordingStatusUpdater:
 @dataclass(frozen=True)
 class _RecordedHttpGet:
     url: str
-    auth: object
-    params: object
-    timeout: object
+    auth: httpx.Auth
+    params: Mapping[str, str | Sequence[str]] | None
+    timeout: httpx.Timeout | None
 
 
 class _FakeTidbHttpClient:
@@ -90,12 +90,46 @@ class _FakeTidbHttpClient:
         self.checked_out_on_request: list[int] = []
         self.requests: list[_RecordedHttpGet] = []
 
-    def get(self, url: str, *, auth: object, params: object = None, timeout: object = None) -> httpx.Response:
+    def get(
+        self,
+        url: str,
+        *,
+        auth: httpx.Auth,
+        params: Mapping[str, str | Sequence[str]] | None = None,
+        timeout: httpx.Timeout | None = None,
+    ) -> httpx.Response:
         self.checked_out_on_request.append(self._counter.count)
         self.requests.append(_RecordedHttpGet(url=url, auth=auth, params=params, timeout=timeout))
         response = self._responses.pop(0)
         response.request = httpx.Request("GET", url)
         return response
+
+
+@dataclass(frozen=True)
+class _InjectedHttpStatusUpdater:
+    http_client: TidbHttpGetClient
+
+    def __call__(
+        self,
+        *,
+        tidb_serverless_list: Sequence[TidbAuthBinding],
+        project_id: str,
+        api_url: str,
+        iam_url: str,
+        public_key: str,
+        private_key: str,
+        session_maker: sessionmaker[Session],
+    ) -> None:
+        TidbService.batch_update_tidb_serverless_cluster_status(
+            tidb_serverless_list=tidb_serverless_list,
+            project_id=project_id,
+            api_url=api_url,
+            iam_url=iam_url,
+            public_key=public_key,
+            private_key=private_key,
+            session_maker=session_maker,
+            http_client=self.http_client,
+        )
 
 
 def _seed_binding(
@@ -224,7 +258,6 @@ def test_update_tidb_serverless_statuses_releases_read_session_before_external_c
 def test_update_tidb_serverless_statuses_persists_active_clusters_end_to_end(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _seed_binding(sqlite_session_factory, cluster_id="cluster-ready", active=False)
     _seed_binding(sqlite_session_factory, cluster_id="cluster-pending", active=False)
@@ -267,7 +300,6 @@ def test_update_tidb_serverless_statuses_persists_active_clusters_end_to_end(
         ],
         counter=checked_out,
     )
-    monkeypatch.setattr(tidb_service_module, "_tidb_http_client", fake_http)
     event.listen(sqlite_engine, "checkout", _on_checkout)
     event.listen(sqlite_engine, "checkin", _on_checkin)
 
@@ -279,7 +311,10 @@ def test_update_tidb_serverless_statuses_persists_active_clusters_end_to_end(
             TIDB_PUBLIC_KEY="pub-key",
             TIDB_PRIVATE_KEY="priv-key",
         ):
-            ran = update_tidb_serverless_statuses(session_maker=sqlite_session_factory)
+            ran = update_tidb_serverless_statuses(
+                session_maker=sqlite_session_factory,
+                status_updater=_InjectedHttpStatusUpdater(http_client=fake_http),
+            )
     finally:
         event.remove(sqlite_engine, "checkout", _on_checkout)
         event.remove(sqlite_engine, "checkin", _on_checkin)
@@ -334,7 +369,6 @@ def test_update_tidb_serverless_statuses_handles_database_error_cleanly(
 
 def test_update_tidb_serverless_status_task_entrypoint_uses_session_factory(
     sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     update_tidb_serverless_status_task()
@@ -342,42 +376,11 @@ def test_update_tidb_serverless_status_task_entrypoint_uses_session_factory(
     assert "Update tidb serverless status task." in empty_output
     assert "Update tidb serverless status task success latency:" not in empty_output
 
-    _seed_binding(sqlite_session_factory, cluster_id="cluster-1", active=False)
-    fake_http = _FakeTidbHttpClient(
-        responses=[
-            httpx.Response(
-                200,
-                json={
-                    "clusters": [
-                        {
-                            "clusterId": "cluster-1",
-                            "state": "ACTIVE",
-                            "userPrefix": "pfx",
-                            "endpoints": {"public": {"host": "gw.tidbcloud.com"}},
-                        }
-                    ]
-                },
-            )
-        ],
-        counter=_ConnectionCounter(),
-    )
-    monkeypatch.setattr(tidb_service_module, "_tidb_http_client", fake_http)
+    with sqlite_session_factory.begin() as session:
+        session.execute(text("DROP TABLE tidb_auth_bindings"))
 
-    with config_overrides_context(
-        TIDB_PROJECT_ID="proj-1",
-        TIDB_API_URL="https://tidb-api.example",
-        TIDB_IAM_API_URL="https://tidb-iam.example",
-        TIDB_PUBLIC_KEY="pub-key",
-        TIDB_PRIVATE_KEY="priv-key",
-    ):
-        update_tidb_serverless_status_task()
-
-    active_output = capsys.readouterr().out
-    assert "Update tidb serverless status task." in active_output
-    assert "Update tidb serverless status task success latency:" in active_output
-    with sqlite_session_factory() as session:
-        persisted = session.scalar(select(TidbAuthBinding).where(TidbAuthBinding.cluster_id == "cluster-1"))
-    assert persisted is not None
-    assert persisted.status == TidbAuthBindingStatus.ACTIVE
-    assert persisted.account == "pfx.root"
-    assert persisted.qdrant_endpoint == "https://qdrant-gw.tidbcloud.com"
+    update_tidb_serverless_status_task()
+    completed_output = capsys.readouterr().out
+    assert "Update tidb serverless status task." in completed_output
+    assert "Error:" in completed_output
+    assert "Update tidb serverless status task success latency:" in completed_output

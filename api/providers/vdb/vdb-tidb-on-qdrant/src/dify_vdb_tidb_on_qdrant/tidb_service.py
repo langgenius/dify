@@ -2,7 +2,8 @@ import logging
 import time
 import uuid
 from collections.abc import Mapping, Sequence
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Protocol
 
 import httpx
 from httpx import DigestAuth
@@ -26,21 +27,29 @@ _tidb_http_client: httpx.Client = get_pooled_http_client(
 )
 
 
+class TidbHttpGetClient(Protocol):
+    def get(
+        self,
+        url: str,
+        *,
+        auth: httpx.Auth,
+        params: Mapping[str, str | Sequence[str]] | None = None,
+        timeout: httpx.Timeout | None = None,
+    ) -> httpx.Response: ...
+
+
 class _TidbClusterPublicEndpoint(BaseModel):
     model_config = ConfigDict(frozen=True)
-
     host: str | None = None
 
 
 class _TidbClusterEndpoints(BaseModel):
     model_config = ConfigDict(frozen=True)
-
     public: _TidbClusterPublicEndpoint | None = None
 
 
 class _TidbBatchClusterItem(BaseModel):
     model_config = ConfigDict(frozen=True, populate_by_name=True)
-
     cluster_id: str = Field(alias="clusterId")
     state: str
     user_prefix: str | None = Field(default=None, alias="userPrefix")
@@ -48,20 +57,18 @@ class _TidbBatchClusterItem(BaseModel):
 
     @property
     def qdrant_endpoint(self) -> str | None:
-        if self.endpoints is not None and self.endpoints.public is not None and self.endpoints.public.host:
+        if self.endpoints and self.endpoints.public and self.endpoints.public.host:
             return f"https://qdrant-{self.endpoints.public.host}"
         return None
 
 
 class _TidbBatchGetClustersResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
-
     clusters: list[_TidbBatchClusterItem] = Field(default_factory=list)
 
 
-class _TidbClusterStatusUpdate(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
+@dataclass(frozen=True, slots=True)
+class _TidbClusterStatusUpdate:
     cluster_id: str
     account: str
     qdrant_endpoint: str | None = None
@@ -119,7 +126,14 @@ class TidbService:
         return None
 
     @staticmethod
-    def fetch_qdrant_endpoint(api_url: str, public_key: str, private_key: str, cluster_id: str) -> str | None:
+    def fetch_qdrant_endpoint(
+        api_url: str,
+        public_key: str,
+        private_key: str,
+        cluster_id: str,
+        *,
+        http_client: TidbHttpGetClient | None = None,
+    ) -> str | None:
         """Call Get Cluster API and extract the qdrant endpoint.
 
         Use ``extract_qdrant_endpoint`` instead when you already have
@@ -127,7 +141,9 @@ class TidbService:
         """
         try:
             logger.info("Fetching qdrant endpoint for cluster %s", cluster_id)
-            cluster_response = TidbService.get_tidb_serverless_cluster(api_url, public_key, private_key, cluster_id)
+            cluster_response = TidbService.get_tidb_serverless_cluster(
+                api_url, public_key, private_key, cluster_id, http_client=http_client
+            )
             if not cluster_response:
                 logger.warning("Empty response from Get Cluster API for cluster %s", cluster_id)
                 return None
@@ -246,7 +262,14 @@ class TidbService:
             response.raise_for_status()
 
     @staticmethod
-    def get_tidb_serverless_cluster(api_url: str, public_key: str, private_key: str, cluster_id: str):
+    def get_tidb_serverless_cluster(
+        api_url: str,
+        public_key: str,
+        private_key: str,
+        cluster_id: str,
+        *,
+        http_client: TidbHttpGetClient | None = None,
+    ):
         """
         Deletes a specific TiDB Serverless cluster.
 
@@ -257,7 +280,8 @@ class TidbService:
         :return: The response from the API.
         """
 
-        response = _tidb_http_client.get(
+        client = http_client if http_client is not None else _tidb_http_client
+        response = client.get(
             f"{api_url}/clusters/{cluster_id}",
             auth=DigestAuth(public_key, private_key),
             timeout=httpx.Timeout(30.0, connect=5.0),
@@ -307,27 +331,16 @@ class TidbService:
         private_key: str,
         *,
         session_maker: sessionmaker[Session] | None = None,
+        http_client: TidbHttpGetClient | None = None,
     ) -> None:
-        """
-        Update the status of a new TiDB Serverless cluster.
-        :param tidb_serverless_list: The TiDB serverless list (required).
-        :param project_id: The project ID of the TiDB Cloud project (required).
-        :param api_url: The URL of the TiDB Cloud API (required).
-        :param iam_url: The URL of the TiDB Cloud IAM API (required).
-        :param public_key: The public key for the API (required).
-        :param private_key: The private key for the API (required).
-        :param session_maker: Optional session factory for persisting updates.
-        """
+        """Update the status of newly provisioned TiDB Serverless clusters."""
         if not tidb_serverless_list:
             return
 
         tidb_serverless_list_map = {item.cluster_id: item for item in tidb_serverless_list}
-        cluster_ids = [item.cluster_id for item in tidb_serverless_list]
-        params = {"clusterIds": cluster_ids, "view": "BASIC"}
-        response = _tidb_http_client.get(
-            f"{api_url}/clusters:batchGet", params=params, auth=DigestAuth(public_key, private_key)
-        )
-
+        params = {"clusterIds": [item.cluster_id for item in tidb_serverless_list], "view": "BASIC"}
+        client = http_client if http_client is not None else _tidb_http_client
+        response = client.get(f"{api_url}/clusters:batchGet", params=params, auth=DigestAuth(public_key, private_key))
         if response.status_code != 200:
             response.raise_for_status()
             return
@@ -335,29 +348,27 @@ class TidbService:
         response_data = _TidbBatchGetClustersResponse.model_validate(response.json())
         updates: dict[str, _TidbClusterStatusUpdate] = {}
         for item in response_data.clusters:
-            if item.state == "ACTIVE" and item.user_prefix:
-                cluster_info = tidb_serverless_list_map.get(item.cluster_id)
-                if cluster_info is None:
-                    continue
-                qdrant_endpoint = cluster_info.qdrant_endpoint
-                if not qdrant_endpoint:
-                    qdrant_endpoint = item.qdrant_endpoint or TidbService.fetch_qdrant_endpoint(
-                        api_url, public_key, private_key, item.cluster_id
-                    )
-                if qdrant_endpoint:
-                    status: TidbAuthBindingStatus | None = TidbAuthBindingStatus.ACTIVE
-                else:
-                    status = None
-                    logger.warning(
-                        "Cluster %s is ACTIVE but qdrant endpoint is not ready; will retry later",
-                        item.cluster_id,
-                    )
-                updates[item.cluster_id] = _TidbClusterStatusUpdate(
-                    cluster_id=item.cluster_id,
-                    account=f"{item.user_prefix}.root",
-                    qdrant_endpoint=qdrant_endpoint,
-                    status=status,
+            if item.state != "ACTIVE" or not item.user_prefix:
+                continue
+            cluster_info = tidb_serverless_list_map.get(item.cluster_id)
+            if cluster_info is None:
+                continue
+            qdrant_endpoint = cluster_info.qdrant_endpoint or item.qdrant_endpoint
+            if not qdrant_endpoint:
+                qdrant_endpoint = TidbService.fetch_qdrant_endpoint(
+                    api_url, public_key, private_key, item.cluster_id, http_client=client
                 )
+            status = TidbAuthBindingStatus.ACTIVE if qdrant_endpoint else None
+            if status is None:
+                logger.warning(
+                    "Cluster %s is ACTIVE but qdrant endpoint is not ready; will retry later", item.cluster_id
+                )
+            updates[item.cluster_id] = _TidbClusterStatusUpdate(
+                cluster_id=item.cluster_id,
+                account=f"{item.user_prefix}.root",
+                qdrant_endpoint=qdrant_endpoint,
+                status=status,
+            )
 
         if not updates:
             return
