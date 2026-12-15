@@ -591,6 +591,28 @@ describe('consoleQuery transport context', () => {
     expect(requestURL.searchParams.has('tag_ids[0]')).toBe(false)
   })
 
+  it('should keep provider path separators literal in the request URL', async () => {
+    const request = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ data: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    const consoleQuery = await loadConsoleQueryWithRequest(request)
+    const queryOptions =
+      consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryOptions({
+        input: {
+          params: { provider: 'langgenius/openai_api_compatible/openai_api_compatible' },
+        },
+      })
+
+    await queryOptions.queryFn({ signal: new AbortController().signal } as QueryFunctionContext)
+
+    expect(request.mock.calls[0]![0]).toContain(
+      '/model-providers/langgenius/openai_api_compatible/openai_api_compatible/models',
+    )
+  })
+
   it('should request KnowledgeFS documents through the control-space contract', async () => {
     const request = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ data: [], next_cursor: null }), {
@@ -726,6 +748,29 @@ describe('normalizeConsoleOpenAPIURL', () => {
 
     expect(searchParams.getAll('annotation_id')).toEqual(['a-1', 'a-2'])
     expect(searchParams.has('annotation_id[0]')).toBe(false)
+  })
+
+  // The WSGI server decodes %2F before Flask routes the request, and common
+  // front proxies (Apache's default AllowEncodedSlashes Off) reject it with 404.
+  it('should keep provider path separators literal', () => {
+    const url = normalizeConsoleOpenAPIURL(
+      'https://example.com/console/api/workspaces/current/model-providers/langgenius%2Fopenai_api_compatible%2Fopenai_api_compatible/models',
+    )
+
+    expect(new URL(url).pathname).toBe(
+      '/console/api/workspaces/current/model-providers/langgenius/openai_api_compatible/openai_api_compatible/models',
+    )
+  })
+
+  it('should decode only encoded path separators', () => {
+    const url = normalizeConsoleOpenAPIURL(
+      'https://example.com/console/api/workspaces/current/model-providers/langgenius%252Fopenai%2Fopenai/models?redirect=%2Fapps',
+    )
+
+    expect(new URL(url).pathname).toBe(
+      '/console/api/workspaces/current/model-providers/langgenius%252Fopenai/openai/models',
+    )
+    expect(new URL(url).search).toBe('?redirect=%2Fapps')
   })
 })
 

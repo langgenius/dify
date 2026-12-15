@@ -58,5 +58,13 @@ export function normalizeConsoleOpenAPIURL(url: string | URL) {
       normalizedUrl.searchParams.append(field, value)
   }
 
+  // The backend reads PATH_INFO after the WSGI server has decoded every escape,
+  // and its provider routes use Flask's `<path:provider>`. Keeping path
+  // separators literal matches that wire format and keeps front proxies that
+  // reject encoded slashes (Apache's default `AllowEncodedSlashes Off`) from
+  // turning console requests into a 404. `%2F` only appears here for an encoded
+  // slash: a literal "%2F" value is serialized as `%252F`.
+  normalizedUrl.pathname = normalizedUrl.pathname.replace(/%2F/gi, '/')
+
   return normalizedUrl.href
 }
