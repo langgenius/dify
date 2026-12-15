@@ -380,7 +380,7 @@ function ExternalRosterSession({ guideDialog }: ExternalRosterProps) {
                     <AlertActions>
                       <Button
                         variant="secondary"
-                        size="small"
+                        size="sm"
                         loading={requestError.isFetching}
                         onClick={() =>
                           void (requestError === list && list.isFetchNextPageError

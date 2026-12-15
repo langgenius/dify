@@ -73,7 +73,7 @@ export default function LazyCustomModelActions({ provider }: { provider: Provide
       {hasCustomModels && (
         <Button
           variant="ghost"
-          size="small"
+          size="sm"
           loading={isLoadingProviderDetail}
           onClick={handleManageClick}
           className="me-0.5 text-text-tertiary"
@@ -83,7 +83,7 @@ export default function LazyCustomModelActions({ provider }: { provider: Provide
       )}
       <Button
         variant="ghost"
-        size="small"
+        size="sm"
         loading={isLoadingProviderDetail}
         onClick={handleAddClick}
         className="text-text-tertiary"

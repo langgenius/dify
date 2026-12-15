@@ -121,7 +121,7 @@ export function RecipientContactPreview({
                 </div>
                 {onReplace && (
                   <PopoverClose
-                    render={<Button size="small" className="self-start" />}
+                    render={<Button size="sm" className="self-start" />}
                     onClick={onReplace}
                   >
                     {t(($) => $['nodes.humanInputV2.recipients.useThisInstead'], {

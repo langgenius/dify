@@ -179,7 +179,7 @@ export const EnvironmentTable = memo(
               <AlertTitle>{t(($) => $['studio.latestVersionLoadFailed'])}</AlertTitle>
               <AlertActions>
                 <Button
-                  size="small"
+                  size="sm"
                   loading={latestVersionIsRetrying}
                   onClick={() => void refetchLatestVersion()}
                 >

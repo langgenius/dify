@@ -58,7 +58,7 @@ const UpdateDSLModal = ({ onCancel, onBackup, onImport }: UpdateDSLModalProps) =
                 {t(($) => $['common.importDSLTip'], { ns: 'workflow' })}
               </AlertTitle>
               <AlertActions>
-                <Button size="small" onClick={onBackup}>
+                <Button size="sm" onClick={onBackup}>
                   <span aria-hidden="true" className="i-ri-file-download-line size-3.5" />
                   {t(($) => $['common.backupCurrentDraft'], { ns: 'workflow' })}
                 </Button>

@@ -138,7 +138,7 @@ const MCPDetailContent = ({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="small"
+                      size="sm"
                       className="h-auto shrink-0 rounded bg-transparent p-0 text-start system-xs-regular text-text-secondary hover:bg-transparent"
                       onClick={() => copy(detail.server_identifier || '')}
                     >
@@ -265,7 +265,7 @@ const MCPDetailContent = ({
               <div>
                 <Button
                   ref={updateButtonRef}
-                  size="small"
+                  size="sm"
                   onClick={() => setIsShowUpdateConfirm(true)}
                   disabled={!canManageMCP}
                 >

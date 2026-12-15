@@ -106,10 +106,10 @@ const InstitutionField = ({ value, onValueChange }: InstitutionFieldProps) => {
         open={shouldOpenPopup}
         onOpenChange={setIsPopupOpen}
       >
-        <AutocompleteInputGroup size="large">
+        <AutocompleteInputGroup size="lg">
           <AutocompleteInput
             id={inputId}
-            size="large"
+            size="lg"
             placeholder={t(($) => $['form.schoolName.placeholder'], { ns: 'education' })}
           />
         </AutocompleteInputGroup>

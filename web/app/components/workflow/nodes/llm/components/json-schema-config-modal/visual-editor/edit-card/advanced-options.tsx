@@ -51,7 +51,7 @@ const AdvancedOptions = ({ onChange, options }: AdvancedOptionsProps) => {
           </div>
           <Textarea
             aria-label={t(($) => $['nodes.llm.jsonSchema.enum'], { ns: 'workflowModels' })}
-            size="small"
+            size="sm"
             className="min-h-6"
             value={enumValue}
             onValueChange={handleEnumChange}
