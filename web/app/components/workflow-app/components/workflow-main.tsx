@@ -96,6 +96,9 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     isConnected,
     isEnabled: isCollaborationEnabled,
   } = useCollaboration(appId || '', appACLCapabilities.canEdit, reactFlowStore)
+  const isCollaborationGraphLoading =
+    isCollaborationEnabled &&
+    (collaborationGraphState.appId !== appId || !collaborationGraphState.isReady)
   const myUserId = useMemo(
     () => (isCollaborationEnabled && isConnected ? 'current-user' : null),
     [isCollaborationEnabled, isConnected],
@@ -525,39 +528,40 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
   ])
 
   return (
-    <div ref={containerRef} className="relative size-full">
-      <WorkflowWithInnerContext
-        nodes={nodes}
-        edges={edges}
-        viewport={viewport}
-        onWorkflowDataUpdate={handleWorkflowDataUpdate}
-        hooksStore={hooksStore as unknown as Partial<HooksStoreShape>}
-        isCollaborationEnabled={isCollaborationEnabled}
-        cursors={filteredCursors}
-        myUserId={myUserId}
-        onlineUsers={onlineUsers}
-      >
-        <WorkflowChildren />
-      </WorkflowWithInnerContext>
-      {isCollaborationEnabled &&
-        (collaborationGraphState.appId !== appId || !collaborationGraphState.isReady) && (
+    <div className="relative size-full">
+      <div ref={containerRef} className="size-full" inert={isCollaborationGraphLoading}>
+        <WorkflowWithInnerContext
+          nodes={nodes}
+          edges={edges}
+          viewport={viewport}
+          onWorkflowDataUpdate={handleWorkflowDataUpdate}
+          hooksStore={hooksStore as unknown as Partial<HooksStoreShape>}
+          isCollaborationEnabled={isCollaborationEnabled}
+          cursors={filteredCursors}
+          myUserId={myUserId}
+          onlineUsers={onlineUsers}
+        >
+          <WorkflowChildren />
+        </WorkflowWithInnerContext>
+      </div>
+      {isCollaborationGraphLoading && (
+        <div
+          data-testid="collaboration-graph-loading"
+          className="absolute inset-0 z-50 flex cursor-wait items-center justify-center"
+        >
           <div
-            data-testid="collaboration-graph-loading"
-            className="absolute inset-0 z-50 flex cursor-wait items-center justify-center"
+            role="status"
+            aria-live="polite"
+            className="flex items-center gap-1.5 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur px-3 py-2 system-xs-medium text-text-secondary shadow-lg backdrop-blur-[5px]"
           >
-            <div
-              role="status"
-              aria-live="polite"
-              className="flex items-center gap-1.5 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur px-3 py-2 system-xs-medium text-text-secondary shadow-lg backdrop-blur-[5px]"
-            >
-              <span
-                aria-hidden="true"
-                className="i-ri-loader-4-line size-4 animate-spin text-text-accent motion-reduce:animate-none"
-              />
-              <span>{t(($) => $['common.syncingData'], { ns: 'workflow' })}</span>
-            </div>
+            <span
+              aria-hidden="true"
+              className="i-ri-loader-4-line size-4 animate-spin text-text-accent motion-reduce:animate-none"
+            />
+            <span>{t(($) => $['common.syncingData'], { ns: 'workflow' })}</span>
           </div>
-        )}
+        </div>
+      )}
     </div>
   )
 }

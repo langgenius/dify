@@ -7,6 +7,8 @@ import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import {
+  $createParagraphNode,
+  $createTextNode,
   $getRoot,
   $isElementNode,
   BLUR_COMMAND,
@@ -470,6 +472,7 @@ describe('PromptEditorContent', () => {
         insertCommand,
         (payload) => {
           insertSpy(payload)
+          $getRoot().append($createParagraphNode().append($createTextNode(payload.join(' '))))
           return true
         },
         COMMAND_PRIORITY_EDITOR,
@@ -485,9 +488,8 @@ describe('PromptEditorContent', () => {
       fireEvent.click(insertButton)
 
       expect(insertSpy).toHaveBeenCalledWith(['from-shortcut'])
-      expect(onEditorChange).toHaveBeenCalled()
-
       await waitFor(() => {
+        expect(onEditorChange).toHaveBeenCalled()
         expect(screen.queryByRole('button', { name: 'Insert shortcut' })).not.toBeInTheDocument()
       })
 

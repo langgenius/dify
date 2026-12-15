@@ -204,6 +204,8 @@ vi.mock('../collaboration/core/collaboration-manager', () => ({
     canFlushGraphOnPageClose: collaborationBridge.canFlushGraphOnPageClose,
     canUseLocalDraftFallback: collaborationBridge.canUseLocalDraftFallback,
     isConnected: collaborationBridge.isConnected,
+    canRestoreGraphFromCrdt: () => false,
+    emitGraphViewState: vi.fn(),
     onGraphImport: (handler: (payload: { nodes: Node[]; edges: Edge[] }) => void) => {
       collaborationBridge.graphImportHandler = handler
       return vi.fn()
@@ -676,6 +678,29 @@ describe('Workflow edge event wiring', () => {
       timeout: 0,
     })
   })
+
+  it.each(['beforeunload', 'visibilitychange', 'unmount'])(
+    'flushes pending prompts before saving on %s',
+    (event) => {
+      collaborationBridge.canUseLocalDraftFallback.mockReturnValue(true)
+      const { store, unmount } = renderSubject({
+        initialStoreState: { isWorkflowDataLoaded: true },
+        isCollaborationEnabled: true,
+      })
+      const flush = vi.fn()
+      store.getState().registerPromptFlush(flush)
+
+      if (event === 'unmount') unmount()
+      else if (event === 'visibilitychange') {
+        const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+        document.dispatchEvent(new Event(event))
+        visibility.mockRestore()
+      } else window.dispatchEvent(new Event(event))
+
+      expect(flush).toHaveBeenCalledOnce()
+      expect(flush).toHaveBeenCalledBefore(workflowHookMocks.syncWorkflowDraftWhenPageClose)
+    },
+  )
 
   it('should cancel the pending debounced save before the final unmount sync', () => {
     vi.useFakeTimers()

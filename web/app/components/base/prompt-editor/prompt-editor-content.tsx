@@ -1,4 +1,4 @@
-import type { EditorState } from 'lexical'
+import type { EditorState, LexicalEditor } from 'lexical'
 import type { FC } from 'react'
 import type {
   Hotkey,
@@ -89,7 +89,7 @@ type PromptEditorContentProps = PromptEditorContentAriaProps & {
   onFocus?: () => void
   instanceId?: string
   floatingAnchorElem: HTMLDivElement | null
-  onEditorChange: (editorState: EditorState) => void
+  onEditorChange: (editorState: EditorState, editor: LexicalEditor) => void
 }
 
 const getShortcutPopupKey = (
@@ -273,7 +273,7 @@ const PromptEditorContent: FC<PromptEditorContentProps> = ({
         </>
       )}
       {isSupportFileVar && <VariableValueBlock />}
-      <OnChangePlugin onChange={onEditorChange} />
+      <OnChangePlugin ignoreSelectionChange onChange={onEditorChange} />
       <OnBlurBlock onBlur={onBlur} onFocus={onFocus} />
       <UpdateBlock instanceId={instanceId} />
       <HistoryPlugin />

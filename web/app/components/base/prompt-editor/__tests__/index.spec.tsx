@@ -71,6 +71,7 @@ vi.mock('lexical', async (importOriginal) => {
   const actual = await importOriginal<typeof import('lexical')>()
   return {
     ...actual,
+    $addUpdateTag: vi.fn(),
     $getRoot: () => ({
       getChildren: () =>
         mocks.rootLines.map((line) => ({
@@ -143,12 +144,13 @@ vi.mock('@lexical/react/LexicalOnChangePlugin', () => ({
   OnChangePlugin: ({
     onChange,
   }: {
-    onChange: (editorState: { read: (fn: () => void) => void }) => void
+    onChange: (
+      editorState: { read: (fn: () => void) => void },
+      editor: { isComposing: () => boolean },
+    ) => void
   }) => {
     React.useEffect(() => {
-      onChange({
-        read: (fn: () => void) => fn(),
-      })
+      onChange({ read: (fn: () => void) => fn() }, { isComposing: () => false })
     }, [onChange])
     return <div data-testid="on-change-plugin" />
   },

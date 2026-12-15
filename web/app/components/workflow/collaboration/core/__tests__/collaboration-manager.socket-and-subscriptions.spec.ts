@@ -131,19 +131,21 @@ const createEdge = (id: string, source: string, target: string): Edge => ({
 })
 
 const createMockSocket = (id = 'socket-1'): MockSocket => {
-  const handlers = new Map<string, (...args: unknown[]) => void>()
+  const handlers = new Map<string, Set<(...args: unknown[]) => void>>()
 
   return {
     id,
     connected: true,
     emit: vi.fn(),
     on: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
-      handlers.set(event, handler)
+      if (!handlers.has(event)) handlers.set(event, new Set())
+      handlers.get(event)!.add(handler)
     }),
-    off: vi.fn(),
+    off: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
+      handlers.get(event)?.delete(handler)
+    }),
     trigger: (event: string, ...args: unknown[]) => {
-      const handler = handlers.get(event)
-      if (handler) handler(...args)
+      for (const handler of handlers.get(event) ?? []) handler(...args)
     },
   }
 }
