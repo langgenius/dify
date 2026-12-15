@@ -461,6 +461,7 @@ function getFormattedChatList(messages: any[], { isNewAgent }: { isNewAgent: boo
 type ChatHistory = {
   tree: ChatItemInTree[]
   inputs?: Record<string, unknown>
+  latestMessageId?: string
 }
 
 export function chatHistoryQueryOptions(
@@ -479,6 +480,7 @@ export function chatHistoryQueryOptions(
       return {
         tree: buildChatItemTree(getFormattedChatList(data, { isNewAgent })),
         inputs: data.at(-1)?.inputs,
+        latestMessageId: data.at(-1)?.id,
       }
     },
   })
@@ -622,6 +624,10 @@ export const useChatWithHistory = (
       handleConversationIdInfoChange('')
   }, [appChatListError, handleConversationIdInfoChange])
   const appPrevChatTree = useMemo(() => appChatListData?.tree ?? [], [appChatListData])
+  // Reopen on the thread holding the newest message, not on the last sibling branch.
+  const appPrevChatTargetMessageId = currentConversationId
+    ? appChatListData?.latestMessageId
+    : undefined
   const [showNewConversationItemInList, setShowNewConversationItemInList] = useState(false)
   const pinnedConversationList = useMemo(() => {
     return appPinnedConversationData?.data || []
@@ -1384,6 +1390,7 @@ export const useChatWithHistory = (
     appChatListData,
     appChatListDataLoading,
     appPrevChatTree,
+    appPrevChatTargetMessageId,
     pinnedConversationList,
     conversationList,
     setShowNewConversationItemInList,

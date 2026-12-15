@@ -765,6 +765,34 @@ it('switches the visible answer branch using the real history tree', async () =>
   expect(await screen.findByText('Revised answer')).toBeVisible()
 })
 
+it('reopens on the branch with the newest message and continues that branch', async () => {
+  const user = userEvent.setup()
+  const third = question('q3', 'red three on first branch', 'a3', 'You said: red three')
+  third.parentMessageId = 'a2'
+  const second = question('q2', 'red two', 'a2', 'You said: red two')
+  second.parentMessageId = 'a1'
+  second.children![0]!.children = [third]
+  const first = question('q1', 'red one', 'a1', 'You said: red one')
+  first.children![0]!.children = [second]
+  renderChat({
+    appPrevChatTree: [
+      first,
+      question('q1-edited', 'red EDITED', 'a1-edited', 'You said: red EDITED', 1),
+    ],
+    appPrevChatTargetMessageId: 'a3',
+  })
+
+  expect(screen.getByText('You said: red three')).toBeVisible()
+  expect(screen.queryByText('You said: red EDITED')).not.toBeInTheDocument()
+
+  await sendMessage(user, 'red four')
+  expect(ssePost).toHaveBeenCalledWith(
+    'chat-messages',
+    { body: expect.objectContaining({ query: 'red four', parent_message_id: 'a3' }) },
+    expect.any(Object),
+  )
+})
+
 it('resumes the deepest paused descendant, leaving the ancestor subscription unopened', () => {
   const descendant = pausedAnswer('descendant', 'descendant-run')
   const ancestor: ChatItemInTree = {

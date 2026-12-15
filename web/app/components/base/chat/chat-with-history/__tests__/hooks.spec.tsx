@@ -1553,6 +1553,40 @@ describe('useChatWithHistory', () => {
       })
     })
 
+    it('targets the newest fetched answer, even when it is not on the last branch', async () => {
+      const message = (id: string, query: string, parentMessageId: string | null) => ({
+        id,
+        query,
+        answer: `You said: ${query}`,
+        message_files: [],
+        feedback: null,
+        retriever_resources: [],
+        agent_thoughts: null,
+        parent_message_id: parentMessageId,
+        inputs: {},
+        status: 'normal',
+        extra_contents: [],
+      })
+      mockFetchConversations.mockResolvedValue(
+        createConversationData({ data: [createConversationItem({ id: 'conversation-1' })] }),
+      )
+      mockFetchChatList.mockResolvedValue({
+        data: [
+          message('msg-1', 'red one', null),
+          message('msg-2', 'red two', 'msg-1'),
+          message('msg-edited', 'red EDITED', null),
+          message('msg-3', 'red three on first branch', 'msg-2'),
+        ],
+      })
+
+      const { result } = await renderWithClient(() => useChatWithHistory())
+
+      await waitFor(() => {
+        expect(result.current.appPrevChatTree).toHaveLength(2)
+      })
+      expect(result.current.appPrevChatTargetMessageId).toBe('msg-3')
+    })
+
     it('should build tree for paused message with human_input extra_content', async () => {
       // Arrange
       const listData = createConversationData({
