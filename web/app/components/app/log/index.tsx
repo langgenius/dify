@@ -17,6 +17,7 @@ import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import { resolveLogTimePeriod } from '@/features/logs/filters/log-time-range'
 import PageTitle from '@/features/logs/log-page-title'
 import { LogPagination } from '@/features/logs/log-pagination'
+import { useLogReadReceipts } from '@/features/logs/use-log-read-receipts'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
@@ -63,6 +64,7 @@ const Logs = ({ appDetail }: ILogsProps) => {
     period: resolveLogTimePeriod(appliedQueryParams.period, cloudSandboxPlanState),
   }
   const isChatMode = appDetail.mode !== 'completion'
+  useLogReadReceipts(isChatMode ? 'chat' : 'completion', appDetail.id)
 
   const query = timezone
     ? buildAppLogQuery({

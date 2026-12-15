@@ -93,7 +93,6 @@ const ConversationList = ({
     void setConversationIdInUrl(log.id, { history: 'push' })
   }
   const onCloseDialog = () => {
-    onRefresh()
     void setConversationIdInUrl(null, { history: 'replace' })
   }
 

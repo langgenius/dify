@@ -369,6 +369,10 @@ describe('AgentLogsPage', () => {
       messages.resolve(messagesResponse)
       expect(await drawer.findByText('Translated chapter summary')).toBeVisible()
       await waitFor(() => expect(row.queryByText(unread)).not.toBeInTheDocument())
+      expect(mocks.logsQueryFn).toHaveBeenCalledTimes(2)
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(mocks.logsQueryFn).toHaveBeenCalledTimes(2)
     })
 
     it.each(['empty', 'loadFailed'])(
@@ -537,6 +541,34 @@ describe('AgentLogsPage', () => {
       expect(await screen.findByText('Translated chapter summary')).toBeInTheDocument()
       await user.keyboard('{Escape}')
       await waitFor(() => expect(title).toHaveFocus())
+      expect(mocks.logsQueryFn).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not refresh an unread WebApp conversation for a Workflow execution with the same ID', async () => {
+      const workflow = workflowLogsResponse.data[0]!
+      const conversation = {
+        ...populatedLogsResponse.data[0]!,
+        conversation_id: workflow.conversation_id,
+        unread: true,
+      }
+      mocks.logsQueryFn.mockResolvedValue({
+        ...workflowLogsResponse,
+        data: [workflow, conversation],
+        total: 2,
+      })
+      const user = userEvent.setup()
+      renderPage()
+
+      await user.click(await screen.findByRole('button', { name: 'Workflow agent execution' }))
+      expect(await screen.findByText('Translated chapter summary')).toBeVisible()
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(mocks.logsQueryFn).toHaveBeenCalledTimes(1)
+      expect(
+        within(screen.getByRole('row', { name: /Previous conversation/ })).getByText(
+          'appLog.table.unread',
+        ),
+      ).toBeInTheDocument()
     })
 
     it('should identify workflow log details by execution id', async () => {

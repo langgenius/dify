@@ -308,7 +308,7 @@ it('exposes the unread marker only for unread conversations', () => {
 })
 
 it.each(['keyboard', 'row'])(
-  'restores focus to the entry and refreshes after closing a conversation opened by %s',
+  'restores focus without refreshing again when closing a conversation opened by %s',
   async (opening) => {
     const user = userEvent.setup()
     const { onUrlUpdate } = renderConversationList()
@@ -325,7 +325,7 @@ it.each(['keyboard', 'row'])(
       ).not.toBeInTheDocument(),
     )
     expect(trigger).toHaveFocus()
-    expect(onRefresh).toHaveBeenCalledTimes(1)
+    expect(onRefresh).not.toHaveBeenCalled()
     const update = onUrlUpdate.mock.calls.at(-1)![0]
     expect(update.searchParams.has('conversation_id')).toBe(false)
     expect(update.searchParams.get('page')).toBe('2')

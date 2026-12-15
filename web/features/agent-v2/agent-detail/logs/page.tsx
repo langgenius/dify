@@ -28,6 +28,7 @@ import { isLogTimePeriodRestricted } from '@/features/logs/filters/log-time-rang
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import PageTitle from '@/features/logs/log-page-title'
 import { LogPagination } from '@/features/logs/log-pagination'
+import { useLogReadReceipts } from '@/features/logs/use-log-read-receipts'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
@@ -48,6 +49,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   const { t } = useTranslation(['agentV2', 'appLog', 'common'])
   const title = t(($) => $.title, { ns: 'appLog' })
   useLogExportDownloadErrorNotice()
+  useLogReadReceipts('agent', agentId)
   const docLink = useDocLink()
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
   const timezone = useDisplayTimezone()
@@ -131,7 +133,6 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   }
   const closeLogDetail = () => {
     setSelectedLog(undefined)
-    void logsQuery.refetch()
   }
 
   return (

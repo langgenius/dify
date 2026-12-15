@@ -72,6 +72,61 @@ it('clears only the opened conversation marker after the detail succeeds, even w
   await expect.element(screen.getByRole('dialog')).toBeVisible()
 })
 
+it('reconciles a read committed by the server when the dialog closes before the response arrives', async () => {
+  const chat = fake.console.apps.byAppId.chatConversations
+  const pending = hold(chat.byConversationId.get)
+  const screen = await renderLogs(TEST_APP_ID)
+  const row = screen.getByRole('row', { name: /Conversation 1\b/ })
+  const marker = row.getByRole('cell', { name: appLog['table.unread'] })
+  await expect.element(marker).toBeVisible()
+  await row.getByRole('button').click()
+  await pending.arrived
+  chat.get.mockResolvedValue({
+    ...logListHandlers.chatConversations.get(),
+    data: conversations.map((log, index) => (index ? log : { ...log, read_at: 1794951200 })),
+  })
+  await userEvent.keyboard('{Escape}')
+  await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  pending.release()
+  await expect.element(marker).not.toBeInTheDocument()
+  expect(chat.get).toHaveBeenCalledTimes(2)
+})
+
+it('refreshes the completion list once when an unread detail succeeds', async () => {
+  const detail = {
+    id: conversations[0]!.id,
+    from_source: 'api',
+    status: 'normal',
+  }
+  const log = {
+    ...detail,
+    message: { inputs: {}, query: 'Draft a reply', answer: 'Thanks', message: 'Draft a reply' },
+  }
+  const list = { data: [log], page: 1, limit: 10, total: 1, has_more: false }
+  const api = fake.use({
+    console: {
+      apps: {
+        byAppId: {
+          completionConversations: {
+            get: () => list,
+            byConversationId: { get: () => detail },
+          },
+        },
+      },
+    },
+  }).console.apps.byAppId.completionConversations
+  const screen = await renderLogs(TEST_APP_ID, 'completion')
+  const row = screen.getByRole('row', { name: /Draft a reply/ })
+  const unread = row.getByRole('cell', { name: appLog['table.unread'] })
+  await expect.element(unread).toBeVisible()
+  api.get.mockResolvedValue({ ...list, data: [{ ...log, read_at: 1794951200 }] })
+  await row.getByRole('button').click()
+  await expect.element(unread).not.toBeInTheDocument()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  expect(api.get).toHaveBeenCalledTimes(2)
+})
+
 it('shows annotation details by keyboard and click without opening the completion log', async () => {
   const detail = {
     id: 'c4140807-dab7-4184-8945-1059af4c0301',
