@@ -1,3 +1,4 @@
+import { Profiler } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import DataSourcePluginActions from '@/app/components/header/account-setting/data-source-page-new/plugin-actions'
@@ -6,7 +7,7 @@ import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createPluginEntity } from '@/test/fixtures/plugin'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import DetailHeader from '../../plugin-detail-panel/detail-header'
 import Action from '../../plugin-item/action'
 import { PluginCategoryEnum } from '../../types'
@@ -99,8 +100,10 @@ it.each([
       features: { plugin_github_install_enabled: false },
       workspacePermissionKeys: ['plugin.install'],
     })
-    const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper()
-    await render(<UrlProvider>{ui}</UrlProvider>, { wrapper })
+    const onUrlUpdate = vi.fn()
+    await render(<QueryTestingAdapter onUrlUpdate={onUrlUpdate}>{ui}</QueryTestingAdapter>, {
+      wrapper,
+    })
 
     const fromMenu = action === 'plugin.detailPanel.operation.checkUpdate'
     if (fromMenu) {
@@ -114,6 +117,41 @@ it.each([
   },
 )
 
+it('opens pricing from a GitHub provider without rerendering the Marketplace provider', async () => {
+  const { wrapper } = createConsoleQueryWrapper({
+    systemFeatures: { deployment_edition: 'CLOUD', enable_marketplace: true },
+    features: { plugin_github_install_enabled: false },
+    workspacePermissionKeys: ['plugin.install'],
+  })
+  const marketplace = createPluginEntity({ plugin_id: 'test/marketplace', version: '2.0.0' })
+  const onUrlUpdate = vi.fn()
+  const onRender = vi.fn()
+  await render(
+    <QueryTestingAdapter onUrlUpdate={onUrlUpdate}>
+      <Profiler id="marketplace" onRender={onRender}>
+        <ProviderCardActions
+          summary={{ ...marketplace, installation_id: marketplace.id }}
+          providerLabel="Marketplace provider"
+        />
+      </Profiler>
+      <ProviderCardActions
+        summary={{ ...plugin, installation_id: plugin.id }}
+        providerLabel="GitHub provider"
+      />
+    </QueryTestingAdapter>,
+    { wrapper },
+  )
+
+  await expect.element(page.getByRole('button', { name: '2.0.0' })).toBeVisible()
+  const upgrade = page.getByRole('button', { name: badge, exact: false })
+  await expect.element(upgrade).toBeVisible()
+  expect(onRender).toHaveBeenCalled()
+  onRender.mockClear()
+  await upgrade.click()
+  await expect.poll(() => onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
+  expect(onRender).not.toHaveBeenCalled()
+})
+
 it('keeps plugin info available but hides GitHub updates under Marketplace-only policy', async () => {
   const { wrapper } = createConsoleQueryWrapper({
     systemFeatures: {
@@ -122,11 +160,10 @@ it('keeps plugin info available but hides GitHub updates under Marketplace-only 
     },
     features: { plugin_github_install_enabled: true },
   })
-  const { wrapper: UrlProvider } = createNuqsTestWrapper()
   await render(
-    <UrlProvider>
+    <QueryTestingAdapter>
       <DetailHeader detail={detail} />
-    </UrlProvider>,
+    </QueryTestingAdapter>,
     { wrapper },
   )
 
