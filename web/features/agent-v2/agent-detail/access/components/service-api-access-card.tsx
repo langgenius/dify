@@ -26,9 +26,7 @@ export function ServiceApiAccessCard({ agentId }: { agentId: string }) {
   const { agentQuery, canManageAccessPoint, canManageLogs } = useAgentPermissions(agentId)
   const agent = agentQuery.data
   const logDeletionAppId = agent?.app_id && !agent.hidden_app_backed ? agent.app_id : undefined
-  const isWorkspaceManager =
-    !workspaceLoading && (workspace.role === 'owner' || workspace.role === 'admin')
-  const canManageLogDeletion = Boolean(logDeletionAppId) && isWorkspaceManager && canManageLogs
+  const canManageLogDeletion = !workspaceLoading && workspace.role === 'owner' && canManageLogs
   const apiAccessQueryOptions = consoleQuery.agent.byAgentId.apiAccess.get.queryOptions({
     input: {
       params: {

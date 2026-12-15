@@ -49,7 +49,7 @@ register_response_schema_models(console_ns, AppApiLogDeletionStatusResponse)
 class AppApiLogDeletionStatusApi(Resource):
     @error_responses(AppNotFoundError, ForbiddenError, LogDeletionUnsupportedAppModeHTTPError)
     @console_ns.doc("get_app_api_log_deletion_status")
-    @console_ns.doc(description="Read whether Service API log deletion is enabled for an application")
+    @console_ns.doc(description="Only the workspace owner can read the application's Service API log deletion setting.")
     @console_ns.doc(params={"app_id": "Application ID"})
     @console_ns.response(
         HTTPStatus.OK,
@@ -82,7 +82,9 @@ class AppApiLogDeletionStatusApi(Resource):
         ServiceUnavailableError,
     )
     @console_ns.doc("update_app_api_log_deletion_status")
-    @console_ns.doc(description="Enable or disable Service API log deletion for an application")
+    @console_ns.doc(
+        description="Only the workspace owner can enable or disable Service API log deletion for an application."
+    )
     @console_ns.doc(params={"app_id": "Application ID"})
     @console_ns.expect(console_ns.models[AppApiLogDeletionStatusPayload.__name__])
     @console_ns.response(

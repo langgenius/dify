@@ -22,7 +22,9 @@ Log export already groups live application logs into conversations, workflow run
 
 ### 1. Keep admission and execution separate
 
-The Console setting and Service API use the same domain policy. A workspace Owner or Admin can change the setting, subject to `APP_LOG_AND_ANNOTATION` or `AGENT_LOG_MANAGE` when applicable. Cloud checks the paid plan on enablement and on each Service API operation. Disabling the setting remains available after a downgrade.
+Only the workspace Owner can read or change the Console setting. The App and Agent access cards hide the setting and skip its request for all other roles, including Admin. The backend enforces the same restriction on both reads and writes. Where RBAC applies, the Owner also needs `APP_LOG_AND_ANNOTATION` for an application or `AGENT_LOG_MANAGE` for a new Agent.
+
+This restriction governs the setting. Once enabled, callers use the application's Service API credential for log deletion. Cloud checks the paid plan on enablement and on each Service API operation. The Owner can still disable the setting after a downgrade.
 
 Use `service_api_app_admission` to resolve the application from an app API token or a Resource Access Token with `X-Dify-App-ID`. Require both `enable_api` and `enable_api_log_deletion`. Validate the log kind and explicit filters before preview or task creation. Reading or canceling a task also requires the admitted workspace and application.
 
@@ -44,11 +46,11 @@ Use the same timestamp rules for preview and execution. Source records can have 
 
 The additive PostgreSQL/MySQL migration defaults `apps.enable_api_log_deletion` to false and creates `app_log_deletion_tasks`. Existing applications require explicit enablement. The table supports task history and recovery. It records the following information.
 
-| Purpose | Fields |
-| --- | --- |
-| Scope and request context | `id`, `tenant_id`, `app_id`, `log_kind`, `actor_type`, `requested_by`, `filters_snapshot`, `cutoff_at` |
-| Progress | `status`, `cancel_requested`, `estimated_count`, `deleted_log_count`, `deleted_row_count`, `skipped_count`, `last_cursor` |
-| Recovery and diagnostics | `attempt`, `claim_token`, `lease_expires_at`, `error_code`, `error_message`, creation, start, update, and completion times |
+| Purpose                   | Fields                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Scope and request context | `id`, `tenant_id`, `app_id`, `log_kind`, `actor_type`, `requested_by`, `filters_snapshot`, `cutoff_at`                     |
+| Progress                  | `status`, `cancel_requested`, `estimated_count`, `deleted_log_count`, `deleted_row_count`, `skipped_count`, `last_cursor`  |
+| Recovery and diagnostics  | `attempt`, `claim_token`, `lease_expires_at`, `error_code`, `error_message`, creation, start, update, and completion times |
 
 Keep task history for operational troubleshooting. Store only non-secret requester information. Workspace account attribution alone cannot identify which API credential was used.
 
@@ -63,21 +65,21 @@ Use a per-workspace Redis queue to pace work across applications under normal op
 
 `deleted_log_count` counts conversations or workflow runs. `deleted_row_count` counts messages or workflow runs. `skipped_count` counts protected candidates encountered during execution. File reclamation and other dependent records do not add to these totals.
 
-| Outcome | Meaning |
-| --- | --- |
-| `completed` | The scan finished. Eligible logs were deleted and protected candidates may have been skipped. |
-| `failed` | Log processing hit a fatal error or exhausted its retries. The caller can inspect the failure and committed counts. |
-| `canceled` | A pending task made no changes, or a processing task stopped between batches. Committed work remains. |
+| Outcome     | Meaning                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| `completed` | The scan finished. Eligible logs were deleted and protected candidates may have been skipped.                       |
+| `failed`    | Log processing hit a fatal error or exhausted its retries. The caller can inspect the failure and committed counts. |
+| `canceled`  | A pending task made no changes, or a processing task stopped between batches. Committed work remains.               |
 
 Reject cancellation of a terminal task. A caller can submit another task for the same period to pick up remaining eligible logs.
 
 ### 4. Delete log records according to ownership
 
-| Log kind | Database work within the batch | Records to keep |
-| --- | --- | --- |
-| Workflow | Delete eligible published runs, their live application logs, node executions, and directly owned execution data such as offload records, pauses, and input forms. Retire run-owned Agent workspaces. | Debug runs, archives, active runs, and runs shared with messages or evaluations. |
+| Log kind                                                  | Database work within the batch                                                                                                                                                                                                            | Records to keep                                                                                                                     |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Workflow                                                  | Delete eligible published runs, their live application logs, node executions, and directly owned execution data such as offload records, pauses, and input forms. Retire run-owned Agent workspaces.                                      | Debug runs, archives, active runs, and runs shared with messages or evaluations.                                                    |
 | Conversation, completion, legacy agent chat, and chatflow | Delete selected conversations, messages, feedback, file links, annotation hits, retrieval history, and conversation variables. Retire conversation-owned Agent workspaces. For chatflow, apply workflow cleanup to exclusive linked runs. | End-user directory records, reusable annotations, and runs referenced by other messages, workflow application logs, or evaluations. |
-| New Agent | Reuse conversation cleanup for the Agent's own live conversations. | Studio debug sessions, Agent configuration and bindings, and workflow executions owned by host applications. |
+| New Agent                                                 | Reuse conversation cleanup for the Agent's own live conversations.                                                                                                                                                                        | Studio debug sessions, Agent configuration and bindings, and workflow executions owned by host applications.                        |
 
 Clear the conversation and message links on `message_annotations` before deleting the referenced records. This preserves the annotation and satisfies the foreign key. A shared file or linked run can survive the removal of a conversation that used it.
 
@@ -109,29 +111,29 @@ These diagnostics are best effort. Cancellation or lease loss stops new file che
 
 Console reads and updates `/console/api/apps/<uuid:app_id>/api-log-deletion-enable` with `GET` and `POST`. Service API operations use the admitted application and the existing mode-specific routes.
 
-| Log Kind (`AppMode`) | Routes |
-| --- | --- |
+| Log Kind (`AppMode`)                                               | Routes                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Conversation (`completion`, `chat`, `agent-chat`, `advanced-chat`) | `POST /v1/conversation-log-deletions/preview` (`200`), `POST /v1/conversation-log-deletions` (`202`), `GET /v1/conversation-log-deletions` (`200`), `GET /v1/conversation-log-deletions/<uuid:task_id>` (`200`), `POST /v1/conversation-log-deletions/<uuid:task_id>/cancel` (`200`) |
-| Workflow (`workflow`) | `POST /v1/workflow-log-deletions/preview` (`200`), `POST /v1/workflow-log-deletions` (`202`), `GET /v1/workflow-log-deletions` (`200`), `GET /v1/workflow-log-deletions/<uuid:task_id>` (`200`), `POST /v1/workflow-log-deletions/<uuid:task_id>/cancel` (`200`) |
-| New Agent (`agent`) | `POST /v1/agent-log-deletions/preview` (`200`), `POST /v1/agent-log-deletions` (`202`), `GET /v1/agent-log-deletions` (`200`), `GET /v1/agent-log-deletions/<uuid:task_id>` (`200`), `POST /v1/agent-log-deletions/<uuid:task_id>/cancel` (`200`) |
+| Workflow (`workflow`)                                              | `POST /v1/workflow-log-deletions/preview` (`200`), `POST /v1/workflow-log-deletions` (`202`), `GET /v1/workflow-log-deletions` (`200`), `GET /v1/workflow-log-deletions/<uuid:task_id>` (`200`), `POST /v1/workflow-log-deletions/<uuid:task_id>/cancel` (`200`)                     |
+| New Agent (`agent`)                                                | `POST /v1/agent-log-deletions/preview` (`200`), `POST /v1/agent-log-deletions` (`202`), `GET /v1/agent-log-deletions` (`200`), `GET /v1/agent-log-deletions/<uuid:task_id>` (`200`), `POST /v1/agent-log-deletions/<uuid:task_id>/cancel` (`200`)                                    |
 
 Each preview and submission requires all declared fields and rejects unknown fields. All kinds require `end_user_session_ids` (external session identifiers) and `account_ids` (workspace account UUIDs). A match on either supplied identity list qualifies. Passing two empty lists removes the identity restriction.
 
-| Kind | Inclusive UTC bounds | Additional required field |
-| --- | --- | --- |
-| Conversation | `start`, `end` | `annotation_status` of `annotated`, `not_annotated`, or `all` |
-| Workflow | `created_at__after`, `created_at__before` | `status` of `succeeded`, `failed`, `stopped`, `partial-succeeded`, or explicit `null` for any terminal status |
-| Agent | `start`, `end` | None |
+| Kind         | Inclusive UTC bounds                      | Additional required field                                                                                     |
+| ------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Conversation | `start`, `end`                            | `annotation_status` of `annotated`, `not_annotated`, or `all`                                                 |
+| Workflow     | `created_at__after`, `created_at__before` | `status` of `succeeded`, `failed`, `stopped`, `partial-succeeded`, or explicit `null` for any terminal status |
+| Agent        | `start`, `end`                            | None                                                                                                          |
 
-| Outcome | Error code | HTTP Status |
-| --- | --- | --- |
-| App toggle disabled | `api_log_deletion_disabled` | 403 |
-| Cloud paid plan required / downgraded | `paid_plan_required` | 403 (existing `PaidPlanRequiredError`) |
-| Unsupported app mode (`rag-pipeline`, `channel`) | `log_deletion_unsupported_app_mode` | 400 |
-| Invalid / missing / undeclared filter (e.g., extra field, `running`/`paused`, naive datetime) | `invalid_param` | 400 |
-| Active deletion task already exists for app | `log_deletion_task_in_progress` | 409 |
-| Task not found in app scope | `log_deletion_task_not_found` | 404 |
-| Task already terminal on cancel | `log_deletion_task_not_cancelable` | 409 |
+| Outcome                                                                                       | Error code                          | HTTP Status                            |
+| --------------------------------------------------------------------------------------------- | ----------------------------------- | -------------------------------------- |
+| App toggle disabled                                                                           | `api_log_deletion_disabled`         | 403                                    |
+| Cloud paid plan required / downgraded                                                         | `paid_plan_required`                | 403 (existing `PaidPlanRequiredError`) |
+| Unsupported app mode (`rag-pipeline`, `channel`)                                              | `log_deletion_unsupported_app_mode` | 400                                    |
+| Invalid / missing / undeclared filter (e.g., extra field, `running`/`paused`, naive datetime) | `invalid_param`                     | 400                                    |
+| Active deletion task already exists for app                                                   | `log_deletion_task_in_progress`     | 409                                    |
+| Task not found in app scope                                                                   | `log_deletion_task_not_found`       | 404                                    |
+| Task already terminal on cancel                                                               | `log_deletion_task_not_cancelable`  | 409                                    |
 
 ## Risks / Trade-offs
 

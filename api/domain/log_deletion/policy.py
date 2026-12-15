@@ -20,12 +20,11 @@ SUPPORTED_LOG_DELETION_APP_MODES: Final[frozenset[str]] = frozenset(
     }
 )
 
-# Single centralized Console role gate so tightening to owner-only requires a one-line change.
-PRIVILEGED_LOG_DELETION_ROLES: Final[frozenset[str]] = frozenset({"owner", "admin"})
+PRIVILEGED_LOG_DELETION_ROLES: Final[frozenset[str]] = frozenset({"owner"})
 
 
 def can_manage_log_deletion(role: str | None) -> bool:
-    """Return whether a workspace role is allowed to manage or run Console log deletion."""
+    """Allow only the workspace owner to read or change the Service API log-deletion setting."""
     return role is not None and role in PRIVILEGED_LOG_DELETION_ROLES
 
 
@@ -51,8 +50,7 @@ def ensure_can_change_api_log_deletion_toggle(
 ) -> None:
     """Validate changing an application's per-app Service API log-deletion toggle.
 
-    Disabling the toggle is always permitted for authorized workspace members even
-    when a Cloud workspace has downgraded to a free plan.
+    The workspace owner can still disable the toggle after a Cloud downgrade.
     """
     ensure_can_manage_log_deletion(role)
     ensure_supported_log_deletion_app_mode(app_mode)

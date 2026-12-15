@@ -3330,7 +3330,7 @@ Enable or disable app API
 ### [GET] /apps/{app_id}/api-log-deletion-enable
 **Return whether Service API log deletion is enabled for the admitted application**
 
-Read whether Service API log deletion is enabled for an application
+Only the workspace owner can read the application's Service API log deletion setting.
 
 #### Parameters
 
@@ -3351,7 +3351,7 @@ Read whether Service API log deletion is enabled for an application
 ### [POST] /apps/{app_id}/api-log-deletion-enable
 **Update whether Service API log deletion is allowed for the admitted application**
 
-Enable or disable Service API log deletion for an application
+Only the workspace owner can enable or disable Service API log deletion for an application.
 
 #### Parameters
 

@@ -233,6 +233,23 @@ def test_http_rejects_unauthenticated_and_non_privileged_callers(harness: _Toggl
     assert post_res.get_json()["code"] == "forbidden"
 
 
+@pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.AGENT])
+def test_http_workspace_admin_cannot_manage_toggle_even_with_log_permission(
+    harness: _ToggleHarness, mode: AppMode
+) -> None:
+    """An RBAC grant cannot let a workspace admin read or change the owner's setting."""
+    app_id = harness.create_roster_agent_app()[1] if mode == AppMode.AGENT else harness.create_app(mode=mode)
+    harness.set_role(TenantAccountRole.ADMIN)
+    with config_overrides_context(RBAC_ENABLED=True):
+        assert harness.get_toggle(app_id).status_code == HTTPStatus.FORBIDDEN
+        assert harness.set_toggle(app_id, {"enable_api_log_deletion": True}).status_code == HTTPStatus.FORBIDDEN
+        assert harness.set_toggle(app_id, {"enable_api_log_deletion": False}).status_code == HTTPStatus.FORBIDDEN
+    with harness.sessions() as session:
+        stored = session.get(App, app_id)
+        assert stored is not None
+        assert stored.enable_api_log_deletion is False
+
+
 def test_http_cloud_paid_plan_gating_downgrade_disable_and_billing_outage(
     harness: _ToggleHarness,
     monkeypatch: pytest.MonkeyPatch,

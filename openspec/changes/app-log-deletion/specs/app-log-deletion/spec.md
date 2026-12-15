@@ -30,7 +30,14 @@ Dify SHALL support cleanup for completion, chat, legacy agent chat, chatflow, wo
 
 ### Requirement: Require explicit Service API access
 
-Service API log deletion SHALL be disabled by default. All operations SHALL require both the application's Service API and its log-deletion setting to be enabled. Only a workspace Owner or Admin with the applicable permissions SHALL be allowed to change the setting in Console.
+Service API log deletion SHALL be disabled by default. All operations SHALL require both the application's Service API and its log-deletion setting to be enabled. Only the workspace Owner with the applicable permissions SHALL be allowed to view or change the setting in Console.
+
+#### Scenario: An Admin with log permissions cannot manage the setting
+
+- **GIVEN** a workspace Admin who can manage logs for an application or Agent
+- **WHEN** the Admin opens the Service API access card
+- **THEN** Console hides the log-deletion setting
+- **AND** Dify rejects direct attempts to read, enable or disable the setting and leaves its value unchanged
 
 #### Scenario: A valid credential alone cannot authorize cleanup
 
@@ -40,13 +47,13 @@ Service API log deletion SHALL be disabled by default. All operations SHALL requ
 
 #### Scenario: EE - Application permissions restrict the setting
 
-- **GIVEN** a workspace Admin without the required application or Agent log permission
-- **WHEN** the Admin tries to enable log deletion
-- **THEN** Dify denies the change and leaves the setting unchanged
+- **GIVEN** a workspace Owner without the required application or Agent log permission
+- **WHEN** the Owner tries to view or change the setting
+- **THEN** Dify denies access and leaves the setting unchanged
 
 ### Requirement: Check the Cloud entitlement when enabling and using cleanup
 
-On Cloud, Dify SHALL require an active paid plan to enable the setting or invoke any Service API log-deletion operation. Authorized members SHALL be able to disable it after a downgrade. Other deployments SHALL use the same access controls without a Cloud billing check.
+On Cloud, Dify SHALL require an active paid plan to enable the setting or invoke any Service API log-deletion operation. The workspace Owner with the applicable permissions SHALL be able to disable it after a downgrade. Other deployments SHALL use the same access controls without a Cloud billing check.
 
 #### Scenario: Free and downgraded workspaces cannot use cleanup
 

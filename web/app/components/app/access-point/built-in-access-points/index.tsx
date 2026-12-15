@@ -49,9 +49,8 @@ export function BuiltInAccessPoints({
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const workspace = useAtomValue(currentWorkspaceAtom)
   const workspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
-  const isWorkspaceManager =
-    !workspaceLoading && (workspace.role === 'owner' || workspace.role === 'admin')
-  const canManageLogDeletion = isWorkspaceManager && canAccessLogAndAnnotation
+  const canManageLogDeletion =
+    !workspaceLoading && workspace.role === 'owner' && canAccessLogAndAnnotation
   const canReadWorkflow =
     canViewLayout &&
     (systemFeatures.rbac_enabled ||

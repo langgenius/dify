@@ -11,7 +11,7 @@ The current milestone covers the Service API and its Console access setting. Ste
 ## 0. OpenSpec Review & Alignment
 
 - [x] 0.1 Sync latest `myori/main`, create isolated worktree, and author `proposal.md`, `specs/app-log-deletion/spec.md`, `design.md`, and `tasks.md`.
-- [x] 0.2 Confirm the Console setting is managed by an Owner or Admin and use mode-specific Service API routes (`/v1/{conversation|workflow|agent}-log-deletions`).
+- [x] 0.2 Restrict reading and changing the Console setting to the workspace Owner and use mode-specific Service API routes (`/v1/{conversation|workflow|agent}-log-deletions`).
 
 ## 1. Data Model, Migration & Per-App Toggle (Step 1)
 
@@ -62,7 +62,7 @@ The current milestone covers the Service API and its Console access setting. Ste
 
 ## 8. Console Web UI — Per-App Toggle (Step 8)
 
-- [x] 8.1 Regenerate `@dify/contracts` oRPC/OpenAPI clients, add Console cache policy for `apps.byAppId.apiLogDeletionEnable`, add localized i18n keys across all 25 locales, and add the per-app "Allow Service API log deletion" toggle to both App and New Agent Service API access cards (with Owner/Admin + RBAC visibility gating, Cloud paid-plan upgrade gating, and downgrade-safe disable).
+- [x] 8.1 Regenerate `@dify/contracts` oRPC/OpenAPI clients, add Console cache policy for `apps.byAppId.apiLogDeletionEnable`, add localized i18n keys across all 25 locales, and add the per-app "Allow Service API log deletion" toggle to both App and New Agent Service API access cards. Show and fetch the setting only for the workspace Owner with the required log permissions. Preserve the Cloud upgrade check and allow the Owner to disable the setting after a downgrade.
   - Verification: Targeted Vitest unit & Chromium Browser Mode tests (`--maxWorkers=2`), `packages/contracts` & `web` TypeScript type-check, `vp check`, `lint:browser-spec-policy`, and `i18n:check`.
 - [ ] 8.2 (Deferred with Step 7) Implement Console log-deletion preview confirmation modal, active task progress banner, and result notifications across Conversation, Workflow, and Agent log pages.
   - In the confirmation modal, explain that links, saved annotations and reuse in another finished run do not preserve files. Advise operators to download files they need before deletion.

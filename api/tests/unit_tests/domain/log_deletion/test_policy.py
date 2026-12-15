@@ -18,7 +18,7 @@ from domain.log_deletion import (
     ("role", "expected"),
     [
         ("owner", True),
-        ("admin", True),
+        ("admin", False),
         ("editor", False),
         ("normal", False),
         ("dataset_operator", False),
@@ -53,7 +53,7 @@ def test_toggle_enable_requires_paid_plan_on_cloud() -> None:
 
 def test_toggle_disable_allowed_after_cloud_plan_downgrade() -> None:
     ensure_can_change_api_log_deletion_toggle(
-        role="admin",
+        role="owner",
         app_mode="advanced-chat",
         target_enabled=False,
         requires_paid_plan=True,
@@ -70,7 +70,7 @@ def test_toggle_enable_allowed_on_cloud_paid_and_self_hosted() -> None:
         has_paid_plan=True,
     )
     ensure_can_change_api_log_deletion_toggle(
-        role="admin",
+        role="owner",
         app_mode="agent",
         target_enabled=True,
         requires_paid_plan=False,

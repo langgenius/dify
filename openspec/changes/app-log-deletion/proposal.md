@@ -7,7 +7,7 @@ Application operators need to clear old conversations and workflow runs without 
 ## What Changes
 
 - Add asynchronous cleanup of historical logs still in the live application log store. Support completion, chat, legacy agent chat, chatflow, workflow, and new Agent.
-- Let a workspace Owner or Admin enable Service API log deletion per application in Console. It defaults to off. On Cloud, enabling and using it requires a paid plan.
+- Only the workspace Owner can view or change the per-application Service API log deletion setting in Console. It defaults to off. On Cloud, enabling and using it requires a paid plan.
 - Require explicit filters and a bounded UTC time range. Use the recorded timestamps and activity visible during processing to protect newer messages and active executions.
 - Provide preview, submission, progress, cancellation, and task history. Report deleted and skipped conversations or workflow runs separately.
 - Delete eligible logs and their directly owned log records in batches. After each successful batch, attempt to reclaim uploads and tool-generated files while protecting active uses, including paused workflows. Preserve the question and answer text of saved annotations.

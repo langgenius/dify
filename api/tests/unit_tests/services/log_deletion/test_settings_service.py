@@ -118,9 +118,9 @@ def _build_service(
     return service, store, entitlement
 
 
-def test_get_settings_returns_committed_toggle_for_privileged_member() -> None:
+def test_get_settings_returns_committed_toggle_for_owner() -> None:
     target = AppLogDeletionTarget(tenant_id=_TENANT_ID, app_id=_APP_ID, mode="workflow", enable_api_log_deletion=False)
-    service, _, _ = _build_service(role="admin", target=target)
+    service, _, _ = _build_service(role="owner", target=target)
 
     result = service.get_settings(_context(), _APP_ID)
 
@@ -153,7 +153,7 @@ def test_set_enabled_enforces_cloud_paid_plan_only_when_enabling() -> None:
 
 def test_set_enabled_allows_self_hosted_without_paid_plan() -> None:
     target = AppLogDeletionTarget(tenant_id=_TENANT_ID, app_id=_APP_ID, mode="agent", enable_api_log_deletion=False)
-    service, store, entitlement = _build_service(role="admin", target=target, requires_paid=False, has_paid=False)
+    service, store, entitlement = _build_service(role="owner", target=target, requires_paid=False, has_paid=False)
 
     updated = service.set_enabled(_context(), _APP_ID, enabled=True)
 
@@ -162,13 +162,23 @@ def test_set_enabled_allows_self_hosted_without_paid_plan() -> None:
     assert store.updates == [(_TENANT_ID, _APP_ID, True, _ACCOUNT_ID)]
 
 
-def test_service_rejects_missing_app_non_privileged_role_and_unsupported_mode() -> None:
-    non_priv, _, _ = _build_service(role="editor")
+@pytest.mark.parametrize("role", ["admin", "editor"])
+def test_non_owner_cannot_view_or_change_the_toggle(role: str) -> None:
+    """Deny non-owners access before consulting billing or persisting any changes."""
+    target = AppLogDeletionTarget(tenant_id=_TENANT_ID, app_id=_APP_ID, mode="workflow", enable_api_log_deletion=True)
+    service, store, entitlement = _build_service(role=role, target=target)
     with pytest.raises(LogDeletionForbiddenError):
-        non_priv.get_settings(_context(), _APP_ID)
+        service.get_settings(_context(), _APP_ID)
     with pytest.raises(LogDeletionForbiddenError):
-        non_priv.set_enabled(_context(), _APP_ID, enabled=True)
+        service.set_enabled(_context(), _APP_ID, enabled=True)
+    with pytest.raises(LogDeletionForbiddenError):
+        service.set_enabled(_context(), _APP_ID, enabled=False)
+    assert store.updates == []
+    assert entitlement.checked_tenants == []
 
+
+def test_service_rejects_missing_app_and_unsupported_mode() -> None:
+    """Reject missing or unsupported targets even when the caller owns the workspace."""
     missing, _, _ = _build_service(role="owner", target=None)
     with pytest.raises(LogDeletionAppNotFoundError):
         missing.get_settings(_context(), _APP_ID)

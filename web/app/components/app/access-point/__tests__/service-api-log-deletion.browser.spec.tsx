@@ -246,12 +246,12 @@ describe('Service API log deletion toggle', () => {
     expect(fake.console.apps.byAppId.apiLogDeletionEnable.post).not.toHaveBeenCalled()
   })
 
-  it('allows disabling an already-enabled toggle after a Cloud workspace downgrades to sandbox', async () => {
+  it('allows the owner to disable log deletion after a Cloud workspace downgrades to sandbox', async () => {
     currentToggle = true
     await renderAppAccessPoint({
       edition: 'CLOUD',
       plan: 'sandbox',
-      role: 'admin',
+      role: 'owner',
     })
 
     const toggle = page.getByRole('switch', { name: LOG_DELETION_SWITCH_NAME })
@@ -292,12 +292,27 @@ describe('Service API log deletion toggle', () => {
     })
   })
 
-  it('hides the toggle and skips fetching for non-managers or RBAC users lacking log permission', async () => {
-    await renderAppAccessPoint({ role: 'editor', edition: 'COMMUNITY' })
+  it.each(['admin', 'editor'] as const)(
+    'keeps the App Service API switch available to an %s without fetching the log deletion setting',
+    async (role) => {
+      await renderAppAccessPoint({ role })
+
+      await expect
+        .element(page.getByRole('switch', { name: 'appOverview.overview.apiInfo.title' }))
+        .toBeEnabled()
+      await expect
+        .element(page.getByRole('switch', { name: LOG_DELETION_SWITCH_NAME }))
+        .not.toBeInTheDocument()
+      expect(fake.console.apps.byAppId.apiLogDeletionEnable.get).not.toHaveBeenCalled()
+    },
+  )
+
+  it('keeps Agent Service API management available to an admin without fetching the log deletion setting', async () => {
+    await renderAgentServiceApiCard({ role: 'admin' })
 
     await expect
-      .element(page.getByRole('region', { name: 'agentV2.agentDetail.access.serviceApi.title' }))
-      .toBeVisible()
+      .element(page.getByRole('switch', { name: /agentDetail\.access\.toggleSurface/ }))
+      .toBeEnabled()
     await expect
       .element(page.getByRole('switch', { name: LOG_DELETION_SWITCH_NAME }))
       .not.toBeInTheDocument()

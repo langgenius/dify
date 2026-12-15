@@ -1919,11 +1919,12 @@ export const apiEnable = {
 /**
  * Return whether Service API log deletion is enabled for the admitted application
  *
- * Read whether Service API log deletion is enabled for an application
+ * Only the workspace owner can read the application's Service API log deletion setting.
  */
 export const get24 = oc
   .route({
-    description: 'Read whether Service API log deletion is enabled for an application',
+    description:
+      "Only the workspace owner can read the application's Service API log deletion setting.",
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAppsByAppIdApiLogDeletionEnable',
@@ -1942,11 +1943,12 @@ export const get24 = oc
 /**
  * Update whether Service API log deletion is allowed for the admitted application
  *
- * Enable or disable Service API log deletion for an application
+ * Only the workspace owner can enable or disable Service API log deletion for an application.
  */
 export const post20 = oc
   .route({
-    description: 'Enable or disable Service API log deletion for an application',
+    description:
+      'Only the workspace owner can enable or disable Service API log deletion for an application.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAppsByAppIdApiLogDeletionEnable',
