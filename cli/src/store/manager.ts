@@ -13,13 +13,15 @@ const PROBE_VALUE = 'probe-v1'
 
 export type GetTokenStoreOptions = {
   readonly file: TokensFile
+  /** The saved login's device id; null for a login saved before device ids. */
+  readonly deviceId: string | null
   readonly factory?: {
     readonly keyring?: () => TokenStore
     readonly file?: () => TokenStore
   }
 }
 
-export type DetectTokenStoreOptions = GetTokenStoreOptions & {
+export type DetectTokenStoreOptions = Omit<GetTokenStoreOptions, 'deviceId'> & {
   readonly skipKeyring?: boolean
 }
 
@@ -33,7 +35,8 @@ export function keyringDurable(): boolean {
 
 const TOKEN_STORE_OPENERS: Record<StorageMode, (opts: GetTokenStoreOptions) => TokenStore> = {
   file: (opts) => opts.factory?.file?.() ?? new FileTokenStore(opts.file),
-  keychain: (opts) => opts.factory?.keyring?.() ?? new KeychainTokenStore(KEYRING_SERVICE),
+  keychain: (opts) =>
+    opts.factory?.keyring?.() ?? new KeychainTokenStore(KEYRING_SERVICE, opts.deviceId),
 }
 
 /**
@@ -44,10 +47,12 @@ const TOKEN_STORE_OPENERS: Record<StorageMode, (opts: GetTokenStoreOptions) => T
 export async function detectTokenStore(
   opts: DetectTokenStoreOptions,
 ): Promise<{ store: TokenStore; mode: StorageMode }> {
+  // The probe entry has its own fixed name, so it needs no device id.
+  const probeOpts: GetTokenStoreOptions = { ...opts, deviceId: null }
   if (opts.skipKeyring === true || !keyringDurable())
-    return { store: TOKEN_STORE_OPENERS.file(opts), mode: 'file' }
+    return { store: TOKEN_STORE_OPENERS.file(probeOpts), mode: 'file' }
   try {
-    const k = TOKEN_STORE_OPENERS.keychain(opts)
+    const k = TOKEN_STORE_OPENERS.keychain(probeOpts)
     await k.write(PROBE_HOST, PROBE_EMAIL, PROBE_VALUE)
     let got = ''
     try {
@@ -59,7 +64,7 @@ export async function detectTokenStore(
   } catch {
     /* keyring unavailable → fall through to file */
   }
-  return { store: TOKEN_STORE_OPENERS.file(opts), mode: 'file' }
+  return { store: TOKEN_STORE_OPENERS.file(probeOpts), mode: 'file' }
 }
 
 /**

@@ -1,8 +1,15 @@
 import type { TestWorld } from '@test/fixtures/kernel'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { testContext } from '@test/fixtures/kernel'
 import { afterEach, expect, it } from 'vite-plus/test'
+import {
+  DEVICE_LABEL_HOSTNAME_MAX,
+  DEVICE_LABEL_ID_LENGTH,
+  installationId,
+} from '@/auth/installation'
+import { withLoginFlowLock } from '@/auth/login-flow-lock'
 import { PENDING_FILE_NAME } from '@/auth/pending-login'
 import { Context } from '@/kernel/context'
 import { commands } from '@/plugins/commands'
@@ -14,23 +21,115 @@ afterEach(async () => {
   for (const w of worlds.splice(0)) await w.stop()
 })
 
-it('logs the previous login out, runs the device flow, saves the pin and the token', async () => {
+const LOGIN_FLAGS = ['--no-browser', '--no-keyring', '--insecure'] as const
+
+async function reloginWorld(...extra: string[]): Promise<TestWorld> {
   const seed = await testContext({ login: true })
   worlds.push(seed)
   const w = await testContext({
     login: true,
-    argv: ['login', '--server', seed.mock.url, '--no-browser', '--no-keyring', '--insecure'],
+    argv: ['login', '--server', seed.mock.url, ...LOGIN_FLAGS, ...extra],
     reuseDirOf: seed,
   })
   worlds.push(w)
+  return w
+}
+
+it('with --force, runs the device flow, then logs the previous login out and saves the new one', async () => {
+  const w = await reloginWorld('--force')
   expect(await (await w.ctx.get(commands)).run()).toBe(0)
-  expect(w.io.errBuf()).toMatch(/logged out me@x from/)
-  expect(w.io.errBuf()).toMatch(/code ABCD-1234/)
+  expect(w.io.errBuf()).toMatch(/code ABCD-1234[\s\S]*logged out me@x from/)
   const login = await (await w.ctx.get(session)).current()
   expect(login?.workspaceId).toBe('ws-1')
   expect(login?.tokenStorage).toBe('file')
+  expect(login?.deviceId).toBe(await installationId(w.ctx))
   expect(await (await w.ctx.get(token)).get()).toBe('dfoa_test')
   expect(JSON.parse(w.io.outBuf())).toMatchObject({ server: w.mock.url, workspace_id: 'ws-1' })
+})
+
+it.each([
+  ['external-SSO', null],
+  ['account', { id: 'acc-1', email: 'me@x', name: 'Me' }],
+] as const)('keeps a working %s login instead of starting a new one', async (_kind, account) => {
+  const w = await reloginWorld()
+  const sessionService = await w.ctx.get(session)
+  await sessionService.save({ ...(await sessionService.require()), account })
+
+  expect(await (await w.ctx.get(commands)).run()).toBe(0)
+
+  expect(w.mock.lastDeviceCodeBody).toBeNull()
+  expect(w.io.errBuf()).toContain('already logged in as me@x; pass --force to log in again')
+  expect(JSON.parse(w.io.outBuf())).toMatchObject({ server: w.mock.url, email: 'me@x' })
+  expect(await (await w.ctx.get(token)).get()).toBe('dfoa_file')
+})
+
+it('starts a new login when the saved token no longer works', async () => {
+  const w = await reloginWorld()
+  w.mock.setScenario('auth-expired')
+
+  expect(await (await w.ctx.get(commands)).run()).toBe(0)
+
+  expect(w.mock.lastDeviceCodeBody).not.toBeNull()
+  expect(w.io.errBuf()).not.toMatch(/server revoke failed/)
+  expect(await (await w.ctx.get(token)).get()).toBe('dfoa_test')
+})
+
+it('a --no-wait login keeps the saved login until the new one is approved', async () => {
+  const w = await reloginWorld('--force', '--no-wait')
+
+  expect(await (await w.ctx.get(commands)).run()).toBe(0)
+
+  expect(JSON.parse(w.io.outBuf())).toMatchObject({ status: 'pending' })
+  expect((await (await w.ctx.get(session)).current())?.email).toBe('me@x')
+  expect(await (await w.ctx.get(token)).get()).toBe('dfoa_file')
+})
+
+it('saves only once another login in the same config dir has finished saving', async () => {
+  const w = await reloginWorld('--force')
+  let release = () => {}
+  const otherLoginHolds = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let acquired = () => {}
+  const lockTaken = new Promise<void>((resolve) => {
+    acquired = resolve
+  })
+  const otherLogin = withLoginFlowLock(w.ctx, async () => {
+    acquired()
+    await otherLoginHolds
+  })
+  await lockTaken
+
+  const run = (await w.ctx.get(commands)).run()
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(await (await w.ctx.get(token)).get()).toBe('dfoa_file')
+
+  release()
+  await otherLogin
+  expect(await run).toBe(0)
+  expect(await (await w.ctx.get(token)).get()).toBe('dfoa_test')
+})
+
+it('two config dirs on one host log in with different device labels', async () => {
+  const labels: unknown[] = []
+  for (const _dir of ['first', 'second']) {
+    const seed = await testContext({ login: false })
+    worlds.push(seed)
+    const w = await testContext({
+      login: false,
+      argv: ['login', '--server', seed.mock.url, ...LOGIN_FLAGS],
+      reuseDirOf: seed,
+    })
+    worlds.push(w)
+    expect(await (await w.ctx.get(commands)).run()).toBe(0)
+    const id = await installationId(w.ctx)
+    expect(w.mock.lastDeviceCodeBody).toEqual({
+      client_id: 'difyctl',
+      device_label: `${hostname().slice(0, DEVICE_LABEL_HOSTNAME_MAX)} (${id.slice(0, DEVICE_LABEL_ID_LENGTH)})`,
+    })
+    labels.push(w.mock.lastDeviceCodeBody?.device_label)
+  }
+  expect(new Set(labels).size).toBe(2)
 })
 
 it('refuses under an env login', async () => {

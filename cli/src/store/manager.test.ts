@@ -140,6 +140,7 @@ describe('getTokenStore', () => {
     }) as TokenStore['write']
     const store = getTokenStore('keychain', {
       file,
+      deviceId: null,
       factory: { keyring: () => k, file: () => f },
     })
     expect(store).toBe(k)
@@ -150,6 +151,7 @@ describe('getTokenStore', () => {
     const f = memStore('file')
     const store = getTokenStore('file', {
       file,
+      deviceId: null,
       factory: { keyring: keyringFactory, file: () => f },
     })
     expect(store).toBe(f)

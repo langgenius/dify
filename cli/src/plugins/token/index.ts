@@ -21,7 +21,6 @@ export type TokenService = {
   readonly write: (login: Login, bearer: string) => Promise<void>
   readonly remove: (login: Login) => Promise<void>
   readonly detect: (opts: DetectOptions) => Promise<StorageMode>
-  readonly store: (mode: StorageMode) => TokenStore
 }
 
 export const token = definePlugin({
@@ -38,11 +37,12 @@ export const token = definePlugin({
 
     let cached: string | undefined
 
-    const store = (mode: StorageMode): TokenStore => getTokenStore(mode, { file })
+    const store = (login: Login): TokenStore =>
+      getTokenStore(login.tokenStorage, { file, deviceId: login.deviceId })
 
     async function readFromStore(): Promise<string> {
       const login = await sessionService.require()
-      return store(login.tokenStorage).read(bareHost(login.server), login.email)
+      return store(login).read(bareHost(login.server), login.email)
     }
 
     return {
@@ -53,15 +53,14 @@ export const token = definePlugin({
         return cached
       },
       write: async (login: Login, bearer: string) => {
-        await store(login.tokenStorage).write(bareHost(login.server), login.email, bearer)
+        await store(login).write(bareHost(login.server), login.email, bearer)
         cached = bearer
       },
       remove: async (login: Login) => {
-        await store(login.tokenStorage).remove(bareHost(login.server), login.email)
+        await store(login).remove(bareHost(login.server), login.email)
         cached = ''
       },
       detect: async (opts) => (await detectTokenStore({ ...opts, file })).mode,
-      store,
     }
   },
 })
