@@ -27,7 +27,7 @@ from graphon.enums import WorkflowNodeExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from models.agent import Agent, AgentScope, AgentSource, WorkflowAgentBindingType, WorkflowAgentNodeBinding
-from models.agent_call import AgentCall
+from models.agent_call import AgentCall, AgentCallContext
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.enums import (
     ConversationFromSource,
@@ -334,6 +334,62 @@ def _agent_observability_service_workflow_binding(
         node_job_config=WorkflowNodeJobConfig(),
         created_by="account-1",
     )
+
+
+def test_caller_name_lookup_is_batched_scoped_and_fails_closed(
+    sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine
+) -> None:
+    """Name only visible callers on this page, independently of the caller's own App or Workflow."""
+    context = RequestContext("request", None, "reader", "tenant-1")
+    ids = ("first", "second", "hidden", "other-target", "other-tenant", "foreign-caller", "missing")
+    with sqlite_session_factory.begin() as session:
+        inline = Agent(tenant_id="tenant-1", name="Inline", scope=AgentScope.WORKFLOW_ONLY, source=AgentSource.WORKFLOW)
+        restricted = Agent(tenant_id="tenant-1", name="Private", scope=AgentScope.ROSTER, source=AgentSource.ROSTER)
+        foreign = Agent(tenant_id="tenant-2", name="Private", scope=AgentScope.ROSTER, source=AgentSource.ROSTER)
+        session.add_all((inline, restricted, foreign))
+        session.flush()
+        parent_ids = {"hidden": restricted.id, "foreign-caller": foreign.id, "missing": "removed"}
+        visible = {inline.id, foreign.id}
+        for key in (*ids, "off-page"):
+            session.add(
+                AgentCallContext(
+                    id=key,
+                    tenant_id="tenant-2" if key == "other-tenant" else "tenant-1",
+                    app_id="workflow-app",
+                    parent_agent_id=parent_ids.get(key, inline.id),
+                    principal_kind="account",
+                    principal_id="initiator",
+                    surface="workflow",
+                    target_kind="dify",
+                    target_id="other" if key == "other-target" else "target",
+                )
+            )
+
+    queries: list[str] = []
+
+    def capture(_connection: SQLAlchemyConnection, _cursor: object, sql: str, *_args: object) -> None:
+        if "FROM agent_call_contexts" in sql:
+            queries.append(sql)
+
+    repository = SQLAlchemyAgentObservabilityRepository(
+        session_factory=sqlite_session_factory, visible_agent_ids=lambda _: visible
+    )
+    event.listen(sqlite_engine, "before_cursor_execute", capture)
+    try:
+        assert repository._caller_names(context, "target", ids) == {"first": "Inline", "second": "Inline"}
+        visible.clear()
+        assert repository._caller_names(context, "target", ids) == {}
+        assert len(queries) == 1
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", capture)
+
+    def unavailable(_context: RequestContext) -> set[str]:
+        raise TimeoutError
+
+    denied = SQLAlchemyAgentObservabilityRepository(
+        session_factory=sqlite_session_factory, visible_agent_ids=unavailable
+    )
+    assert denied._caller_names(context, "target", ids) == {}
 
 
 class TestAgentObservabilityQueriesCases:
@@ -708,7 +764,9 @@ class TestAgentObservabilityQueriesCases:
                     account_execution,
                 ]
             )
-        logs = SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory)
+        logs = SQLAlchemyAgentObservabilityRepository(
+            session_factory=sqlite_session_factory, visible_agent_ids=lambda _: None
+        )
         context = RequestContext(
             request_id="request-1", trace_id=None, account_id="account-1", active_workspace_id="tenant-1"
         )

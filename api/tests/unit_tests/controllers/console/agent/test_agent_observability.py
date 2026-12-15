@@ -45,8 +45,8 @@ from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from models import Account
-from models.agent import Agent, AgentScope, AgentSource
-from models.agent_call import AgentCall
+from models.agent import Agent, AgentScope, AgentSource, AgentStatus
+from models.agent_call import AgentCall, AgentCallContext
 from models.enums import ConversationFromSource, CreatorUserRole, MessageStatus
 from models.model import App, AppMode, MessageAgentThought
 from services.enterprise.base import EnterpriseRequest
@@ -332,12 +332,30 @@ def test_agent_chat_history_and_logs_return_persisted_activity_without_tracing(h
 
 # spec: agent-v2-conversation-runtime/distinguish-direct-runs-from-incoming-delegations
 # spec: agent-v2-conversation-runtime/read-a-continued-delegation
+# spec: agent-v2-conversation-runtime/show-the-immediate-caller-in-a-nested-delegation
+# spec: agent-v2-conversation-runtime/hide-an-unavailable-caller-name
 def test_agent_logs_distinguish_direct_and_continued_child_conversations(harness: Harness) -> None:
-    """Read the same Agent's direct and delegated logs without exposing the parent or duplicating turns."""
+    """Attribute both turns to their immediate caller without disclosing its IDs or logs."""
     agent_id, app_id, direct_id, _ = _persist_native_activity_message(harness)
+    caller, caller_app = harness.create_agent(name="Procurement")
     context_id, parent_run_id = str(uuid4()), str(uuid4())
+    root_run_id = str(uuid4())
     first, follow = str(uuid4()), str(uuid4())
     with harness.sessions.begin() as session:
+        session.add(
+            AgentCallContext(
+                id=context_id,
+                tenant_id=harness.tenant_id,
+                app_id=caller_app,
+                parent_agent_id=caller,
+                principal_kind="account",
+                principal_id=harness.account_id,
+                surface="agent_app",
+                target_kind="dify",
+                target_id=agent_id,
+                generation=2,
+            )
+        )
         session.add(
             make_conversation(
                 conversation_id=context_id,
@@ -353,7 +371,7 @@ def test_agent_logs_distinguish_direct_and_continued_child_conversations(harness
                     id=call_id,
                     tenant_id=harness.tenant_id,
                     parent_run_id=parent_run_id,
-                    root_run_id=parent_run_id,
+                    root_run_id=root_run_id,
                     target_kind="dify",
                     target_id=agent_id,
                     context_id=context_id,
@@ -381,7 +399,9 @@ def test_agent_logs_distinguish_direct_and_continued_child_conversations(harness
     assert listing.get_json()["total"] == 2
     rows = {row["conversation_id"]: row for row in listing.get_json()["data"]}
     assert rows[direct_id]["is_sub_agent"] is False
+    assert rows[direct_id]["caller_agent_name"] is None
     assert rows[context_id]["is_sub_agent"] is True
+    assert rows[context_id]["caller_agent_name"] == "Procurement"
     assert rows[context_id]["message_count"] == 2
     detail_path = f"{base}/{context_id}/messages"
     detail = harness.client.get(detail_path, headers=harness.headers)
@@ -389,12 +409,17 @@ def test_agent_logs_distinguish_direct_and_continued_child_conversations(harness
     assert {message["id"] for message in detail.get_json()["data"]} == {first, follow}
     for response in (listing, detail):
         assert parent_run_id not in response.get_data(as_text=True)
+        assert caller not in response.get_data(as_text=True)
+        assert caller_app not in response.get_data(as_text=True)
+        assert root_run_id not in response.get_data(as_text=True)
+    assert "caller_agent_name" not in detail.get_data(as_text=True)
     for path in (base, detail_path):
         filtered = harness.client.get(f"{path}?sources=webapp:{uuid4()}", headers=harness.headers)
         assert filtered.get_json()["total"] == 0
 
     # Search can select only a later direct message without changing how the conversation originated.
     with harness.sessions.begin() as session:
+        session.get_one(Agent, caller).name = "采购助手"
         session.add(
             make_message(
                 message_id=str(uuid4()),
@@ -416,8 +441,16 @@ def test_agent_logs_distinguish_direct_and_continued_child_conversations(harness
         result = harness.client.get(f"{base}?{filters}", headers=harness.headers).get_json()
         child = next(row for row in result["data"] if row["conversation_id"] == context_id)
         assert child["is_sub_agent"] is True
+        assert child["caller_agent_name"] == "采购助手"
         assert child["message_count"] == count
         assert harness.client.get(f"{detail_path}?{filters}", headers=harness.headers).get_json()["total"] == count
+
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, caller).status = AgentStatus.ARCHIVED
+    archived = harness.client.get(f"{base}?keyword=Reviewed", headers=harness.headers)
+    (child,) = archived.get_json()["data"]
+    assert child["is_sub_agent"] is True
+    assert child["caller_agent_name"] is None
 
 
 def test_logs_and_messages_respect_agent_scope_and_account_timezone(harness: Harness) -> None:

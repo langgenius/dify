@@ -360,9 +360,13 @@ def build_agent_invite_options_service(
     )
 
 
-def build_agent_observability(*, database_client: sessionmaker[Session]) -> AgentObservability:
-    """Wire Agent runtime observability for both roster and workflow-only Agents."""
-    return SQLAlchemyAgentObservabilityRepository(session_factory=database_client)
+def build_agent_observability(
+    *, database_client: sessionmaker[Session], rbac_members: MemberService
+) -> AgentObservability:
+    """Use the Agent directory's visibility rules for caller names in the admitted target's logs."""
+    return SQLAlchemyAgentObservabilityRepository(
+        session_factory=database_client, visible_agent_ids=AgentListVisibilityGateway(members=rbac_members).visible_ids
+    )
 
 
 def build_agent_difyctl_pat_service(

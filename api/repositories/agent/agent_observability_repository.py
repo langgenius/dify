@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Generator, Mapping, Sequence
+import logging
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -28,8 +29,8 @@ from libs.datetime_utils import ensure_naive_utc, parse_time_range
 from libs.helper import convert_datetime_to_date, escape_like_pattern, to_timestamp
 from machinery.context import RequestContext
 from models.account import Account
-from models.agent import Agent, WorkflowAgentNodeBinding
-from models.agent_call import AgentCall
+from models.agent import Agent, AgentKind, AgentStatus, WorkflowAgentNodeBinding
+from models.agent_call import AgentCall, AgentCallContext
 from models.enums import FeedbackFromSource, FeedbackRating, MessageStatus
 from models.model import App, Conversation, EndUser, Message, MessageAgentThought, MessageFeedback
 from models.workflow import (
@@ -61,6 +62,7 @@ from services.agent_calls.contracts import TargetKind
 from services.entities.log_identity import ConsoleLogIdentity
 from services.entities.message_entities import MessageAgentThoughtRecord
 
+logger = logging.getLogger(__name__)
 _LOG_EXPORT_BATCH_SIZE = 100
 _WORKFLOW_END_USER_ROLES = (CreatorUserRole.END_USER, "end-user")
 _WORKFLOW_END_USER_ROLE_VALUES = frozenset({CreatorUserRole.END_USER.value, "end-user"})
@@ -1729,8 +1731,14 @@ WHERE
 class SQLAlchemyAgentObservabilityRepository:
     """Return detached observability payloads for Agents in the admitted workspace."""
 
-    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
+    def __init__(
+        self,
+        *,
+        session_factory: sessionmaker[Session],
+        visible_agent_ids: Callable[[RequestContext], set[str] | None],
+    ) -> None:
         self._session_factory = session_factory
+        self._visible_agent_ids = visible_agent_ids
 
     @contextmanager
     def _runtime(self, context: RequestContext, agent_id: str) -> Generator[tuple[Session, App]]:
@@ -1781,11 +1789,53 @@ class SQLAlchemyAgentObservabilityRepository:
         )
 
     def list_logs(self, context: RequestContext, agent_id: str, query: AgentLogQuery) -> dict[str, object]:
-        """Return matching conversation logs after closing their database session."""
+        """Resolve names for the admitted page only, with no session held during the visibility check."""
         with self._runtime(context, agent_id) as (session, app):
-            return AgentObservabilityQueries(session).list_logs(
+            page = AgentObservabilityQueries(session).list_logs(
                 app=app, agent_id=agent_id, params=self._log_params(session, context, query)
             )
+        delegated = {row["conversation_id"]: row for row in page["data"] if row["is_sub_agent"]}
+        if delegated:
+            names = self._caller_names(context, agent_id, tuple(delegated))
+            for conversation_id, row in delegated.items():
+                row["caller_agent_name"] = names.get(conversation_id)
+        return page
+
+    def _caller_names(
+        self, context: RequestContext, agent_id: str, conversation_ids: tuple[str, ...]
+    ) -> dict[str, str]:
+        """Read current names for verified incoming contexts, without granting access to parent logs.
+
+        Each child conversation uses its context ID. The context pins the immediate
+        caller across continuations, even when the root Agent or Workflow differs.
+        """
+        try:
+            visible = self._visible_agent_ids(context)
+        except Exception:
+            logger.warning("Could not establish Agent visibility for delegated conversation labels")
+            return {}
+        if visible is not None and not visible:
+            return {}
+        statement = (
+            select(AgentCallContext.id, Agent.name)
+            .join(
+                Agent,
+                and_(Agent.tenant_id == AgentCallContext.tenant_id, Agent.id == AgentCallContext.parent_agent_id),
+            )
+            .where(
+                AgentCallContext.tenant_id == context.active_workspace_id,
+                AgentCallContext.target_kind == TargetKind.DIFY,
+                AgentCallContext.target_id == agent_id,
+                AgentCallContext.id.in_(conversation_ids),
+                Agent.agent_kind == AgentKind.DIFY_AGENT,
+                Agent.status == AgentStatus.ACTIVE,
+                Agent.archived_at.is_(None),
+            )
+        )
+        if visible is not None:
+            statement = statement.where(Agent.id.in_(visible))
+        with self._session_factory() as session:
+            return dict(session.execute(statement).tuples().all())
 
     def count_export_logs(
         self, context: RequestContext, agent_id: str, query: AgentLogExportQuery

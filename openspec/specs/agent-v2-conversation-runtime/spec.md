@@ -53,7 +53,7 @@ Console Preview SHALL be available on Cloud and Enterprise and SHALL use the sha
 
 ### Requirement: Identify delegated conversations in Agent logs
 
-An authorized reader SHALL be able to distinguish conversations delegated to the selected Dify Agent from direct runs. The distinction SHALL be local to the target conversation and SHALL NOT grant access to the delegating Agent's logs.
+An authorized reader SHALL be able to distinguish conversations delegated to the selected Dify Agent from direct runs. A delegated conversation SHALL show the current display name of its immediate caller when that Agent is visible to the reader. The distinction SHALL be local to the target conversation and SHALL NOT grant access to the delegating Agent's logs.
 
 #### Scenario: Distinguish direct runs from incoming delegations
 
@@ -61,6 +61,19 @@ An authorized reader SHALL be able to distinguish conversations delegated to the
 - **WHEN** a reader opens the target Agent's logs
 - **THEN** only the delegated conversation is marked as a sub-agent conversation
 - **AND** a direct Workflow node execution is not marked as a delegation
+- **AND** direct runs have no caller name
+
+#### Scenario: Show the immediate caller in a nested delegation
+
+- **GIVEN** a coordinator delegates to a reviewer who delegates to a researcher
+- **WHEN** an authorized reader opens the researcher's logs
+- **THEN** the delegated conversation identifies the reviewer as the caller
+- **AND** continuing the conversation or filtering its messages preserves that attribution
+
+#### Scenario: Hide an unavailable caller name
+
+- **WHEN** a delegated conversation's caller is missing, archived or outside the reader's visibility
+- **THEN** the conversation remains marked as delegated without disclosing a caller name or identifier
 
 #### Scenario: Read a continued delegation
 

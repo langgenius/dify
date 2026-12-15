@@ -24031,6 +24031,7 @@ authorizes execution. Names/descriptions are author guidance, not authority.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | account_id | string |  | No |
+| caller_agent_name | string | Current display name of the Agent that directly delegated this conversation. Null for direct runs or when the calling Agent's name is unavailable. | No |
 | conversation_id | string |  | Yes |
 | created_at | integer |  | No |
 | end_user_id | string |  | No |

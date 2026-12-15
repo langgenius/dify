@@ -170,6 +170,11 @@ class AgentLogConversationItemResponse(ResponseModel):
     is_sub_agent: bool = Field(
         description="True only for a conversation delegated by a parent agent to a configured Dify Agent."
     )
+    caller_agent_name: str | None = Field(
+        default=None,
+        description="Current display name of the Agent that directly delegated this conversation. "
+        "Null for direct runs or when the calling Agent's name is unavailable.",
+    )
     status: Literal["success", "failed", "paused"]
     created_at: int | None = None
     updated_at: int | None = None
