@@ -5,8 +5,8 @@ from uuid import UUID
 
 import pytest
 from pytest_mock import MockerFixture
-from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import event, select, update
+from sqlalchemy.orm import ORMExecuteState, Session
 
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
 from enums.creator import CreatorUserRole
@@ -40,7 +40,7 @@ from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.errors import InvalidComposerConfigError
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.entities.agent_entities import ComposerSavePayload
-from tests.helpers.unit.agent_model_factories import make_test_agent_workflow
+from tests.helpers.unit.agent_model_factories import make_test_agent, make_test_agent_snapshot, make_test_agent_workflow
 from tests.helpers.unit.model_factories import make_workflow
 
 
@@ -364,7 +364,71 @@ def test_restore_replaces_bindings_and_returns_only_replaced_inline_agent(sqlite
     assert retirement_candidates == {"old-inline-agent"}
 
 
+@pytest.mark.parametrize("roster_nodes", [0, 5, 10])
+def test_publish_batches_agent_reads(sqlite_session: Session, roster_nodes: int) -> None:
+    """Publishing ten nodes with no asset references bounds reads and preserves each node's job and snapshot."""
+    draft = _workflow()
+    published = _workflow(workflow_id="published", version="published")
+    expected: dict[str, tuple[str, str, str]] = {}
+    for i in range(10):
+        node_id = f"node-{i}"
+        roster = i < roster_nodes
+        # Each pair of roster nodes shares one Agent but has different jobs.
+        agent_id = f"roster-{i // 2}" if roster else f"inline-{i}"
+        snapshot_id = f"snapshot-{agent_id}"
+        if not roster or i % 2 == 0:
+            if roster:
+                agent = make_test_agent(agent_id=agent_id, name=agent_id)
+                agent.active_config_snapshot_id = snapshot_id
+            else:
+                agent = _inline_agent(agent_id=agent_id, workflow_id=draft.id, node_id=node_id)
+            sqlite_session.add_all([agent, make_test_agent_snapshot(agent_id=agent_id, snapshot_id=snapshot_id)])
+        sqlite_session.add(
+            WorkflowAgentNodeBinding(
+                tenant_id=draft.tenant_id,
+                app_id=draft.app_id,
+                workflow_id=draft.id,
+                workflow_version=draft.version,
+                node_id=node_id,
+                binding_type=WorkflowAgentBindingType.ROSTER_AGENT if roster else WorkflowAgentBindingType.INLINE_AGENT,
+                agent_id=agent_id,
+                current_snapshot_id="old-snapshot" if roster else snapshot_id,
+                node_job_config=WorkflowNodeJobConfig(workflow_prompt=node_id),
+            )
+        )
+        expected[node_id] = (agent_id, snapshot_id, node_id)
+    node_data = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent"}
+    draft.graph = json.dumps({"nodes": [{"id": node_id, "data": node_data} for node_id in expected], "edges": []})
+    sqlite_session.flush()
+    reads = 0
+
+    def count_reads(state: ORMExecuteState) -> None:
+        """Count SELECTs in the caller's session, excluding setup and verification."""
+        nonlocal reads
+        if state.is_select:
+            reads += 1
+
+    event.listen(sqlite_session, "do_orm_execute", count_reads)
+    try:
+        WorkflowAgentPublishService.validate_agent_nodes_for_publish(session=sqlite_session, draft_workflow=draft)
+        WorkflowAgentPublishService.copy_agent_node_bindings_to_published(
+            session=sqlite_session, draft_workflow=draft, published_workflow=published
+        )
+    finally:
+        event.remove(sqlite_session, "do_orm_execute", count_reads)
+
+    # Validation reads bindings, Agents and snapshots. Copy refreshes bindings and any roster Agents.
+    assert reads <= (5 if roster_nodes else 4)
+    copied = sqlite_session.scalars(
+        select(WorkflowAgentNodeBinding).where(WorkflowAgentNodeBinding.workflow_id == published.id)
+    )
+    assert {
+        row.node_id: (row.agent_id, row.current_snapshot_id, row.node_job_config.workflow_prompt) for row in copied
+    } == expected
+
+
 def test_publish_copy_uses_current_roster_snapshot(sqlite_session: Session) -> None:
+    """Copy refreshes both the draft job and the roster snapshot even when validation populated the session."""
     draft_workflow = _workflow()
     draft_workflow.graph = (
         '{"nodes":[{"id":"agent-node","data":{"type":"agent","version":"2",'
@@ -390,10 +454,32 @@ def test_publish_copy_uses_current_roster_snapshot(sqlite_session: Session) -> N
         scope=AgentScope.ROSTER,
         source=AgentSource.ROSTER,
         status=AgentStatus.ACTIVE,
-        active_config_snapshot_id="active-snapshot",
+        active_config_snapshot_id="old-snapshot",
     )
-    sqlite_session.add_all([binding, roster_agent, _snapshot(snapshot_id="active-snapshot", agent_id="roster-agent")])
-    sqlite_session.commit()
+    sqlite_session.add_all(
+        [
+            binding,
+            roster_agent,
+            make_test_agent_snapshot(snapshot_id="old-snapshot", agent_id=roster_agent.id),
+            make_test_agent_snapshot(snapshot_id="active-snapshot", agent_id=roster_agent.id, version=2),
+        ]
+    )
+    sqlite_session.flush()
+    WorkflowAgentPublishService.validate_agent_nodes_for_publish(session=sqlite_session, draft_workflow=draft_workflow)
+
+    # Leave both cached ORM objects stale before the copy.
+    sqlite_session.execute(
+        update(Agent)
+        .where(Agent.id == roster_agent.id)
+        .values(active_config_snapshot_id="active-snapshot")
+        .execution_options(synchronize_session=False)
+    )
+    sqlite_session.execute(
+        update(WorkflowAgentNodeBinding)
+        .where(WorkflowAgentNodeBinding.id == binding.id)
+        .values(node_job_config=WorkflowNodeJobConfig(workflow_prompt="Updated job"))
+        .execution_options(synchronize_session=False)
+    )
 
     WorkflowAgentPublishService.copy_agent_node_bindings_to_published(
         session=sqlite_session,
@@ -411,6 +497,7 @@ def test_publish_copy_uses_current_roster_snapshot(sqlite_session: Session) -> N
     assert copied is not None
     assert copied.agent_id == "roster-agent"
     assert copied.current_snapshot_id == "active-snapshot"
+    assert copied.node_job_config.workflow_prompt == "Updated job"
     assert copied.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
     # Publishing freezes the copied row only; the draft binding keeps its own snapshot.
     draft_binding = sqlite_session.get(WorkflowAgentNodeBinding, binding.id)
@@ -892,6 +979,44 @@ class TestWorkflowAgentDraftBindingSync:
         )
         assert binding is not None
         return WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict)
+
+    def test_publish_copy_rechecks_roster_visibility(self, sqlite_session: Session) -> None:
+        """A previously callable app-backed Agent cannot publish a different snapshot without a visible revision."""
+        draft = self._agent_workflow()
+        agent = self._publish_agent()
+        agent.source = AgentSource.AGENT_APP
+        agent.app_id = "agent-app"
+        sqlite_session.add_all(
+            [self._agent_binding(), agent, make_test_agent_snapshot(), self._publish_revision("snapshot-1")]
+        )
+        sqlite_session.flush()
+        WorkflowAgentPublishService.validate_agent_nodes_for_publish(session=sqlite_session, draft_workflow=draft)
+
+        agent.active_config_snapshot_id = "snapshot-2"
+        sqlite_session.add(make_test_agent_snapshot(snapshot_id="snapshot-2", version=2))
+        sqlite_session.flush()
+        with pytest.raises(ValueError, match="agent-node references an unavailable or unpublished roster agent"):
+            WorkflowAgentPublishService.copy_agent_node_bindings_to_published(
+                session=sqlite_session,
+                draft_workflow=draft,
+                published_workflow=_workflow(workflow_id="published", version="published"),
+            )
+
+    def test_publish_validates_each_job_sharing_a_roster_agent(self, sqlite_session: Session) -> None:
+        """A valid first job cannot suppress a Composer error in the next job using the same snapshot."""
+        draft = self._agent_workflow()
+        graph = draft.graph_dict
+        graph["nodes"].append({"id": "second", "data": graph["nodes"][0]["data"]})
+        draft.graph = json.dumps(graph)
+        second = self._agent_binding()
+        second.id = "binding-2"
+        second.node_id = "second"
+        second.node_job_config = WorkflowNodeJobConfig(workflow_prompt="Use [§skill:research:Research§].")
+        sqlite_session.add_all([self._agent_binding(), second, self._publish_agent(), make_test_agent_snapshot()])
+        sqlite_session.flush()
+
+        with pytest.raises(InvalidComposerConfigError, match="mention_kind_not_allowed"):
+            WorkflowAgentPublishService.validate_agent_nodes_for_publish(session=sqlite_session, draft_workflow=draft)
 
     def test_publish_validation_rejects_agent_soul_publish_only_errors(self, sqlite_session: Session) -> None:
         session = sqlite_session

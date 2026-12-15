@@ -237,6 +237,34 @@ def test_publish_validation_rejects_unpublished_roster_agent(sqlite_session: Ses
         )
 
 
+def test_publish_ignores_bindings_from_other_versions(sqlite_session: Session) -> None:
+    """A historical binding for the same node cannot satisfy draft publication."""
+    binding = _binding(WorkflowNodeJobConfig())
+    binding.workflow_version = "previous"
+    sqlite_session.add_all([binding, _agent(), _snapshot()])
+    sqlite_session.flush()
+
+    with pytest.raises(WorkflowAgentNodeValidationError, match="agent-node requires a binding"):
+        WorkflowAgentNodeValidator.validate_published_workflow(session=sqlite_session, workflow=_workflow(_graph([])))
+
+
+def test_publish_rejects_snapshot_owned_by_another_agent_in_the_batch(sqlite_session: Session) -> None:
+    """A valid first node must not make its snapshot available to a second Agent."""
+    graph = _graph([])
+    graph["nodes"].append({"id": "second", "data": {"type": "agent", "version": "2", "agent_node_kind": "dify_agent"}})
+    second_agent = _agent()
+    second_agent.id = "agent-2"
+    second = _binding(WorkflowNodeJobConfig())
+    second.id = "binding-2"
+    second.node_id = "second"
+    second.agent_id = second_agent.id
+    sqlite_session.add_all([_binding(WorkflowNodeJobConfig()), _agent(), _snapshot(), second_agent, second])
+    sqlite_session.flush()
+
+    with pytest.raises(WorkflowAgentNodeValidationError, match="second references a missing config snapshot"):
+        WorkflowAgentNodeValidator.validate_published_workflow(session=sqlite_session, workflow=_workflow(graph))
+
+
 def test_publish_validation_rejects_non_upstream_previous_output_ref(sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate(
         {"previous_node_output_refs": [{"node_id": "later-node", "output": "text"}]}
