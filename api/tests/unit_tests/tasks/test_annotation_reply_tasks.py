@@ -1,3 +1,4 @@
+from collections.abc import Generator
 from contextlib import contextmanager
 from unittest.mock import patch
 
@@ -6,30 +7,30 @@ from tasks.annotation.enable_annotation_reply_task import enable_annotation_repl
 
 
 class _FakeSession:
-    def __init__(self, scalar_results):
+    def __init__(self, scalar_results: list[object]) -> None:
         self._scalar_results = iter(scalar_results)
 
-    def scalar(self, _statement):
+    def scalar(self, _statement: object) -> object:
         return next(self._scalar_results)
 
 
 class _FakeRedis:
-    def __init__(self):
-        self.setex_calls = []
+    def __init__(self) -> None:
+        self.setex_calls: list[tuple[str, int, str]] = []
 
-    def setex(self, key, ttl, value):
+    def setex(self, key: str, ttl: int, value: str) -> None:
         self.setex_calls.append((key, ttl, value))
 
-    def expire(self, _key, _ttl):
+    def expire(self, _key: str, _ttl: int) -> None:
         pass
 
 
 @contextmanager
-def _session_with(scalar_results):
+def _session_with(scalar_results: list[object]) -> Generator[_FakeSession]:
     yield _FakeSession(scalar_results)
 
 
-def _run_enable(scalar_results):
+def _run_enable(scalar_results: list[object]) -> _FakeRedis:
     redis = _FakeRedis()
     with (
         patch(
@@ -51,7 +52,7 @@ def _run_enable(scalar_results):
     return redis
 
 
-def _run_disable(scalar_results):
+def _run_disable(scalar_results: list[object]) -> _FakeRedis:
     redis = _FakeRedis()
     with (
         patch(
@@ -65,19 +66,19 @@ def _run_disable(scalar_results):
     return redis
 
 
-def test_enable_marks_job_error_when_app_missing():
+def test_enable_marks_job_error_when_app_missing() -> None:
     redis = _run_enable([None])
     assert ("enable_app_annotation_job_job-1", 600, "error") in redis.setex_calls
     assert ("enable_app_annotation_error_job-1", 600, "App not found: app-1") in redis.setex_calls
 
 
-def test_disable_marks_job_error_when_app_missing():
+def test_disable_marks_job_error_when_app_missing() -> None:
     redis = _run_disable([None, False])
     assert ("disable_app_annotation_job_job-1", 600, "error") in redis.setex_calls
     assert ("disable_app_annotation_error_job-1", 600, "App not found: app-1") in redis.setex_calls
 
 
-def test_disable_marks_job_error_when_setting_missing():
+def test_disable_marks_job_error_when_setting_missing() -> None:
     redis = _run_disable([object(), False, None])
     assert ("disable_app_annotation_job_job-1", 600, "error") in redis.setex_calls
     assert ("disable_app_annotation_error_job-1", 600, "App annotation setting not found: app-1") in redis.setex_calls
