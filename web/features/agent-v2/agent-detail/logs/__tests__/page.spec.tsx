@@ -357,20 +357,20 @@ describe('AgentLogsPage', () => {
       const row = within(await screen.findByRole('row', { name: /Previous conversation/ }))
       await user.click(row.getByRole('button', { name: 'Previous conversation' }))
       const drawer = within(screen.getByRole('dialog', { name: 'Previous conversation' }))
-      return { row, drawer }
+      return { row, drawer, user }
     }
 
     it('clears the unread marker once messages load while the drawer is open', async () => {
       const messages = createDeferred<AgentLogMessageListResponse>()
       mocks.messagesQueryFn.mockReturnValue(messages.promise)
-      const { row, drawer } = await openUnreadConversation()
+      const { row, drawer, user } = await openUnreadConversation()
       const unread = 'appLog.table.unread'
       expect(row.getByText(unread)).toBeInTheDocument()
       messages.resolve(messagesResponse)
       expect(await drawer.findByText('Translated chapter summary')).toBeVisible()
       await waitFor(() => expect(row.queryByText(unread)).not.toBeInTheDocument())
       expect(mocks.logsQueryFn).toHaveBeenCalledTimes(2)
-      await userEvent.keyboard('{Escape}')
+      await user.keyboard('{Escape}')
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       expect(mocks.logsQueryFn).toHaveBeenCalledTimes(2)
     })
