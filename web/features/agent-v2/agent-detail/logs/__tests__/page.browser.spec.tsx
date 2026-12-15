@@ -191,7 +191,7 @@ it('keeps rows and pagination reachable in a short desktop panel', async () => {
   await expect
     .element(screen.getByRole('button', { name: 'Conversation 2' }))
     .toBeInViewport({ ratio: 1 })
-  const table = screen.getByRole('region', { name: 'Logs' }).last().element()
+  const table = screen.getByRole('region', { name: 'Logs' }).element()
   table.scrollTop = table.scrollHeight
   expect(table.scrollTop).toBeGreaterThan(0)
   await next.click()
@@ -231,7 +231,7 @@ it('keeps headers and pagination in place while scrolling a narrow log table', a
   await expect
     .element(screen.getByRole('link', { name: 'Learn more (opens in new tab)' }))
     .toHaveAttribute('href', 'https://docs.dify.ai/en/self-host/use-dify/monitor/logs')
-  const section = screen.getByRole('region', { name: 'Logs' }).first().element()
+  const tableViewport = screen.getByRole('region', { name: 'Logs' }).element()
   const search = screen.getByRole('searchbox', { name: 'Search logs' })
   const controls = [
     screen.getByRole('combobox', { name: 'Last 7 days' }),
@@ -240,7 +240,7 @@ it('keeps headers and pagination in place while scrolling a narrow log table', a
     search,
     screen.getByRole('button', { name: /Sort by:/ }),
   ]
-  const bounds = section.getBoundingClientRect()
+  const bounds = tableViewport.getBoundingClientRect()
   const controlBounds = controls.map((control) => control.element().getBoundingClientRect())
 
   for (const rect of controlBounds) {
@@ -265,7 +265,6 @@ it('keeps headers and pagination in place while scrolling a narrow log table', a
   await expect.element(sizes.getByRole('radio', { name: '10' })).toBeChecked()
   await expect.element(sizes.getByRole('radio', { name: '50' })).toBeVisible()
 
-  const tableViewport = screen.getByRole('region', { name: 'Logs' }).last().element()
   const header = screen.getByRole('columnheader', { name: /^title$/i })
   const cell = screen.getByRole('cell', { name: 'Conversation 3' })
   await expect.element(header).toBeVisible()

@@ -129,7 +129,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   }
 
   return (
-    <AgentDetailSectionSurface label={title} panelClassName="overflow-y-auto px-3 lg:px-6">
+    <AgentDetailSectionSurface panelClassName="overflow-y-auto px-3 lg:px-6">
       <header className="shrink-0 pt-3 pb-2">
         <PageTitle
           title={title}
