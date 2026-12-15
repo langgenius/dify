@@ -68,7 +68,7 @@ beforeEach(() => {
         server = { ...server, ...body }
         return Response.json({ ...server, ...serving })
       case 'GET triggers':
-        return Response.json({ data: triggers })
+        return Response.json({ enabled: true, data: triggers })
     }
     const nodeId = /^triggers\/(.+)$/.exec(route)?.[1]
     if (nodeId && request.method === 'PATCH') {
@@ -149,7 +149,7 @@ describe('EnvironmentMcpCard', () => {
 })
 
 describe('EnvironmentTriggerCard', () => {
-  it('lists triggers like Built-in, shows inline and expandable webhook URLs, and switches each node without a card toggle', async () => {
+  it('shows inline and expandable environment webhook URLs and switches each node independently', async () => {
     const webhookUrl = 'https://trigger.test/environment/trigger/webhook/1234567890abcdef'
     const inlineUrl = 'trigger.test/environment/trigger/webhook/1234567890abcdef'
     const writeText = vi.fn().mockResolvedValue(undefined)
@@ -189,9 +189,7 @@ describe('EnvironmentTriggerCard', () => {
       />,
     )
     const nightly = await screen.findByRole('switch', { name: 'Nightly' })
-    expect(
-      screen.queryByRole('switch', { name: 'navigation.settings.trigger' }),
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'navigation.settings.trigger' })).toBeChecked()
     // Rows carry the node title and provider, never the node ID.
     expect(screen.getByText('github')).toBeInTheDocument()
     expect(screen.queryByText('1794983262004')).not.toBeInTheDocument()

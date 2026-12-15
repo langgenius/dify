@@ -37,6 +37,7 @@ export const AppRunnerLogSource = {
   APP_RUNNER_LOG_SOURCE_DEBUGGER: 'APP_RUNNER_LOG_SOURCE_DEBUGGER',
   APP_RUNNER_LOG_SOURCE_VALIDATION: 'APP_RUNNER_LOG_SOURCE_VALIDATION',
   APP_RUNNER_LOG_SOURCE_OPENAPI: 'APP_RUNNER_LOG_SOURCE_OPENAPI',
+  APP_RUNNER_LOG_SOURCE_MCP: 'APP_RUNNER_LOG_SOURCE_MCP',
 } as const
 
 export type AppRunnerLogSource = (typeof AppRunnerLogSource)[keyof typeof AppRunnerLogSource]
@@ -54,6 +55,7 @@ export const PluginCategory = {
   PLUGIN_CATEGORY_MODEL: 'PLUGIN_CATEGORY_MODEL',
   PLUGIN_CATEGORY_TOOL: 'PLUGIN_CATEGORY_TOOL',
   PLUGIN_CATEGORY_MCP: 'PLUGIN_CATEGORY_MCP',
+  PLUGIN_CATEGORY_API: 'PLUGIN_CATEGORY_API',
 } as const
 
 export type PluginCategory = (typeof PluginCategory)[keyof typeof PluginCategory]
@@ -445,12 +447,71 @@ export type DashboardBuiltInSuspension = {
   suspendedBy?: Operator
 }
 
+export type DashboardEnvironmentTrigger = {
+  nodeId?: string
+  triggerType?: string
+  status?: string
+  maskedWebhookUrl?: string
+  nextRunAt?: string
+  nativeEnabled?: boolean
+  title?: string
+  providerName?: string
+}
+
+export type DashboardEnvironmentTriggerNodeUpdate = {
+  status?: string
+}
+
+export type DashboardListEnvironmentTriggersResponse = {
+  data: Array<DashboardEnvironmentTrigger>
+}
+
+export type DashboardListTriggerLogsResponse = {
+  data?: Array<DashboardTriggerLogEntry>
+  nextCursor?: string
+  hasMore?: boolean
+}
+
+export type DashboardRerunTriggerLogRequest = {
+  appId: string
+  environmentId: string
+  logId: string
+}
+
+export type DashboardRerunTriggerLogResponse = {
+  eventId?: string
+}
+
 export type DashboardResumeBuiltInAppResponse = {
   suspension: DashboardBuiltInSuspension
 }
 
 export type DashboardSuspendBuiltInAppResponse = {
   suspension: DashboardBuiltInSuspension
+}
+
+export type DashboardTriggerLogEntry = {
+  id?: string
+  nodeId?: string
+  triggerType?: string
+  status?: string
+  failureReason?: string
+  workflowRunId?: string
+  createdAt?: string
+  run?: DashboardTriggerRunResult
+  rerunOf?: string
+  createdBy?: string
+}
+
+export type DashboardTriggerRunResult = {
+  status?: string
+  duration?: number
+  tokens?: string
+  error?: string
+}
+
+export type DashboardUpdateEnvironmentTriggerNodeResponse = {
+  [key: string]: unknown
 }
 
 export type DeleteEnvironmentApiKeyResponse = {
@@ -681,6 +742,10 @@ export type EnvironmentTrigger = {
 
 export type EnvironmentTriggerNodeUpdate = {
   status?: string
+}
+
+export type EnvironmentTriggerSetting = {
+  enabled: boolean
 }
 
 export type EnvironmentVariableGroup = {
@@ -973,6 +1038,7 @@ export type ListEnvironmentDeploymentsResponse = {
 
 export type ListEnvironmentTriggersResponse = {
   data: Array<EnvironmentTrigger>
+  enabled: boolean
 }
 
 export type ListEnvironmentsResponse = {
@@ -1337,6 +1403,10 @@ export type Pagination = {
 
 export type CreateEnvironmentResponseWritable = {
   environment: EnvironmentWritable
+}
+
+export type DashboardUpdateEnvironmentTriggerNodeResponseWritable = {
+  [key: string]: unknown
 }
 
 export type DeleteEnvironmentApiKeyResponseWritable = {
@@ -1706,6 +1776,40 @@ export type ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponses = {
 
 export type ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponse =
   ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponses[keyof ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponses]
+
+export type ConsoleAccessServiceGetEnvironmentTriggerData = {
+  body?: never
+  path: {
+    app_id: string
+    environment_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger'
+}
+
+export type ConsoleAccessServiceGetEnvironmentTriggerResponses = {
+  200: EnvironmentTriggerSetting
+}
+
+export type ConsoleAccessServiceGetEnvironmentTriggerResponse =
+  ConsoleAccessServiceGetEnvironmentTriggerResponses[keyof ConsoleAccessServiceGetEnvironmentTriggerResponses]
+
+export type ConsoleAccessServiceUpdateEnvironmentTriggerData = {
+  body: EnvironmentTriggerSetting
+  path: {
+    app_id: string
+    environment_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger'
+}
+
+export type ConsoleAccessServiceUpdateEnvironmentTriggerResponses = {
+  200: EnvironmentTriggerSetting
+}
+
+export type ConsoleAccessServiceUpdateEnvironmentTriggerResponse =
+  ConsoleAccessServiceUpdateEnvironmentTriggerResponses[keyof ConsoleAccessServiceUpdateEnvironmentTriggerResponses]
 
 export type ConsoleAccessServiceListTriggerLogsData = {
   body?: never

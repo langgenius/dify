@@ -34,6 +34,7 @@ export const zAppRunnerLogSource = z.enum([
   'APP_RUNNER_LOG_SOURCE_DEBUGGER',
   'APP_RUNNER_LOG_SOURCE_VALIDATION',
   'APP_RUNNER_LOG_SOURCE_OPENAPI',
+  'APP_RUNNER_LOG_SOURCE_MCP',
 ])
 
 export const zEnvironmentMode = z.enum([
@@ -47,6 +48,7 @@ export const zPluginCategory = z.enum([
   'PLUGIN_CATEGORY_MODEL',
   'PLUGIN_CATEGORY_TOOL',
   'PLUGIN_CATEGORY_MCP',
+  'PLUGIN_CATEGORY_API',
 ])
 
 export const zAppType = z.enum([
@@ -289,6 +291,66 @@ export const zDashboardAppAccess = z.object({
   trigger: zDashboardAppTriggerChannel,
 })
 
+/**
+ * Webhook URLs carry credentials, so Dashboard only receives the masked form.
+ */
+export const zDashboardEnvironmentTrigger = z.object({
+  nodeId: z.string().optional(),
+  triggerType: z.string().optional(),
+  status: z.string().optional(),
+  maskedWebhookUrl: z.string().optional(),
+  nextRunAt: z.string().optional(),
+  nativeEnabled: z.boolean().optional(),
+  title: z.string().optional(),
+  providerName: z.string().optional(),
+})
+
+export const zDashboardEnvironmentTriggerNodeUpdate = z.object({
+  status: z.string().optional(),
+})
+
+export const zDashboardListEnvironmentTriggersResponse = z.object({
+  data: z.array(zDashboardEnvironmentTrigger),
+})
+
+export const zDashboardRerunTriggerLogRequest = z.object({
+  appId: z.string(),
+  environmentId: z.string(),
+  logId: z.string(),
+})
+
+export const zDashboardRerunTriggerLogResponse = z.object({
+  eventId: z.string().optional(),
+})
+
+export const zDashboardTriggerRunResult = z.object({
+  status: z.string().optional(),
+  duration: z.number().optional(),
+  tokens: z.string().optional(),
+  error: z.string().optional(),
+})
+
+export const zDashboardTriggerLogEntry = z.object({
+  id: z.string().optional(),
+  nodeId: z.string().optional(),
+  triggerType: z.string().optional(),
+  status: z.string().optional(),
+  failureReason: z.string().optional(),
+  workflowRunId: z.string().optional(),
+  createdAt: z.string().optional(),
+  run: zDashboardTriggerRunResult.optional(),
+  rerunOf: z.string().optional(),
+  createdBy: z.string().optional(),
+})
+
+export const zDashboardListTriggerLogsResponse = z.object({
+  data: z.array(zDashboardTriggerLogEntry).optional(),
+  nextCursor: z.string().optional(),
+  hasMore: z.boolean().optional(),
+})
+
+export const zDashboardUpdateEnvironmentTriggerNodeResponse = z.record(z.string(), z.unknown())
+
 export const zDeleteEnvironmentApiKeyResponse = z.record(z.string(), z.unknown())
 
 export const zDeleteEnvironmentResponse = z.record(z.string(), z.unknown())
@@ -432,6 +494,10 @@ export const zEnvironmentTrigger = z.object({
 
 export const zEnvironmentTriggerNodeUpdate = z.object({
   status: z.string().optional(),
+})
+
+export const zEnvironmentTriggerSetting = z.object({
+  enabled: z.boolean(),
 })
 
 export const zEnvironmentVariableInput = z.object({
@@ -666,6 +732,7 @@ export const zListEnvironmentApiKeysResponse = z.object({
 
 export const zListEnvironmentTriggersResponse = z.object({
   data: z.array(zEnvironmentTrigger),
+  enabled: z.boolean(),
 })
 
 export const zMintServiceApiFileGrantRequest = z.object({
@@ -1385,6 +1452,11 @@ export const zListOperationAppsResponse = z.object({
   pagination: zPagination,
 })
 
+export const zDashboardUpdateEnvironmentTriggerNodeResponseWritable = z.record(
+  z.string(),
+  z.unknown(),
+)
+
 export const zDeleteEnvironmentApiKeyResponseWritable = z.record(z.string(), z.unknown())
 
 export const zDeleteEnvironmentResponseWritable = z.record(z.string(), z.unknown())
@@ -1673,6 +1745,28 @@ export const zConsoleAccessServiceResetEnvironmentSiteAccessTokenPath = z.object
  * OK
  */
 export const zConsoleAccessServiceResetEnvironmentSiteAccessTokenResponse = zEnvironmentSite
+
+export const zConsoleAccessServiceGetEnvironmentTriggerPath = z.object({
+  app_id: z.string(),
+  environment_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleAccessServiceGetEnvironmentTriggerResponse = zEnvironmentTriggerSetting
+
+export const zConsoleAccessServiceUpdateEnvironmentTriggerBody = zEnvironmentTriggerSetting
+
+export const zConsoleAccessServiceUpdateEnvironmentTriggerPath = z.object({
+  app_id: z.string(),
+  environment_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleAccessServiceUpdateEnvironmentTriggerResponse = zEnvironmentTriggerSetting
 
 export const zConsoleAccessServiceListTriggerLogsPath = z.object({
   app_id: z.string(),

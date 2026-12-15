@@ -57,7 +57,7 @@ export function seedAccessPointQueries(
     )
     queryClient.setQueryData(
       consoleQuery.enterprise.appDeploy.accessService.listEnvironmentTriggers.queryKey({ input }),
-      { data: [] },
+      { enabled: true, data: [] },
     )
     queryClient.setQueryData(
       consoleQuery.enterprise.appDeploy.accessService.getEnvironmentSite.queryKey({ input }),

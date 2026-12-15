@@ -15,6 +15,8 @@ import {
   zConsoleAccessServiceGetEnvironmentMcpServerResponse,
   zConsoleAccessServiceGetEnvironmentSitePath,
   zConsoleAccessServiceGetEnvironmentSiteResponse,
+  zConsoleAccessServiceGetEnvironmentTriggerPath,
+  zConsoleAccessServiceGetEnvironmentTriggerResponse,
   zConsoleAccessServiceGetEnvironmentWebAppSubjectsPath,
   zConsoleAccessServiceGetEnvironmentWebAppSubjectsResponse,
   zConsoleAccessServiceListEnvironmentApiKeysPath,
@@ -40,9 +42,12 @@ import {
   zConsoleAccessServiceUpdateEnvironmentSiteBody,
   zConsoleAccessServiceUpdateEnvironmentSitePath,
   zConsoleAccessServiceUpdateEnvironmentSiteResponse,
+  zConsoleAccessServiceUpdateEnvironmentTriggerBody,
   zConsoleAccessServiceUpdateEnvironmentTriggerNodeBody,
   zConsoleAccessServiceUpdateEnvironmentTriggerNodePath,
   zConsoleAccessServiceUpdateEnvironmentTriggerNodeResponse,
+  zConsoleAccessServiceUpdateEnvironmentTriggerPath,
+  zConsoleAccessServiceUpdateEnvironmentTriggerResponse,
   zConsoleAccessServiceUpdateEnvironmentWebAppAccessModeBody,
   zConsoleAccessServiceUpdateEnvironmentWebAppAccessModePath,
   zConsoleAccessServiceUpdateEnvironmentWebAppAccessModeResponse,
@@ -372,6 +377,33 @@ export const resetEnvironmentSiteAccessToken = oc
   .input(z.object({ params: zConsoleAccessServiceResetEnvironmentSiteAccessTokenPath }))
   .output(zConsoleAccessServiceResetEnvironmentSiteAccessTokenResponse)
 
+export const getEnvironmentTrigger = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'ConsoleAccessService_GetEnvironmentTrigger',
+    path: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger',
+    tags: ['ConsoleAccessService'],
+  })
+  .input(z.object({ params: zConsoleAccessServiceGetEnvironmentTriggerPath }))
+  .output(zConsoleAccessServiceGetEnvironmentTriggerResponse)
+
+export const updateEnvironmentTrigger = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'PATCH',
+    operationId: 'ConsoleAccessService_UpdateEnvironmentTrigger',
+    path: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger',
+    tags: ['ConsoleAccessService'],
+  })
+  .input(
+    z.object({
+      body: zConsoleAccessServiceUpdateEnvironmentTriggerBody,
+      params: zConsoleAccessServiceUpdateEnvironmentTriggerPath,
+    }),
+  )
+  .output(zConsoleAccessServiceUpdateEnvironmentTriggerResponse)
+
 export const listTriggerLogs = oc
   .route({
     inputStructure: 'detailed',
@@ -471,6 +503,8 @@ export const accessService = {
   getEnvironmentSite,
   updateEnvironmentSite,
   resetEnvironmentSiteAccessToken,
+  getEnvironmentTrigger,
+  updateEnvironmentTrigger,
   listTriggerLogs,
   rerunTriggerLog,
   listEnvironmentTriggers,
