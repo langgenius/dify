@@ -303,6 +303,7 @@ export const Workflow = memo(
     }, [])
 
     const syncWorkflowDraftOnUnmount = useEffectEvent(() => {
+      workflowStore.getState().flushPendingPrompts()
       const { debouncedSyncWorkflowDraft, isWorkflowDataLoaded } = workflowStore.getState()
       if (!isWorkflowDataLoaded) return
 
@@ -338,6 +339,7 @@ export const Workflow = memo(
     const { handleRefreshWorkflowDraft } = useWorkflowRefreshDraft()
     const handleSyncWorkflowDraftWhenPageClose = useCallback(() => {
       if (document.visibilityState === 'hidden') {
+        workflowStore.getState().flushPendingPrompts()
         // Update the local guard synchronously. Waiting for the server's leader
         // status would leave a window where this hidden tab saves a stale canvas.
         collaborationManager.emitGraphViewState(false)
@@ -370,17 +372,18 @@ export const Workflow = memo(
 
     // Also add beforeunload handler as additional safety net for tab close
     const handleBeforeUnload = useCallback(() => {
+      workflowStore.getState().flushPendingPrompts()
       if (collaborationManager.canRestoreGraphFromCrdt())
         collaborationManager.refreshGraphSynchronously()
       syncWorkflowDraftWhenPageClose()
-    }, [syncWorkflowDraftWhenPageClose])
+    }, [syncWorkflowDraftWhenPageClose, workflowStore])
 
     useEffect(() => {
-      document.addEventListener('visibilitychange', handleSyncWorkflowDraftWhenPageClose)
+      document.addEventListener('visibilitychange', handleSyncWorkflowDraftWhenPageClose, true)
       window.addEventListener('beforeunload', handleBeforeUnload)
 
       return () => {
-        document.removeEventListener('visibilitychange', handleSyncWorkflowDraftWhenPageClose)
+        document.removeEventListener('visibilitychange', handleSyncWorkflowDraftWhenPageClose, true)
         window.removeEventListener('beforeunload', handleBeforeUnload)
       }
     }, [handleSyncWorkflowDraftWhenPageClose, handleBeforeUnload])
