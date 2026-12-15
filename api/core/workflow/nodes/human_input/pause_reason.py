@@ -5,9 +5,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from graphon.entities.pause_reason import ExternalWait, PauseReasonType, SchedulingPause
+from models.human_input_entities import FormInputConfig, UserActionConfig
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
-
-from .entities import FormInputConfig, UserActionConfig
 
 
 class DifyHITLEventType(StrEnum):

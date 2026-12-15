@@ -1,1 +1,1 @@
-"""Knowledge pipeline services."""
+"""RAG pipeline use cases and execution services."""

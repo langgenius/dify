@@ -34,11 +34,11 @@ from core.app.apps.message_generator import MessageGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.db.session_factory import session_factory
 from core.workflow.human_input_policy import HumanInputSurface, is_recipient_type_allowed_for_surface
-from core.workflow.nodes.human_input.entities import FormInputConfig
 from enums.creator import CreatorUserRole
 from libs.external_api import error_responses
 from libs.login import login_required
 from models import Account, App
+from models.human_input_entities import FormInputConfig
 from models.model import AppMode
 from models.workflow import WorkflowRun
 from repositories.workflow.factory import WorkflowRepositoryFactory

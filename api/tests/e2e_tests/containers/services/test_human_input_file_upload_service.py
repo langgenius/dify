@@ -13,8 +13,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import services.human_input_file_upload_service as service_module
 import tasks.delete_conversation_task as delete_conversation_module
-from core.workflow.nodes.human_input.enums import HumanInputFormKind
 from enums.creator import CreatorUserRole
+from enums.human_input import HumanInputFormKind
 from extensions.ext_database import db
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now

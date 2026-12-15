@@ -59,7 +59,6 @@ from core.app.file_access import DatabaseFileAccessController
 from core.db.session_factory import session_factory
 from core.helper.trace_id_helper import get_external_trace_id
 from core.plugin.impl.exc import PluginInvokeError
-from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
@@ -88,6 +87,7 @@ from libs.external_api import error_responses
 from libs.helper import TimestampField, dump_response, uuid_value
 from libs.login import login_required
 from models import Account, App
+from models.human_input_entities import FormInputConfig, UserActionConfig
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowKind
 from repositories.workflow_collaboration_repository import WORKFLOW_ONLINE_USERS_PREFIX
