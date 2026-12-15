@@ -3833,19 +3833,9 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/__tests__/edge-contextmenu.spec.tsx": {
-    "react/globals": {
-      "count": 3
-    }
-  },
   "web/app/components/workflow/__tests__/index.spec.tsx": {
     "react/button-has-type": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/__tests__/selection-contextmenu.spec.tsx": {
-    "react/globals": {
-      "count": 2
     }
   },
   "web/app/components/workflow/__tests__/workflow-edge-events.spec.tsx": {
@@ -3998,9 +3988,6 @@
   "web/app/components/workflow/comment/mention-input.browser.spec.tsx": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "react/globals": {
-      "count": 1
     }
   },
   "web/app/components/workflow/comment/mention-input.tsx": {
@@ -4103,11 +4090,6 @@
   "web/app/components/workflow/hooks/__tests__/use-locate-node.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 9
-    }
-  },
-  "web/app/components/workflow/hooks/__tests__/use-node-keyboard-interactions.spec.tsx": {
-    "react/globals": {
-      "count": 1
     }
   },
   "web/app/components/workflow/hooks/__tests__/use-schedule-draft-save.spec.ts": {
@@ -4220,11 +4202,6 @@
   },
   "web/app/components/workflow/nodes/_base/components/__tests__/memory-config.spec.tsx": {
     "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/__tests__/node-handle.browser.spec.tsx": {
-    "react/globals": {
       "count": 1
     }
   },
@@ -4625,11 +4602,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/data-source/__tests__/before-run-form.spec.tsx": {
-    "react/globals": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/data-source/hooks/use-before-run-form.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -4806,11 +4778,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/knowledge-base/__tests__/panel.spec.tsx": {
-    "react/globals": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/knowledge-base/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
       "count": 3
@@ -4819,11 +4786,6 @@
   "web/app/components/workflow/nodes/knowledge-retrieval-v2/use-single-run-form-params.ts": {
     "react/refs": {
       "count": 3
-    }
-  },
-  "web/app/components/workflow/nodes/knowledge-retrieval/__tests__/panel.spec.tsx": {
-    "react/globals": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/knowledge-retrieval/components/dataset-list.tsx": {
@@ -5299,9 +5261,6 @@
     }
   },
   "web/app/components/workflow/panel/chat-variable-panel/__tests__/index.spec.tsx": {
-    "react/globals": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -5354,17 +5313,11 @@
     "react/button-has-type": {
       "count": 1
     },
-    "react/globals": {
-      "count": 2
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/__tests__/components.spec.tsx": {
-    "react/globals": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -5530,11 +5483,6 @@
   },
   "web/app/components/workflow/shortcuts/__tests__/workflow-canvas-fixture.tsx": {
     "react/immutability": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/shortcuts/__tests__/workflow-canvas.spec.tsx": {
-    "react/globals": {
       "count": 1
     }
   },
