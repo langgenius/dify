@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 from http import HTTPStatus
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -22,7 +23,7 @@ from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import build_application_services
 from extensions.ext_database import db
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
-from extensions.ext_redis import redis_client
+from extensions.ext_redis import RedisClientWrapper
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import ExternalApi
 from libs.passport import PassportService
@@ -34,6 +35,7 @@ from services.errors.billing import BillingError
 from services.feature_service import FeatureService
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.rbac_fakes import RBACTransport
+from tests.helpers.unit.redis_commands import RedisCommandEmulator
 
 
 @dataclass(frozen=True)
@@ -50,8 +52,8 @@ class _ToggleHarness:
         *,
         mode: AppMode = AppMode.WORKFLOW,
         tenant_id: str | None = None,
-        enable_api_log_deletion: bool = False,
     ) -> str:
+        """Create an app without a temporary grant and return its ID."""
         with self.sessions.begin() as session:
             app = App(
                 tenant_id=tenant_id or self.tenant_id,
@@ -59,7 +61,6 @@ class _ToggleHarness:
                 mode=mode,
                 enable_site=False,
                 enable_api=True,
-                enable_api_log_deletion=enable_api_log_deletion,
             )
             session.add(app)
             session.flush()
@@ -113,7 +114,11 @@ def harness(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> Iterator[_ToggleHarness]:
+    """Run Console settings requests against isolated SQL and in-memory Redis state."""
+    redis, commands = redis_transport
+    commands.side_effect = RedisCommandEmulator()
     rbac_transport = RBACTransport(response={"allowed": True})
     monkeypatch.setattr(EnterpriseRequest, "send_inner_rbac_request", rbac_transport.send)
     with config_overrides_context(
@@ -130,7 +135,7 @@ def harness(
             database_client=sqlite_session_factory,
             deployment_edition=DeploymentEdition.COMMUNITY,
             initialization_password="",
-            redis=redis_client,
+            redis=redis,
         )
         app.extensions["application_services"] = services
         bind_account_loader(app, services.accounts.identity.load_user)
@@ -195,7 +200,10 @@ def harness(
                 db.engine.dispose()
 
 
-def test_http_get_and_post_toggle_round_trip_persists_state(harness: _ToggleHarness) -> None:
+def test_http_toggle_grants_one_hour_per_app_and_revokes_immediately(
+    harness: _ToggleHarness, redis_transport: tuple[RedisClientWrapper, MagicMock]
+) -> None:
+    """An Owner can grant one app an expiring key and remove it without affecting other apps."""
     app_id = harness.create_app(mode=AppMode.ADVANCED_CHAT)
 
     initial = harness.get_toggle(app_id)
@@ -206,14 +214,16 @@ def test_http_get_and_post_toggle_round_trip_persists_state(harness: _ToggleHarn
     assert enabled.status_code == HTTPStatus.OK
     assert enabled.get_json() == {"enable_api_log_deletion": True}
 
-    with harness.sessions() as session:
-        stored = session.get(App, app_id)
-        assert stored is not None
-        assert stored.enable_api_log_deletion is True
+    key = f"log_deletion_gray:service_api:{harness.tenant_id}:{app_id}"
+    commands = redis_transport[1]
+    assert ("SET", key, "1", "EX", 3600) in [call.args for call in commands.call_args_list]
+    assert harness.get_toggle(app_id).get_json() == {"enable_api_log_deletion": True}
+    assert harness.get_toggle(harness.create_app()).get_json() == {"enable_api_log_deletion": False}
 
     disabled = harness.set_toggle(app_id, {"enable_api_log_deletion": False})
     assert disabled.status_code == HTTPStatus.OK
     assert disabled.get_json() == {"enable_api_log_deletion": False}
+    assert harness.get_toggle(app_id).get_json() == {"enable_api_log_deletion": False}
 
 
 def test_http_rejects_unauthenticated_and_non_privileged_callers(harness: _ToggleHarness) -> None:
@@ -245,10 +255,8 @@ def test_http_workspace_admin_cannot_manage_toggle_even_with_log_permission(
         assert harness.get_toggle(app_id).status_code == HTTPStatus.FORBIDDEN
         assert harness.set_toggle(app_id, {"enable_api_log_deletion": True}).status_code == HTTPStatus.FORBIDDEN
         assert harness.set_toggle(app_id, {"enable_api_log_deletion": False}).status_code == HTTPStatus.FORBIDDEN
-    with harness.sessions() as session:
-        stored = session.get(App, app_id)
-        assert stored is not None
-        assert stored.enable_api_log_deletion is False
+    harness.set_role(TenantAccountRole.OWNER)
+    assert harness.get_toggle(app_id).get_json() == {"enable_api_log_deletion": False}
 
 
 # spec: app-log-deletion/free-and-downgraded-workspaces-cannot-use-cleanup

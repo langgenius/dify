@@ -49,8 +49,10 @@ def init_app(app: DifyApp):
         upgrade_db,
         vdb_migrate,
     )
+    from commands.log_deletion_test import log_deletion_test
 
     cmds_to_register = [
+        log_deletion_test,
         reset_password,
         reset_email,
         reset_encrypt_key_pair,

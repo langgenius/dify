@@ -24,6 +24,7 @@ from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.knowledge.upload_file_references import (
     get_referenced_upload_file_ids as get_knowledge_file_reference_ids,
 )
+from repositories.log_deletion.gray_schema import get_log_deletion_external_agent_file_reference_ids
 from repositories.log_deletion.workflow_run_cleanup import (
     get_log_deletion_workflow_file_reference_ids,
     reclaim_log_deletion_files,
@@ -47,7 +48,6 @@ _APP_AND_WORKSPACE_QUERIES: tuple[UploadFileReferenceQuery, ...] = (
     get_app_file_reference_ids,
     get_agent_file_reference_ids,
     get_workspace_file_reference_ids,
-    get_external_agent_file_reference_ids,
 )
 
 
@@ -60,6 +60,7 @@ def upload_file_reference_queries(*, scan_full_chat_history: bool) -> tuple[Uplo
         get_human_input_file_reference_ids,
         chat_query,
         *_APP_AND_WORKSPACE_QUERIES,
+        get_external_agent_file_reference_ids,
     )
 
 
@@ -114,6 +115,7 @@ def build_log_deletion_file_reclaimer(*, session_factory: sessionmaker[Session])
             get_log_deletion_workflow_file_reference_ids,
             get_human_input_file_reference_ids,
             *_APP_AND_WORKSPACE_QUERIES,
+            get_log_deletion_external_agent_file_reference_ids,
         ),
     )
 

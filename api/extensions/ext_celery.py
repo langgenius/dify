@@ -320,7 +320,7 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
         beat_schedule["log-deletion-task-recovery"] = {
             "task": "tasks.log_deletion_tasks.recover_log_deletion_tasks",
             "schedule": timedelta(minutes=5),
-            "options": {"expires": 240},
+            "options": {"queue": "log_deletion_gray", "expires": 240},
         }
     if dify_config.EXTERNAL_AGENTS_ENABLED or dify_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED:
         beat_schedule["external_agent_commands"] = {

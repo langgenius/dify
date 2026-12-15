@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from domain.log_deletion import LogDeletionKind
 from enums import CloudPlan
+from extensions.ext_redis import RedisClientWrapper
 from machinery.context import RequestContext
 from models import (
     Agent,
@@ -35,6 +37,7 @@ from services.log_deletion import (
     LogDeletionUnsupportedAppModeAppError,
 )
 from services.log_deletion.settings_adapters import CloudLogDeletionEntitlementAdapter
+from tests.helpers.unit.redis_commands import RedisCommandEmulator
 
 _TENANT_ID = "11111111-1111-1111-1111-111111111111"
 _OTHER_TENANT_ID = "99999999-9999-9999-9999-999999999999"
@@ -220,7 +223,9 @@ def test_cloud_entitlement_adapter_fails_closed_on_billing_error(monkeypatch: py
 
 def test_sqlalchemy_settings_repository_enforces_workspace_and_hidden_agent_scope(
     sqlite_session_factory: sessionmaker[Session],
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> None:
+    """Only visible apps receive grants. Loss of a Redis key disables the grant without updating SQL."""
     tenant = Tenant(name="Active Workspace")
     tenant.id = _TENANT_ID
     archived_tenant = Tenant(name="Archived Workspace", status=TenantStatus.ARCHIVE)
@@ -249,7 +254,10 @@ def test_sqlalchemy_settings_repository_enforces_workspace_and_hidden_agent_scop
     with sqlite_session_factory.begin() as session:
         session.add_all([tenant, archived_tenant, join_active, join_archived, visible_app, hidden_app, hidden_agent])
 
-    repo = SQLAlchemyAppApiLogDeletionSettingsRepository(session_factory=sqlite_session_factory)
+    redis, commands = redis_transport
+    cache = RedisCommandEmulator()
+    commands.side_effect = cache
+    repo = SQLAlchemyAppApiLogDeletionSettingsRepository(session_factory=sqlite_session_factory, redis=redis)
 
     assert repo.get_role(tenant_id=_TENANT_ID, account_id=_ACCOUNT_ID) == "owner"
     assert repo.get_role(tenant_id=_OTHER_TENANT_ID, account_id=_ACCOUNT_ID) is None
@@ -263,12 +271,16 @@ def test_sqlalchemy_settings_repository_enforces_workspace_and_hidden_agent_scop
 
     updated = repo.set_enabled(tenant_id=_TENANT_ID, app_id=_APP_ID, enabled=True, updated_by=_ACCOUNT_ID)
     assert updated == AppApiLogDeletionSettings(app_id=_APP_ID, enable_api_log_deletion=True)
+    enabled = repo.get_target(tenant_id=_TENANT_ID, app_id=_APP_ID)
+    assert enabled is not None
+    assert enabled.enable_api_log_deletion
+    cache.values.clear()  # Simulate expiry.
+    assert repo.get_target(tenant_id=_TENANT_ID, app_id=_APP_ID) == target
 
     with sqlite_session_factory() as session:
         reloaded = session.get(App, _APP_ID)
         assert reloaded is not None
-        assert reloaded.enable_api_log_deletion is True
-        assert reloaded.updated_by == _ACCOUNT_ID
+        assert reloaded.updated_by is None
 
 
 def test_authorize_service_api_access_enforces_mode_toggle_and_cloud_entitlement() -> None:

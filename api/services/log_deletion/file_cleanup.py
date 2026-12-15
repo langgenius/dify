@@ -20,17 +20,29 @@ _CLEANUP_SECONDS = 45
 _LEASE_MARGIN_SECONDS = 15
 
 
+def error_sqlstate(error: Exception) -> str:
+    """Extract only a five-character SQLSTATE from a database failure or its retry/timeout wrapper."""
+    for cause in (error, error.__cause__):
+        original = getattr(cause, "orig", cause)
+        code = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
+        if isinstance(code, str) and re.fullmatch(r"[A-Z0-9]{5}", code):
+            return code
+    return "-"
+
+
 @dataclass(slots=True)
 class LogDeletionFileCleanup:
     """Buffer committed IDs for one claim. Never carry lock or ownership decisions between batches."""
 
     tenant_id: str
+    app_id: str
     task_id: str
     attempt: int
     reclaim: LogDeletionFileReclaimer
     _uploads: set[str] = field(default_factory=set, init=False)
     _tools: set[str] = field(default_factory=set, init=False)
     _batches: int = field(default=0, init=False)
+    _group: int = field(default=0, init=False)
     _paused: bool = field(default=False, init=False)
     _skipped: int = field(default=0, init=False)
 
@@ -77,15 +89,13 @@ class LogDeletionFileCleanup:
             self._log_ids("skipped", "tool", tools)
         else:
             self._check(uploads, tools, deadline)
-            # Committed blob removal can finish late. Do not report a committed
-            # group as failed or start another check on this claim.
-            if monotonic() >= deadline:
-                self._paused = True
         self._uploads.clear()
         self._tools.clear()
 
     def _check(self, uploads: tuple[str, ...], tools: tuple[str, ...], deadline: float) -> None:
-        """Recheck locked candidates within the shared deadline and report failures for manual review."""
+        """Time one group of committed candidates. Report errors by type and code, never by SQL or parameters."""
+        self._group += 1
+        started = monotonic()
         try:
             released = self.reclaim(
                 tenant_id=self.tenant_id,
@@ -95,26 +105,42 @@ class LogDeletionFileCleanup:
                 deadline=deadline,
             )
         except Exception as error:
-            self._paused = isinstance(error, TimeoutError)
+            finished = monotonic()
+            self._paused = isinstance(error, TimeoutError) or finished >= deadline
             logger.warning(
-                "File reclamation failed after log deletion: tenant=%s task=%s attempt=%s error=%s paused=%s",
+                "File reclamation failed after log deletion: tenant=%s app=%s task=%s attempt=%s group=%s "
+                "candidates=%s elapsed_ms=%.1f budget_ms=%.1f error=%s sqlstate=%s paused=%s",
                 self.tenant_id,
+                self.app_id,
                 self.task_id,
                 self.attempt,
+                self._group,
+                len(uploads) + len(tools),
+                (finished - started) * 1000,
+                (deadline - started) * 1000,
                 type(error).__name__,
+                error_sqlstate(error),
                 self._paused,
-                exc_info=True,
             )
             self._log_ids("failed", "upload", uploads)
             self._log_ids("failed", "tool", tools)
         else:
+            # Blob removal can finish late after a successful metadata commit.
+            finished = monotonic()
+            self._paused = finished >= deadline
             logger.info(
-                "Log deletion files checked: tenant=%s task=%s attempt=%s checked=%s released=%s",
+                "Log deletion files checked: tenant=%s app=%s task=%s attempt=%s group=%s "
+                "checked=%s released=%s elapsed_ms=%.1f budget_ms=%.1f paused=%s",
                 self.tenant_id,
+                self.app_id,
                 self.task_id,
                 self.attempt,
+                self._group,
                 len(uploads) + len(tools),
                 len(released),
+                (finished - started) * 1000,
+                (deadline - started) * 1000,
+                self._paused,
             )
 
     def report_pending(self) -> None:
@@ -123,8 +149,9 @@ class LogDeletionFileCleanup:
         self._log_ids("unprocessed", "tool", tuple(sorted(self._tools)))
         if self._skipped:
             logger.warning(
-                "Log deletion file checks suspended after timeout: tenant=%s task=%s attempt=%s skipped=%s",
+                "Log deletion file checks suspended after timeout: tenant=%s app=%s task=%s attempt=%s skipped=%s",
                 self.tenant_id,
+                self.app_id,
                 self.task_id,
                 self.attempt,
                 self._skipped,
@@ -137,8 +164,9 @@ class LogDeletionFileCleanup:
         for chunk in batched(file_ids, 100, strict=False):
             logger.log(
                 logging.INFO if status == "pending" else logging.WARNING,
-                "Log deletion file candidates: tenant=%s task=%s attempt=%s status=%s kind=%s ids=%s",
+                "Log deletion file candidates: tenant=%s app=%s task=%s attempt=%s status=%s kind=%s ids=%s",
                 self.tenant_id,
+                self.app_id,
                 self.task_id,
                 self.attempt,
                 status,

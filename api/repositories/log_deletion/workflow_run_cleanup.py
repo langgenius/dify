@@ -67,6 +67,7 @@ from models.workflow import (
 )
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.file.reference_queries import FileReclamationContext
+from repositories.log_deletion.gray_schema import external_agent_tables_available
 from repositories.log_deletion.transaction import file_reclamation_transaction
 from repositories.workflow.upload_file_references import get_referenced_upload_file_ids
 from services.entities.upload_file import UploadFileReferenceCandidate
@@ -299,6 +300,20 @@ def find_shared_workflow_run_ids(
     return shared_ids
 
 
+def _external_invocation_ids(session: Session, *, tenant_id: str, run_ids: Sequence[str]) -> list[str]:
+    """Find this tenant's invocations for the selected runs when External Agent is installed."""
+    if not external_agent_tables_available(session):
+        return []
+    return list(
+        session.scalars(
+            select(ExternalAgentInvocation.id).where(
+                ExternalAgentInvocation.tenant_id == tenant_id,
+                ExternalAgentInvocation.workflow_run_id.in_(run_ids),
+            )
+        )
+    )
+
+
 def collect_workflow_run_cleanup_artifacts(
     session: Session,
     *,
@@ -389,14 +404,7 @@ def collect_workflow_run_cleanup_artifacts(
     candidate_file_ids.update(extract_upload_ids_from_payloads([value for row in v2_form_rows for value in row]))
 
     # 6. External Agent file leases (UploadFile IDs + unshared temporary storage copies).
-    invocation_ids = list(
-        session.scalars(
-            select(ExternalAgentInvocation.id).where(
-                ExternalAgentInvocation.tenant_id == tenant_id,
-                ExternalAgentInvocation.workflow_run_id.in_(run_ids),
-            )
-        )
-    )
+    invocation_ids = _external_invocation_ids(session, tenant_id=tenant_id, run_ids=run_ids)
     if invocation_ids:
         lease_rows = session.execute(
             select(
@@ -622,14 +630,7 @@ def delete_workflow_runs_in_session(
     session.execute(delete(ExecutionExtraContent).where(ExecutionExtraContent.workflow_run_id.in_(run_id_list)))
 
     # 6. External Agent invocations, commands, leases, context-slot reservations, and budgets.
-    invocation_ids = list(
-        session.scalars(
-            select(ExternalAgentInvocation.id).where(
-                ExternalAgentInvocation.tenant_id == tenant_id,
-                ExternalAgentInvocation.workflow_run_id.in_(run_id_list),
-            )
-        )
-    )
+    invocation_ids = _external_invocation_ids(session, tenant_id=tenant_id, run_ids=run_id_list)
     if invocation_ids:
         session.execute(
             update(ExternalAgentContextSlot)
@@ -657,12 +658,13 @@ def delete_workflow_runs_in_session(
                 ExternalAgentInvocation.id.in_(invocation_ids),
             )
         )
-    session.execute(
-        delete(ExternalWorkflowBudget).where(
-            ExternalWorkflowBudget.tenant_id == tenant_id,
-            ExternalWorkflowBudget.workflow_run_id.in_(run_id_list),
+    if external_agent_tables_available(session):
+        session.execute(
+            delete(ExternalWorkflowBudget).where(
+                ExternalWorkflowBudget.tenant_id == tenant_id,
+                ExternalWorkflowBudget.workflow_run_id.in_(run_id_list),
+            )
         )
-    )
 
     # 7. Node executions (including nested workflow-tool rows with the same workflow_run_id) & offloads.
     node_exec_ids = list(

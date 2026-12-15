@@ -15,8 +15,8 @@ class _RedisQueueClient(Protocol):
     def register_script(self, script: str) -> _RedisScript: ...
 
 
-_QUEUE_KEY_PREFIX = "log_deletion_queue:"
-_DISPATCH_KEY_PREFIX = "log_deletion_dispatch:"
+_QUEUE_KEY_PREFIX = "gray_log_deletion_queue:"
+_DISPATCH_KEY_PREFIX = "gray_log_deletion_dispatch:"
 _QUEUE_TTL_SECONDS = 7 * 24 * 3600
 _DEFAULT_DISPATCH_LEASE_SECONDS = 60
 
@@ -99,7 +99,7 @@ class RedisLogDeletionWorkspaceQueue(LogDeletionWorkspaceQueue):
 
     The database remains the durable source of truth: if Redis is flushed or
     temporarily unreachable, ``LogDeletionTaskService.recover_stalled_tasks``
-    re-enqueues eligible rows from ``app_log_deletion_tasks``.
+    re-enqueues eligible rows from ``gray_app_log_deletion_tasks``.
     """
 
     def __init__(

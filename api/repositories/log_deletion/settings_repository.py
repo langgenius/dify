@@ -1,13 +1,13 @@
-"""SQLAlchemy repository for per-application Service API log-deletion settings."""
+"""Gray test only. Resolve app access in SQL and keep short-lived Service API grants in Redis."""
 
 from typing import override
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from libs.datetime_utils import naive_utc_now
+from extensions.ext_redis import RedisClientWrapper
 from models.account import Tenant, TenantAccountJoin, TenantStatus
-from repositories.app.console_repository import find_console_app
+from repositories.log_deletion.gray_schema import find_gray_app
 from services.log_deletion.settings_service import (
     AppApiLogDeletionSettings,
     AppApiLogDeletionSettingsStore,
@@ -16,11 +16,18 @@ from services.log_deletion.settings_service import (
 )
 
 
-class SQLAlchemyAppApiLogDeletionSettingsRepository(AppApiLogDeletionSettingsStore, WorkspaceMemberRoleQuery):
-    """Read and mutate per-app Service API log-deletion toggle in scoped sessions."""
+def _setting_key(tenant_id: str, app_id: str) -> str:
+    """Use the scoped app's canonical IDs to isolate gray grants from normal settings and other apps."""
+    return f"log_deletion_gray:service_api:{tenant_id}:{app_id}"
 
-    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
+
+class SQLAlchemyAppApiLogDeletionSettingsRepository(AppApiLogDeletionSettingsStore, WorkspaceMemberRoleQuery):
+    """Only scoped apps can receive temporary grants. Expiry or eviction restores the disabled default."""
+
+    def __init__(self, *, session_factory: sessionmaker[Session], redis: RedisClientWrapper) -> None:
+        """Use the supplied database and Redis clients without opening connections at construction."""
         self._session_factory = session_factory
+        self._redis = redis
 
     @override
     def get_role(self, *, tenant_id: str, account_id: str) -> str | None:
@@ -41,16 +48,18 @@ class SQLAlchemyAppApiLogDeletionSettingsRepository(AppApiLogDeletionSettingsSto
 
     @override
     def get_target(self, *, tenant_id: str, app_id: str) -> AppLogDeletionTarget | None:
+        """Return None for inaccessible apps. Only an explicit grant enables a visible app."""
         with self._session_factory() as session:
-            app = find_console_app(session, workspace_id=tenant_id, app_id=app_id)
+            app = find_gray_app(session, workspace_id=tenant_id, app_id=app_id)
             if app is None:
                 return None
-            return AppLogDeletionTarget(
-                tenant_id=app.tenant_id,
-                app_id=app.id,
-                mode=app.mode.value,
-                enable_api_log_deletion=bool(app.enable_api_log_deletion),
-            )
+            tenant_id, app_id, mode = app.tenant_id, app.id, app.mode.value
+        return AppLogDeletionTarget(
+            tenant_id=tenant_id,
+            app_id=app_id,
+            mode=mode,
+            enable_api_log_deletion=self._redis.get(_setting_key(tenant_id, app_id)) in (b"1", "1"),
+        )
 
     @override
     def set_enabled(
@@ -61,15 +70,16 @@ class SQLAlchemyAppApiLogDeletionSettingsRepository(AppApiLogDeletionSettingsSto
         enabled: bool,
         updated_by: str,
     ) -> AppApiLogDeletionSettings | None:
-        with self._session_factory.begin() as session:
-            app = find_console_app(session, workspace_id=tenant_id, app_id=app_id)
+        """After owner authorization, grant one hour or revoke immediately. Never mutate the app row."""
+        del updated_by
+        with self._session_factory() as session:
+            app = find_gray_app(session, workspace_id=tenant_id, app_id=app_id)
             if app is None:
                 return None
-            if app.enable_api_log_deletion != enabled:
-                app.enable_api_log_deletion = enabled
-                app.updated_by = updated_by
-                app.updated_at = naive_utc_now()
-            return AppApiLogDeletionSettings(
-                app_id=app.id,
-                enable_api_log_deletion=bool(app.enable_api_log_deletion),
-            )
+            app_id = app.id
+            key = _setting_key(app.tenant_id, app_id)
+        if enabled:
+            self._redis.set(key, "1", ex=3600)
+        else:
+            self._redis.delete(key)
+        return AppApiLogDeletionSettings(app_id=app_id, enable_api_log_deletion=enabled)

@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 import redis
 from redis.commands.core import Script
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
@@ -253,6 +254,7 @@ def test_file_groups_share_time_left_before_lease_renewal(
     """A slow commit or blob delete limits this claim's checks without failing committed log batches."""
     start = datetime(2026, 6, 1)
     clock = _SteppingClock(start)
+    monkeypatch.setattr("services.log_deletion.task_service.monotonic", lambda: (clock() - start).total_seconds())
     monkeypatch.setattr("services.log_deletion.file_cleanup.monotonic", lambda: (clock() - start).total_seconds())
     uploads = tuple(str(uuid4()) for _ in range(250))
     later = str(uuid4())
@@ -282,7 +284,7 @@ def test_file_groups_share_time_left_before_lease_renewal(
     deleter = _ScriptedDeleter(
         session_factory=sqlite_session_factory,
         steps=[
-            _BatchSpec(1, 1, 0, True, upload_file_ids=uploads, on_after_commit=after_commit),
+            _BatchSpec(1, 3, 2, True, upload_file_ids=uploads, on_after_commit=after_commit),
             _BatchSpec(1, 1, 0, False, upload_file_ids=(later,)),
         ],
     )
@@ -295,11 +297,23 @@ def test_file_groups_share_time_left_before_lease_renewal(
         clock=clock,
     )
     task = service.create_task(_workflow_command())
-    result = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task.task_id)
+    with caplog.at_level(logging.INFO):
+        result = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task.task_id)
     assert result is not None
     assert result.status is LogDeletionStatus.COMPLETED
     assert result.deleted_log_count == 2
     assert calls == deadlines
+    scope = f"tenant={_TENANT_ID} app={_APP_1} task={task.task_id} attempt=1"
+    first, last = [line for line in caplog.messages if "Log deletion batch committed" in line]
+    assert f"{scope} batch=1 kind=workflow elapsed_ms={elapsed * 1000:.1f}" in first
+    assert "deleted_logs=1 deleted_rows=3 skipped=2 upload_candidates=250 tool_candidates=0 has_more=True" in first
+    assert "batch=2 kind=workflow elapsed_ms=0.0 deleted_logs=1 deleted_rows=1 skipped=0" in last
+    checks = [line for line in caplog.messages if "Log deletion files checked" in line]
+    assert len(checks) == len(deadlines)
+    if checks:
+        assert f"{scope} group=1 checked=100 released=100 elapsed_ms=23000.0" in checks[0]
+        assert f"budget_ms={(deadlines[0] - elapsed) * 1000:.1f}" in checks[0]
+        assert "paused=True" in checks[-1]
     assert f"skipped={skipped}" in caplog.text
     assert uploads[-1] in caplog.text
     assert later in caplog.text
@@ -311,6 +325,10 @@ def test_reclamation_failure_limits_one_claim_and_reports_candidates(
     sqlite_session_factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture, timeout: bool
 ) -> None:
     """Split a large batch, stop only on timeout and keep later tasks independent of the failure."""
+
+    class DriverError(Exception):
+        pgcode = "57014" if timeout else "55P03"
+
     uploads = tuple(str(uuid4()) for _ in range(99))
     first, second, later, fresh = (str(uuid4()) for _ in range(4))
     deleter = _ScriptedDeleter(
@@ -335,7 +353,10 @@ def test_reclamation_failure_limits_one_claim_and_reports_candidates(
         del deadline
         calls.append((tenant_id, task_id, upload_file_ids, tool_file_ids))
         if len(calls) == 1:
-            raise TimeoutError() if timeout else RuntimeError()
+            failure = OperationalError("SELECT private_input", {"id": "private-id"}, DriverError("raw message"))
+            if timeout:
+                raise TimeoutError() from failure
+            raise failure
         return ()
 
     service = LogDeletionTaskService(
@@ -352,6 +373,12 @@ def test_reclamation_failure_limits_one_claim_and_reports_candidates(
     assert result.status is LogDeletionStatus.COMPLETED
     assert result.deleted_log_count == 2
     assert calls[0] == (_TENANT_ID, task.task_id, tuple(sorted(uploads)), (first,))
+    [failure_log] = [line for line in caplog.messages if "File reclamation failed after log deletion" in line]
+    assert "group=1 candidates=100 elapsed_ms=" in failure_log
+    assert f"sqlstate={DriverError.pgcode} paused={timeout}" in failure_log
+    assert "private_input" not in caplog.text
+    assert "private-id" not in caplog.text
+    assert "raw message" not in caplog.text
     assert task.task_id in caplog.text
     assert "status=failed" in caplog.text
     assert first in caplog.text
@@ -519,8 +546,9 @@ def test_cancel_pending_wakes_next_and_cancel_processing_stops_between_batches(
 
 # spec: app-log-deletion/log-deletion-fails-partway-through
 def test_retryable_errors_retry_up_to_max_attempts_and_fatal_errors_fail_safely(
-    sqlite_session_factory: sessionmaker[Session],
+    sqlite_session_factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Retry transient failures and fail fatal ones without logging exception text or partial commits."""
     clock = _SteppingClock(datetime(2026, 6, 1, 12, 0, 0))
     store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
     queue = _InMemoryWorkspaceQueue()
@@ -559,6 +587,10 @@ def test_retryable_errors_retry_up_to_max_attempts_and_fatal_errors_fail_safely(
     assert failed.error_code == "log_deletion_execution_failed"
     assert failed.error_message is not None
     assert "sensitive stack trace" not in failed.error_message
+    assert "sensitive stack trace" not in caplog.text
+    assert "temporary storage timeout" not in caplog.text
+    assert "error=storage_timeout sqlstate=-" in caplog.text
+    assert "error=RuntimeError sqlstate=-" in caplog.text
 
 
 def test_recover_stalled_tasks_redrives_lost_dispatch_and_fails_exhausted_leases(
@@ -1008,8 +1040,8 @@ def test_redis_workspace_queue_uses_cluster_hash_tags_and_prefixed_register_scri
     monkeypatch.setattr(dify_config, "REDIS_KEY_PREFIX", "dify-test")
     queue = RedisLogDeletionWorkspaceQueue(redis=wrapper)
 
-    expected_queue_key = f"dify-test:log_deletion_queue:{{{_TENANT_ID}}}"
-    expected_dispatch_key = f"dify-test:log_deletion_dispatch:{{{_TENANT_ID}}}"
+    expected_queue_key = f"dify-test:gray_log_deletion_queue:{{{_TENANT_ID}}}"
+    expected_dispatch_key = f"dify-test:gray_log_deletion_dispatch:{{{_TENANT_ID}}}"
 
     assert queue.enqueue(tenant_id=_TENANT_ID, app_id=_APP_1, task_id="task-1") is True
     next_result[0] = f"{_APP_1}:task-1".encode()

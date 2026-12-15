@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
+from time import monotonic
 from uuid import uuid4
 
 from domain.log_deletion import (
@@ -31,7 +32,7 @@ from .errors import (
     LogDeletionTaskNotFoundError,
     LogDeletionUnsupportedAppModeAppError,
 )
-from .file_cleanup import LogDeletionFileCleanup
+from .file_cleanup import LogDeletionFileCleanup, error_sqlstate
 from .ports import (
     LogDeletionBatchDeleter,
     LogDeletionDispatcher,
@@ -61,6 +62,7 @@ class LogDeletionTaskService:
         dispatcher: LogDeletionDispatcher,
         deleters: Mapping[LogDeletionKind, LogDeletionBatchDeleter],
         clock: Callable[[], datetime],
+        scope_filters: Callable[[str, str, LogDeletionFilters], LogDeletionFilters] | None = None,
         reclaim_files: LogDeletionFileReclaimer | None = None,
         previewers: Mapping[LogDeletionKind, LogDeletionPreviewer] | None = None,
         id_generator: Callable[[], str] | None = None,
@@ -75,6 +77,7 @@ class LogDeletionTaskService:
         self._deleters = dict(deleters)
         self._previewers = dict(previewers) if previewers is not None else {}
         self._clock = clock
+        self._scope_filters = scope_filters
         self._reclaim_files = reclaim_files
         self._id_generator = id_generator or (lambda: str(uuid4()))
         self._pace_between_batches = pace_between_batches
@@ -103,6 +106,8 @@ class LogDeletionTaskService:
         except InvalidLogDeletionFilterError as exc:
             raise LogDeletionInvalidFilterAppError(str(exc)) from exc
 
+        if self._scope_filters is not None:
+            filters = self._scope_filters(tenant_id, app_id, filters)
         previewer = self._previewers.get(log_kind)
         if previewer is None:
             raise LogDeletionExecutorNotConfiguredError(
@@ -110,21 +115,24 @@ class LogDeletionTaskService:
             )
         return previewer.preview(tenant_id=tenant_id, app_id=app_id, filters=filters, now=self._clock())
 
-    def create_task(self, command: CreateLogDeletionTaskCommand) -> LogDeletionTaskRecord:
-        """Persist a pending deletion task, enqueue it in the workspace FIFO, and wake the head."""
+    def create_task(self, command: CreateLogDeletionTaskCommand, *, dispatch: bool = True) -> LogDeletionTaskRecord:
+        """Persist a scoped task. Inline gray runs drive the same workspace FIFO from the CLI."""
         try:
             ensure_app_mode_matches_log_kind(command.app_mode, command.log_kind)
             if command.filters.log_kind is not command.log_kind:
                 raise InvalidLogDeletionFilterError(
                     f"Filter kind '{command.filters.log_kind.value}' does not match '{command.log_kind.value}'."
                 )
+            filters = command.filters
+            if self._scope_filters is not None:
+                filters = self._scope_filters(command.tenant_id, command.app_id, filters)
             agg = LogDeletionTaskAgg.create(
                 task_id=self._id_generator(),
                 tenant_id=command.tenant_id,
                 app_id=command.app_id,
                 actor_type=command.actor_type,
                 requested_by=command.requested_by,
-                filters=command.filters,
+                filters=filters,
                 now=self._clock(),
                 estimated_count=command.estimated_count,
             )
@@ -134,12 +142,21 @@ class LogDeletionTaskService:
             raise LogDeletionInvalidFilterAppError(str(exc)) from exc
 
         created = self._store.create(agg)
+        if not dispatch:
+            return task_record_from_agg(created)
         self._enqueue_and_dispatch_head(
             tenant_id=created.tenant_id,
             app_id=created.app_id,
             task_id=created.id,
         )
         return task_record_from_agg(created)
+
+    def run_gray_task(self, *, tenant_id: str, app_id: str, task_id: str) -> LogDeletionTaskRecord:
+        """Run or resume a specific nonterminal task only when it is first in its workspace."""
+        task = self.get_task(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+        if task.status.is_active and self._queue.enqueue(tenant_id=tenant_id, app_id=app_id, task_id=task_id):
+            self.execute_task(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+        return self.get_task(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
 
     def get_task(self, *, tenant_id: str, app_id: str, task_id: str) -> LogDeletionTaskRecord:
         """Load one task scoped to ``(tenant_id, app_id)`` or raise ``LogDeletionTaskNotFoundError``."""
@@ -205,6 +222,8 @@ class LogDeletionTaskService:
 
         Only committed batches contribute file IDs. Each claim owns its buffer
         and timeout state. File reclamation failures leave log progress intact.
+        Batch timing includes exclusive cleanup performed by the deleter and
+        excludes grouped file reclamation, pacing and earlier attempts.
         """
         claim_token = self._id_generator()
         claimed = self._store.claim_next_for_task(
@@ -238,11 +257,17 @@ class LogDeletionTaskService:
 
         current = claimed
         cleanup = (
-            LogDeletionFileCleanup(claimed.tenant_id, claimed.id, claimed.attempt, self._reclaim_files)
+            LogDeletionFileCleanup(claimed.tenant_id, claimed.app_id, claimed.id, claimed.attempt, self._reclaim_files)
             if self._reclaim_files is not None
             else None
         )
+        attempt_started = monotonic()
+        batch_number = 0
         try:
+            if self._scope_filters is not None:
+                scoped = self._scope_filters(tenant_id, app_id, claimed.filters)
+                if scoped != claimed.filters:
+                    raise LogDeletionInvalidFilterAppError("Unsafe gray task snapshot.")
             while True:
                 active = self._store.prepare_next_batch(
                     task_id=current.id,
@@ -251,10 +276,11 @@ class LogDeletionTaskService:
                 )
                 if active is None:
                     logger.warning(
-                        "Lost worker lease before starting log-deletion batch: tenant=%s app=%s task=%s",
+                        "Lost worker lease before starting log-deletion batch: tenant=%s app=%s task=%s attempt=%s",
                         tenant_id,
                         app_id,
                         task_id,
+                        current.attempt,
                     )
                     return None
                 if active.status is LogDeletionStatus.CANCELED:
@@ -262,6 +288,8 @@ class LogDeletionTaskService:
                     return task_record_from_agg(active)
 
                 current = active
+                batch_number += 1
+                batch_started = monotonic()
                 batch = deleter.delete_next_batch(
                     task_id=current.id,
                     claim_token=claim_token,
@@ -274,15 +302,38 @@ class LogDeletionTaskService:
                     now=self._clock(),
                     lease_duration=self._lease_duration,
                 )
+                elapsed_ms = (monotonic() - batch_started) * 1000
                 if batch.task is None:
                     logger.warning(
-                        "Lost worker lease while committing log-deletion batch: tenant=%s app=%s task=%s",
+                        "Lost worker lease while committing log-deletion batch: tenant=%s app=%s task=%s "
+                        "attempt=%s batch=%s elapsed_ms=%.1f",
                         tenant_id,
                         app_id,
                         task_id,
+                        current.attempt,
+                        batch_number,
+                        elapsed_ms,
                     )
                     return None
 
+                logger.info(
+                    "Log deletion batch committed: tenant=%s app=%s task=%s attempt=%s batch=%s kind=%s "
+                    "elapsed_ms=%.1f deleted_logs=%s deleted_rows=%s skipped=%s "
+                    "upload_candidates=%s tool_candidates=%s has_more=%s",
+                    current.tenant_id,
+                    current.app_id,
+                    current.id,
+                    current.attempt,
+                    batch_number,
+                    current.log_kind.value,
+                    elapsed_ms,
+                    batch.task.deleted_log_count - current.deleted_log_count,
+                    batch.task.deleted_row_count - current.deleted_row_count,
+                    batch.task.skipped_count - current.skipped_count,
+                    len(batch.upload_file_ids),
+                    len(batch.tool_file_ids),
+                    batch.has_more,
+                )
                 current = batch.task
                 if cleanup is not None and not current.cancel_requested:
                     cleanup.add_batch(batch, now=self._clock())
@@ -312,13 +363,17 @@ class LogDeletionTaskService:
             return None
         except LogDeletionRetryableError as exc:
             logger.warning(
-                "Retryable failure during log deletion (attempt %s/%s): tenant=%s app=%s task=%s error=%s",
-                current.attempt,
-                self._max_attempts,
+                "Retryable failure during log deletion: tenant=%s app=%s task=%s attempt=%s batch=%s "
+                "attempt_elapsed_ms=%.1f max_attempts=%s error=%s sqlstate=%s",
                 tenant_id,
                 app_id,
                 task_id,
-                exc,
+                current.attempt,
+                batch_number,
+                (monotonic() - attempt_started) * 1000,
+                self._max_attempts,
+                exc.error_code,
+                error_sqlstate(exc),
             )
             if current.attempt < self._max_attempts:
                 released = self._store.release_for_retry(
@@ -343,12 +398,18 @@ class LogDeletionTaskService:
                 self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
                 return task_record_from_agg(terminal)
             return None
-        except Exception:
-            logger.exception(
-                "Unexpected failure during log deletion: tenant=%s app=%s task=%s",
+        except Exception as exc:
+            logger.error(  # noqa: TRY400 - Database tracebacks may include SQL and user data.
+                "Unexpected failure during log deletion: tenant=%s app=%s task=%s attempt=%s batch=%s "
+                "attempt_elapsed_ms=%.1f error=%s sqlstate=%s",
                 tenant_id,
                 app_id,
                 task_id,
+                current.attempt,
+                batch_number,
+                (monotonic() - attempt_started) * 1000,
+                type(exc).__name__,
+                error_sqlstate(exc),
             )
             terminal = self._store.fail(
                 task_id=current.id,

@@ -141,7 +141,7 @@ class LogDeletionBatchDeleter(Protocol):
     """Kind-specific hard-deletion executor plugged in per LogDeletionKind.
 
     Implementations execute one bounded deletion chunk and atomically persist the
-    matching ``app_log_deletion_tasks`` counter increments, ``last_cursor``
+    matching ``gray_app_log_deletion_tasks`` counter increments, ``last_cursor``
     checkpoint, and lease renewal in the same database transaction while
     verifying active ``claim_token`` ownership. External storage and upload
     reclamation run strictly after the batch transaction commits.

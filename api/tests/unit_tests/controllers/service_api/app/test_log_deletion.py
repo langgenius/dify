@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from http import HTTPStatus
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -18,11 +19,9 @@ from werkzeug.test import TestResponse
 from controllers.service_api import bp as service_api_bp
 from controllers.service_api import wraps as service_api_wraps
 from enums import CloudPlan, DeploymentEdition
-from enums.creator import CreatorUserRole
 from extensions.ext_application_services import build_application_services
 from extensions.ext_database import db
-from extensions.ext_redis import redis_client
-from graphon.enums import WorkflowExecutionStatus
+from extensions.ext_redis import RedisClientWrapper
 from models import (
     Account,
     App,
@@ -37,10 +36,8 @@ from models.account import TenantAccountRole
 from models.enums import (
     ApiTokenType,
     ConversationFromSource,
-    ConversationStatus,
     EndUserType,
     InvokeFrom,
-    WorkflowRunTriggeredFrom,
 )
 from models.log_deletion import AppLogDeletionTask
 from models.model import ApiToken
@@ -49,12 +46,15 @@ from models.resource_access_token import (
     ResourceAccessTokenRelation,
     ResourceAccessTokenResourceType,
 )
-from models.workflow import WorkflowAppLog, WorkflowAppLogCreatedFrom, WorkflowRun, WorkflowType
+from repositories.log_deletion.gray_seed import seed_gray_logs
 from services.errors.billing import BillingError
 from services.feature_service import FeatureService
 from services.log_deletion.queue_adapters import RedisLogDeletionWorkspaceQueue
 from tasks.log_deletion_tasks import CeleryLogDeletionDispatcher
 from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.redis_commands import RedisCommandEmulator
+
+_SEED_AT = datetime(2026, 5, 10, 12)
 
 
 @dataclass
@@ -108,6 +108,7 @@ class _BillingPlanStub:
 class _ServiceLogDeletionHarness:
     client: FlaskClient
     sessions: sessionmaker[Session]
+    redis: RedisClientWrapper
     tenant_id: str
     account_id: str
     billing: _BillingPlanStub
@@ -120,7 +121,7 @@ class _ServiceLogDeletionHarness:
         enable_api: bool = True,
         enable_api_log_deletion: bool = True,
     ) -> tuple[str, str, str]:
-        """Create an app plus both an ApiToken and a ResourceAccessToken.
+        """Create an app, both tokens and an optional temporary Redis grant.
 
         Returns ``(app_id, api_token_secret, resource_token_secret)``.
         """
@@ -131,7 +132,6 @@ class _ServiceLogDeletionHarness:
                 mode=mode,
                 enable_site=True,
                 enable_api=enable_api,
-                enable_api_log_deletion=enable_api_log_deletion,
             )
             session.add(app_model)
             session.flush()
@@ -159,7 +159,10 @@ class _ServiceLogDeletionHarness:
                 )
             )
             session.flush()
-            return app_model.id, api_token.token, resource_token.token
+            app_id, token, rat = app_model.id, api_token.token, resource_token.token
+        if enable_api_log_deletion:
+            self.redis.set(f"log_deletion_gray:service_api:{self.tenant_id}:{app_id}", "1", ex=3600)
+        return app_id, token, rat
 
     def auth_headers(self, token: str, *, app_id: str | None = None) -> dict[str, str]:
         headers = {"Authorization": f"Bearer {token}"}
@@ -179,13 +182,43 @@ class _ServiceLogDeletionHarness:
         with self.sessions() as session:
             return session.scalar(select(func.count()).select_from(AppLogDeletionTask)) or 0
 
+    def seed(self, app_id: str, *, count: int = 1) -> tuple[str, str]:
+        """Use the gray CLI's generator and return the public session marker and the private user UUID."""
+        marker = f"logdel-test-{uuid4().hex}"
+        user_id = seed_gray_logs(
+            self.sessions,
+            tenant_id=self.tenant_id,
+            app_id=app_id,
+            session_id=marker,
+            count=count,
+            created_at=_SEED_AT,
+        )
+        return marker, user_id
+
+    def assert_scoped_task(self, task_id: str, user_id: str) -> None:
+        """Check that the persisted filter only selects the seeded user at its exact timestamp."""
+        with self.sessions() as session:
+            task = session.get(AppLogDeletionTask, task_id)
+            assert task is not None
+            filters = task.filters_snapshot
+            assert filters["end_user_ids"] == [user_id]
+            assert filters["end_user_session_ids"] == []
+            assert filters["account_ids"] == []
+            bounds = ("created_at__after", "created_at__before") if task.log_kind == "workflow" else ("start", "end")
+            for field_name in bounds:
+                assert filters[field_name] == "2026-05-10T12:00:00Z"
+
 
 @pytest.fixture
 def harness(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> Iterator[_ServiceLogDeletionHarness]:
+    """Exercise the HTTP gates with isolated temporary grants and a local dispatch queue."""
+    redis, commands = redis_transport
+    commands.side_effect = RedisCommandEmulator()
     billing = _BillingPlanStub()
     dispatched: list[tuple[str, str, str]] = []
     queue = _InMemoryWorkspaceQueue()
@@ -231,7 +264,7 @@ def harness(
             database_client=sqlite_session_factory,
             deployment_edition=DeploymentEdition.COMMUNITY,
             initialization_password="",
-            redis=redis_client,
+            redis=redis,
         )
         app.extensions["application_services"] = services
 
@@ -258,6 +291,7 @@ def harness(
         yield _ServiceLogDeletionHarness(
             client=app.test_client(),
             sessions=sqlite_session_factory,
+            redis=redis,
             tenant_id=tenant_id,
             account_id=account_id,
             billing=billing,
@@ -266,121 +300,20 @@ def harness(
         session_proxy.remove()
 
 
-def _seed_workflow_log(
-    sessions: sessionmaker[Session],
-    *,
-    tenant_id: str,
-    app_id: str,
-    account_id: str,
-    created_at: datetime,
-) -> str:
-    workflow_id = str(uuid4())
-    with sessions.begin() as session:
-        run = WorkflowRun(
-            tenant_id=tenant_id,
-            app_id=app_id,
-            workflow_id=workflow_id,
-            type=WorkflowType.WORKFLOW,
-            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-            version="2026-01-01",
-            status=WorkflowExecutionStatus.SUCCEEDED,
-            inputs="{}",
-            outputs="{}",
-            created_by_role=CreatorUserRole.ACCOUNT,
-            created_by=account_id,
-        )
-        run.created_at = created_at
-        session.add(run)
-        session.flush()
-        log = WorkflowAppLog(
-            tenant_id=tenant_id,
-            app_id=app_id,
-            workflow_id=workflow_id,
-            workflow_run_id=run.id,
-            created_from=WorkflowAppLogCreatedFrom.SERVICE_API,
-            created_by_role=CreatorUserRole.ACCOUNT,
-            created_by=account_id,
-        )
-        log.created_at = created_at
-        session.add(log)
-        return run.id
-
-
-def _seed_conversation_with_messages(
-    sessions: sessionmaker[Session],
-    *,
-    tenant_id: str,
-    app_id: str,
-    mode: AppMode,
-    session_id: str,
-    created_at: datetime,
-    message_count: int = 1,
-    invoke_from: InvokeFrom = InvokeFrom.SERVICE_API,
-) -> str:
-    with sessions.begin() as session:
-        eu = EndUser(
-            tenant_id=tenant_id,
-            app_id=app_id,
-            type=EndUserType.SERVICE_API,
-            session_id=session_id,
-        )
-        session.add(eu)
-        session.flush()
-        conv = Conversation(
-            app_id=app_id,
-            mode=mode,
-            name="Conv",
-            from_source=ConversationFromSource.API,
-            from_end_user_id=eu.id,
-            invoke_from=invoke_from,
-            status=ConversationStatus.NORMAL,
-        )
-        conv.created_at = created_at
-        conv.updated_at = created_at
-        session.add(conv)
-        session.flush()
-        for idx in range(message_count):
-            msg = Message(
-                app_id=app_id,
-                conversation_id=conv.id,
-                query=f"q-{idx}",
-                message=[{"text": f"q-{idx}"}],
-                answer=f"a-{idx}",
-                from_source=ConversationFromSource.API,
-                from_end_user_id=eu.id,
-                invoke_from=invoke_from,
-            )
-            msg.created_at = created_at + timedelta(seconds=idx)
-            msg.updated_at = msg.created_at
-            session.add(msg)
-        return conv.id
-
-
 # spec: app-log-deletion/a-second-submission-conflicts-with-active-work
 def test_service_api_workflow_log_deletion_full_lifecycle_with_api_token_and_resource_access_token(
     harness: _ServiceLogDeletionHarness,
 ) -> None:
+    """Run the Workflow lifecycle with both credentials and persist only the generated user's point in time."""
     app_id, api_token, rat_token = harness.create_app_with_tokens(mode=AppMode.WORKFLOW)
-    _seed_workflow_log(
-        harness.sessions,
-        tenant_id=harness.tenant_id,
-        app_id=app_id,
-        account_id=harness.account_id,
-        created_at=datetime(2026, 5, 10, 12, 0, 0),
-    )
-    _seed_workflow_log(
-        harness.sessions,
-        tenant_id=harness.tenant_id,
-        app_id=app_id,
-        account_id=harness.account_id,
-        created_at=datetime(2026, 5, 10, 13, 0, 0),
-    )
+    marker, user_id = harness.seed(app_id, count=2)
+    harness.seed(app_id)  # Same app and timestamp, different user.
 
     payload: dict[str, object] = {
         "created_at__after": "2026-05-01T00:00:00Z",
         "created_at__before": "2026-05-31T23:59:59Z",
         "status": "succeeded",
-        "end_user_session_ids": [],
+        "end_user_session_ids": [marker],
         "account_ids": [],
     }
 
@@ -402,6 +335,7 @@ def test_service_api_workflow_log_deletion_full_lifecycle_with_api_token_and_res
     assert created["status"] == "pending"
     assert created["cutoff_at"].endswith("Z")
     task_id = created["task_id"]
+    harness.assert_scoped_task(task_id, user_id)
     assert harness.dispatched == [(harness.tenant_id, app_id, task_id)]
     assert harness.task_count() == 1
 
@@ -450,6 +384,7 @@ def test_service_api_workflow_log_deletion_full_lifecycle_with_api_token_and_res
     rat_create = harness.post("/v1/workflow-log-deletions", token=rat_token, app_id=app_id, json_body=payload)
     assert rat_create.status_code == HTTPStatus.ACCEPTED
     rat_task = rat_create.get_json()
+    harness.assert_scoped_task(rat_task["task_id"], user_id)
     assert rat_task["actor_type"] == "service_api_token"
     assert rat_task["requested_by"] == harness.account_id
     assert harness.dispatched == [
@@ -461,45 +396,37 @@ def test_service_api_workflow_log_deletion_full_lifecycle_with_api_token_and_res
 def test_service_api_conversation_and_agent_routes_preview_create_and_cross_app_isolation(
     harness: _ServiceLogDeletionHarness,
 ) -> None:
+    """Exercise Chat and Agent previews using seeded users, including a debugger conversation."""
     chat_app_id, chat_token, _ = harness.create_app_with_tokens(mode=AppMode.CHAT)
     agent_app_id, agent_token, _ = harness.create_app_with_tokens(mode=AppMode.AGENT)
-
-    _seed_conversation_with_messages(
-        harness.sessions,
-        tenant_id=harness.tenant_id,
-        app_id=chat_app_id,
-        mode=AppMode.CHAT,
-        session_id=" padded-user",
-        created_at=datetime(2026, 5, 10, 12, 0, 0),
-        message_count=2,
-    )
-    _seed_conversation_with_messages(
-        harness.sessions,
-        tenant_id=harness.tenant_id,
-        app_id=agent_app_id,
-        mode=AppMode.AGENT,
-        session_id="agent-end-user",
-        created_at=datetime(2026, 5, 10, 12, 0, 0),
-        message_count=1,
-        invoke_from=InvokeFrom.WEB_APP,
-    )
-    # Studio debugger conversation on Agent must NOT be counted in preview.
-    _seed_conversation_with_messages(
-        harness.sessions,
-        tenant_id=harness.tenant_id,
-        app_id=agent_app_id,
-        mode=AppMode.AGENT,
-        session_id="agent-debug-user",
-        created_at=datetime(2026, 5, 10, 12, 0, 0),
-        message_count=3,
-        invoke_from=InvokeFrom.DEBUGGER,
-    )
+    chat_marker, chat_user_id = harness.seed(chat_app_id)
+    agent_marker, agent_user_id = harness.seed(agent_app_id, count=2)
+    with harness.sessions.begin() as session:
+        # A second message counts as a row in the same conversation.
+        chat_id = session.scalars(select(Conversation.id).where(Conversation.app_id == chat_app_id)).one()
+        extra = Message(
+            app_id=chat_app_id,
+            conversation_id=chat_id,
+            query="second",
+            message=[{"text": "second"}],
+            answer="answer",
+            from_source=ConversationFromSource.API,
+            from_end_user_id=chat_user_id,
+            invoke_from=InvokeFrom.SERVICE_API,
+        )
+        extra.created_at = _SEED_AT
+        extra.updated_at = _SEED_AT
+        session.add(extra)
+        # The debugger row must be excluded even if the user and timestamp match.
+        debug = session.scalar(select(Conversation).where(Conversation.app_id == agent_app_id).limit(1))
+        assert debug is not None
+        debug.invoke_from = InvokeFrom.DEBUGGER
 
     conv_payload: dict[str, object] = {
         "start": "2026-05-01T00:00:00+00:00",
         "end": "2026-05-31T23:59:59+00:00",
         "annotation_status": "all",
-        "end_user_session_ids": [" padded-user"],
+        "end_user_session_ids": [chat_marker],
         "account_ids": [],
     }
     conv_preview = harness.post("/v1/conversation-log-deletions/preview", token=chat_token, json_body=conv_payload)
@@ -509,12 +436,12 @@ def test_service_api_conversation_and_agent_routes_preview_create_and_cross_app_
     conv_create = harness.post("/v1/conversation-log-deletions", token=chat_token, json_body=conv_payload)
     assert conv_create.status_code == HTTPStatus.ACCEPTED
     conv_task = conv_create.get_json()
-    assert conv_task["filters"]["end_user_session_ids"] == [" padded-user"]
+    harness.assert_scoped_task(conv_task["task_id"], chat_user_id)
 
     agent_payload: dict[str, object] = {
         "start": "2026-05-01T00:00:00Z",
         "end": "2026-05-31T23:59:59Z",
-        "end_user_session_ids": [],
+        "end_user_session_ids": [agent_marker],
         "account_ids": [],
     }
     agent_preview = harness.post("/v1/agent-log-deletions/preview", token=agent_token, json_body=agent_payload)
@@ -524,11 +451,57 @@ def test_service_api_conversation_and_agent_routes_preview_create_and_cross_app_
     agent_create = harness.post("/v1/agent-log-deletions", token=agent_token, json_body=agent_payload)
     assert agent_create.status_code == HTTPStatus.ACCEPTED
     agent_task_id = agent_create.get_json()["task_id"]
+    harness.assert_scoped_task(agent_task_id, agent_user_id)
 
     # Cross-app task lookup is isolated with 404.
     cross_get = harness.get(f"/v1/conversation-log-deletions/{agent_task_id}", token=chat_token)
     assert cross_get.status_code == HTTPStatus.NOT_FOUND
     assert cross_get.get_json()["code"] == "log_deletion_task_not_found"
+
+
+def test_gray_preview_and_create_reject_unscoped_or_foreign_sessions(harness: _ServiceLogDeletionHarness) -> None:
+    """An enabled app token cannot preview or queue work beyond a single local seed."""
+    app_id, token, _ = harness.create_app_with_tokens(mode=AppMode.CHAT)
+    other_app_id, _, _ = harness.create_app_with_tokens(mode=AppMode.CHAT)
+    marker, _ = harness.seed(app_id)
+    other_marker, _ = harness.seed(other_app_id)
+    ordinary_id = uuid4()
+    lookalike = f"logdel-test-{ordinary_id.hex}"
+    with harness.sessions.begin() as session:
+        ordinary = EndUser(
+            id=str(ordinary_id),
+            tenant_id=harness.tenant_id,
+            app_id=app_id,
+            type=EndUserType.SERVICE_API,
+            session_id=lookalike,
+            name="Regular user",
+        )
+        ordinary.created_at = _SEED_AT
+        session.add(ordinary)
+
+    base: dict[str, object] = {
+        "start": "2026-05-01T00:00:00Z",
+        "end": "2026-05-31T23:59:59Z",
+        "annotation_status": "all",
+        "end_user_session_ids": [marker],
+        "account_ids": [],
+    }
+    invalid_filters: tuple[dict[str, object], ...] = (
+        {"end_user_session_ids": []},
+        {"end_user_session_ids": ["regular-user"]},
+        {"end_user_session_ids": [lookalike]},
+        {"end_user_session_ids": [other_marker]},
+        {"end_user_session_ids": [marker, other_marker]},
+        {"account_ids": [harness.account_id]},
+        {"start": "2026-05-11T00:00:00Z"},
+    )
+    for overrides in invalid_filters:
+        for path in ("/v1/conversation-log-deletions/preview", "/v1/conversation-log-deletions"):
+            response = harness.post(path, token=token, json_body={**base, **overrides})
+            assert response.status_code == HTTPStatus.BAD_REQUEST
+            assert response.get_json()["code"] == "invalid_param"
+    assert harness.task_count() == 0
+    assert harness.dispatched == []
 
 
 # spec: app-log-deletion/reject-an-unsupported-mode-or-mismatched-log-kind
@@ -537,6 +510,7 @@ def test_service_api_conversation_and_agent_routes_preview_create_and_cross_app_
 def test_service_api_log_deletion_safety_gates_toggle_enable_api_cloud_plan_and_mode_mismatch(
     harness: _ServiceLogDeletionHarness,
 ) -> None:
+    """Exercise admission and plan checks before scoped preview for a valid seed."""
     wf_disabled_id, wf_disabled_token, _ = harness.create_app_with_tokens(
         mode=AppMode.WORKFLOW,
         enable_api=True,
@@ -547,7 +521,7 @@ def test_service_api_log_deletion_safety_gates_toggle_enable_api_cloud_plan_and_
         enable_api=False,
         enable_api_log_deletion=True,
     )
-    _, wf_enabled_token, _ = harness.create_app_with_tokens(
+    wf_enabled_id, wf_enabled_token, _ = harness.create_app_with_tokens(
         mode=AppMode.WORKFLOW,
         enable_api=True,
         enable_api_log_deletion=True,
@@ -558,11 +532,12 @@ def test_service_api_log_deletion_safety_gates_toggle_enable_api_cloud_plan_and_
         enable_api_log_deletion=True,
     )
 
+    marker, _ = harness.seed(wf_enabled_id)
     wf_payload: dict[str, object] = {
         "created_at__after": "2026-05-01T00:00:00Z",
         "created_at__before": "2026-05-31T23:59:59Z",
         "status": None,
-        "end_user_session_ids": [],
+        "end_user_session_ids": [marker],
         "account_ids": [],
     }
     conv_payload: dict[str, object] = {
@@ -636,14 +611,16 @@ def test_service_api_log_deletion_safety_gates_toggle_enable_api_cloud_plan_and_
 def test_service_api_log_deletion_strict_no_default_filter_validation(
     harness: _ServiceLogDeletionHarness,
 ) -> None:
-    _, wf_token, _ = harness.create_app_with_tokens(mode=AppMode.WORKFLOW)
+    """Verify malformed requests are rejected even with an otherwise valid seed."""
+    wf_id, wf_token, _ = harness.create_app_with_tokens(mode=AppMode.WORKFLOW)
     _, chat_token, _ = harness.create_app_with_tokens(mode=AppMode.CHAT)
+    marker, _ = harness.seed(wf_id)
 
     valid_wf: dict[str, object] = {
         "created_at__after": "2026-05-01T00:00:00Z",
         "created_at__before": "2026-05-31T23:59:59Z",
         "status": None,
-        "end_user_session_ids": [],
+        "end_user_session_ids": [marker],
         "account_ids": [],
     }
     assert harness.post("/v1/workflow-log-deletions/preview", token=wf_token, json_body=valid_wf).status_code == 200
