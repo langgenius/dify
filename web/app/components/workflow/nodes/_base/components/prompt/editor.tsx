@@ -14,7 +14,10 @@ import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { PROMPT_EDITOR_INSERT_QUICKLY } from '@/app/components/base/prompt-editor/plugins/update-block'
 import { TextLink } from '@/app/components/base/text-link'
-import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
+import {
+  editorCollaborationEnabledAtom,
+  editorResourceKindAtom,
+} from '@/app/components/workflow/editor-resource/state'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor/editor-support-vars'
 import ToggleExpandBtn from '@/app/components/workflow/nodes/_base/components/toggle-expand-btn'
 import useToggleExpend from '@/app/components/workflow/nodes/_base/hooks/use-toggle-expend'
@@ -136,6 +139,7 @@ const Editor = ({
 
   const getVarType = useWorkflowVariableType()
   const resourceKind = useAtomValue(editorResourceKindAtom)
+  const collaborationEnabled = useAtomValue(editorCollaborationEnabledAtom)
   const setShowInputFieldPanel = useStore((s) => s.setShowInputFieldPanel)
 
   return (
@@ -329,6 +333,7 @@ const Editor = ({
                   className={cn('min-h-14', inputClassName)}
                   style={isExpand ? { height: editorExpandHeight - 5 } : {}}
                   value={value}
+                  batchChanges={collaborationEnabled}
                   contextBlock={{
                     show: justVar ? false : isShowContext,
                     selectable: !hasSetBlockStatus?.context,

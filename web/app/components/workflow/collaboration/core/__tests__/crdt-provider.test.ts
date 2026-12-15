@@ -1,5 +1,5 @@
 import type { Socket } from 'socket.io-client'
-import { LoroDoc } from 'loro-crdt'
+import { decodeImportBlobMeta, LoroDoc, UndoManager } from 'loro-crdt'
 import { CRDTProvider } from '../crdt-provider'
 import { createSocket } from './test-socket'
 
@@ -52,6 +52,34 @@ describe('CRDTProvider', () => {
     receive('graph_update', source.export({ mode: 'update' }))
     expect(doc.toJSON()).toEqual(source.toJSON())
     expect(emit).not.toHaveBeenCalled()
+  })
+
+  it('sends only new local operations after importing a snapshot, including undo and redo', () => {
+    const doc = new LoroDoc()
+    const { socket, emit, receive } = createSocket('provider')
+    connect(socket, doc)
+    const peer = sourceDocument()
+    receive('graph_update', peer.export({ mode: 'snapshot' }))
+    const history = new UndoManager(doc, { mergeInterval: 0 })
+
+    const applyNextUpdate = (counter: number, expected: string) => {
+      const update = emit.mock.calls[counter]![1]
+      const meta = decodeImportBlobMeta(update, true)
+      expect(meta.partialStartVersionVector.toJSON()).toEqual(new Map([[doc.peerIdStr, counter]]))
+      peer.import(update)
+      expect(peer.getMap('nodes').get('prompt')).toBe(expected)
+    }
+
+    doc.getMap('nodes').set('prompt', '输入')
+    doc.commit()
+    applyNextUpdate(0, '输入')
+    doc.getMap('nodes').set('prompt', '输入完成')
+    doc.commit()
+    applyNextUpdate(1, '输入完成')
+    history.undo()
+    applyNextUpdate(2, '输入')
+    history.redo()
+    applyNextUpdate(3, '输入完成')
   })
 
   it('stops synchronizing in both directions after destroy', () => {

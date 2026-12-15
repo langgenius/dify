@@ -36,9 +36,9 @@ export type WorkflowDraftSliceShape = {
 
 export const createWorkflowDraftSlice: StateCreator<WorkflowDraftSliceShape> = (set) => {
   // Create the debounced function and store it with access to cancel/flush methods
-  const debouncedFn = debounce((syncWorkflowDraft) => {
-    syncWorkflowDraft()
-  }, 5000)
+  const debouncedFn = debounce((syncWorkflowDraft: () => void) => syncWorkflowDraft(), 5000, {
+    maxWait: 10000,
+  })
 
   return {
     backupDraft: undefined,

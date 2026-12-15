@@ -298,6 +298,9 @@ first; two overlapping saves leave whichever answered last.
 **Evidence.**
 
 - `fbf95d3a044` fix(web): close golden question edits after the save succeeds (#46934).
+- `53a22aa41be` feat: collaboration (#30781) sent the complete edit history on every change.
+  Continuous prompt edits could delay autosave indefinitely and leave the editor accepting
+  input while a reconnect restored an older draft (#45992).
 - `c63c55737d5` fix(web): prevent conflicting endpoint sessions during saves (#47393);
   `63069f5f47e` fix(web): protect model configuration while saving (#46867);
   `b9081dc682e` fix(web): allow saving model configuration during background refresh (#46873).
