@@ -20,6 +20,10 @@
 # Skill scripts run on every platform, so keep LF line endings.
 /skills/**      text=auto eol=lf
 
+# The Claude Code / Codex plugin ships a copy of /skills/difyctl and checks it
+# byte for byte, so keep the same LF line endings there.
+/connectors/claude-code/**  text=auto eol=lf
+
 # Collapse generated files in GitHub diffs and exclude them from language stats.
 /packages/contracts/generated/**  linguist-generated
 /api/openapi/markdown/**          linguist-generated
