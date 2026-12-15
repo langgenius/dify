@@ -18,7 +18,7 @@
         "ref": "1.22.0"
       },
       "description": "Build, test and publish Dify apps from Claude Code with the official difyctl CLI.",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "category": "development",
       "tags": ["dify", "workflow", "chatflow", "llm-apps", "agents"]
     }

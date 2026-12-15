@@ -4,7 +4,7 @@ Build, test and publish [Dify](https://dify.ai) apps without leaving Claude Code
 
 Connect your Dify workspace (Dify Cloud or self-hosted), describe the app you need in plain words, and the agent builds a working Workflow or Chatflow app in your workspace, runs test cases against it, and publishes it when you say yes.
 
-> Status: beta (v0.8.0).
+> Status: beta (v0.8.1).
 
 ## What you get
 
@@ -53,6 +53,18 @@ codex plugin add dify@dify-plugins
 ```
 
 Confirm with `codex plugin list`. Start a new Codex session, then ask "Connect Codex to my Dify workspace", or type `$` and pick the setup skill. Codex asks you to approve commands that reach Dify, because its sandbox blocks network access by default.
+
+#### Codex sandbox
+
+The plugin needs two things the default Codex sandbox blocks: network access, to reach Dify, and write access to difyctl's config folder, where the sign-in is kept. Approving the commands when Codex asks is enough. To stop being asked, or if Codex cannot ask (for example `codex exec`), add this to `~/.codex/config.toml`, with your own home folder written out in full, and start a new session:
+
+```toml
+[sandbox_workspace_write]
+network_access = true
+writable_roots = ["/Users/<you>/.config/difyctl"]
+```
+
+If you set `DIFY_CONFIG_DIR`, use that folder instead. The sandbox stays on, but network access then applies to every command Codex runs in `workspace-write` mode, not only to Dify. Installing difyctl writes outside these folders, so Codex still asks for that once. Do not turn the sandbox off for this plugin.
 
 ### Let your agent install it
 
