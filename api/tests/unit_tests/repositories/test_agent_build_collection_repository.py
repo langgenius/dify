@@ -2,10 +2,10 @@
 
 import runpy
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
 from datetime import timedelta
 from pathlib import Path
 from threading import Barrier
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -29,7 +29,6 @@ from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.agent_build_collection_repository import AgentBuildCollectionRepository
 from services.agent.build_session_store import AgentBuildApplyChangedError
-from services.agent.workspace_service import AgentWorkspaceService
 from services.evaluation_service import EvaluationService
 from tasks.collect_agent_resources_task import (
     collect_agent_resources,
@@ -38,6 +37,7 @@ from tasks.collect_agent_resources_task import (
 )
 from tests.unit_tests.controllers.console.agent.test_agent_build_session import (
     BuildState,
+    _collection_service,
     _RecordingBackendClient,
     observe_collection_publication,
 )
@@ -150,31 +150,29 @@ def test_claim_cas_and_attempt_limit_keep_the_pending_row(
         )
 
 
-def test_failed_external_cleanup_keeps_intent_until_success(
-    harness: Harness, build_state: BuildState, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_failed_external_cleanup_keeps_intent_until_success(harness: Harness, build_state: BuildState) -> None:
     _retire_and_stage(harness, build_state)
     client = _RecordingBackendClient()
     client.error = RuntimeError("backend not ready")
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+    service = _collection_service(harness.sessions, client)
 
     with pytest.raises(RuntimeError, match="backend not ready"):
-        AgentWorkspaceService.collect_retired_binding(tenant_id=harness.tenant_id, binding_id=build_state.binding_id)
+        service.collect_retired_binding(tenant_id=harness.tenant_id, binding_id=build_state.binding_id)
     with harness.sessions() as session:
         assert session.scalar(select(AgentBuildCollectionRequest)) is not None
         assert session.get(AgentWorkspaceBinding, build_state.binding_id) is not None
 
     client.error = None
-    AgentWorkspaceService.collect_retired_binding(tenant_id=harness.tenant_id, binding_id=build_state.binding_id)
+    service.collect_retired_binding(tenant_id=harness.tenant_id, binding_id=build_state.binding_id)
     with harness.sessions() as session:
         assert session.scalar(select(AgentBuildCollectionRequest)) is None
         assert session.get(AgentWorkspaceBinding, build_state.binding_id) is None
-    AgentWorkspaceService.collect_retired_binding(tenant_id=harness.tenant_id, binding_id=build_state.binding_id)
+    service.collect_retired_binding(tenant_id=harness.tenant_id, binding_id=build_state.binding_id)
 
 
 @pytest.mark.parametrize("active_sibling", [False, True], ids=["workspace-cleanup", "binding-cleanup"])
 def test_slow_cleanup_does_not_settle_a_newer_attempt(
-    harness: Harness, build_state: BuildState, active_sibling: bool, monkeypatch: pytest.MonkeyPatch
+    harness: Harness, build_state: BuildState, active_sibling: bool
 ) -> None:
     """An older worker cannot settle a retry claimed during backend cleanup."""
     if active_sibling:
@@ -205,9 +203,9 @@ def test_slow_cleanup_does_not_settle_a_newer_attempt(
         assert newer.attempt_count == 2
 
     client.on_destroy = claim_newer_attempt_during_cleanup
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+    service = _collection_service(harness.sessions, client)
 
-    AgentWorkspaceService.collect_retired_binding(tenant_id=harness.tenant_id, binding_id=build_state.binding_id)
+    service.collect_retired_binding(tenant_id=harness.tenant_id, binding_id=build_state.binding_id)
     request = client.requests[0]
     assert request.destroy_workspace is not active_sibling
     with harness.sessions() as session:
@@ -217,7 +215,7 @@ def test_slow_cleanup_does_not_settle_a_newer_attempt(
         assert pending is not None
         assert pending.attempt_count == 2
 
-    AgentWorkspaceService.collect_retired_binding(tenant_id=harness.tenant_id, binding_id=build_state.binding_id)
+    service.collect_retired_binding(tenant_id=harness.tenant_id, binding_id=build_state.binding_id)
     assert len(client.requests) == 1
     with harness.sessions() as session:
         assert session.scalar(select(AgentBuildCollectionRequest)) is None
@@ -362,7 +360,11 @@ def test_aggregate_collection_keeps_an_exhausted_build_binding(
     ]
     client = _RecordingBackendClient()
     client.error = RuntimeError("backend not ready")
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+    service = _collection_service(harness.sessions, client)
+    monkeypatch.setattr(
+        "extensions.ext_application_services.application_services",
+        lambda: SimpleNamespace(agent_resource_collection=service),
+    )
 
     with pytest.raises(RuntimeError, match="Failed to collect 1 retired Agent resource"):
         collect_agent_resources.run(**published[0])

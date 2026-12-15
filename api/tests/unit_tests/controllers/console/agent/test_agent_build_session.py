@@ -2,11 +2,12 @@
 
 import json
 from collections.abc import Callable, Generator, Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -39,7 +40,8 @@ from models.agent_config_entities import AgentSoulConfig
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 from models.model import Conversation
 from repositories.agent.agent_debug_conversations import get_or_create_agent_debug_conversation
-from services.agent.workspace_service import AgentWorkspaceService
+from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
+from services.agent.resource_collection_service import AgentResourceCollectionService
 from tasks.collect_agent_resources_task import collect_agent_resources, reconcile_agent_build_collections
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.unit_tests.controllers.console.agent.test_api_access import Harness
@@ -158,6 +160,35 @@ class _RecordingBackendClient:
             self.on_destroy(request)
         if self.error is not None:
             raise self.error
+
+
+class _RecordingCleanupBackend:
+    """Adapt the recording SDK client to the collection backend protocol."""
+
+    def __init__(self, client: _RecordingBackendClient) -> None:
+        self._client = client
+
+    @contextmanager
+    def binding_destroyer(self) -> Iterator:
+        def destroy(*, binding_ref: str, workspace_ref: str | None, destroy_workspace: bool) -> None:
+            self._client.destroy_execution_binding_sync(
+                DestroyExecutionBindingRequest(
+                    binding_ref=binding_ref, workspace_ref=workspace_ref, destroy_workspace=destroy_workspace
+                )
+            )
+
+        yield destroy
+
+    def delete_home_snapshot(self, snapshot_ref: str) -> None:  # noqa: ARG002
+        raise AssertionError("these tests do not dispatch Home Snapshot deletion")
+
+
+def _collection_service(sessions, client: _RecordingBackendClient) -> AgentResourceCollectionService:
+    """Wire the real collection store to the recording backend."""
+    return AgentResourceCollectionService(
+        store=AgentResourceCollectionRepository(session_factory=sessions),
+        backend=_RecordingCleanupBackend(client),
+    )
 
 
 def test_get_build_draft_returns_only_current_accounts_draft(harness: Harness, build_state: BuildState) -> None:
@@ -367,7 +398,10 @@ def test_build_collection_failure_is_requeued_and_collected(
         monkeypatch.context() as mocked,
         observe_collection_publication(on_publish),
     ):
-        mocked.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+        mocked.setattr(
+            "extensions.ext_application_services.application_services",
+            lambda: SimpleNamespace(agent_resource_collection=_collection_service(harness.sessions, client)),
+        )
         repeated = build_state.request(harness, method, endpoint)
         assert repeated.status_code == HTTPStatus.OK
         assert published == []
@@ -436,7 +470,10 @@ def test_apply_collection_failure_is_requeued_and_collected(
 
     client = _RecordingBackendClient()
     with monkeypatch.context() as mocked:
-        mocked.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+        mocked.setattr(
+            "extensions.ext_application_services.application_services",
+            lambda: SimpleNamespace(agent_resource_collection=_collection_service(harness.sessions, client)),
+        )
         outcome = reconcile_agent_build_collections(retry_interval_seconds=0.0)
         assert outcome == {"published": 1, "failed": 0, "exhausted": 0}
         collect_agent_resources(

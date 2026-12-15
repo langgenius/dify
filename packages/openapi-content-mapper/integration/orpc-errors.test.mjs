@@ -1,9 +1,7 @@
-/* oxlint-disable vitest/no-import-node-test -- Compare every generated error map with the current Console contracts. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { consoleRouterContract } from '../../contracts/console.ts'
 import * as maps from '../../contracts/generated/api/console/errors.gen.ts'
-/* oxlint-enable vitest/no-import-node-test */
 
 test('standalone error maps preserve every Console status, code and validated payload', async (t) => {
   let operations = 0

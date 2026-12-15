@@ -15,9 +15,9 @@ import MCPModal from './modal'
 
 type MCPModalConfirmPayload = Parameters<ComponentProps<typeof MCPModal>['onConfirm']>[0]
 
-type Props = Readonly<{
+type Props = {
   handleCreate: (provider: ToolWithProvider) => Promise<void> | void
-}>
+}
 
 function useMCPCreateAction({ handleCreate }: Props) {
   const canManageMCP = useCanManageMCP()

@@ -16,6 +16,8 @@ afterEach(() => {
 })
 
 describe('Source removal confirmation', () => {
+  // spec: knowledge-sources/member-cancels-the-prompt
+  // spec: knowledge-sources/source-with-documents-is-removed
   it('requires confirmation before removing a source', async () => {
     sourceResponses.data = { pages: [{ items: [source({})] }] }
 

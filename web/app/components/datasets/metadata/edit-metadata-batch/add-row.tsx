@@ -1,22 +1,20 @@
 'use client'
-import type { FC } from 'react'
 import type { MetadataItemWithEdit } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useId } from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputCombined from './input-combined'
 import Label from './label'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   payload: MetadataItemWithEdit
   onChange: (value: MetadataItemWithEdit) => void
   onRemove: () => void
-}>
+}
 
-const AddRow: FC<Props> = ({ className, payload, onChange, onRemove }) => {
+const AddRow = ({ className, payload, onChange, onRemove }: Props) => {
   const { t } = useTranslation(['common'])
   const fieldId = useId()
   const actionId = useId()
@@ -39,4 +37,4 @@ const AddRow: FC<Props> = ({ className, payload, onChange, onRemove }) => {
   )
 }
 
-export default React.memo(AddRow)
+export default memo(AddRow)

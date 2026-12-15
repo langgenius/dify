@@ -108,6 +108,7 @@ export const TagSelector = ({
   const canChangeBindings = requiresTargetEditPermission
     ? !!canBindOrUnbindTags
     : !!canBindOrUnbindTags || canManageTags
+  const collapseOverflow = type === 'agent' || type === 'app'
 
   const { isPending: isApplyingBindings, mutateAsync: saveBindings } = useApplyTagBindingsMutation()
   const { isPending: isCreatingTag, mutateAsync: createTag } = useMutation(
@@ -356,18 +357,24 @@ export const TagSelector = ({
         aria-disabled={isSavingAgentTags || undefined}
         aria-label={accessibleTriggerLabel}
         className={cn(
-          'group/tag-area relative flex w-full min-w-0 cursor-pointer items-center gap-0.5 rounded-lg p-1 text-start transition-colors hover:bg-state-base-hover data-popup-open:bg-state-base-hover motion-reduce:transition-none',
+          'group/tag-area relative flex w-full min-w-0 items-center gap-0.5 rounded-lg p-1 text-start transition-colors hover:bg-state-base-hover data-popup-open:bg-state-base-hover motion-reduce:transition-none',
           (!canChangeBindings || isSavingAgentTags) &&
             'cursor-not-allowed opacity-50 hover:bg-transparent',
           className,
         )}
         onClick={onClick}
       >
-        <TagTriggerContent tags={tagNames} emptyLabel={emptyTriggerLabel} />
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-e-0 top-0 h-full w-20 bg-tag-selector-mask-bg group-hover/tag-area:hidden group-focus-visible/tag-area:hidden group-data-popup-open/tag-area:hidden"
+        <TagTriggerContent
+          tags={tagNames}
+          emptyLabel={emptyTriggerLabel}
+          collapseOverflow={collapseOverflow}
         />
+        {!collapseOverflow && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-e-0 top-0 h-full w-20 bg-tag-selector-mask-bg group-hover/tag-area:hidden group-focus-visible/tag-area:hidden group-data-popup-open/tag-area:hidden"
+          />
+        )}
       </ComboboxTrigger>
       <ComboboxPortal>
         <ComboboxPositioner>

@@ -44,7 +44,7 @@ export function KnowledgeSettingsMembers({
         permissionChangeDisabled={visibilityDisabled}
         value={selectedMemberIds}
         onChange={(permission) => {
-          if (permission) onVisibilityChange(permission as KnowledgeFsControlSpaceVisibility)
+          if (permission) onVisibilityChange(permission)
         }}
         onMemberSelect={(memberIds) =>
           onSelectedMemberIdsChange(memberIds.filter((memberId) => memberId !== ownerAccountId))

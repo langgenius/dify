@@ -163,7 +163,8 @@ describe('TaskEventObserver', () => {
     streamProcessingTaskEvents.mockImplementation(async function* () {
       streamCount += 1
       if (streamCount === 1) return
-      throw createHttpError(new Response(null, { status: 403 }))
+      await Promise.reject(createHttpError(new Response(null, { status: 403 })))
+      yield* []
     })
     const onPermissionDenied = vi.fn()
     const rendered = render(

@@ -1,0 +1,65 @@
+---
+title: Meter
+description: A bar that shows a measured value within a known range.
+---
+
+import { MeterFormatDemo } from './demos/format'
+import { MeterHeroDemo } from './demos/hero'
+import { MeterTonesDemo } from './demos/tones'
+
+<Demo preview={<MeterHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- **Use Meter for a measurement, not a task**: A meter shows where a value sits in a known range, such as quota usage, storage or a score, and that value can rise or fall at any time. A value that only moves toward done, such as an upload or an indexing run, uses `Progress`. Both draw the same bar, but assistive technology announces them as `meter` and `progressbar`, so choose by meaning, not by look.
+- **Name the meter**: Use `MeterLabel` for a visible label; it names the root. Without one, give `Meter` an `aria-label`.
+- **Set the real range**: Pass `min` and `max` in the unit being measured instead of converting to a percentage. The value text defaults to a percentage of the range; pass `format` to show the number itself, and `getAriaValueText` when the number alone does not say what is counted.
+- **Choose the tone from the value**: `MeterIndicator` takes `tone="warning"` or `tone="error"`. The caller decides the thresholds, and the visible text still states the value.
+
+## Anatomy
+
+```tsx
+import {
+  Meter,
+  MeterIndicator,
+  MeterLabel,
+  MeterTrack,
+  MeterValue,
+} from '@langgenius/dify-ui/meter'
+```
+
+```tsx
+<Meter>
+  <MeterLabel />
+  <MeterValue />
+  <MeterTrack>
+    <MeterIndicator />
+  </MeterTrack>
+</Meter>
+```
+
+`Meter` renders no layout of its own, so the caller places the label and value around the track.
+
+## Examples
+
+### Tones
+
+`neutral` (the default), `warning` and `error` color the indicator. This example switches at 80% and at the limit.
+
+<Demo preview={<MeterTonesDemo />}>
+  <include meta='title="tones.tsx"'>./demos/tones.tsx</include>
+</Demo>
+
+### Formatted value
+
+`format` takes `Intl.NumberFormat` options for both `MeterValue` and `aria-valuetext`. Without it, `MeterValue` displays a percentage of the range (`84%` here); passing `style: 'unit'` formats the measured value directly, and `locale` keeps the unit and decimal separator consistent across browsers.
+
+<Demo preview={<MeterFormatDemo />}>
+  <include meta='title="format.tsx"'>./demos/format.tsx</include>
+</Demo>
+
+## API reference
+
+<ApiReference module="meter" />

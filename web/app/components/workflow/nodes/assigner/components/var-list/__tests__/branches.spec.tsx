@@ -85,7 +85,7 @@ function renderVarList(initialList: Operation[]) {
   })
 }
 
-const assignments = () => JSON.parse(screen.getByLabelText('Assignments').textContent!)
+const assignments = () => JSON.parse(screen.getByLabelText('Assignments').textContent)
 
 describe('assigner/var-list branches', () => {
   it('resets stale constant metadata when selecting another destination, then assigns a graph output', async () => {

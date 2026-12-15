@@ -35,11 +35,13 @@ from core.workflow.nodes.human_input.entities import (
 )
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus, ValueSourceType
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from enums.creator import CreatorUserRole
+from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
 from libs.broadcast_channel.exc import SubscriptionClosedError
 from libs.datetime_utils import to_utc_timestamp
-from models.enums import ConversationFromSource, CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import ConversationFromSource, WorkflowRunTriggeredFrom
 from models.human_input import HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import AppMode, Message
 from models.workflow import (
@@ -57,6 +59,7 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services import workflow_event_snapshot_service as service_module
+from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 from services.workflow_event_snapshot_service import (
     BufferState,
     MessageContext,
@@ -172,7 +175,7 @@ def _build_resumption_context(
     runtime_state = RuntimeState(workflow_id="test-workflow", variable_pool=VariablePool(), start_at=0.0)
     if select_options is not None:
         runtime_state.variable_pool.add(("start", "options"), select_options)
-    from graphon.entities.pause_reason import HitlRequired
+    from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 
     reasons = (
         pause_reasons
@@ -181,6 +184,7 @@ def _build_resumption_context(
     )
     for reason in reasons:
         runtime_state.graph_execution.pause(
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             HitlRequired(session_id=reason.form_id, node_id=reason.node_id, node_title=reason.node_title)
         )
     runtime_state.set_output("result", "value")
@@ -818,7 +822,7 @@ def test_console_snapshot_replays_node_details_without_exposing_them_by_default(
 
     monkeypatch.setattr(node_repo, "get_executions_by_workflow_run", get_executions)
     monkeypatch.setattr(
-        service_module.DifyAPIRepositoryFactory, "create_api_workflow_node_execution_repository", lambda _: node_repo
+        service_module.WorkflowRepositoryFactory, "create_api_workflow_node_execution_repository", lambda _: node_repo
     )
     monkeypatch.setattr(
         service_module.MessageGenerator, "get_response_topic", lambda *_args: _Topic(_StaticSubscription())
@@ -875,7 +879,7 @@ def test_build_workflow_event_stream_should_emit_ping_and_terminal_snapshot_even
         create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
         create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
-    monkeypatch.setattr(service_module, "DifyAPIRepositoryFactory", factory)
+    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
     monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", MagicMock(return_value=topic))
     message_context_lookup = MagicMock(side_effect=lambda *_args, **_kwargs: call_order.append("message") or None)
     app_lookup = MagicMock(return_value=None)
@@ -971,7 +975,7 @@ def test_build_advanced_chat_snapshot_requires_conversation_context(
         create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
         create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
-    monkeypatch.setattr(service_module, "DifyAPIRepositoryFactory", factory)
+    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
     monkeypatch.setattr(service_module, "_load_resumption_context", MagicMock(return_value=resumption_context))
     conversation_lookup = MagicMock(return_value=None)
     app_lookup = MagicMock(return_value=None)
@@ -1008,7 +1012,7 @@ def test_build_non_suspended_advanced_chat_snapshot_uses_app_scoped_fallback(
         create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
         create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
-    monkeypatch.setattr(service_module, "DifyAPIRepositoryFactory", factory)
+    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
     load_resumption_context = MagicMock(return_value=None)
     monkeypatch.setattr(service_module, "_load_resumption_context", load_resumption_context)
     conversation_lookup = MagicMock(return_value=None)
@@ -1056,7 +1060,7 @@ def test_build_workflow_event_stream_should_emit_periodic_ping_and_stop_after_id
         create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
         create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
-    monkeypatch.setattr(service_module, "DifyAPIRepositoryFactory", factory)
+    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
     monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", MagicMock(return_value=topic))
     monkeypatch.setattr(service_module, "_load_resumption_context", MagicMock(return_value=None))
     monkeypatch.setattr(service_module, "_build_snapshot_events", MagicMock(return_value=[]))
@@ -1112,7 +1116,7 @@ def test_build_workflow_event_stream_should_exit_when_buffer_done_and_empty(
         create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
         create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
-    monkeypatch.setattr(service_module, "DifyAPIRepositoryFactory", factory)
+    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
     monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", MagicMock(return_value=topic))
     monkeypatch.setattr(service_module, "_load_resumption_context", MagicMock(return_value=None))
     monkeypatch.setattr(service_module, "_build_snapshot_events", MagicMock(return_value=[]))
@@ -1157,7 +1161,7 @@ def test_build_workflow_event_stream_should_continue_when_pause_loading_fails(
         create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
         create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
-    monkeypatch.setattr(service_module, "DifyAPIRepositoryFactory", factory)
+    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
     monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", MagicMock(return_value=topic))
     monkeypatch.setattr(service_module, "_load_resumption_context", MagicMock(return_value=None))
     monkeypatch.setattr(service_module, "_resolve_task_id", MagicMock(return_value="task-1"))
@@ -1461,7 +1465,7 @@ def test_build_workflow_event_stream_loads_pause_tokens_without_flask_app_contex
         create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
         create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
-    monkeypatch.setattr(service_module, "DifyAPIRepositoryFactory", factory)
+    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
     monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", MagicMock(return_value=topic))
     monkeypatch.setattr(
         service_module, "_load_resumption_context", MagicMock(return_value=_build_resumption_context("task-1"))
@@ -1528,6 +1532,40 @@ def _build_paused_snapshot_events(
         human_input_surface=HumanInputSurface.CONSOLE,
         node_executions={},
     )
+
+
+def test_reconnect_external_wait_preserves_published_execution_id(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    reason = ExternalWait(
+        wait_type=EXTERNAL_AGENT_WAIT_TYPE,
+        wait_id="invocation-1",
+        node_id="external-1",
+        node_title="External Agent",
+        node_execution_id="execution-1",
+        frame_id="root",
+    )
+    context = _build_resumption_context("task-ctx", pause_reasons=[])
+    state = RuntimeState.from_snapshot(context.serialized_graph_runtime_state)
+    state.graph_execution.pause(reason)
+    context = context.model_copy(update={"serialized_graph_runtime_state": state.dumps()})
+    events = _build_checkpoint_snapshot_events(
+        workflow_run=_build_workflow_run(WorkflowExecutionStatus.PAUSED),
+        node_snapshots=[],
+        task_id="task-ctx",
+        message_context=None,
+        pause_entity=_FakePauseEntity(
+            pause_id="pause-1",
+            workflow_run_id="run-1",
+            paused_at_value=datetime(2024, 1, 1, tzinfo=UTC),
+        ),
+        resumption_context=context,
+        session_maker=sqlite_session_factory,
+        human_input_surface=HumanInputSurface.CONSOLE,
+        node_executions={},
+    )
+    assert events[-1]["event"] == StreamEvent.WORKFLOW_PAUSED
+    assert events[-1]["data"]["reasons"] == [reason.model_dump(mode="json") | {"execution_id": "execution-1"}]
 
 
 class _PausedRunRepo:
@@ -1603,7 +1641,7 @@ def test_stream_continues_with_live_events_when_all_forms_submitted(
         paused_at_value=datetime(2024, 1, 1, tzinfo=UTC),
         pause_reasons=[_human_input_reason("form-1")],
     )
-    factory = service_module.DifyAPIRepositoryFactory
+    factory = service_module.WorkflowRepositoryFactory
     monkeypatch.setattr(factory, "create_api_workflow_run_repository", lambda _sm: _PausedRunRepo(pause_entity))
     monkeypatch.setattr(factory, "create_api_workflow_node_execution_repository", lambda _sm: _EmptyNodeRepo())
     topic = _Topic(_StaticSubscription())
@@ -1672,11 +1710,11 @@ def test_authorized_snapshot_indexes_legacy_pause_for_stop(
         generate_entity.workflow_execution_id = saved_run_id
     monkeypatch.setattr(service_module, "_load_resumption_context", lambda _: context)
     monkeypatch.setattr(
-        service_module.DifyAPIRepositoryFactory, "create_api_workflow_run_repository", lambda _: repository
+        service_module.WorkflowRepositoryFactory, "create_api_workflow_run_repository", lambda _: repository
     )
     node_repository = DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory)
     monkeypatch.setattr(
-        service_module.DifyAPIRepositoryFactory,
+        service_module.WorkflowRepositoryFactory,
         "create_api_workflow_node_execution_repository",
         lambda _: node_repository,
     )

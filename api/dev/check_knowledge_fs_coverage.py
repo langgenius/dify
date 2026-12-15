@@ -35,6 +35,7 @@ NON_CORE_COVERAGE_ALLOWLIST = frozenset(
         "api/migrations/versions/2026_08_17_1200-f3a8c1d7e920_add_knowledge_fs_upgrade_jobs.py",
         "api/migrations/versions/2026_08_18_1200-e6b4a2c9d731_limit_active_knowledge_fs_upgrades.py",
         "api/migrations/versions/2026_10_21_1300-3edd6cd27f54_limit_active_knowledge_fs_upgrades_on_mysql.py",
+        "api/migrations/versions/2026_11_27_0830-998595ace7d2_merge_builder_and_knowledge_fs_heads.py",
     }
 )
 HUNK_HEADER = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
@@ -156,7 +157,9 @@ def is_core_coverage_path(path: str) -> bool:
         "api/commands/knowledge_fs.py",
         "api/configs/extra/knowledge_fs_config.py",
         "api/controllers/openapi/knowledge_fs.py",
+        "api/enums/knowledge_fs.py",
         "api/events/event_handlers/sync_knowledge_fs_bindings_when_app_published_workflow_updated.py",
+        "api/extensions/application_services/knowledge_fs.py",
         "api/extensions/ext_knowledge_fs_observability.py",
         "api/services/dataset_knowledge_fs_upgrade_file_lease.py",
         "api/services/dataset_knowledge_fs_upgrade_service.py",
@@ -168,6 +171,9 @@ def is_core_coverage_path(path: str) -> bool:
             "api/controllers/console/knowledge_fs/",
             "api/controllers/inner_api/knowledge_fs/",
             "api/controllers/service_api/knowledge_fs/",
+            "api/domain/knowledge_fs/",
+            "api/fields/knowledge_fs/",
+            "api/repositories/knowledge_fs/",
             "api/services/knowledge_fs/",
         )
     ):

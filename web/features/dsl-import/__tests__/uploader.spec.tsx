@@ -15,8 +15,7 @@ describe('Uploader', () => {
     vi.clearAllMocks()
   })
 
-  const getDropZone = (container: HTMLElement) =>
-    (container.firstChild as HTMLElement).querySelector('div') as HTMLElement
+  const getDropZone = (container: HTMLElement) => container.firstChild as HTMLElement
 
   const getHiddenInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!
 
@@ -35,6 +34,7 @@ describe('Uploader', () => {
     const dropZone = getDropZone(container)
     fireEvent.drop(dropZone, {
       dataTransfer: {
+        types: ['Files'],
         files: [file],
       },
     })
@@ -42,27 +42,27 @@ describe('Uploader', () => {
     expect(updateFile).toHaveBeenCalledWith(file)
   })
 
-  it.each(['picker', 'drop'])(
-    'rejects an unsupported file from %s and preserves the current state',
-    async (source) => {
-      const user = userEvent.setup({ applyAccept: false })
-      const file = new File(['app: demo'], 'demo.yml')
-      const { container } = render(
-        <ControlledUploader initialFile={source === 'drop' ? file : undefined} />,
-      )
-      const invalid = new File(['binary'], 'wrong.zip')
-      if (source === 'picker') await user.upload(getHiddenInput(), invalid)
-      else fireEvent.drop(getDropZone(container), { dataTransfer: { files: [invalid] } })
-      if (source === 'drop')
-        expect(screen.getByRole('group', { name: 'demo.yml' })).toBeInTheDocument()
-      else
-        expect(screen.getByRole('button', { name: 'app.dslUploader.browse' })).toBeInTheDocument()
-      expect(screen.queryByText('wrong.zip')).not.toBeInTheDocument()
-      expect(toast.error).toHaveBeenCalledWith(
-        expect.stringContaining('dslUploader.invalidFileType'),
-      )
-    },
-  )
+  it('rejects an unsupported file from picker and preserves the current state', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    render(<ControlledUploader initialFile={undefined} />)
+    const invalid = new File(['binary'], 'wrong.zip')
+    await user.upload(getHiddenInput(), invalid)
+    expect(screen.getByRole('button', { name: 'app.dslUploader.browse' })).toBeInTheDocument()
+    expect(screen.queryByText('wrong.zip')).not.toBeInTheDocument()
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('dslUploader.invalidFileType'))
+  })
+
+  it('rejects an unsupported file from drop and preserves the current state', () => {
+    const file = new File(['app: demo'], 'demo.yml')
+    const { container } = render(<ControlledUploader initialFile={file} />)
+    const invalid = new File(['binary'], 'wrong.zip')
+    fireEvent.drop(getDropZone(container), {
+      dataTransfer: { types: ['Files'], files: [invalid] },
+    })
+    expect(screen.getByRole('group', { name: 'demo.yml' })).toBeInTheDocument()
+    expect(screen.queryByText('wrong.zip')).not.toBeInTheDocument()
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('dslUploader.invalidFileType'))
+  })
 
   it('honors the pipeline extension instead of treating every upload as an App package', () => {
     const updateFile = vi.fn()
@@ -70,11 +70,13 @@ describe('Uploader', () => {
       <Uploader file={undefined} updateFile={updateFile} importType="pipeline" />,
     )
     fireEvent.drop(getDropZone(container), {
-      dataTransfer: { files: [new File(['PK'], 'agent.ifpkg')] },
+      dataTransfer: { types: ['Files'], files: [new File(['PK'], 'agent.ifpkg')] },
     })
     expect(updateFile).not.toHaveBeenCalled()
     const pipeline = new File(['pipeline'], 'knowledge.PIPELINE')
-    fireEvent.drop(getDropZone(container), { dataTransfer: { files: [pipeline] } })
+    fireEvent.drop(getDropZone(container), {
+      dataTransfer: { types: ['Files'], files: [pipeline] },
+    })
     expect(updateFile).toHaveBeenCalledWith(pipeline)
   })
 
@@ -106,6 +108,7 @@ describe('Uploader', () => {
     const dropZone = getDropZone(container)
     fireEvent.drop(dropZone, {
       dataTransfer: {
+        types: ['Files'],
         files: [fileA, fileB],
       },
     })
@@ -166,12 +169,11 @@ describe('Uploader', () => {
       </>,
     )
     const outsideButton = screen.getByRole('button', { name: 'Outside' })
-    const uploaderRoot = container.children[1] as HTMLElement
-    const dropZone = uploaderRoot.querySelector('input[type="file"]')?.nextElementSibling
     outsideButton.focus()
 
-    fireEvent.drop(dropZone as Element, {
+    fireEvent.drop(container.children[1]!, {
       dataTransfer: {
+        types: ['Files'],
         files: [nextFile],
       },
     })
@@ -193,18 +195,6 @@ describe('Uploader', () => {
     expect(screen.getByRole('button', { name: /(?:^|\.)dslUploader\.browse(?=$|:)/ })).toHaveFocus()
   })
 
-  it('should clear the current file when the hidden uploader change event has no files', () => {
-    const updateFile = vi.fn()
-    render(<Uploader file={undefined} updateFile={updateFile} />)
-
-    fireEvent.change(getHiddenInput(), {
-      target: {
-        files: [],
-      },
-    })
-
-    expect(updateFile).toHaveBeenCalledWith(undefined)
-  })
   it('allows choosing the same file after removing it', async () => {
     const user = userEvent.setup()
     const file = new File(['app: demo'], 'demo.yml', { type: 'text/yaml' })

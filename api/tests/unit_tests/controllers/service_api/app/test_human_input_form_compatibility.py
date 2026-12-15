@@ -287,7 +287,6 @@ def approval(
     database = SQLAlchemy()
     monkeypatch.setattr(database, "session", database_sessions)
     monkeypatch.setattr(wraps, "db", database)
-    monkeypatch.setattr(controller, "db", database)
 
     def authenticate(_token_type: str) -> ApiToken:
         if flask_request.headers.get("Authorization") != _HEADERS["Authorization"]:

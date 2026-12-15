@@ -1,23 +1,38 @@
 """Runtime App materialization must persist or roll back as one transaction."""
 
 from collections.abc import Iterator
-from typing import Literal
+from enum import StrEnum
 
 import pytest
-from sqlalchemy import event, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import Select, event, select
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from machinery.context import RequestContext
-from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
-from models.model import App, AppMode, AppModelConfig
+from models.agent import (
+    Agent,
+    AgentConfigDraftType,
+    AgentConfigRevision,
+    AgentConfigRevisionOperation,
+    AgentConfigSnapshot,
+    AgentKind,
+    AgentScope,
+    AgentSource,
+    AgentStatus,
+)
+from models.model import App, AppMode, AppModelConfig, Tag
 from repositories.agent.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_runtime_app import resolve_agent_runtime_app
 from services.agent.agent_app_contracts import AgentAppNotFoundError
-from services.agent.roster_service import AgentRosterService
-from services.entities.app_entities import AppListParams
+from services.entities.agent_entities import AgentSoulConfig
+from services.entities.app_entities import AppListParams, UpdateAppParams
 from services.evaluation_service import EvaluationService
+from tests.helpers.unit.agent_model_factories import agent_soul_with_model, make_test_agent, make_test_agent_snapshot
 from tests.helpers.unit.model_factories import make_app
 
-type Resolver = Literal["repository", "roster"]
+
+class Resolver(StrEnum):
+    REPOSITORY = "repository"
+    CALLER_SESSION = "caller-session"
 
 
 @pytest.mark.usefixtures("_inline_agent")
@@ -57,18 +72,22 @@ def _inline_agent(sqlite_session_factory: sessionmaker[Session]) -> None:
         )
 
 
-@pytest.fixture(params=["repository", "roster"])
+@pytest.fixture(params=[Resolver.REPOSITORY, Resolver.CALLER_SESSION])
 def resolver(request: pytest.FixtureRequest) -> Resolver:
-    return "repository" if request.param == "repository" else "roster"
+    return Resolver(request.param)
 
 
 def resolve_runtime_app(factory: sessionmaker[Session], resolver: Resolver) -> str:
-    if resolver == "repository":
+    if resolver == Resolver.REPOSITORY:
         return AgentAppRepository(
             session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
         ).resolve_runtime_app_id(tenant_id="tenant-1", agent_id="inline-agent")
     with factory() as session:
-        return AgentRosterService(session).get_agent_runtime_app_model(tenant_id="tenant-1", agent_id="inline-agent").id
+        target = resolve_agent_runtime_app(session, tenant_id="tenant-1", agent_id="inline-agent")
+        assert target is not None
+        agent, app = target
+        assert agent.backing_app_id == app.id
+        return app.id
 
 
 @pytest.mark.usefixtures("_inline_agent")
@@ -135,10 +154,9 @@ def test_existing_runtime_app_resolution_does_not_commit_the_callers_transaction
         app = session.get(App, app_id)
         assert app is not None
         app.name = "Uncommitted change"
-        resolved = AgentRosterService(session).get_agent_runtime_app_model(
-            tenant_id="tenant-1", agent_id="inline-agent"
-        )
-        assert resolved is app
+        resolved = resolve_agent_runtime_app(session, tenant_id="tenant-1", agent_id="inline-agent")
+        assert resolved is not None
+        assert resolved[1] is app
         session.rollback()
 
     with sqlite_session_factory() as session:
@@ -196,3 +214,169 @@ def test_list_apps_does_not_create_build_conversation_for_empty_agent_id(
     assert by_app_id["app-1"].debug_conversation_id is not None
     assert by_app_id["app-2"].agent_id is None
     assert by_app_id["app-2"].debug_conversation_id is None
+
+
+@pytest.fixture
+def agent_app_repo(sqlite_session_factory: sessionmaker[Session]) -> AgentAppRepository:
+    return AgentAppRepository(
+        session_factory=sqlite_session_factory,
+        stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+    )
+
+
+@pytest.fixture
+def owner_reads(sqlite_session_factory: sessionmaker[Session]) -> Iterator[list[tuple[str, ...]]]:
+    """Record Agent, App and tag reads without counting identity refreshes after a commit."""
+    reads: list[tuple[str, ...]] = []
+
+    def observe(state: ORMExecuteState) -> None:
+        if state.is_select and not state.is_column_load and isinstance(state.statement, Select):
+            columns = state.statement.column_descriptions
+            owners = tuple(
+                model.__name__ for model in (Agent, App, Tag) if any(column["entity"] is model for column in columns)
+            )
+            if owners:
+                reads.append(owners)
+
+    event.listen(sqlite_session_factory, "do_orm_execute", observe)
+    try:
+        yield reads
+    finally:
+        event.remove(sqlite_session_factory, "do_orm_execute", observe)
+
+
+@pytest.mark.parametrize("operation", ["access", "enable", "detail", "references", "update", "config"])
+def test_resolve_agent_and_app_once_per_operation(
+    sqlite_session_factory: sessionmaker[Session],
+    agent_app_repo: AgentAppRepository,
+    owner_reads: list[tuple[str, ...]],
+    operation: str,
+) -> None:
+    """The admitted Agent is the owner throughout the operation, including response projection."""
+    with sqlite_session_factory.begin() as session:
+        agent = make_test_agent(source=AgentSource.AGENT_APP, app_id="app-1")
+        agent.active_config_snapshot_id = "snapshot-1"
+        session.add_all([make_app(mode=AppMode.AGENT), agent, make_test_agent_snapshot()])
+    context = RequestContext("test", None, "account-1", "tenant-1")
+    if operation == "access":
+        assert agent_app_repo.get_api_access(tenant_id="tenant-1", agent_id="agent-1").app_id == "app-1"
+    elif operation == "enable":
+        change = agent_app_repo.set_api_access(
+            tenant_id="tenant-1", agent_id="agent-1", account_id="account-1", enabled=False
+        )
+        assert change.changed
+    elif operation == "detail":
+        assert agent_app_repo.get_agent_detail(context, "agent-1").agent_id == "agent-1"
+    elif operation == "references":
+        assert agent_app_repo.list_referencing_workflows(tenant_id="tenant-1", agent_id="agent-1") == []
+    elif operation == "update":
+        assert agent_app_repo.update_agent(context, "agent-1", UpdateAppParams(name="Edited")) == "app-1"
+    else:
+        selection = agent_app_repo.resolve_config_selection(
+            context, "agent-1", version_id=None, build=False, for_write=False
+        )
+        assert selection.version_id == "snapshot-1"
+    assert [read for read in owner_reads if "Agent" in read or "App" in read] == [("Agent", "App")]
+
+
+def test_detail_preserves_the_binding_of_a_separate_runtime_app(
+    sqlite_session_factory: sessionmaker[Session], agent_app_repo: AgentAppRepository
+) -> None:
+    """A roster Agent's runtime target does not make it the public owner of that App."""
+    with sqlite_session_factory.begin() as session:
+        agent = make_test_agent(source=AgentSource.AGENT_APP, app_id="app-1")
+        agent.backing_app_id = "runtime"
+        session.add_all([make_app(mode=AppMode.AGENT), make_app(app_id="runtime", mode=AppMode.AGENT), agent])
+
+    detail = agent_app_repo.get_agent_detail(RequestContext("test", None, "account-1", "tenant-1"), "agent-1")
+
+    assert detail.agent_id == "agent-1"
+    assert detail.app_id == "app-1"
+    assert detail.app.id == detail.backing_app_id == "runtime"
+    assert detail.app.bound_agent_id is None
+
+
+def test_agent_list_loads_agent_identity_and_tags_once_for_the_page(
+    sqlite_session_factory: sessionmaker[Session],
+    agent_app_repo: AgentAppRepository,
+    owner_reads: list[tuple[str, ...]],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        for index in range(3):
+            app_id = f"app-{index}"
+            session.add(make_app(app_id=app_id, mode=AppMode.AGENT))
+            session.add(
+                make_test_agent(
+                    agent_id=f"agent-{index}", name=f"Agent {index}", app_id=app_id, source=AgentSource.AGENT_APP
+                )
+            )
+    page = agent_app_repo.list_apps(
+        RequestContext("test", None, "account-1", "tenant-1"), AppListParams(mode="agent"), accessible_agent_ids=None
+    )
+    assert len(page.data) == 3
+    assert all(item.app.bound_agent_id == item.agent_id for item in page.data)
+    assert [read for read in owner_reads if "Agent" in read] == [("Agent",)]
+    assert [read for read in owner_reads if "Tag" in read] == [("Tag",)]
+
+
+def test_save_agent_app_composer_updates_normal_draft(
+    sqlite_session: Session, agent_app_repo: AgentAppRepository
+) -> None:
+    session = sqlite_session
+    agent = make_test_agent(source=AgentSource.AGENT_APP, app_id="app-1")
+    agent.active_config_snapshot_id = "version-1"
+    agent.active_config_is_published = True
+    agent.updated_by = None
+    snapshot = make_test_agent_snapshot(snapshot_id="version-1", agent_soul=AgentSoulConfig())
+    session.add_all([agent, snapshot])
+    session.commit()
+
+    result = agent_app_repo.save_composer(
+        tenant_id="tenant-1", agent_id=agent.id, account_id="account-1", soul=agent_soul_with_model()
+    )
+
+    assert result.draft is not None
+    assert result.draft.draft_type == AgentConfigDraftType.DRAFT
+    assert result.draft.account_id is None
+    assert AgentSoulConfig.model_validate(result.agent_soul) == agent_soul_with_model()
+    assert result.active_config_is_published is False
+    session.refresh(agent)
+    assert agent.active_config_is_published is False
+    assert snapshot.config_snapshot_dict == AgentSoulConfig().model_dump(mode="json")
+
+
+def test_save_agent_app_composer_keeps_published_when_draft_matches_active_snapshot(
+    sqlite_session: Session, agent_app_repo: AgentAppRepository
+) -> None:
+    agent_soul = agent_soul_with_model()
+    session = sqlite_session
+    agent = make_test_agent(source=AgentSource.AGENT_APP, app_id="app-1")
+    agent.active_config_snapshot_id = "version-1"
+    agent.active_config_is_published = False
+    agent.updated_by = None
+    revision = AgentConfigRevision(
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        current_snapshot_id="version-1",
+        revision=1,
+        operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
+    )
+    active_version = AgentConfigSnapshot(
+        id="version-1",
+        tenant_id="tenant-1",
+        agent_id="agent-1",
+        version=1,
+        home_snapshot_id="home-initial",
+        config_snapshot=agent_soul,
+    )
+
+    session.add_all([agent, revision, active_version])
+    session.commit()
+
+    result = agent_app_repo.save_composer(
+        tenant_id="tenant-1", agent_id=agent.id, account_id="account-1", soul=agent_soul
+    )
+
+    session.refresh(agent)
+    assert agent.active_config_is_published is True
+    assert result.active_config_is_published is True

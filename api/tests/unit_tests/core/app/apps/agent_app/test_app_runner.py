@@ -43,7 +43,6 @@ from pydantic_ai.messages import (
     FunctionToolResultEvent,
     PartDeltaEvent,
     PartStartEvent,
-    RetryPromptPart,
     TextPartDelta,
     ThinkingPartDelta,
     ToolCallPart,
@@ -1698,6 +1697,41 @@ def test_run_forwards_inputs_to_runtime_context(monkeypatch: pytest.MonkeyPatch)
     assert contexts[0].user_query == "hello"
 
 
+def test_run_forwards_difyctl_pat_encrypted_to_runtime_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    contexts: list[AgentAppRuntimeBuildContext] = []
+    build = AgentAppRuntimeRequestBuilder.build
+
+    def record_build(
+        self: AgentAppRuntimeRequestBuilder,
+        context: AgentAppRuntimeBuildContext,
+    ) -> AgentAppRuntimeRequest:
+        contexts.append(context)
+        return build(self, context)
+
+    monkeypatch.setattr(AgentAppRuntimeRequestBuilder, "build", record_build)
+    monkeypatch.setattr(
+        "core.workflow.nodes.agent_v2.runtime_request_builder.decrypt_token",
+        lambda tenant_id, ciphertext: f"decrypted:{tenant_id}:{ciphertext}",
+    )
+    runner = _runner(FakeAgentBackendRunClient(), _FakeSessionStore())
+    runner.run(
+        dify_context=_dify_ctx(),
+        agent_id="agent-1",
+        agent_config_snapshot_id="snap-1",
+        agent_soul=_soul(),
+        home_snapshot_id="home-1",
+        conversation_id="conv-1",
+        query="hello",
+        inputs={},
+        message_id="msg-1",
+        model_name="gpt-4o-mini",
+        queue_manager=_FakeQueueManager(),
+        difyctl_pat_encrypted="enc:runner-pat",
+    )
+    assert len(contexts) == 1
+    assert contexts[0].difyctl_pat_encrypted == "enc:runner-pat"
+
+
 @pytest.fixture
 def activity_message(sqlite_session: Session) -> None:
     """Persist the real owning message before recording or replaying its tool calls."""
@@ -2148,19 +2182,31 @@ def test_orphan_rejected_tool_result_persists_authoritative_metadata_and_ignores
 
 
 @pytest.mark.usefixtures("activity_message")
-def test_retry_prompt_without_tool_name_uses_stable_call_identity_and_records_failure_without_quota(
+@pytest.mark.parametrize(
+    "retry_fields",
+    [
+        pytest.param({"part_kind": "retry-prompt"}, id="legacy-without-tool-name"),
+        pytest.param({"part_kind": "tool-return", "tool_name": "search", "outcome": "retried"}, id="retried-return"),
+    ],
+)
+def test_tool_retry_uses_stable_call_identity_and_records_failure_without_quota(
     sqlite_session: Session,
+    retry_fields: dict[str, str],
 ) -> None:
+    """A retry for a recorded call must update its original row with the error."""
     queue = _FakeQueueManager()
     recorder = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(), message_id="msg-1", queue_manager=queue
     )
     _deliver_activity_event(recorder, _activity_call("retry"))
-    retry_part = RetryPromptPart(content="query must not be empty", tool_call_id="retry")
-    assert retry_part.tool_name is None
-    _deliver_activity_event(
-        recorder,
-        PydanticAIStreamRunEvent(run_id=_ACTIVITY_RUN_ID, data=FunctionToolResultEvent(part=retry_part)),
+    recorder.handle_stream_event(
+        AgentBackendStreamInternalEvent(
+            run_id=_ACTIVITY_RUN_ID,
+            data={
+                "event_kind": "function_tool_result",
+                "part": {**retry_fields, "content": "query must not be empty", "tool_call_id": "retry"},
+            },
+        )
     )
     rows = _thought_rows(sqlite_session)
     assert len(rows) == 1

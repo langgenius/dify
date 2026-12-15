@@ -137,9 +137,7 @@ export const useAuth = (
             model: modelContext.model,
             model_type: modelContext.model_type,
           }
-          const deleteModelCredential = getDeleteCredentialService(true) as (
-            payload: ModelCredentialOperationPayload,
-          ) => Promise<unknown>
+          const deleteModelCredential = getDeleteCredentialService(true)
           await deleteModelCredential(payload)
         } else {
           const payload = {
