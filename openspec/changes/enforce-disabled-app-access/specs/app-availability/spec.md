@@ -14,6 +14,12 @@ Quota-disabled Apps SHALL reject detail, preview, modification, copying, publica
 - **WHEN** a caller lacks the required role or resource permission, targets another workspace, or addresses a hidden Workflow-only runtime App
 - **THEN** neither export nor deletion grants access to the resource
 
+#### Scenario: Organize disabled resources without opening them
+
+- **WHEN** an authorized workspace user binds or removes tags on a quota-disabled App or native Roster Agent
+- **THEN** the operation succeeds without changing availability or granting access to the editor or runtime
+- **AND** foreign, archived and hidden Workflow-only targets remain inaccessible
+
 #### Scenario: Console distinguishes quota locking from absence
 
 - **WHEN** an authorized Console user addresses a quota-disabled App

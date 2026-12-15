@@ -6,7 +6,7 @@ from models.account import Tenant
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
 from models.dataset import Dataset
 from models.enums import AppStatus, TagType
-from models.model import Tag, TagBinding
+from models.model import App, AppMode, Tag, TagBinding
 from models.skill import Skill
 from models.snippet import CustomizedSnippet, SnippetType
 from repositories.tag_repository import TagRepository
@@ -304,11 +304,35 @@ def test_binding_mutation_rejects_missing_target(sqlite_session_factory: session
         )
 
 
-def test_quota_disabled_app_cannot_edit_tag_bindings(sqlite_session_factory: sessionmaker[Session]) -> None:
+def test_disabled_app_tags_remain_manageable_only_in_the_owning_workspace(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
     with sqlite_session_factory.begin() as session:
         session.add(make_app(app_id="app-1", tenant_id="workspace-1", status=AppStatus.DISABLED))
+        session.add(_tag("tag-1", workspace_id="workspace-1", tag_type=TagType.APP, name="Research"))
     repository = TagRepository(sqlite_session_factory)
     binding = TagBindingInput(("tag-1",), "app-1", TagKind.APP)
+    with pytest.raises(TagBindingTargetNotFoundError):
+        repository.create_bindings("workspace-2", "account-2", binding)
+    repository.create_bindings("workspace-1", "account-1", binding)
+    with pytest.raises(TagBindingTargetNotFoundError):
+        repository.delete_bindings("workspace-2", binding)
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(TagBinding.target_id)) == "app-1"
+    repository.delete_bindings("workspace-1", binding)
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(TagBinding.id)) is None
+        assert session.get_one(App, "app-1").status == AppStatus.DISABLED
+
+
+def test_app_tags_cannot_target_a_hidden_workflow_runtime(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with sqlite_session_factory.begin() as session:
+        agent = _agent("inline", scope=AgentScope.WORKFLOW_ONLY)
+        agent.backing_app_id = "runtime"
+        session.add(agent)
+        session.add(make_app(app_id="runtime", tenant_id="workspace-1", mode=AppMode.AGENT))
+    repository = TagRepository(sqlite_session_factory)
+    binding = TagBindingInput(("tag-1",), "runtime", TagKind.APP)
     with pytest.raises(TagBindingTargetNotFoundError):
         repository.create_bindings("workspace-1", "account-1", binding)
     with pytest.raises(TagBindingTargetNotFoundError):
@@ -457,15 +481,16 @@ def agent_tag_workspaces(sqlite_session_factory: sessionmaker[Session]) -> None:
         session.add_all([first, second])
 
 
+@pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.DISABLED])
 @pytest.mark.usefixtures("agent_tag_workspaces")
 def test_agent_bindings_use_canonical_identity_and_an_independent_tag_pool(
-    sqlite_session_factory: sessionmaker[Session],
+    sqlite_session_factory: sessionmaker[Session], status: AgentStatus
 ) -> None:
-    """Bind draft Agents idempotently while rejecting tags from other owners and pools."""
+    """Classification depends on roster identity, not execution availability."""
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [
-                _agent("agent-1"),
+                _agent("agent-1", status=status),
                 _agent("agent-2"),
                 _tag("agent-tag", workspace_id="workspace-1", tag_type=TagType.AGENT, name="Research"),
                 _tag("app-tag", workspace_id="workspace-1", tag_type=TagType.APP, name="Research"),
@@ -493,7 +518,7 @@ def test_agent_bindings_use_canonical_identity_and_an_independent_tag_pool(
         assert session.scalar(select(Tag.id).where(Tag.id == "app-tag")) == "app-tag"
 
 
-@pytest.mark.parametrize("target_id", ["missing", "backing-valid", "archived", "disabled", "inline", "foreign"])
+@pytest.mark.parametrize("target_id", ["missing", "backing-valid", "archived", "inline", "foreign"])
 @pytest.mark.usefixtures("agent_tag_workspaces")
 def test_agent_bindings_reject_unavailable_or_non_roster_identities(
     sqlite_session_factory: sessionmaker[Session], target_id: str
@@ -504,7 +529,6 @@ def test_agent_bindings_reject_unavailable_or_non_roster_identities(
             [
                 _agent("valid"),
                 _agent("archived", status=AgentStatus.ARCHIVED),
-                _agent("disabled", status=AgentStatus.DISABLED),
                 _agent("inline", scope=AgentScope.WORKFLOW_ONLY),
                 _agent("foreign", workspace_id="workspace-2"),
                 _tag("agent-tag", workspace_id="workspace-1", tag_type=TagType.AGENT, name="Research"),
