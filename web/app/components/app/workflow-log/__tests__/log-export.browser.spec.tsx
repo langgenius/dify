@@ -247,7 +247,7 @@ it('copies Workflow list filters including custom time range into export and res
   })
 
   const removeAccount = picker.getByRole('button', {
-    name: 'appLog.export.removeIdentity:{"name":"Mia Chen"}',
+    name: 'appLog.filter.removeItem:{"name":"Mia Chen"}',
   })
   await removeAccount.click()
   await expect.element(picker).toBeVisible()

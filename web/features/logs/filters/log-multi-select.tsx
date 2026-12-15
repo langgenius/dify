@@ -165,13 +165,13 @@ export function LogMultiSelectContent<Value>({
                           <ComboboxChip
                             key={key}
                             className="gap-0.5 rounded-lg pe-1"
-                            aria-description={t(($) => $['export.identityRemoveHint'])}
+                            aria-description={t(($) => $['filter.removeItemHint'])}
                           >
                             <span title={name} className="min-w-0 truncate">
                               {name}
                             </span>
                             <ComboboxChipRemove
-                              aria-label={t(($) => $['export.removeIdentity'], { name })}
+                              aria-label={t(($) => $['filter.removeItem'], { name })}
                             />
                           </ComboboxChip>
                         )

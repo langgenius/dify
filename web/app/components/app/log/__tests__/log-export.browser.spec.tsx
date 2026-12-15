@@ -289,9 +289,7 @@ it('selects all visible identities, removes one chip and clears the toolbar filt
     .element(listIdentity)
     .toHaveTextContent(`common.dynamicSelect.selected:${JSON.stringify({ count: 2 })}`)
 
-  await picker
-    .getByRole('button', { name: 'appLog.export.removeIdentity:{"name":"Mia Chen"}' })
-    .click()
+  await picker.getByRole('button', { name: 'appLog.filter.removeItem:{"name":"Mia Chen"}' }).click()
   await expect.element(selectAll).toBePartiallyChecked()
   await expect.element(listIdentity).toHaveTextContent('user-1024')
   await expect.element(listIdentity).toHaveAccessibleName(`${label} user-1024`)
