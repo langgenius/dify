@@ -84,11 +84,11 @@ class WebPassportService:
         if app is None:
             raise WebPassportNotFoundError()
 
-        login_claims: WebAppLoginClaims | None = None
         if self._auth.is_webapp_auth_enabled():
-            login_claims = self._decode_login_token(request.access_token)
             auth_type = self._auth.get_app_auth_type(app.app_id)
+            # Public apps never use the login token, so a foreign Authorization header must not block them.
             if auth_type != WebAppAuthType.PUBLIC:
+                login_claims = self._decode_login_token(request.access_token)
                 if login_claims is None:
                     raise WebPassportAuthenticationRequiredError("Web app authentication required.")
                 self._require_active_web_app(app)
