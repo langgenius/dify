@@ -233,7 +233,7 @@ const DetailHeader = ({
                   render={
                     <Button
                       variant="ghost"
-                      size="small"
+                      size="sm"
                       disabled={!canChangeVersion}
                       loading={loadingVersions}
                       className="relative mx-1 h-5 overflow-visible rounded-[5px] border border-divider-deep px-1.25 system-xs-medium text-text-tertiary"
@@ -241,7 +241,7 @@ const DetailHeader = ({
                       {hasNewVersion && (
                         <StatusDot
                           status="error"
-                          size="small"
+                          size="sm"
                           className="absolute -inset-e-0.5 -top-0.5"
                         />
                       )}
@@ -319,7 +319,7 @@ const DetailHeader = ({
                   render={
                     <Button
                       variant="secondary-accent"
-                      size="small"
+                      size="sm"
                       className="h-5!"
                       onClick={handleTriggerLatestUpdate}
                     >

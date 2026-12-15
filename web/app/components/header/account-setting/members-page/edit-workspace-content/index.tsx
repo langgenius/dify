@@ -98,11 +98,11 @@ export const EditWorkspaceContent = ({ inputRef }: IEditWorkspaceContentProps) =
       </DialogBody>
 
       <DialogFooter>
-        <DialogClose render={<Button size="large" type="button" />}>
+        <DialogClose render={<Button size="lg" type="button" />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </DialogClose>
         <Button
-          size="large"
+          size="lg"
           type="submit"
           variant="primary"
           disabled={isSaveUnavailable}

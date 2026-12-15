@@ -468,7 +468,7 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                               {isModel && (
                                 <Button
                                   variant="secondary"
-                                  size="small"
+                                  size="sm"
                                   onClick={showSettingAuthModal}
                                   disabled={!canOpenCredentialSettings}
                                 >

@@ -42,7 +42,7 @@ const TagsFilter = ({ value, onChange }: TagsFilterProps) => {
             <Button
               ref={triggerRef}
               variant="ghost"
-              size="medium"
+              size="md"
               className={cn(
                 'h-8 rounded-lg bg-components-input-bg-normal px-2 py-1 text-text-tertiary select-none hover:bg-state-base-hover-alt focus-visible:-outline-offset-2',
                 selectedTagsLength && 'pe-8 text-text-secondary',

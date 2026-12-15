@@ -604,12 +604,12 @@ function CommentThreadEntry({
                 <div className="flex gap-1">
                   <PopoverClose
                     ref={cancelDeleteRef}
-                    render={<Button size="small" variant="secondary" className="flex-1" />}
+                    render={<Button size="sm" variant="secondary" className="flex-1" />}
                   >
                     {t(($) => $['operation.cancel'], { ns: 'common' })}
                   </PopoverClose>
                   <Button
-                    size="small"
+                    size="sm"
                     variant="primary"
                     tone="destructive"
                     className="flex-1"

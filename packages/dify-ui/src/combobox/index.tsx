@@ -154,16 +154,16 @@ const comboboxInputGroupVariants = cva(
       /**
        * The height, padding, and corner radius of the group.
        * Pass the same size to the input and controls inside it.
-       * @default 'medium'
+       * @default 'md'
        */
       size: {
-        small: 'min-h-6 rounded-md px-1',
-        medium: 'min-h-8 rounded-lg px-2',
-        large: 'min-h-9 rounded-[10px] px-3',
+        sm: 'min-h-6 rounded-md px-1',
+        md: 'min-h-8 rounded-lg px-2',
+        lg: 'min-h-9 rounded-[10px] px-3',
       },
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
@@ -171,7 +171,7 @@ const comboboxInputGroupVariants = cva(
 type ComboboxInputGroupProps = BaseCombobox.InputGroup.Props &
   NonNullableVariantProps<typeof comboboxInputGroupVariants>
 
-function ComboboxInputGroup({ className, size = 'medium', ...props }: ComboboxInputGroupProps) {
+function ComboboxInputGroup({ className, size = 'md', ...props }: ComboboxInputGroupProps) {
   return (
     <BaseCombobox.InputGroup
       className={(state) =>
@@ -195,16 +195,16 @@ const comboboxInputVariants = cva(
       /**
        * The vertical padding and type scale of the input.
        * Match the size of the surrounding input group.
-       * @default 'medium'
+       * @default 'md'
        */
       size: {
-        small: 'py-0.75 system-xs-regular',
-        medium: 'py-1.75 system-sm-regular',
-        large: 'py-1.75 system-md-regular',
+        sm: 'py-0.75 system-xs-regular',
+        md: 'py-1.75 system-sm-regular',
+        lg: 'py-1.75 system-md-regular',
       },
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
@@ -214,7 +214,7 @@ type ComboboxInputProps = Omit<BaseCombobox.Input.Props, 'size'> &
 
 function ComboboxInput({
   className,
-  size = 'medium',
+  size = 'md',
   autoComplete = 'off',
   ...props
 }: ComboboxInputProps) {
@@ -241,16 +241,16 @@ const comboboxControlVariants = cva(
       /**
        * The size of the button.
        * Match the size of the surrounding input group.
-       * @default 'medium'
+       * @default 'md'
        */
       size: {
-        small: 'size-4',
-        medium: 'size-5',
-        large: 'size-5',
+        sm: 'size-4',
+        md: 'size-5',
+        lg: 'size-5',
       },
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
@@ -259,7 +259,7 @@ type ComboboxClearProps = BaseCombobox.Clear.Props &
   NonNullableVariantProps<typeof comboboxControlVariants>
 
 // Same look as `MenuClear`; change both together.
-function ComboboxClear({ className, children, size = 'medium', ...props }: ComboboxClearProps) {
+function ComboboxClear({ className, children, size = 'md', ...props }: ComboboxClearProps) {
   return (
     <BaseCombobox.Clear
       aria-label={props['aria-label'] ?? (props['aria-labelledby'] ? undefined : 'Clear combobox')}
@@ -283,7 +283,7 @@ type ComboboxInputTriggerProps = BaseCombobox.Trigger.Props &
 function ComboboxInputTrigger({
   className,
   children,
-  size = 'medium',
+  size = 'md',
   ...props
 }: ComboboxInputTriggerProps) {
   return (
