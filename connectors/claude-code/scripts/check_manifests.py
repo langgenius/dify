@@ -20,7 +20,8 @@ def load(path):
 
 
 claude, codex = load(".claude-plugin/plugin.json"), load(".codex-plugin/plugin.json")
-claude_market, codex_market = load(".claude-plugin/marketplace.json"), load(".agents/plugins/marketplace.json")
+# Codex only reads a marketplace file at the repository root, so that one lives outside this folder.
+claude_market, codex_market = load(".claude-plugin/marketplace.json"), load("../../.agents/plugins/marketplace.json")
 
 
 def same(label, a, b):

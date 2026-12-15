@@ -5,12 +5,14 @@ on:
     paths:
       - 'connectors/claude-code/**'
       - 'skills/difyctl/**'
+      - '.agents/plugins/**'
       - '.github/workflows/connectors-claude-code.yml'
   push:
     branches: [main]
     paths:
       - 'connectors/claude-code/**'
       - 'skills/difyctl/**'
+      - '.agents/plugins/**'
       - '.github/workflows/connectors-claude-code.yml'
   workflow_dispatch:
 

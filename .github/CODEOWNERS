@@ -28,6 +28,7 @@
 
 # Connectors
 /connectors/claude-code/ @yaxuanm @GareArc
+/.agents/plugins/ @yaxuanm @GareArc
 /.github/workflows/connectors-claude-code.yml @yaxuanm @GareArc
 
 # Dify Agent

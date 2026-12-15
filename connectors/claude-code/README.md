@@ -48,7 +48,7 @@ To update later: `claude plugin marketplace update dify-plugins`, then `claude p
 ### Codex
 
 ```bash
-codex plugin marketplace add langgenius/dify --sparse connectors/claude-code/.agents/plugins  # TODO: confirm how Codex finds a marketplace below the repo root
+codex plugin marketplace add langgenius/dify --sparse .agents/plugins
 codex plugin add dify@dify-plugins
 ```
 
@@ -147,7 +147,7 @@ Layout:
 .claude-plugin/plugin.json        plugin manifest
 .claude-plugin/marketplace.json   Claude Code marketplace (fetches this folder at a Dify release tag)
 .codex-plugin/plugin.json         Codex plugin manifest
-.agents/plugins/marketplace.json  Codex marketplace (same source and tag)
+../../.agents/plugins/marketplace.json   Codex marketplace, at the repository root because Codex looks only there (same source and tag)
 skills/setup/                     /dify:setup
 skills/new-app/                   /dify:new-app
 skills/connect-app/               /dify:connect-app
