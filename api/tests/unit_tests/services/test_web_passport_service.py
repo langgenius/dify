@@ -228,7 +228,7 @@ def test_issue_requires_session_id_when_enterprise_user_is_missing() -> None:
         service.issue(_request(access_token="login-token"))
 
 
-def test_public_webapp_verifies_optional_login_token_then_uses_standard_flow() -> None:
+def test_public_webapp_ignores_login_token_and_uses_standard_flow() -> None:
     auth = MagicMock()
     auth.is_webapp_auth_enabled.return_value = True
     auth.get_app_auth_type.return_value = WebAppAuthType.PUBLIC
@@ -239,5 +239,42 @@ def test_public_webapp_verifies_optional_login_token_then_uses_standard_flow() -
 
     service.issue(_request(access_token="login-token"))
 
-    tokens.verify.assert_called_once_with("login-token")
+    tokens.verify.assert_not_called()
     assert tokens.issue.call_args.args[0]["iss"] == "app-1"
+
+
+@pytest.mark.parametrize("rejected", [True, False], ids=["unverifiable-token", "wrong-source-token"])
+def test_public_webapp_ignores_foreign_bearer_token(rejected: bool) -> None:
+    auth = MagicMock()
+    auth.is_webapp_auth_enabled.return_value = True
+    auth.get_app_auth_type.return_value = WebAppAuthType.PUBLIC
+    tokens = MagicMock()
+    if rejected:
+        tokens.verify.side_effect = WebPassportUnauthorizedError("Invalid token.")
+    else:
+        tokens.verify.return_value = {"token_source": "other"}
+    tokens.issue.return_value = "public-token"
+    service, repository, _auth, _tokens = _service(auth=auth, tokens=tokens)
+
+    result = service.issue(_request(user_session_id="session-1", access_token="proxy-token"))
+
+    assert result.access_token == "public-token"
+    tokens.verify.assert_not_called()
+    repository.resolve_standard_end_user.assert_called_once_with(APP, "session-1")
+
+
+@pytest.mark.parametrize("auth_type", [WebAppAuthType.INTERNAL, WebAppAuthType.EXTERNAL])
+def test_private_webapp_rejects_unverifiable_bearer_token(auth_type: WebAppAuthType) -> None:
+    auth = MagicMock()
+    auth.is_webapp_auth_enabled.return_value = True
+    auth.get_app_auth_type.return_value = auth_type
+    tokens = MagicMock()
+    tokens.verify.side_effect = WebPassportUnauthorizedError("Invalid token.")
+    service, repository, _auth, _tokens = _service(auth=auth, tokens=tokens)
+
+    with pytest.raises(WebPassportUnauthorizedError, match="Invalid token"):
+        service.issue(_request(access_token="proxy-token"))
+
+    repository.resolve_standard_end_user.assert_not_called()
+    repository.resolve_authenticated_end_user.assert_not_called()
+    tokens.issue.assert_not_called()
