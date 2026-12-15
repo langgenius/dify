@@ -747,17 +747,21 @@ def _seed_variable_file(
 class TestDeleteDraftVariableOffloadData:
     """Test the Offload data cleanup functionality."""
 
-    def test_delete_draft_variable_offload_data_empty_file_ids(self) -> None:
-        """An empty file_ids list must not open a session or touch object storage."""
-        with (
-            patch("tasks.remove_app_and_related_data_task.session_factory") as mock_session_factory,
-            patch("extensions.ext_storage.storage") as mock_storage,
-        ):
-            result = _delete_draft_variable_offload_data([])
+    @pytest.mark.parametrize("file_ids", [[], ["", ""]], ids=["empty", "all-blank"])
+    def test_delete_draft_variable_offload_data_empty_file_ids(
+        self, monkeypatch: pytest.MonkeyPatch, file_ids: list[str]
+    ) -> None:
+        """An empty or all-blank file_ids list must not open a session or touch object storage."""
 
-        assert result == 0
-        mock_session_factory.create_session.assert_not_called()
-        mock_storage.delete.assert_not_called()
+        def unexpected_session() -> Session:
+            pytest.fail("empty file_ids must not open a database session")
+
+        cleanup_storage = _DeleteStorage()
+        monkeypatch.setattr(remove_app_task_module.session_factory, "create_session", unexpected_session)
+        monkeypatch.setattr("extensions.ext_storage.storage", cleanup_storage)
+
+        assert _delete_draft_variable_offload_data(file_ids) == 0
+        assert cleanup_storage.deleted == []
 
     def test_cleanup_uses_real_sqlite_and_keeps_storage_outside_sessions(
         self,
@@ -782,15 +786,19 @@ class TestDeleteDraftVariableOffloadData:
                 finally:
                     open_sessions.remove(session)
 
-        cleanup_storage = MagicMock()
-        cleanup_storage.delete.side_effect = lambda _key: open_session_counts_at_delete.append(len(open_sessions))
+        class _SessionObservingStorage(_DeleteStorage):
+            def delete(self, key: str) -> None:
+                open_session_counts_at_delete.append(len(open_sessions))
+                super().delete(key)
+
+        cleanup_storage = _SessionObservingStorage()
         monkeypatch.setattr(remove_app_task_module.session_factory, "create_session", tracked_session)
         monkeypatch.setattr("extensions.ext_storage.storage", cleanup_storage)
 
         result = _delete_draft_variable_offload_data([variable_file_1.id, variable_file_1.id, "", variable_file_2.id])
 
         assert result == 2
-        assert sorted(call.args[0] for call in cleanup_storage.delete.call_args_list) == ["key-1", "key-2"]
+        assert sorted(cleanup_storage.deleted) == ["key-1", "key-2"]
         assert open_session_counts_at_delete == [0, 0]
         assert not open_sessions
         with sqlite_session_factory() as session:
@@ -810,12 +818,12 @@ class TestDeleteDraftVariableOffloadData:
         """A retry after metadata cleanup does no work and leaves unrelated evidence intact."""
         live_upload, live_variable_file = _seed_variable_file(sqlite_session, storage_key="key-live")
         sqlite_session.commit()
-        cleanup_storage = MagicMock()
+        cleanup_storage = _DeleteStorage()
         monkeypatch.setattr("extensions.ext_storage.storage", cleanup_storage)
 
         assert _delete_draft_variable_offload_data(["missing-file-id", "missing-file-id"]) == 0
 
-        cleanup_storage.delete.assert_not_called()
+        assert cleanup_storage.deleted == []
         with sqlite_session_factory() as session:
             assert session.get(WorkflowDraftVariableFile, live_variable_file.id) is not None
             assert session.get(UploadFile, live_upload.id) is not None
@@ -1020,14 +1028,18 @@ class TestDeleteDraftVariablesBatchTransactionScope:
         sqlite_session.add(variable)
         sqlite_session.commit()
         variable_id = variable.id
-        cleanup = MagicMock(return_value=0)
+        cleaned: list[list[str]] = []
 
-        monkeypatch.setattr(remove_app_task_module, "_delete_draft_variable_offload_data", cleanup)
+        def _record_cleanup(file_ids: list[str]) -> int:
+            cleaned.append(file_ids)
+            return 0
+
+        monkeypatch.setattr(remove_app_task_module, "_delete_draft_variable_offload_data", _record_cleanup)
 
         total_deleted = delete_draft_variables_batch("app-1", batch_size=10)
 
         assert total_deleted == 1
-        cleanup.assert_not_called()
+        assert cleaned == []
         sqlite_session.expire_all()
         assert sqlite_session.get(WorkflowDraftVariable, variable_id) is None
 
