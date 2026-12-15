@@ -1,8 +1,6 @@
 'use client'
-import type { FC } from 'react'
 import type { LogFilterOptions, QueryParam } from './log-filters'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import Chip from '@/app/components/base/chip'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -23,7 +21,7 @@ type IFilterProps = {
   timezone: string
 }
 
-const Filter: FC<IFilterProps> = ({
+const Filter = ({
   isChatMode,
   appId,
   filterOptions: { periods, annotations, hasAnnotationCount, clearedPeriod, allowCustom },

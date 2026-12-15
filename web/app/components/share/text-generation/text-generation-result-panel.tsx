@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { InputValueTypes, Task, TextGenerationRunControl } from './types'
 import type { WorkflowRunSnapshot } from './workflow-run-configuration'
 import type { PromptConfig } from '@/models/debug'
@@ -8,9 +7,9 @@ import type { VisionFile, VisionSettings } from '@/types/app'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import Res from '@/app/components/share/text-generation/result'
+import Res from './result'
 import ResDownload from './run-batch/res-download'
 import { TaskStatus } from './types'
 
@@ -50,7 +49,7 @@ type TextGenerationResultPanelProps = {
   visionConfig: VisionSettings
 }
 
-const TextGenerationResultPanel: FC<TextGenerationResultPanelProps> = ({
+const TextGenerationResultPanel = ({
   runSnapshot,
   onTaskStart,
   connectionsReady = true,
@@ -84,8 +83,8 @@ const TextGenerationResultPanel: FC<TextGenerationResultPanelProps> = ({
   siteInfo,
   textToSpeechEnabled,
   visionConfig,
-}) => {
-  const { t } = useTranslation(['share'])
+}: TextGenerationResultPanelProps) => {
+  const { t } = useTranslation(['share', 'common'])
 
   const renderResult = (task?: Task) => (
     <Res
@@ -186,8 +185,8 @@ const TextGenerationResultPanel: FC<TextGenerationResultPanelProps> = ({
         >
           {isCallBatchAPI ? showTaskList.map((task) => renderResult(task)) : renderResult()}
           {!noPendingTask && (
-            <div className="mt-4">
-              <LoadingPlaceholder />
+            <div className="mt-4 flex w-full items-center justify-center">
+              <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
             </div>
           )}
         </div>

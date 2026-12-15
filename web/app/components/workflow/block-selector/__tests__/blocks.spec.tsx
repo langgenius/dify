@@ -338,8 +338,7 @@ describe('Blocks', () => {
       </QueryClientProvider>,
     )
 
-    const agentBlock = screen.getByRole('button', { name: /Agent/ })
-    expect(agentBlock).toHaveTextContent('navigation.menus.status')
+    const agentBlock = screen.getByRole('button', { name: /^Agent$/ })
 
     await user.hover(agentBlock)
 

@@ -9,7 +9,5 @@ export const MCPToolAvailabilityProvider = ({
   versionSupported?: boolean
   children: ReactNode
 }) => (
-  <MCPToolAvailabilityContext.Provider value={{ versionSupported }}>
-    {children}
-  </MCPToolAvailabilityContext.Provider>
+  <MCPToolAvailabilityContext value={{ versionSupported }}>{children}</MCPToolAvailabilityContext>
 )

@@ -1,6 +1,7 @@
 import { globSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
+import { readExportTargets } from './api/dify-ui'
 
 const metaSchema = z.object({ pages: z.array(z.string()) })
 
@@ -16,6 +17,44 @@ function compareMetaEntries(metaPath: string, entries: string[], actual: string[
     if (!seen.has(entry)) problems.push(`${metaPath} does not list ${entry}`)
   }
   return problems
+}
+
+function compareExportDocs(exportSlugs: Iterable<string>, docSlugs: Iterable<string>) {
+  const problems: string[] = []
+  const publicExports = new Set(exportSlugs)
+  const documented = new Set<string>()
+  for (const slug of docSlugs) {
+    if (documented.has(slug)) {
+      problems.push(`Duplicate documentation page "${slug}" across components and utilities`)
+    }
+    documented.add(slug)
+  }
+  for (const slug of publicExports) {
+    if (!documented.has(slug)) {
+      problems.push(
+        `Public export "${slug}" is missing a documentation page under content/components/${slug}/index.mdx or content/utilities/${slug}/index.mdx`,
+      )
+    }
+  }
+  for (const slug of documented) {
+    if (!publicExports.has(slug)) {
+      problems.push(
+        `Documentation page "${slug}" does not match any public subpath export in packages/dify-ui/package.json`,
+      )
+    }
+  }
+  return problems
+}
+
+function checkExportDocs(
+  contentDir: string,
+  exportSlugs: Iterable<string> = readExportTargets().keys(),
+) {
+  const pages = globSync('{components,utilities}/*/index.mdx', { cwd: contentDir })
+  const docSlugs = pages
+    .map((file) => file.split(path.sep).join('/').split('/')[1])
+    .filter((slug): slug is string => Boolean(slug))
+  return compareExportDocs(exportSlugs, docSlugs)
 }
 
 function checkNavigation(contentDir: string) {
@@ -47,4 +86,4 @@ function checkNavigation(contentDir: string) {
   return problems
 }
 
-export { checkNavigation, compareMetaEntries }
+export { checkExportDocs, checkNavigation, compareExportDocs, compareMetaEntries }

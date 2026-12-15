@@ -3,9 +3,9 @@ import type {
   RecommendedAppResponse,
 } from '@dify/contracts/api/console/explore/types.gen'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
+import type { ComponentProps } from 'react'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { TemplateCard } from '../template-card'
@@ -48,8 +48,8 @@ describe('TemplateCard', () => {
   const mockTrackEvent = vi.mocked(trackEvent)
   let deploymentEdition: DeploymentEdition = 'CLOUD'
 
-  const renderComponent = (props?: Partial<React.ComponentProps<typeof TemplateCard>>) => {
-    const mergedProps: React.ComponentProps<typeof TemplateCard> = {
+  const renderComponent = (props?: Partial<ComponentProps<typeof TemplateCard>>) => {
+    const mergedProps: ComponentProps<typeof TemplateCard> = {
       app: createApp(),
       canCreate: false,
       onCreate,

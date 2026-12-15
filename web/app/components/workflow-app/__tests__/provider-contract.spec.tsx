@@ -55,7 +55,7 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
 }))
 
 vi.mock('../hooks/use-workflow-init', async () => {
-  const React = await import('react')
+  const { useEffect } = await import('react')
   const { useStore, useWorkflowStore } = await import('@/app/components/workflow/store/workflow')
 
   return {
@@ -63,7 +63,7 @@ vi.mock('../hooks/use-workflow-init', async () => {
       useStore((state) => state.syncWorkflowDraftHash)
       const workflowStore = useWorkflowStore()
 
-      React.useEffect(() => {
+      useEffect(() => {
         workflowStore.setState({ syncWorkflowDraftHash: 'initialized-draft' })
       }, [workflowStore])
 

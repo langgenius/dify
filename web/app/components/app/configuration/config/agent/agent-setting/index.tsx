@@ -26,13 +26,13 @@ import { useTranslation } from 'react-i18next'
 import { DEFAULT_AGENT_PROMPT, MAX_ITERATIONS_NUM } from '@/config'
 import ItemPanel from './item-panel'
 
-type Props = Readonly<{
+type Props = {
   isChatModel: boolean
   payload: AgentConfig
   isFunctionCall: boolean
   disabled?: boolean
   onSave: (payload: AgentConfig) => void
-}>
+}
 
 const maxIterationsMin = 1
 

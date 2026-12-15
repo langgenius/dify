@@ -20,10 +20,7 @@ type ExternalKnowledgeBaseCreateProps = {
   loading: boolean
 }
 
-const ExternalKnowledgeBaseCreate: React.FC<ExternalKnowledgeBaseCreateProps> = ({
-  onConnect,
-  loading,
-}) => {
+const ExternalKnowledgeBaseCreate = ({ onConnect, loading }: ExternalKnowledgeBaseCreateProps) => {
   const { t } = useTranslation(['common', 'dataset'])
   const docLink = useDocLink()
   const router = useRouter()

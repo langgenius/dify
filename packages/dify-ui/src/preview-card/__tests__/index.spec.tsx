@@ -9,7 +9,7 @@ import {
   PreviewCardPositioner,
   PreviewCardTrigger,
 } from '..'
-import { expectA11yThemes } from '../../internal/a11y-test'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)

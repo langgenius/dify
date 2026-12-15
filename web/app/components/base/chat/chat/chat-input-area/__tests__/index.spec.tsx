@@ -1,9 +1,9 @@
+import type { ReactNode } from 'react'
 import type { FileUpload } from '@/app/components/base/features/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { uploadPublicFile } from '@/app/components/base/file-uploader/public-upload'
 import { transcribeAudio } from '@/app/components/base/voice-input/api'
@@ -15,7 +15,7 @@ import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-confi
 import { TransferMethod } from '@/types/app'
 import ChatInputArea from '../index'
 
-const render = (ui: React.ReactNode) => {
+const render = (ui: ReactNode) => {
   const { wrapper: ConsoleWrapper } = createConsoleQueryWrapper()
   return rtlRender(ui, {
     wrapper: ({ children }) => (
@@ -63,7 +63,7 @@ vi.mock('@/app/components/base/file-uploader/provider', async (importOriginal) =
     await importOriginal<typeof import('@/app/components/base/file-uploader/provider')>()
   return {
     ...actual,
-    FileContextProvider: ({ children }: { children: React.ReactNode }) => (
+    FileContextProvider: ({ children }: { children: ReactNode }) => (
       <actual.FileContextProvider value={initialFiles.value}>{children}</actual.FileContextProvider>
     ),
   }

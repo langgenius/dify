@@ -10,6 +10,7 @@ import { useAtomValue } from 'jotai'
 import { memo, useCallback, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppCardSummary from '@/app/components/app/app-card-summary'
+import { CardStatus } from '@/app/components/base/card-status'
 import { CollaboratorAvatarStack } from '@/app/components/workflow/collaboration/components/collaborator-avatar'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -25,6 +26,7 @@ import {
   hasPermission,
 } from '@/utils/permission'
 import { formatTime } from '@/utils/time'
+import { showsAppPublishStatus } from '../app-type'
 import { StudioListLink } from '../list-navigation'
 import { AppCardInteractions } from './interactions'
 
@@ -55,7 +57,7 @@ export const AppCard = memo(
     stepByStepTourActionMenuHighlightPart,
   }: AppCardProps) => {
     const itemRef = useRef<HTMLLIElement>(null)
-    const { t } = useTranslation(['app', 'common', 'time'])
+    const { t } = useTranslation(['app', 'common', 'time', 'workflow'])
     const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
     const { data: currentUserId } = useSuspenseQuery({
       ...userProfileQueryOptions(),
@@ -122,11 +124,14 @@ export const AppCard = memo(
     }, [app.id, onlineUsers])
     const appNameId = useId()
     const appDescriptionId = useId()
+    const publishStatusId = showsAppPublishStatus(app) ? `${appNameId}-publish-status` : undefined
+    const describedBy =
+      [publishStatusId, app.description && appDescriptionId].filter(Boolean).join(' ') || undefined
 
     const appHref = getRedirectionPath(app, maintainerPermissionOptions)
     const appCardClassName = cn(
       'inline-flex h-full w-full touch-manipulation flex-col rounded-xl outline-hidden',
-      isPreviewOnly && 'cursor-not-allowed opacity-60',
+      isPreviewOnly && 'cursor-not-allowed bg-background-section-burn',
     )
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
@@ -159,7 +164,7 @@ export const AppCard = memo(
             </div>
           )}
         </AppCardSummary>
-        <div className="mt-6.5 flex min-w-0 shrink-0 items-center overflow-hidden ps-4 pe-4 pt-2 pb-3 system-xs-regular text-text-tertiary">
+        <div className="mt-auto flex min-w-0 shrink-0 items-center overflow-hidden ps-4 pe-4 pt-8.5 pb-3 system-xs-regular text-text-tertiary">
           <div className="flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap">
             {app.author_name && (
               <>
@@ -177,16 +182,21 @@ export const AppCard = memo(
       <li
         ref={itemRef}
         className={cn(
-          "group relative isolate col-span-1 h-41.5 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid has-[>button:focus-visible]:after:outline-2 has-[>button:focus-visible]:after:-outline-offset-2 has-[>button:focus-visible]:after:outline-state-accent-solid has-[>button:focus-visible]:after:outline-solid motion-reduce:transition-none",
+          "group relative isolate col-span-1 min-h-41.5 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid has-[>button:focus-visible]:after:outline-2 has-[>button:focus-visible]:after:-outline-offset-2 has-[>button:focus-visible]:after:outline-state-accent-solid has-[>button:focus-visible]:after:outline-solid motion-reduce:transition-none",
           !isPreviewOnly &&
             'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
         )}
       >
+        {publishStatusId && (
+          <CardStatus id={publishStatusId} data-testid="app-publish-status">
+            {t(($) => $['common.unpublished'], { ns: 'workflow' })}
+          </CardStatus>
+        )}
         {isPreviewOnly ? (
           <button
             type="button"
             aria-labelledby={appNameId}
-            aria-describedby={app.description ? appDescriptionId : undefined}
+            aria-describedby={describedBy}
             data-step-by-step-tour-target={stepByStepTourCardTarget}
             data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
             className={cn(appCardClassName, 'text-start')}
@@ -205,7 +215,7 @@ export const AppCard = memo(
             <StudioListLink
               href={appHref}
               aria-labelledby={appNameId}
-              aria-describedby={app.description ? appDescriptionId : undefined}
+              aria-describedby={describedBy}
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
               className={appCardClassName}
@@ -215,7 +225,7 @@ export const AppCard = memo(
             </StudioListLink>
           </AppCardInteractions>
         )}
-        <div className="absolute inset-s-3 inset-e-3 top-26 flex h-6.5 min-w-0 items-start">
+        <div className="absolute inset-s-3 inset-e-3 bottom-9 flex h-6.5 min-w-0 items-start">
           <TagSelector
             type="app"
             targetId={app.id}

@@ -32,11 +32,11 @@ const forceRerunTriggers = [
   // Browser setup loads global styles through CSS imports, which the module graph does not track.
   '**/web/app/styles/**',
   '**/web/themes/**',
-  '**/web/app/components/base/{badge,premium-badge}/index.css',
+  '**/web/app/components/base/premium-badge/index.css',
   '**/packages/dify-ui/src/{styles,themes,plugins}/**',
 ]
 
-export default defineConfig(({ command, mode, isPreview }) => {
+export default defineConfig(({ mode }) => {
   const isTest = mode === 'test'
 
   return {
@@ -55,14 +55,6 @@ export default defineConfig(({ command, mode, isPreview }) => {
           import('vinext'),
           import('vite-plugin-inspect'),
         ])
-
-      const inspector =
-        command === 'serve' && isPreview !== true
-          ? (await import('code-inspector-plugin')).codeInspectorPlugin({
-              bundler: 'vite',
-              behavior: { locate: true, defaultAction: 'locate' },
-            })
-          : undefined
 
       return [
         openapi(),
@@ -85,15 +77,10 @@ export default defineConfig(({ command, mode, isPreview }) => {
           ],
         }),
         Inspect(),
-        inspector,
         tailwindcss(),
         react(),
         vinext({ react: false }),
         customI18nHmrPlugin({ injectTarget: rootClientInjectTarget }),
-        // reactGrabOpenFilePlugin({
-        //   injectTarget: rootClientInjectTarget,
-        //   projectRoot,
-        // }),
       ]
     }),
     resolve: {

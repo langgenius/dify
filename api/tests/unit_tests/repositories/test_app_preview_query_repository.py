@@ -29,9 +29,9 @@ from models.enums import CustomizeTokenStrategy
 from models.model import App, AppMode, AppModelConfig, IconType, Site
 from models.tools import ApiToolProvider, WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
+from repositories.agent.agent_app_composer_queries import read_composer_state
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
 from services.agent.app_composer import redact_published_agent_composer
-from services.agent.composer_service import AgentComposerService
 from services.app_definition_query_service import AppDefinitionUnavailableError, AppSiteConfiguration
 from services.app_preview_details_service import AppPreviewAccount
 from services.app_preview_query_service import AppPreviewDataset, AppPreviewQueryService, AppPreviewRef
@@ -229,14 +229,8 @@ class TestAgentTrialPreviewCases:
         assert forbidden_queries == []
         assert preview.agent_soul.prompt.system_prompt == "Published prompt"
         assert "Unpublished" not in preview.model_dump_json()
-        editable = AgentAppComposerResponse.model_validate(
-            AgentComposerService.load_agent_composer(
-                session=sqlite_session,
-                tenant_id=app.tenant_id,
-                agent_id=agent.id,
-            )
-        )
-        assert editable.agent_soul.prompt.system_prompt == "Unpublished secret prompt"
+        editable = read_composer_state(sqlite_session, agent=agent)
+        assert AgentSoulConfig.model_validate(editable.agent_soul).prompt.system_prompt == "Unpublished secret prompt"
         assert editable.draft is not None
         assert editable.save_options
 

@@ -1,11 +1,9 @@
 'use client'
 import type { PluginInstallTaskStartResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type { Plugin, PluginManifestInMarket } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { skipToken, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useEffect, useEffectEvent, useMemo } from 'react'
+import { memo, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -22,7 +20,7 @@ import { pluginManifestInMarketToPluginProps } from '../../utils'
 
 const i18nPrefix = 'installModal'
 
-type Props = Readonly<{
+type Props = {
   uniqueIdentifier: string
   payload: PluginManifestInMarket | Plugin
   onCancel: () => void
@@ -30,9 +28,9 @@ type Props = Readonly<{
   onTaskStarted: () => void
   onInstalled: (notRefresh?: boolean) => void
   onFailed: (message?: string) => void
-}>
+}
 
-const Installed: FC<Props> = ({
+const Installed = ({
   uniqueIdentifier,
   payload,
   onCancel,
@@ -40,7 +38,7 @@ const Installed: FC<Props> = ({
   onTaskStarted,
   onInstalled,
   onFailed,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const toInstallVersion = payload.version || payload.latest_version
   const pluginId = (payload as Plugin).plugin_id
@@ -59,7 +57,7 @@ const Installed: FC<Props> = ({
   const { mutateAsync: updatePackageFromMarketPlace } = useMutation(
     consoleQuery.workspaces.current.plugin.upgrade.marketplace.post.mutationOptions(),
   )
-  const [isInstalling, setIsInstalling] = React.useState(false)
+  const [isInstalling, setIsInstalling] = useState(false)
   const { check, stop } = checkTaskStatus()
   const { handleInstallTaskStart } = usePluginTaskList(payload.category)
   const { data: pluginDeclaration } = useQuery(
@@ -220,4 +218,4 @@ const Installed: FC<Props> = ({
     </>
   )
 }
-export default React.memo(Installed)
+export default memo(Installed)

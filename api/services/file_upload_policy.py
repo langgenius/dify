@@ -7,6 +7,8 @@ from configs import dify_config
 from constants import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from services.errors.file import BlockedFileExtensionError, FileTooLargeError, UnsupportedFileTypeError
 
+_BYTES_PER_MIB = 1024 * 1024
+
 
 @dataclass(frozen=True, slots=True)
 class FileUploadPolicy:
@@ -16,17 +18,20 @@ class FileUploadPolicy:
     audio_size_limit_mib: int
     blocked_extensions: frozenset[str]
 
-    def size_limit(self, *, extension: str, default_file_size_limit: int | None = None) -> int:
-        """Return bytes allowed; a non-media override of zero permits empty files only."""
+    def _size_limit_mib(self, *, extension: str, default_file_size_limit: int | None) -> int:
+        """Return the media limit or the non-media override in MiB, preserving an explicit zero."""
         if extension in IMAGE_EXTENSIONS:
-            limit = self.image_size_limit_mib
-        elif extension in VIDEO_EXTENSIONS:
-            limit = self.video_size_limit_mib
-        elif extension in AUDIO_EXTENSIONS:
-            limit = self.audio_size_limit_mib
-        else:
-            limit = self.file_size_limit_mib if default_file_size_limit is None else default_file_size_limit
-        return limit * 1024 * 1024
+            return self.image_size_limit_mib
+        if extension in VIDEO_EXTENSIONS:
+            return self.video_size_limit_mib
+        if extension in AUDIO_EXTENSIONS:
+            return self.audio_size_limit_mib
+        return self.file_size_limit_mib if default_file_size_limit is None else default_file_size_limit
+
+    def size_limit(self, *, extension: str, default_file_size_limit: int | None = None) -> int:
+        """Return the inclusive byte limit for the extension and optional non-media override."""
+        limit_mib = self._size_limit_mib(extension=extension, default_file_size_limit=default_file_size_limit)
+        return limit_mib * _BYTES_PER_MIB
 
     def check_upload_extension(self, extension: str) -> None:
         """Reject a normalized extension blocked by this deployment's upload policy."""
@@ -41,7 +46,11 @@ class FileUploadPolicy:
         allowed_extensions: frozenset[str] | None,
         default_file_size_limit: int | None,
     ) -> tuple[str, str]:
-        """Validate before creating any database or storage artifact."""
+        """Validate the filename and byte count before creating any database or storage artifact.
+
+        Return the normalized name and extension at or below the effective limit.
+        Larger uploads raise FileTooLargeError with that same limit in MiB.
+        """
         extension = os.path.splitext(filename)[1].lstrip(".").lower()
         if any(separator in filename for separator in ("/", "\\")):
             raise ValueError("Filename contains invalid characters")
@@ -50,8 +59,9 @@ class FileUploadPolicy:
         self.check_upload_extension(extension)
         if allowed_extensions is not None and extension not in allowed_extensions:
             raise UnsupportedFileTypeError()
-        if size > self.size_limit(extension=extension, default_file_size_limit=default_file_size_limit):
-            raise FileTooLargeError()
+        limit_mib = self._size_limit_mib(extension=extension, default_file_size_limit=default_file_size_limit)
+        if size > limit_mib * _BYTES_PER_MIB:
+            raise FileTooLargeError(f"File size exceeded. The limit is {limit_mib} MiB.")
         return filename, extension
 
 

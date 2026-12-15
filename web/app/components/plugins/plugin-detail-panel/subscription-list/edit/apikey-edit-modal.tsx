@@ -29,12 +29,12 @@ import { parsePluginErrorMessage } from '@/utils/error-parser'
 import { usePluginStore } from '../../store'
 import { useSubscriptionList } from '../use-subscription-list'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
   pluginDetail?: PluginDetail
-}>
+}
 
 const EditStep = {
   EditCredentials: 'edit_credentials',
@@ -158,10 +158,9 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
     null,
   )
 
-  const { mutate: updateSubscription, isPending: isUpdating } = useMutation({
-    ...updateTriggerSubscriptionMutationOptions(),
-    meta: { errorToast: false },
-  })
+  const { mutate: updateSubscription, isPending: isUpdating } = useMutation(
+    updateTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
+  )
   const { mutate: verifyCredentials, isPending: isVerifying } = useMutation(
     verifyTriggerSubscriptionMutationOptions(),
   )

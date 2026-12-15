@@ -25,6 +25,7 @@ from controllers.console.apikey import (
 )
 from controllers.console.app.app import (
     APP_LIST_QUERY_ARRAY_FIELDS,
+    AppListBaseQuery,
     AppListQuery,
 )
 from controllers.console.app.app import (
@@ -48,6 +49,8 @@ from controllers.console.wraps import (
     rbac_permission_required,
     validate_request,
 )
+from enums import IconType
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.agent_fields import (
     AgentConfigDraftSummaryResponse,
@@ -69,8 +72,6 @@ from fields.log_export_fields import MAX_LOG_FILTER_IDS
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
-from models.model import IconType
 from services.agent.agent_app_contracts import (
     AgentAppCopy,
     AgentAppDetail,
@@ -105,9 +106,8 @@ from services.agent.version_store import (
     AgentVersionUnavailableError,
     VersionAgentNotFoundError,
 )
-from services.app_service import CreateAppParams
 from services.entities.agent_entities import RosterListQuery
-from services.entities.app_entities import AppListParams, UpdateAppParams
+from services.entities.app_entities import AppListParams, CreateAppParams, UpdateAppParams
 from services.entities.log_identity import ConsoleLogIdentitySource
 
 _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
@@ -120,7 +120,7 @@ class AgentInviteOptionsQuery(RosterListQuery):
     tag_ids: list[UUID] = Field(default_factory=list, description="Agent tag IDs; every selected tag must match")
 
 
-class AgentAppListQuery(AppListQuery):
+class AgentAppListQuery(AppListBaseQuery):
     publication_status: AgentPublicationStatus | None = Field(
         default=None,
         description="Filter by published or draft Agent configuration status",

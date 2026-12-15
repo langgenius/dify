@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useEffect } from 'react'
@@ -6,11 +5,11 @@ import { useSelectOrDelete } from '../../hooks'
 import { hasRegisteredNodeType } from '../../utils'
 import { DELETE_ERROR_MESSAGE_COMMAND, ERROR_MESSAGE_BLOCK_NODE_TYPE } from './commands'
 
-type Props = Readonly<{
+type Props = {
   nodeKey: string
-}>
+}
 
-const ErrorMessageBlockComponent: FC<Props> = ({ nodeKey }) => {
+const ErrorMessageBlockComponent = ({ nodeKey }: Props) => {
   const [editor] = useLexicalComposerContext()
   const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_ERROR_MESSAGE_COMMAND)
 

@@ -1,11 +1,12 @@
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ACCEPT_TYPES } from '../constants'
 import { useUpload } from '../hooks/use-upload'
 
 const ImageUploader = () => {
   const { t } = useTranslation(['dataset'])
+  const tipId = useId()
   const { fileUploadConfig, handleFilesSelect } = useUpload()
 
   return (
@@ -22,12 +23,12 @@ const ImageUploader = () => {
           <span aria-hidden="true" className="i-ri-upload-cloud-2-line size-5 text-text-tertiary" />
           <div>
             <span>{t(($) => $['imageUploader.button'], { ns: 'dataset' })}</span>
-            <FileDropTrigger className="ms-1 rounded-sm text-text-accent">
+            <FileDropTrigger aria-describedby={tipId} className="ms-1 rounded-sm text-text-accent">
               {t(($) => $['imageUploader.browse'], { ns: 'dataset' })}
             </FileDropTrigger>
           </div>
         </div>
-        <div className="system-xs-regular">
+        <div id={tipId} className="system-xs-regular">
           {t(($) => $['imageUploader.tip'], {
             ns: 'dataset',
             size: fileUploadConfig.imageFileSizeLimit,
@@ -40,4 +41,4 @@ const ImageUploader = () => {
   )
 }
 
-export default React.memo(ImageUploader)
+export default memo(ImageUploader)

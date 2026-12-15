@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { KnowledgeBaseNodeType } from './types'
 import type { NodePanelProps, Var } from '@/app/components/workflow/types'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
@@ -26,7 +25,7 @@ import { useEmbeddingModelStatus } from './hooks/use-embedding-model-status'
 import { ChunkStructureEnum } from './types'
 import { getKnowledgeBaseValidationIssue, KnowledgeBaseValidationIssueCode } from './utils'
 
-const Panel: FC<NodePanelProps<KnowledgeBaseNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<KnowledgeBaseNodeType>) => {
   const rerankingChunkStructures: readonly ChunkStructureEnum[] = [
     ChunkStructureEnum.general,
     ChunkStructureEnum.parent_child,

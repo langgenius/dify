@@ -14,7 +14,7 @@ import { InputValidationDemo } from './demos/validation'
 
 ## Usage guidelines
 
-- Use `Input` for one line of free text. Multiline text uses `Textarea`, numbers with steppers use `NumberField`, secrets use `PasswordField`, and a prefix, suffix or inline action that shares the input surface uses `InputGroup`.
+- Use `Input` for one line of free text. Multiline text uses `Textarea`, numbers with steppers use `NumberField`, the user's own password uses `PasswordField`, and a prefix, suffix or inline action that shares the input surface uses `InputGroup`.
 - Put the input in a [`Field`](/components/field) with a `FieldLabel`. The field owns the label, `FieldDescription` and `FieldError` relationships and the `name` the value submits under.
 - Use `aria-label` only when the layout has no place for a visible label, such as a search box in a toolbar. A `placeholder` shows an example value and is never the name.
 - Inputs that save together belong in a real form boundary: [`Form`](/components/form) or a native `<form>`, with a `Button` of `type="submit"`. Keep the submit button enabled while the form is incomplete; submitting runs validation.

@@ -3,12 +3,13 @@
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from constants.model_template import default_app_templates
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, WorkspaceOwnerScope
@@ -21,11 +22,13 @@ from models.agent import (
     AgentConfigDraft,
     AgentConfigDraftType,
     AgentConfigRevisionOperation,
+    AgentConfigSnapshot,
     AgentConfigVersionKind,
     AgentDebugConversation,
     AgentHomeSnapshot,
     AgentIconType,
     AgentScope,
+    AgentSource,
     AgentStatus,
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
@@ -34,7 +37,17 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.agent_soul_state import agent_soul_has_model, build_initial_agent_soul
 from models.enums import ApiTokenType, AppStatus, MessageStatus
-from models.model import ApiToken, App, AppMode, AppModelConfig, AppModelConfigDict, Conversation, Message
+from models.model import (
+    ApiToken,
+    App,
+    AppMode,
+    AppModelConfig,
+    AppModelConfigDict,
+    Conversation,
+    IconType,
+    Message,
+    UploadFile,
+)
 from models.workflow import Workflow
 from repositories.agent.agent_app_composer_queries import (
     composer_snapshot,
@@ -56,12 +69,14 @@ from repositories.agent.agent_drafts import (
     get_or_create_agent_draft,
     save_agent_draft,
 )
+from repositories.agent.agent_package_resources import load_package_soul_facts
 from repositories.agent.agent_roster_queries import (
     find_agent_draft,
     load_published_workflows_by_agent_id,
     load_reference_counts_by_agent_id,
     project_agent_draft_summary,
     project_referencing_workflow,
+    unique_roster_name,
 )
 from repositories.agent.agent_runtime_app import (
     create_backing_agent_for_app,
@@ -82,7 +97,10 @@ from repositories.app.console_repository import (
     find_console_app,
 )
 from repositories.app.response import app_record
-from repositories.file.upload_file_repository import lock_added_upload_file_references
+from repositories.file.upload_file_repository import (
+    lock_added_upload_file_references,
+    lock_and_validate_owned_upload_files_in_session,
+)
 from repositories.knowledge_fs_app_bindings import StageAgentPublicationBindings
 from repositories.resource_access_token_repository import ResourceAccessTokenCleanupRepository
 from repositories.tag_repository import TagRepository
@@ -135,8 +153,11 @@ from services.agent.build_session_store import (
     AgentBuildRefresh,
     AgentBuildSandbox,
 )
+from services.agent.dsl_entities import AgentPackageMetadata
 from services.agent.errors import AgentNameConflictError
+from services.agent.package_store import PackageSoulFacts
 from services.app_audio_service import AgentTextToSpeechSource
+from services.app_creation_records import create_installed_app_record, create_site_record
 from services.audio_types import AudioAppRef
 from services.entities.app_entities import (
     AppCreationSettings,
@@ -147,6 +168,8 @@ from services.entities.app_entities import (
     CreateAppParams,
     UpdateAppParams,
 )
+from services.entities.site_dsl import SiteDsl, apply_site_dsl
+from services.icon_configuration import DEFAULT_ICON, DEFAULT_ICON_BACKGROUND, DEFAULT_ICON_TYPE, is_valid_image_icon
 
 
 class AgentAppRepository:
@@ -200,6 +223,140 @@ class AgentAppRepository:
             except IntegrityError as exc:
                 raise AgentAppNameConflictError from exc
             return app_record(app, session=session, projection="detail-with-site")
+
+    def is_valid_image_icon(self, *, tenant_id: str, icon_type: str | None, icon: str | None) -> bool:
+        """Validate an optional imported image against tenant-owned upload records without mutation."""
+        with self._session_factory() as session:
+            return is_valid_image_icon(session=session, tenant_id=tenant_id, icon_type=icon_type, icon=icon)
+
+    def load_package_soul_facts(self, *, tenant_id: str, soul: AgentSoulConfig) -> PackageSoulFacts:
+        """Load tenant-scoped reference facts for the supplied Soul and close the read session."""
+        with self._session_factory() as session:
+            return load_package_soul_facts(session, tenant_id=tenant_id, soul=soul)
+
+    def persist_import(
+        self,
+        *,
+        tenant_id: str,
+        account_id: str,
+        interface_language: str | None,
+        metadata: AgentPackageMetadata,
+        soul: AgentSoulConfig,
+        allow_premium_site_settings: bool,
+        app_metadata: AgentPackageMetadata,
+        site_data: SiteDsl | None,
+    ) -> tuple[str, str]:
+        """Persist the localized, validated package as a private Roster Agent App.
+
+        Its file records are already committed in the destination workspace.
+        Name selection, reference validation and all aggregate writes run within
+        one transaction. None for site data preserves the default Site. A
+        concurrent duplicate roster name is a conflict; other failures propagate
+        and leave the App and associated records uncommitted.
+        """
+        try:
+            with self._session_factory.begin() as session:
+                name = unique_roster_name(session, tenant_id=tenant_id, requested=metadata.name)
+                app = App(**default_app_templates[AppMode.AGENT]["app"])
+                app.id = str(uuid4())
+                app.tenant_id = tenant_id
+                app.name = name
+                app.description = metadata.description
+                app.icon_type = DEFAULT_ICON_TYPE
+                app.icon = DEFAULT_ICON
+                app.icon_background = DEFAULT_ICON_BACKGROUND
+                if app_metadata.icon_type in {item.value for item in IconType} and is_valid_image_icon(
+                    session=session, tenant_id=tenant_id, icon_type=app_metadata.icon_type, icon=app_metadata.icon
+                ):
+                    app.icon_type = IconType(app_metadata.icon_type)
+                    app.icon = app_metadata.icon or DEFAULT_ICON
+                    app.icon_background = app_metadata.icon_background or DEFAULT_ICON_BACKGROUND
+                app.api_rph = 0
+                app.api_rpm = 0
+                app.max_active_requests = None
+                app.created_by = account_id
+                app.maintainer = account_id
+                app.updated_by = account_id
+                session.add(app)
+
+                app_model_config = AppModelConfig(app_id=app.id, created_by=account_id, updated_by=account_id)
+                session.add(app_model_config)
+                app.app_model_config_id = app_model_config.id
+
+                agent = create_backing_agent_for_app(
+                    session,
+                    tenant_id=tenant_id,
+                    account_id=account_id,
+                    app_id=app.id,
+                    name=name,
+                    description=metadata.description,
+                    role=metadata.role,
+                    icon_type=AgentIconType(app.icon_type) if app.icon_type is not None else None,
+                    icon=app.icon,
+                    icon_background=app.icon_background,
+                    source=AgentSource.IMPORTED,
+                    initial_soul=soul,
+                    revision_operation=AgentConfigRevisionOperation.IMPORT_PACKAGE,
+                )
+                if metadata.icon_type in {item.value for item in AgentIconType} and is_valid_image_icon(
+                    session=session, tenant_id=tenant_id, icon_type=metadata.icon_type, icon=metadata.icon
+                ):
+                    if metadata.icon and metadata.icon != agent.icon:
+                        lock_and_validate_owned_upload_files_in_session(
+                            session,
+                            tenant_id=tenant_id,
+                            upload_file_ids=(metadata.icon,),
+                        )
+                    agent.icon_type = AgentIconType(metadata.icon_type)
+                    agent.icon = metadata.icon
+                    agent.icon_background = metadata.icon_background
+                snapshot = session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
+                if snapshot is None:
+                    raise RuntimeError("Imported Agent snapshot was not created")
+                session.add(
+                    AgentConfigDraft(
+                        tenant_id=tenant_id,
+                        agent_id=agent.id,
+                        draft_type=AgentConfigDraftType.DRAFT,
+                        account_id=None,
+                        draft_owner_key="",
+                        base_snapshot_id=snapshot.id,
+                        home_snapshot_id=snapshot.home_snapshot_id,
+                        config_snapshot=soul,
+                        created_by=account_id,
+                        updated_by=account_id,
+                    )
+                )
+                agent.active_config_is_published = False
+                upload_file_ids = [
+                    item.file_id
+                    for item in soul.config_files
+                    if item.file_kind == "upload_file" and not item.is_missing
+                ]
+                if upload_file_ids:
+                    session.execute(
+                        update(UploadFile)
+                        .where(UploadFile.tenant_id == tenant_id, UploadFile.id.in_(upload_file_ids))
+                        .values(used=True, used_by=account_id, used_at=naive_utc_now())
+                    )
+                create_site_record(app=app, interface_language=interface_language, session=session)
+                if site_data is not None:
+                    site = app.site_with_session(session=session)
+                    if site is None:
+                        raise RuntimeError("Imported App Site is unavailable")
+                    apply_site_dsl(
+                        site=site,
+                        app=app,
+                        data=site_data,
+                        session=session,
+                        allow_premium_settings=allow_premium_site_settings,
+                    )
+                create_installed_app_record(app=app, session=session)
+                return app.id, agent.id
+        except IntegrityError as exc:
+            if "roster_unique_name" in str(exc):
+                raise AgentAppNameConflictError from exc
+            raise
 
     def copy_agent_app(
         self, context: RequestContext, agent_id: str, overrides: AgentAppCopy, settings: AppCreationSettings

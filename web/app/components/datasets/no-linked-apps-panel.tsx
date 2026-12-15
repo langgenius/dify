@@ -1,5 +1,4 @@
-import { RiApps2AddLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
@@ -11,7 +10,7 @@ const NoLinkedAppsPanel = () => {
   return (
     <div className="w-60 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-4">
       <div className="inline-flex rounded-lg border-[0.5px] border-components-panel-border-subtle bg-background-default-subtle p-2">
-        <RiApps2AddLine className="size-4 text-text-tertiary" />
+        <span aria-hidden="true" className="i-ri-apps-2-add-line size-4 text-text-tertiary" />
       </div>
       <div className="my-2 text-xs text-text-tertiary">
         {t(($) => $['datasetMenus.emptyTip'], { ns: 'common' })}
@@ -27,4 +26,4 @@ const NoLinkedAppsPanel = () => {
   )
 }
 
-export default React.memo(NoLinkedAppsPanel)
+export default memo(NoLinkedAppsPanel)

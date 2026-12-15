@@ -15,15 +15,13 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import ConfirmAddVar from '@/app/components/app/configuration/config-prompt/confirm-add-var'
-import { getInputKeys } from '@/app/components/base/block-input'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import PromptEditor from '@/app/components/base/prompt-editor'
-import { checkKeys, getNewVar } from '@/utils/var'
+import { checkKeys, getInputKeys, getNewVar } from '@/utils/var'
 
 type OpeningSettingModalProps = {
   data: OpeningStatement
@@ -42,7 +40,7 @@ const OpeningSettingModal = ({
   workflowVariables = [],
   onAutoAddPromptVariable,
 }: OpeningSettingModalProps) => {
-  const questionsLabelId = React.useId()
+  const questionsLabelId = useId()
 
   const { t } = useTranslation(['appDebug', 'common'])
   const [tempValue, setTempValue] = useState(data?.opening_statement || '')

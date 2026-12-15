@@ -23,16 +23,19 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { TextLink } from '@/app/components/base/text-link'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
@@ -274,9 +277,7 @@ export function FileScanProviderDialog({
               return (
                 <Field key={`${type}-${field}`} name={field}>
                   <FieldLabel>{credentialLabel(field)}</FieldLabel>
-                  <Input
-                    type="password"
-                    autoComplete="off"
+                  <SecretInput
                     required={!stored}
                     value={credentials[field] ?? ''}
                     placeholder={stored ? t(($) => $['dialog.savedSecretPlaceholder']) : undefined}
@@ -320,7 +321,10 @@ export function FileScanProviderDialog({
                   }}
                 >
                   <SelectLabel>{t(($) => $['dialog.regionLabel'])}</SelectLabel>
-                  <SelectTrigger>{t(($) => $[`dialog.region.${region}`])}</SelectTrigger>
+                  <SelectTrigger>
+                    <SelectValue>{t(($) => $[`dialog.region.${region}`])}</SelectValue>
+                    <SelectIcon />
+                  </SelectTrigger>
                   <SelectContent>
                     {SCANII_REGIONS.map((option) => (
                       <SelectItem key={option} value={option}>

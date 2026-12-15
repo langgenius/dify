@@ -110,7 +110,7 @@ const InstallForm = () => {
               <FieldLabel>{t(($) => $.email, { ns: 'login' })}</FieldLabel>
               <Input
                 type="email"
-                autoComplete="email"
+                autoComplete="username"
                 spellCheck={false}
                 required
                 placeholder={t(($) => $.emailPlaceholder, { ns: 'login' })}

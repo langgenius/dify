@@ -1,7 +1,6 @@
 'use client'
 
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
 import type { TriggerEvent } from '@/app/components/plugins/types'
 import type { TriggerProviderApiEntity } from '@/app/components/workflow/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -15,7 +14,6 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowLeftLine, RiCloseLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import Icon from '@/app/components/plugins/card/base/card-icon'
@@ -66,7 +64,7 @@ const convertSchemaToField = (schema: any): any => {
   return field
 }
 
-export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
+export const EventDetailDrawer = (props: EventDetailDrawerProps) => {
   const { open = true, eventInfo, providerInfo, onClose } = props
   const language = useLanguage()
   const { t } = useTranslation(['tools', 'common', 'plugin', 'pluginTrigger'])
@@ -105,7 +103,7 @@ export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
                     aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                     onClick={onClose}
                   >
-                    <RiCloseLine aria-hidden="true" className="size-4" />
+                    <span aria-hidden="true" className="i-ri-close-line size-4" />
                   </IconButton>
                 </div>
                 <button
@@ -113,7 +111,7 @@ export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
                   className="mb-2 flex items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={onClose}
                 >
-                  <RiArrowLeftLine aria-hidden="true" className="size-4" />
+                  <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
                   {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
                 </button>
                 <div className="flex items-center gap-1">

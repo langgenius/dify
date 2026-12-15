@@ -1,7 +1,7 @@
 import { BreadcrumbItem, BreadcrumbSeparator } from '@langgenius/dify-ui/breadcrumb'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import DirectoryItem from './item'
 
@@ -57,4 +57,4 @@ const Bucket = ({
   )
 }
 
-export default React.memo(Bucket)
+export default memo(Bucket)

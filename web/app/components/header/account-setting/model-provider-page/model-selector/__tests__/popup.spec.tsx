@@ -1,7 +1,7 @@
 import type { ProviderModelWithStatusEntity } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { PopupProps } from '../popup'
+import type { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import type { consoleClient } from '@/service/console'
-import type { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -10,6 +10,7 @@ import { useState } from 'react'
 import { ModelCredentialDialog } from '@/app/components/header/account-setting/model-provider-page/model-modal/dialog'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import {
   createCatalogModelFixture,
@@ -29,7 +30,7 @@ const api = vi.hoisted(() => ({
   catalog: vi.fn<typeof consoleClient.workspaces.current.models.modelTypes.byModelType.get>(),
   install: vi.fn<typeof consoleClient.workspaces.current.plugin.install.marketplace.post>(),
   task: vi.fn<typeof consoleClient.workspaces.current.plugin.tasks.byTaskId.get>(),
-  lookup: vi.fn<typeof fetchPluginInfoFromMarketPlace>(),
+  lookup: vi.fn<typeof fetchMarketplacePluginDetail>(),
   providers: vi.fn<typeof consoleClient.workspaces.current.modelProviders.get>(),
   credential:
     vi.fn<typeof consoleClient.workspaces.current.modelProviders.byProvider.credentials.get>(),
@@ -37,15 +38,16 @@ const api = vi.hoisted(() => ({
     vi.fn<typeof consoleClient.workspaces.current.modelProviders.byProvider.credentials.post>(),
   editCredential:
     vi.fn<typeof consoleClient.workspaces.current.modelProviders.byProvider.credentials.put>(),
+  credits: vi.fn<typeof consoleClient.workspaces.current.modelProviders.credits.get>(),
   locale: 'en-US',
 }))
 vi.mock('#i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#i18n')>()),
   useLocale: () => api.locale,
 }))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  fetchPluginInfoFromMarketPlace: api.lookup,
+vi.mock('@/features/marketplace/lookups', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/marketplace/lookups')>()),
+  fetchMarketplacePluginDetail: api.lookup,
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -54,16 +56,17 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.modelProviders.byProvider.credentials.post': api.addCredential,
+      'workspaces.current.modelProviders.byProvider.credentials.put': api.editCredential,
       'workspaces.current.modelProviders.summary.get': api.summary,
       'workspaces.current.modelProviders.get': api.providers,
+      'workspaces.current.modelProviders.credits.get': api.credits,
       'workspaces.current.modelProviders.byProvider.credentials.get': api.credential,
       'workspaces.current.models.modelTypes.byModelType.get': api.catalog,
       'workspaces.current.plugin.install.marketplace.post': api.install,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.tasks.byTaskId.get': api.task,
-      'workspaces.current.modelProviders.byProvider.credentials.post': api.addCredential,
-      'workspaces.current.modelProviders.byProvider.credentials.put': api.editCredential,
     }),
   }
 })
@@ -202,15 +205,18 @@ async function setup(
   const modelList = props.modelList ?? catalog
   const summary = options.summary ?? summaryFor(modelList)
   api.summary.mockResolvedValue(summary)
-  const queryClient = createConsoleQueryClient()
+  // Like the app's client: a successful write refreshes its own domain.
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   queryClient.setQueryData(
     consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
     summary,
   )
-  queryClient.setQueryData(consoleQuery.workspaces.current.modelProviders.credits.get.queryKey(), {
-    ...createModelCreditsFixture(),
-    ...options.credits,
-  })
+  const credits = { ...createModelCreditsFixture(), ...options.credits }
+  api.credits.mockResolvedValue(credits)
+  queryClient.setQueryData(
+    consoleQuery.workspaces.current.modelProviders.credits.get.queryKey(),
+    credits,
+  )
   const onSelect = vi.fn<HarnessProps['onSelect']>()
   const onHide = vi.fn()
   await act(async () =>

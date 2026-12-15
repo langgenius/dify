@@ -12,6 +12,7 @@ export const passthroughRequestErrorCodes = [
   'agent_log_export_task_not_ready',
   'agent_not_found',
   'agent_soul_locked_error',
+  'app_import_list_mode_mismatch',
   'app_not_found',
   'app_tenant_mismatch',
   'app_trigger_not_found',
@@ -168,6 +169,7 @@ export const catalogedRequestErrorCodes = [
   'account_not_found',
   'account_not_initialized',
   'account_not_link_tenant',
+  'agent_archived_error',
   'agent_build_sandbox_not_found',
   'agent_model_not_configured',
   'agent_name_conflict_error',
@@ -202,6 +204,9 @@ export const catalogedRequestErrorCodes = [
   'conversation_not_found',
   'current_password_incorrect',
   'current_workspace_archived',
+  'data_source_credential_validation_failed',
+  'data_source_credential_validation_rate_limited',
+  'data_source_credential_validation_unavailable',
   'dataset_concurrent_update',
   'dataset_name_duplicate',
   'dataset_not_initialized',
@@ -251,6 +256,7 @@ export const catalogedRequestErrorCodes = [
   'invitation_account_mismatch',
   'knowledge_fs_space_not_found',
   'limit_exceeded',
+  'log_export_result_not_found',
   'malformed_upload_token',
   'member_not_in_tenant',
   'message_cursor_not_found',
@@ -298,6 +304,7 @@ export const catalogedRequestErrorCodes = [
   'repeat_password_not_match',
   'roster_agent_package_import_failed',
   'roster_agent_package_resource_unavailable',
+  'secret_variable_reset_unsupported',
   'speech_to_text_disabled',
   'trace_config_already_exists',
   'trace_config_not_found',
@@ -334,9 +341,10 @@ export type CatalogedRequestErrorCode = (typeof catalogedRequestErrorCodes)[numb
 
 /**
  * Console plan-limit checks answer with Werkzeug's generic `forbidden` and a fixed English text
- * that names the limit (`api/controllers/console/wraps.py`). Until they get their own codes, the
- * catalog translates them by that text as `planLimit.<name>`; the codes spec keeps this table equal
- * to the backend's messages.
+ * that names the limit (`api/controllers/console/wraps.py` and
+ * `api/services/knowledge_rate_limit_service.py`). Until they get their own codes, the catalog
+ * translates them by that text as `planLimit.<name>`; the codes spec keeps this table equal to
+ * the backend's messages.
  */
 export const planLimitMessages = {
   'The capacity of the knowledge storage space has reached the limit of your subscription.':

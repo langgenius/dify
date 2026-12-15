@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ToolIconSources } from './hooks/use-tool-icon'
 import type { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -121,7 +120,7 @@ const pluginCategories: Partial<Record<BlockEnum, PluginCategoryEnum>> = {
 
 const artworkSizes = { xs: 16, sm: 20, md: 24 } as const
 
-const BlockIcon: FC<BlockIconProps> = (props) => {
+const BlockIcon = (props: BlockIconProps) => {
   const { type, size = 'sm', className, iconClassName, toolIcon, toolIconDark } = props
   const isStart = type === BlockEnum.Start
   const isStartPlaceholder = type === BlockEnum.StartPlaceholder
@@ -131,7 +130,7 @@ const BlockIcon: FC<BlockIconProps> = (props) => {
 
   if (isStart) {
     return (
-      <div
+      <span
         className={cn(
           'flex items-center justify-center border-[0.5px] border-white/2 bg-util-colors-blue-brand-blue-brand-500 text-white',
           ICON_CONTAINER_CLASSNAME_SIZE_MAP[size],
@@ -146,13 +145,13 @@ const BlockIcon: FC<BlockIconProps> = (props) => {
             iconClassName,
           )}
         />
-      </div>
+      </span>
     )
   }
 
   if (isStartPlaceholder) {
     return (
-      <div
+      <span
         className={cn(
           'flex items-center justify-center border border-dashed border-components-panel-border bg-state-base-hover text-text-tertiary shadow-none',
           ICON_CONTAINER_CLASSNAME_SIZE_MAP[size],
@@ -167,16 +166,16 @@ const BlockIcon: FC<BlockIconProps> = (props) => {
             iconClassName,
           )}
         />
-      </div>
+      </span>
     )
   }
 
   return (
-    <div
+    <span
       className={cn(
         'flex items-center justify-center border-[0.5px] border-white/2 text-white',
         ICON_CONTAINER_CLASSNAME_SIZE_MAP[size],
-        pluginCategory ? '[container-type:size] shadow-none!' : ICON_CONTAINER_BG_COLOR_MAP[type],
+        pluginCategory ? '@container-size shadow-none!' : ICON_CONTAINER_BG_COLOR_MAP[type],
         className,
       )}
     >
@@ -194,11 +193,11 @@ const BlockIcon: FC<BlockIconProps> = (props) => {
       ) : (
         getIcon(type, cn(ICON_CLASSNAME_SIZE_MAP[size], iconClassName))
       )}
-    </div>
+    </span>
   )
 }
 
-export const VarBlockIcon: FC<BlockIconProps> = ({ type, className }) => {
+export const VarBlockIcon = ({ type, className }: BlockIconProps) => {
   return <>{getIcon(type, `w-3 h-3 ${className}`)}</>
 }
 

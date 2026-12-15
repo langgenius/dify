@@ -151,7 +151,7 @@ function CalendarPanel({
       {monthLabel}
       <span
         aria-hidden="true"
-        className={`${choosingMonth ? 'i-ri-arrow-up-s-line' : 'i-ri-arrow-down-s-line'} size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none`}
+        className={`${choosingMonth ? 'i-dify-ui-ri-arrow-up-s-line' : 'i-dify-ui-ri-arrow-down-s-line'} size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none`}
       />
     </Button>
   )

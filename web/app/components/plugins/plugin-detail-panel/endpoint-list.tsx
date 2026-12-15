@@ -4,8 +4,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
@@ -15,14 +14,14 @@ import { getErrorMessage } from '@/utils/error-message'
 import EndpointCard from './endpoint-card'
 import EndpointModal from './endpoint-modal'
 
-type Props = Readonly<{
+type Props = {
   detail: PluginDetail
-}>
+}
 
-type EndpointListContentProps = Readonly<{
+type EndpointListContentProps = {
   declaration: EndpointProviderDeclarationResponse
   detail: PluginDetail
-}>
+}
 
 const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) => {
   const { t } = useTranslation(['common', 'plugin'])
@@ -34,8 +33,7 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
       input: { query: { plugin_id: detail.plugin_id, page: 1, page_size: 100 } },
     }),
   )
-  const [isShowEndpointModal, { setTrue: showEndpointModal, setFalse: hideEndpointModal }] =
-    useBoolean(false)
+  const [isShowEndpointModal, setIsShowEndpointModal] = useState(false)
   const showSaveError = (error: unknown) => {
     toast.error(
       getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
@@ -44,7 +42,7 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
   const { mutate: createEndpoint, isPending } = useMutation(
     consoleQuery.workspaces.current.endpoints.post.mutationOptions({
       meta: { errorToast: false },
-      onSuccess: hideEndpointModal,
+      onSuccess: () => setIsShowEndpointModal(false),
       onError: showSaveError,
     }),
   )
@@ -96,7 +94,7 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
         </div>
         <IconButton
           aria-label={t(($) => $['detailPanel.endpointModalTitle'], { ns: 'plugin' })}
-          onClick={showEndpointModal}
+          onClick={() => setIsShowEndpointModal(true)}
           disabled={isPending}
           focusableWhenDisabled
         >
@@ -123,7 +121,7 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
       <EndpointModal
         open={isShowEndpointModal}
         settings={declaration.settings ?? []}
-        onCancel={hideEndpointModal}
+        onCancel={() => setIsShowEndpointModal(false)}
         onSaved={(body) =>
           createEndpoint({ body: { ...body, plugin_unique_identifier: pluginUniqueID } })
         }

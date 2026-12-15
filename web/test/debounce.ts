@@ -17,7 +17,9 @@ export async function runDebouncedUserInteraction(
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     await act(async () => interaction(user))
     await act(async () => vi.advanceTimersByTimeAsync(debounceMs + 1))
-    await act(async () => vi.advanceTimersByTimeAsync(0))
+    // Node/Sinon clamps setTimeout(cb, 0) (e.g. TanStack Query notifyManager) to 1ms,
+    // so advance 1ms before vi.useRealTimers() discards pending fake timers.
+    await act(async () => vi.advanceTimersByTimeAsync(1))
   } finally {
     try {
       configure({ asyncWrapper: originalAsyncWrapper })

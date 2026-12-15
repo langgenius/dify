@@ -1154,9 +1154,12 @@ describe('consoleQuery app mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.apps.starred.get.key(),
     })
-    // Recent apps and the quota refresh through the fallback, which is never awaited.
+    // Recent apps, quota, and log export results refresh through the fallback, which is never awaited.
     expect(invalidateQueries).toHaveBeenCalledTimes(2)
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['features'])
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual([
+      'features',
+      'workspaces.current.logExports',
+    ])
 
     invalidationResolvers.forEach((resolve) => resolve())
     await synchronization
@@ -1868,7 +1871,7 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(queryClient.getQueryData(composerQueryKey)).toEqual(savedComposerState)
   })
 
-  it('should clear deleted agent queries and declare tag catalogs for the fallback', async () => {
+  it('should clear deleted agent queries and declare tag catalogs and log export results for the fallback', async () => {
     const consoleQuery = await loadConsoleQuery()
     const queryClient = createQueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
@@ -1915,7 +1918,7 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.inviteOptions.get.key(),
     })
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['tags'])
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['tags', 'workspaces.current.logExports'])
     expect(queryClient.getQueryData(deletedAgentDetailQueryKey)).toBeUndefined()
     expect(queryClient.getQueryData(deletedAgentComposerQueryKey)).toBeUndefined()
     expect(queryClient.getQueryData(otherAgentDetailQueryKey)).toEqual(otherAgent)

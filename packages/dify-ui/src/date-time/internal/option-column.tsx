@@ -1,9 +1,9 @@
 'use client'
 
 import { useStableCallback } from '@base-ui/utils/useStableCallback'
-import { useTimeout } from '@base-ui/utils/useTimeout'
 import * as React from 'react'
 import { cn } from '../../cn'
+import { useTimeout } from '../../use-timeout'
 
 type OptionColumnProps = {
   label: string

@@ -1,6 +1,7 @@
 import type { NavigationEntry } from '../site/navigation'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { Link } from '@tanstack/react-router'
 import * as React from 'react'
 import { adjacentEntries, editUrl, entryLocation } from '../site/links'
@@ -41,13 +42,12 @@ async function copyMarkdown(url: string) {
 
 function useCopyPage(url: string) {
   const [state, setState] = React.useState<CopyState>('idle')
-  const timeoutRef = React.useRef<ReturnType<typeof setTimeout>>(undefined)
-  React.useEffect(() => () => clearTimeout(timeoutRef.current), [])
+  const resetTimeout = useTimeout()
 
   const copy = async () => {
-    clearTimeout(timeoutRef.current)
+    resetTimeout.clear()
     setState(await copyMarkdown(url))
-    timeoutRef.current = setTimeout(() => setState('idle'), 2000)
+    resetTimeout.start(2000, () => setState('idle'))
   }
 
   return { state, copy }
@@ -63,6 +63,18 @@ function PageActions({ entry }: { entry: NavigationEntry }) {
 
   return (
     <div className="-ms-2 mt-4 flex flex-wrap items-center gap-x-1 gap-y-1 print:hidden">
+      <a
+        href={url}
+        rel="alternate"
+        type="text/markdown"
+        className={cn(buttonVariants({ variant: 'ghost', size: 'small' }), pageActionClassName)}
+      >
+        <span
+          aria-hidden="true"
+          className="i-ri-markdown-line size-3.5 text-text-tertiary group-hover:text-text-secondary"
+        />
+        View as Markdown
+      </a>
       <Button
         variant="ghost"
         size="small"
@@ -84,18 +96,6 @@ function PageActions({ entry }: { entry: NavigationEntry }) {
       <span role="status" className="sr-only">
         {state === 'copied' ? 'Page copied as Markdown' : state === 'failed' ? 'Copy failed' : ''}
       </span>
-      <a
-        href={url}
-        rel="alternate"
-        type="text/markdown"
-        className={cn(buttonVariants({ variant: 'ghost', size: 'small' }), pageActionClassName)}
-      >
-        <span
-          aria-hidden="true"
-          className="i-ri-markdown-line size-3.5 text-text-tertiary group-hover:text-text-secondary"
-        />
-        View as Markdown
-      </a>
     </div>
   )
 }

@@ -569,3 +569,16 @@ def test_account_passport_environment_setting_overrides_edition(
     config = DifyConfig(_env_file=None)
     expected = edition == DeploymentEdition.CLOUD if value is None else value == "true"
     assert config.WEBAPP_ACCOUNT_PASSPORT_ENABLED is expected
+
+
+def test_mysql_engine_options_pin_read_committed_isolation() -> None:
+    config = _make_config(DB_TYPE="mysql")
+
+    assert config.SQLALCHEMY_ENGINE_OPTIONS["isolation_level"] == "READ COMMITTED"
+
+
+@pytest.mark.parametrize("db_type", ["postgresql", "oceanbase", "seekdb"])
+def test_non_mysql_engine_options_omit_isolation_level(db_type: str) -> None:
+    config = _make_config(DB_TYPE=db_type)
+
+    assert "isolation_level" not in config.SQLALCHEMY_ENGINE_OPTIONS

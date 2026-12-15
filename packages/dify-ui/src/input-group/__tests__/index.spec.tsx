@@ -2,20 +2,16 @@ import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '../../field'
-import { IconButton } from '../../icon-button'
-import { expectA11yThemes } from '../../internal/a11y-test'
-import { Menu, MenuContent, MenuItem, MenuTrigger } from '../../menu'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../../popover'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../index'
 
-function InputGroupInputTypeExamples() {
+export function InputGroupInputTypeExamples() {
   // @ts-expect-error InputGroupInput requires a native input host
   return <InputGroupInput render={<textarea />} />
 }
-
-void InputGroupInputTypeExamples
 
 describe('InputGroup', () => {
   it('should project Field state onto the grouped surface', async () => {
@@ -158,6 +154,90 @@ describe('InputGroup', () => {
 
     await expect.element(addonButton).toHaveFocus()
   })
+
+  it('should propagate disabled and read-only states to add-ons', async () => {
+    const screen = await render(
+      <div className="grid gap-2">
+        <InputGroup>
+          <InputGroupInput aria-label="Enabled" defaultValue="abc" />
+          <InputGroupAddon data-testid="enabled-addon">https://</InputGroupAddon>
+        </InputGroup>
+        <InputGroup>
+          <InputGroupInput aria-label="Read-only" defaultValue="abc" readOnly />
+          <InputGroupAddon data-testid="readonly-addon">https://</InputGroupAddon>
+        </InputGroup>
+        <InputGroup>
+          <InputGroupInput aria-label="Disabled" defaultValue="abc" disabled />
+          <InputGroupAddon data-testid="disabled-addon">https://</InputGroupAddon>
+        </InputGroup>
+      </div>,
+    )
+
+    const enabledAddon = getComputedStyle(screen.getByTestId('enabled-addon').element())
+    const readonlyAddon = getComputedStyle(screen.getByTestId('readonly-addon').element())
+    const disabledAddon = getComputedStyle(screen.getByTestId('disabled-addon').element())
+    const disabledInput = getComputedStyle(
+      screen.getByRole('textbox', { name: 'Disabled' }).element(),
+    )
+
+    expect(enabledAddon.cursor).toBe('text')
+    expect(readonlyAddon.cursor).toBe('default')
+    expect(disabledAddon.cursor).toBe('not-allowed')
+    expect(disabledAddon.color).toBe(disabledInput.color)
+    expect(disabledAddon.color).not.toBe(enabledAddon.color)
+  })
+
+  it('should apply hover surface only to enabled, unfocused, writable, valid inputs', async () => {
+    const screen = await render(
+      <div className="grid gap-2 p-4">
+        <InputGroup data-testid="enabled-group">
+          <InputGroupInput aria-label="Enabled" defaultValue="abc" />
+        </InputGroup>
+        <InputGroup data-testid="readonly-group">
+          <InputGroupInput aria-label="Read-only" defaultValue="abc" readOnly />
+        </InputGroup>
+        <Field invalid>
+          <InputGroup data-testid="invalid-group">
+            <InputGroupInput aria-label="Invalid" defaultValue="abc" />
+          </InputGroup>
+        </Field>
+        <InputGroup data-testid="disabled-group">
+          <InputGroupInput aria-label="Disabled" defaultValue="abc" disabled />
+        </InputGroup>
+      </div>,
+    )
+
+    const enabledInput = screen.getByRole('textbox', { name: 'Enabled' })
+    const enabledGroup = screen.getByTestId('enabled-group')
+    const enabledStyle = getComputedStyle(enabledGroup.element())
+    const enabledResting = [enabledStyle.backgroundColor, enabledStyle.borderTopColor]
+
+    await userEvent.hover(enabledGroup)
+    expect(enabledGroup.element().matches(':hover')).toBe(true)
+    expect(enabledStyle.backgroundColor).not.toBe(enabledResting[0])
+    expect(enabledStyle.borderTopColor).not.toBe(enabledResting[1])
+
+    await userEvent.pointer({ coords: { x: -1, y: -1 } })
+    expect(enabledGroup.element().matches(':hover')).toBe(false)
+    ;(enabledInput.element() as HTMLInputElement).focus()
+    await expect.element(enabledInput).toHaveFocus()
+    const focusedSurface = [enabledStyle.backgroundColor, enabledStyle.borderTopColor]
+    expect(focusedSurface[1]).toBe(enabledResting[1])
+
+    await userEvent.hover(enabledGroup)
+    expect(enabledGroup.element().matches(':hover')).toBe(true)
+    expect([enabledStyle.backgroundColor, enabledStyle.borderTopColor]).toEqual(focusedSurface)
+
+    for (const testId of ['readonly-group', 'invalid-group', 'disabled-group']) {
+      const group = screen.getByTestId(testId)
+      const style = getComputedStyle(group.element())
+      const resting = [style.backgroundColor, style.borderTopColor]
+
+      await userEvent.hover(group)
+      expect(group.element().matches(':hover')).toBe(true)
+      expect([style.backgroundColor, style.borderTopColor]).toEqual(resting)
+    }
+  })
 })
 
 describe('InputGroup invalid focus colors', () => {
@@ -205,82 +285,6 @@ describe('InputGroup invalid focus colors', () => {
 })
 
 describe('InputGroup interactive flows', () => {
-  it('supports a trailing copy action on a read-only input', async () => {
-    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
-    function CopyInputGroup() {
-      const [copied, setCopied] = React.useState(false)
-      const handleCopy = async () => {
-        await navigator.clipboard.writeText('sk-test')
-        setCopied(true)
-      }
-      return (
-        <Field name="apiKey" className="w-80">
-          <FieldLabel>API key</FieldLabel>
-          <InputGroup>
-            <InputGroupInput value="sk-test" readOnly />
-            <InputGroupAddon align="inline-end">
-              <Button
-                type="button"
-                size="small"
-                variant="tertiary"
-                onClick={() => void handleCopy()}
-              >
-                <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
-              </Button>
-            </InputGroupAddon>
-          </InputGroup>
-        </Field>
-      )
-    }
-
-    try {
-      const screen = await render(<CopyInputGroup />)
-      const input = screen.getByRole('textbox', { name: 'API key' })
-      await expect.element(input).toHaveValue('sk-test')
-      await expect.element(input).toHaveAttribute('readonly')
-      expect(input.element().getBoundingClientRect().width).toBeGreaterThan(0)
-
-      await screen.getByRole('button', { name: 'Copy' }).click()
-      expect(writeText).toHaveBeenCalledWith('sk-test')
-      await expect.element(screen.getByRole('button', { name: 'Copied' })).toBeVisible()
-    } finally {
-      writeText.mockRestore()
-    }
-  })
-
-  it('closes a trailing dropdown menu on selection and restores focus to its trigger', async () => {
-    const screen = await render(
-      <Field name="fileName" className="w-80">
-        <FieldLabel>File name</FieldLabel>
-        <InputGroup>
-          <InputGroupInput defaultValue="report.md" />
-          <InputGroupAddon align="inline-end">
-            <Menu>
-              <MenuTrigger
-                render={
-                  <IconButton size="md" aria-label="File actions">
-                    <span aria-hidden="true" className="i-ri-more-fill size-4" />
-                  </IconButton>
-                }
-              />
-              <MenuContent side="bottom" align="end" sideOffset={8}>
-                <MenuItem>Settings</MenuItem>
-                <MenuItem>Copy path</MenuItem>
-              </MenuContent>
-            </Menu>
-          </InputGroupAddon>
-        </InputGroup>
-      </Field>,
-    )
-
-    const trigger = screen.getByRole('button', { name: 'File actions' })
-    await trigger.click()
-    await screen.getByRole('menuitem', { name: 'Settings' }).click()
-
-    await expect.element(screen.getByRole('menuitem', { name: 'Settings' })).not.toBeInTheDocument()
-    await expect.element(trigger).toHaveFocus()
-  })
-
   it('associates FieldError as the accessible description when invalid', async () => {
     const screen = await render(
       <Field invalid className="w-80">

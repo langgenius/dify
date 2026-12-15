@@ -1,4 +1,5 @@
 import type { VarType } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -53,9 +54,7 @@ const ConditionCommonVariableSelector = ({
                     ns: 'workflowModels',
                   })}
                 </div>
-                <div className="flex h-5 shrink-0 items-center rounded-[5px] border border-divider-deep px-1.25 system-2xs-medium text-text-tertiary">
-                  {varType}
-                </div>
+                <Badge>{varType}</Badge>
               </>
             )}
           </div>

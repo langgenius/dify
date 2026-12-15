@@ -46,7 +46,8 @@ from libs.helper import EmailStr, UUIDStr, UUIDStrOrEmpty, alphanumeric, to_time
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType
 from services.entities.app_entities import SupportedAppType
-from services.entities.dsl_entities import CheckDependenciesResult, Import, ImportMode
+from services.entities.dsl_entities import CheckDependenciesResult, Import
+from services.entities.dsl_import_status import ImportMode
 from services.knowledge.entities.knowledge_entities import RetrievalModel
 from services.run_job import JobResult
 from services.workflow.graph_check import GraphIssue
@@ -248,22 +249,27 @@ class WorkspaceDetailResponse(BaseModel):
     created_at: str | None = None
 
 
+class DeviceFlowError(StrEnum):
+    """Device-flow error codes: the RFC 8628 ones plus Dify's own."""
+
+    UNSUPPORTED_CLIENT = "unsupported_client"
+    SLOW_DOWN = "slow_down"
+    EXPIRED_TOKEN = "expired_token"
+    AUTHORIZATION_PENDING = "authorization_pending"
+    ACCESS_DENIED = "access_denied"
+    APPROVAL_SUPERSEDED = "approval_superseded"
+    EXPIRED_OR_UNKNOWN = "expired_or_unknown"
+    ALREADY_RESOLVED = "already_resolved"
+    APPROVE_IN_PROGRESS = "approve_in_progress"
+    APPROVAL_OUTCOME_UNKNOWN = "approval_outcome_unknown"
+    STATE_LOST = "state_lost"
+
+
 class DeviceFlowErrorResponse(BaseModel):
     """RFC 8628-style device-flow error. These routes keep the OAuth ``{"error": code}`` shape
     instead of ``ErrorBody`` because device clients parse it."""
 
-    error: Literal[
-        "unsupported_client",
-        "slow_down",
-        "expired_token",
-        "authorization_pending",
-        "access_denied",
-        "expired_or_unknown",
-        "already_resolved",
-        "approve_in_progress",
-        "approval_outcome_unknown",
-        "state_lost",
-    ]
+    error: DeviceFlowError
 
 
 class DeviceCodeResponse(BaseModel):

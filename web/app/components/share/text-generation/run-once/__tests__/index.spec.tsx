@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react'
 import type { InputValueTypes } from '../../types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { fileUpload } from '@/app/components/base/file-uploader/utils'
@@ -6,7 +7,6 @@ import type { SiteInfo } from '@/models/share'
 import type { VisionSettings } from '@/types/app'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
@@ -114,7 +114,7 @@ const setup = (
   overrides: {
     promptConfig?: PromptConfig
     visionConfig?: VisionSettings
-    runControl?: React.ComponentProps<typeof RunOnce>['runControl']
+    runControl?: ComponentProps<typeof RunOnce>['runControl']
   } = {},
 ) => {
   const onInputsChange = vi.fn()

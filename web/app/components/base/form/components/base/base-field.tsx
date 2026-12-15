@@ -11,6 +11,7 @@ import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -25,18 +26,10 @@ import { useTranslation } from 'react-i18next'
 import { CheckboxList } from '@/app/components/base/checkbox-list'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { FormItemValidateStatusEnum, FormTypeEnum } from '@/app/components/base/form/types'
+import { secretInputProps } from '@/app/components/base/secret-input/secret-input-props'
 import { TextLink } from '@/app/components/base/text-link'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { triggerPluginDynamicOptionsQueryOptions } from '@/service/trigger-queries'
-
-const getExtraProps = (type: FormTypeEnum) => {
-  switch (type) {
-    case FormTypeEnum.secretInput:
-      return { type: 'password', autoComplete: 'off' }
-    default:
-      return { type: 'text' }
-  }
-}
 
 const getTranslatedContent = ({
   content,
@@ -291,7 +284,7 @@ const BaseField = ({
     onBlur: field.handleBlur,
     disabled,
     placeholder: translatedPlaceholder,
-    ...getExtraProps(formItemType),
+    ...(formItemType === FormTypeEnum.secretInput ? secretInputProps : {}),
   }
 
   const content = (
@@ -419,6 +412,7 @@ const BaseField = ({
                     }
                   </SelectValue>
                 )}
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent
                 className={cn('bg-components-panel-bg-blur', !isDynamicSelect && 'max-h-80')}

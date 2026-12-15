@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { FileDrop, FileDropTrigger } from '..'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
-import { expectA11yThemes } from '../../internal/a11y-test'
 
 const csv = (name = 'data.csv') => new File(['a,b'], name, { type: 'text/csv' })
 
@@ -605,7 +605,7 @@ it('ignores async directory expansion if unmounted or disabled before it resolve
 })
 
 describe('accessibility', () => {
-  it('has no axe violations across active, button trigger, and disabled states in light and dark themes', async () => {
+  it('has no axe violations across section, group, default div, and disabled patterns in light and dark themes', async () => {
     await expectA11yThemes(() => (
       <div className="flex w-96 flex-col gap-4">
         <FileDrop
@@ -616,16 +616,23 @@ describe('accessibility', () => {
         >
           <p className="system-sm-regular text-text-secondary">
             Drag and drop a CSV file here, or{' '}
-            <FileDropTrigger className="rounded-sm system-sm-medium text-text-accent hover:underline">
+            <FileDropTrigger
+              aria-describedby="csv-hint"
+              className="rounded-sm system-sm-medium text-text-accent hover:underline"
+            >
               browse
             </FileDropTrigger>
+          </p>
+          <p id="csv-hint" className="system-xs-regular text-text-tertiary">
+            CSV up to 15 MB.
           </p>
         </FileDrop>
 
         <FileDrop
           accept="image/*"
           onFileSelect={() => {}}
-          render={<section aria-label="Image upload area" />}
+          role="group"
+          aria-label="Image upload area"
           className="rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-5 py-6 text-center"
         >
           <p className="system-sm-regular text-text-secondary">Drop an image here to preview</p>
@@ -635,10 +642,24 @@ describe('accessibility', () => {
         </FileDrop>
 
         <FileDrop
+          accept=".pdf"
+          onFileSelect={() => {}}
+          className="rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-5 py-6 text-center"
+        >
+          <p id="pdf-hint" className="system-sm-regular text-text-secondary">
+            Drop a PDF package here
+          </p>
+          <FileDropTrigger render={<Button size="small" />} aria-describedby="pdf-hint">
+            Choose package
+          </FileDropTrigger>
+        </FileDrop>
+
+        <FileDrop
           accept=".csv"
           disabled
           onFileSelect={() => {}}
-          render={<section aria-label="Disabled upload area" />}
+          role="group"
+          aria-label="Disabled upload area"
           className="rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-5 py-6 text-center"
         >
           <p className="system-sm-regular text-text-secondary">

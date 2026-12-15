@@ -43,3 +43,6 @@ jobs:
 
       - name: Verify static output
         run: vp run test:static
+
+      - name: Export and verify packaged docs
+        run: vp run export:package-docs

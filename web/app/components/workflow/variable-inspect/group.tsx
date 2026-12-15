@@ -4,13 +4,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 // import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import {
-  RiArrowRightSLine,
-  RiDeleteBinLine,
-  RiFileList3Line,
-  RiLoader2Line,
-  // RiErrorWarningFill,
-} from '@remixicon/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
@@ -18,7 +11,7 @@ import VariableIconWithColor from '@/app/components/workflow/nodes/_base/compone
 import { VarInInspectType } from '@/types/workflow'
 import { useToolIconSources } from '../hooks/use-tool-icon'
 
-type Props = Readonly<{
+type Props = {
   nodeData?: NodeWithVar
   currentVar?: currentVarType
   varType: VarInInspectType
@@ -26,7 +19,7 @@ type Props = Readonly<{
   handleSelect: (state: any) => void
   handleView?: () => void
   handleClear?: () => void
-}>
+}
 
 const Group = ({
   nodeData,
@@ -113,12 +106,18 @@ const Group = ({
         >
           <div className="size-3 shrink-0">
             {nodeData?.isSingRunRunning && (
-              <RiLoader2Line className="size-3 animate-spin text-text-accent" aria-hidden />
+              <span
+                aria-hidden="true"
+                className="i-ri-loader-2-line size-3 animate-spin text-text-accent"
+              />
             )}
             {(!nodeData || !nodeData.isSingRunRunning) && visibleVarList.length > 0 && (
-              <RiArrowRightSLine
-                className={cn('size-3 text-text-tertiary', !isCollapsed && 'rotate-90')}
-                aria-hidden
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'i-ri-arrow-right-s-line size-3 text-text-tertiary',
+                  !isCollapsed && 'rotate-90',
+                )}
               />
             )}
           </div>
@@ -145,7 +144,7 @@ const Group = ({
                     aria-label={t(($) => $['debug.variableInspect.view'], { ns: 'workflowDebug' })}
                     onClick={handleView}
                   >
-                    <RiFileList3Line className="size-4" aria-hidden />
+                    <span aria-hidden="true" className="i-ri-file-list-3-line size-4" />
                   </IconButton>
                 }
               />
@@ -162,7 +161,7 @@ const Group = ({
                     })}
                     onClick={handleClear}
                   >
-                    <RiDeleteBinLine className="size-4" aria-hidden />
+                    <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                   </IconButton>
                 }
               />

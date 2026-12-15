@@ -8,10 +8,12 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useCallback, useId } from 'react'
@@ -55,14 +57,14 @@ export type ReasoningConfigValue = Record<
   }
 >
 
-type Props = Readonly<{
+type Props = {
   value: ReasoningConfigValue
   onChange: (val: ReasoningConfigValue) => void
   schemas: ToolFormSchema[]
   nodeOutputVars: NodeOutPutVar[]
   availableNodes: Node[]
   nodeId: string
-}>
+}
 
 export function ReasoningConfigForm({
   value,
@@ -268,8 +270,11 @@ export function ReasoningConfigForm({
                   handleValueChange(variable, type)(value)
                 }}
               >
-                <SelectTrigger className="h-8 grow">
-                  {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
+                <SelectTrigger className="grow">
+                  <SelectValue>
+                    {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US ?? ''}
+                  </SelectValue>
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {pickerProps.selectItems.map((item) => (

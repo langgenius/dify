@@ -18,6 +18,17 @@ const githubTree = 'https://github.com/langgenius/dify/tree/main/packages/dify-u
 
 const githubContent = 'https://github.com/langgenius/dify/blob/main/packages/dify-ui-docs/content'
 
+const npmPackage = 'https://www.npmjs.com/package/@langgenius/dify-ui'
+
+function npmVersionUrl(version: string) {
+  return `${npmPackage}/v/${encodeURIComponent(version)}`
+}
+
+const packageVersion: string =
+  typeof import.meta.env !== 'undefined' && typeof import.meta.env.VITE_DIFY_UI_VERSION === 'string'
+    ? import.meta.env.VITE_DIFY_UI_VERSION
+    : ''
+
 function isExternalHref(href: string) {
   return /^(?:https?:)?\/\//i.test(href)
 }
@@ -58,4 +69,14 @@ function editUrl(entry: Pick<NavigationEntry, 'section' | 'slug'>) {
   return `${githubContent}/${contentPath(entry)}`
 }
 
-export { adjacentEntries, editUrl, entryLocation, githubTree, isExternalHref, resolveDocHref }
+export {
+  adjacentEntries,
+  editUrl,
+  entryLocation,
+  githubTree,
+  isExternalHref,
+  npmPackage,
+  npmVersionUrl,
+  packageVersion,
+  resolveDocHref,
+}

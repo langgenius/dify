@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Checkbox } from '../../checkbox'
 import { CheckboxGroup } from '../../checkbox-group'
 import { Field, FieldItem, FieldLabel } from '../../field'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { Fieldset, FieldsetLegend } from '../index'
 
 describe('Fieldset', () => {

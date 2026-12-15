@@ -130,7 +130,9 @@ function ComboboxTrigger({ className, type = 'button', ...props }: ComboboxTrigg
   return (
     <BaseCombobox.Trigger
       type={type}
-      className={(state) => cn(focusRingClassName, resolveClassName(className, state))}
+      className={(state) =>
+        cn('group/combobox-trigger', focusRingClassName, resolveClassName(className, state))
+      }
       {...props}
     />
   )
@@ -278,7 +280,7 @@ function ComboboxClear({
       }
       {...props}
     >
-      {children ?? <span className="i-ri-close-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-close-line size-4" aria-hidden="true" />}
     </BaseCombobox.Clear>
   )
 }
@@ -304,22 +306,31 @@ function ComboboxInputTrigger({
       }
       {...props}
     >
-      {children ?? <span className="i-ri-arrow-down-s-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
     </BaseCombobox.Trigger>
   )
 }
 
 type ComboboxIconProps = BaseCombobox.Icon.Props
 
+/**
+ * An icon that indicates the trigger button opens a combobox popup.
+ * Renders a `<span>` element with a default chevron-down glyph; pass `children` to replace it.
+ */
 function ComboboxIcon({ className, children, ...props }: ComboboxIconProps) {
   return (
     <BaseCombobox.Icon
+      data-dify-combobox-icon=""
       className={(state) =>
-        cn('flex shrink-0 items-center text-text-tertiary', resolveClassName(className, state))
+        cn(
+          'flex shrink-0 items-center text-text-quaternary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none group-data-disabled/combobox-trigger:forced-colors:text-[GrayText]',
+          'group-data-popup-open/combobox-trigger:text-text-secondary group-[:hover:not([data-disabled],[data-readonly])]/combobox-trigger:text-text-secondary',
+          resolveClassName(className, state),
+        )
       }
       {...props}
     >
-      {children ?? <span className="i-ri-arrow-down-s-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
     </BaseCombobox.Icon>
   )
 }
@@ -409,6 +420,10 @@ function ComboboxItem<Value = unknown>({ className, ...props }: ComboboxItemProp
 
 type ComboboxItemTextProps = React.ComponentProps<'span'>
 
+/**
+ * The text label of an item, truncated to fit.
+ * Renders a `<span>` element.
+ */
 function ComboboxItemText({ className, ...props }: ComboboxItemTextProps) {
   return <span className={cn('min-w-0 grow truncate system-sm-medium', className)} {...props} />
 }
@@ -419,7 +434,7 @@ function ComboboxItemIndicator({ className, children, ...props }: ComboboxItemIn
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      {children ?? <span className="i-ri-check-line h-4 w-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-check-line h-4 w-4" aria-hidden="true" />}
     </BaseCombobox.ItemIndicator>
   )
 }
@@ -552,7 +567,7 @@ function ComboboxChipRemove({
       }
       {...props}
     >
-      {children ?? <span className="i-ri-close-line size-3" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-close-line size-3" aria-hidden="true" />}
     </BaseCombobox.ChipRemove>
   )
 }

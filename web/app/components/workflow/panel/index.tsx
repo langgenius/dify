@@ -1,5 +1,4 @@
-import type { FC } from 'react'
-import type { VersionHistoryPanelProps } from '@/app/components/workflow/panel/version-history-panel'
+import type { VersionHistoryPanelProps } from './version-history-panel'
 import dynamic from 'next/dynamic'
 import { memo, useCallback, useEffect } from 'react'
 import { useStore as useReactflow } from 'reactflow'
@@ -9,12 +8,9 @@ import { useStore } from '../store/workflow'
 import EnvPanel from './env-panel'
 import { getPreviewPanelMaxWidth } from './panel-width'
 
-const VersionHistoryPanel = dynamic(
-  () => import('@/app/components/workflow/panel/version-history-panel'),
-  {
-    ssr: false,
-  },
-)
+const VersionHistoryPanel = dynamic(() => import('./version-history-panel'), {
+  ssr: false,
+})
 
 export type PanelProps = {
   components?: {
@@ -70,7 +66,7 @@ const useResizeObserver = (callback: (width: number) => void) =>
     [callback],
   )
 
-const Panel: FC<PanelProps> = ({ components, versionHistoryPanelProps }) => {
+const Panel = ({ components, versionHistoryPanelProps }: PanelProps) => {
   const selectedNode = useReactflow(
     useShallow((s) => {
       const nodes = s.getNodes()

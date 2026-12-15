@@ -196,6 +196,33 @@ it('preserves storage and service import restrictions alongside transport restri
   }
 })
 
+it('rejects imports of retired service modules without blocking similarly named modules', () => {
+  const test = fixture()
+  try {
+    const result = test.lint(
+      [
+        "import { fetchDatasets } from '@/service/datasets'",
+        "import { fetchTools } from '@/service/tools'",
+        "import { fetchPlugins } from '@/service/plugins'",
+        "import { fetchIcons } from '@/service/plugins/icons'",
+        "import { legacy } from '../../service/datasets'",
+        "import type { Tool } from '@/service/tools'",
+        "import { usePlugins } from '@/service/use-plugins'",
+        "import { datasetPolicies } from '@/service/console/policies/datasets'",
+        "import { consoleQuery } from '@/service/console'",
+      ].join('\n'),
+      'web/app/components/feature.ts',
+    )
+    const lines = result.diagnostics.map((d) => d.labels[0]!.span.line)
+    expect(lines.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6])
+    // Sibling policy modules inside web/service keep their relative imports.
+    const policy = "import { workspacePluginPolicies } from './plugins'"
+    expect(test.lint(policy, 'web/service/console/policies/workspace.ts').diagnostics).toEqual([])
+  } finally {
+    test.close()
+  }
+})
+
 it('allows next-themes in web/features/theme while scoping rawHttpImports away from theme tests', () => {
   const test = fixture()
   try {

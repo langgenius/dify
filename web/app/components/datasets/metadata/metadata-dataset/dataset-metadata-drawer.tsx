@@ -1,6 +1,5 @@
 'use client'
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
-import type { FC } from 'react'
 import type { BuiltInMetadataItem, MetadataItemWithValueLength } from '../types'
 import {
   AlertDialog,
@@ -37,18 +36,16 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useHover } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CreateMetadataModal } from '@/app/components/datasets/metadata/metadata-dataset/create-metadata-modal'
 import { toast } from '@/app/notifications'
 import { getIconClassName } from '../utils/get-icon'
+import { CreateMetadataModal } from './create-metadata-modal'
 import Field from './field'
 
 const i18nPrefix = 'metadata.datasetMetadata'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   userMetadata: MetadataItemWithValueLength[]
   builtInMetadata: BuiltInMetadataItem[]
@@ -58,7 +55,7 @@ type Props = Readonly<{
   onAdd: (payload: BuiltInMetadataItem) => Promise<void> | void
   onRename: (payload: MetadataItemWithValueLength) => Promise<void> | void
   onRemove: (metaDataId: string) => Promise<void> | void
-}>
+}
 
 type ItemProps = {
   readonly?: boolean
@@ -67,7 +64,7 @@ type ItemProps = {
   onRename?: () => void
   onDelete?: () => Promise<void>
 }
-const Item: FC<ItemProps> = ({ readonly, disabled, payload, onRename, onDelete }) => {
+const Item = ({ readonly, disabled, payload, onRename, onDelete }: ItemProps) => {
   const { t } = useTranslation(['common', 'dataset'])
   const iconClassName = getIconClassName(payload.type)
 
@@ -75,8 +72,6 @@ const Item: FC<ItemProps> = ({ readonly, disabled, payload, onRename, onDelete }
     onRename?.()
   }, [onRename])
 
-  const deleteBtnRef = useRef<HTMLButtonElement>(null)
-  const isDeleteHovering = useHover(deleteBtnRef)
   const deleteActionsRef = useRef<AlertDialogActions>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const handleDelete = useCallback(async () => {
@@ -96,9 +91,10 @@ const Item: FC<ItemProps> = ({ readonly, disabled, payload, onRename, onDelete }
     <div
       key={payload.name}
       className={cn(
-        !readonly && !disabled && 'group/item cursor-pointer hover:shadow-xs',
+        !readonly &&
+          !disabled &&
+          'group/item cursor-pointer hover:shadow-xs has-[[data-delete-trigger]:focus-visible]:border-state-destructive-border has-[[data-delete-trigger]:focus-visible]:bg-state-destructive-hover has-[[data-delete-trigger]:hover]:border-state-destructive-border has-[[data-delete-trigger]:hover]:bg-state-destructive-hover',
         'rounded-md border border-components-panel-border-subtle bg-components-panel-on-panel-item-bg',
-        isDeleteHovering && 'border border-state-destructive-border bg-state-destructive-hover',
       )}
     >
       <div
@@ -137,9 +133,9 @@ const Item: FC<ItemProps> = ({ readonly, disabled, payload, onRename, onDelete }
               }}
             >
               <AlertDialogTrigger
-                ref={deleteBtnRef}
                 render={
                   <IconButton
+                    data-delete-trigger=""
                     aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
                     size="sm"
                     tone="destructive"
@@ -177,11 +173,15 @@ const Item: FC<ItemProps> = ({ readonly, disabled, payload, onRename, onDelete }
   )
 }
 
-const RenameMetadataDialogContent: FC<{
+const RenameMetadataDialogContent = ({
+  initialName,
+  onCancel,
+  onConfirm,
+}: {
   initialName: string
   onCancel: () => void
   onConfirm: (name: string) => Promise<void> | void
-}> = ({ initialName, onCancel, onConfirm }) => {
+}) => {
   const { t } = useTranslation(['common', 'dataset'])
   const [templeName, setTempleName] = useState(initialName)
 
@@ -221,7 +221,7 @@ const RenameMetadataDialogContent: FC<{
   )
 }
 
-const DatasetMetadataDrawer: FC<Props> = ({ open = true, onClose, ...rest }) => {
+const DatasetMetadataDrawer = ({ open = true, onClose, ...rest }: Props) => {
   return (
     <Drawer
       open={open}
@@ -254,7 +254,7 @@ function DatasetMetadataDrawerContent({
   onRename,
   onRemove,
 }: Omit<Props, 'open' | 'onClose'>) {
-  const builtInLabelId = React.useId()
+  const builtInLabelId = useId()
 
   const { t } = useTranslation(['common', 'dataset'])
   const [isShowRenameModal, setIsShowRenameModal] = useState(false)
@@ -389,4 +389,4 @@ function DatasetMetadataDrawerContent({
     </>
   )
 }
-export default React.memo(DatasetMetadataDrawer)
+export default memo(DatasetMetadataDrawer)

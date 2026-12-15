@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { Node } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
@@ -15,7 +14,7 @@ import SingleRunButton from './single-run-button'
 type NodeControlProps = Pick<Node, 'id' | 'data'> & {
   pluginInstallLocked?: boolean
 }
-const NodeControl: FC<NodeControlProps> = ({ id, data, pluginInstallLocked }) => {
+const NodeControl = ({ id, data, pluginInstallLocked }: NodeControlProps) => {
   const { handleNodeSelect } = useNodesInteractions()
   const { nodesReadOnly } = useNodesReadOnly()
   const workflowStore = useWorkflowStore()

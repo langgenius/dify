@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { HttpNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Switch } from '@langgenius/dify-ui/switch'
@@ -17,7 +16,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.http'
 
-const Panel: FC<NodePanelProps<HttpNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<HttpNodeType>) => {
   const { t } = useTranslation(['workflow', 'workflowIntegrations'])
 
   const {

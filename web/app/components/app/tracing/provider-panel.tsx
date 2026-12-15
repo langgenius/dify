@@ -3,6 +3,7 @@ import type { TraceAppConfigResponse } from '@dify/contracts/api/console/apps/ty
 import type { ReactNode } from 'react'
 import type { ConfigurableTracingProvider } from './providers'
 import type { NativeTracingResource } from './resource'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
@@ -132,9 +133,9 @@ export function TracingProviderCard({
         <div className="flex items-center">
           <span aria-hidden className={cn(tracingProviders[provider].panelIcon, 'h-6')} />
           {selected && (
-            <div className="ms-1 flex min-w-4.5 items-center justify-center rounded-[5px] bg-components-badge-bg-dimm px-1.25 py-0.75 system-2xs-medium-uppercase text-text-accent inset-ring-1 inset-ring-text-accent">
+            <Badge tone="accent" className="ms-1">
               {t(($) => $['tracing.inUse'])}
-            </div>
+            </Badge>
           )}
         </div>
         {actions}

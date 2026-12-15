@@ -1,7 +1,7 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
 
@@ -45,10 +45,10 @@ const statusDotSkeletonVariants = cva(
   },
 )
 
-type StatusDotVariants = VariantProps<typeof statusDotVariants>
+type StatusDotVariantProps = NonNullableVariantProps<typeof statusDotVariants>
 
-type StatusDotStatus = NonNullable<StatusDotVariants['status']>
-type StatusDotSize = NonNullable<StatusDotVariants['size']>
+type StatusDotStatus = NonNullable<StatusDotVariantProps['status']>
+type StatusDotSize = NonNullable<StatusDotVariantProps['size']>
 
 type DecorativeSpanProps = Omit<
   React.ComponentProps<'span'>,
@@ -97,6 +97,10 @@ function StatusDot({ className, status = 'success', size = 'medium', ...props }:
   )
 }
 
+/**
+ * A loading placeholder in the shape of a status dot, hidden from assistive technology.
+ * Renders a `<span>` element.
+ */
 function StatusDotSkeleton({ className, size = 'medium', ...props }: StatusDotSkeletonProps) {
   return (
     <span

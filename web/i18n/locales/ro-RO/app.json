@@ -237,6 +237,8 @@
   "newApp.foundResult": "{{count}} Rezultat",
   "newApp.foundResults": "{{count}} Rezultatele",
   "newApp.import": "Importa",
+  "newApp.importBelongsInAgents": "Acest fișier este un agent. Importă-l din Agenți.",
+  "newApp.importBelongsInStudio": "Această aplicație aparține de Studio. Importă-o din Studio.",
   "newApp.menu.agentDescription": "Chat în care modelul alege instrumentele, pentru cercetare, căutări de date sau sarcini cu mai mulți pași.",
   "newApp.menu.chatbotDescription": "O aplicație de chat creată printr-un prompt, fără canvas, pentru suport clienți, ajutor la scriere sau jocuri de rol.",
   "newApp.menu.chatflowDescription": "Menține o conversație, pentru un bot de asistență, întrebări despre documente sau un asistent de integrare.",
@@ -290,6 +292,8 @@
   "structOutput.structuredTip": "Ieșirile structurate sunt o caracteristică care asigură că modelul va genera întotdeauna răspunsuri care respectă schema JSON furnizată.",
   "studio.allApps": "Toate aplicațiile",
   "studio.filters.creators": "Creatori",
+  "studio.filters.publishStatus": "Stare publicare",
+  "studio.filters.publishStatusScope": "Doar pentru fluxuri de lucru și chatflow",
   "studio.filters.reset": "Resetați",
   "studio.filters.searchCreators": "Caută creator...",
   "studio.filters.types": "Tipuri",
@@ -434,6 +438,6 @@
   "types.all": "Toate",
   "types.chatbot": "Chatbot",
   "types.completion": "Finalizare",
-  "types.evaluationWorkflow": "Flux de evaluare",
+  "types.evaluationWorkflow": "Evaluator personalizat",
   "types.workflow": "Flux de lucru"
 }

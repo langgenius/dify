@@ -13,23 +13,23 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import CreatorsFilter from '@/app/components/apps/creators-filter'
+import Empty from '@/app/components/apps/empty'
 import { StudioListLink, StudioListNavigation } from '@/app/components/apps/list-navigation'
 import { useStudioListHref } from '@/app/components/apps/list-navigation-state'
+import { StudioListHeader } from '@/app/components/apps/studio-list-header'
 import { SearchInput } from '@/app/components/base/search-input'
+import { canAccessSnippets } from '@/app/components/snippets/utils/permission'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { snippetListInfiniteOptions } from '@/service/snippet-queries'
-import CreatorsFilter from '../apps/creators-filter'
-import Empty from '../apps/empty'
-import { StudioListHeader } from '../apps/studio-list-header'
-import { canAccessSnippets } from '../snippets/utils/permission'
 import SnippetCard from './components/snippet-card'
 import SnippetCreateButton from './components/snippet-create-button'
 import SnippetPublishStatusFilter from './components/snippet-publish-status-filter'
@@ -80,7 +80,7 @@ const SnippetList = () => {
     useSnippetsQuery()
   const { tagIDs, keywords, creatorIDs, publishStatus } = query
   const appsHref = useStudioListHref('/apps')
-  const debouncedKeywords = useDebounce(keywords, { wait: SNIPPET_LIST_SEARCH_DEBOUNCE_MS })
+  const debouncedKeywords = useDebouncedValue(keywords, SNIPPET_LIST_SEARCH_DEBOUNCE_MS)
   const containerRef = useRef<HTMLDivElement>(null)
   const anchorRef = useRef<HTMLDivElement>(null)
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)

@@ -1,7 +1,5 @@
 'use client'
 import type { PipelineDocument } from '@dify/contracts/api/console/rag/types.gen'
-import { RiBookOpenLine } from '@remixicon/react'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
@@ -40,7 +38,7 @@ const Processing = ({ batchId, documents }: ProcessingProps) => {
       <div className="w-2/5 pe-8 pt-22">
         <div className="flex w-82 flex-col gap-3 rounded-xl bg-background-section p-6">
           <div className="flex size-10 items-center justify-center rounded-[10px] bg-components-card-bg shadow-lg shadow-shadow-shadow-5">
-            <RiBookOpenLine className="size-5 text-text-accent" />
+            <span aria-hidden="true" className="i-ri-book-open-line size-5 text-text-accent" />
           </div>
           <div className="flex flex-col gap-y-2">
             <div className="system-xl-semibold text-text-secondary">

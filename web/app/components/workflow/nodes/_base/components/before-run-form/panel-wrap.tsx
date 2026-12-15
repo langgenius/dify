@@ -1,18 +1,17 @@
 'use client'
-import type { FC } from 'react'
-import { RiCloseLine } from '@remixicon/react'
-import * as React from 'react'
+import type { ReactNode } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const i18nPrefix = 'singleRun'
 
-type Props = Readonly<{
+type Props = {
   nodeName: string
   onHide: () => void
-  children: React.ReactNode
-}>
+  children: ReactNode
+}
 
-const PanelWrap: FC<Props> = ({ nodeName, onHide, children }) => {
+const PanelWrap = ({ nodeName, onHide, children }: Props) => {
   const { t } = useTranslation(['workflow', 'common'])
   return (
     <div className="absolute inset-0 z-10 rounded-2xl bg-background-overlay-alt">
@@ -29,7 +28,7 @@ const PanelWrap: FC<Props> = ({ nodeName, onHide, children }) => {
               onHide()
             }}
           >
-            <RiCloseLine className="size-4 text-text-tertiary" />
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
         </div>
         {children}
@@ -37,4 +36,4 @@ const PanelWrap: FC<Props> = ({ nodeName, onHide, children }) => {
     </div>
   )
 }
-export default React.memo(PanelWrap)
+export default memo(PanelWrap)

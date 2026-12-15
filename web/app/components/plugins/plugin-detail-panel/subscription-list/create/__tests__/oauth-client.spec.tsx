@@ -20,11 +20,11 @@ const requests = vi.hoisted(() => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   const prefix = 'workspaces.current.triggerProvider.byProvider'
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       [`${prefix}.oauth.client.post`]: requests.configure,
       [`${prefix}.oauth.client.delete`]: requests.remove,
       [`${prefix}.subscriptions.oauth.authorize.get`]: requests.authorize,

@@ -1,6 +1,6 @@
-import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { NodeActionsContextMenuContent } from './node-actions-menu/context-menu-content'
 import { useStore } from './store/workflow'
+import useNodes from './store/workflow/use-nodes'
 
 export function NodeContextmenu({ onClose }: { onClose: () => void }) {
   const nodes = useNodes()

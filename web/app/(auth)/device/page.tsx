@@ -13,12 +13,12 @@ import Link from '@/next/link'
 import { usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { deviceLookup } from '@/service/device-flow'
-import AuthorizeAccount from './components/authorize-account'
-import AuthorizeSSO from './components/authorize-sso'
-import Chooser from './components/chooser'
-import CodeInput from './components/code-input'
-import { classifyLookupError, ssoErrorCopy } from './utils/error-copy'
-import { isValidUserCode } from './utils/user-code'
+import AuthorizeAccount from './_components/authorize-account'
+import AuthorizeSSO from './_components/authorize-sso'
+import Chooser from './_components/chooser'
+import CodeInput from './_components/code-input'
+import { classifyLookupError, ssoErrorCopy } from './_utils/error-copy'
+import { isValidUserCode } from './_utils/user-code'
 
 type View =
   | { kind: 'code_entry' }

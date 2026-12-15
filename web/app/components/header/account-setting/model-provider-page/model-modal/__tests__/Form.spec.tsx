@@ -295,10 +295,56 @@ describe('Form', () => {
       />,
     )
     expect(screen.getByLabelText('Secret')).toHaveAttribute('type', 'password')
+    expect(screen.getByLabelText('Secret')).toHaveAttribute('autocomplete', 'new-password')
     expect(screen.getByLabelText('Secret')).toHaveValue('private')
-    expect(screen.getByRole('spinbutton', { name: 'Limit' })).toHaveValue(0)
-    expect(screen.getByRole('spinbutton', { name: 'Limit' })).toHaveAttribute('min', '0')
-    expect(screen.getByRole('spinbutton', { name: 'Limit' })).toHaveAttribute('max', '9')
+    expect(screen.getByRole('textbox', { name: 'Limit' })).toHaveValue('0')
+  })
+
+  it('clamps an out-of-range number to the schema range when the field loses focus', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(
+      <Harness
+        {...defaults}
+        onChange={onChange}
+        formSchemas={[
+          createNumberSchema({ variable: 'limit', label: createI18n('Limit'), min: 2, max: 6 }),
+        ]}
+      />,
+    )
+    const input = screen.getByRole('textbox', { name: 'Limit' })
+
+    await user.type(input, '1')
+    await user.tab()
+    expect(onChange).toHaveBeenLastCalledWith({ limit: '2' })
+    expect(input).toHaveValue('2')
+
+    await user.clear(input)
+    await user.type(input, '8')
+    await user.tab()
+    expect(onChange).toHaveBeenLastCalledWith({ limit: '6' })
+    expect(input).toHaveValue('6')
+  })
+
+  it('disables text, secret and number fields when read-only', () => {
+    render(
+      <Harness
+        {...defaults}
+        readonly
+        formSchemas={[
+          createTextSchema({ variable: 'name', label: createI18n('Model name') }),
+          createTextSchema({
+            variable: 'api_key',
+            label: createI18n('Key'),
+            type: FormTypeEnum.secretInput,
+          }),
+          createNumberSchema({ variable: 'limit', label: createI18n('Limit') }),
+        ]}
+      />,
+    )
+    expect(screen.getByLabelText('Model name')).toBeDisabled()
+    expect(screen.getByLabelText('Key')).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Limit' })).toBeDisabled()
   })
 
   it('resets dependent fields while preserving unrelated edits', async () => {

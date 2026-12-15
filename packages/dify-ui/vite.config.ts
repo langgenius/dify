@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { configDefaults, defineConfig, lazyPlugins } from 'vite-plus'
 import { playwright } from 'vite-plus/test/browser-playwright'
+import packageJson from './package.json' with { type: 'json' }
 
 const isCI = !!process.env.CI
 
@@ -11,7 +12,37 @@ function createTailwindPlugins() {
   })
 }
 
+const stylesheetExport = './styles.css'
+
+const packEntry = Object.fromEntries(
+  Object.entries(packageJson.exports)
+    .filter(([, source]) => /^\.\/src\/.+\.tsx?$/.test(source))
+    .map(([subpath, source]) => [`${subpath.slice(2)}/index`, source]),
+)
+
 export default defineConfig({
+  pack: {
+    entry: packEntry,
+    unbundle: true,
+    platform: 'browser',
+    dts: true,
+    exports: {
+      devExports: true,
+      customExports: (exports, { isPublish }) => ({
+        ...exports,
+        [stylesheetExport]: isPublish ? './dist/styles/styles.css' : './src/styles/styles.css',
+      }),
+    },
+    copy: [
+      { from: 'src/styles/*.css', to: 'dist/styles' },
+      { from: 'src/themes/*.css', to: 'dist/themes' },
+    ],
+    inputOptions: {
+      checks: { moduleLevelDirective: false },
+    },
+    publint: { level: 'suggestion' },
+    attw: { profile: 'esm-only', level: 'error', excludeEntrypoints: [stylesheetExport] },
+  },
   plugins: lazyPlugins(async () => {
     const { default: react } = await import('@vitejs/plugin-react')
     return [react()]
@@ -33,7 +64,8 @@ export default defineConfig({
       '**/packages/dify-ui/vitest.css',
       '**/packages/dify-ui/vitest.visual.css',
       '**/packages/dify-ui/vitest.visual.setup.ts',
-      '**/packages/dify-ui/src/{styles,themes,plugins}/**',
+      '**/packages/dify-ui/vitest.icons.ts',
+      '**/packages/dify-ui/src/{styles,themes}/**',
     ],
     browser: {
       enabled: true,
@@ -56,7 +88,10 @@ export default defineConfig({
           name: 'unit',
           globals: true,
           setupFiles: ['./vitest.setup.ts'],
-          include: ['src/**/__tests__/**/*.spec.{ts,tsx}'],
+          include: [
+            'src/**/__tests__/**/*.spec.{ts,tsx}',
+            'test-utils/**/__tests__/**/*.spec.{ts,tsx}',
+          ],
           exclude: [...configDefaults.exclude, '**/*.visual.spec.{ts,tsx}'],
           browser: {
             trace: {

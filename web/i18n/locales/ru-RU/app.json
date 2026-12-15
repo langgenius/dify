@@ -238,6 +238,8 @@
   "newApp.foundResult": "{{count}} Результат",
   "newApp.foundResults": "{{count}} Результаты",
   "newApp.import": "Импорт",
+  "newApp.importBelongsInAgents": "Этот файл — агент. Импортируйте его в разделе «Агенты».",
+  "newApp.importBelongsInStudio": "Это приложение относится к разделу «Студия». Импортируйте его там.",
   "newApp.menu.agentDescription": "Чат, в котором модель выбирает инструменты, для исследований, поиска данных или многоэтапных задач.",
   "newApp.menu.chatbotDescription": "Чат-приложение на основе промпта без холста, для поддержки клиентов, помощи с текстами или ролевых диалогов.",
   "newApp.menu.chatflowDescription": "Поддерживает диалог: бот поддержки, ответы на вопросы по документам или помощник для новых пользователей.",
@@ -291,6 +293,8 @@
   "structOutput.structuredTip": "Структурированные выходные данные — это функция, которая гарантирует, что модель всегда будет генерировать ответы, соответствующие вашей предоставленной JSON-схеме.",
   "studio.allApps": "Все приложения",
   "studio.filters.creators": "Создатели",
+  "studio.filters.publishStatus": "Статус публикации",
+  "studio.filters.publishStatusScope": "Только для workflow и chatflow",
   "studio.filters.reset": "Перезагрузить",
   "studio.filters.searchCreators": "Создатель поиска...",
   "studio.filters.types": "Типы",
@@ -435,6 +439,6 @@
   "types.all": "Все",
   "types.chatbot": "Чат-бот",
   "types.completion": "Завершение",
-  "types.evaluationWorkflow": "Процесс оценки",
+  "types.evaluationWorkflow": "Пользовательский оценщик",
   "types.workflow": "Рабочий процесс"
 }

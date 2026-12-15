@@ -1,6 +1,7 @@
+import type { ComponentProps } from 'react'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
+import { createElement } from 'react'
 import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { toast } from '@/app/notifications'
 import { ChatVarType } from '../../type'
@@ -20,12 +21,12 @@ vi.mock('@/app/notifications', async (importOriginal) => ({
   },
 }))
 
-const renderVariableModal = (props?: Partial<React.ComponentProps<typeof VariableModal>>) => {
+const renderVariableModal = (props?: Partial<ComponentProps<typeof VariableModal>>) => {
   const onClose = vi.fn()
   const onSave = vi.fn()
 
   const result = renderWorkflowComponent(
-    React.createElement(VariableModal, {
+    createElement(VariableModal, {
       onClose,
       onSave,
       ...props,

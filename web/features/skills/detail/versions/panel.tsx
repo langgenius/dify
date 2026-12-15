@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -286,9 +287,9 @@ function VersionRow({
                   {versionTitle}
                 </span>
                 {version.is_latest && (
-                  <span className="shrink-0 rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent-secondary">
+                  <Badge tone="accent" size="xs">
                     {t(($) => $['skillManagement.detail.latest'])}
-                  </span>
+                  </Badge>
                 )}
               </span>
               {version.publish_note && (

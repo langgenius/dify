@@ -1,4 +1,4 @@
-import type { ComponentPropsWithRef } from 'react'
+import type { ComponentProps } from 'react'
 import type {
   Credential,
   CustomConfigurationModelFixedFields,
@@ -48,7 +48,7 @@ const AddCredentialInLoadBalancing = ({
   const notAllowCustomCredential = provider.allow_custom_token === false
 
   const renderTrigger = useCallback(
-    (open: boolean, triggerProps: ComponentPropsWithRef<'button'>) => {
+    (open: boolean, triggerProps: ComponentProps<'button'>) => {
       const Item = (
         <button
           {...triggerProps}

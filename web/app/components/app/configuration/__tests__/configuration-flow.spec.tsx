@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import Cookies from 'js-cookie'
 import * as reactI18next from 'react-i18next'
 import { onTestFinished } from 'vite-plus/test'
-import CommonLayoutError from '@/app/(commonLayout)/error'
+import ConsoleError from '@/app/(console)/error'
 import ErrorBoundary from '@/app/components/base/error-boundary'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import { DETAIL_SIDEBAR_COOKIE_NAME } from '@/app/components/detail-sidebar/cookie'
@@ -205,7 +205,7 @@ function setup({ app = createApp() }: { app?: ReturnType<typeof createApp> } = {
   renderWithConsoleQuery(
     <UrlState>
       <EventEmitterContextProvider>
-        <ErrorBoundary fallback={(error) => <CommonLayoutError error={error} retry={() => {}} />}>
+        <ErrorBoundary fallback={(error) => <ConsoleError error={error} retry={() => {}} />}>
           <Configuration />
         </ErrorBoundary>
         <AppToaster />

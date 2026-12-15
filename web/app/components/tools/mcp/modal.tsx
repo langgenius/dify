@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import type { AppIconType } from '@/types/app'
@@ -75,7 +74,7 @@ type MCPModalContentProps = {
   onHide: () => void
 }
 
-const MCPModalContent: FC<MCPModalContentProps> = ({ data, onConfirm, onHide }) => {
+const MCPModalContent = ({ data, onConfirm, onHide }: MCPModalContentProps) => {
   const { t } = useTranslation(['common', 'tools'])
   const serverUrlInputId = useId()
   const nameInputId = useId()
@@ -369,7 +368,7 @@ const MCPModalContent: FC<MCPModalContentProps> = ({ data, onConfirm, onHide }) 
  * Uses a keyed inner component to ensure form state resets when switching
  * between create mode and edit mode with different data.
  */
-const MCPModal: FC<DuplicateAppModalProps> = ({ data, show, onConfirm, onHide }) => {
+const MCPModal = ({ data, show, onConfirm, onHide }: DuplicateAppModalProps) => {
   // Use data ID as key to reset form state when switching between items
   const formKey = data?.id ?? 'create'
 

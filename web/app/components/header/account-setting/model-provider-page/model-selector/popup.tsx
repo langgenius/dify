@@ -7,6 +7,7 @@ import type {
   ModelSelectorValue,
 } from './types'
 import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
+import { Badge } from '@langgenius/dify-ui/badge'
 import {
   createPreviewCardHandle,
   PreviewCard,
@@ -21,13 +22,12 @@ import useWorkspacePluginInstallPermission from '@/app/components/plugins/instal
 import { PluginCategoryEnum, TaskStatus } from '@/app/components/plugins/types'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useMarketplace } from '@/features/marketplace/client'
+import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { renderI18nObject } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
 import { CustomConfigurationStatusEnum, ModelFeatureEnum, ModelTypeEnum } from '../declarations'
 import { useLanguage } from '../hooks'
-import ModelBadge from '../model-badge'
 import ModelIcon from '../model-icon'
 import CreditsExhaustedAlert from '../provider-added-card/model-auth-dropdown/credits-exhausted-alert'
 import { useTrialCredits } from '../provider-added-card/use-trial-credits'
@@ -147,7 +147,7 @@ function Popup({
       if (!org || !name) return
       setInstallingProvider(key)
       try {
-        const pluginInfo = await fetchPluginInfoFromMarketPlace({ org, name })
+        const pluginInfo = await fetchMarketplacePluginDetail({ org, name })
         const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
         if (!uniqueIdentifier) return
         const { all_installed, task_id } = await installPackageFromMarketPlace({
@@ -378,16 +378,12 @@ function ModelSelectorPreviewCard({
           </div>
         </div>
         <div className="flex flex-wrap gap-1">
-          {!!modelItem.model_type && (
-            <ModelBadge>{modelTypeFormat(modelItem.model_type)}</ModelBadge>
-          )}
+          {!!modelItem.model_type && <Badge>{modelTypeFormat(modelItem.model_type)}</Badge>}
           {!!modelItem.model_properties.mode && (
-            <ModelBadge>
-              {(modelItem.model_properties.mode as string).toLocaleUpperCase()}
-            </ModelBadge>
+            <Badge>{(modelItem.model_properties.mode as string).toLocaleUpperCase()}</Badge>
           )}
           {!!modelItem.model_properties.context_size && (
-            <ModelBadge>{sizeFormat(modelItem.model_properties.context_size as number)}</ModelBadge>
+            <Badge>{sizeFormat(modelItem.model_properties.context_size as number)}</Badge>
           )}
         </div>
         {modelTypesWithCapabilities.includes(modelItem.model_type as ModelTypeEnum) &&

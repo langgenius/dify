@@ -1,18 +1,18 @@
-import type { FC } from 'react'
 import type { LLMNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useLayoutEffect, useRef } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -46,7 +46,7 @@ const getModelSelectionKey = (
 ) =>
   `${source}:${environmentVariableName}:${provider}:${modelName}:${JSON.stringify(completionParams)}`
 
-const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
   const { t } = useTranslation(['common', 'workflow', 'modelProvider', 'workflowModels'])
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const {
@@ -237,10 +237,12 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
               >
                 <SelectTrigger
                   aria-label={t(($) => $[`${i18nPrefix}.model`], { ns: 'workflowModels' })}
-                  className="w-full"
                 >
-                  {selectedEnvironmentVariableName ??
-                    t(($) => $['nodes.common.typeSwitch.variable'], { ns: 'workflow' })}
+                  <SelectValue>
+                    {selectedEnvironmentVariableName ??
+                      t(($) => $['nodes.common.typeSwitch.variable'], { ns: 'workflow' })}
+                  </SelectValue>
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {llmEnvironmentVariables.map((variable) => (
@@ -390,4 +392,4 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

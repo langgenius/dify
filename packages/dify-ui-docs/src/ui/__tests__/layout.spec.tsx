@@ -10,6 +10,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { npmPackage, packageVersion } from '../../site/links'
 import { findNavigationEntry } from '../../site/navigation'
 import { DocsMain, DocsShell } from '../layout'
 import { PageActions } from '../page-chrome'
@@ -94,6 +95,11 @@ describe('DocsShell layout', () => {
       0,
     )
     expect(textRect(sideActive).left).toBeCloseTo(logo.getBoundingClientRect().left, 0)
+
+    const npmLink = page.getByRole('link', { name: `npm ${packageVersion} package` })
+    await expect.element(npmLink).toBeVisible()
+    await expect.element(npmLink).toHaveAttribute('href', npmPackage)
+    expect(npmLink.element().textContent).toContain(packageVersion)
   })
 
   it('keeps SideNav item pills and long TOC labels clear of their scrollbars', async () => {
@@ -132,6 +138,61 @@ describe('DocsShell layout', () => {
         textRect(link).right + 12,
       )
     }
+  })
+
+  it('skips navigation into main without letting main capture pointer focus from inputs', async () => {
+    await page.viewport(1440, 720)
+    const rootRoute = createRootRoute({
+      component: () => (
+        <div id="app" className="h-dvh overflow-y-auto">
+          <DocsShell>
+            <Outlet />
+          </DocsShell>
+        </div>
+      ),
+    })
+    const pageRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/$section/$slug',
+      component: () => (
+        <DocsMain>
+          <article className="docs-prose pt-8 pb-24 lg:pt-12">
+            <h1 tabIndex={-1}>Input</h1>
+            <button type="button">Copy page</button>
+            <div data-docs-demo="" className="flex min-h-40 items-center justify-center p-10">
+              <input aria-label="App name" />
+            </div>
+          </article>
+        </DocsMain>
+      ),
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([pageRoute]),
+      history: createMemoryHistory({ initialEntries: ['/components/input'] }),
+    })
+    await router.load()
+    const screen = await render(<RouterProvider router={router} />)
+
+    const main = screen.getByRole('main')
+    const skipLink = screen.getByRole('link', { name: 'Skip to content' })
+    const copyButton = screen.getByRole('button', { name: 'Copy page' })
+    const input = screen.getByRole('textbox', { name: 'App name' })
+
+    await expect.element(main).not.toHaveAttribute('tabindex')
+
+    await userEvent.tab()
+    await expect.element(skipLink).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.tab()
+    await expect.element(copyButton).toHaveFocus()
+
+    await input.click()
+    await expect.element(input).toHaveFocus()
+
+    const demo = screen.container.querySelector<HTMLElement>('[data-docs-demo]')!
+    await userEvent.click(demo, { position: { x: 12, y: 80 } })
+    await expect.element(input).not.toHaveFocus()
+    expect(document.activeElement).not.toBe(main.element())
   })
 })
 
@@ -174,5 +235,33 @@ describe('PageActions', () => {
     await expect.element(screen.getByRole('status')).toHaveTextContent('Page copied as Markdown')
     expect(copied).toBe('# Menu')
     expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('places View as Markdown before Copy page and keeps its position stable when copied', async () => {
+    await page.viewport(1280, 720)
+    const entry = findNavigationEntry('components', 'button')!
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('# Button'))
+    vi.spyOn(navigator.clipboard, 'write').mockResolvedValue()
+
+    const screen = await render(<PageActions entry={entry} />)
+    await document.fonts.ready
+
+    const markdownLink = screen.getByRole('link', { name: 'View as Markdown' })
+    const copyButton = screen.getByRole('button', { name: 'Copy page' })
+
+    const markdownRectBefore = markdownLink.element().getBoundingClientRect()
+    const copyRectBefore = copyButton.element().getBoundingClientRect()
+    expect(
+      markdownLink.element().compareDocumentPosition(copyButton.element()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(markdownRectBefore.right).toBeLessThanOrEqual(copyRectBefore.left)
+
+    await userEvent.click(copyButton)
+    await expect.element(screen.getByRole('button', { name: 'Copied' })).toBeVisible()
+
+    const markdownRectAfter = markdownLink.element().getBoundingClientRect()
+    expect(markdownRectAfter.left).toBe(markdownRectBefore.left)
+    expect(markdownRectAfter.right).toBe(markdownRectBefore.right)
   })
 })

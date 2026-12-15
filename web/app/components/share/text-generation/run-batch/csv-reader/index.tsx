@@ -1,17 +1,15 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
-import * as React from 'react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { readString } from 'react-papaparse'
 
-type Props = Readonly<{
+type Props = {
   onParsed: (data: string[][]) => void
-}>
+}
 
-const CSVReader: FC<Props> = ({ onParsed }) => {
+const CSVReader = ({ onParsed }: Props) => {
   const { t } = useTranslation(['share', 'common', 'datasetCreation'])
   const [acceptedFile, setAcceptedFile] = useState<File>()
   const errorId = useId()
@@ -115,4 +113,4 @@ const CSVReader: FC<Props> = ({ onParsed }) => {
   )
 }
 
-export default React.memo(CSVReader)
+export default memo(CSVReader)

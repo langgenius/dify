@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { BuiltInMetadataItem, MetadataItemInBatchEdit, MetadataItemWithEdit } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
@@ -16,8 +15,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useMutation } from '@tanstack/react-query'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -28,7 +26,7 @@ import AddedMetadataItem from './add-row'
 import EditMetadataBatchItem from './edit-row'
 
 const i18nPrefix = 'metadata.batchEditMetadata'
-type Props = Readonly<{
+type Props = {
   open?: boolean
   datasetId: string
   documentNum: number
@@ -40,8 +38,8 @@ type Props = Readonly<{
   ) => void
   onHide: () => void
   onShowManage: () => void
-}>
-const EditMetadataBatchModal: FC<Props> = ({ open = true, onHide, ...rest }) => {
+}
+const EditMetadataBatchModal = ({ open = true, onHide, ...rest }: Props) => {
   return (
     <Dialog
       open={open}
@@ -65,7 +63,7 @@ function EditMetadataBatchModalContent({
   onHide,
   onShowManage,
 }: Omit<Props, 'open'>) {
-  const applyToAllLabelId = React.useId()
+  const applyToAllLabelId = useId()
 
   const { t } = useTranslation(['common', 'dataset'])
   const [templeList, setTempleList] = useState<MetadataItemWithEdit[]>(list)
@@ -231,4 +229,4 @@ function EditMetadataBatchModalContent({
     </>
   )
 }
-export default React.memo(EditMetadataBatchModal)
+export default memo(EditMetadataBatchModal)

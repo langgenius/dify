@@ -7,7 +7,7 @@ import {
   ProgressTrack,
   ProgressValue,
 } from '..'
-import { describeVisual } from '../../internal/visual-test'
+import { describeVisual } from '../../../test-utils/visual-test'
 
 const COLORS = ['gray', 'white', 'blue', 'warning', 'error'] as const
 const SIZES = ['small', 'medium', 'large'] as const

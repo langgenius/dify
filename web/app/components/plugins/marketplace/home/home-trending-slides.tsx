@@ -28,7 +28,7 @@ import {
 } from '@/features/marketplace/links'
 import Link from '@/next/link'
 import { useRouter } from '@/next/navigation'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
+import { marketplaceClient } from '@/service/marketplace'
 import { resolveEmoji } from '@/utils/emoji'
 import {
   rememberMarketplaceSiteReferrer,
@@ -385,7 +385,8 @@ function CloudRecommendPluginCard({
           setOpen(true)
           if (plugin.latest_package_identifier) return
 
-          void fetchPluginInfoFromMarketPlace({ org: plugin.org, name: plugin.name })
+          void marketplaceClient
+            .pluginDetail({ params: { organization: plugin.org, pluginName: plugin.name } })
             .then((response) => {
               const info = response.data.plugin
               setPlugin((current) => ({

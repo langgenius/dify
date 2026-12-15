@@ -1,7 +1,6 @@
-import type { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import type { LexicalEditor } from 'lexical'
 import type { ComponentProps } from 'react'
-import type { EventEmitterValue } from '@/context/event-emitter'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { CodeNode } from '@lexical/code-core'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -356,7 +355,6 @@ describe('PromptEditorContent', () => {
                   true,
                   nextOutputs,
                   initialOnChange,
-                  undefined,
                   false,
                   true,
                 )

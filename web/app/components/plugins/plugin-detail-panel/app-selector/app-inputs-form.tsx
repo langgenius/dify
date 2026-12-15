@@ -3,10 +3,12 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useCallback, useId } from 'react'
@@ -21,12 +23,12 @@ const toAppInputFile = (file: FileEntity): FileEntity => {
   return persistedFile
 }
 
-type Props = Readonly<{
+type Props = {
   inputsForms: any[]
   inputs: Record<string, any>
   inputsRef: any
   onFormChange: (value: Record<string, any>) => void
-}>
+}
 const AppInputsForm = ({ inputsForms, inputs, inputsRef, onFormChange }: Props) => {
   const { t } = useTranslation(['workflow'])
   const baseId = useId()
@@ -86,8 +88,9 @@ const AppInputsForm = ({ inputsForms, inputs, inputsRef, onFormChange }: Props) 
           value={selectedOption?.value ?? null}
           onValueChange={(value) => value && handleFormChange(variable, value)}
         >
-          <SelectTrigger aria-labelledby={labelId} className="w-full">
-            {selectedOption?.name ?? label}
+          <SelectTrigger aria-labelledby={labelId}>
+            <SelectValue>{selectedOption?.name ?? label}</SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {selectOptions.map((option) => (

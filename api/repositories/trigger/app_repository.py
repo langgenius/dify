@@ -210,7 +210,9 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
                             WorkflowWebhookTrigger.app_id == app_id,
                             WorkflowWebhookTrigger.node_id.in_(webhook_node_ids),
                         )
-                    ).all()
+                    )
+                    .tuples()
+                    .all()
                 )
             return tuple(
                 _trigger_record(

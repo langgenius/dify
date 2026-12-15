@@ -117,7 +117,7 @@ function Switch({
       <BaseSwitch.Thumb className={switchThumbVariants({ size })} />
       {loading && (size === 'md' || size === 'lg') ? (
         <span className={switchSpinnerVariants({ size })} aria-hidden="true">
-          <i className="i-ri-loader-2-line size-full animate-spin text-text-tertiary motion-reduce:animate-none" />
+          <i className="i-dify-ui-ri-loader-2-line size-full animate-spin text-text-tertiary motion-reduce:animate-none" />
         </span>
       ) : null}
     </BaseSwitch.Root>
@@ -145,6 +145,10 @@ const switchSkeletonVariants = cva('bg-text-quaternary opacity-20', {
 type SwitchSkeletonProps = React.ComponentProps<'div'> &
   NonNullableVariantProps<typeof switchSkeletonVariants>
 
+/**
+ * A loading placeholder in the shape of a switch.
+ * Renders a `<div>` element.
+ */
 function SwitchSkeleton({ size = 'md', className, ...props }: SwitchSkeletonProps) {
   return <div className={cn(switchSkeletonVariants({ size }), className)} {...props} />
 }

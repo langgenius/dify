@@ -5085,7 +5085,7 @@ export type PostCompletionMessagesErrors = {
     | ErrorResponse
   401: ErrorResponse
   403: DeploymentSuspendedError | ErrorResponse
-  429: ErrorResponse
+  429: RateLimitError | ErrorResponse
   500: ErrorResponse
   503: ServiceUnavailableError | ErrorResponse
   default: ErrorResponse

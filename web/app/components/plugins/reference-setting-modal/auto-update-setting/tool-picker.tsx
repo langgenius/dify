@@ -1,11 +1,10 @@
 'use client'
-import type { FC } from 'react'
+import type { ReactNode } from 'react'
 import type { ActivePluginType } from '../../marketplace/constants'
 import type { PluginCategoryEnum } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
-import { Suspense, useMemo, useState } from 'react'
+import { isValidElement, memo, Suspense, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { PluginSearchInput } from '@/app/components/plugins/plugin-search-input'
@@ -15,23 +14,23 @@ import { PluginSource } from '../../types'
 import NoDataPlaceholder from './no-data-placeholder'
 import ToolItem from './tool-item'
 
-type Props = Readonly<{
-  trigger: React.ReactNode
+type Props = {
+  trigger: ReactNode
   value: string[]
   onChange: (value: string[]) => void
   isShow: boolean
   onShowChange: (isShow: boolean) => void
   integrationCategory?: PluginCategoryEnum
-}>
+}
 
-const ToolPicker: FC<Props> = ({
+const ToolPicker = ({
   trigger,
   value,
   onChange,
   isShow,
   onShowChange,
   integrationCategory,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['plugin'])
 
   const allTabs = [
@@ -104,7 +103,7 @@ const ToolPicker: FC<Props> = ({
 
   const noData = <NoDataPlaceholder className="h-99" noPlugins={!query} />
 
-  const resolvedTrigger = React.isValidElement(trigger) ? trigger : <div>{trigger}</div>
+  const resolvedTrigger = isValidElement(trigger) ? trigger : <div>{trigger}</div>
 
   return (
     <Popover open={isShow} onOpenChange={onShowChange}>
@@ -156,4 +155,4 @@ const ToolPicker: FC<Props> = ({
   )
 }
 
-export default React.memo(ToolPicker)
+export default memo(ToolPicker)

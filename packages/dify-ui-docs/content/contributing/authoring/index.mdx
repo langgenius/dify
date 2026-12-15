@@ -21,6 +21,14 @@ Use namespace imports for `react-dom`, `react-dom/client`, and `react-dom/server
 
 Define named components with function declarations or function expressions. Arrow functions remain appropriate for event handlers and render props. Name function expressions when JavaScript cannot infer their name. Use `event` or `error` instead of `e`.
 
+## Icons
+
+Component icons use `i-dify-ui-<collection>-<name>` classes, such as `i-dify-ui-ri-close-line`, written as complete class strings. `vp run gen:icons` regenerates `src/styles/icons.css` from the classes in component source, and autofix runs it on pull requests. Icons in tests and demos stand in for application markup and keep the application's own classes.
+
+## Releases
+
+The npm package is built from source with `vp pack`, which generates `publishConfig.exports` from `package.json#exports`; CI fails when the committed `package.json` is out of step, and running `vp pack` updates it. Before packing for npm, `prepack` also builds `packages/dify-ui-docs` and exports the consumer Markdown documentation (excluding `contributing/`) into `docs/` with package-relative links. A release is a pull request that raises `version` in `package.json` and adds the version's section to `CHANGELOG.md` in this package. Merging it runs the Dify UI Release workflow, which stages the version with `vp pm stage publish` through npm trusted publishing with provenance; it goes live once a maintainer approves it on npmjs.com. A local fallback is `vp pm publish` from `main`; `npm publish` in the package directory skips `catalog:` ranges and `publishConfig`.
+
 ## Subpaths and names
 
 Every public primitive needs a matching `package.json#exports` subpath. Import relatively between package components; consumers import only through public subpaths.
@@ -69,7 +77,7 @@ Add surrounding layout or sibling controls only when removing them would leave t
 
 Give each example a single non-redundant question and enough data or configuration to genuinely exercise that feature. Do not repeat the same behavior across two examples on one page, export one named component per demo file, and size containers fluidly (`w-full max-w-*`) instead of hard-coding bare widths.
 
-Give every interactive element on the stage complete `hover`, `active`, `focus-visible` and `disabled` states using package primitives and tokens without overriding component styling contracts. Anchored popup triggers keep a visible open state with `data-popup-open:`, modal and transient hint triggers do not, and region triggers cover their full interactive surface without dead perimeter padding.
+Let package primitives own their interactive states instead of overriding their styling contracts. For custom interactive surfaces on the stage, provide `hover`, `active`, `focus-visible`, and `disabled` states with package tokens, adding `data-popup-open:` only on custom anchored popup triggers.
 
 Keep demos uncontrolled by default and introduce state only when the example specifically demonstrates controlled ownership, shared state or payload flow. Ordinary items and buttons may remain side-effect-free instead of accumulating unrelated state, but controls must never silently discard user input or rely on `#hash` links that mutate the documentation URL.
 

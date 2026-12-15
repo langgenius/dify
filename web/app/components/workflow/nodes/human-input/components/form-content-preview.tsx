@@ -1,16 +1,16 @@
 'use client'
-import type { FC } from 'react'
+import type { RefObject } from 'react'
 import type { FormInputItem, UserAction } from '../types'
 import type { InputVar, Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { zFormInputConfig, zUserActionConfig } from '@dify/contracts/api/console/apps/zod.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { getButtonStyle } from '@/app/components/base/chat/chat/answer/human-input-content/utils'
 import { Markdown } from '@/app/components/base/markdown'
 import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
@@ -45,90 +45,90 @@ type FormContentPreviewProps = {
   readOnly?: boolean
 }
 
-const FormContentPreview: FC<FormContentPreviewProps> = ({
-  content,
-  formInputs,
-  userActions,
-  onClose,
-}) => {
-  const { t } = useTranslation(['common', 'workflowHumanInput'])
-  const panelWidth = useStore((state) => state.panelWidth)
-  const nodes = useNodes()
+const FormContentPreview = memo(
+  ({ content, formInputs, userActions, onClose }: FormContentPreviewProps) => {
+    const { t } = useTranslation(['common', 'workflowHumanInput'])
+    const panelWidth = useStore((state) => state.panelWidth)
+    const nodes = useNodes()
 
-  const nodeName = React.useCallback(
-    (nodeId: string) => {
-      const node = nodes.find((n) => n.id === nodeId)
-      return node?.data.title || nodeId
-    },
-    [nodes],
-  )
+    const nodeName = useCallback(
+      (nodeId: string) => {
+        const node = nodes.find((n) => n.id === nodeId)
+        return node?.data.title || nodeId
+      },
+      [nodes],
+    )
 
-  const renderInputPreview = React.useCallback(
-    ({ node }: { node?: { properties?: Record<string, unknown> } }) => {
-      const dataName = node?.properties?.dataName
-      const name = typeof dataName === 'string' ? dataName : ''
-      const input = formInputs.find((i) => i.output_variable_name === name)
-      if (!input) {
-        return (
-          <div>
-            Can't find note:
-            {name}
+    const renderInputPreview = useCallback(
+      ({ node }: { node?: { properties?: Record<string, unknown> } }) => {
+        const dataName = node?.properties?.dataName
+        const name = typeof dataName === 'string' ? dataName : ''
+        const input = formInputs.find((i) => i.output_variable_name === name)
+        if (!input) {
+          return (
+            <div>
+              Can't find note:
+              {name}
+            </div>
+          )
+        }
+
+        return <Note input={input} nodeName={nodeName} />
+      },
+      [formInputs, nodeName],
+    )
+
+    return (
+      <div
+        className="fixed top-28 z-10 max-h-[calc(100vh-116px)] w-150 rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg py-3 shadow-xl"
+        style={{
+          right: panelWidth + 8,
+        }}
+      >
+        <div className="flex h-6.5 items-center justify-between px-4">
+          <Badge tone="accent">
+            {t(($) => $[`${i18nPrefix}.formContent.preview`], { ns: 'workflowHumanInput' })}
+          </Badge>
+          <IconButton
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            onClick={onClose}
+          >
+            <span aria-hidden className="i-ri-close-line size-5 text-text-tertiary" />
+          </IconButton>
+        </div>
+        <div className="max-h-[calc(100vh-167px)] overflow-y-auto px-4">
+          <Markdown
+            content={content}
+            rehypePlugins={[rehypeVariable, rehypeNotes]}
+            customComponents={{
+              variable: ({ node }) => {
+                const path = String(node?.properties?.dataPath ?? '')
+                let newPath = path
+                if (path) {
+                  newPath = path.replace(NODE_ID_RE, (match, nodeId, sep) => {
+                    return `#${nodeName(nodeId)}${sep}`
+                  })
+                }
+                return <Variable path={newPath} />
+              },
+              section: renderInputPreview,
+            }}
+          />
+          <div className="mt-3 flex flex-wrap gap-1 py-1">
+            {userActions.map((action: UserAction) => (
+              <Button key={action.id} variant={getButtonStyle(action.button_style)}>
+                {action.title}
+              </Button>
+            ))}
           </div>
-        )
-      }
-
-      return <Note input={input} nodeName={nodeName} />
-    },
-    [formInputs, nodeName],
-  )
-
-  return (
-    <div
-      className="fixed top-28 z-10 max-h-[calc(100vh-116px)] w-150 rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg py-3 shadow-xl"
-      style={{
-        right: panelWidth + 8,
-      }}
-    >
-      <div className="flex h-6.5 items-center justify-between px-4">
-        <Badge uppercase className="border-text-accent-secondary text-text-accent-secondary">
-          {t(($) => $[`${i18nPrefix}.formContent.preview`], { ns: 'workflowHumanInput' })}
-        </Badge>
-        <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} onClick={onClose}>
-          <span aria-hidden className="i-ri-close-line size-5 text-text-tertiary" />
-        </IconButton>
-      </div>
-      <div className="max-h-[calc(100vh-167px)] overflow-y-auto px-4">
-        <Markdown
-          content={content}
-          rehypePlugins={[rehypeVariable, rehypeNotes]}
-          customComponents={{
-            variable: ({ node }) => {
-              const path = String(node?.properties?.dataPath ?? '')
-              let newPath = path
-              if (path) {
-                newPath = path.replace(NODE_ID_RE, (match, nodeId, sep) => {
-                  return `#${nodeName(nodeId)}${sep}`
-                })
-              }
-              return <Variable path={newPath} />
-            },
-            section: renderInputPreview,
-          }}
-        />
-        <div className="mt-3 flex flex-wrap gap-1 py-1">
-          {userActions.map((action: UserAction) => (
-            <Button key={action.id} variant={getButtonStyle(action.button_style)}>
-              {action.title}
-            </Button>
-          ))}
-        </div>
-        <div className="mt-1 system-xs-regular text-text-tertiary">
-          {t(($) => $['nodes.humanInput.editor.previewTip'], { ns: 'workflowHumanInput' })}
+          <div className="mt-1 system-xs-regular text-text-tertiary">
+            {t(($) => $['nodes.humanInput.editor.previewTip'], { ns: 'workflowHumanInput' })}
+          </div>
         </div>
       </div>
-    </div>
-  )
-}
+    )
+  },
+)
 
 type PreviewTriggerProps = Omit<FormContentPreviewProps, 'onClose' | 'readOnly'> & {
   availableVars?: NodeOutPutVar[]
@@ -142,7 +142,7 @@ const PreviewButton = ({
 }: {
   open: boolean
   onClick: () => void
-  buttonRef: React.RefObject<HTMLButtonElement | null>
+  buttonRef: RefObject<HTMLButtonElement | null>
 }) => {
   const { t } = useTranslation(['workflowHumanInput'])
   return (
@@ -175,12 +175,12 @@ const ServerPreviewTrigger = ({
   const { doSyncWorkflowDraft } = useNodesSyncDraft()
   const { hasSetInspectVar, systemVars, conversationVars } = useInspectVarsCrud()
   const panelWidth = useStore((state) => state.panelWidth)
-  const [open, setOpen] = React.useState(false)
-  const [inputVars, setInputVars] = React.useState<InputVar[]>([])
-  const [inputValues, setInputValues] = React.useState<Record<string, string>>({})
-  const [formError, setFormError] = React.useState('')
-  const buttonRef = React.useRef<HTMLButtonElement>(null)
-  const previewSessionRef = React.useRef(0)
+  const [open, setOpen] = useState(false)
+  const [inputVars, setInputVars] = useState<InputVar[]>([])
+  const [inputValues, setInputValues] = useState<Record<string, string>>({})
+  const [formError, setFormError] = useState('')
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const previewSessionRef = useRef(0)
   const dependencyInputs = getHumanInputPreviewInputs({
     content,
     formInputs,
@@ -374,8 +374,8 @@ const ServerPreviewTrigger = ({
 }
 
 const LocalPreviewTrigger = (props: PreviewTriggerProps) => {
-  const [open, setOpen] = React.useState(false)
-  const buttonRef = React.useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const close = () => {
     setOpen(false)
     buttonRef.current?.focus()
@@ -395,4 +395,4 @@ export const FormContentPreviewTrigger = (props: PreviewTriggerProps) =>
     <LocalPreviewTrigger {...props} />
   )
 
-export default React.memo(FormContentPreview)
+export default FormContentPreview

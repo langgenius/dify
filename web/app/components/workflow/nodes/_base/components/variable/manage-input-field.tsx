@@ -1,4 +1,3 @@
-import { RiAddLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 
 type ManageInputFieldProps = {
@@ -15,7 +14,7 @@ const ManageInputField = ({ onManage }: ManageInputFieldProps) => {
         className="flex h-8 grow items-center px-3 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={onManage}
       >
-        <RiAddLine className="me-1 size-4 text-text-tertiary" />
+        <span aria-hidden="true" className="me-1 i-ri-add-line size-4 text-text-tertiary" />
         <div
           className="truncate system-xs-medium text-text-tertiary"
           title="Create user input field"

@@ -1,24 +1,23 @@
 'use client'
-import type { FC } from 'react'
 import type { InstallStatus, Plugin, VersionProps } from '../../../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge/index'
 import Card from '@/app/components/plugins/card'
 import useGetIcon from '../../base/use-get-icon'
 import Version from '../../base/version'
 import { getMarketplaceReleaseIcons } from '../../utils'
 
-type Props = Readonly<{
+type Props = {
   list: Plugin[]
   installStatus: InstallStatus[]
   versionInfo?: VersionProps[]
   onCancel: () => void
   isHideButton?: boolean
-}>
+}
 
-const Installed: FC<Props> = ({ list, installStatus, versionInfo, onCancel, isHideButton }) => {
+const Installed = ({ list, installStatus, versionInfo, onCancel, isHideButton }: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const { getIconUrl } = useGetIcon()
   return (
@@ -50,9 +49,7 @@ const Installed: FC<Props> = ({ list, installStatus, versionInfo, onCancel, isHi
                     pluginVersionInfo ? (
                       <Version {...pluginVersionInfo} />
                     ) : (
-                      <Badge className="mx-1" size="s">
-                        {plugin.version}
-                      </Badge>
+                      <Badge className="mx-1">{plugin.version}</Badge>
                     )
                   ) : null
                 }
@@ -74,4 +71,4 @@ const Installed: FC<Props> = ({ list, installStatus, versionInfo, onCancel, isHi
   )
 }
 
-export default React.memo(Installed)
+export default memo(Installed)

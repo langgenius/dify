@@ -1,5 +1,5 @@
 /*
- * Pre-bound icons plugin used by `web/`. Combines Iconify's heroicons and
+ * Pre-bound icons plugin used by `web/`. Combines Iconify's logos and
  * remix icon packs with the project's custom public and vendor sprites.
  * Wired into Tailwind v4 via `@plugin './plugins/icons.ts';` in tailwind-core.css.
  * The CommonJS entry gives getIconCollections a filesystem path when linting
@@ -15,7 +15,7 @@ const { getIconCollections, iconsPlugin } = createRequire(import.meta.url)(
 
 export default iconsPlugin({
   collections: {
-    ...getIconCollections(['heroicons', 'logos', 'ri']),
+    ...getIconCollections(['logos', 'ri']),
     'custom-public': customPublicIcons,
     'custom-vender': customVenderIcons,
   },
@@ -23,5 +23,6 @@ export default iconsPlugin({
     width: '1rem',
     height: '1rem',
     display: 'block',
+    'forced-color-adjust': 'none',
   },
 })

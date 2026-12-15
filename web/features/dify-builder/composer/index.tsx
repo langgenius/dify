@@ -3,8 +3,9 @@ import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { useEffect, useId, useMemo, useRef } from 'react'
+import { useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import TextareaAutosize from 'react-textarea-autosize'
 import FileUploaderInChatInput from '@/app/components/base/file-uploader/file-uploader-in-chat-input'
@@ -58,18 +59,12 @@ const DifyBuilderPromptInput = ({
   const canCompose = useAtomValue(difyBuilderCanComposeAtom)
   const interactionBusy = useAtomValue(difyBuilderInteractionBusyAtom)
   const isComposingRef = useRef(false)
-  const compositionEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const compositionEndTimeout = useTimeout()
   const placeholder = canCompose
     ? t(($) => $.messagePlaceholder, { ns: 'difyBuilder' })
     : interactionBusy && !conversationCleared
       ? t(($) => $.workingPlaceholder, { ns: 'difyBuilder' })
       : t(($) => $.inputUnavailable, { ns: 'difyBuilder' })
-
-  useEffect(() => {
-    return () => {
-      if (compositionEndTimerRef.current) clearTimeout(compositionEndTimerRef.current)
-    }
-  }, [])
 
   return (
     <TextareaAutosize
@@ -83,15 +78,13 @@ const DifyBuilderPromptInput = ({
       className="block w-full resize-none overflow-y-auto overscroll-contain bg-transparent px-2 py-1 text-sm leading-5 tracking-[-0.07px] text-text-primary caret-[#295EFF] outline-hidden placeholder:text-text-placeholder disabled:cursor-not-allowed"
       onChange={(event) => setDraft(event.currentTarget.value)}
       onCompositionStart={() => {
-        if (compositionEndTimerRef.current) clearTimeout(compositionEndTimerRef.current)
-        compositionEndTimerRef.current = null
+        compositionEndTimeout.clear()
         isComposingRef.current = true
       }}
       onCompositionEnd={() => {
-        compositionEndTimerRef.current = setTimeout(() => {
-          compositionEndTimerRef.current = null
+        compositionEndTimeout.start(COMPOSITION_END_DELAY, () => {
           isComposingRef.current = false
-        }, COMPOSITION_END_DELAY)
+        })
       }}
       onKeyDown={(event) => {
         if (event.key !== 'Enter' || event.shiftKey || !draft.trim()) return

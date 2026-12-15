@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { Plugin, PluginStatus } from '@/app/components/plugins/types'
 import type { PluginLanguage } from '@/i18n/metadata'
 import { Button } from '@langgenius/dify-ui/button'
@@ -10,7 +9,7 @@ import InstallFromMarketplace from '@/app/components/plugins/install-plugin/inst
 import { toPluginText } from '@/app/components/plugins/install-plugin/utils'
 import { PluginSource } from '@/app/components/plugins/types'
 import { reportRequestError } from '@/app/query-error-toast'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
+import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import PluginItem from './plugin-item'
 
 type ErrorPluginItemProps = {
@@ -20,7 +19,7 @@ type ErrorPluginItemProps = {
   onClear: () => void
 }
 
-const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, language, onClear }) => {
+const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginItemProps) => {
   const { t } = useTranslation(['plugin'])
   const source = plugin.source
   const [showInstallModal, setShowInstallModal] = useState(false)
@@ -37,7 +36,7 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
     const [org, name] = parts
     setIsFetching(true)
     try {
-      const response = await fetchPluginInfoFromMarketPlace({ org: org!, name: name! })
+      const response = await fetchMarketplacePluginDetail({ org: org!, name: name! })
       const info = response.data.plugin
       const manifest: Plugin = {
         plugin_id: plugin.plugin_id,

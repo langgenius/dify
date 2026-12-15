@@ -13,7 +13,6 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
@@ -42,14 +41,14 @@ type InstallFromGitHubProps = {
   onFinishInstalling: () => void
 }
 
-const InstallFromGitHub: React.FC<InstallFromGitHubProps> = ({
+const InstallFromGitHub = ({
   updatePayload,
   installContextCategory,
   onClose,
   onSuccess,
   onStartInstalling,
   onFinishInstalling,
-}) => {
+}: InstallFromGitHubProps) => {
   const { t } = useTranslation(['common', 'plugin'])
   const { getIconUrl } = useGetIcon()
   const { refreshPluginList } = useRefreshPluginList()

@@ -40,7 +40,9 @@ async function setup(props: Partial<ComponentProps<typeof FileFromLinkOrLocal>> 
               number_limits: 1,
             }}
             trigger={(triggerProps, state) => (
-              <button {...triggerProps}>{state.open ? 'Close uploads' : 'Open uploads'}</button>
+              <button type="button" {...triggerProps}>
+                {state.open ? 'Close uploads' : 'Open uploads'}
+              </button>
             )}
             {...props}
           />

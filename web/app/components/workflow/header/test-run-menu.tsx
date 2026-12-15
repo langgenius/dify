@@ -41,7 +41,7 @@ const OptionRow = ({
         <div className="flex size-6 shrink-0 items-center justify-center">{option.icon}</div>
         <span className="truncate">{option.name}</span>
       </div>
-      {shortcutKey && <ShortcutKbd displayKey={shortcutKey} textColor="secondary" />}
+      {shortcutKey && <ShortcutKbd displayKey={shortcutKey} />}
     </MenuItem>
   )
 }

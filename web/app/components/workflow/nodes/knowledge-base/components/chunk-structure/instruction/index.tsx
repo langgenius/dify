@@ -1,5 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
@@ -50,4 +50,4 @@ const Instruction = ({ className }: InstructionProps) => {
   )
 }
 
-export default React.memo(Instruction)
+export default memo(Instruction)

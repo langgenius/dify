@@ -56,7 +56,14 @@ function Autocomplete(props: AutocompleteProps<unknown>): React.JSX.Element {
 
 const AutocompleteValue = BaseAutocomplete.Value
 const AutocompleteRow = BaseAutocomplete.Row
+/**
+ * Matches items against a query using `Intl.Collator` for robust string matching.
+ */
 const useAutocompleteFilter = BaseAutocomplete.useFilter
+/**
+ * Returns the internally filtered items.
+ * Treat the result as read-only: it is internal state and may be a shared frozen array.
+ */
 const useAutocompleteFilteredItems: <Value>() => readonly Value[] =
   BaseAutocomplete.useFilteredItems
 
@@ -242,11 +249,15 @@ function AutocompleteTrigger({
         (props['aria-labelledby'] ? undefined : 'Open autocomplete suggestions')
       }
       className={(state) =>
-        cn(autocompleteControlVariants({ size }), resolveClassName(className, state))
+        cn(
+          'group/autocomplete-trigger',
+          autocompleteControlVariants({ size }),
+          resolveClassName(className, state),
+        )
       }
       {...props}
     >
-      {children ?? <span className="i-ri-arrow-down-s-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
     </BaseAutocomplete.Trigger>
   )
 }
@@ -276,22 +287,31 @@ function AutocompleteClear({
       }
       {...props}
     >
-      {children ?? <span className="i-ri-close-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-close-line size-4" aria-hidden="true" />}
     </BaseAutocomplete.Clear>
   )
 }
 
 type AutocompleteIconProps = BaseAutocomplete.Icon.Props
 
+/**
+ * An icon that indicates the trigger button opens an autocomplete popup.
+ * Renders a `<span>` element with a default chevron-down glyph; pass `children` to replace it.
+ */
 function AutocompleteIcon({ className, children, ...props }: AutocompleteIconProps) {
   return (
     <BaseAutocomplete.Icon
+      data-dify-autocomplete-icon=""
       className={(state) =>
-        cn('flex shrink-0 items-center text-text-tertiary', resolveClassName(className, state))
+        cn(
+          'flex shrink-0 items-center text-text-quaternary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none group-data-disabled/autocomplete-trigger:forced-colors:text-[GrayText]',
+          'group-data-popup-open/autocomplete-trigger:text-text-secondary group-[:hover:not([data-disabled],[data-readonly])]/autocomplete-trigger:text-text-secondary',
+          resolveClassName(className, state),
+        )
       }
       {...props}
     >
-      {children ?? <span className="i-ri-arrow-down-s-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
     </BaseAutocomplete.Icon>
   )
 }
@@ -383,6 +403,10 @@ function AutocompleteItem<Value = unknown>({ className, ...props }: Autocomplete
 
 type AutocompleteItemTextProps = React.ComponentProps<'span'>
 
+/**
+ * The text label of an item, truncated to fit.
+ * Renders a `<span>` element.
+ */
 function AutocompleteItemText({ className, ...props }: AutocompleteItemTextProps) {
   return <span className={cn('min-w-0 grow truncate system-sm-medium', className)} {...props} />
 }
@@ -445,6 +469,10 @@ function AutocompleteStatus({ className, ...props }: AutocompleteStatusProps) {
   )
 }
 
+/**
+ * A trailing icon at the end of an item, an arrow by default.
+ * Renders a `<span>` element.
+ */
 function AutocompleteItemIndicator({
   className,
   children,
@@ -454,7 +482,7 @@ function AutocompleteItemIndicator({
     <span className={cn(floatingItemIndicatorClassName, className)} {...props}>
       {children ?? (
         <span
-          className="i-ri-arrow-right-line size-4 [&:dir(rtl)]:-scale-x-100"
+          className="i-dify-ui-ri-arrow-right-line size-4 [&:dir(rtl)]:-scale-x-100"
           aria-hidden="true"
         />
       )}

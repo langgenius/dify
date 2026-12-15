@@ -1,8 +1,6 @@
-import type { FC } from 'react'
 import type { PluginTriggerNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import NodeStatus from '@/app/components/base/node-status'
 import { NodeStatusEnum } from '@/app/components/base/node-status/types'
@@ -34,7 +32,7 @@ const formatConfigValue = (rawValue: unknown): string => {
   return ''
 }
 
-const Node: FC<NodeProps<PluginTriggerNodeType>> = ({ id, data }) => {
+const Node = ({ id, data }: NodeProps<PluginTriggerNodeType>) => {
   const { subscriptions } = useConfig(id, data)
   const { config = {}, subscription_id } = data
   const configKeys = Object.keys(config)
@@ -99,4 +97,4 @@ const Node: FC<NodeProps<PluginTriggerNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Node)
+export default memo(Node)

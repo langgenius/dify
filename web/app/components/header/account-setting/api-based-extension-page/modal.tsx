@@ -154,6 +154,7 @@ export function ApiBasedExtensionModal(props: ApiBasedExtensionModalProps) {
               <FieldLabel>{apiKeyLabel}</FieldLabel>
               <Input
                 required
+                autoComplete="off"
                 defaultValue={editingApiBasedExtension?.api_key || ''}
                 placeholder={t(($) => $['apiBasedExtension.modal.apiKey.placeholder'], {
                   ns: 'common',

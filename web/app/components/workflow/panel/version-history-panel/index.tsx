@@ -11,8 +11,7 @@ import {
 } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VersionInfoModal from '@/app/components/app/app-publisher/version-info-modal'
 import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
@@ -480,4 +479,4 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
   )
 }
 
-export default React.memo(VersionHistoryPanel)
+export default memo(VersionHistoryPanel)

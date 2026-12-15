@@ -7,15 +7,13 @@ import { useClipboard } from 'foxact/use-clipboard'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type CopyFeedbackProps = Readonly<
-  Pick<IconButtonProps, 'ref' | 'size'> & {
-    content: string
-    className?: string
-    copiedLabel?: string
-    copyLabel?: string
-    onCopyError?: () => void
-  }
->
+type CopyFeedbackProps = Pick<IconButtonProps, 'ref' | 'size' | 'onClick'> & {
+  content: string
+  className?: string
+  copiedLabel?: string
+  copyLabel?: string
+  onCopyError?: () => void
+}
 
 export function CopyFeedback({
   ref,
@@ -24,6 +22,7 @@ export function CopyFeedback({
   className,
   copiedLabel,
   copyLabel,
+  onClick,
   onCopyError,
 }: CopyFeedbackProps) {
   const { t } = useTranslation(['common'])
@@ -39,9 +38,13 @@ export function CopyFeedback({
   const safeText = tooltipText || ''
   const iconSizeClass = size === 'xs' || size === 'sm' ? 'size-3.5' : 'size-4'
 
-  const handleCopy = useCallback(() => {
-    copy(content)
-  }, [copy, content])
+  const handleCopy = useCallback<NonNullable<IconButtonProps['onClick']>>(
+    (event) => {
+      copy(content)
+      onClick?.(event)
+    },
+    [copy, content, onClick],
+  )
 
   return (
     <Tooltip>

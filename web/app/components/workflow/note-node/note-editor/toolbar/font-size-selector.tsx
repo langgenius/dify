@@ -1,6 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiFontSize } from '@remixicon/react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFontSize } from './hooks'
@@ -36,7 +35,7 @@ const FontSizeSelector = () => {
               fontSizeSelectorShow && 'bg-state-base-hover text-text-secondary',
             )}
           >
-            <RiFontSize className="me-1 size-4" />
+            <span aria-hidden="true" className="me-1 i-ri-font-size size-4" />
             {FONT_SIZE_LIST.find((font) => font.key === fontSize)?.value ||
               t(($) => $['nodes.note.editor.small'], { ns: 'workflow' })}
           </button>

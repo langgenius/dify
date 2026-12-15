@@ -1,20 +1,22 @@
 'use client'
 
 import type { PluginDeclaration, UpdateFromGitHubPayload } from '../../../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field } from '@langgenius/dify-ui/field'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { handleUpload } from '../../hooks'
 
 const i18nPrefix = 'installFromGitHub'
@@ -38,7 +40,7 @@ type SelectPackageProps = {
   onBack: () => void
 }
 
-const SelectPackage: React.FC<SelectPackageProps> = ({
+const SelectPackage = ({
   updatePayload,
   repoUrl,
   selectedVersion,
@@ -50,10 +52,10 @@ const SelectPackage: React.FC<SelectPackageProps> = ({
   onUploaded,
   onFailed,
   onBack,
-}) => {
+}: SelectPackageProps) => {
   const { t } = useTranslation(['plugin'])
   const isEdit = Boolean(updatePayload)
-  const [isUploading, setIsUploading] = React.useState(false)
+  const [isUploading, setIsUploading] = useState(false)
   const selectedVersionOption = versions.find((item) => item.value === selectedVersion) ?? null
   const selectedPackageOption = packages.find((item) => item.value === selectedPackage) ?? null
 
@@ -92,8 +94,8 @@ const SelectPackage: React.FC<SelectPackageProps> = ({
               {t(($) => $[`${i18nPrefix}.selectVersion`], { ns: 'plugin' })}
             </span>
           </SelectLabel>
-          <SelectTrigger className="h-9 text-components-input-text-filled">
-            <div className="flex items-center justify-between gap-2">
+          <SelectTrigger className="h-9">
+            <SelectValue className="flex items-center justify-between gap-2">
               <span className="truncate">
                 {selectedVersionOption?.name ??
                   t(($) => $[`${i18nPrefix}.selectVersionPlaceholder`], { ns: 'plugin' }) ??
@@ -108,16 +110,15 @@ const SelectPackage: React.FC<SelectPackageProps> = ({
                   {updatePayload.originalPackageInfo.version} {'->'} {selectedVersionOption.value}
                 </Badge>
               )}
-            </div>
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent className="w-lg">
             {versions.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 <SelectItemText>{item.name}</SelectItemText>
                 {item.value === updatePayload?.originalPackageInfo.version && (
-                  <Badge uppercase={true} className="ms-1 shrink-0">
-                    INSTALLED
-                  </Badge>
+                  <Badge className="ms-1">INSTALLED</Badge>
                 )}
                 <SelectItemIndicator />
               </SelectItem>
@@ -140,10 +141,13 @@ const SelectPackage: React.FC<SelectPackageProps> = ({
               {t(($) => $[`${i18nPrefix}.selectPackage`], { ns: 'plugin' })}
             </span>
           </SelectLabel>
-          <SelectTrigger className="h-9 text-components-input-text-filled">
-            {selectedPackageOption?.name ??
-              t(($) => $[`${i18nPrefix}.selectPackagePlaceholder`], { ns: 'plugin' }) ??
-              ''}
+          <SelectTrigger className="h-9">
+            <SelectValue>
+              {selectedPackageOption?.name ??
+                t(($) => $[`${i18nPrefix}.selectPackagePlaceholder`], { ns: 'plugin' }) ??
+                ''}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent className="w-lg">
             {packages.map((item) => (

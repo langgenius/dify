@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { PluginDetail } from '../../../types'
 import type { ModalStates, VersionTarget } from '../hooks/use-detail-header-state'
 import {
@@ -31,14 +30,14 @@ type HeaderModalsProps = {
   deleting: boolean
 }
 
-const HeaderModals: FC<HeaderModalsProps> = ({
+const HeaderModals = ({
   detail,
   modalStates,
   targetVersion,
   onUpdatedFromMarketplace,
   onDelete,
   deleting,
-}) => {
+}: HeaderModalsProps) => {
   const { t } = useTranslation(['common', 'plugin'])
   const locale = useGetLanguage()
 

@@ -1,12 +1,12 @@
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
 import type { Node } from 'reactflow'
 import type { ScheduleTriggerNodeType } from '@/app/components/workflow/nodes/trigger-schedule/types'
 import type { WebhookTriggerNodeType } from '@/app/components/workflow/nodes/trigger-webhook/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import copy from 'copy-to-clipboard'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
 import BlockIcon from '@/app/components/workflow/block-icon'
@@ -83,7 +83,7 @@ type ListeningProps = {
   message?: string
 }
 
-const Listening: FC<ListeningProps> = ({ onStop, message }) => {
+const Listening = ({ onStop, message }: ListeningProps) => {
   const { t } = useTranslation(['workflow', 'workflowDebug', 'workflowIntegrations'])
   const store = useStoreApi()
 
@@ -108,18 +108,7 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
       ? (triggerNode?.data as WebhookTriggerNodeType | undefined)?.webhook_debug_url
       : undefined
   const [debugUrlCopied, setDebugUrlCopied] = useState(false)
-
-  useEffect(() => {
-    if (!debugUrlCopied) return
-
-    const timer = window.setTimeout(() => {
-      setDebugUrlCopied(false)
-    }, 2000)
-
-    return () => {
-      window.clearTimeout(timer)
-    }
-  }, [debugUrlCopied])
+  const debugUrlCopyTimeout = useTimeout()
 
   let displayNodes: Node[] = []
 
@@ -200,10 +189,13 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
                   aria-label={t(($) => $['nodes.triggerWebhook.debugUrlCopy'], {
                     ns: 'workflowIntegrations',
                   })}
-                  className={`inline-flex items-center rounded-md border border-divider-regular bg-components-badge-white-to-dark px-1.5 py-0.5 font-mono text-[13px] leading-4.5 text-text-secondary transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-components-panel-border focus-visible:outline-solid ${debugUrlCopied ? 'bg-components-panel-on-panel-item-bg-hover text-text-primary' : ''}`}
+                  className={`inline-flex items-center rounded-md border border-divider-regular bg-components-badge-white-to-dark px-1.5 py-0.5 font-mono text-[13px] leading-4.5 text-text-secondary outline-components-panel-border transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-solid ${debugUrlCopied ? 'bg-components-panel-on-panel-item-bg-hover text-text-primary' : ''}`}
                   onClick={() => {
                     copy(webhookDebugUrl)
                     setDebugUrlCopied(true)
+                    debugUrlCopyTimeout.start(2000, () => {
+                      setDebugUrlCopied(false)
+                    })
                   }}
                 >
                   <span className="whitespace-nowrap text-text-primary">{webhookDebugUrl}</span>

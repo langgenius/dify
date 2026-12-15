@@ -28,7 +28,7 @@ function SearchDialogContent({
         <DialogPopup
           initialFocus={inputRef}
           finalFocus={() => !navigatedRef.current}
-          className="flex h-dvh w-full flex-col overflow-hidden bg-components-panel-bg outline-hidden transition-none sm:h-auto sm:max-h-[min(36rem,80dvh)] sm:max-w-160 sm:rounded-2xl sm:border-[0.5px] sm:border-components-panel-border sm:shadow-2xl"
+          className="flex h-dvh w-full flex-col overflow-hidden bg-components-panel-bg outline-hidden transition-none sm:h-[min(36rem,80dvh)] sm:max-w-160 sm:rounded-2xl sm:border-[0.5px] sm:border-components-panel-border sm:shadow-2xl"
         >
           <DialogTitle className="sr-only">Search documentation</DialogTitle>
           <SearchPanel inputRef={inputRef} onClose={onClose} onNavigate={onNavigate} />

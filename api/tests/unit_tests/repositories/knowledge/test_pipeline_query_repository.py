@@ -1,11 +1,9 @@
 from sqlalchemy.orm import Session
 
-from models.account import Account
-from models.dataset import Dataset, Pipeline, PipelineCustomizedTemplate
+from models.dataset import Dataset, Pipeline
 from models.enums import DataSourceType
 from repositories.knowledge.pipeline_query_repository import (
     get_pipeline_dataset,
-    get_pipeline_template_creator_name,
     pipeline_dataset_query,
 )
 
@@ -31,21 +29,6 @@ def _dataset(*, dataset_id: str, tenant_id: str, pipeline_id: str) -> Dataset:
         created_by=_ACCOUNT_ID,
         built_in_field_enabled=False,
         pipeline_id=pipeline_id,
-    )
-
-
-def _template(*, created_by: str) -> PipelineCustomizedTemplate:
-    return PipelineCustomizedTemplate(
-        tenant_id=_TENANT_ID,
-        name="template",
-        description="description",
-        chunk_structure="text_model",
-        icon={"type": "emoji", "value": "book"},
-        position=1,
-        yaml_content="version: 1",
-        install_count=0,
-        language="en-US",
-        created_by=created_by,
     )
 
 
@@ -78,13 +61,13 @@ def test_pipeline_dataset_query_requires_both_pipeline_and_tenant(sqlite_session
     assert get_pipeline_dataset(unknown, sqlite_session) is None
 
 
-def test_pipeline_template_creator_name_uses_persisted_account(sqlite_session: Session) -> None:
-    account = Account(name="Pipeline Owner", email="owner@example.com")
-    account.id = _ACCOUNT_ID
-    template = _template(created_by=account.id)
-    missing_creator = _template(created_by="00000000-0000-0000-0000-000000000012")
-    sqlite_session.add_all([account, template, missing_creator])
+def test_pipeline_job_reads_only_its_pinned_dataset(sqlite_session: Session) -> None:
+    pipeline = _pipeline()
+    first, second = [
+        _dataset(dataset_id=dataset_id, tenant_id=_TENANT_ID, pipeline_id=pipeline.id)
+        for dataset_id in ("00000000-0000-0000-0000-000000000031", "00000000-0000-0000-0000-000000000032")
+    ]
+    sqlite_session.add_all([pipeline, first, second])
     sqlite_session.flush()
-
-    assert get_pipeline_template_creator_name(template, sqlite_session) == "Pipeline Owner"
-    assert get_pipeline_template_creator_name(missing_creator, sqlite_session) == ""
+    assert get_pipeline_dataset(pipeline, sqlite_session, dataset_id=second.id) is second
+    assert get_pipeline_dataset(pipeline, sqlite_session, dataset_id=_ACCOUNT_ID) is None

@@ -245,7 +245,7 @@ it('loads dynamic choices at the service boundary and persists the selected valu
     ],
   })
   const { user, onChange } = setup(dynamicProps)
-  const select = await screen.findByRole('combobox')
+  const select = await screen.findByRole('combobox', { name: 'Choose a field' })
   await waitFor(() => expect(select).toBeEnabled())
   await user.click(select)
   await user.click(screen.getByRole('option', { name: 'Second field' }))
@@ -266,9 +266,22 @@ it('allows removing a table row while its dynamic options are loading', async ()
   const request = createDeferred<Awaited<ReturnType<typeof fetchOptions>>>()
   fetchOptions.mockReturnValue(request.promise)
   const { user, onRemove } = setup({ ...dynamicProps, isInTable: true })
-  expect(screen.getByRole('combobox')).toBeDisabled()
+  expect(screen.getByRole('combobox', { name: 'Choose a field' })).toBeDisabled()
   await user.click(screen.getByRole('button', { name: 'common.operation.remove' }))
   expect(onRemove).toHaveBeenCalledOnce()
-  expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+  expect(screen.queryByRole('combobox', { name: 'Choose a field' })).not.toBeInTheDocument()
   await act(async () => request.resolve({ options: [] }))
+})
+
+it('switches between constant and variable mode through TypeSelector without stealing focus', async () => {
+  const { user, onChange } = setup({
+    isSupportConstantValue: true,
+    defaultVarKindType: VarKindType.constant,
+    value: '',
+  })
+  const kindSelect = screen.getByRole('combobox', { name: 'Constant' })
+  await user.click(kindSelect)
+  await user.click(screen.getByRole('option', { name: 'Variable' }))
+  expect(onChange).toHaveBeenCalledWith([], VarKindType.variable, undefined)
+  expect(screen.getByRole('combobox', { name: 'Variable' })).toHaveFocus()
 })

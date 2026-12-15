@@ -1,7 +1,5 @@
-import { RiAddCircleLine } from '@remixicon/react'
 import { useMutation } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
@@ -47,7 +45,10 @@ const CreateCard = () => {
     >
       <div className="flex items-center gap-x-3 p-4 pb-2">
         <div className="flex size-10 shrink-0 items-center justify-center rounded-[10px] border border-dashed border-divider-regular bg-background-section group-hover:border-state-accent-hover-alt group-hover:bg-state-accent-hover">
-          <RiAddCircleLine className="size-5 text-text-quaternary group-hover:text-text-accent" />
+          <span
+            aria-hidden="true"
+            className="i-ri-add-circle-line size-5 text-text-quaternary group-hover:text-text-accent"
+          />
         </div>
         <div className="truncate system-md-semibold text-text-primary">
           {t(($) => $['creation.createFromScratch.title'], { ns: 'datasetPipeline' })}
@@ -60,4 +61,4 @@ const CreateCard = () => {
   )
 }
 
-export default React.memo(CreateCard)
+export default memo(CreateCard)

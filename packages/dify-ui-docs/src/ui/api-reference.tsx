@@ -471,7 +471,7 @@ function ApiFunction({ fn }: { fn: ApiFunctionView }) {
       )}
       <div className="min-w-0 rounded-xl border border-divider-regular bg-background-section">
         <CodeBlockPre label={`${fn.name} call signatures`}>
-          <SyntaxCode tokens={fn.signatureTokens} className="whitespace-pre" />
+          <SyntaxCode tokens={fn.signatureTokens} />
         </CodeBlockPre>
       </div>
       <EntriesTable

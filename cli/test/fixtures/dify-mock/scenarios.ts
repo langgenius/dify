@@ -4,6 +4,7 @@ export type Scenario =
   | 'sso'
   | 'no-email'
   | 'denied'
+  | 'superseded'
   | 'expired'
   | 'auth-expired'
   | 'forbidden'

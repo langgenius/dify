@@ -1,6 +1,5 @@
 import type { CommonNodeType, OnSelectBlock } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiAddLine } from '@remixicon/react'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockSelector from '@/app/components/workflow/block-selector'
@@ -60,7 +59,7 @@ const Add = ({ nodeId, nodeData, sourceHandle, isParallel, isFailBranch }: AddPr
       className="bg-dropzone-bg hover:bg-dropzone-bg-hover relative w-full justify-start rounded-lg border border-dashed border-divider-regular px-2 text-xs text-text-placeholder data-popup-open:bg-components-dropzone-bg-alt!"
     >
       <div className="flex h-5 w-5 items-center justify-center rounded-[5px] bg-background-default-dimmed">
-        <RiAddLine aria-hidden className="size-3" />
+        <span aria-hidden="true" className="i-ri-add-line size-3" />
       </div>
       <div className="flex items-center uppercase">{tip}</div>
     </Button>

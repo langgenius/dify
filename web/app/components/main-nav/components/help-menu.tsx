@@ -2,6 +2,7 @@
 
 import type { IconButtonProps } from '@langgenius/dify-ui/icon-button'
 import type { ReactElement, Ref } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
@@ -279,13 +280,10 @@ const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: He
                   iconClassName="i-ri-github-line"
                   label={t(($) => $['userProfile.github'], { ns: 'common' })}
                   trailing={
-                    <div className="flex items-center gap-0.5 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1.25 py-0.75">
-                      <span
-                        aria-hidden
-                        className="i-ri-star-line size-3 shrink-0 text-text-tertiary"
-                      />
-                      <GithubStar className="system-2xs-medium-uppercase text-text-tertiary" />
-                    </div>
+                    <Badge>
+                      <span aria-hidden className="i-ri-star-line size-3 shrink-0" />
+                      <GithubStar className="tabular-nums" />
+                    </Badge>
                   }
                 />
               </MenuLinkItem>

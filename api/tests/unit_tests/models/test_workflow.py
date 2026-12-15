@@ -171,7 +171,7 @@ class TestWorkflowCases:
         workflow = _workflow_Workflow(
             tenant_id="tenant_id",
             app_id="app_id",
-            type=ModelWorkflowType("workflow"),
+            type=ModelWorkflowType.RAG_PIPELINE,
             version="draft",
             graph="{}",
             _features="{}",
@@ -193,7 +193,7 @@ class TestWorkflowCases:
         variable4 = FloatVariable(name="var4", value=float("3.14"), id=str(uuid4()), selector=["env", "var4"])
 
         with (
-            mock.patch("core.helper.encrypter.encrypt_token", return_value="encrypted_token"),
+            mock.patch("core.helper.encrypter.encrypt_token", side_effect=["cipher-1", "cipher-2"]) as encrypt,
             mock.patch("core.helper.encrypter.decrypt_token", return_value="secret"),
         ):
             variables = [variable1, variable2, variable3, variable4]
@@ -215,6 +215,14 @@ class TestWorkflowCases:
             assert workflow.environment_variables[2].name == "new name"
             assert workflow.environment_variables[2].description == "new description"
             assert workflow.environment_variables[2].value == variable3.value
+            renamed_hash = workflow.unique_hash
+            workflow.environment_variables = variables
+            assert workflow.unique_hash == renamed_hash
+            encrypt.assert_called_once()
+            variables[2] = variables[2].model_copy(update={"value": "new secret"})
+            workflow.environment_variables = variables
+            assert workflow.unique_hash != renamed_hash
+            assert json.loads(workflow._environment_variables)["new name"]["value"] == "cipher-2"
 
     @staticmethod
     def test_to_dict() -> None:

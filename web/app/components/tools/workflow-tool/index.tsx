@@ -1,4 +1,5 @@
 'use client'
+import type { ReactNode } from 'react'
 import type {
   Emoji,
   WorkflowToolOutputSource,
@@ -25,8 +26,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -35,10 +35,9 @@ import {
   IconPickerTrigger,
 } from '@/app/components/base/icon-picker'
 import LabelSelector from '@/app/components/tools/labels/selector'
-import ConfirmModal from '@/app/components/tools/workflow-tool/confirm-modal'
-import MethodSelector from '@/app/components/tools/workflow-tool/method-selector'
 import { normalizeWorkflowOutputName } from '@/app/components/workflow/utils/variable'
 import { toast } from '@/app/notifications'
+import ConfirmModal from './confirm-modal'
 import {
   buildWorkflowToolRequestPayload,
   getReservedWorkflowOutputParameters,
@@ -46,6 +45,7 @@ import {
   hasReservedWorkflowOutputConflict,
   isWorkflowToolNameValid,
 } from './helpers'
+import MethodSelector from './method-selector'
 import {
   getDuplicateWorkflowOutputGroups,
   getSourceNodeDisplayName,
@@ -89,7 +89,7 @@ type WorkflowToolDrawerFrameProps = {
   title: string
   closeLabel: string
   onHide: () => void
-  children: React.ReactNode
+  children: ReactNode
 }
 
 const WorkflowToolDrawerFrame = ({
@@ -99,7 +99,7 @@ const WorkflowToolDrawerFrame = ({
   onHide,
   children,
 }: WorkflowToolDrawerFrameProps) => {
-  const handleOpenChange = React.useCallback(
+  const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
       if (!nextOpen) onHide()
     },
@@ -147,7 +147,7 @@ const WorkflowToolDrawerFrame = ({
   )
 }
 
-const WorkflowToolOutputName = React.memo(
+const WorkflowToolOutputName = memo(
   ({
     duplicateSources,
     item,
@@ -157,7 +157,7 @@ const WorkflowToolOutputName = React.memo(
     item: WorkflowToolProviderOutputParameter
     reservedOutputParameters: WorkflowToolProviderOutputParameter[]
   }) => {
-    const outputNameId = React.useId()
+    const outputNameId = useId()
 
     const { t } = useTranslation(['tools', 'workflow'])
     const reservedOutputDuplicateTip = t(
@@ -257,8 +257,8 @@ function WorkflowToolDrawerContent({
   onCreate,
 }: Omit<WorkflowToolDrawerProps, 'open'>) {
   const { t } = useTranslation(['workflow', 'common', 'tools', 'navigation'])
-  const parameterId = React.useId()
-  const toolNameLabelId = React.useId()
+  const parameterId = useId()
+  const toolNameLabelId = useId()
 
   const [emoji, setEmoji] = useState<Emoji>(payload.icon)
   const [label, setLabel] = useState<string>(payload.label)

@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { toast } from '@/app/components/app/configuration/toast'
 import DebugConfigurationContext from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { renderWithConfigurationModals } from '@/test/configuration-modals'
 import { createConsoleQueryClient } from '@/test/console/query-data'
@@ -81,10 +82,10 @@ const renderConfigVar = (
   function ControlledVariables() {
     const [variables, setVariables] = useState(promptVariables)
     return (
-      <DebugConfigurationContext.Provider value={context}>
+      <ContextSelectorProvider context={DebugConfigurationContext} value={context}>
         <ExternalToolEventSource ready={externalToolReady} />
         <ConfigVar {...props} promptVariables={variables} onPromptVariablesChange={setVariables} />
-      </DebugConfigurationContext.Provider>
+      </ContextSelectorProvider>
     )
   }
   return renderWithConfigurationModals(<ControlledVariables />, { queryClient })

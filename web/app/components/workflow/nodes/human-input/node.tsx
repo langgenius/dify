@@ -1,8 +1,6 @@
-import type { FC } from 'react'
 import type { HumanInputNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import { RiMailSendFill, RiRobot2Fill } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { OldVersionLabel } from './old-version-label'
 import HumanInputNodeBranches from './shared/node-branches'
@@ -10,7 +8,7 @@ import { DeliveryMethodType } from './types'
 
 const i18nPrefix = 'nodes.humanInput'
 
-const Node: FC<NodeProps<HumanInputNodeType>> = (props) => {
+const Node = (props: NodeProps<HumanInputNodeType>) => {
   const { t } = useTranslation(['workflowHumanInput'])
 
   const { data } = props
@@ -32,12 +30,18 @@ const Node: FC<NodeProps<HumanInputNodeType>> = (props) => {
               >
                 {method.type === DeliveryMethodType.WebApp && (
                   <div className="rounded-sm border border-divider-regular bg-components-icon-bg-indigo-solid p-0.5">
-                    <RiRobot2Fill className="size-3.5 text-text-primary-on-surface" />
+                    <span
+                      aria-hidden="true"
+                      className="i-ri-robot-2-fill size-3.5 text-text-primary-on-surface"
+                    />
                   </div>
                 )}
                 {method.type === DeliveryMethodType.Email && (
                   <div className="rounded-sm border border-divider-regular bg-components-icon-bg-blue-solid p-0.5">
-                    <RiMailSendFill className="size-3.5 text-text-primary-on-surface" />
+                    <span
+                      aria-hidden="true"
+                      className="i-ri-mail-send-fill size-3.5 text-text-primary-on-surface"
+                    />
                   </div>
                 )}
                 <span className="system-xs-regular text-text-secondary capitalize">
@@ -53,4 +57,4 @@ const Node: FC<NodeProps<HumanInputNodeType>> = (props) => {
   )
 }
 
-export default React.memo(Node)
+export default memo(Node)

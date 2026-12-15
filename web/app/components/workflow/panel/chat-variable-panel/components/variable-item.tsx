@@ -1,6 +1,5 @@
 import type { ConversationVariable } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiDeleteBinLine, RiEditLine } from '@remixicon/react'
 import { capitalize } from 'es-toolkit/string'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -37,7 +36,7 @@ const VariableItem = ({ item, onEdit, onDelete }: VariableItemProps) => {
             className="flex items-center justify-center rounded-lg border-none bg-transparent p-1 text-inherit hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             onClick={() => onEdit(item)}
           >
-            <RiEditLine className="size-4" aria-hidden="true" />
+            <span aria-hidden="true" className="i-ri-edit-line size-4" />
           </button>
           <button
             type="button"
@@ -49,7 +48,7 @@ const VariableItem = ({ item, onEdit, onDelete }: VariableItemProps) => {
             onMouseOut={() => setDestructive(false)}
             onBlur={() => setDestructive(false)}
           >
-            <RiDeleteBinLine className="size-4" aria-hidden="true" />
+            <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
           </button>
         </div>
       </div>

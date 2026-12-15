@@ -1,8 +1,8 @@
 import type * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { IconButton } from '../../icon-button'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../index'
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>

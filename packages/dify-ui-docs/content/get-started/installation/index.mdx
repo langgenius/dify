@@ -1,13 +1,13 @@
 ---
 title: Installation
-description: Add Dify UI to a workspace package, set up its styles, theme, icons and layering, and assemble a first component.
+description: Add Dify UI to a project, set up its styles, theme, icons and layering, and assemble a first component.
 ---
 
 import { AssembleDemo } from './demos/assemble'
 
 ## Install the package
 
-Dify UI is a private workspace package. It is consumed from source inside the Dify monorepo and is not published to npm. Add it to the consuming package:
+Inside the Dify monorepo, packages consume Dify UI from source through the workspace protocol:
 
 ```json title="package.json"
 {
@@ -17,7 +17,13 @@ Dify UI is a private workspace package. It is consumed from source inside the Di
 }
 ```
 
-`react`, `react-dom`, `@base-ui/react`, `class-variance-authority` and `tailwindcss` are peer dependencies, so the consuming package provides them. Each component is a public subpath, such as `@langgenius/dify-ui/button`; there is no root barrel, and a bundle contains only the components it imports.
+Other projects install the published package from npm:
+
+```sh
+pnpm add @langgenius/dify-ui @base-ui/react react react-dom tailwindcss
+```
+
+`react`, `react-dom`, `@base-ui/react` and `tailwindcss` are peer dependencies, so the consuming project provides them. `@base-ui/react` stays within one minor version, because some components build on Base UI internals. Each component is a public subpath, such as `@langgenius/dify-ui/button`; there is no root barrel, and a bundle contains only the components it imports.
 
 ## Set up
 
@@ -34,35 +40,26 @@ The Dify UI stylesheet contributes the design tokens, the light and dark token v
 
 ### Source scanning
 
-Components ship as source, and their classes live in that source. Tailwind generates only the classes it finds in scanned files, so the stylesheet registers the Dify UI `src/` directory with `@source` and excludes tests. Paths resolve from the stylesheet itself, so they depend on where it sits in the workspace:
+Tailwind generates only the classes it finds in scanned files, and its automatic detection skips `node_modules` and sources outside the application. The stylesheet registers Dify UI with `@source`; paths resolve from the stylesheet itself.
+
+Inside the monorepo, the stylesheet scans the `src/` directory and excludes tests:
 
 ```css title="globals.css"
 @source '../../../packages/dify-ui/src';
 @source not '../../../packages/dify-ui/src/**/*.{spec,test}.{ts,tsx}';
 ```
 
-### Icons
-
-Components draw icons from the Remix Icon set with `i-ri-*` classes. They come from the `@egoist/tailwindcss-icons` plugin with the `ri` collection from `@iconify-json/ri`, both installed as dev dependencies. The options match Dify UI's own plugin configuration, so icons keep the default size and display the components are written against:
-
-```ts title="icons.ts"
-import { getIconCollections, iconsPlugin } from '@egoist/tailwindcss-icons'
-
-export default iconsPlugin({
-  collections: getIconCollections(['ri']),
-  extraProperties: {
-    width: '1rem',
-    height: '1rem',
-    display: 'block',
-  },
-})
-```
+With the npm package, the stylesheet scans the installed package:
 
 ```css title="globals.css"
-@plugin './icons.ts';
+@source '../node_modules/@langgenius/dify-ui';
 ```
 
-The plugin can register more collections next to `ri` for the application's own icons.
+### Icons
+
+The Dify UI stylesheet carries the icons its components draw, as `i-dify-ui-*` utilities, so components need no icon setup. These utilities are internal to the components and cover only the icons they use.
+
+The application's own icons come from its own icon setup, such as the `@egoist/tailwindcss-icons` plugin with Iconify collections. Its class names do not collide with `i-dify-ui-*`.
 
 ### Theme
 

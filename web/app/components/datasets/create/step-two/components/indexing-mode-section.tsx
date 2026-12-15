@@ -1,6 +1,5 @@
 'use client'
 import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { RetrievalConfig } from '@/types/app'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
@@ -14,11 +13,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { TextLink } from '@/app/components/base/text-link'
 import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/economical-retrieval-method-config'
 import {
@@ -56,7 +55,7 @@ type IndexingModeSectionProps = {
   onQAConfirmDialogConfirm: () => void
 }
 
-export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
+export const IndexingModeSection = ({
   indexType,
   hasSetIndexType,
   docForm,
@@ -72,7 +71,7 @@ export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
   onRetrievalConfigChange,
   onQAConfirmDialogClose,
   onQAConfirmDialogConfirm,
-}) => {
+}: IndexingModeSectionProps) => {
   const { t } = useTranslation(['datasetCreation', 'datasetSettings'])
   const docLink = useDocLink()
 
@@ -130,13 +129,10 @@ export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
               <div className="flex flex-wrap items-center gap-y-1">
                 {t(($) => $['stepTwo.qualified'], { ns: 'datasetCreation' })}
                 <Badge
-                  className={cn(
-                    'ms-1 h-4.5',
-                    !hasSetIndexType && indexType === IndexingType.QUALIFIED
-                      ? 'border-text-accent-secondary text-text-accent-secondary'
-                      : '',
-                  )}
-                  uppercase
+                  tone={
+                    !hasSetIndexType && indexType === IndexingType.QUALIFIED ? 'accent' : 'neutral'
+                  }
+                  className="ms-1"
                 >
                   {t(($) => $['stepTwo.recommend'], { ns: 'datasetCreation' })}
                 </Badge>

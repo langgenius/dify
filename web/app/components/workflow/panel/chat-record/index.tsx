@@ -1,6 +1,5 @@
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import type { ChatItem } from '@/app/components/base/chat/types'
-import { RiCloseLine } from '@remixicon/react'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useMemo, useState } from 'react'
@@ -109,7 +108,7 @@ const ChatRecord = () => {
                 })
               }}
             >
-              <RiCloseLine className="size-4 text-text-tertiary" />
+              <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
             </button>
           </div>
           <div className="h-0 grow">

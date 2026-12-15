@@ -1,9 +1,7 @@
 'use client'
 import type { CustomFile as File } from '@/models/datasets'
-import { XMarkIcon } from '@heroicons/react/20/solid'
 import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -51,7 +49,7 @@ const FilePreview = ({ file, hidePreview }: IProps) => {
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={hidePreview}
           >
-            <XMarkIcon className="size-4" aria-hidden="true"></XMarkIcon>
+            <span aria-hidden="true" className="i-ri-close-line size-4" />
           </button>
         </div>
         <div className={cn(s.fileName, 'system-xs-medium')}>

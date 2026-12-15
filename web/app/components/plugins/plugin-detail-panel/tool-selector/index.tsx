@@ -32,7 +32,7 @@ type TriggerProps =
       onControlledStateChange?: never
     }
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   scope?: string
   value?: ToolValue
@@ -47,8 +47,7 @@ type Props = Readonly<{
   nodeOutputVars: NodeOutPutVar[]
   availableNodes: Node[]
   nodeId?: string
-}> &
-  TriggerProps
+} & TriggerProps
 
 function ToolSelector({
   value,

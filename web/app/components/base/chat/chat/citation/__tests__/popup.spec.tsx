@@ -152,7 +152,7 @@ it('completes a requested download after the citation is removed', async () => {
   await user.click(within(popup).getByRole('button', { name: 'report.pdf' }))
   await waitFor(() => expect(mockDownloadDocument).toHaveBeenCalledTimes(1))
 
-  rerender(<></>)
+  rerender(null)
   await act(async () => response.resolve({ url: 'https://example.com/file.pdf' }))
 
   await waitFor(() =>

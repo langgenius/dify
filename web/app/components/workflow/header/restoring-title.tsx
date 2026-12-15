@@ -1,3 +1,4 @@
+import { Badge } from '@langgenius/dify-ui/badge'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
@@ -27,9 +28,7 @@ const RestoringTitle = () => {
     <div className="flex flex-col gap-y-0.5">
       <div className="flex items-center gap-x-1">
         <span className="system-sm-semibold text-text-primary">{versionName}</span>
-        <span className="rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent-secondary">
-          {t(($) => $['common.viewOnly'], { ns: 'workflow' })}
-        </span>
+        <Badge tone="accent">{t(($) => $['common.viewOnly'], { ns: 'workflow' })}</Badge>
       </div>
       <div className="flex h-4 items-center gap-x-1 system-xs-regular text-text-tertiary">
         {currentVersion && (

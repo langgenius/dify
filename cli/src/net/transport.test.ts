@@ -32,12 +32,13 @@ const certificate = {
   cert: readFileSync(new URL('../../test/fixtures/tls/cert.pem', import.meta.url)),
 }
 
-function bunCli(args: string[], dir: string) {
+function bunCli(args: string[], dir: string, extraEnv?: Record<string, string>) {
   const env = { ...process.env }
   for (const key of Object.keys(env)) {
     if (key.startsWith('DIFY_') || key === 'NODE_TLS_REJECT_UNAUTHORIZED') delete env[key]
   }
   env.DIFY_CONFIG_DIR = dir
+  if (extraEnv) Object.assign(env, extraEnv)
   return promisify(execFile)(
     'bun',
     [fileURLToPath(new URL('../../bin/dev.js', import.meta.url)), ...args],
@@ -171,6 +172,40 @@ describe('Bun CLI transport', { timeout: 30_000 }, () => {
 
     expect(JSON.parse(stdout).server).toEqual(version)
   })
+
+  it.skipIf(process.platform === 'win32')(
+    'connects over http+unix:// with basePath via Bun native fetch',
+    async () => {
+      const dir = configDir()
+      const socketPath = join(dir, 'proxy.sock')
+      const version = { version: '2.0.0-uds', edition: 'COMMUNITY' }
+      let seenUrl: string | undefined
+      const server = createServer((req, res) => {
+        seenUrl = req.url
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify(version))
+      })
+      server.on('connection', (socket) => {
+        sockets.add(socket)
+        socket.once('close', () => sockets.delete(socket))
+      })
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject)
+        server.listen(socketPath, () => {
+          server.off('error', reject)
+          servers.push(server)
+          resolve()
+        })
+      })
+
+      const { stdout } = await bunCli(['version'], dir, {
+        DIFY_SERVER: `http+unix://${encodeURIComponent(socketPath)}/difyctl`,
+        DIFY_TOKEN: 'tunnel-token',
+      })
+      expect(JSON.parse(stdout).server).toEqual(version)
+      expect(seenUrl).toBe('/difyctl/openapi/v1/_version')
+    },
+  )
 })
 
 describe('device flow transport', () => {

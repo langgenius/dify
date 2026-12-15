@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Field, FieldError, FieldLabel } from '../../field'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { PasswordField, PasswordFieldInput, PasswordFieldToggle } from '../index'
 
 describe('PasswordField', () => {

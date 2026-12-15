@@ -1,10 +1,12 @@
+import type { ReactElement, ReactNode } from 'react'
 import type { MockInstance } from 'vite-plus/test'
 import type { DatasetConfigs } from '@/models/debug'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
+import { useState } from 'react'
 import { toast } from '@/app/components/app/configuration/toast'
 import ConfigContext from '@/context/debug-configuration'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { RerankingModeEnum } from '@/models/datasets'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -13,7 +15,7 @@ import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { RETRIEVE_TYPE } from '@/types/app'
 import ParamsConfig from '../index'
 
-const render = createNuqsTestRenderer((ui: React.ReactElement) => {
+const render = createNuqsTestRenderer((ui: ReactElement) => {
   const queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
   return renderWithConsoleQuery(ui, { queryClient })
@@ -49,9 +51,9 @@ const renderParamsConfig = ({
   initialModalOpen?: boolean
   disabled?: boolean
 } = {}) => {
-  const Wrapper = ({ children }: { children: React.ReactNode }) => {
-    const [datasetConfigsState, setDatasetConfigsState] = React.useState(datasetConfigs)
-    const [modalOpen, setModalOpen] = React.useState(initialModalOpen)
+  const Wrapper = ({ children }: { children: ReactNode }) => {
+    const [datasetConfigsState, setDatasetConfigsState] = useState(datasetConfigs)
+    const [modalOpen, setModalOpen] = useState(initialModalOpen)
 
     const contextValue = createDebugConfigurationFixture({
       datasetConfigs: datasetConfigsState,
@@ -64,7 +66,11 @@ const renderParamsConfig = ({
       },
     })
 
-    return <ConfigContext.Provider value={contextValue}>{children}</ConfigContext.Provider>
+    return (
+      <ContextSelectorProvider context={ConfigContext} value={contextValue}>
+        {children}
+      </ContextSelectorProvider>
+    )
   }
 
   return render(

@@ -198,7 +198,7 @@ function setup({
                 }}
               />
               <AppToaster />
-              <AppToaster manager={appConfigurationToastManager} />
+              <AppToaster toastManager={appConfigurationToastManager} />
             </EventEmitterContextProvider>
           </FeaturesProvider>
         </ContextSelectorProvider>
@@ -662,11 +662,12 @@ it('keeps completion logs within their mounted debug session and clears them on 
   await second.user.click(secondView.getByRole('button', { name: 'appDebug.inputs.run' }))
   await deliver()
   await second.user.click(secondView.getByRole('button', { name: 'common.operation.log' }))
-  expect(await secondView.findByText('Prompt for answer-0')).toBeVisible()
-  expect(within(first.container).queryByText('PROMPT LOG')).not.toBeInTheDocument()
+  expect(await screen.findByText('Prompt for answer-0')).toBeVisible()
+  expect(screen.getAllByText('PROMPT LOG')).toHaveLength(1)
   first.unmount()
-  expect(secondView.getByText('Prompt for answer-0')).toBeVisible()
+  expect(screen.getByText('Prompt for answer-0')).toBeVisible()
   second.unmount()
+  expect(screen.queryByText('PROMPT LOG')).not.toBeInTheDocument()
   setup({ context: { mode: 'completion' } })
   expect(screen.queryByText('PROMPT LOG')).not.toBeInTheDocument()
 })

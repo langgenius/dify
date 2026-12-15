@@ -1,18 +1,27 @@
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ComboboxProps } from '@langgenius/dify-ui/combobox'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
+import {
+  Combobox,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxInputGroup,
+  ComboboxItem,
+  ComboboxItemIndicator,
+  ComboboxItemText,
+  ComboboxList,
+  createComboboxItems,
+} from '@langgenius/dify-ui/combobox'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useDebouncedValue } from 'foxact/use-debounced-value'
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SearchInput } from '@/app/components/base/search-input'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { PermissionLevel } from '@/models/permission'
 import { getAvatarInitial } from '@/utils/avatar'
-import MemberItem from './member-item'
 import PermissionItem from './permission-item'
 
 type PermissionSelectorProps = {
@@ -28,6 +37,19 @@ type PermissionSelectorProps = {
   memberList: Pick<AccountWithRoleResponse, 'id' | 'name' | 'email' | 'avatar_url'>[]
   onChange: (permission?: PermissionLevel) => void
   onMemberSelect: (value: string[]) => void
+}
+
+type Member = PermissionSelectorProps['memberList'][number]
+
+const memberFilter: NonNullable<ComboboxProps<Member['id'], true, Member>['filter']> = (
+  member,
+  query,
+) => {
+  const normalizedQuery = query.toLocaleLowerCase()
+  return (
+    member.name.toLocaleLowerCase().includes(normalizedQuery) ||
+    member.email.toLocaleLowerCase().includes(normalizedQuery)
+  )
 }
 
 const PermissionSelector = ({
@@ -54,39 +76,33 @@ const PermissionSelector = ({
     ...systemFeaturesQueryOptions(),
     select: ({ rbac_enabled }) => rbac_enabled,
   })
-  const [keywords, setKeywords] = useState('')
-  const debouncedKeywords = useDebouncedValue(keywords, 500)
-  const searchKeywords = keywords ? debouncedKeywords : ''
   const isDisabledByRbac = disableWhenRbacEnabled && isRbacEnabled
   const isDisabled = disabled || isDisabledByRbac
-  const selectMember = (member: PermissionSelectorProps['memberList'][number]) => {
-    if (isDisabled) return
-    if (value.includes(member.id)) onMemberSelect(value.filter((id) => id !== member.id))
-    else onMemberSelect([...value, member.id])
-  }
 
-  const selectedMembers = useMemo(
-    () => [
-      userProfile,
-      ...memberList.filter((member) => member.id !== userProfile.id && value.includes(member.id)),
-    ],
-    [memberList, userProfile, value],
+  const otherMembers = useMemo(
+    () => memberList.filter((member) => member.id !== userProfile.id),
+    [memberList, userProfile.id],
   )
-  const filteredMemberList = useMemo(
+  const memberItems = useMemo(
     () =>
-      memberList.filter(
-        (member) =>
-          member.id !== userProfile.id &&
-          (member.name.includes(searchKeywords) || member.email.includes(searchKeywords)),
-      ),
-    [memberList, searchKeywords, userProfile.id],
+      createComboboxItems([userProfile, ...otherMembers], {
+        getValue: (member) => member.id,
+        getLabel: (member) => member.name,
+      }),
+    [otherMembers, userProfile],
+  )
+  const selectedMemberIds = useMemo(
+    () => (value.includes(userProfile.id) ? value : [userProfile.id, ...value]),
+    [userProfile.id, value],
+  )
+  const selectedMembers = useMemo(
+    () => [userProfile, ...otherMembers.filter((member) => value.includes(member.id))],
+    [otherMembers, userProfile, value],
   )
 
   const isOnlyMe = permission === PermissionLevel.onlyMe
   const isAllTeamMembers = permission === PermissionLevel.allTeamMembers
   const isPartialMembers = permission === PermissionLevel.partialMembers
-  const showMe =
-    userProfile.name.includes(searchKeywords) || userProfile.email.includes(searchKeywords)
   const selectedMemberNames = selectedMembers.map((member) => member.name).join(', ')
   const permissionLabel = t(($) => $['form.permissions'], { ns: 'datasetSettings' })
 
@@ -254,54 +270,74 @@ const PermissionSelector = ({
             />
           </RadioGroup>
           {isPartialMembers && (
-            <div className="max-h-90 overflow-y-auto border-t border-divider-regular px-1 pb-1">
-              <div className="sticky inset-s-0 top-0 z-10 bg-components-panel-on-panel-item-bg p-2 pb-1">
-                <SearchInput
-                  disabled={isDisabled}
-                  name="member-search"
-                  value={keywords}
-                  placeholder={t(($) => $['operation.search'], { ns: 'common' })}
-                  onValueChange={setKeywords}
-                />
+            <Combobox<Member['id'], true, Member>
+              inline
+              open
+              multiple
+              disabled={isDisabled}
+              items={memberItems}
+              value={selectedMemberIds}
+              onValueChange={(memberIds) =>
+                onMemberSelect(
+                  value.includes(userProfile.id)
+                    ? memberIds
+                    : memberIds.filter((memberId) => memberId !== userProfile.id),
+                )
+              }
+              filter={memberFilter}
+            >
+              <div className="border-t border-divider-regular px-1 pb-1">
+                <div className="p-2 pb-1">
+                  <ComboboxInputGroup>
+                    <span
+                      aria-hidden="true"
+                      className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+                    />
+                    <ComboboxInput
+                      name="member-search"
+                      aria-label={t(($) => $['operation.search'], { ns: 'common' })}
+                      placeholder={t(($) => $['operation.search'], { ns: 'common' })}
+                    />
+                  </ComboboxInputGroup>
+                </div>
+                <ComboboxList<Member>
+                  aria-label={t(($) => $['form.permissionsInvitedMembers'], {
+                    ns: 'datasetSettings',
+                  })}
+                >
+                  {(member) => {
+                    const isMe = member.id === userProfile.id
+                    return (
+                      <ComboboxItem<Member['id']> key={member.id} value={member.id} disabled={isMe}>
+                        <ComboboxItemText className="flex items-center gap-2">
+                          <Avatar className="shrink-0" size="sm" aria-hidden="true">
+                            <AvatarFallback>{getAvatarInitial(member.name)}</AvatarFallback>
+                            <AvatarImage src={member.avatar_url || undefined} alt="" />
+                          </Avatar>
+                          <span className="min-w-0 grow">
+                            <span className="block truncate system-sm-medium">
+                              {member.name}
+                              {isMe && (
+                                <span className="system-xs-regular text-text-tertiary">
+                                  {t(($) => $['form.me'], { ns: 'datasetSettings' })}
+                                </span>
+                              )}
+                            </span>
+                            <span className="block truncate system-xs-regular text-text-tertiary">
+                              {member.email}
+                            </span>
+                          </span>
+                        </ComboboxItemText>
+                        <ComboboxItemIndicator />
+                      </ComboboxItem>
+                    )
+                  }}
+                </ComboboxList>
+                <ComboboxEmpty className="whitespace-pre-line">
+                  {t(($) => $['form.onSearchResults'], { ns: 'datasetSettings' })}
+                </ComboboxEmpty>
               </div>
-              <div className="flex flex-col p-1">
-                {showMe && (
-                  <MemberItem
-                    leftIcon={
-                      <Avatar className="shrink-0" size="sm" aria-hidden="true">
-                        <AvatarFallback>{getAvatarInitial(userProfile.name)}</AvatarFallback>
-                        <AvatarImage src={userProfile.avatar_url || undefined} alt="" />
-                      </Avatar>
-                    }
-                    name={userProfile.name}
-                    email={userProfile.email}
-                    isSelected
-                    isMe
-                  />
-                )}
-                {filteredMemberList.map((member) => (
-                  <MemberItem
-                    key={member.id}
-                    disabled={isDisabled}
-                    leftIcon={
-                      <Avatar className="shrink-0" size="sm" aria-hidden="true">
-                        <AvatarFallback>{getAvatarInitial(member.name)}</AvatarFallback>
-                        <AvatarImage src={member.avatar_url || undefined} alt="" />
-                      </Avatar>
-                    }
-                    name={member.name}
-                    email={member.email}
-                    isSelected={value.includes(member.id)}
-                    onClick={() => selectMember(member)}
-                  />
-                ))}
-                {!showMe && filteredMemberList.length === 0 && (
-                  <div className="flex items-center justify-center px-1 py-6 text-center system-xs-regular whitespace-pre-wrap text-text-tertiary">
-                    {t(($) => $['form.onSearchResults'], { ns: 'datasetSettings' })}
-                  </div>
-                )}
-              </div>
-            </div>
+            </Combobox>
           )}
         </div>
       </PopoverContent>

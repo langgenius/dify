@@ -251,6 +251,7 @@ describe('Sources: edit-metadata', () => {
     },
   )
 
+  // spec: knowledge-sources/source-list-refreshes-while-the-editor-is-open
   it('keeps the opening edit snapshot when the source refreshes in the background', async () => {
     pluginResponses.data = [firecrawlDatasourcePlugin]
     const manualPolicy: SourceSyncPolicy = {

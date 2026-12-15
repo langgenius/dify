@@ -145,6 +145,15 @@ class FileGrantRepository:
 
         return [uploads.get(ref.id) if ref.kind == FileKind.UPLOAD else tool_files.get(ref.id) for ref in refs]
 
+    def get_workspace_content_record(self, *, tenant_id: str, file_id: str, kind: FileKind) -> FileContentRecord | None:
+        """Read metadata after the caller authorizes the referencing workspace resource.
+
+        Missing, foreign, or different-kind files return None regardless of uploader.
+        """
+        with self._session_factory() as session:
+            file = find_file_row(session, file_id=file_id, kind=kind, tenant_id=tenant_id)
+            return self._content_record(file)
+
     def get_owned_content_record(
         self,
         *,
@@ -179,15 +188,7 @@ class FileGrantRepository:
                         )
                         .limit(1)
                     )
-                    if upload_file is None:
-                        return None
-                    return FileContentRecord(
-                        name=upload_file.name,
-                        size=upload_file.size,
-                        mime_type=upload_file.mime_type,
-                        storage_key=upload_file.key,
-                        extension=upload_file.extension,
-                    )
+                    return self._content_record(upload_file)
                 case FileKind.TOOL:
                     tool_file = session.scalar(
                         select(ToolFile)
@@ -199,15 +200,28 @@ class FileGrantRepository:
                         )
                         .limit(1)
                     )
-                    if tool_file is None:
-                        return None
-                    return FileContentRecord(
-                        name=tool_file.name or "",
-                        size=tool_file.size,
-                        mime_type=tool_file.mimetype,
-                        storage_key=tool_file.file_key,
-                        extension=os.path.splitext(tool_file.name or "")[1].lstrip(".").lower(),
-                    )
+                    return self._content_record(tool_file)
+
+    @staticmethod
+    def _content_record(file: UploadFile | ToolFile | None) -> FileContentRecord | None:
+        """Detach an authorized file's metadata before the session closes, preserving a missing result."""
+        if file is None:
+            return None
+        if isinstance(file, UploadFile):
+            return FileContentRecord(
+                name=file.name,
+                size=file.size,
+                mime_type=file.mime_type,
+                storage_key=file.key,
+                extension=file.extension,
+            )
+        return FileContentRecord(
+            name=file.name or "",
+            size=file.size,
+            mime_type=file.mimetype,
+            storage_key=file.file_key,
+            extension=os.path.splitext(file.name or "")[1].lstrip(".").lower(),
+        )
 
     @staticmethod
     def _subject_statement(*, tenant_id: str, app_id: str, session_id: str, require_app: bool):

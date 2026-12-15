@@ -1,6 +1,5 @@
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Toggle } from '@langgenius/dify-ui/toggle'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 type WeekdaySelectorProps = {

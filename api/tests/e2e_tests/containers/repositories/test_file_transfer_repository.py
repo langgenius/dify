@@ -19,7 +19,7 @@ _CLAIMANTS = 2
 
 def test_two_claims_at_once_record_exactly_one_file() -> None:
     repository = SQLAlchemyFileTransferRepository(session_factory=sessionmaker(bind=db.engine, expire_on_commit=False))
-    now = naive_utc_now()
+    now = naive_utc_now().replace(microsecond=0)
     transfer = repository.create(
         owner_id="owner",
         token_digest="d" * 64,
@@ -57,7 +57,7 @@ def test_two_claims_at_once_record_exactly_one_file() -> None:
 def test_an_id_that_is_not_a_uuid_reads_as_nothing(transfer_id: str) -> None:
     """PostgreSQL refuses to compare a UUID column with such text; the repository must answer nothing instead."""
     repository = SQLAlchemyFileTransferRepository(session_factory=sessionmaker(bind=db.engine, expire_on_commit=False))
-    now = naive_utc_now()
+    now = naive_utc_now().replace(microsecond=0)
 
     assert repository.find(owner_id="owner", transfer_id=transfer_id, now=now) is None
     assert repository.get(transfer_id=transfer_id, now=now) is None

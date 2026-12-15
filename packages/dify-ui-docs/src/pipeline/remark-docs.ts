@@ -8,6 +8,7 @@ import type {
 } from 'mdast-util-mdx'
 import type { VFile } from 'vfile'
 import type { ApiFunctionView, ApiPartView } from '../data/api-reference'
+import type { ReleaseEntry } from '../data/releases'
 import type { createPaths } from '../site/paths'
 import type { JsonValue } from './estree'
 import fs from 'node:fs'
@@ -20,6 +21,7 @@ import { inspectApiReference } from './api/extract'
 import { constDeclarationProgram, expressionProgram, valueToEstree } from './estree'
 import { foundationSourcePaths } from './foundations/sources'
 import { reportProblem } from './problems'
+import { readChangelog, releasesStructuredData } from './releases'
 import { highlightApiFunction, highlightApiPart } from './syntax-tokens'
 
 type JsxElement = MdxJsxFlowElement | MdxJsxTextElement
@@ -261,6 +263,51 @@ function renderApiReference(
   }
 }
 
+function renderReleaseList(
+  node: MdxJsxFlowElement,
+  releases: ReleaseEntry[],
+  local: string,
+): RootContent {
+  node.data = {
+    ...node.data,
+    structuredData: {
+      contents: releasesStructuredData(releases),
+    },
+  }
+  const indexed = (index: number) => ({
+    type: 'MemberExpression' as const,
+    object: { type: 'Identifier' as const, name: local },
+    property: { type: 'Literal' as const, value: index },
+    computed: true,
+    optional: false,
+  })
+  node.attributes.push(
+    expressionAttribute('releases', local, expressionProgram({ type: 'Identifier', name: local })),
+  )
+  node.children = releases.map((release, index) => ({
+    type: 'mdxJsxFlowElement',
+    name: 'ReleaseItem',
+    attributes: [
+      expressionAttribute('release', `${local}[${index}]`, expressionProgram(indexed(index))),
+      ...(index === 0
+        ? [
+            expressionAttribute(
+              'latest',
+              'true',
+              expressionProgram({ type: 'Literal', value: true }),
+            ),
+          ]
+        : []),
+    ],
+    children: [{ type: 'heading', depth: 2, children: [{ type: 'text', value: release.version }] }],
+  }))
+  return {
+    type: 'mdxjsEsm',
+    value: `const ${local} = ${JSON.stringify(releases)}`,
+    data: { estree: constDeclarationProgram(local, releases) },
+  }
+}
+
 function isInternalTarget(
   contentDir: string,
   href: string,
@@ -427,10 +474,17 @@ function remarkDocs({ contentDir, paths }: RemarkDocsOptions) {
 
     const declarations: RootContent[] = []
     let apiCount = 0
+    let releaseCount = 0
     let usedFoundation = false
 
     for (const node of tree.children) {
       if (node.type !== 'mdxJsxFlowElement') continue
+      if (node.name === 'ReleaseList') {
+        const { file: changelogFile, releases } = readChangelog()
+        file.data._compiler?.addDependency(changelogFile)
+        declarations.push(renderReleaseList(node, releases, `DocsReleases${releaseCount++}`))
+        continue
+      }
       if (node.name !== 'ApiReference') continue
       const attributes = readStringAttributes(node, file)
       if (attributes.module) {

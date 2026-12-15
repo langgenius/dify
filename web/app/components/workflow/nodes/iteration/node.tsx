@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { IterationNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -12,7 +11,7 @@ import { useNodeIterationInteractions } from './use-interactions'
 
 const i18nPrefix = 'nodes.iteration'
 
-const Node: FC<NodeProps<IterationNodeType>> = ({ id, data }) => {
+const Node = ({ id, data }: NodeProps<IterationNodeType>) => {
   const { zoom } = useViewport()
   const nodesInitialized = useNodesInitialized()
   const { handleNodeIterationRerender } = useNodeIterationInteractions()

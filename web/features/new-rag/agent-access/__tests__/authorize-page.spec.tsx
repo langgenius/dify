@@ -107,6 +107,9 @@ afterEach(() => {
 })
 
 describe('KnowledgeAgentAuthorizePage', () => {
+  // spec: knowledge-agent-access/approve-chosen-knowledge-bases
+  // spec: knowledge-agent-access/nothing-chosen-yet
+  // spec: knowledge-agent-access/what-the-consent-page-says
   it('approves the chosen knowledge bases and returns to the agent', async () => {
     api.decide.mockResolvedValue({
       redirect_to: 'http://127.0.0.1:33418/callback?code=abc&state=state-1',
@@ -139,6 +142,8 @@ describe('KnowledgeAgentAuthorizePage', () => {
     )
   })
 
+  // spec: knowledge-agent-access/hosted-agent
+  // spec: knowledge-agent-access/local-agent
   it('names the agent instead of a loopback port, and the site for a hosted agent', async () => {
     const view = renderWithConsoleQuery(<KnowledgeAgentAuthorizePage />)
     expect(await screen.findByText(/agents\.authorizeDescriptionLocal/)).toBeInTheDocument()
@@ -154,6 +159,7 @@ describe('KnowledgeAgentAuthorizePage', () => {
     ).toBeInTheDocument()
   })
 
+  // spec: knowledge-agent-access/deny
   it('denies without granting anything', async () => {
     api.decide.mockResolvedValue({
       redirect_to: 'http://127.0.0.1:33418/callback?error=access_denied',
@@ -170,6 +176,7 @@ describe('KnowledgeAgentAuthorizePage', () => {
     )
   })
 
+  // spec: knowledge-agent-access/double-submit
   it('takes one decision: nothing can be sent again while the browser returns to the agent', async () => {
     api.decide.mockResolvedValue({
       redirect_to: 'http://127.0.0.1:33418/callback?error=access_denied',
@@ -190,6 +197,7 @@ describe('KnowledgeAgentAuthorizePage', () => {
     expect(api.decide).toHaveBeenCalledTimes(1)
   })
 
+  // spec: knowledge-agent-access/invalid-or-expired-request
   it('explains an invalid request instead of showing the consent form', async () => {
     api.describe.mockRejectedValue(
       createHttpError(new Response(null, { status: 422 }), {
@@ -206,6 +214,7 @@ describe('KnowledgeAgentAuthorizePage', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-agent-access/workspace-switched-off-during-consent
   it('cannot approve while an admin has turned agent connections off', async () => {
     api.describe.mockResolvedValue(described({ agent_access_enabled: false }))
     renderWithConsoleQuery(<KnowledgeAgentAuthorizePage />)

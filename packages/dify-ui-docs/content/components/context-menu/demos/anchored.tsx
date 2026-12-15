@@ -7,8 +7,6 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@langgenius/dify-ui/context-menu'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import * as React from 'react'
 
 const actions = [
@@ -21,10 +19,14 @@ export function ContextMenuAnchoredDemo() {
   const blockRef = React.useRef<HTMLDivElement>(null)
 
   return (
-    <div ref={blockRef} className="relative w-full max-w-68">
+    <div className="flex w-full max-w-68 flex-col gap-2">
+      <p className="px-1 system-xs-regular text-text-tertiary">Right-click the block</p>
       <ContextMenu>
-        <ContextMenuTrigger className="flex w-full flex-col gap-2.5 rounded-2xl border border-divider-subtle bg-background-body p-3 shadow-xs transition-colors select-none hover:border-divider-regular hover:bg-background-section active:bg-state-base-active data-popup-open:border-divider-deep data-popup-open:bg-background-section">
-          <div className="flex min-w-0 items-center gap-2 pe-8">
+        <ContextMenuTrigger
+          ref={blockRef}
+          className="flex w-full flex-col gap-2.5 rounded-2xl border border-divider-subtle bg-background-body p-3 shadow-xs transition-colors select-none hover:border-divider-regular hover:bg-background-section active:bg-state-base-active data-popup-open:border-divider-deep data-popup-open:bg-background-section"
+        >
+          <div className="flex min-w-0 items-center gap-2">
             <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-util-colors-blue-light-blue-light-500 text-text-primary-on-surface">
               <span aria-hidden="true" className="i-ri-book-open-line size-3.5" />
             </span>
@@ -56,36 +58,6 @@ export function ContextMenuAnchoredDemo() {
           </ContextMenuPositioner>
         </ContextMenuPortal>
       </ContextMenu>
-      <div className="absolute end-2.5 top-2.5">
-        <Menu>
-          <MenuTrigger
-            render={
-              <IconButton
-                aria-label="More actions for Knowledge retrieval"
-                className="active:bg-state-base-active data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
-              >
-                <span aria-hidden="true" className="i-ri-more-fill size-4" />
-              </IconButton>
-            }
-          />
-          <MenuContent align="end" className="w-44">
-            {actions.map((action) => (
-              <MenuItem key={action.label}>
-                <span
-                  aria-hidden="true"
-                  className={`${action.icon} size-4 shrink-0 text-text-tertiary`}
-                />
-                {action.label}
-              </MenuItem>
-            ))}
-            <MenuSeparator />
-            <MenuItem variant="destructive">
-              <span aria-hidden="true" className="i-ri-delete-bin-line size-4 shrink-0" />
-              Delete
-            </MenuItem>
-          </MenuContent>
-        </Menu>
-      </div>
     </div>
   )
 }

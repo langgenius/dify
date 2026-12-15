@@ -18,7 +18,7 @@ from core.workflow.system_variables import build_system_variables
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.runtime import RuntimeState, VariablePool
-from graphon.variables import ArrayObjectSegment, SecretVariable, StringSegment
+from graphon.variables import ArrayObjectSegment, SecretSegment, SecretVariable, StringSegment
 from services.errors.knowledge_retrieval import RateLimitExceededError
 from services.knowledge.entities.metadata import Condition, MetadataFilteringCondition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalResult, Source, SourceMetadata
@@ -27,15 +27,22 @@ from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import Record
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
-def test_query_accepts_secret_environment_variable(mock_rag_retrieval: RecordingKnowledgeRetriever) -> None:
+@pytest.mark.parametrize(
+    "secret",
+    [
+        SecretVariable(name="query", value="sk-secret-value-123"),
+        SecretSegment(value="sk-secret-value-123"),
+    ],
+)
+def test_query_rejects_secret_segment(mock_rag_retrieval: RecordingKnowledgeRetriever, secret: SecretSegment) -> None:
     pool = VariablePool()
-    pool.add(["env", "query"], SecretVariable(name="query", value="What is Python?"))
+    pool.add(["env", "query"], secret)
     node = KnowledgeRetrievalNode(
         node_id="retrieval",
         data=KnowledgeRetrievalNodeData(
             title="Knowledge Retrieval",
             type="knowledge-retrieval",
-            dataset_ids=[],
+            dataset_ids=["dataset-1"],
             query_variable_selector=["env", "query"],
             retrieval_mode="multiple",
             multiple_retrieval_config=MultipleRetrievalConfig(top_k=5, reranking_enable=False),
@@ -47,9 +54,11 @@ def test_query_accepts_secret_environment_variable(mock_rag_retrieval: Recording
 
     result = node._run()
 
-    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    assert result.inputs["query"] == "What is Python?"
-    assert result.outputs["result"] == ArrayObjectSegment(value=[])
+    assert result.status == WorkflowNodeExecutionStatus.FAILED
+    assert result.error == "Query variable is not string type."
+    assert result.inputs == {}
+    assert mock_rag_retrieval.requests == []
+    assert "sk-secret-value-123" not in result.error
 
 
 def _source() -> Source:

@@ -1,4 +1,4 @@
-import type { ComponentProps, FC, ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 
 type PreviewContainerProps = ComponentProps<'div'> & {
@@ -7,7 +7,7 @@ type PreviewContainerProps = ComponentProps<'div'> & {
   ref?: React.Ref<HTMLDivElement>
 }
 
-const PreviewContainer: FC<PreviewContainerProps> = (props) => {
+const PreviewContainer = (props: PreviewContainerProps) => {
   const { children, className, header, mainClassName, ref, ...rest } = props
   return (
     <div className={className}>

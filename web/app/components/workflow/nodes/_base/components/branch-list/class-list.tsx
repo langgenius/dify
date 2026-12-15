@@ -1,13 +1,12 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { Topic } from './types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useId, useMemo, useState } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { v4 as uuid4 } from 'uuid'
@@ -28,7 +27,7 @@ import { getDefaultClassLabel, isDefaultClassLabel } from './class-label-utils'
 import { useInlineLabelHintDismissed } from './storage'
 
 const i18nPrefix = 'nodes.questionClassifiers'
-type Props = Readonly<{
+type Props = {
   nodeId: string
   list: Topic[]
   minItems?: number
@@ -47,9 +46,9 @@ type Props = Readonly<{
     defaultLabel: (index: number) => string
   }
   handleSortTopic?: (newTopics: (Topic & { id: string })[]) => void
-}>
+}
 
-const ClassList: FC<Props> = ({
+const ClassList = ({
   nodeId,
   list,
   minItems = 0,
@@ -61,7 +60,7 @@ const ClassList: FC<Props> = ({
   filterVar,
   labels,
   handleSortTopic = noop,
-}) => {
+}: Props) => {
   const labelPrefixId = useId()
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const { handleEdgeDeleteByDeleteBranch } = useEdgesInteractions()
@@ -242,4 +241,4 @@ const ClassList: FC<Props> = ({
     </Collapse>
   )
 }
-export default React.memo(ClassList)
+export default memo(ClassList)

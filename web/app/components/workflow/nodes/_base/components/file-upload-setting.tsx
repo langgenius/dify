@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { UploadFileSetting } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
@@ -7,8 +6,7 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useId } from 'react'
+import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigField from '@/app/components/app/configuration/config-var/config-modal/field'
 import { getFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
@@ -19,7 +17,7 @@ import { SupportUploadFileTypes } from '../../../types'
 import FileTypeItem from './file-type-item'
 import InputNumberWithSlider from './input-number-with-slider'
 
-type Props = Readonly<{
+type Props = {
   payload: UploadFileSetting
   isMultiple: boolean
   inFeaturePanel?: boolean
@@ -29,16 +27,16 @@ type Props = Readonly<{
     message: string
   }
   onChange: (payload: UploadFileSetting) => void
-}>
+}
 
-const FileUploadSetting: FC<Props> = ({
+const FileUploadSetting = ({
   payload,
   isMultiple,
   inFeaturePanel = false,
   hideSupportFileType = false,
   validationError,
   onChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['appDebug'])
   const errorId = useId()
   const typeErrorId = validationError?.field === 'allowed_file_types' ? errorId : undefined
@@ -270,4 +268,4 @@ const FileUploadSetting: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(FileUploadSetting)
+export default memo(FileUploadSetting)

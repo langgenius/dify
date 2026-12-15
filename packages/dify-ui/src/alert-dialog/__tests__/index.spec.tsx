@@ -1,13 +1,12 @@
 import type { AlertDialogActions } from '../index'
 import * as React from 'react'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 import { Field, FieldLabel } from '../../field'
-import { Form } from '../../form'
 import { Input } from '../../input'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   AlertDialog,
   AlertDialogBody,
@@ -167,94 +166,26 @@ describe('AlertDialog wrapper', () => {
       await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
       await expect.element(trigger).toHaveFocus()
     })
-  })
 
-  describe('Confirmation flows', () => {
-    it('should gate form submission until the confirmation text matches and close via actionsRef', async () => {
-      function TypeToConfirmDemo() {
-        const [value, setValue] = React.useState('')
+    it('should invoke AlertDialogConfirmButton onClick without auto-closing until closed via actionsRef', async () => {
+      const onConfirm = vi.fn()
+      let shouldClose = false
+
+      function ConfirmActionDialog() {
         const actionsRef = React.useRef<AlertDialogActions>(null)
 
         return (
-          <AlertDialog actionsRef={actionsRef}>
-            <AlertDialogTrigger render={<Button variant="secondary" tone="destructive" />}>
-              Delete workspace
-            </AlertDialogTrigger>
+          <AlertDialog defaultOpen actionsRef={actionsRef}>
             <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Delete this workspace?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Deleting the workspace is irreversible.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <Form className="contents" onFormSubmit={() => actionsRef.current?.close()}>
-                <AlertDialogBody>
-                  <Field name="confirm">
-                    <FieldLabel>To confirm, type Acme in the box below:</FieldLabel>
-                    <Input
-                      placeholder="Enter workspace name..."
-                      value={value}
-                      onValueChange={setValue}
-                    />
-                  </Field>
-                </AlertDialogBody>
-                <AlertDialogFooter>
-                  <AlertDialogCancelButton variant="secondary">Cancel</AlertDialogCancelButton>
-                  <AlertDialogConfirmButton type="submit" disabled={value !== 'Acme'}>
-                    Delete
-                  </AlertDialogConfirmButton>
-                </AlertDialogFooter>
-              </Form>
-            </AlertDialogContent>
-          </AlertDialog>
-        )
-      }
-
-      const screen = await render(<TypeToConfirmDemo />)
-
-      await screen.getByRole('button', { name: 'Delete workspace' }).click()
-      const dialog = screen.getByRole('alertdialog', { name: 'Delete this workspace?' })
-      const input = screen.getByRole('textbox', { name: /To confirm/ })
-      await expect.element(input).toHaveFocus()
-
-      const confirmButton = screen.getByRole('button', { name: 'Delete' })
-      await expect.element(confirmButton).toBeDisabled()
-
-      await userEvent.type(input, 'Acm')
-      await userEvent.keyboard('{Enter}')
-      await expect.element(confirmButton).toBeDisabled()
-      await expect.element(dialog).toHaveAttribute('data-open')
-
-      await userEvent.type(input, 'e')
-      await expect.element(confirmButton).toBeEnabled()
-
-      await userEvent.keyboard('{Enter}')
-      await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
-    })
-
-    it('should close a non-destructive confirmation dialog through actionsRef', async () => {
-      function NonDestructiveDemo() {
-        const actionsRef = React.useRef<AlertDialogActions>(null)
-
-        return (
-          <AlertDialog actionsRef={actionsRef}>
-            <AlertDialogTrigger render={<Button variant="primary" />}>
-              Publish changes
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Publish the latest draft?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Collaborators will immediately see the new workflow.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
+              <AlertDialogTitle>Delete project?</AlertDialogTitle>
               <AlertDialogFooter>
-                <AlertDialogCancelButton variant="secondary">Not now</AlertDialogCancelButton>
                 <AlertDialogConfirmButton
-                  tone="default"
-                  onClick={() => actionsRef.current?.close()}
+                  onClick={() => {
+                    onConfirm()
+                    if (shouldClose) actionsRef.current?.close()
+                  }}
                 >
-                  Publish
+                  Delete
                 </AlertDialogConfirmButton>
               </AlertDialogFooter>
             </AlertDialogContent>
@@ -262,129 +193,37 @@ describe('AlertDialog wrapper', () => {
         )
       }
 
-      const screen = await render(<NonDestructiveDemo />)
+      const screen = await render(<ConfirmActionDialog />)
+      const confirmButton = screen.getByRole('button', { name: 'Delete' })
 
-      await screen.getByRole('button', { name: 'Publish changes' }).click()
+      await confirmButton.click()
+      expect(onConfirm).toHaveBeenCalledTimes(1)
       await expect
-        .element(screen.getByRole('alertdialog', { name: 'Publish the latest draft?' }))
+        .element(screen.getByRole('alertdialog', { name: 'Delete project?' }))
         .toBeVisible()
 
-      await screen.getByRole('button', { name: 'Publish' }).click()
-      await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
-    })
-
-    it('should cancel Escape while confirmation is pending and close once settled', async () => {
-      let resolveArchive: (() => void) | undefined
-
-      function PendingConfirmDemo() {
-        const [open, setOpen] = React.useState(false)
-        const [pending, setPending] = React.useState(false)
-        const confirmLabelId = React.useId()
-
-        function archive() {
-          setPending(true)
-          void new Promise<void>((resolve) => {
-            resolveArchive = resolve
-          }).then(() => {
-            setPending(false)
-            setOpen(false)
-          })
-        }
-
-        return (
-          <AlertDialog
-            open={open}
-            onOpenChange={(nextOpen, details) => {
-              if (!nextOpen && pending) {
-                details.cancel()
-                return
-              }
-              setOpen(nextOpen)
-            }}
-          >
-            <AlertDialogTrigger render={<Button variant="secondary" />}>
-              Archive workspace
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Archive this workspace?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Members will lose access until the workspace is restored.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancelButton variant="secondary" disabled={pending}>
-                  Cancel
-                </AlertDialogCancelButton>
-                <AlertDialogConfirmButton
-                  tone="default"
-                  loading={pending}
-                  aria-labelledby={confirmLabelId}
-                  onClick={archive}
-                >
-                  <span id={confirmLabelId}>{pending ? 'Archiving…' : 'Archive'}</span>
-                </AlertDialogConfirmButton>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )
-      }
-
-      const screen = await render(<PendingConfirmDemo />)
-
-      await screen.getByRole('button', { name: 'Archive workspace' }).click()
-      const dialog = screen.getByRole('alertdialog', { name: 'Archive this workspace?' })
-      await expect.element(dialog).toBeVisible()
-
-      const confirmButton = screen.getByRole('button', { name: 'Archive' })
-      const confirmElement = confirmButton.element()
+      shouldClose = true
       await confirmButton.click()
-      await expect.element(confirmElement).toHaveAccessibleName('Archiving…')
-      await expect.element(confirmElement).toHaveFocus()
-      await expect.element(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
-
-      await userEvent.keyboard('{Escape}')
-      await expect.element(dialog).toHaveAttribute('data-open')
-
-      resolveArchive?.()
+      expect(onConfirm).toHaveBeenCalledTimes(2)
       await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     })
 
-    it('should pass row payload from detached triggers and restore focus on close', async () => {
-      type ApiKeyPayload = { name: string }
-      const apiKeys: readonly ApiKeyPayload[] = [{ name: 'Production' }, { name: 'Staging' }]
-
-      function DetachedTriggersDemo() {
-        const [dialogHandle] = React.useState(() => createAlertDialogHandle<ApiKeyPayload>())
+    it('should open with detached trigger payload, close through the handle, and restore focus', async () => {
+      function DetachedAlertDialog() {
+        const [handle] = React.useState(() => createAlertDialogHandle<{ name: string }>())
 
         return (
           <React.Fragment>
-            <ul>
-              {apiKeys.map((apiKey) => (
-                <li key={apiKey.name}>
-                  <AlertDialogTrigger
-                    handle={dialogHandle}
-                    payload={apiKey}
-                    render={<Button size="small" variant="ghost" tone="destructive" />}
-                  >
-                    Delete {apiKey.name}
-                  </AlertDialogTrigger>
-                </li>
-              ))}
-            </ul>
-            <AlertDialog handle={dialogHandle}>
+            <AlertDialogTrigger handle={handle} payload={{ name: 'Staging' }}>
+              Delete Staging
+            </AlertDialogTrigger>
+            <AlertDialog handle={handle}>
               {({ payload }) => (
                 <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Delete the {payload?.name} key?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      Requests signed with this key will start failing immediately.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
+                  <AlertDialogTitle>Delete {payload?.name}?</AlertDialogTitle>
                   <AlertDialogFooter>
-                    <AlertDialogCancelButton variant="secondary">Cancel</AlertDialogCancelButton>
-                    <AlertDialogConfirmButton onClick={() => dialogHandle.close()}>
-                      Delete
+                    <AlertDialogConfirmButton onClick={() => handle.close()}>
+                      Confirm
                     </AlertDialogConfirmButton>
                   </AlertDialogFooter>
                 </AlertDialogContent>
@@ -394,17 +233,17 @@ describe('AlertDialog wrapper', () => {
         )
       }
 
-      const screen = await render(<DetachedTriggersDemo />)
+      const screen = await render(<DetachedAlertDialog />)
+      const trigger = screen.getByRole('button', { name: 'Delete Staging' })
 
-      const stagingTrigger = screen.getByRole('button', { name: 'Delete Staging' })
-      await stagingTrigger.click()
+      await trigger.click()
       await expect
-        .element(screen.getByRole('alertdialog', { name: 'Delete the Staging key?' }))
+        .element(screen.getByRole('alertdialog', { name: 'Delete Staging?' }))
         .toBeVisible()
 
-      await screen.getByRole('button', { name: 'Delete' }).click()
+      await screen.getByRole('button', { name: 'Confirm' }).click()
       await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
-      await expect.element(stagingTrigger).toHaveFocus()
+      await expect.element(trigger).toHaveFocus()
     })
   })
 

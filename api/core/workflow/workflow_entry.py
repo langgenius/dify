@@ -76,6 +76,30 @@ logger = logging.getLogger(__name__)
 _file_access_controller = DatabaseFileAccessController()
 
 
+def _normalize_dify_agent_debug_inputs(
+    node_id: str, variable_mapping: Mapping[str, Sequence[str]], user_inputs: Mapping[str, Any]
+) -> Mapping[str, Any]:
+    """Copy legacy Agent V2 inputs to their canonical keys unless a standard key is present.
+
+    The mapping must use canonical Agent V2 keys. An explicit value, including
+    None, is present by key membership. The original inputs are left untouched.
+    """
+    normalized = dict(user_inputs)
+    for key, selector in variable_mapping.items():
+        dotted = ".".join(selector)
+        if key not in user_inputs and f"#{dotted}#" not in user_inputs:
+            aliases = (
+                f"{node_id}.{dotted}",
+                dotted,
+                f"{node_id}.metadata_filter.{dotted}",
+                f"metadata_filter.{dotted}",
+            )
+            alias = next((candidate for candidate in aliases if candidate in user_inputs), None)
+            if alias is not None:
+                normalized[key] = user_inputs[alias]
+    return normalized
+
+
 def iter_dify_graph_engine_events(
     engine: Engine,
     response_stream_filter: ResponseStreamFilter | None = None,
@@ -253,10 +277,10 @@ class WorkflowEntry:
         Single step run workflow node.
 
         Preconditions: The workflow owns the requested node and its Agent binding.
-        Postconditions: Preload node references, including manual Agent knowledge
-        filters, into the supplied pool before constructing the node. Value-free
-        filter operators do not introduce variable dependencies. Legacy Agent
-        nodes do not resolve an Agent Soul binding.
+        Postconditions: Load draft values and explicit inputs before constructing
+        the node. Built-in Agent V2 accepts earlier selector keys and shares one
+        debug input per selector across task, routes and value-bearing manual
+        knowledge filters. Unresolved inputs fail before node construction.
         :param workflow: Workflow instance
         :param node_id: node id
         :param user_id: user id
@@ -320,7 +344,8 @@ class WorkflowEntry:
             )
         except NotImplementedError:
             variable_mapping = {}
-        if is_dify_agent_node_data(node_config_data):
+        is_dify_agent = is_dify_agent_node_data(node_config_data)
+        if is_dify_agent:
             # Agent Soul lives in its owned snapshot, outside graph node data.
             # Single-step execution must also load references used only by its
             # retrieval filters, which are absent from the task prompt.
@@ -331,18 +356,20 @@ class WorkflowEntry:
                 node_id=node_id,
             )
             agent_soul = AgentSoulConfig.model_validate(bundle.snapshot.config_snapshot_dict)
-            variable_mapping = {
-                **variable_mapping,
-                **{
-                    f"{node_id}.metadata_filter.{'.'.join(selector)}": selector
+            selectors = dict.fromkeys(tuple(selector) for selector in variable_mapping.values())
+            selectors.update(
+                dict.fromkeys(
+                    tuple(selector)
                     for knowledge_set in agent_soul.knowledge.sets
                     if knowledge_set.metadata_filtering.mode == "manual"
                     and knowledge_set.metadata_filtering.conditions is not None
                     for condition in knowledge_set.metadata_filtering.conditions.conditions
                     if condition.comparison_operator not in ("empty", "not empty")
                     for selector in template_value_selectors(condition.value)
-                },
-            }
+                )
+            )
+            variable_mapping = {f"{node_id}.#{'.'.join(selector)}#": list(selector) for selector in selectors}
+            user_inputs = _normalize_dify_agent_debug_inputs(node_id, variable_mapping, user_inputs)
         variable_mapping = inject_default_system_variable_mappings(
             node_id=node_id,
             node_type=node_type,
@@ -372,6 +399,7 @@ class WorkflowEntry:
                 user_inputs=user_inputs,
                 variable_pool=variable_pool,
                 tenant_id=workflow.tenant_id,
+                preserve_null_inputs=is_dify_agent,
             )
 
         # init workflow run state
@@ -579,7 +607,14 @@ class WorkflowEntry:
         user_inputs: Mapping[str, Any],
         variable_pool: VariablePool,
         tenant_id: str,
-    ):
+        preserve_null_inputs: bool = False,
+    ) -> None:
+        """Apply supplied selector values and reject missing inputs without a loaded value.
+
+        Draft values have already been loaded. An explicit null is writable for
+        built-in Agent V2 debug runs. Other callers retain the existing null
+        handling. Environment values remain owned by the environment.
+        """
         # NOTE(QuantumGhost): This logic should remain synchronized with
         # the implementation of `load_into_variable_pool`, specifically the logic about
         # variable existence checking.
@@ -595,10 +630,10 @@ class WorkflowEntry:
                 raise ValueError(f"Invalid node variable {node_variable}")
 
             node_variable_key = ".".join(node_variable_list[1:])
+            input_key = node_variable if node_variable in user_inputs else node_variable_key
+            has_input = input_key in user_inputs
 
-            if (node_variable_key not in user_inputs and node_variable not in user_inputs) and not variable_pool.get(
-                variable_selector
-            ):
+            if not has_input and not variable_pool.get(variable_selector):
                 raise ValueError(f"Variable key {node_variable} not found in user inputs.")
 
             # environment variable already exist in variable pool, not from user inputs
@@ -609,10 +644,8 @@ class WorkflowEntry:
             variable_node_id = variable_selector[0]
 
             # get input value
-            input_value = (
-                user_inputs[node_variable] if node_variable in user_inputs else user_inputs.get(node_variable_key)
-            )
-            if input_value is None:
+            input_value = user_inputs.get(input_key)
+            if input_value is None and not (preserve_null_inputs and has_input):
                 continue
 
             if isinstance(input_value, dict) and "type" in input_value and "transfer_method" in input_value:

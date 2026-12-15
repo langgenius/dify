@@ -1,32 +1,28 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import * as React from 'react'
 
 export function FileDropFormDemo() {
   const [file, setFile] = React.useState<File | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [status, setStatus] = React.useState<'idle' | 'installing' | 'installed'>('idle')
+  const promptId = React.useId()
   const errorId = React.useId()
-  const timerRef = React.useRef<number | null>(null)
-
-  React.useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-    }
-  }, [])
+  const describedBy = error ? `${promptId} ${errorId}` : promptId
+  const installTimeout = useTimeout()
 
   function install(selected: File) {
     setStatus('installing')
     setError(null)
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = null
+    installTimeout.start(1000, () => {
       if (selected.size === 0) {
         setError(`${selected.name} is empty or damaged.`)
         setStatus('idle')
         return
       }
       setStatus('installed')
-    }, 1000)
+    })
   }
 
   return (
@@ -52,16 +48,12 @@ export function FileDropFormDemo() {
           setStatus('idle')
         }}
         onFilesReject={() => setError('Plugins are installed from a single .difypkg file.')}
-        render={<section aria-label="Plugin package upload" />}
         className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-5 py-6 text-center transition-colors data-disabled:cursor-not-allowed data-disabled:border-divider-regular data-disabled:bg-background-section data-dragging:border-components-dropzone-border-accent data-dragging:bg-components-dropzone-bg-accent"
       >
-        <p className="w-full truncate system-sm-regular text-text-secondary">
+        <p id={promptId} className="w-full truncate system-sm-regular text-text-secondary">
           {file ? file.name : 'Drop a .difypkg plugin package here'}
         </p>
-        <FileDropTrigger
-          render={<Button size="small" />}
-          aria-describedby={error ? errorId : undefined}
-        >
+        <FileDropTrigger render={<Button size="small" />} aria-describedby={describedBy}>
           {file ? 'Choose another package' : 'Choose package'}
         </FileDropTrigger>
       </FileDrop>

@@ -1,9 +1,8 @@
-import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 
-const Empty: FC = () => {
+const Empty = () => {
   const { t } = useTranslation(['workflowDebug'])
   const docLink = useDocLink()
 

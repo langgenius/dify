@@ -1,4 +1,3 @@
-import { RiArrowDownSLine } from '@remixicon/react'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -26,8 +25,9 @@ const UserInput = ({ variables = [], initialExpanded = true }: UserInputProps) =
         className={`flex h-4.5 w-full items-center px-2 pt-4 text-start text-[13px] font-semibold focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid ${!expanded ? 'text-text-accent-secondary' : 'text-text-secondary'} `}
         onClick={() => setExpanded(!expanded)}
       >
-        <RiArrowDownSLine
-          className={`me-1 size-3 ${!expanded ? '-rotate-90 text-text-accent' : 'text-text-tertiary'}`}
+        <span
+          aria-hidden="true"
+          className={`me-1 i-ri-arrow-down-s-line size-3 ${!expanded ? '-rotate-90 text-text-accent' : 'text-text-tertiary'}`}
         />
         {t(($) => $['panel.userInputField'], { ns: 'workflow' }).toLocaleUpperCase()}
       </button>

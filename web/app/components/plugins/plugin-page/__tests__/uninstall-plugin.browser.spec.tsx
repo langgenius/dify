@@ -11,6 +11,7 @@ import { createCatalogModelFixture, createModelCatalogFixture } from '@/test/con
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createInstalledPluginFixture } from '@/test/fixtures/plugin'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { PluginCategoryEnum, PluginSource } from '../../types'
 import { PluginPageContext } from '../context'
 import PluginsPanel from '../plugins-panel'
@@ -137,11 +138,14 @@ async function renderPluginsPanel(
   const { wrapper } = createConsoleQueryWrapper({
     systemFeatures: { enable_marketplace: enableMarketplace },
   })
+  const { wrapper: UrlProvider } = createNuqsTestWrapper()
   return render(
-    <PluginPageHarness>
-      <PluginsPanel {...props} />
-      {extra}
-    </PluginPageHarness>,
+    <UrlProvider>
+      <PluginPageHarness>
+        <PluginsPanel {...props} />
+        {extra}
+      </PluginPageHarness>
+    </UrlProvider>,
     { wrapper },
   )
 }

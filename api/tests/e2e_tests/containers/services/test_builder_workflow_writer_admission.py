@@ -45,6 +45,7 @@ from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.service import DifyBuilderService
 from services.dify_builder.task_controls import ExecutionFence, execution_scope, require_active
 from tests.helpers.builder_migration import load_builder_migration
+from tests.helpers.db_containers import get_test_postgres_image
 
 type Infrastructure = tuple[sessionmaker[SqlSession], Redis[bytes]]
 type Enqueued = tuple[str, Action, Actor, str]
@@ -92,7 +93,10 @@ class Harness:
 @pytest.fixture(scope="module")
 def infrastructure() -> Iterator[Infrastructure]:
     # Two disposable service containers only; never point at the user's Local stack.
-    with PostgresContainer("postgres:14-alpine") as postgres, RedisContainer("redis:6-alpine") as redis:
+    with (
+        PostgresContainer(get_test_postgres_image()) as postgres,
+        RedisContainer("redis:6-alpine") as redis,
+    ):
         engine = create_engine(postgres.get_connection_url())
         tables = [
             Base.metadata.tables[model.__tablename__]

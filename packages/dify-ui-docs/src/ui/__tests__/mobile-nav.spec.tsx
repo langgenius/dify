@@ -11,6 +11,7 @@ import { createSearchAPI } from 'fumadocs-core/search/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { npmPackage, packageVersion } from '../../site/links'
 import { DocsShell } from '../layout'
 
 const searchApi = createSearchAPI('advanced', {
@@ -251,11 +252,15 @@ describe('MobileNav bottom sheet', () => {
     await expect.element(page.getByRole('heading', { level: 1, name: 'dialog' })).toHaveFocus()
   })
 
-  it('toggles the site theme from the footer and links to the GitHub repository', async () => {
+  it('toggles the site theme from the footer and links to the GitHub repository and npm package', async () => {
     await renderMobileShell()
     await openSheet()
 
     await expect.element(sheet().getByRole('link', { name: 'GitHub repository' })).toBeVisible()
+    const npmLink = sheet().getByRole('link', { name: `npm ${packageVersion} package` })
+    await expect.element(npmLink).toBeVisible()
+    await expect.element(npmLink).toHaveAttribute('href', npmPackage)
+    expect(npmLink.element().textContent).toContain(packageVersion)
     expect(document.documentElement.dataset.theme).toBe('light')
 
     await userEvent.click(sheet().getByRole('button', { name: 'Switch to Dark theme' }))

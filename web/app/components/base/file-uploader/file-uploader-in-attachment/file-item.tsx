@@ -2,7 +2,6 @@ import type { FileEntity } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { ProgressCircle } from '@langgenius/dify-ui/progress'
-import { RiDeleteBinLine, RiDownloadLine, RiEyeLine } from '@remixicon/react'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PreviewMode } from '@/app/components/base/features/types'
@@ -110,7 +109,7 @@ const FileInAttachmentItem = ({
                 onRemove?.(id)
               }}
             >
-              <RiDeleteBinLine aria-hidden="true" className="size-4" />
+              <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
             </IconButton>
           )}
           {canPreview && isImageFile && (
@@ -123,7 +122,7 @@ const FileInAttachmentItem = ({
                 setImagePreviewUrl(fileUrl || '')
               }}
             >
-              <RiEyeLine aria-hidden="true" className="size-4" />
+              <span aria-hidden="true" className="i-ri-eye-line size-4" />
             </IconButton>
           )}
           {showDownloadAction && (
@@ -135,7 +134,7 @@ const FileInAttachmentItem = ({
                 if (fileUrl) downloadUrl({ url: fileUrl, fileName: name, target: '_blank' })
               }}
             >
-              <RiDownloadLine aria-hidden="true" className="size-4" />
+              <span aria-hidden="true" className="i-ri-download-line size-4" />
             </IconButton>
           )}
         </div>

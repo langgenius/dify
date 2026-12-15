@@ -136,29 +136,69 @@ export const inputVarTypeToVarType = (type: InputVarType): VarType => {
   )
 }
 
-const structTypeToVarType = (type: Type, isArray?: boolean): VarType => {
-  if (isArray) {
-    return (
-      (
-        {
-          [Type.string]: VarType.arrayString,
-          [Type.number]: VarType.arrayNumber,
-          [Type.object]: VarType.arrayObject,
-        } as any
-      )[type] || VarType.string
-    )
+const normalizeStructFieldType = (type: unknown): string | undefined => {
+  if (Array.isArray(type))
+    return type.find((item) => typeof item === 'string' && item !== 'null') ?? type[0]
+  return typeof type === 'string' ? type : undefined
+}
+
+export const structFieldToVarType = (field?: StructField): VarType => {
+  if (!field) return VarType.string
+  if (field.schemaType === 'file') return VarType.file
+
+  const normalizedType = normalizeStructFieldType(field.type)
+  if (normalizedType === Type.array) {
+    const itemField = Array.isArray(field.items) ? field.items[0] : field.items
+    if (!itemField) return VarType.array
+    if (itemField.schemaType === 'file') return VarType.arrayFile
+
+    const itemType = normalizeStructFieldType(itemField.type)
+    switch (itemType) {
+      case 'string':
+        return VarType.arrayString
+      case 'number':
+      case 'integer':
+        return VarType.arrayNumber
+      case 'boolean':
+        return VarType.arrayBoolean
+      case 'object':
+        return VarType.arrayObject
+      case 'file':
+        return VarType.arrayFile
+      default:
+        return VarType.array
+    }
   }
-  return (
-    (
-      {
-        [Type.string]: VarType.string,
-        [Type.number]: VarType.number,
-        [Type.boolean]: VarType.boolean,
-        [Type.object]: VarType.object,
-        [Type.array]: VarType.array,
-      } as any
-    )[type] || VarType.string
-  )
+
+  switch (normalizedType) {
+    case 'string':
+      return VarType.string
+    case 'number':
+      return VarType.number
+    case 'integer':
+      return VarType.integer
+    case 'boolean':
+      return VarType.boolean
+    case 'object':
+      return VarType.object
+    case 'file':
+      return VarType.file
+    case 'array[string]':
+      return VarType.arrayString
+    case 'array[number]':
+    case 'array[integer]':
+      return VarType.arrayNumber
+    case 'array[boolean]':
+      return VarType.arrayBoolean
+    case 'array[object]':
+      return VarType.arrayObject
+    case 'array[file]':
+      return VarType.arrayFile
+    case 'array[any]':
+      return VarType.arrayAny
+    default:
+      return VarType.string
+  }
 }
 
 export const varTypeToStructType = (type: VarType): Type => {
@@ -187,15 +227,13 @@ const findExceptVarInStructuredProperties = (
     Object.keys(properties).forEach((key) => {
       const item = properties[key]
       const isObj = item!.type === Type.object
-      const isArray = item!.type === Type.array
-      const arrayType = item!.items?.type
 
       if (
         !isObj &&
         !filterVar(
           {
             variable: key,
-            type: structTypeToVarType(isArray ? arrayType! : item!.type, isArray),
+            type: structFieldToVarType(item),
           },
           [key],
         )
@@ -221,14 +259,12 @@ const findExceptVarInStructuredOutput = (
     Object.keys(properties).forEach((key) => {
       const item = properties[key]
       const isObj = item!.type === Type.object
-      const isArray = item!.type === Type.array
-      const arrayType = item!.items?.type
       if (
         !isObj &&
         !filterVar(
           {
             variable: key,
-            type: structTypeToVarType(isArray ? arrayType! : item!.type, isArray),
+            type: structFieldToVarType(item),
           },
           [key],
         )
@@ -907,8 +943,16 @@ const getIterationItemType = ({
       curr = Array.isArray(curr) ? curr.find((v) => v.variable === key) : []
 
       if (isLast) arrayType = curr?.type
-      else if (curr?.type === VarType.object || curr?.type === VarType.file)
-        curr = curr.children || []
+      else if (curr?.type === VarType.object || curr?.type === VarType.file) {
+        const children: Var['children'] = curr.children
+        if (children && !Array.isArray(children)) {
+          let field: StructField | undefined = children.schema
+          for (const property of valueSelector.slice(i + 1)) field = field?.properties?.[property]
+          arrayType = structFieldToVarType(field)
+          break
+        }
+        curr = children ?? []
+      }
     }
   }
 
@@ -1104,8 +1148,13 @@ export const getVarType = ({
         const isLast = i === valueSelector.length - 3
         if (!currProperties) return
 
-        currProperties = currProperties.properties[key]
-        if (isLast) type = structTypeToVarType(currProperties?.type)
+        currProperties = currProperties.properties?.[key]
+        if (isLast) {
+          type =
+            preferSchemaType && currProperties?.schemaType
+              ? (currProperties.schemaType as VarType)
+              : structFieldToVarType(currProperties)
+        }
       })
       return type
     }
@@ -2091,172 +2140,4 @@ export const updateNodeVars = (
     }
   })
   return newNode
-}
-
-const varToValueSelectorList = (
-  v: Var,
-  parentValueSelector: ValueSelector,
-  res: ValueSelector[],
-) => {
-  if (!v.variable) return
-
-  res.push([...parentValueSelector, v.variable])
-  const isStructuredOutput = !!(v.children as StructuredOutput)?.schema?.properties
-
-  if ((v.children as Var[])?.length > 0) {
-    ;(v.children as Var[]).forEach((child) => {
-      varToValueSelectorList(child, [...parentValueSelector, v.variable], res)
-    })
-  }
-  if (isStructuredOutput) {
-    Object.keys((v.children as StructuredOutput)?.schema?.properties || {}).forEach((key) => {
-      const type = (v.children as StructuredOutput)?.schema?.properties[key]!.type
-      const isArray = type === Type.array
-      const arrayType = (v.children as StructuredOutput)?.schema?.properties[key]!.items?.type
-      varToValueSelectorList(
-        {
-          variable: key,
-          type: structTypeToVarType(isArray ? arrayType! : type, isArray),
-        },
-        [...parentValueSelector, v.variable],
-        res,
-      )
-    })
-  }
-}
-
-const varsToValueSelectorList = (
-  vars: Var | Var[],
-  parentValueSelector: ValueSelector,
-  res: ValueSelector[],
-) => {
-  if (Array.isArray(vars)) {
-    vars.forEach((v) => {
-      varToValueSelectorList(v, parentValueSelector, res)
-    })
-  }
-  varToValueSelectorList(vars as Var, parentValueSelector, res)
-}
-
-export const getNodeOutputVars = (node: Node, isChatflow: boolean): ValueSelector[] => {
-  const { data, id } = node
-  const { type } = data
-  let res: ValueSelector[] = []
-
-  switch (type) {
-    case BlockEnum.Start: {
-      const { variables } = data as StartNodeType
-      res = variables.map((v) => {
-        return [id, v.variable]
-      })
-
-      if (isChatflow) {
-        res.push([id, 'sys', 'query'])
-        res.push([id, 'sys', 'files'])
-      }
-      break
-    }
-
-    case BlockEnum.LLM: {
-      const vars = [...LLM_OUTPUT_STRUCT]
-      const llmNodeData = data as LLMNodeType
-      if (
-        llmNodeData.structured_output_enabled &&
-        llmNodeData.structured_output?.schema?.properties &&
-        Object.keys(llmNodeData.structured_output.schema.properties).length > 0
-      ) {
-        vars.push({
-          variable: 'structured_output',
-          type: VarType.object,
-          children: llmNodeData.structured_output,
-        })
-      }
-      varsToValueSelectorList(vars, [id], res)
-      break
-    }
-
-    case BlockEnum.KnowledgeRetrieval: {
-      varsToValueSelectorList(KNOWLEDGE_RETRIEVAL_OUTPUT_STRUCT, [id], res)
-      break
-    }
-    case BlockEnum.KnowledgeRetrievalV2: {
-      varsToValueSelectorList(KNOWLEDGE_RETRIEVAL_V2_OUTPUT_STRUCT, [id], res)
-      break
-    }
-
-    case BlockEnum.Code: {
-      const { outputs } = data as CodeNodeType
-      Object.keys(outputs).forEach((key) => {
-        res.push([id, key])
-      })
-      break
-    }
-
-    case BlockEnum.TemplateTransform: {
-      varsToValueSelectorList(TEMPLATE_TRANSFORM_OUTPUT_STRUCT, [id], res)
-      break
-    }
-
-    case BlockEnum.QuestionClassifier: {
-      varsToValueSelectorList(QUESTION_CLASSIFIER_OUTPUT_STRUCT, [id], res)
-      break
-    }
-
-    case BlockEnum.HttpRequest: {
-      varsToValueSelectorList(HTTP_REQUEST_OUTPUT_STRUCT, [id], res)
-      break
-    }
-
-    case BlockEnum.VariableAssigner: {
-      res.push([id, 'output'])
-      break
-    }
-
-    case BlockEnum.VariableAggregator: {
-      res.push([id, 'output'])
-      break
-    }
-
-    case BlockEnum.Tool: {
-      varsToValueSelectorList(TOOL_OUTPUT_STRUCT, [id], res)
-      break
-    }
-
-    case BlockEnum.ParameterExtractor: {
-      const { parameters } = data as ParameterExtractorNodeType
-      if (parameters?.length > 0) {
-        parameters.forEach((p) => {
-          res.push([id, p.name])
-        })
-      }
-
-      break
-    }
-
-    case BlockEnum.Iteration: {
-      res.push([id, 'output'])
-      break
-    }
-
-    case BlockEnum.Loop: {
-      res.push([id, 'output'])
-      break
-    }
-
-    case BlockEnum.DocExtractor: {
-      res.push([id, 'text'])
-      break
-    }
-
-    case BlockEnum.ListFilter: {
-      res.push([id, 'result'])
-      res.push([id, 'first_record'])
-      res.push([id, 'last_record'])
-      break
-    }
-    default:
-      break
-  }
-
-  return res
 }

@@ -11,11 +11,11 @@ import { consoleQuery } from '@/service/console'
 import { DataType } from '../types'
 import useCheckMetadataName from './use-check-metadata-name'
 
-type Props = Readonly<{
+type Props = {
   datasetId: string
   documentId: string
   docDetail: DocumentDetailResponse
-}>
+}
 const useMetadataDocument = ({ datasetId, documentId, docDetail }: Props) => {
   const { t } = useTranslation(['common'])
   const { dataset } = useDatasetDetailContext()

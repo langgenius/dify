@@ -1,6 +1,7 @@
 import type { AgentInviteOptionResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentRosterNodeData } from './types'
 import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
@@ -8,9 +9,9 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-u
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { SearchInputClear } from '@/app/components/base/search-input'
@@ -43,7 +44,8 @@ export function WorkflowAgentSelectorContent({
   onStartFromScratch,
   onRequestClose,
 }: WorkflowAgentSelectorContentProps) {
-  const { t } = useTranslation(['agentRoster', 'workflow', 'common'])
+  const { t } = useTranslation(['agentRoster', 'workflow', 'common', 'navigation'])
+  const externalBetaId = useId()
   const appId = useAtomValue(editorAppIdAtom)
   const [selectedSource, setSelectedSource] = useState<AgentSource>('all')
   const [includeMatching, setIncludeMatching] = useState(true)
@@ -56,7 +58,7 @@ export function WorkflowAgentSelectorContent({
       setSearch(value)
     },
   })
-  const keyword = useDebounce(search.trim(), { wait: 300 })
+  const keyword = useDebouncedValue(search.trim(), 300)
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
   const tagCatalog = useQuery(
     consoleQuery.tags.get.queryOptions({
@@ -250,9 +252,15 @@ export function WorkflowAgentSelectorContent({
               <TabsTab
                 key={tab}
                 value={tab}
-                className="h-6 rounded-md border-0 px-2 py-1 system-xs-medium text-text-tertiary data-active:bg-state-base-hover-alt data-active:text-text-primary"
+                aria-describedby={tab === 'external' ? externalBetaId : undefined}
+                className="h-6 gap-1 rounded-md border-0 px-2 py-1 system-xs-medium text-text-tertiary data-active:bg-state-base-hover-alt data-active:text-text-primary"
               >
                 {t(($) => $[`roster.nodeSelector.tabs.${tab}`])}
+                {tab === 'external' && (
+                  <Badge id={externalBetaId} aria-hidden size="xs">
+                    {t(($) => $['menus.status'], { ns: 'navigation' })}
+                  </Badge>
+                )}
               </TabsTab>
             ))}
           </TabsList>
@@ -307,7 +315,7 @@ export function WorkflowAgentSelectorContent({
       )}
       <div className="flex h-8 items-center border-t border-divider-subtle px-4">
         <Link
-          href="/agents"
+          href={source === 'external' ? '/agents?agent_type=external' : '/agents'}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-0.5 rounded-sm system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"

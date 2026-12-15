@@ -13,12 +13,12 @@ import { useTranslation } from 'react-i18next'
 import ShowPanel from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/show'
 import { JsonSchemaConfig } from './json-schema-config-modal/json-schema-config'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   value?: StructuredOutput
   onChange: (value: StructuredOutput) => void
   readOnly: boolean
-}>
+}
 
 export function StructureOutput({ className, value, onChange, readOnly }: Props) {
   const { t } = useTranslation(['app'])

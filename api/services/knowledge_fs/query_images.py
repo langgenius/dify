@@ -7,7 +7,7 @@ import hashlib
 import hmac
 import json
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol, runtime_checkable
 from uuid import UUID
@@ -22,8 +22,6 @@ from core.workflow.file_reference import parse_file_reference
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.file import File, FileTransferMethod, FileType
-from graphon.file import helpers as file_helpers
-from libs.datetime_utils import naive_utc_now
 from models import ToolFile
 from models.enums import ApiTokenType
 from models.model import ApiToken, UploadFile
@@ -67,12 +65,6 @@ class KnowledgeFSQueryImagePreview:
     preview_url: str
 
 
-class KnowledgeFSQueryImagePreviewPort(Protocol):
-    def __call__(
-        self, *, tenant_id: str, account_id: str, upload_file_ids: Sequence[str]
-    ) -> Mapping[str, KnowledgeFSQueryImagePreview]: ...
-
-
 @dataclass(frozen=True)
 class _QueryImageStorageRecord:
     key: str
@@ -87,91 +79,6 @@ class _WorkflowQueryImageGrant:
     file_kind: Literal["tool_file", "upload_file"]
     subject_id: str
     tenant_id: str
-
-
-def validate_query_image_references(
-    *,
-    tenant_id: str,
-    account_id: str,
-    upload_file_ids: Sequence[str],
-    mark_used: bool,
-) -> list[KnowledgeFSQueryImageMetadata]:
-    """Validate tenant/actor ownership and static bounds in one database round trip."""
-
-    normalized_ids = _validate_reference_ids(upload_file_ids)
-    if not normalized_ids:
-        return []
-
-    with session_factory.create_session() as session:
-        _assert_active_service_image_actor(session, tenant_id=tenant_id, account_id=account_id)
-        files_by_id = get_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=normalized_ids)
-        result: list[KnowledgeFSQueryImageMetadata] = []
-        total_bytes = 0
-        for upload_file_id in normalized_ids:
-            upload_file = files_by_id.get(upload_file_id)
-            if upload_file is None or upload_file.tenant_id != tenant_id:
-                raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
-            _assert_actor_owned(upload_file, account_id=account_id)
-            mime_type = _validate_metadata(upload_file)
-            total_bytes += upload_file.size
-            result.append(
-                KnowledgeFSQueryImageMetadata(
-                    upload_file_id=upload_file_id,
-                    byte_size=upload_file.size,
-                    mime_type=mime_type,
-                )
-            )
-            if mark_used:
-                upload_file.used = True
-                upload_file.used_by = _image_actor(account_id)[1]
-                upload_file.used_at = naive_utc_now()
-
-        if total_bytes > QUERY_IMAGE_MAX_TOTAL_BYTES:
-            raise KnowledgeFSQueryImageError(
-                "QUERY_IMAGE_TOTAL_TOO_LARGE",
-                f"Query images exceed aggregate max bytes {QUERY_IMAGE_MAX_TOTAL_BYTES}",
-            )
-        if mark_used:
-            session.commit()
-        return result
-
-
-def load_query_image_previews(
-    *,
-    tenant_id: str,
-    account_id: str,
-    upload_file_ids: Sequence[str],
-) -> dict[str, KnowledgeFSQueryImagePreview]:
-    """Resolve preview URLs for the query images a persisted run was asked with.
-
-    Only files the acting account still owns are returned, mirroring the write-side ownership
-    rule; a reference whose file was deleted since is simply absent so history can render a
-    placeholder instead of failing.
-    """
-
-    unique_ids = list(dict.fromkeys(str(value).strip() for value in upload_file_ids if str(value).strip()))
-    if not unique_ids:
-        return {}
-
-    with session_factory.create_session() as session:
-        files_by_id = get_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=unique_ids)
-        previews: dict[str, KnowledgeFSQueryImagePreview] = {}
-        for upload_file_id in unique_ids:
-            upload_file = files_by_id.get(upload_file_id)
-            if (
-                upload_file is None
-                or upload_file.created_by_role != CreatorUserRole.ACCOUNT
-                or upload_file.created_by != account_id
-            ):
-                continue
-            previews[upload_file_id] = KnowledgeFSQueryImagePreview(
-                upload_file_id=upload_file_id,
-                name=upload_file.name,
-                mime_type=upload_file.mime_type,
-                byte_size=upload_file.size,
-                preview_url=file_helpers.get_signed_file_url(upload_file_id=upload_file_id),
-            )
-        return previews
 
 
 def issue_workflow_query_image_reference(
@@ -256,7 +163,7 @@ def load_query_image(
 ) -> KnowledgeFSResolvedQueryImage:
     """Load and sniff one actor-owned or workflow-granted image from configured storage."""
 
-    normalized_ids = _validate_reference_ids([upload_file_id])
+    normalized_ids = normalized_reference_ids([upload_file_id])
     if access_grant:
         grant = _decode_workflow_query_image_grant(
             access_grant,
@@ -269,16 +176,16 @@ def load_query_image(
         if not account_id:
             raise KnowledgeFSQueryImageError("QUERY_IMAGE_SUBJECT_INVALID", "Query image subject is invalid")
         with session_factory.create_session() as session:
-            _assert_active_service_image_actor(session, tenant_id=tenant_id, account_id=account_id)
+            assert_active_service_image_actor(session, tenant_id=tenant_id, account_id=account_id)
             upload_file = get_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=normalized_ids).get(
                 upload_file_id
             )
             if upload_file is None or upload_file.tenant_id != tenant_id:
                 raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
-            _assert_actor_owned(upload_file, account_id=account_id)
+            assert_actor_owned(upload_file, account_id=account_id)
             record = _QueryImageStorageRecord(
                 key=upload_file.key,
-                mime_type=_validate_metadata(upload_file),
+                mime_type=validated_image_mime_type(upload_file),
                 size=upload_file.size,
             )
 
@@ -329,7 +236,7 @@ def _load_bounded_body(*, object_key: str, expected_size: int) -> bytes:
     return b"".join(chunks)
 
 
-def _validate_reference_ids(upload_file_ids: Sequence[str]) -> list[str]:
+def normalized_reference_ids(upload_file_ids: Sequence[str]) -> list[str]:
     normalized = [str(value).strip() for value in upload_file_ids]
     if len(normalized) > QUERY_IMAGE_MAX_COUNT:
         raise KnowledgeFSQueryImageError(
@@ -344,7 +251,7 @@ def _validate_reference_ids(upload_file_ids: Sequence[str]) -> list[str]:
     return normalized
 
 
-def _image_actor(account_id: str) -> tuple[CreatorUserRole, str]:
+def image_actor(account_id: str) -> tuple[CreatorUserRole, str]:
     if account_id.startswith(DATASET_API_KEY_SUBJECT_PREFIX):
         try:
             token_id = str(UUID(account_id.removeprefix(DATASET_API_KEY_SUBJECT_PREFIX)))
@@ -354,8 +261,8 @@ def _image_actor(account_id: str) -> tuple[CreatorUserRole, str]:
     return CreatorUserRole.ACCOUNT, account_id
 
 
-def _assert_active_service_image_actor(session: Session, *, tenant_id: str, account_id: str) -> None:
-    role, actor_id = _image_actor(account_id)
+def assert_active_service_image_actor(session: Session, *, tenant_id: str, account_id: str) -> None:
+    role, actor_id = image_actor(account_id)
     if role is not CreatorUserRole.DATASET_API_KEY:
         return
     # Dataset credentials are revoked by deleting ApiToken. Recheck at admission and at byte
@@ -371,14 +278,14 @@ def _assert_active_service_image_actor(session: Session, *, tenant_id: str, acco
         raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
 
 
-def _assert_actor_owned(upload_file: UploadFile, *, account_id: str) -> None:
-    role, actor_id = _image_actor(account_id)
+def assert_actor_owned(upload_file: UploadFile, *, account_id: str) -> None:
+    role, actor_id = image_actor(account_id)
     if upload_file.created_by_role != role or upload_file.created_by != actor_id:
         # Deliberately use the same not-found result as an unknown id to avoid disclosing foreign files.
         raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
 
 
-def _validate_metadata(upload_file: UploadFile) -> str:
+def validated_image_mime_type(upload_file: UploadFile) -> str:
     return _validate_image_metadata(mime_type=upload_file.mime_type, size=upload_file.size)
 
 
@@ -413,7 +320,7 @@ def _load_granted_query_image_record(grant: _WorkflowQueryImageGrant) -> _QueryI
             raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
         return _QueryImageStorageRecord(
             key=upload_file.key,
-            mime_type=_validate_metadata(upload_file),
+            mime_type=validated_image_mime_type(upload_file),
             size=upload_file.size,
         )
 
@@ -517,11 +424,8 @@ __all__ = [
     "KnowledgeFSQueryImageError",
     "KnowledgeFSQueryImageMetadata",
     "KnowledgeFSQueryImagePreview",
-    "KnowledgeFSQueryImagePreviewPort",
     "KnowledgeFSResolvedQueryImage",
     "KnowledgeFSWorkflowQueryImageReference",
     "issue_workflow_query_image_reference",
     "load_query_image",
-    "load_query_image_previews",
-    "validate_query_image_references",
 ]

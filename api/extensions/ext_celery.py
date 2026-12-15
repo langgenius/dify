@@ -13,7 +13,6 @@ from configs import dify_config
 from dify_app import DifyApp
 from enums import DeploymentEdition
 from extensions.redis_names import normalize_redis_key_prefix
-from extensions.workflow_warm_shutdown import setup_workflow_warm_shutdown_handler
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +67,7 @@ class CelerySentinelTransportDict(TypedDict, total=False):
     sentinel_kwargs: _CelerySentinelKwargsDict
     global_keyprefix: str
     visibility_timeout: int
+    socket_timeout: float
 
 
 class CelerySSLOptionsDict(TypedDict):
@@ -142,6 +142,11 @@ def get_celery_broker_transport_options() -> CelerySentinelTransportDict | dict[
     else:
         transport_options = {}
 
+    # Without a socket timeout, a publish on a connection the broker dropped without closing
+    # blocks until the kernel gives up retransmitting, which takes about 15 minutes on Linux.
+    if dify_config.CELERY_BROKER_SOCKET_TIMEOUT is not None:
+        transport_options["socket_timeout"] = dify_config.CELERY_BROKER_SOCKET_TIMEOUT
+
     global_keyprefix = get_celery_redis_global_keyprefix()
     if global_keyprefix:
         transport_options["global_keyprefix"] = global_keyprefix
@@ -170,11 +175,22 @@ def get_celery_redis_global_keyprefix() -> str | None:
     return f"{normalized_prefix}:"
 
 
-def init_app(app: DifyApp) -> Celery:
+def setup_workflow_warm_shutdown_handler() -> None:
+    """Keep the ordinary shutdown hook available without loading workflow code in BYOA."""
+    from extensions.workflow_warm_shutdown import (
+        setup_workflow_warm_shutdown_handler as _setup_workflow_warm_shutdown_handler,
+    )
+
+    _setup_workflow_warm_shutdown_handler()
+
+
+def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
     """Register Celery routes and the periodic tasks enabled by deployment settings.
 
     External Agent workers can consume previously published work in any mode.
     Beat publishes periodic work only during admission or an explicit drain.
+    The dedicated consumer registers only its own tasks; ordinary applications
+    retain the complete task catalog, Beat schedule and workflow shutdown hooks.
     """
     global _celery_application_created
 
@@ -208,8 +224,8 @@ def init_app(app: DifyApp) -> Celery:
         task_ignore_result=True,
         task_annotations=dify_config.CELERY_TASK_ANNOTATIONS,
         task_routes={
-            "tasks.external_agent_task.drain_external_commands": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE},
-            "tasks.external_agent_task.maintain_external_agents": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE},
+            "tasks.external_agent_task.drain_external_commands": {"queue": dify_config.external_agents_control_queue},
+            "tasks.external_agent_task.maintain_external_agents": {"queue": dify_config.external_agents_control_queue},
             "tasks.external_agent_task.execute_external_trace_delivery": {"queue": dify_config.OPS_TRACE_QUEUE},
             "tasks.external_agent_task.*": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE},
             "tasks.trace_delivery_task.*": {"queue": dify_config.OPS_TRACE_QUEUE},
@@ -247,6 +263,10 @@ def init_app(app: DifyApp) -> Celery:
 
     celery_app.set_default()
     app.extensions["celery"] = celery_app
+    if external_agent_worker:
+        celery_app.conf.update(imports=("tasks.external_agent_task",), beat_schedule={})
+        return celery_app
+
     setup_workflow_warm_shutdown_handler()
 
     imports = [
@@ -301,12 +321,12 @@ def init_app(app: DifyApp) -> Celery:
         beat_schedule["external_agent_commands"] = {
             "task": "tasks.external_agent_task.drain_external_commands",
             "schedule": timedelta(seconds=1 if dify_config.EXTERNAL_AGENTS_ENABLED else 5),
-            "options": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE, "expires": 30},
+            "options": {"queue": dify_config.external_agents_control_queue, "expires": 30},
         }
         beat_schedule["external_agent_maintenance"] = {
             "task": "tasks.external_agent_task.maintain_external_agents",
             "schedule": timedelta(seconds=dify_config.EXTERNAL_AGENTS_SWEEP_SECONDS),
-            "options": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE, "expires": 60},
+            "options": {"queue": dify_config.external_agents_control_queue, "expires": 60},
         }
     if dify_config.ENABLE_EVALUATION_RUN_RECONCILER:
         beat_schedule["evaluation-run-reconciler"] = {

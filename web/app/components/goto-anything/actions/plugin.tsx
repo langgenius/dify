@@ -1,8 +1,8 @@
-import type { Plugin } from '../../plugins/types'
 import type { ActionItem, PluginSearchResult } from './types'
+import type { Plugin } from '@/app/components/plugins/types'
+import Icon from '@/app/components/plugins/card/base/card-icon'
 import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
 import { renderI18nObject } from '@/i18n/metadata'
-import Icon from '../../plugins/card/base/card-icon'
 
 export const parsePluginSearchResults = (
   plugins: Plugin[],

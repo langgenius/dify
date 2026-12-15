@@ -162,6 +162,36 @@ describe('SearchDialog', () => {
     await expect.element(page.getByRole('heading', { level: 1, name: 'dialog' })).toHaveFocus()
   })
 
+  it('keeps the shown results while a refined query resolves and clears from the keyboard', async () => {
+    const { screen } = await renderShell()
+    await userEvent.click(screen.getByRole('button', { name: 'Search docs' }))
+    await expect.element(input()).toHaveFocus()
+    await userEvent.keyboard('dia')
+    const dialogOption = page.getByRole('option', { name: /^Dialog/ })
+    await expectHighlighted(dialogOption)
+    await expect.element(page.getByRole('button', { name: 'Clear search' })).not.toBeInTheDocument()
+
+    const dialog = page.getByRole('dialog').element()
+    let emptyFrames = 0
+    const observer = new MutationObserver(() => {
+      const hasOptions = dialog.querySelector('[role="option"]') !== null
+      const hasMessage = dialog.textContent?.includes('No results for') ?? false
+      if (!hasOptions && !hasMessage) emptyFrames += 1
+    })
+    observer.observe(dialog, { childList: true, subtree: true, characterData: true })
+    await userEvent.keyboard('log')
+    await expectHighlighted(dialogOption)
+    await userEvent.keyboard('zz')
+    await expect.element(page.getByText('No results for “dialogzz”').first()).toBeVisible()
+    observer.disconnect()
+    expect(emptyFrames).toBe(0)
+
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Delete}')
+    await expect.element(input()).toHaveValue('')
+    await expect.element(page.getByText('No results for', { exact: false })).not.toBeInTheDocument()
+    await expect.element(page.getByRole('group', { name: 'Get started' })).toBeVisible()
+  })
+
   it('does not navigate on Enter when nothing matches and closes with Escape', async () => {
     const { screen, router } = await renderShell()
     const trigger = screen.getByRole('button', { name: 'Search docs' })

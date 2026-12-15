@@ -8,6 +8,7 @@ import type { Attachment } from '@/models/datasets'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode } from '@/models/datasets'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { DocumentContext } from '../../../context'
@@ -80,14 +81,14 @@ function renderCard(props: Partial<CardProps> = {}, context: DocumentContextValu
     ...context,
   }
   return renderWithConsoleQuery(
-    <DocumentContext.Provider value={document}>
+    <ContextSelectorProvider context={DocumentContext} value={document}>
       <SegmentCard
         loading={false}
         detail={createMockSegmentDetail()}
         focused={defaultFocused}
         {...props}
       />
-    </DocumentContext.Provider>,
+    </ContextSelectorProvider>,
   )
 }
 
@@ -194,7 +195,10 @@ describe('SegmentCard', () => {
     function Caller() {
       const [detail, setDetail] = useState(createMockSegmentDetail())
       return (
-        <DocumentContext.Provider value={{ docForm: ChunkingMode.text, canEdit: true }}>
+        <ContextSelectorProvider
+          context={DocumentContext}
+          value={{ docForm: ChunkingMode.text, canEdit: true }}
+        >
           <SegmentCard
             loading={false}
             detail={detail}
@@ -207,7 +211,7 @@ describe('SegmentCard', () => {
               setDetail({ ...detail, enabled })
             }}
           />
-        </DocumentContext.Provider>
+        </ContextSelectorProvider>
       )
     }
     renderWithConsoleQuery(<Caller />)

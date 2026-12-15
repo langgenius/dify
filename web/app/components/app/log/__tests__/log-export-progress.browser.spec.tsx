@@ -1,25 +1,37 @@
 import type {
   ConversationLogExportLatestTaskResponse,
   ConversationLogExportStatusResponse,
-  ConversationWithSummary,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { ComponentProps } from 'react'
+import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import {
+  captureLogExportDownloads,
+  clearLogExportSubmissionStorage,
+  expectedAutoLogExportDownload,
+  logExportResultDismissHandlers,
+} from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
-import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import Logs from '../index'
 import { logsStateCache } from '../list-query'
+import {
+  appId,
+  renderConversationLogExport,
+  sampleConversation,
+  taskId,
+} from './log-export-fixtures'
 
 // boundary: Use the English progress and count copy while retaining semantic keys for controls.
 vi.mock('react-i18next', async (importOriginal) => {
   const original = await importOriginal<typeof import('react-i18next')>()
+  const { createInstance } = await import('i18next')
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
   const { default: copy } = await import('@/i18n/locales/en-US/app-log.json')
+  const i18n = createInstance()
+  await i18n.init({ lng: 'en-US', keySeparator: false, resources: { 'en-US': { appLog: copy } } })
   const mock = createReactI18nextMock({
     'export.emailNotifyWhenFinished': copy['export.emailNotifyWhenFinished'],
     'export.previewConversationCount': copy['export.previewConversationCount_other'],
@@ -30,6 +42,9 @@ vi.mock('react-i18next', async (importOriginal) => {
   return {
     ...original,
     ...mock,
+    Trans: (props: ComponentProps<typeof original.Trans>) => (
+      <original.Trans {...props} i18n={i18n} />
+    ),
     useTranslation: (...args: Parameters<typeof mock.useTranslation>) => ({
       ...mock.useTranslation(...args),
       ready: true,
@@ -41,22 +56,6 @@ vi.mock('react-i18next', async (importOriginal) => {
 vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.example.test${path}`,
 }))
-
-const appId = '9c3a7d1e-26e4-4c36-8d49-5e27f8c3a901'
-const taskId = '4a89d5a0-6223-4ef6-b388-09f8d38d0e40'
-const sampleConversation: ConversationWithSummary = {
-  id: 'conversation-1',
-  name: 'How do I get a refund?',
-  summary: 'How do I get a refund?',
-  from_end_user_id: 'e0c627f9-78d3-4dce-86a0-a19e245f465b',
-  from_end_user_session_id: 'user-1024',
-  from_source: 'api',
-  annotated: false,
-  status: 'normal',
-  message_count: 2,
-  created_at: 1794951000,
-  updated_at: 1794951120,
-}
 
 type TaskOverride = Partial<
   Pick<ConversationLogExportStatusResponse, 'status' | 'progress' | 'email_notification'>
@@ -70,6 +69,12 @@ let previewRows = 4
 let emailState: ConversationLogExportStatusResponse['email_notification'] = null
 let omitEmailNotification = false
 let nextStatus: () => TaskOverride = () => ({ status: 'ready' })
+let downloadRequests: CapturedLogExportDownload[]
+
+beforeEach(() => {
+  clearLogExportSubmissionStorage(TEST_WORKSPACE_ID, 'conversation', appId)
+  downloadRequests = captureLogExportDownloads()
+})
 
 const fake = setupFakeApi(() => {
   logsStateCache.clear()
@@ -81,6 +86,7 @@ const fake = setupFakeApi(() => {
   let taskNumber = 0
   return {
     console: {
+      workspaces: { current: { logExports: logExportResultDismissHandlers } },
       apps: {
         byAppId: {
           annotations: { count: { get: () => ({ count: 0 }) } },
@@ -159,28 +165,9 @@ const fake = setupFakeApi(() => {
   }
 })
 
-async function renderLogs({ isEmailSetup = false }: { isEmailSetup?: boolean } = {}) {
+function renderLogs({ isEmailSetup = false }: { isEmailSetup?: boolean } = {}) {
   if (isEmailSetup && emailState == null && !omitEmailNotification) emailState = 'off'
-  const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
-    accountProfile: { timezone: 'UTC' },
-    currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
-    systemFeatures: { deployment_edition: 'COMMUNITY', is_email_setup: isEmailSetup },
-  })
-  const { wrapper: UrlState } = createNuqsTestWrapper({ hasMemory: true })
-  const screen = await render(
-    <ConsoleProvider>
-      <UrlState>
-        <Logs
-          appDetail={createAppDetailFixture({ id: appId, mode: 'chat', name: 'Support Assistant' })}
-        />
-      </UrlState>
-    </ConsoleProvider>,
-  )
-  const trigger = screen.getByRole('button', { name: 'appLog.export.title' })
-  const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
-  const lastExport = dialog.getByRole('group', { name: 'appLog.export.last' })
-  await expect.element(trigger).toBeEnabled()
-  return { screen, trigger, dialog, lastExport }
+  return renderConversationLogExport({ isEmailSetup })
 }
 
 async function renderNotifications() {
@@ -188,11 +175,11 @@ async function renderNotifications() {
   await render(<AppToaster timeout={0} />)
 }
 
-const progressDialog = page.getByRole('dialog', { name: 'appLog.export.progressTitle' })
+const progressDialog = page.getByRole('dialog', { name: 'appLog.export.title' })
 const progressBar = progressDialog.getByRole('progressbar', { name: 'appLog.export.title' })
 const progressStatus = progressDialog.getByRole('status')
 const progressClose = progressDialog.getByRole('button', { name: 'common.operation.close' }).last()
-const progressDownload = progressDialog.getByRole('link', { name: 'common.operation.download' })
+const progressDownload = progressDialog.getByRole('link', { name: 'try downloading it again' })
 const cancelExport = progressDialog.getByRole('button', { name: 'appLog.export.cancel' })
 const canceledToast = page.getByRole('dialog', { name: 'appLog.export.canceled' })
 const emailWhenFinishedCheckbox = progressDialog.getByRole('checkbox', {
@@ -211,7 +198,7 @@ it('can reopen and cancel a queued export, then submit another one', async () =>
   await submit.click()
   await expect.element(progressStatus).toHaveTextContent('appLog.export.progressQueued')
   await expect
-    .element(progressDialog.getByRole('heading', { name: 'appLog.export.progressTitle' }))
+    .element(progressDialog.getByRole('heading', { name: 'appLog.export.title' }))
     .toHaveFocus()
   await progressClose.click()
 
@@ -315,7 +302,7 @@ it('lets the user retry when polling export progress fails', async () => {
   await expect.element(progressDownload).toBeVisible()
 })
 
-it('opens task progress after creating an export and resumes polling it when reopened', async () => {
+it('resumes progress after a page remount and retries with the original export request', async () => {
   previewRows = 300
   let current: TaskOverride = { status: 'processing', progress: null }
   nextStatus = () => current
@@ -341,29 +328,43 @@ it('opens task progress after creating an export and resumes polling it when reo
   await screen.unmount()
   const reopened = await renderLogs()
   await reopened.trigger.click()
-  await reopened.lastExport.getByRole('button', { name: 'appLog.export.viewProgress' }).click()
+  await reopened.activeExport.getByRole('button', { name: 'appLog.export.viewProgress' }).click()
   await expect.element(progressBar).toHaveAttribute('aria-valuenow', '75')
 
+  current = { status: 'failed' }
+  const retry = progressDialog.getByRole('button', { name: 'appLog.export.tryAgain' })
+  await expect.element(retry).toBeEnabled()
   current = { status: 'processing', progress: { stage: 'uploading', rows_written: 350 } }
+  await retry.click()
   await expect.element(progressDialog.getByText('appLog.export.progressUploading')).toBeVisible()
   await expect.element(progressBar).toHaveAttribute('aria-valuenow', '99')
+  expect(post.mock.calls.map(([request]) => request)).toEqual([
+    post.mock.calls[0]?.[0],
+    post.mock.calls[0]?.[0],
+  ])
+  const retriedTaskId = byTaskId.get.mock.lastCall?.[0].params.task_id
+  expect(retriedTaskId).not.toBe(taskId)
 
   current = { ...current, status: 'ready' }
   await expect.element(progressDownload).toBeVisible()
   await expect.element(progressBar).toHaveAttribute('aria-valuenow', '100')
   await expect
     .element(progressDownload)
-    .toHaveAttribute('href', `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`)
+    .toHaveAttribute(
+      'href',
+      `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${retriedTaskId}`,
+    )
   expect(new Set(byTaskId.get.mock.calls.map(([{ params }]) => params.task_id))).toEqual(
-    new Set([taskId]),
+    new Set([taskId, retriedTaskId]),
   )
 })
 
-it('lets the user opt in or out before completion and shows when a requested email is queued', async () => {
+it('downloads once while email status is still polling and lets the user download again', async () => {
   let status: ConversationLogExportStatusResponse['status'] = 'processing'
+  let notification: ConversationLogExportStatusResponse['email_notification'] = 'waiting'
   nextStatus = () => ({
     status,
-    ...(status === 'ready' ? { email_notification: 'queued' } : {}),
+    ...(status === 'ready' ? { email_notification: notification } : {}),
   })
   const { trigger, dialog } = await renderLogs({ isEmailSetup: true })
   const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
@@ -386,8 +387,16 @@ it('lets the user opt in or out before completion and shows when a requested ema
 
   status = 'ready'
   await expect.element(progressDownload).toBeVisible()
+  const href = `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`
+  const expectedAuto = expectedAutoLogExportDownload(href)
+  await expect.poll(() => downloadRequests).toEqual([expectedAuto])
+  await expect.element(progressDownload).toHaveAttribute('href', href)
   await expect.element(emailWhenFinishedCheckbox).not.toBeInTheDocument()
+  notification = 'queued'
   await expect.element(progressDialog.getByText('appLog.export.emailQueued')).toBeVisible()
+  expect(downloadRequests).toEqual([expectedAuto])
+  await progressDownload.click()
+  expect(downloadRequests).toEqual([expectedAuto, { href, target: null, rel: null, frame: null }])
   expect(
     byTaskId.put.mock.calls.map(([{ params, body }]) => ({ taskId: params.task_id, ...body })),
   ).toEqual([
@@ -452,7 +461,7 @@ it('allows an export after preview fails and shows indeterminate progress with t
     .element(dialog.getByRole('status'))
     .toHaveTextContent('appLog.export.previewUnavailable')
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
-  await expect.element(progressDialog.getByText('1,250 rows written')).toBeVisible()
+  await expect.element(progressDialog.getByText(/1,250 rows written/)).toBeVisible()
   expect(post.mock.calls[0]?.[0].body).not.toHaveProperty('estimated_rows')
   await expect.element(progressBar).not.toHaveAttribute('aria-valuenow')
   await expect.element(progressBar).toHaveAttribute('aria-valuetext', '1,250 rows written')
@@ -468,9 +477,7 @@ it('stops polling a ready export after the 10s email grace window', async () => 
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
   await firstPoll.arrived
 
-  onTestFinished(() => {
-    vi.useRealTimers()
-  })
+  onTestFinished(() => void vi.useRealTimers())
   vi.useFakeTimers({
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
   })

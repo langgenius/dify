@@ -1,8 +1,11 @@
 'use client'
 
+import type { ExternalAgentGuideEntryPoint } from './external-agent-guide/analytics'
+import { Badge } from '@langgenius/dify-ui/badge'
+import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { defaultRateLimit, useQueryStates } from 'nuqs'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDocLink } from '@/context/i18n'
 import useDocumentTitle from '@/hooks/use-document-title'
@@ -11,11 +14,12 @@ import { ExternalRoster } from './external-roster'
 import { rosterTabQueryParsers } from './query-params'
 
 export default function RosterPage() {
-  const { t } = useTranslation(['agentRoster'])
+  const { t } = useTranslation(['agentRoster', 'navigation'])
   const docLink = useDocLink()
   const [tabQuery, setTabQuery] = useQueryStates(rosterTabQueryParsers)
   const type = tabQuery.agent_type
   const titleId = useId()
+  const [guideDialog] = useState(() => createDialogHandle<ExternalAgentGuideEntryPoint>())
   const title = t(($) => $['roster.title'])
   useDocumentTitle(title)
 
@@ -54,13 +58,31 @@ export default function RosterPage() {
           >
             {title}
           </h1>
+          {type === 'external' && (
+            <DialogTrigger
+              handle={guideDialog}
+              payload="header"
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-md system-xs-regular text-text-tertiary hover:text-text-secondary sm:size-auto sm:gap-0.5"
+            >
+              <span aria-hidden className="i-ri-compass-3-line size-4 sm:size-3.5" />
+              <span className="sr-only sm:not-sr-only">{t(($) => $['external.guide.open'])}</span>
+            </DialogTrigger>
+          )}
           <a
-            href={docLink('/use-dify/build/new-agent/overview')}
+            href={
+              type === 'external'
+                ? docLink('/use-dify/build/new-agent/external-agents#before-you-connect')
+                : docLink('/use-dify/build/new-agent/overview')
+            }
             target="_blank"
             rel="noreferrer"
             className="inline-flex size-6 shrink-0 items-center justify-center rounded-md system-xs-regular text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid sm:size-auto sm:gap-0.5"
           >
-            <span className="sr-only sm:not-sr-only">{t(($) => $['roster.learnMore'])}</span>
+            <span className="sr-only sm:not-sr-only">
+              {type === 'external'
+                ? t(($) => $['roster.learnMoreExternal'])
+                : t(($) => $['roster.learnMore'])}
+            </span>
             <span aria-hidden className="i-ri-book-open-line size-4 sm:hidden" />
             <span
               aria-hidden
@@ -75,17 +97,18 @@ export default function RosterPage() {
           <TabsTab value="dify" className="py-2 text-[13px]/4 uppercase">
             {t(($) => $['roster.tabs.dify'])}
           </TabsTab>
-          <TabsTab value="external" className="py-2 text-[13px]/4 uppercase">
+          <TabsTab value="external" className="gap-1 py-2 text-[13px]/4 uppercase">
             {t(($) => $['roster.tabs.external'])}
+            <Badge size="xs">{t(($) => $['menus.status'], { ns: 'navigation' })}</Badge>
           </TabsTab>
           <TabsIndicator />
         </TabsList>
       </div>
-      <TabsPanel value="dify" className="flex min-h-0 flex-1 flex-col">
+      <TabsPanel value="dify" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
         {type === 'dify' && <DifyRoster labelledBy={titleId} />}
       </TabsPanel>
-      <TabsPanel value="external" className="flex min-h-0 flex-1 flex-col">
-        {type === 'external' && <ExternalRoster />}
+      <TabsPanel value="external" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
+        {type === 'external' && <ExternalRoster guideDialog={guideDialog} />}
       </TabsPanel>
     </Tabs>
   )

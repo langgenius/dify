@@ -373,13 +373,12 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
         currentLogItem={selectedLogItem}
         onCancel={() => setSelectedLogItem(undefined)}
       />
-      {logKind === 'prompt' && (
-        <PromptLogModal
-          width={width}
-          currentLogItem={selectedLogItem}
-          onCancel={() => setSelectedLogItem(undefined)}
-        />
-      )}
+      <PromptLogModal
+        open={logKind === 'prompt'}
+        width={width}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
     </div>
   )
 }

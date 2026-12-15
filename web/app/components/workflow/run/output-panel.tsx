@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { useMemo } from 'react'
 import LoadingAnim from '@/app/components/base/chat/chat/loading-anim'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
@@ -7,7 +6,7 @@ import { getProcessedFilesFromResponse } from '@/app/components/base/file-upload
 import { Markdown } from '@/app/components/base/markdown'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
-import StatusContainer from '@/app/components/workflow/run/status-container'
+import StatusContainer from './status-container'
 
 type OutputPanelProps = {
   isRunning?: boolean
@@ -16,7 +15,7 @@ type OutputPanelProps = {
   height?: number
 }
 
-const OutputPanel: FC<OutputPanelProps> = ({ isRunning, outputs, error, height }) => {
+const OutputPanel = ({ isRunning, outputs, error, height }: OutputPanelProps) => {
   const isTextOutput = useMemo(() => {
     if (!outputs || typeof outputs !== 'object') return false
     const keys = Object.keys(outputs)

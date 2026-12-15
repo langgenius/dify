@@ -1,3 +1,4 @@
+import { Badge } from '@langgenius/dify-ui/badge'
 import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -22,9 +23,9 @@ const RunningTitle = () => {
           : `Test Run${formatWorkflowRunIdentifier(historyWorkflowData?.finished_at, historyWorkflowData?.status)}`}
       </span>
       <span className="mx-1">·</span>
-      <span className="ms-1 flex h-4.5 items-center rounded-[5px] border border-util-colors-indigo-indigo-300 bg-components-badge-bg-dimm px-1 text-2xs font-semibold text-util-colors-indigo-indigo-600 uppercase">
+      <Badge tone="accent" className="ms-1">
         {t(($) => $['common.viewOnly'], { ns: 'workflow' })}
-      </span>
+      </Badge>
     </div>
   )
 }

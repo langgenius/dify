@@ -66,4 +66,24 @@ describe('asMarkdown() on docs MDX components', () => {
     expect(await renderToMarkdown(element)).toBe(code)
     expect(await renderToMarkdown(element, { target: 'search' })).toBe('')
   })
+
+  it('renders ReleaseList to Markdown and omits it in search mode', async () => {
+    const element = React.createElement(docsComponents.ReleaseList, {
+      releases: [
+        {
+          version: '0.1.1',
+          date: null,
+          sections: [
+            {
+              heading: null,
+              paragraphs: [],
+              items: [[{ type: 'text', value: 'Added JSDoc.' }]],
+            },
+          ],
+        },
+      ],
+    })
+    expect(await renderToMarkdown(element)).toBe('## 0.1.1\n\n- Added JSDoc.')
+    expect(await renderToMarkdown(element, { target: 'search' })).toBe('')
+  })
 })

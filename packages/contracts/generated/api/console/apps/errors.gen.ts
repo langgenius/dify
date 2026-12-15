@@ -634,6 +634,22 @@ const zNodeOutputNotDeclaredError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zConflictError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('conflict'),
+      status: z.literal(409),
+    }),
+  ))()
+
+const zSecretVariableResetUnsupportedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('secret_variable_reset_unsupported'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zWebhookTriggerNotFoundError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -655,6 +671,42 @@ const zAgentNotPublishedError = /* @__PURE__ */ (() =>
     z.object({
       code: z.literal('agent_not_published'),
       status: z.literal(409),
+    }),
+  ))()
+
+const zAppMode = /* @__PURE__ */ (() =>
+  z.enum([
+    'advanced-chat',
+    'agent',
+    'agent-chat',
+    'channel',
+    'chat',
+    'completion',
+    'rag-pipeline',
+    'workflow',
+  ]))()
+
+const zAppImportListModeMismatchDetails = /* @__PURE__ */ (() =>
+  z.object({
+    app_mode: zAppMode,
+    list_mode: z.enum([
+      'advanced-chat',
+      'agent',
+      'agent-chat',
+      'all',
+      'channel',
+      'chat',
+      'completion',
+      'workflow',
+    ]),
+  }))()
+
+const zAppImportListModeMismatchError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_import_list_mode_mismatch'),
+      details: zAppImportListModeMismatchDetails.optional(),
+      status: z.literal(400),
     }),
   ))()
 
@@ -721,6 +773,7 @@ export const getErrors = { app_not_found: { status: 404, data: zAppNotFoundError
 
 export const post2Errors = {
   agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
+  app_import_list_mode_mismatch: { status: 400, data: zAppImportListModeMismatchError },
   invalid_roster_agent_package: { status: 400, data: zInvalidRosterAgentPackageError },
   recommended_app_not_found: { status: 404, data: zRecommendedAppNotFoundError },
   roster_agent_package_import_failed: { status: 500, data: zRosterAgentPackageImportFailedError },
@@ -1477,13 +1530,19 @@ export const post71Errors = {
   rate_limit_error: { status: 429, data: zRateLimitError },
 }
 
-export const put8Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const put8Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  secret_variable_reset_unsupported: { status: 409, data: zSecretVariableResetUnsupportedError },
+}
 
 export const delete12Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
 export const get90Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const patch2Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const patch2Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  conflict: { status: 409, data: zConflictError },
+}
 
 export const delete13Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 

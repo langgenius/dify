@@ -1,19 +1,19 @@
 'use client'
 
-import type { ConfigurationPublishConfig } from './configuration-lifecycle/types'
+import type {
+  ConfigurationAppMode,
+  ConfigurationPublishConfig,
+} from './configuration-lifecycle/types'
 import type { ConfigurationViewModel } from './configuration-view-model'
-import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import type { Collection } from '@/app/components/tools/types'
 import type { Inputs, ModelConfig, PromptConfig, PromptVariable } from '@/models/debug'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { produce } from 'immer'
 import { useQueryState } from 'nuqs'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import useAdvancedPromptConfig from '@/app/components/app/configuration/hooks/use-advanced-prompt-config'
 import {
   ModelFeatureEnum,
   ModelTypeEnum,
@@ -43,6 +43,7 @@ import { useFeatureConfiguration } from './configuration-lifecycle/use-feature-c
 import { useModelConfiguration } from './configuration-lifecycle/use-model-configuration-state'
 import { useMultipleModelDebug } from './configuration-lifecycle/use-multiple-model-debug'
 import { usePublishedConfigSync } from './configuration-lifecycle/use-published-config-sync'
+import useAdvancedPromptConfig from './use-advanced-prompt-config'
 
 export const useConfiguration = (): ConfigurationViewModel => {
   const { t } = useTranslation(['appDebug', 'common', 'modelProvider'])
@@ -69,8 +70,9 @@ export const useConfiguration = (): ConfigurationViewModel => {
   const [conversationId, setConversationId] = useState<string | null>('')
 
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
-  const [isShowDebugPanel, { setTrue: showDebugPanel, setFalse: hideDebugPanel }] =
-    useBoolean(false)
+  const [isShowDebugPanel, setIsShowDebugPanel] = useState(false)
+  const showDebugPanel = useCallback(() => setIsShowDebugPanel(true), [])
+  const hideDebugPanel = useCallback(() => setIsShowDebugPanel(false), [])
 
   const {
     externalDataToolsConfig,
@@ -115,12 +117,14 @@ export const useConfiguration = (): ConfigurationViewModel => {
     datasetConfiguration
   const contextVar = modelConfig.configs.prompt_variables.find((item) => item.is_context_var)?.key
   const hasSetContextVar = !!contextVar
-  const [isShowSelectDataSet, { setTrue: showSelectDataSet, setFalse: hideSelectDataSet }] =
-    useBoolean(false)
+  const [isShowSelectDataSet, setIsShowSelectDataSet] = useState(false)
+  const showSelectDataSet = useCallback(() => setIsShowSelectDataSet(true), [])
+  const hideSelectDataSet = useCallback(() => setIsShowSelectDataSet(false), [])
   const selectedIds = dataSets.map((item) => item.id)
   const [rerankSettingModalOpen, setRerankSettingModalOpen] = useState(false)
-  const [isShowHistoryModal, { setTrue: showHistoryModal, setFalse: hideHistoryModal }] =
-    useBoolean(false)
+  const [isShowHistoryModal, setIsShowHistoryModal] = useState(false)
+  const showHistoryModal = useCallback(() => setIsShowHistoryModal(true), [])
+  const hideHistoryModal = useCallback(() => setIsShowHistoryModal(false), [])
   const [showUseGPT4Confirm, setShowUseGPT4Confirm] = useState(false)
 
   const { currentModel: currentRerankModel, currentProvider: currentRerankProvider } =
