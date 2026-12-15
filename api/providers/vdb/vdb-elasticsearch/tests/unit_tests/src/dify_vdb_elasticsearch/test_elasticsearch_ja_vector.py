@@ -48,52 +48,46 @@ def elasticsearch_ja_module(monkeypatch: pytest.MonkeyPatch):
         importlib.reload(ja_module)
 
 
-def test_create_collection_cache_hit(elasticsearch_ja_module, monkeypatch: pytest.MonkeyPatch):
-    lock = MagicMock()
-    lock.__enter__.return_value = None
-    lock.__exit__.return_value = None
-    monkeypatch.setattr(elasticsearch_ja_module.redis_client, "lock", MagicMock(return_value=lock))
-    monkeypatch.setattr(elasticsearch_ja_module.redis_client, "get", MagicMock(return_value=1))
-    monkeypatch.setattr(elasticsearch_ja_module.redis_client, "set", MagicMock())
+@pytest.fixture
+def ja_vector(elasticsearch_ja_module):
+    """Build a Japanese vector with the fixture client and a mixed-case index name."""
+    config = elasticsearch_ja_module.ElasticSearchConfig(
+        host="localhost", port=9200, username="elastic", password="secret"
+    )
+    return elasticsearch_ja_module.ElasticSearchJaVector(index_name="Test", config=config, attributes=[])
 
-    vector = elasticsearch_ja_module.ElasticSearchJaVector.__new__(elasticsearch_ja_module.ElasticSearchJaVector)
-    vector._collection_name = "test"
-    vector._client = MagicMock()
 
-    vector.create_collection([[0.1, 0.2]], [{}])
+@pytest.mark.usefixtures("setup_mock_redis")
+def test_create_collection_cache_hit(elasticsearch_ja_module, ja_vector):
+    elasticsearch_ja_module.redis_client.get.return_value = 1
 
-    vector._client.indices.create.assert_not_called()
+    ja_vector.create_collection([[0.1, 0.2]], [{}])
+
+    ja_vector._client.indices.exists.assert_not_called()
+    ja_vector._client.indices.create.assert_not_called()
     elasticsearch_ja_module.redis_client.set.assert_not_called()
 
 
-def test_create_collection_create_and_exists_paths(elasticsearch_ja_module, monkeypatch: pytest.MonkeyPatch):
-    lock = MagicMock()
-    lock.__enter__.return_value = None
-    lock.__exit__.return_value = None
-    monkeypatch.setattr(elasticsearch_ja_module.redis_client, "lock", MagicMock(return_value=lock))
-    monkeypatch.setattr(elasticsearch_ja_module.redis_client, "get", MagicMock(return_value=None))
-    monkeypatch.setattr(elasticsearch_ja_module.redis_client, "set", MagicMock())
+@pytest.mark.usefixtures("setup_mock_redis")
+def test_create_collection_creates_missing_index(elasticsearch_ja_module, ja_vector):
+    ja_vector.create_collection([[0.1, 0.2, 0.3]], [{}])
 
-    vector = elasticsearch_ja_module.ElasticSearchJaVector.__new__(elasticsearch_ja_module.ElasticSearchJaVector)
-    vector._collection_name = "test"
-    vector._client = MagicMock()
-
-    vector._client.indices.exists.return_value = False
-    vector.create_collection([[0.1, 0.2, 0.3]], [{}])
-
-    vector._client.indices.create.assert_called_once()
-    kwargs = vector._client.indices.create.call_args.kwargs
+    ja_vector._client.indices.create.assert_called_once()
+    kwargs = ja_vector._client.indices.create.call_args.kwargs
     assert kwargs["index"] == "test"
     assert kwargs["mappings"]["properties"][elasticsearch_ja_module.Field.VECTOR]["dims"] == 3
-    elasticsearch_ja_module.redis_client.set.assert_called_once()
+    elasticsearch_ja_module.redis_client.set.assert_called_once_with("vector_indexing_test", 1, ex=3600)
 
-    vector._client.indices.create.reset_mock()
-    elasticsearch_ja_module.redis_client.set.reset_mock()
-    vector._client.indices.exists.return_value = True
-    vector.create_collection([[0.1, 0.2]], [{}])
 
-    vector._client.indices.create.assert_not_called()
-    elasticsearch_ja_module.redis_client.set.assert_called_once()
+@pytest.mark.usefixtures("setup_mock_redis")
+def test_create_collection_caches_existing_index(elasticsearch_ja_module, ja_vector):
+    ja_vector._client.indices.exists.return_value = True
+
+    ja_vector.create_collection([[0.1, 0.2]], [{}])
+
+    ja_vector._client.indices.exists.assert_called_once_with(index="test")
+    ja_vector._client.indices.create.assert_not_called()
+    elasticsearch_ja_module.redis_client.set.assert_called_once_with("vector_indexing_test", 1, ex=3600)
 
 
 def test_ja_factory_uses_existing_or_generated_collection(elasticsearch_ja_module, monkeypatch: pytest.MonkeyPatch):
