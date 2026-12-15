@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import os
 import threading
-from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from unittest.mock import patch
 
 import logfire
 import pytest
@@ -98,14 +96,12 @@ class _OTLPReceiver:
 
 
 @pytest.fixture(autouse=True)
-def isolate_environment(monkeypatch: pytest.MonkeyPatch, tmp_path) -> Iterator[None]:
+def isolate_environment(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.chdir(tmp_path)
-    # OpenTelemetry imports environ directly, so preserve the mapping's identity.
-    with patch.dict(os.environ):
-        for key in tuple(os.environ):
-            if key.startswith(("OTEL_", "LOGFIRE_")):
-                del os.environ[key]
-        yield
+    # OpenTelemetry imports os.environ directly, so mutate it in place to keep its identity.
+    for key in tuple(os.environ):
+        if key.startswith(("OTEL_", "LOGFIRE_")):
+            monkeypatch.delenv(key)
 
 
 @pytest.fixture
@@ -134,6 +130,7 @@ def _platform_client(endpoint: str, headers: dict[str, str]) -> logfire.Logfire:
 
 
 def test_agent_pipeline_is_isolated_from_platform_endpoint_and_credentials(
+    monkeypatch: pytest.MonkeyPatch,
     restore_agent_instrumentation,
 ) -> None:
     platform_receiver = _OTLPReceiver()
@@ -142,14 +139,14 @@ def test_agent_pipeline_is_isolated_from_platform_endpoint_and_credentials(
     agent_observability = None
     try:
         platform_port = platform_receiver.server.server_address[1]
-        os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"] = f"http://127.0.0.1:{platform_port}"
-        os.environ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = platform_receiver.endpoint
-        os.environ["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] = f"http://127.0.0.1:{platform_port}/v1/metrics"
-        os.environ["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = f"http://127.0.0.1:{platform_port}/v1/logs"
-        os.environ["OTEL_EXPORTER_OTLP_HEADERS"] = "Authorization=platform-test-only"
-        os.environ["OTEL_RESOURCE_ATTRIBUTES"] = "service.name=platform-test"
-        os.environ["LOGFIRE_TOKEN"] = "platform-test-only"
-        os.environ["LOGFIRE_HTTPX_CAPTURE_ALL"] = "true"
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", f"http://127.0.0.1:{platform_port}")
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", platform_receiver.endpoint)
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", f"http://127.0.0.1:{platform_port}/v1/metrics")
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", f"http://127.0.0.1:{platform_port}/v1/logs")
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=platform-test-only")
+        monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", "service.name=platform-test")
+        monkeypatch.setenv("LOGFIRE_TOKEN", "platform-test-only")
+        monkeypatch.setenv("LOGFIRE_HTTPX_CAPTURE_ALL", "true")
         environment_snapshot = dict(os.environ)
 
         platform = _platform_client(platform_receiver.endpoint, {"Authorization": "platform-test-only"})
@@ -199,12 +196,13 @@ def test_agent_pipeline_is_isolated_from_platform_endpoint_and_credentials(
 
 
 def test_agent_pipeline_empty_headers_send_no_platform_credentials(
+    monkeypatch: pytest.MonkeyPatch,
     restore_agent_instrumentation,
 ) -> None:
     agent_receiver = _OTLPReceiver()
     agent_observability = None
     try:
-        os.environ["OTEL_EXPORTER_OTLP_HEADERS"] = "Authorization=platform-test-only"
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=platform-test-only")
         settings = ServerSettings(
             trajectory_enabled=True,
             trajectory_otlp_traces_endpoint=agent_receiver.endpoint,
