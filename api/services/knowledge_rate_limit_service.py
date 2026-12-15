@@ -2,7 +2,7 @@
 
 import time
 from collections.abc import Callable
-from typing import Any, Protocol
+from typing import Protocol
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -20,11 +20,11 @@ class KnowledgeRateLimitExceededError(Exception):
 class KnowledgeRateLimitRedis(Protocol):
     """Redis sorted-set operations used by the knowledge request sliding window."""
 
-    def zadd(self, name: str | bytes, mapping: dict[str | bytes | int | float, float | int | str | bytes]) -> Any: ...
+    def zadd(self, name: str | bytes, mapping: dict[str | bytes | int | float, float | int | str | bytes]) -> int: ...
 
-    def zremrangebyscore(self, name: str | bytes, min: float | str, max: float | str) -> Any: ...
+    def zremrangebyscore(self, name: str | bytes, min: float | str, max: float | str) -> int: ...
 
-    def zcard(self, name: str | bytes) -> Any: ...
+    def zcard(self, name: str | bytes) -> int: ...
 
 
 def enforce_knowledge_rate_limit(

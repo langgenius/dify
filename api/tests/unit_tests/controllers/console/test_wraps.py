@@ -64,7 +64,6 @@ from services.entities.feature_entities import KnowledgeRateLimitModel, LicenseS
 from services.errors.billing import BillingUpstreamUnavailableError
 from services.knowledge_rate_limit_service import enforce_knowledge_rate_limit
 from tests.helpers.unit.config_override import config_overrides_context
-from tests.unit_tests.database_fixtures import BoundDatabase
 
 
 @pytest.fixture(autouse=True)
@@ -1520,8 +1519,7 @@ class TestSystemSetup:
             return "admin_success"
 
         # Act
-        with patch("extensions.ext_database.db.session", sqlite_session):
-            result = admin_view()
+        result = admin_view()
 
         # Assert
         assert result == "admin_success"
@@ -1534,12 +1532,10 @@ class TestSystemSetup:
         def admin_view():
             return "admin_success"
 
-        with patch("extensions.ext_database.db.session", sqlite_session):
-            assert admin_view() == "admin_success"
-            sqlite_session.delete(setup)
-            sqlite_session.commit()
-            assert admin_view() == "admin_success"
-
+        assert admin_view() == "admin_success"
+        sqlite_session.delete(setup)
+        sqlite_session.commit()
+        assert admin_view() == "admin_success"
         assert sqlite_session.get(DifySetup, "1.0") is None
 
     def test_should_not_cache_missing_setup(self, sqlite_session: Session):
@@ -1549,13 +1545,10 @@ class TestSystemSetup:
         def admin_view():
             return "admin_success"
 
-        with (
-            patch("extensions.ext_database.db.session", sqlite_session),
-        ):
-            with pytest.raises(NotSetupError):
-                admin_view()
-            self._complete_setup(sqlite_session)
-            assert admin_view() == "admin_success"
+        with pytest.raises(NotSetupError):
+            admin_view()
+        self._complete_setup(sqlite_session)
+        assert admin_view() == "admin_success"
 
     def test_should_raise_not_init_validate_error_with_init_password(
         self, sqlite_session: Session, config_overrides: Callable[..., None]
@@ -1567,9 +1560,8 @@ class TestSystemSetup:
             return "admin_success"
 
         config_overrides(INIT_PASSWORD="some_password")
-        with patch("extensions.ext_database.db.session", sqlite_session):
-            with pytest.raises(NotInitValidateError):
-                admin_view()
+        with pytest.raises(NotInitValidateError):
+            admin_view()
 
     def test_should_raise_not_setup_error_without_init_password(self, sqlite_session: Session):
         """Test NotSetupError when no INIT_PASSWORD and setup not complete"""
@@ -1579,32 +1571,26 @@ class TestSystemSetup:
             return "admin_success"
 
         # Act & Assert
-        with patch("extensions.ext_database.db.session", sqlite_session):
-            with pytest.raises(NotSetupError):
-                admin_view()
+        with pytest.raises(NotSetupError):
+            admin_view()
 
     @staticmethod
-    def _request_session(
-        sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-    ) -> scoped_session[Session]:
-        """The request-scoped ``db.session`` the wrapped view and later wrappers share."""
-        registry = scoped_session(sqlite_session_factory)
-        monkeypatch.setattr("extensions.ext_database.db", BoundDatabase(registry))
-        return registry
+    def _request_session(sqlite_session_factory: sessionmaker[Session]) -> scoped_session[Session]:
+        """The request-scoped session the wrapped view and later wrappers share."""
+        return scoped_session(sqlite_session_factory)
 
     @pytest.mark.parametrize("complete", [True, False], ids=["complete", "missing"])
     def test_uncached_setup_read_leaves_no_request_transaction(
         self,
         sqlite_session_factory: sessionmaker[Session],
         sqlite_engine: Engine,
-        monkeypatch: pytest.MonkeyPatch,
         complete: bool,
     ) -> None:
         """The setup read ends before the wrapped view and the later wrappers' external checks."""
         if complete:
             with sqlite_session_factory.begin() as session:
                 session.add(DifySetup(version="1.0"))
-        registry = self._request_session(sqlite_session_factory, monkeypatch)
+        registry = self._request_session(sqlite_session_factory)
         opened: list[int] = []
         event.listen(sqlite_engine, "begin", lambda _conn: opened.append(1))
         event.listen(sqlite_engine, "commit", lambda _conn: opened.append(-1))
@@ -1628,12 +1614,12 @@ class TestSystemSetup:
 
     @pytest.mark.parametrize("write", ["orm_flushed", "core_dml"])
     def test_setup_read_never_touches_a_callers_request_transaction(
-        self, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, write: str
+        self, sqlite_session_factory: sessionmaker[Session], write: str
     ) -> None:
         """A request transaction already holding another owner's write is left exactly as it was."""
         with sqlite_session_factory.begin() as session:
             session.add(DifySetup(version="1.0"))
-        registry = self._request_session(sqlite_session_factory, monkeypatch)
+        registry = self._request_session(sqlite_session_factory)
         scoped = registry()
         if write == "orm_flushed":
             scoped.add(DifySetup(version="caller-write"))
