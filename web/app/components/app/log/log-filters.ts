@@ -38,7 +38,7 @@ export function useLogFilterOptions(appId: string, planState: CloudSandboxPlanSt
     { value: 'all', label: t(($) => $['filter.annotation.all'], { ns: 'appLog' }) },
     {
       value: 'annotated',
-      label: t(($) => $['export.annotated'], { ns: 'appLog' }),
+      label: t(($) => $['filter.annotated'], { ns: 'appLog' }),
       menuLabel: t(($) => $['filter.annotation.annotated'], {
         ns: 'appLog',
         count: data?.count ?? 0,

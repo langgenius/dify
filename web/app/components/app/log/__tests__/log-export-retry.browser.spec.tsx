@@ -129,7 +129,7 @@ async function submitFilteredExport(initialStatus: 'processing' | 'failed') {
   })
 
   await trigger.click()
-  await dialog.getByRole('combobox', { name: 'appLog.export.annotationStatus' }).click()
+  await dialog.getByRole('combobox', { name: 'appLog.filter.annotationStatus' }).click()
   await page.getByRole('option', { name: /^appLog.filter.annotation.annotated:/ }).click()
   await dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }).click()
   await page.getByRole('option', { name: /^user-1024 · / }).click()

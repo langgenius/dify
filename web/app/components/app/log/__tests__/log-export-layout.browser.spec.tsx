@@ -115,7 +115,7 @@ async function renderExportDialog() {
 it('keeps custom date controls and filter values aligned inside a narrow export dialog', async () => {
   await page.viewport(320, 900)
   const dialog = await renderExportDialog()
-  const period = dialog.getByRole('combobox', { name: appLog['export.timeRange'] })
+  const period = dialog.getByRole('combobox', { name: appLog['filter.timeRange'] })
   await expect.element(period).toHaveTextContent(appLog['filter.period.last7days'])
 
   await period.click()
@@ -124,7 +124,7 @@ it('keeps custom date controls and filter values aligned inside a narrow export 
   const endDate = dialog.getByRole('button', { name: new RegExp(`^${time['picker.to']} `) })
   await expect.element(dialog.getByText(time['picker.from'], { exact: true })).toBeVisible()
   await expect.element(dialog.getByText(time['picker.to'], { exact: true })).toBeVisible()
-  const status = dialog.getByRole('combobox', { name: appLog['export.annotationStatus'] })
+  const status = dialog.getByRole('combobox', { name: appLog['filter.annotationStatus'] })
   const identity = dialog.getByRole('combobox', { name: appLog['table.header.endUser'] })
   const filters = [period, startDate, endDate, status, identity]
   for (const filter of filters) await expect.element(filter).toBeVisible()

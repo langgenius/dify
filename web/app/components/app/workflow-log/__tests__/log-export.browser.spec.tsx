@@ -193,7 +193,7 @@ it('copies Workflow list filters including custom time range into export and res
 
   await screen.getByRole('button', { name: 'appLog.export.title' }).click()
   const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
-  const timeRange = dialog.getByRole('combobox', { name: 'appLog.export.timeRange' })
+  const timeRange = dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' })
   const status = dialog.getByRole('combobox', { name: 'appLog.table.header.status' })
   await expect.element(timeRange).toHaveTextContent('appLog.filter.period.custom')
   await expect.element(status).toHaveTextContent('appLog.status.succeeded')
@@ -279,14 +279,14 @@ it('clears export identities by keyboard and returns focus to the filter', async
   await userEvent.keyboard('{Escape}')
   await expect.element(identity).toHaveFocus()
   const clear = dialog.getByRole('button', {
-    name: `appLog.export.clearFilter:${JSON.stringify({ label: identityLabel })}`,
+    name: `appLog.filter.clearFilter:${JSON.stringify({ label: identityLabel })}`,
   })
   await userEvent.keyboard('{Tab}')
   await expect.element(clear).toHaveFocus()
   await userEvent.keyboard('{Enter}')
 
   await expect.element(identity).toHaveFocus()
-  await expect.element(identity).toHaveTextContent('appLog.export.identitiesAll')
+  await expect.element(identity).toHaveTextContent('appLog.filter.identitiesAll')
   await expect.poll(latestPreviewQuery).not.toHaveProperty('end_user_ids')
   expect(latestPreviewQuery()).not.toHaveProperty('account_ids')
 })
@@ -377,7 +377,7 @@ it('lets Cloud Sandbox managers edit filters and open pricing without starting a
   const dialog = page.getByRole('dialog', { name: 'appLog.export.title' })
   await expect.element(dialog.getByText('appLog.export.upgradeTitle')).toBeVisible()
   await expect
-    .element(dialog.getByRole('combobox', { name: 'appLog.export.timeRange' }))
+    .element(dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' }))
     .toBeEnabled()
   await expect
     .element(dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }))

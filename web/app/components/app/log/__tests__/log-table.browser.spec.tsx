@@ -37,7 +37,7 @@ it('shows the same fallback ID in the log row and filter and discloses the full 
   await expect.element(fullId).toBeVisible()
   await screen.getByRole('combobox', { name: appLog['table.header.endUser'] }).click()
   await expect
-    .element(screen.getByRole('option', { name: `${id} · ${appLog['export.identityEndUser']}` }))
+    .element(screen.getByRole('option', { name: `${id} · ${appLog['filter.identityEndUser']}` }))
     .toBeVisible()
 })
 

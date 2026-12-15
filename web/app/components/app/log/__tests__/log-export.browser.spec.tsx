@@ -37,7 +37,7 @@ vi.mock('react-i18next', async (importOriginal) => {
         copy[`export.previewMessageCount_${category}`],
       ),
       'export.subtitle': copy['export.subtitle'],
-      'export.annotationStatus': copy['export.annotationStatus'],
+      'filter.annotationStatus': copy['filter.annotationStatus'],
     })
   const singular = createMock('one')
   const plural = createMock('other')
@@ -257,11 +257,11 @@ it.each([
     .toHaveAccessibleDescription('Export logs of Support Assistant as a CSV file.')
   await expect.element(dialog.getByRole('combobox', { name: 'Annotation status' })).toBeVisible()
   await expect
-    .element(dialog.getByRole('combobox', { name: 'appLog.export.timeRange' }))
+    .element(dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' }))
     .toHaveTextContent('appLog.filter.period.last7days')
   await expect
     .element(dialog.getByRole('combobox', { name: 'appLog.table.header.endUser' }))
-    .toHaveTextContent('appLog.export.identitiesAll')
+    .toHaveTextContent('appLog.filter.identitiesAll')
   await expect.element(dialog.getByText(`appLog.export.${descKey}`, { exact: true })).toBeVisible()
 })
 
@@ -271,14 +271,14 @@ it('selects all visible identities, removes one chip and clears the toolbar filt
   const label = 'appLog.table.header.endUser'
   const listIdentity = screen.getByRole('combobox', { name: label, exact: false })
   const clear = screen.getByRole('button', {
-    name: `appLog.export.clearFilter:${JSON.stringify({ label })}`,
+    name: `appLog.filter.clearFilter:${JSON.stringify({ label })}`,
   })
 
   await expect.element(listIdentity).toHaveTextContent(label)
   await listIdentity.click()
   const picker = page.getByRole('dialog', { name: label })
   const selectAll = picker.getByRole('checkbox', { name: 'common.operation.selectAll' })
-  await picker.getByRole('option', { name: /user-1024 · appLog\.export\.identityEndUser/ }).click()
+  await picker.getByRole('option', { name: /user-1024 · appLog\.filter\.identityEndUser/ }).click()
   await expect.element(selectAll).toBePartiallyChecked()
   await selectAll.click()
   await expect.element(selectAll).toBeChecked()
@@ -392,7 +392,7 @@ it('copies Chatflow list filters including all time into export while keeping ed
 
   await trigger.click()
   const exportIdentity = dialog.getByRole('combobox', { name: identityLabel })
-  const exportPeriod = dialog.getByRole('combobox', { name: 'appLog.export.timeRange' })
+  const exportPeriod = dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' })
   await expect.element(exportIdentity).toHaveTextContent('user-1024')
   await expect.element(exportPeriod).toHaveTextContent('appLog.filter.period.allTime')
   await expect

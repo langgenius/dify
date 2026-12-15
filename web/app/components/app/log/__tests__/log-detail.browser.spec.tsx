@@ -101,7 +101,7 @@ it('shows annotation details by keyboard and click without opening the completio
     },
   })
   const screen = await renderLogs(TEST_APP_ID, 'completion')
-  const topic = { name: appLog['export.annotated'] }
+  const topic = { name: appLog['filter.annotated'] }
   const trigger = screen.getByRole('button', topic)
   const annotation = page.getByRole('dialog', topic)
   await expect.element(trigger).toBeVisible()

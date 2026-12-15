@@ -44,7 +44,7 @@ const Filter = ({
       />
       <Chip
         panelClassName="w-67.5"
-        placeholder={t(($) => $['export.annotationStatus'], { ns: 'appLog' })}
+        placeholder={t(($) => $['filter.annotationStatus'], { ns: 'appLog' })}
         disabled={!hasAnnotationCount}
         showLeftIcon={false}
         emptyValue="all"

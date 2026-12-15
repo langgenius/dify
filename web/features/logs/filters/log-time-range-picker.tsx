@@ -33,7 +33,7 @@ export function LogTimeRangePicker<T extends string>(props: LogTimeRangePickerPr
   const { t } = useTranslation(['appLog', 'time'])
   const locale = useLocale()
   const isField = props.variant === 'field'
-  const label = t(($) => $['export.timeRange'], { ns: 'appLog' })
+  const label = t(($) => $['filter.timeRange'], { ns: 'appLog' })
   const items = allowCustom
     ? [
         ...options,

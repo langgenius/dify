@@ -67,7 +67,7 @@ export function LogMultiSelectContent<Value>({
         aria-description={
           hasSelection
             ? t(
-                ($) => $[direction === 'rtl' ? 'export.selectionHintRtl' : 'export.selectionHint'],
+                ($) => $[direction === 'rtl' ? 'filter.selectionHintRtl' : 'filter.selectionHint'],
                 {
                   ns: 'appLog',
                   selected: selectedCountLabel,
@@ -129,7 +129,7 @@ export function LogMultiSelectContent<Value>({
           {hasSelection && (
             <ComboboxClear
               tabIndex={0}
-              aria-label={t(($) => $['export.clearFilter'], { ns: 'appLog', label })}
+              aria-label={t(($) => $['filter.clearFilter'], { ns: 'appLog', label })}
               onClick={() => triggerRef.current?.focus()}
             >
               <span className="i-ri-close-circle-fill size-3.5" aria-hidden />

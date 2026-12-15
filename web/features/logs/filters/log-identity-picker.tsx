@@ -119,7 +119,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
   } else if (searchQuery.isError) {
     statusMessage = t(($) => $['dynamicSelect.error'], { ns: 'common' })
   } else if (limitReached) {
-    statusMessage = t(($) => $['export.identitiesLimitReached'], {
+    statusMessage = t(($) => $['filter.identitiesLimitReached'], {
       ns: 'appLog',
       limit: MAX_LOG_IDENTITIES_PER_SOURCE,
     })
@@ -160,10 +160,10 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
       <LogMultiSelectContent
         variant={variant}
         label={label}
-        placeholder={variant === 'field' ? t(($) => $['export.identitiesAll']) : label}
+        placeholder={variant === 'field' ? t(($) => $['filter.identitiesAll']) : label}
         icon="i-ri-user-line"
         searchLabel={t(($) => $['operation.search'], { ns: 'common' })}
-        searchPlaceholder={t(($) => $['export.identitySearchPlaceholder'])}
+        searchPlaceholder={t(($) => $['filter.identitySearchPlaceholder'])}
         value={value}
         getKey={identityKey}
         getLabel={(item) => item.label}
@@ -184,7 +184,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
         )}
         <ComboboxStatus>{statusMessage}</ComboboxStatus>
         {!searching && !searchQuery.isError && (
-          <ComboboxEmpty>{t(($) => $['export.noIdentities'], { ns: 'appLog' })}</ComboboxEmpty>
+          <ComboboxEmpty>{t(($) => $['filter.noIdentities'], { ns: 'appLog' })}</ComboboxEmpty>
         )}
         <ComboboxList<LogIdentity> className="max-h-48">
           {(item) => {
@@ -208,8 +208,8 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
                       ($) =>
                         $[
                           item.source === 'account'
-                            ? 'export.identityAccount'
-                            : 'export.identityEndUser'
+                            ? 'filter.identityAccount'
+                            : 'filter.identityEndUser'
                         ],
                     )}
                   </span>

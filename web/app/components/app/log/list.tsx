@@ -85,7 +85,7 @@ const ConversationList = ({
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
 
   const unreadLabel = t(($) => $['table.unread'], { ns: 'appLog' })
-  const annotatedLabel = t(($) => $['export.annotated'])
+  const annotatedLabel = t(($) => $['filter.annotated'])
   const isChatMode = appDetail.mode !== 'completion'
   const isChatflow = appDetail.mode === 'advanced-chat'
   const activeConversationId = conversationIdInUrl
