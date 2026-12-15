@@ -119,14 +119,9 @@ describe('request error codes', () => {
       path.resolve(process.cwd(), '../api/controllers/console/wraps.py'),
       'utf8',
     )
-    const appQuota = readFileSync(
-      path.resolve(process.cwd(), '../api/repositories/app_quota_repository.py'),
-      'utf8',
+    const backendMessages = [...wraps.matchAll(/abort\(\s*403,\s*"([^"]+)"/g)].map(
+      (match) => match[1],
     )
-    const backendMessages = [
-      ...wraps.matchAll(/abort\(\s*403,\s*"([^"]+)"/g),
-      ...appQuota.matchAll(/^APP_QUOTA_EXCEEDED_MESSAGE = "([^"]+)"/gm),
-    ].map((match) => match[1])
 
     expect(Object.keys(planLimitMessages).sort()).toEqual([...new Set(backendMessages)].sort())
     expect(Object.values(planLimitMessages).sort()).toEqual(

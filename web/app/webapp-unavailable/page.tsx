@@ -1,10 +1,7 @@
 import type { Metadata } from '@/next'
 import { createInstance } from 'i18next'
 import Negotiator from 'negotiator'
-import {
-  APP_UNAVAILABLE_IP_HEADER,
-  WEBAPP_DISABLED_HEADER,
-} from '@/features/app-access-error/document-constants'
+import { APP_UNAVAILABLE_IP_HEADER } from '@/features/app-access-error/document-constants'
 import { getBrowserLocale } from '@/features/app-access-error/locale'
 import AppNotAccessible from '@/features/app-access-error/view'
 import { loadI18nResource } from '@/i18n/load-resource'
@@ -69,7 +66,6 @@ export default async function UnavailableWebAppDocument() {
   return (
     <AppNotAccessible
       account={profile ? { name: profile.name, avatar_url: profile.avatar_url } : undefined}
-      webAppDisabled={requestHeaders.get(WEBAPP_DISABLED_HEADER) === '1'}
       syncDocument
       clientIp={requestHeaders.get(APP_UNAVAILABLE_IP_HEADER) ?? undefined}
       initialLocale={locale}

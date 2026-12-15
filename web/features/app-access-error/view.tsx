@@ -24,7 +24,6 @@ import LocaleMenu from './locale-menu'
 import { getClientIp } from './state'
 
 type AppNotAccessibleProps = {
-  webAppDisabled?: boolean
   clientIp?: string
   account?: Pick<GetAccountProfileResponse, 'name' | 'avatar_url'>
   /** A dialog supplies its own landmarks and close control. */
@@ -36,7 +35,7 @@ type AppNotAccessibleProps = {
   initialResources?: Resource
 }
 
-function PageContent({ clientIp, embedded, account, webAppDisabled }: AppNotAccessibleProps) {
+function PageContent({ clientIp, embedded, account }: AppNotAccessibleProps) {
   const { t, i18n } = useTranslation(['share', 'login'])
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -125,9 +124,7 @@ function PageContent({ clientIp, embedded, account, webAppDisabled }: AppNotAcce
               className="mb-6 size-46 max-w-full object-contain"
             />
             <h1 className="text-base leading-[1.2] font-semibold wrap-break-word text-text-primary">
-              {webAppDisabled
-                ? t(($) => $['common.appUnavailable'])
-                : t(($) => $['appNotAccessible.title'])}
+              {t(($) => $['appNotAccessible.title'])}
             </h1>
             <p className="mt-2 system-md-regular text-text-primary">
               {t(($) => $['appNotAccessible.description'])}

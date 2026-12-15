@@ -1,10 +1,7 @@
 import type { consoleClient } from '@/service/console'
 import { ORPCError } from '@orpc/client'
 import { render, screen } from '@testing-library/react'
-import {
-  APP_UNAVAILABLE_IP_HEADER,
-  WEBAPP_DISABLED_HEADER,
-} from '@/features/app-access-error/document-constants'
+import { APP_UNAVAILABLE_IP_HEADER } from '@/features/app-access-error/document-constants'
 import enLogin from '@/i18n/locales/en-US/login.json'
 import enShare from '@/i18n/locales/en-US/share.json'
 import UnavailableWebAppDocument from '../page'
@@ -118,14 +115,6 @@ it('renders the anonymous 404 page when the profile request times out', async ()
   expect(
     screen.queryByRole('link', { name: enShare['appNotAccessible.backToMyApps'] }),
   ).not.toBeInTheDocument()
-})
-
-it('shows the unavailable heading rather than a network denial for a disabled App', async () => {
-  mocks.headers.mockResolvedValue(new Headers({ [WEBAPP_DISABLED_HEADER]: '1' }))
-  render(await UnavailableWebAppDocument())
-  expect(
-    await screen.findByRole('heading', { name: enShare['common.appUnavailable'] }),
-  ).toBeInTheDocument()
 })
 
 it('omits the IP address when the request does not provide one', async () => {

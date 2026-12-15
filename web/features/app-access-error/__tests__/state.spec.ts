@@ -89,12 +89,6 @@ describe('WebApp IP denial scope', () => {
     expect(hasAppAccessError(scope)).toBe(false)
   })
 
-  it('uses the unavailable page for a disabled WebApp without reporting an IP denial', () => {
-    const scope = navigate('/chat/app')
-    expect(handleAppAccessError(403, { code: 'webapp_disabled' }, scope)).toBe(true)
-    expect(appAccessStore.get(appAccessErrorAtom)?.reason).toBe('webapp_disabled')
-  })
-
   it('does not suppress an unhandled console error with the same error code', () => {
     const scope = navigate('/apps')
     const error = { status: 403, response: denied }
