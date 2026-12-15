@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from sqlalchemy import select
 
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
@@ -19,21 +17,7 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
-
-
-class WorkflowAgentBindingError(Exception):
-    error_code: str
-
-    def __init__(self, error_code: str, message: str) -> None:
-        self.error_code = error_code
-        super().__init__(message)
-
-
-@dataclass(frozen=True, slots=True)
-class WorkflowAgentBindingBundle:
-    binding: WorkflowAgentNodeBinding
-    agent: Agent
-    snapshot: AgentConfigSnapshot
+from models.agent_runtime_contracts import WorkflowAgentBindingBundle, WorkflowAgentBindingError
 
 
 class WorkflowAgentBindingResolver:
