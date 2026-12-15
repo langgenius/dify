@@ -698,6 +698,19 @@ def test_poll_refuses_a_token_a_later_approval_replaced() -> None:
         harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")
 
 
+def test_poll_keeps_the_approval_when_the_liveness_check_fails() -> None:
+    harness = _harness()
+    harness.service.approve(RequestContext("request-1", None, "account-1", "workspace-1"), user_code="ABCD-EFGH")
+
+    with (
+        patch.object(harness.tokens, "token_is_live", side_effect=RuntimeError("database unavailable")),
+        pytest.raises(RuntimeError),
+    ):
+        harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")
+
+    assert harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")["token"]
+
+
 def test_approved_token_is_only_returned_once() -> None:
     harness = _harness()
     harness.service.approve(RequestContext("request-1", None, "account-1", "workspace-1"), user_code="ABCD-EFGH")

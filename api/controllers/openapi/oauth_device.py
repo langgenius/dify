@@ -125,7 +125,7 @@ class OAuthDeviceTokenApi(Resource):
     @openapi_ns.response(HTTPStatus.OK, "Device token", openapi_ns.models[DeviceTokenResponse.__name__])
     @openapi_ns.response(
         HTTPStatus.BAD_REQUEST,
-        "Authorization pending, polling too fast, expired, or denied",
+        "Authorization pending, polling too fast, expired, denied, or superseded by a later approval",
         openapi_ns.models[DeviceFlowErrorResponse.__name__],
     )
     def post(self):

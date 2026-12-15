@@ -257,6 +257,12 @@ class OAuthDeviceApplicationService:
             raise ExpiredTokenError
         if state.status is DeviceFlowStatus.PENDING:
             raise AuthorizationPendingError
+        # The token is minted at approval, so a later approval for the same device may already have
+        # replaced it. Checked before the approval is consumed, so a failed check leaves it for the
+        # retry; a replacement landing after the check is handled by the client saving in poll order.
+        if self._approval_superseded(state):
+            self._store.consume_on_poll(device_code)
+            raise ApprovalSupersededError
 
         terminal = self._store.consume_on_poll(device_code)
         if terminal is None:
@@ -268,13 +274,15 @@ class OAuthDeviceApplicationService:
         if poll_payload is None or "token" not in poll_payload:
             logger.error("device_flow: approved state missing poll_payload for %s", device_code)
             raise ExpiredTokenError
-        # The token is minted at approval, so a later approval for the same device may already have
-        # replaced it. Handing it out would let the client save a dead token over the live one.
-        if not self._tokens.token_is_live(token_id=poll_payload["token_id"], token=poll_payload["token"]):
-            raise ApprovalSupersededError
 
         self._audit_cross_ip_if_needed(state, poll_ip)
         return poll_payload
+
+    def _approval_superseded(self, state: DeviceFlowStateView) -> bool:
+        payload = state.poll_payload
+        if payload is None or "token" not in payload:
+            return False
+        return not self._tokens.token_is_live(token_id=payload["token_id"], token=payload["token"])
 
     def lookup(self, *, user_code: str) -> DeviceLookup:
         found = self._store.load_by_user_code(user_code.strip().upper())
