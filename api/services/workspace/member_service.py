@@ -154,6 +154,7 @@ class WorkspaceMemberStore(Protocol):
         account_id: str,
         operator_account_id: str,
         require_privileged_operator: bool,
+        backfill: bool = False,
     ) -> WorkspaceMemberRemoval: ...
 
     def update_member_role(
@@ -191,6 +192,9 @@ class WorkspaceMemberAccessGateway(Protocol):
     def revoke_pending_invitations(self, workspace_id: str, account_id: str) -> None: ...
 
     def can_replay_member_removal(self, workspace_id: str, account_id: str) -> bool: ...
+
+    @property
+    def backfill_member_seat_on_removal(self) -> bool: ...
 
     def acquire_invitation_admission(self, workspace_id: str) -> AbstractContextManager[object]: ...
 
@@ -342,6 +346,7 @@ class WorkspaceMemberService:
             account_id=account_id,
             operator_account_id=operator_id,
             require_privileged_operator=not self._access.rbac_enabled,
+            backfill=self._access.backfill_member_seat_on_removal,
         )
         self._access.member_removed(workspace_id, removal)
 

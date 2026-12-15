@@ -174,6 +174,33 @@ Removing a member SHALL revoke all pending invitations for that account in the w
 - **WHEN** member removal is retried
 - **THEN** external Enterprise and RBAC bindings are cleaned up idempotently without recreating membership
 
+### Requirement: Replace one released Cloud member seat
+
+In Cloud, removing an active non-owner member with an active account from an active workspace SHALL transfer their seat to the highest-ranked disabled non-owner with an active account, if any. Removal and restoration SHALL succeed or fail together and serialize with plan adjustments and invitation acceptance. Restoration SHALL change only seat availability while preserving role and permissions.
+
+#### Scenario: Backfill one disabled member by recency and account ID order
+
+- **GIVEN** an active Cloud workspace with multiple disabled non-owner memberships
+- **WHEN** an authorized operator removes an active non-owner member with an active account
+- **THEN** the owner and remaining active memberships stay active, and at most one disabled non-owner membership with an active account is restored, ordered by most recent account activity (missing activity last) and then ascending account ID
+- **AND** only the restored member's seat availability changes while their role and permissions remain preserved
+
+#### Scenario: Do not backfill on ineligible removal or no eligible candidate
+
+- **WHEN** a disabled membership or non-active account is removed, or no eligible disabled active-account candidate exists
+- **THEN** no disabled member is restored
+
+#### Scenario: Transfer a seat without a new admission check
+
+- **GIVEN** a plan upgrade has restored some members and one eligible disabled member remains
+- **WHEN** an authorized operator removes an active non-owner member while subscription information is unavailable
+- **THEN** the remaining candidate becomes active and the workspace keeps its post-upgrade active count
+
+#### Scenario: Failed removal or duplicate request does not restore an extra member
+
+- **WHEN** member removal or seat restoration fails, or a duplicate removal request arrives for an already-removed member
+- **THEN** failed operations commit neither removal nor restoration, and duplicate requests do not restore an additional member
+
 ### Requirement: Support Enterprise internal member joins
 
 Enterprise internal member joins SHALL add or update an existing account in an active workspace, rejecting the `owner` role, missing or archived workspaces, and email mismatches.

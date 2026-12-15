@@ -5,8 +5,10 @@ from dataclasses import replace
 from typing import override
 
 from sqlalchemy import Select, case, func, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm.exc import StaleDataError
 
 from core.human_input_v2.shared import AccountId
 from enums.account import TenantAccountJoinStatus
@@ -60,6 +62,65 @@ from services.workspace.contracts import (
 )
 from services.workspace.member_service import WorkspaceMemberQuery
 from services.workspace.service import WorkspaceQuery, WorkspaceStore
+
+
+def _lock_workspace_row(session: Session, *, workspace_id: str) -> Tenant | None:
+    """Lock the workspace row before reading or mutating memberships.
+
+    Serializes member removal and seat backfill with Billing plan reconciliation
+    and invitation acceptance until commit.
+    """
+    if session.get_bind().dialect.name == "sqlite":
+        # SQLite ignores SELECT ... FOR UPDATE; a no-op write acquires its write lock
+        # before reading memberships so concurrent writers serialize instead of deadlocking.
+        session.execute(
+            update(Tenant).where(Tenant.id == workspace_id).values(id=Tenant.id, updated_at=Tenant.updated_at)
+        )
+        return session.scalar(select(Tenant).where(Tenant.id == workspace_id).execution_options(populate_existing=True))
+    return session.scalar(
+        select(Tenant).where(Tenant.id == workspace_id).with_for_update().execution_options(populate_existing=True)
+    )
+
+
+def _backfill_removed_member_seat(session: Session, *, workspace_id: str) -> None:
+    """After staging one valid-seat removal under the workspace lock, restore at most one disabled member.
+
+    Transferring an existing valid seat cannot increase availability. Plan reconciliation
+    owns limit changes; a lost status transition must roll back the removal too.
+    """
+    session.flush()
+    candidate_id = session.scalar(
+        select(TenantAccountJoin.id)
+        .join(Account, Account.id == TenantAccountJoin.account_id)
+        .where(
+            TenantAccountJoin.tenant_id == workspace_id,
+            TenantAccountJoin.role != TenantAccountRole.OWNER,
+            TenantAccountJoin.status == TenantAccountJoinStatus.DISABLED,
+            Account.status == AccountStatus.ACTIVE,
+        )
+        .order_by(
+            Account.last_active_at.is_(None),
+            Account.last_active_at.desc(),
+            TenantAccountJoin.account_id,
+        )
+        .limit(1)
+    )
+    if candidate_id is None:
+        return
+    result = session.execute(
+        update(TenantAccountJoin)
+        .where(
+            TenantAccountJoin.tenant_id == workspace_id,
+            TenantAccountJoin.id == candidate_id,
+            TenantAccountJoin.status == TenantAccountJoinStatus.DISABLED,
+        )
+        .values(
+            status=TenantAccountJoinStatus.ACTIVE,
+            updated_at=TenantAccountJoin.updated_at,
+        )
+    )
+    if not (isinstance(result, CursorResult) and result.rowcount == 1):
+        raise StaleDataError("The disabled membership changed during member seat backfill")
 
 
 class WorkspaceRepository(
@@ -758,18 +819,19 @@ class WorkspaceRepository(
         account_id: str,
         operator_account_id: str,
         require_privileged_operator: bool,
+        backfill: bool = False,
     ) -> WorkspaceMemberRemoval:
-        """Remove one membership and hand the member's resources to ``owner_id``; the account itself is kept."""
+        """Remove one membership, hand resources to ``owner_id``, and optionally transfer its valid seat."""
         with self._session_factory.begin() as session:
-            workspace = session.scalar(
-                select(Tenant)
-                .where(Tenant.id == workspace_id)
+            workspace = _lock_workspace_row(session, workspace_id=workspace_id)
+            if workspace is None:
+                raise WorkspaceNotFoundError()
+            account = session.scalar(
+                select(Account)
+                .where(Account.id == account_id)
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
-            if workspace is None:
-                raise WorkspaceNotFoundError()
-            account = session.get(Account, account_id)
             memberships = tuple(
                 session.scalars(
                     select(TenantAccountJoin)
@@ -812,6 +874,12 @@ class WorkspaceRepository(
             if len(owner_ids) != 1:
                 raise ValueError(f"Workspace owner not found for tenant {workspace_id}.")
             owner_id = owner_ids[0]
+            releases_valid_seat = (
+                workspace.status == TenantStatus.NORMAL
+                and membership.role != TenantAccountRole.OWNER
+                and membership.status == TenantAccountJoinStatus.ACTIVE
+                and account.status == AccountStatus.ACTIVE
+            )
             session.execute(
                 update(App)
                 .where(App.tenant_id == workspace_id, App.maintainer == account_id)
@@ -837,6 +905,8 @@ class WorkspaceRepository(
                 replacement_owner_account_id=owner_id,
             )
             session.delete(membership)
+            if backfill and releases_valid_seat:
+                _backfill_removed_member_seat(session, workspace_id=workspace_id)
             return WorkspaceMemberRemoval(account_id, account.email)
 
     def update_member_role(

@@ -52,6 +52,7 @@ def build_account_domain(session_factory: sessionmaker[Session]) -> AccountDomai
     access.permission_keys.return_value = {"workspace.member.manage", "workspace.role.manage"}
     access.is_owner.return_value = False
     access.can_replay_member_removal.return_value = False
+    access.backfill_member_seat_on_removal = False
     access.acquire_invitation_admission.side_effect = lambda _workspace_id: nullcontext(object())
     delivery = create_autospec(WorkspaceInvitationDelivery, instance=True)
     delivery.requires_capacity_check = False
