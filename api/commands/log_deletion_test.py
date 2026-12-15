@@ -12,7 +12,7 @@ from core.db.session_factory import create_session, get_session_maker
 from extensions.ext_application_services import application_services
 from libs.datetime_utils import naive_utc_now
 from models import AppLogDeletionTask, AppMode
-from repositories.log_deletion.gray_schema import find_gray_app
+from repositories.app.console_repository import find_console_app
 from repositories.log_deletion.gray_seed import (
     MAX_MESSAGES_PER_CONVERSATION,
     MAX_NODES_PER_RUN,
@@ -35,11 +35,11 @@ def log_deletion_test(ctx: click.Context, tenant_id: UUID, app_id: UUID) -> None
 
 
 def _mode(tenant_id: str, app_id: str) -> AppMode:
-    """Read only the app mode. Reject unknown or cross-workspace targets before any write."""
+    """Return the visible app mode or reject missing and cross-workspace targets before seeding."""
     with create_session() as session:
         if not inspect(session.connection()).has_table(AppLogDeletionTask.__tablename__):
-            raise click.ClickException("Create app_log_deletion_tasks with the deployment SQL before seeding.")
-        app = find_gray_app(session, workspace_id=tenant_id, app_id=app_id)
+            raise click.ClickException("Have SRE create app_log_deletion_tasks before seeding.")
+        app = find_console_app(session, workspace_id=tenant_id, app_id=app_id)
         mode = app.mode if app is not None else None
     if mode is None:
         raise click.ClickException("Unknown app in this workspace.")

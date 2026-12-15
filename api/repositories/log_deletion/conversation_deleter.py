@@ -54,7 +54,6 @@ from models.tools import ToolConversationVariables, ToolFile
 from models.web import PinnedConversation, SavedMessage
 from models.workflow import ConversationVariable, WorkflowPause, WorkflowRun
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
-from repositories.log_deletion.gray_schema import external_agent_tables_available
 from repositories.log_deletion.task_repository import (
     lock_active_log_deletion_task_in_session,
     record_log_deletion_batch_progress_in_session,
@@ -526,14 +525,13 @@ def delete_conversations_batch_in_session(
         )
 
     # 9. Hard-delete conversation-dependent records.
-    if external_agent_tables_available(session):
-        session.execute(
-            delete(ExternalAgentContextSlot).where(
-                ExternalAgentContextSlot.tenant_id == tenant_id,
-                ExternalAgentContextSlot.app_id == app_id,
-                ExternalAgentContextSlot.conversation_id.in_(deletable_conversation_ids),
-            )
+    session.execute(
+        delete(ExternalAgentContextSlot).where(
+            ExternalAgentContextSlot.tenant_id == tenant_id,
+            ExternalAgentContextSlot.app_id == app_id,
+            ExternalAgentContextSlot.conversation_id.in_(deletable_conversation_ids),
         )
+    )
     feedback_filter: ColumnElement[bool] = MessageFeedback.conversation_id.in_(deletable_conversation_ids)
     if deletable_message_ids:
         feedback_filter = or_(feedback_filter, MessageFeedback.message_id.in_(deletable_message_ids))

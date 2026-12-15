@@ -46,7 +46,7 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
-from repositories.log_deletion.gray_schema import find_gray_app
+from repositories.app.console_repository import find_console_app
 
 MAX_SEED_COUNT: Final = 10_000
 MAX_SEED_ROWS: Final = 100_000
@@ -134,7 +134,7 @@ def seed_gray_logs(
     end_user_id = str(user_uuid)
     created_at = ensure_naive_utc_datetime(created_at).replace(microsecond=0)
     with session_factory.begin() as session:
-        app = find_gray_app(session, workspace_id=tenant_id, app_id=app_id)
+        app = find_console_app(session, workspace_id=tenant_id, app_id=app_id)
         if app is None:
             raise ValueError("Expected a supported log-deletion app in the specified tenant.")
         total_rows = validate_gray_seed(
@@ -151,7 +151,6 @@ def seed_gray_logs(
         if session.scalar(duplicate) is not None:
             raise ValueError("The test session ID is already in use.")
 
-        # Use Core so the gray build can run against a schema without newer optional ORM columns.
         connection = session.connection()
         connection.execute(
             insert(EndUser),

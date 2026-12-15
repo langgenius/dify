@@ -3,9 +3,9 @@
 set -e
 
 # This disposable image may share production infrastructure. Never migrate it,
-# start periodic jobs or let its worker consume the default business queues.
-if [[ "${MIGRATION_ENABLED}" == "true" || "${MODE}" == "migration" || "${MODE}" == "beat" || "${MODE}" == "external_agent_worker" ]]; then
-  echo "Gray log deletion requires MIGRATION_ENABLED=false and api, job or worker mode." >&2
+# start periodic jobs or let the log deletion worker consume the default queues.
+if [[ "${MIGRATION_ENABLED}" == "true" || "${MODE}" == "migration" || "${MODE}" == "beat" ]]; then
+  echo "Gray log deletion requires MIGRATION_ENABLED=false and cannot run migrations or Beat." >&2
   exit 1
 fi
 if [[ "${MODE}" == "worker" ]]; then

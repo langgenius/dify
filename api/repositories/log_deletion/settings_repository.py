@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.account import Tenant, TenantAccountJoin, TenantStatus
-from repositories.log_deletion.gray_schema import find_gray_app
+from repositories.app.console_repository import find_console_app
 from services.log_deletion.settings_service import (
     AppApiLogDeletionSettingsStore,
     AppLogDeletionTarget,
@@ -42,7 +42,7 @@ class SQLAlchemyAppApiLogDeletionSettingsRepository(AppApiLogDeletionSettingsSto
     def get_target(self, *, tenant_id: str, app_id: str) -> AppLogDeletionTarget | None:
         """Return detached app identity for a visible app or None for missing and out-of-scope apps."""
         with self._session_factory() as session:
-            app = find_gray_app(session, workspace_id=tenant_id, app_id=app_id)
+            app = find_console_app(session, workspace_id=tenant_id, app_id=app_id)
             if app is None:
                 return None
             return AppLogDeletionTarget(tenant_id=app.tenant_id, app_id=app.id, mode=app.mode.value)
