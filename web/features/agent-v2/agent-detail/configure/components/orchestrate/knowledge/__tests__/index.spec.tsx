@@ -345,6 +345,31 @@ describe('shared knowledge binding dialog', () => {
     },
   )
 
+  it('saves Classic and Agent knowledge without crypto.randomUUID', async () => {
+    const user = userEvent.setup()
+    // Plain HTTP origins can expose getRandomValues without randomUUID.
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+    try {
+      setup()
+      const dialog = await open(user)
+      for (const name of ['Test Dataset', 'Product manual']) {
+        await user.click(await within(dialog).findByRole('option', { name: optionName(name) }))
+      }
+      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+
+      const { sets, spaces } = snapshot().knowledge
+      expect(sets[0]).toMatchObject({ id: expect.any(String), datasets: [{ id: 'dataset-1' }] })
+      expect(spaces[0]).toMatchObject({ id: expect.any(String), control_space_id: SPACE })
+      expect(sets[0].id).not.toBe(spaces[0].id)
+
+      const reopened = await open(user)
+      await user.click(within(reopened).getByRole('button', { name: /operation.confirm/ }))
+      expect(snapshot().knowledge).toEqual({ sets, spaces })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('discards Classic selections and advanced edits on cancel', async () => {
     const user = userEvent.setup()
     setupClassic({ id: 'classic', name: 'Saved search', datasetRefs: [{ id: 'dataset-1' }] })
