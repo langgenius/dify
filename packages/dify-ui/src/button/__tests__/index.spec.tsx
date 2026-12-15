@@ -38,14 +38,16 @@ describe('Button', () => {
       await expect.element(screen.getByRole('button')).toHaveAttribute('type', 'submit')
     })
 
-    it('renders a non-native button via render prop', async () => {
+    it('renders a non-native button via render prop without leaking a type attribute', async () => {
       const screen = await render(
         <Button nativeButton={false} render={<div />}>
           Custom button
         </Button>,
       )
-      const button = screen.getByRole('button', { name: 'Custom button' }).element()
-      expect(button.tagName).toBe('DIV')
+      const button = screen.getByRole('button', { name: 'Custom button' })
+      expect(button.element().tagName).toBe('DIV')
+      await expect.element(button).toHaveAttribute('role', 'button')
+      await expect.element(button).not.toHaveAttribute('type')
     })
 
     it('styles native links via buttonVariants without changing anchor semantics', async () => {

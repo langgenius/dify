@@ -238,12 +238,10 @@ function AutocompleteTrigger({
   className,
   children,
   size = 'medium',
-  type = 'button',
   ...props
 }: AutocompleteTriggerProps) {
   return (
     <BaseAutocomplete.Trigger
-      type={type}
       aria-label={
         props['aria-label'] ??
         (props['aria-labelledby'] ? undefined : 'Open autocomplete suggestions')
@@ -269,12 +267,10 @@ function AutocompleteClear({
   className,
   children,
   size = 'medium',
-  type = 'button',
   ...props
 }: AutocompleteClearProps) {
   return (
     <BaseAutocomplete.Clear
-      type={type}
       aria-label={
         props['aria-label'] ?? (props['aria-labelledby'] ? undefined : 'Clear autocomplete')
       }

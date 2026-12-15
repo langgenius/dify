@@ -98,13 +98,11 @@ function Button({
   loading,
   disabled,
   focusableWhenDisabled,
-  type = 'button',
   children,
   ...props
 }: ButtonProps) {
   return (
     <BaseButton
-      type={type}
       className={(state) =>
         cn(buttonVariants({ variant, size, tone, className: resolveClassName(className, state) }))
       }
