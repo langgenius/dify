@@ -459,6 +459,7 @@ def test_workspace_fifo_serialization_chunk_cursor_and_pacing(
     assert result_b.deleted_log_count == 4
 
 
+# spec: app-log-deletion/cancel-while-cleanup-is-in-progress
 def test_cancel_pending_wakes_next_and_cancel_processing_stops_between_batches(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -516,6 +517,7 @@ def test_cancel_pending_wakes_next_and_cancel_processing_stops_between_batches(
         service.cancel_task(tenant_id=_TENANT_ID, app_id=_APP_2, task_id=task_b.task_id)
 
 
+# spec: app-log-deletion/log-deletion-fails-partway-through
 def test_retryable_errors_retry_up_to_max_attempts_and_fatal_errors_fail_safely(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -637,6 +639,7 @@ def test_service_validates_mode_mismatch_missing_task_and_missing_executor(
     assert result.error_code == "executor_not_configured"
 
 
+# spec: app-log-deletion/cancel-while-cleanup-is-in-progress
 def test_cancel_during_pacing_stops_before_next_batch_and_late_cancel_never_marks_completed(
     sqlite_session_factory: sessionmaker[Session],
     caplog: pytest.LogCaptureFixture,
@@ -718,6 +721,7 @@ def test_cancel_during_pacing_stops_before_next_batch_and_late_cancel_never_mark
     assert late_result.deleted_log_count == 3
 
 
+# spec: app-log-deletion/resume-after-interruption
 def test_retry_resumes_from_persisted_cursor_without_recounting_skipped_rows(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:

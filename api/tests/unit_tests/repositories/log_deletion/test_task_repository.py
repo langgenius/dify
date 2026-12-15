@@ -95,6 +95,7 @@ def test_prepare_next_batch_only_translates_transient_database_errors(
         assert caught.value is error
 
 
+# spec: app-log-deletion/a-second-submission-conflicts-with-active-work
 def test_create_enforces_single_active_task_per_app_and_preserves_history(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:

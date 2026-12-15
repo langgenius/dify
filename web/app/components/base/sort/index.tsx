@@ -73,7 +73,7 @@ export function Sort<const Field extends string | number>({
                   <div className="min-w-0 grow system-sm-medium wrap-anywhere text-text-secondary">
                     {item.name}
                   </div>
-                  <MenuRadioItemIndicator className="text-util-colors-blue-light-blue-light-600 forced-colors:text-[CanvasText] forced-colors:forced-color-adjust-none" />
+                  <MenuRadioItemIndicator />
                 </MenuRadioItem>
               ))}
             </MenuRadioGroup>

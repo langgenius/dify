@@ -5,6 +5,7 @@ import type {
 import type { RefObject } from 'react'
 import type { Viewport } from 'reactflow'
 import type { TransferMethod } from './app'
+import type { Emoji } from '@/app/components/tools/types'
 import type { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import type { FormInputItem, UserAction } from '@/app/components/workflow/nodes/human-input/types'
 import type {
@@ -21,18 +22,21 @@ import type { RAGPipelineVariables } from '@/models/pipeline'
 
 export type AgentLogItem = {
   id?: string
-  node_execution_id: string
+  node_execution_id?: string
   message_id: string
-  node_id: string
+  node_id?: string
   parent_id?: string
   label: string
   data: object // debug data
-  error?: string
+  error?: string | null
   status: string
   metadata?: {
+    agent_node_version?: string
+    kind?: string
+    attempt?: number
     elapsed_time?: number
     provider?: string
-    icon?: string
+    icon?: string | Emoji
   }
 }
 
@@ -80,7 +84,13 @@ export type NodeTracing = {
     iteration_duration_map?: IterationDurationMap
     loop_duration_map?: LoopDurationMap
     error_strategy?: ErrorHandleTypeEnum
-    agent_log?: AgentLogItem[]
+    agent_log?:
+      | AgentLogItem[]
+      | {
+          agent_backend?: Record<string, unknown>
+          action_logs?: AgentLogItem[]
+          action_logs_truncated?: boolean
+        }
     tool_info?: {
       agent_strategy?: string
       icon?: string

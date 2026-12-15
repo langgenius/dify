@@ -10,6 +10,7 @@ from enum import StrEnum
 from typing import Protocol
 
 from enums.account import TenantAccountRole
+from services.authorization_server.contracts import AuthorizationUrls
 
 
 # No docstrings on these two: the console response models publish them, and pydantic would publish a
@@ -124,22 +125,10 @@ class ConsentDecision:
     redirect_to: str
 
 
-@dataclass(frozen=True, slots=True)
-class AgentUrls:
-    """Public URLs of the knowledge-agent endpoints, as the request reaches this deployment."""
-
-    issuer: str
-    resource: str
-    authorize: str
-    token: str
-    register: str
-    revocation: str
-
-
 class AgentConnections(Protocol):
     """The connections of a workspace; refusals carry the status and code the console answers with."""
 
-    def list_mine(self, *, workspace_id: str, account_id: str, urls: AgentUrls) -> MyConnections: ...
+    def list_mine(self, *, workspace_id: str, account_id: str, urls: AuthorizationUrls) -> MyConnections: ...
 
     def create_personal_token(
         self, *, workspace_id: str, account_id: str, request: PersonalTokenRequest
@@ -164,9 +153,9 @@ class AgentConsent(Protocol):
     """The authorization server's consent step."""
 
     def describe(
-        self, *, workspace_id: str, account_id: str, request: AuthorizationRequest, urls: AgentUrls
+        self, *, workspace_id: str, account_id: str, request: AuthorizationRequest, urls: AuthorizationUrls
     ) -> ConsentRequest: ...
 
     def decide(
-        self, *, workspace_id: str, account_id: str, answer: AuthorizationAnswer, urls: AgentUrls
+        self, *, workspace_id: str, account_id: str, answer: AuthorizationAnswer, urls: AuthorizationUrls
     ) -> ConsentDecision: ...

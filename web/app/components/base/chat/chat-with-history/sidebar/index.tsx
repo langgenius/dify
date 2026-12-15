@@ -178,7 +178,7 @@ const Sidebar = ({ isPanel, toggleButtonRef }: Props) => {
       </div>
       {showBuildAppLink && (
         <div className="shrink-0 px-3 pt-2">
-          <BuildAppLink />
+          <BuildAppLink entryPoint="web_app" />
         </div>
       )}
       {!isInstalledApp && <UnofficialAppWarning className="mt-2 px-3" />}

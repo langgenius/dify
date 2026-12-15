@@ -277,6 +277,9 @@ def _seed_upload_file(
     return upload
 
 
+# spec: app-log-deletion/keep-overlapping-history-in-other-scopes
+# spec: app-log-deletion/keep-a-file-used-elsewhere
+# spec: app-log-deletion/reuse-an-upload-in-two-finished-runs
 def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -729,6 +732,9 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
     assert "upload_files/shared-across-runs.txt" in blob_store.blobs
 
 
+# spec: app-log-deletion/select-historical-workflow-runs
+# spec: app-log-deletion/a-paused-workflow-is-skipped
+# spec: app-log-deletion/preserve-a-workflow-run-used-by-an-evaluation
 @pytest.mark.parametrize("message_app_id", [_APP_ID, _OTHER_APP_ID])
 def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_ids(
     sqlite_session_factory: sessionmaker[Session],
@@ -1147,6 +1153,7 @@ def test_workflow_deletion_handles_post_commit_cleanup_errors_and_protects_blobs
         assert session.get(WorkflowRun, run_3_id) is not None
 
 
+# spec: app-log-deletion/a-timeout-is-distinguishable-from-an-empty-period
 def test_workflow_preview_returns_null_counts_when_query_budget_times_out(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -1274,6 +1281,8 @@ def test_mysql_upper_bound_conservatively_excludes_submission_second_in_preview_
         assert session.get(WorkflowRun, same_second_id) is not None
 
 
+# spec: app-log-deletion/resume-after-interruption
+# spec: app-log-deletion/log-deletion-fails-partway-through
 @pytest.mark.parametrize("driver_error", [LockNotAvailable("lock timeout"), QueryCanceled("statement timeout")])
 def test_workflow_timeout_rolls_back_only_the_failed_batch_and_retries_only_lock_waits(
     sqlite_session_factory: sessionmaker[Session], driver_error: LockNotAvailable | QueryCanceled
@@ -1347,6 +1356,7 @@ def test_workflow_timeout_rolls_back_only_the_failed_batch_and_retries_only_lock
         assert session.scalar(select(func.count()).select_from(WorkflowRun)) == 0
 
 
+# spec: app-log-deletion/cancel-while-cleanup-is-in-progress
 def test_workflow_deletion_handles_tied_timestamps_and_halts_on_mid_run_cancel(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:

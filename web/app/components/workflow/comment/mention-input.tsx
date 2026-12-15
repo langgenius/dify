@@ -96,16 +96,7 @@ function MentionInputInner({
       ?.scrollIntoView({ block: 'nearest' })
   }, [isMentionMenuOpen, listboxId, selectedMentionIndex])
 
-  const shouldDisableMentionButton = useMemo(() => {
-    if (locked || showMentionDropdown) return true
-
-    const textarea = textareaRef.current
-    if (!textarea) return false
-
-    const cursorPosition = textarea.selectionStart || 0
-    const textBeforeCursor = value.slice(0, cursorPosition)
-    return /@\w*$/.test(textBeforeCursor)
-  }, [locked, showMentionDropdown, value])
+  const shouldDisableMentionButton = locked || showMentionDropdown
 
   const handleContentChange = useCallback(
     (newValue: string) => {
@@ -138,28 +129,22 @@ function MentionInputInner({
       if (!textarea) return
 
       const cursorPosition = textarea.selectionStart || 0
-      const textBeforeCursor = value.slice(0, cursorPosition)
-
-      if (showMentionDropdown) return
-
-      if (/@\w*$/.test(textBeforeCursor)) return
-
-      const newContent = `${value.slice(0, cursorPosition)}@${value.slice(cursorPosition)}`
-
-      onChange(newContent)
+      const mentionMatch = value.slice(0, cursorPosition).match(/@(\w*)$/)
+      const newCursorPos = mentionMatch ? cursorPosition : cursorPosition + 1
+      if (!mentionMatch)
+        onChange(`${value.slice(0, cursorPosition)}@${value.slice(cursorPosition)}`)
 
       setTimeout(() => {
-        const newCursorPos = cursorPosition + 1
         textarea.setSelectionRange(newCursorPos, newCursorPos)
         textarea.focus()
 
-        setMentionQuery('')
-        setMentionPosition(cursorPosition)
+        setMentionQuery(mentionMatch?.[1] ?? '')
+        setMentionPosition(newCursorPos - (mentionMatch?.[0].length ?? 1))
         setShowMentionDropdown(true)
         setSelectedMentionIndex(0)
       }, 0)
     },
-    [value, onChange, showMentionDropdown],
+    [value, onChange],
   )
 
   const insertMention = useCallback(

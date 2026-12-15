@@ -233,6 +233,7 @@ def test_http_rejects_unauthenticated_and_non_privileged_callers(harness: _Toggl
     assert post_res.get_json()["code"] == "forbidden"
 
 
+# spec: app-log-deletion/an-admin-with-log-permissions-cannot-manage-the-setting
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.AGENT])
 def test_http_workspace_admin_cannot_manage_toggle_even_with_log_permission(
     harness: _ToggleHarness, mode: AppMode
@@ -250,6 +251,7 @@ def test_http_workspace_admin_cannot_manage_toggle_even_with_log_permission(
         assert stored.enable_api_log_deletion is False
 
 
+# spec: app-log-deletion/free-and-downgraded-workspaces-cannot-use-cleanup
 def test_http_cloud_paid_plan_gating_downgrade_disable_and_billing_outage(
     harness: _ToggleHarness,
     monkeypatch: pytest.MonkeyPatch,
@@ -301,11 +303,15 @@ def test_http_rejects_unsupported_mode_missing_app_and_invalid_payload(harness: 
     assert missing_field_res.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
 
 
+# spec: app-log-deletion/ee-application-permissions-restrict-the-setting
 def test_http_ee_rbac_uses_app_log_and_annotation_for_plain_app(harness: _ToggleHarness) -> None:
+    """An Owner needs the application's log permission to read or update its setting."""
     app_id = harness.create_app(mode=AppMode.WORKFLOW)
     harness.rbac_transport.response = {"allowed": False}
 
     with config_overrides_context(RBAC_ENABLED=True):
+        assert harness.get_toggle(app_id).status_code == HTTPStatus.FORBIDDEN
+        harness.rbac_transport.requests.clear()
         denied = harness.set_toggle(app_id, {"enable_api_log_deletion": True})
     assert denied.status_code == HTTPStatus.FORBIDDEN
     check = harness.rbac_transport.only_request
@@ -322,11 +328,15 @@ def test_http_ee_rbac_uses_app_log_and_annotation_for_plain_app(harness: _Toggle
     assert harness.rbac_transport.only_request.json["scene"] == "app_log_and_annotation"
 
 
+# spec: app-log-deletion/ee-application-permissions-restrict-the-setting
 def test_http_ee_rbac_uses_agent_log_manage_for_agent_app(harness: _ToggleHarness) -> None:
+    """An Owner needs the Agent's log permission to read or update its setting."""
     _, agent_app_id = harness.create_roster_agent_app(created_by=str(uuid4()))
     harness.rbac_transport.response = {"allowed": False}
 
     with config_overrides_context(RBAC_ENABLED=True):
+        assert harness.get_toggle(agent_app_id).status_code == HTTPStatus.FORBIDDEN
+        harness.rbac_transport.requests.clear()
         denied = harness.set_toggle(agent_app_id, {"enable_api_log_deletion": True})
     assert denied.status_code == HTTPStatus.FORBIDDEN
     check = harness.rbac_transport.only_request

@@ -1,4 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMittContext } from './mitt-context'
@@ -8,14 +9,15 @@ const AddField = () => {
   const { t } = useTranslation(['workflowModels'])
   const setIsAddingNewField = useVisualEditorStore((state) => state.setIsAddingNewField)
   const { emit } = useMittContext()
+  const addFieldTimeout = useTimeout()
 
   const handleAddField = useCallback(() => {
     setIsAddingNewField(true)
     // fix: when user change the last property type, the 'hoveringProperty' value will be reset by 'setHoveringPropertyDebounced(null)', that cause the EditCard not showing
-    setTimeout(() => {
+    addFieldTimeout.start(100, () => {
       emit('addField', { path: [] })
-    }, 100)
-  }, [setIsAddingNewField, emit])
+    })
+  }, [addFieldTimeout, setIsAddingNewField, emit])
 
   return (
     <div className="py-2 ps-5">

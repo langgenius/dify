@@ -154,6 +154,7 @@ def test_filter_value_objects_round_trip_and_validate_invariants() -> None:
         )
 
 
+# spec: app-log-deletion/a-future-end-time-does-not-extend-a-running-task
 def test_compute_cutoff_at_freezes_at_earlier_of_filter_end_and_submission() -> None:
     submitted = datetime(2026, 6, 1, 10, 0, 0)
     assert compute_cutoff_at(filter_end=datetime(2026, 6, 10, 0, 0, 0), submitted_at=submitted) == submitted

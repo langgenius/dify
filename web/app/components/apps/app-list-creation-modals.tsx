@@ -1,7 +1,9 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { AppType } from './app-type'
 import dynamic from 'next/dynamic'
+import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
 
 const BlankAppDialog = dynamic(() => import('@/features/app-creation/blank-dialog'), {
   ssr: false,
@@ -26,19 +28,19 @@ export function AppListCreationModals({
   canCreateApp,
   defaultMode,
   dialog,
-  isBuilderEnabled,
-  onClose,
+  onOpenChange,
   onOpenBlank,
   onOpenTemplate,
 }: {
   canCreateApp: boolean
   defaultMode: AppType
   dialog: AppListCreationDialog
-  isBuilderEnabled: boolean
-  onClose: () => void
+  onOpenChange: DialogProps['onOpenChange']
   onOpenBlank: () => void
   onOpenTemplate: () => void
 }) {
+  const { enabled: isBuilderEnabled, isPending: isBuilderFeaturePending } =
+    useDifyBuilderAvailability()
   if (!canCreateApp) return null
 
   return (
@@ -47,25 +49,28 @@ export function AppListCreationModals({
         <BlankAppDialog
           open={dialog?.type === 'blank'}
           defaultMode={defaultMode}
-          onClose={onClose}
+          onOpenChange={onOpenChange}
           onCreateTemplate={onOpenTemplate}
         />
       ) : (
-        <CreateAppModal
-          open={dialog?.type === 'blank'}
-          defaultAppMode={defaultMode}
-          onClose={onClose}
-          onCreateFromTemplate={onOpenTemplate}
-        />
+        !isBuilderFeaturePending && (
+          <CreateAppModal
+            open={dialog?.type === 'blank'}
+            defaultAppMode={defaultMode}
+            onOpenChange={onOpenChange}
+            onCreateFromTemplate={onOpenTemplate}
+          />
+        )
       )}
       <CreateFromDSLDialog
         open={dialog?.type === 'dsl'}
-        onClose={onClose}
+        listMode="all"
+        onOpenChange={onOpenChange}
         droppedFile={dialog?.type === 'dsl' ? dialog.droppedFile : undefined}
       />
       <CreateAppTemplateDialog
         open={dialog?.type === 'template'}
-        onClose={onClose}
+        onOpenChange={onOpenChange}
         onCreateFromBlank={isBuilderEnabled ? undefined : onOpenBlank}
       />
     </>

@@ -2,7 +2,7 @@
 
 import type { ComponentProps, ReactNode } from 'react'
 import type { StudioListPath } from './list-navigation-state'
-import { createContext, use } from 'react'
+import { createContext, use, useCallback } from 'react'
 import Link from '@/next/link'
 import { useRouter } from '@/next/navigation'
 import { useRememberStudioListHref } from './list-navigation-state'
@@ -29,14 +29,17 @@ export function StudioListNavigation({
   useRememberStudioListHref(path, href)
   const router = useRouter()
 
-  const navigate = (event: NavigationEvent, destination: string, options: NavigationOptions) => {
-    event.preventDefault()
-    // Finish debounced URL writes before creating the detail page's history entry.
-    void flush().then(() => {
-      const navigateTo = options.replace ? router.replace : router.push
-      navigateTo(destination, { scroll: options.scroll })
-    })
-  }
+  const navigate = useCallback(
+    (event: NavigationEvent, destination: string, options: NavigationOptions) => {
+      event.preventDefault()
+      // Finish debounced URL writes before creating the detail page's history entry.
+      void flush().then(() => {
+        const navigateTo = options.replace ? router.replace : router.push
+        navigateTo(destination, { scroll: options.scroll })
+      })
+    },
+    [flush, router],
+  )
 
   return <NavigationContext value={navigate}>{children}</NavigationContext>
 }

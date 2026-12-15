@@ -79,13 +79,13 @@ export function toggleInvalidTypeContract() {
 
   const invalidOnPressedChangeParam = (
     // @ts-expect-error onPressedChange receives a boolean pressed state, not string.
-    <Toggle onPressedChange={(nextPressed: string) => void nextPressed} />
+    <Toggle onPressedChange={(_nextPressed: string) => {}} />
   )
 
   const invalidEventDetailsReason = (
     <Toggle
       // @ts-expect-error ToggleChangeEventDetails reason is 'none', not an arbitrary string literal.
-      onPressedChange={(_pressed, details: { reason: 'click' }) => void details}
+      onPressedChange={(_pressed, _details: { reason: 'click' }) => {}}
     />
   )
 

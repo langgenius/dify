@@ -9,6 +9,8 @@ from dataclasses import replace
 from typing import BinaryIO, Literal, Protocol
 from uuid import UUID, uuid4
 
+import yaml
+
 from machinery.context import RequestContext
 from models.model import AppMode
 from services.agent.errors import InvalidRosterAgentPackageError
@@ -39,6 +41,8 @@ from services.entities.dsl_entities import (
     Import,
     ImportStatus,
     PackagedWorkflowTool,
+    dsl_app_mode,
+    ensure_import_listed,
 )
 from services.workflow_tool_references import WorkflowToolTarget, retarget_workflow_tool_dsl
 
@@ -247,7 +251,7 @@ class ConsoleAppService:
                 raise InvalidRosterAgentPackageError(
                     "template mode requires template_id and version_id without other sources"
                 )
-            self._access.require_import(context, "agent")
+            self._require_agent_import(context, params)
             return self._import_agent_result(self._transfers.import_agent_template(context, params))
         if params.mode == "ifpkg-url":
             if (
@@ -259,7 +263,7 @@ class ConsoleAppService:
                 raise InvalidRosterAgentPackageError(
                     "ifpkg-url requires package_url and does not accept YAML or app_id"
                 )
-            self._access.require_import(context, "agent")
+            self._require_agent_import(context, params)
             return self._import_agent_result(self._transfers.import_agent_package_url(context, params))
         if params.mode == "yaml-url" and params.yaml_url:
             self._access.require_import(context, "url")
@@ -269,6 +273,10 @@ class ConsoleAppService:
                     return self._import_package(context, params, downloaded)
                 params = params.model_copy(update={"mode": "yaml-content", "yaml_content": content, "yaml_url": None})
         return self._import_dsl(context, params)
+
+    def _require_agent_import(self, context: RequestContext, params: AppImportParams) -> None:
+        self._access.require_import(context, "agent")
+        ensure_import_listed(params.list_mode, AppMode.AGENT)
 
     def _import_package(self, context: RequestContext, params: AppImportParams, source: BinaryIO) -> Import:
         package = self._transfers.read_app_package(source)
@@ -281,7 +289,7 @@ class ConsoleAppService:
                     params.model_copy(update={"mode": "yaml-content", "yaml_content": package.dsl, "yaml_url": None}),
                     package=package,
                 )
-        self._access.require_import(context, "agent")
+        self._require_agent_import(context, params)
         if params.app_id:
             raise InvalidRosterAgentPackageError("Roster Agent package import does not support overwriting an App")
         result = self._transfers.import_agent_package(context, source)
@@ -297,6 +305,8 @@ class ConsoleAppService:
         created before a failure are deleted.
         """
         self._access.require_import(context, "dsl")
+        # The root App is imported last, so reject a mismatched one before any Workflow Tool is created.
+        ensure_import_listed(params.list_mode, dsl_app_mode(yaml.safe_load(package.dsl)))
         targets = self._transfers.plan_workflow_tools(
             context, package.workflow_tools, creates_root_app=not params.app_id
         )

@@ -2,6 +2,7 @@
 import type { ModelConfig, PromptItem, ValueSelector, Var, Variable } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { produce } from 'immer'
 import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -53,6 +54,7 @@ const ConfigPrompt = ({
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const workflowStore = useWorkflowStore()
   const { setControlPromptEditorRerenderKey } = workflowStore.getState()
+  const rerenderTimeout = useTimeout()
   const prompts = useMemo(
     () =>
       isChatModel && Array.isArray(payload)
@@ -156,9 +158,9 @@ const ConfigPrompt = ({
   const handleGenerated = useCallback(
     (prompt: string) => {
       handleCompletionPromptChange(prompt)
-      setTimeout(() => setControlPromptEditorRerenderKey(Date.now()))
+      rerenderTimeout.start(0, () => setControlPromptEditorRerenderKey(Date.now()))
     },
-    [handleCompletionPromptChange, setControlPromptEditorRerenderKey],
+    [handleCompletionPromptChange, rerenderTimeout, setControlPromptEditorRerenderKey],
   )
 
   const handleCompletionEditionTypeChange = useCallback(

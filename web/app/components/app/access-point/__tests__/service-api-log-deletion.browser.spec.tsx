@@ -246,6 +246,7 @@ describe('Service API log deletion toggle', () => {
     expect(fake.console.apps.byAppId.apiLogDeletionEnable.post).not.toHaveBeenCalled()
   })
 
+  // spec: app-log-deletion/free-and-downgraded-workspaces-cannot-use-cleanup
   it('allows the owner to disable log deletion after a Cloud workspace downgrades to sandbox', async () => {
     currentToggle = true
     await renderAppAccessPoint({
@@ -292,6 +293,7 @@ describe('Service API log deletion toggle', () => {
     })
   })
 
+  // spec: app-log-deletion/an-admin-with-log-permissions-cannot-manage-the-setting
   it.each(['admin', 'editor'] as const)(
     'keeps the App Service API switch available to an %s without fetching the log deletion setting',
     async (role) => {
@@ -307,6 +309,7 @@ describe('Service API log deletion toggle', () => {
     },
   )
 
+  // spec: app-log-deletion/an-admin-with-log-permissions-cannot-manage-the-setting
   it('keeps Agent Service API management available to an admin without fetching the log deletion setting', async () => {
     await renderAgentServiceApiCard({ role: 'admin' })
 
@@ -319,6 +322,7 @@ describe('Service API log deletion toggle', () => {
     expect(fake.console.apps.byAppId.apiLogDeletionEnable.get).not.toHaveBeenCalled()
   })
 
+  // spec: app-log-deletion/ee-application-permissions-restrict-the-setting
   it('hides the toggle and skips fetching for an Owner lacking App Log permission under RBAC', async () => {
     await renderAppAccessPoint({
       role: 'owner',

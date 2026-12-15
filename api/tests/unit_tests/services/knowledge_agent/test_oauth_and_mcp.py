@@ -7,9 +7,7 @@ import hashlib
 from collections.abc import Iterable
 from typing import TypedDict
 
-from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
-from services.knowledge_agent.mcp_server import TOOLS, KnowledgeAgentMcpServer
-from services.knowledge_agent.oauth import (
+from services.authorization_server.oauth import (
     is_client_metadata_url,
     parse_requested_scopes,
     redirect_uri_matches,
@@ -17,6 +15,9 @@ from services.knowledge_agent.oauth import (
     validate_redirect_uri,
     verify_pkce,
 )
+from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
+from services.knowledge_agent.mcp_server import TOOLS, KnowledgeAgentMcpServer
+from services.knowledge_agent.oauth import DEFAULT_KNOWLEDGE_AGENT_SCOPE, KNOWLEDGE_AGENT_SCOPES
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
 from tests.helpers.unit.knowledge_agent import (
     FakeKnowledgeDocumentDetail,
@@ -31,6 +32,7 @@ from tests.helpers.unit.knowledge_agent import (
 from tests.helpers.unit.knowledge_fs_documents import logical_document_page
 
 
+# spec: knowledge-agent-access/wrong-pkce-verifier
 def test_pkce_s256_only() -> None:
     verifier = "a" * 43
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -40,6 +42,7 @@ def test_pkce_s256_only() -> None:
     assert not verify_pkce(None, challenge)
 
 
+# spec: knowledge-agent-access/loopback-port-differs
 def test_redirect_uris_are_https_or_loopback_and_loopback_ports_may_vary() -> None:
     assert validate_redirect_uri("https://app.example/cb") == "https://app.example/cb"
     assert validate_redirect_uri("http://127.0.0.1:4000/cb") == "http://127.0.0.1:4000/cb"
@@ -54,8 +57,10 @@ def test_redirect_uris_are_https_or_loopback_and_loopback_ports_may_vary() -> No
 
 
 def test_scopes_resources_and_metadata_urls() -> None:
-    assert parse_requested_scopes("knowledge:read workspace:write") == ["knowledge:read"]
-    assert parse_requested_scopes(None) == ["knowledge:read"]
+    assert parse_requested_scopes(
+        "knowledge:read workspace:write", KNOWLEDGE_AGENT_SCOPES, DEFAULT_KNOWLEDGE_AGENT_SCOPE
+    ) == ["knowledge:read"]
+    assert parse_requested_scopes(None, KNOWLEDGE_AGENT_SCOPES, DEFAULT_KNOWLEDGE_AGENT_SCOPE) == ["knowledge:read"]
     assert same_resource("https://dify.test/mcp/knowledge/", "https://dify.test/mcp/knowledge")
     assert is_client_metadata_url("https://claude.ai/oauth/client.json")
     assert not is_client_metadata_url("https://claude.ai/")
@@ -216,6 +221,7 @@ def _call(server: KnowledgeAgentMcpServer, name: str, arguments: dict[str, objec
     return reply["result"]
 
 
+# spec: knowledge-agent-access/list-tools
 def test_initialize_and_tools_list_expose_eleven_read_only_tools() -> None:
     server, _, _ = _server()
     init = server.handle(
@@ -271,6 +277,8 @@ def test_search_acts_as_the_member_and_bounds_its_output() -> None:
     assert events[-1]["grant_id"] == "grant"
 
 
+# spec: knowledge-agent-access/error-texts
+# spec: knowledge-agent-access/same-answer-whatever-the-reason
 def test_bases_outside_the_connection_and_bad_arguments_are_readable_errors() -> None:
     server, facade, events = _server()
     outside = _call(server, "list_documents", {"knowledgeBaseId": "kb-2"})
@@ -283,6 +291,7 @@ def test_bases_outside_the_connection_and_bad_arguments_are_readable_errors() ->
     assert [event["ok"] for event in events] == [False, False]
 
 
+# spec: knowledge-agent-access/same-answer-whatever-the-reason
 def test_list_knowledge_bases_names_only_the_bases_this_connection_can_use() -> None:
     server, _, _ = _server({"kb-1"})
     result = _call(server, "list_knowledge_bases", {})
@@ -336,6 +345,7 @@ def test_a_tool_that_reads_one_base_asks_about_that_base_only_and_the_protocol_a
     assert names.lookups == []
 
 
+# spec: knowledge-agent-access/links-back-to-the-web-app
 def test_document_listing_links_back_to_the_console() -> None:
     server, _, _ = _server()
     result = _call(server, "list_documents", {"knowledgeBaseId": "kb-1"})

@@ -247,6 +247,7 @@ def _seed_message(
     return msg
 
 
+# spec: app-log-deletion/keep-new-agent-cleanup-separate-from-host-workflows
 def test_agent_log_deletion_deletes_webapp_conversations_and_preserves_host_workflow_runs_and_debug_sessions(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -534,6 +535,9 @@ def test_agent_log_deletion_deletes_webapp_conversations_and_preserves_host_work
     assert collector.collected == [(_TENANT_ID, (ids["webapp_ws"],))]
 
 
+# spec: app-log-deletion/a-conversation-started-long-ago-but-has-newer-messages
+# spec: app-log-deletion/activity-after-preview-changes-the-result
+# spec: app-log-deletion/a-timeout-is-distinguishable-from-an-empty-period
 def test_agent_log_deletion_identity_filters_post_cutoff_skip_non_agent_guard_and_preview_timeout(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,

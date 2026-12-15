@@ -2,6 +2,7 @@ import type { DayPickerProps, NavProps } from '@daypicker/react'
 import { TZDate } from '@date-fns/tz'
 import { DayButton, DayFlag, DayPicker, SelectionState, UI } from '@daypicker/react'
 import * as React from 'react'
+import { cn } from '../../cn'
 import { useDirection } from '../../direction-provider'
 import { IconButton } from '../../icon-button'
 import { formatDateValue, parseDateValue } from './date-value'
@@ -125,8 +126,11 @@ const calendarClassNames = {
   [UI.Day]: 'flex size-8 items-center justify-center p-0 text-center',
   [UI.DayButton]:
     'relative flex size-8 items-center justify-center rounded-lg text-text-secondary system-sm-medium outline-offset-0 outline-state-accent-solid hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-solid disabled:cursor-default',
-  [SelectionState.selected]:
+  [SelectionState.selected]: cn(
     '[&>button]:bg-components-button-primary-bg [&>button]:text-components-button-primary-text [&>button]:hover:bg-components-button-primary-bg forced-colors:[&>button]:outline forced-colors:[&>button]:outline-[Highlight]',
+    // oxlint-disable-next-line dify/no-focus-ring -- Selected day paints the primary button's 1px inner contrast separator inside the outer 2px outline.
+    '[&>button]:focus-visible:inset-ring-1 [&>button]:focus-visible:inset-ring-components-button-primary-text',
+  ),
   [DayFlag.outside]:
     '[&:not([aria-selected=true])>button]:text-text-tertiary [&:not([aria-selected=true])>button]:hover:text-text-secondary',
   [DayFlag.disabled]:

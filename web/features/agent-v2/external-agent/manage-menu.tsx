@@ -57,7 +57,11 @@ export function ExternalAgentManageMenu({
         <MenuTrigger
           render={
             compact ? (
-              <IconButton ref={triggerRef} aria-label={t(($) => $['external.overview.manage'])}>
+              <IconButton
+                ref={triggerRef}
+                aria-label={t(($) => $['external.overview.manage'])}
+                className="data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+              >
                 <span aria-hidden className="i-ri-more-fill size-4" />
               </IconButton>
             ) : (

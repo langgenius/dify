@@ -1,6 +1,6 @@
 import json
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Iterator, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from types import SimpleNamespace
 from typing import Any, override
 from unittest.mock import MagicMock, patch
@@ -36,24 +36,114 @@ class _UnusedEmbeddings(Embeddings):
         raise AssertionError("factory must not use embeddings")
 
 
-class _RecordingSearchCursor:
-    def __init__(self, rows: list[tuple[dict[str, object], str, float]]) -> None:
-        self._rows = rows
-        self.executed_sql: list[str] = []
+class _RecordingCursor:
+    """In-memory DB-API cursor that records SQL, replays rows and can fail on ``execute``."""
 
-    def __iter__(self) -> Iterator[tuple[dict[str, object], str, float]]:
+    def __init__(
+        self,
+        rows: Sequence[tuple[object, ...]] = (),
+        *,
+        fetchone_result: tuple[object, ...] | None = None,
+    ) -> None:
+        self._rows = list(rows)
+        self.fetchone_result = fetchone_result
+        self.execute_error: Exception | None = None
+        self.executed_sql: list[str] = []
+        self.executed_params: list[object] = []
+        self.closed = False
+        self.connection: _RecordingConnection | None = None
+
+    def __iter__(self) -> Iterator[tuple[object, ...]]:
         return iter(self._rows)
 
     def execute(self, query: str, parameters: object = None) -> None:
-        del parameters
         self.executed_sql.append(query)
+        self.executed_params.append(parameters)
+        if self.execute_error is not None:
+            raise self.execute_error
+
+    def fetchone(self) -> tuple[object, ...] | None:
+        return self.fetchone_result
 
     def close(self) -> None:
-        """Close the in-memory cursor without discarding recorded SQL."""
+        self.closed = True
 
-    def replace_rows(self, rows: list[tuple[dict[str, object], str, float]]) -> None:
-        self._rows = rows
+    def replace_rows(self, rows: Sequence[tuple[object, ...]]) -> None:
+        self._rows = list(rows)
         self.executed_sql.clear()
+        self.executed_params.clear()
+
+
+class _RecordingConnection:
+    def __init__(self, cursor: _RecordingCursor) -> None:
+        self._cursor = cursor
+        cursor.connection = self
+        self.commits = 0
+        self.rollbacks = 0
+
+    def cursor(self) -> _RecordingCursor:
+        return self._cursor
+
+    def commit(self) -> None:
+        self.commits += 1
+
+    def rollback(self) -> None:
+        self.rollbacks += 1
+
+
+class _RecordingPool:
+    """Stands in for ``SimpleConnectionPool`` and records every connection handed back."""
+
+    def __init__(self, connection: _RecordingConnection) -> None:
+        self._connection = connection
+        self.returned: list[_RecordingConnection] = []
+
+    def getconn(self) -> _RecordingConnection:
+        return self._connection
+
+    def putconn(self, connection: _RecordingConnection) -> None:
+        self.returned.append(connection)
+
+
+class _CollectionCache:
+    """Serves the ``lock``/``get``/``set`` calls ``_create_collection`` makes on the Redis client."""
+
+    def __init__(self) -> None:
+        self.values: dict[str, tuple[object, int | None]] = {}
+        self.locks: list[tuple[str, int]] = []
+
+    def lock(self, name: str, timeout: int) -> AbstractContextManager[None]:
+        self.locks.append((name, timeout))
+        return nullcontext()
+
+    def get(self, key: str) -> object:
+        cached = self.values.get(key)
+        return cached[0] if cached else None
+
+    def set(self, key: str, value: object, ex: int | None = None) -> None:
+        self.values[key] = (value, ex)
+
+
+def _build_vector(
+    monkeypatch: pytest.MonkeyPatch, cursor: _RecordingCursor, *, pg_bigm: bool = False
+) -> tuple[PGVector, _RecordingPool]:
+    """Construct ``PGVector`` normally, with its connection pool served from memory."""
+    pool = _RecordingPool(_RecordingConnection(cursor))
+    monkeypatch.setattr(pgvector_module.psycopg2.pool, "SimpleConnectionPool", lambda *args, **kwargs: pool)
+    vector = PGVector(
+        collection_name="collection_1",
+        config=PGVectorConfig(
+            host="localhost",
+            port=5432,
+            user="test_user",
+            password="test_password",
+            database="test_db",
+            min_connection=1,
+            max_connection=5,
+            pg_bigm=pg_bigm,
+        ),
+    )
+    return vector, pool
 
 
 class TestPGVector:
@@ -401,33 +491,41 @@ def test_config_validation_parametrized(invalid_config_override):
         PGVectorConfig(**config)
 
 
-def test_create_delegates_collection_creation_and_insert():
-    vector = PGVector.__new__(PGVector)
-    vector._create_collection = MagicMock()
-    vector.add_texts = MagicMock(return_value=["doc-a"])
+def test_create_builds_collection_then_inserts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``create`` sizes the table from the embedding length, caches the collection and inserts the rows."""
+    cursor = _RecordingCursor(fetchone_result=(1,))
+    vector, _ = _build_vector(monkeypatch, cursor)
+    cache = _CollectionCache()
+    monkeypatch.setattr(pgvector_module, "redis_client", cache)
+    inserted: list[tuple[str, list[tuple[object, ...]]]] = []
+    monkeypatch.setattr(
+        pgvector_module.psycopg2.extras,
+        "execute_values",
+        lambda cur, sql, values: inserted.append((sql, values)),
+    )
     docs = [Document(page_content="hello", metadata={"doc_id": "doc-a"})]
 
     result = vector.create(docs, [[0.1, 0.2]])
 
     assert result == ["doc-a"]
-    vector._create_collection.assert_called_once_with(2)
-    vector.add_texts.assert_called_once_with(docs, [[0.1, 0.2]])
+    assert cache.locks == [("vector_indexing_collection_1_lock", 20)]
+    assert any("vector(2)" in sql for sql in cursor.executed_sql), "table dimension follows the embedding length"
+    assert cache.values == {"vector_indexing_collection_1": (1, 3600)}
+    [(insert_sql, values)] = inserted
+    assert "INSERT INTO embedding_collection_1" in insert_sql
+    assert values == [("doc-a", "hello", json.dumps({"doc_id": "doc-a"}), [0.1, 0.2])]
 
 
-def test_add_texts_uses_execute_values_and_returns_ids(monkeypatch: pytest.MonkeyPatch):
-    vector = PGVector.__new__(PGVector)
-    vector.table_name = "embedding_collection_1"
-
-    cursor = MagicMock()
-
-    @contextmanager
-    def _cursor_ctx():
-        yield cursor
-
-    vector._get_cursor = _cursor_ctx
+def test_add_texts_uses_execute_values_and_returns_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    cursor = _RecordingCursor()
+    vector, pool = _build_vector(monkeypatch, cursor)
     monkeypatch.setattr(pgvector_module.uuid, "uuid4", lambda: "generated-uuid")
-    execute_values = MagicMock()
-    monkeypatch.setattr(pgvector_module.psycopg2.extras, "execute_values", execute_values)
+    inserted: list[tuple[object, str, list[tuple[object, ...]]]] = []
+    monkeypatch.setattr(
+        pgvector_module.psycopg2.extras,
+        "execute_values",
+        lambda cur, sql, values: inserted.append((cur, sql, values)),
+    )
 
     docs = [
         Document(page_content="a", metadata={"doc_id": "doc-a"}),
@@ -437,21 +535,20 @@ def test_add_texts_uses_execute_values_and_returns_ids(monkeypatch: pytest.Monke
     ids = vector.add_texts(docs, [[0.1], [0.2], [0.3]])
 
     assert ids == ["doc-a", "generated-uuid"]
-    execute_values.assert_called_once()
+    [(used_cursor, insert_sql, values)] = inserted
+    assert used_cursor is cursor
+    assert insert_sql == "INSERT INTO embedding_collection_1 (id, text, meta, embedding) VALUES %s"
+    assert [row[0] for row in values] == ["doc-a", "generated-uuid"], "documents without metadata are skipped"
+    assert cursor.closed
+    assert pool.returned == [cursor.connection]
 
 
-def test_text_get_and_delete_methods():
-    vector = PGVector.__new__(PGVector)
-    vector.table_name = "embedding_collection_1"
-    cursor = MagicMock()
-    cursor.fetchone.return_value = ("id-1",)
-    cursor.__iter__.return_value = iter([({"doc_id": "1"}, "text-1"), ({"doc_id": "2"}, "text-2")])
-
-    @contextmanager
-    def _cursor_ctx():
-        yield cursor
-
-    vector._get_cursor = _cursor_ctx
+def test_text_get_and_delete_methods(monkeypatch: pytest.MonkeyPatch) -> None:
+    cursor = _RecordingCursor(
+        [({"doc_id": "1"}, "text-1"), ({"doc_id": "2"}, "text-2")],
+        fetchone_result=("id-1",),
+    )
+    vector, _ = _build_vector(monkeypatch, cursor)
 
     assert vector.text_exists("id-1") is True
     docs = vector.get_by_ids(["id-1", "id-2"])
@@ -460,71 +557,58 @@ def test_text_get_and_delete_methods():
 
     vector.delete_by_metadata_field("document_id", "doc-1")
     vector.delete()
-    executed_sql = [call.args[0] for call in cursor.execute.call_args_list]
-    assert any("meta->>%s = %s" in sql for sql in executed_sql)
-    assert any("DROP TABLE IF EXISTS embedding_collection_1" in sql for sql in executed_sql)
+    assert ("id-1",) in cursor.executed_params
+    assert (("id-1", "id-2"),) in cursor.executed_params
+    assert ("document_id", "doc-1") in cursor.executed_params
+    assert any("meta->>%s = %s" in sql for sql in cursor.executed_sql)
+    assert any("DROP TABLE IF EXISTS embedding_collection_1" in sql for sql in cursor.executed_sql)
 
 
-def test_text_exists_treats_missing_collection_as_empty_and_recovers_connection(monkeypatch: pytest.MonkeyPatch):
-    vector = PGVector.__new__(PGVector)
-    vector.table_name = "embedding_collection_1"
-    pool = MagicMock()
-    connection = MagicMock()
-    cursor = MagicMock()
-    pool.getconn.return_value = connection
-    connection.cursor.return_value = cursor
-    cursor.connection = connection
-    vector.pool = pool
-
+def test_text_exists_treats_missing_collection_as_empty_and_recovers_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     class _UndefinedTableError(Exception):
         pass
 
     monkeypatch.setattr(pgvector_module.psycopg2.errors, "UndefinedTable", _UndefinedTableError)
-    cursor.execute.side_effect = _UndefinedTableError("missing collection")
+    cursor = _RecordingCursor()
+    cursor.execute_error = _UndefinedTableError("missing collection")
+    vector, pool = _build_vector(monkeypatch, cursor)
+    connection = cursor.connection
 
     assert vector.text_exists("first-image") is False
-    connection.rollback.assert_called_once_with()
-    connection.commit.assert_called_once_with()
-    cursor.close.assert_called_once_with()
-    pool.putconn.assert_called_once_with(connection)
+    assert connection is not None
+    assert connection.rollbacks == 1, "the aborted transaction is rolled back before the connection is reused"
+    assert connection.commits == 1
+    assert cursor.closed
+    assert pool.returned == [connection]
 
 
-def test_delete_by_ids_handles_empty_undefined_table_and_generic_exception(monkeypatch: pytest.MonkeyPatch):
-    vector = PGVector.__new__(PGVector)
-    vector.table_name = "embedding_collection_1"
-    cursor = MagicMock()
-
-    @contextmanager
-    def _cursor_ctx():
-        yield cursor
-
-    vector._get_cursor = _cursor_ctx
-    vector.delete_by_ids([])
-    cursor.execute.assert_not_called()
-
+def test_delete_by_ids_handles_empty_undefined_table_and_generic_exception(monkeypatch: pytest.MonkeyPatch) -> None:
     class _UndefinedTableError(Exception):
         pass
 
     monkeypatch.setattr(pgvector_module.psycopg2.errors, "UndefinedTable", _UndefinedTableError)
-    cursor.execute.side_effect = _UndefinedTableError("missing")
-    vector.delete_by_ids(["doc-1"])
+    cursor = _RecordingCursor()
+    vector, pool = _build_vector(monkeypatch, cursor)
 
-    cursor.execute.side_effect = RuntimeError("boom")
+    vector.delete_by_ids([])
+    assert cursor.executed_sql == []
+    assert pool.returned == [], "an empty id list must not borrow a connection"
+
+    cursor.execute_error = _UndefinedTableError("missing")
+    vector.delete_by_ids(["doc-1"])
+    assert cursor.executed_params == [(("doc-1",),)]
+
+    cursor.execute_error = RuntimeError("boom")
     with pytest.raises(RuntimeError, match="boom"):
         vector.delete_by_ids(["doc-1"])
+    assert len(pool.returned) == 2, "the connection goes back to the pool even when the delete fails"
 
 
-def test_search_by_vector_supports_filter_and_threshold():
-    vector = PGVector.__new__(PGVector)
-    vector.table_name = "embedding_collection_1"
-    cursor = MagicMock()
-    cursor.__iter__.return_value = iter([({"doc_id": "1"}, "text-1", 0.1), ({"doc_id": "2"}, "text-2", 0.8)])
-
-    @contextmanager
-    def _cursor_ctx():
-        yield cursor
-
-    vector._get_cursor = _cursor_ctx
+def test_search_by_vector_supports_filter_and_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
+    cursor = _RecordingCursor([({"doc_id": "1"}, "text-1", 0.1), ({"doc_id": "2"}, "text-2", 0.8)])
+    vector, _ = _build_vector(monkeypatch, cursor)
 
     with pytest.raises(ValueError, match="top_k must be a positive integer"):
         vector.search_by_vector([0.1], top_k=0)
@@ -532,41 +616,15 @@ def test_search_by_vector_supports_filter_and_threshold():
     docs = vector.search_by_vector([0.1, 0.2], top_k=2, score_threshold=0.5, document_ids_filter=["d-1"])
     assert len(docs) == 1
     assert docs[0].metadata["score"] == pytest.approx(0.9)
-    sql = cursor.execute.call_args.args[0]
+    [sql] = cursor.executed_sql
     assert "meta->>'document_id' in ('d-1')" in sql
+    assert cursor.executed_params == [(json.dumps([0.1, 0.2]),)]
 
 
 def test_search_by_full_text_branches_for_bigm_and_standard(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Construct a real vector with an in-memory pool; both SQL modes must preserve document filtering."""
-    cursor = _RecordingSearchCursor([({"doc_id": "1"}, "text-1", 0.7)])
-
-    class SearchConnection:
-        def cursor(self) -> _RecordingSearchCursor:
-            return cursor
-
-        def commit(self) -> None:
-            pass
-
-    class SearchPool:
-        def getconn(self) -> SearchConnection:
-            return SearchConnection()
-
-        def putconn(self, connection: SearchConnection) -> None:
-            del connection
-
-    monkeypatch.setattr(pgvector_module.psycopg2.pool, "SimpleConnectionPool", lambda *args, **kwargs: SearchPool())
-    vector = PGVector(
-        collection_name="collection_1",
-        config=PGVectorConfig(
-            host="localhost",
-            port=5432,
-            user="test_user",
-            password="test_password",
-            database="test_db",
-            min_connection=1,
-            max_connection=5,
-        ),
-    )
+    """Both SQL modes must preserve document filtering."""
+    cursor = _RecordingCursor([({"doc_id": "1"}, "text-1", 0.7)])
+    vector, _ = _build_vector(monkeypatch, cursor)
 
     with pytest.raises(ValueError, match="top_k must be a positive integer"):
         vector.search_by_full_text("hello", top_k=0)

@@ -351,6 +351,10 @@ def _seed_workflow_run(
     return run
 
 
+# spec: app-log-deletion/delete-a-chatflow-conversation-with-an-exclusive-run
+# spec: app-log-deletion/keep-reusable-annotations
+# spec: app-log-deletion/keep-a-file-used-elsewhere
+# spec: app-log-deletion/save-a-model-reply-as-an-annotation
 def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotations_and_preserves_shared_assets(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -1122,6 +1126,7 @@ def test_conversation_deletion_checks_form_ownership_after_run_removal(
         assert (session.get(HumanInputForm, form_id) is not None) == shared
 
 
+# spec: app-log-deletion/keep-a-file-used-elsewhere
 def test_conversation_deletion_preserves_tool_files_reused_without_a_direct_message_file_id(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -1540,6 +1545,8 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
         assert session.get(Conversation, ids["completion_wrong"]) is not None
 
 
+# spec: app-log-deletion/a-future-end-time-does-not-extend-a-running-task
+# spec: app-log-deletion/file-cleanup-fails-after-log-deletion
 def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob_error(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -1717,6 +1724,7 @@ def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob
         assert session.get(Conversation, guarded_id) is not None
 
 
+# spec: app-log-deletion/a-timeout-is-distinguishable-from-an-empty-period
 def test_conversation_preview_timeout_unknown_app_and_mysql_same_second_cutoff(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -1821,6 +1829,8 @@ def test_conversation_preview_timeout_unknown_app_and_mysql_same_second_cutoff(
         assert session.get(Conversation, same_sec_id) is not None
 
 
+# spec: app-log-deletion/a-conversation-started-long-ago-but-has-newer-messages
+# spec: app-log-deletion/activity-after-preview-changes-the-result
 def test_conversation_deletion_skips_conversations_with_post_cutoff_or_paused_messages(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:

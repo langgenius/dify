@@ -75,9 +75,8 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const isCurrentSubscription =
     isCurrentPaidPlan && billingInterval === billing?.currentBillingInterval
   const isPlanDisabled =
-    !billing ||
-    (!isCurrentPaidPlan && billing.isEducationDiscountEligible === undefined) ||
-    (!isCurrentPaidPlan && planInfo.level <= ALL_PLANS[billing.currentPlan].level)
+    !billing || (!isCurrentPaidPlan && planInfo.level <= ALL_PLANS[billing.currentPlan].level)
+  const isEligibilityPending = !isCurrentPaidPlan && isEducationDiscountEligible === undefined
   const isEducationDiscountSupportedPlan = plan === 'professional' && isYearly
   const educationOffer = isEducationDiscountEligible && isEducationDiscountSupportedPlan
   const needsEducationNotice =
@@ -99,10 +98,8 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
 
   const showPlanButton =
     !isFreePlan &&
-    (!billing ||
-      (isCurrentPaidPlan
-        ? canManageBilling
-        : planInfo.level > ALL_PLANS[billing.currentPlan].level))
+    billing !== undefined &&
+    (isCurrentPaidPlan ? canManageBilling : planInfo.level > ALL_PLANS[billing.currentPlan].level)
   const buttonLabel = educationOffer
     ? t(($) => $.useEducationDiscount, { ns: 'education' })
     : isCurrentPaidPlan
@@ -122,14 +119,14 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
     <Button
       data-plan={plan}
       variant="ghost"
-      disabled={isPlanDisabled || !canManageBilling}
-      focusableWhenDisabled={canManageBilling ? undefined : true}
+      disabled={isPlanDisabled || isEligibilityPending || !canManageBilling}
+      focusableWhenDisabled={canManageBilling && !isEligibilityPending ? undefined : true}
       aria-describedby={canManageBilling ? undefined : permissionNoteId}
       loading={!confirmationOpen && pendingAction !== null}
       className={cn(
         'h-auto min-h-15 w-full gap-2 rounded-lg border p-3 text-2xl leading-[30px] font-medium whitespace-normal shadow-none disabled:cursor-default *:aria-hidden:size-5',
         isPrimaryAction
-          ? 'border-saas-dify-blue-static bg-saas-dify-blue-static text-white hover:bg-saas-dify-blue-static-hover data-disabled:text-white data-disabled:hover:bg-saas-dify-blue-static'
+          ? 'border-saas-dify-blue-static bg-saas-dify-blue-static text-white outline-offset-2 hover:bg-saas-dify-blue-static-hover data-disabled:text-white data-disabled:hover:bg-saas-dify-blue-static'
           : 'border-text-accent bg-transparent text-text-accent hover:bg-state-accent-hover-alt data-disabled:text-text-accent data-disabled:hover:bg-transparent',
         (isPlanDisabled || !canManageBilling) &&
           'data-disabled:bg-components-button-tertiary-bg-disabled data-disabled:text-components-button-tertiary-text-disabled data-disabled:hover:bg-components-button-tertiary-bg-disabled',

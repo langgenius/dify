@@ -356,6 +356,7 @@ def _seed_conversation_with_messages(
         return conv.id
 
 
+# spec: app-log-deletion/a-second-submission-conflicts-with-active-work
 def test_service_api_workflow_log_deletion_full_lifecycle_with_api_token_and_resource_access_token(
     harness: _ServiceLogDeletionHarness,
 ) -> None:
@@ -530,6 +531,9 @@ def test_service_api_conversation_and_agent_routes_preview_create_and_cross_app_
     assert cross_get.get_json()["code"] == "log_deletion_task_not_found"
 
 
+# spec: app-log-deletion/reject-an-unsupported-mode-or-mismatched-log-kind
+# spec: app-log-deletion/a-valid-credential-alone-cannot-authorize-cleanup
+# spec: app-log-deletion/free-and-downgraded-workspaces-cannot-use-cleanup
 def test_service_api_log_deletion_safety_gates_toggle_enable_api_cloud_plan_and_mode_mismatch(
     harness: _ServiceLogDeletionHarness,
 ) -> None:
@@ -627,6 +631,8 @@ def test_service_api_log_deletion_safety_gates_toggle_enable_api_cloud_plan_and_
     assert harness.task_count() == 0
 
 
+# spec: app-log-deletion/reject-an-ambiguous-scope
+# spec: app-log-deletion/select-historical-workflow-runs
 def test_service_api_log_deletion_strict_no_default_filter_validation(
     harness: _ServiceLogDeletionHarness,
 ) -> None:
@@ -729,6 +735,7 @@ def test_service_api_log_deletion_strict_no_default_filter_validation(
     assert harness.task_count() == 0
 
 
+# spec: app-log-deletion/warn-operators-to-download-files-before-deletion
 def test_service_api_openapi_exposes_log_deletion_paths_and_documented_responses() -> None:
     with config_overrides_context(SWAGGER_UI_ENABLED=True):
         app = Flask(__name__)
