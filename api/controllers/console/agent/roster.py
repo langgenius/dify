@@ -829,19 +829,21 @@ class AgentLogMessagesApi(Resource):
     @console_ns.response(HTTPStatus.OK, "Agent log messages", console_ns.models[AgentLogMessageListResponse.__name__])
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
     def get(self, context: RequestContext, agent_id: UUID, conversation_id: UUID) -> dict[str, object]:
-        """Render the admitted Agent's messages before recording a Console read."""
+        """Return the admitted Agent's messages for a conversation."""
         query = _agent_log_query(AgentLogMessagesQuery)
         services = application_services()
         try:
-            page = services.agent_observability.list_log_messages(context, str(agent_id), str(conversation_id), query)
+            try:
+                page = services.agent_observability.list_log_messages(
+                    context, str(agent_id), str(conversation_id), query
+                )
+            except ValueError as exc:
+                abort(HTTPStatus.BAD_REQUEST, description=str(exc))
+            # Record a read only after the response has been serialized successfully.
             response = dump_response(AgentLogMessageListResponse, page)
             services.agent_log_commands.mark_console_read(context, page)
         except AgentObservabilityNotFoundError as exc:
             raise AgentNotFoundError from exc
-        except ValidationError:
-            raise
-        except ValueError as exc:
-            abort(HTTPStatus.BAD_REQUEST, description=str(exc))
         return response
 
 

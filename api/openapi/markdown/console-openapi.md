@@ -1639,7 +1639,7 @@ Download a completed Agent log CSV from object storage or the Console API
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/logs/{conversation_id}/messages
-**Render the admitted Agent's messages before recording a Console read**
+**Return the admitted Agent's messages for a conversation**
 
 #### Parameters
 
