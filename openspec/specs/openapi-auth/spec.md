@@ -49,6 +49,18 @@ A `dfoa_` credential SHALL authenticate the Dify account that approved a device 
 - **WHEN** a client posts `client_id` and `device_label` to `POST /openapi/v1/oauth/device/code`
 - **THEN** it receives `{device_code, user_code, verification_uri, expires_in, interval}`, polls `POST /openapi/v1/oauth/device/token`, and after approval receives `{token, expires_at, subject_type, account, workspaces, default_workspace_id, token_id}`; `GET /openapi/v1/oauth/device/lookup` validates a user code before sign-in
 
+#### Scenario: Superseded approval is not handed out
+
+- **GIVEN** two device authorizations for the same subject, client and `device_label`, both approved, the second after the first
+- **WHEN** the client polls the first one
+- **THEN** the response is 400 `{"error": "approval_superseded"}` with no token, because the second approval already replaced the first token; the second poll still receives its token
+
+#### Scenario: Relogin replaces the previous credential of the device
+
+- **GIVEN** a live `dfoa_` credential for an account, client and `device_label`, or one revoked by logout
+- **WHEN** the same device completes another device login
+- **THEN** the new credential authenticates with a new `token_id` and the previous one answers 401, on PostgreSQL and MySQL alike; credentials of the authorization server's own grants are never replaced this way
+
 #### Scenario: Approval needs a Console account, not an operation bearer
 
 - **WHEN** a caller posts `POST /openapi/v1/oauth/device/approve` or `/deny`

@@ -19,6 +19,7 @@ from services.oauth_device_contracts import (
     ApprovalInProgressError,
     ApprovalOutcomeUnknownError,
     ApprovalSessionConsumedError,
+    ApprovalSupersededError,
     ApprovalTransitionConfirmation,
     AuthorizationPendingError,
     DeviceApprovalContext,
@@ -129,6 +130,8 @@ class OAuthDeviceTokenIssuer(Protocol):
 
     def rollback_token(self, token: IssuedOAuthToken) -> bool: ...
 
+    def token_is_live(self, *, token_id: str, token: str) -> bool: ...
+
 
 class OAuthDeviceSessionRepository(Protocol):
     def list_account_sessions(
@@ -146,6 +149,8 @@ class OAuthDeviceTokenPersistence(Protocol):
     def rotate_token(self, token: OAuthDeviceTokenWrite) -> OAuthDeviceTokenRotation: ...
 
     def rollback_rotation(self, rotation: OAuthDeviceTokenRotation) -> bool: ...
+
+    def is_live(self, *, token_id: str, token_hash: str) -> bool: ...
 
 
 class OAuthDeviceTokenTTLPolicy(Protocol):
@@ -263,6 +268,10 @@ class OAuthDeviceApplicationService:
         if poll_payload is None or "token" not in poll_payload:
             logger.error("device_flow: approved state missing poll_payload for %s", device_code)
             raise ExpiredTokenError
+        # The token is minted at approval, so a later approval for the same device may already have
+        # replaced it. Handing it out would let the client save a dead token over the live one.
+        if not self._tokens.token_is_live(token_id=poll_payload["token_id"], token=poll_payload["token"]):
+            raise ApprovalSupersededError
 
         self._audit_cross_ip_if_needed(state, poll_ip)
         return poll_payload

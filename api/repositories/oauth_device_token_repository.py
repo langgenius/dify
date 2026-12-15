@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 def _row_state(row: OAuthAccessToken) -> OAuthDeviceTokenRowState:
     return OAuthDeviceTokenRowState(
         id=row.id,
+        subject_email=row.subject_email,
+        subject_issuer=row.subject_issuer,
         prefix=row.prefix,
         token_hash=row.token_hash,
         account_id=row.account_id,
@@ -47,11 +49,17 @@ class SQLAlchemyOAuthDeviceTokenRepository:
         key and a second row for the device would be a duplicate. The device's row (live first,
         else a revoked one) is therefore overwritten in place under a new id; a device with no row
         gets a new one. The new id keeps every login distinct: an old id in an audit log or an
-        in-flight expiry never matches the new token.
+        in-flight expiry never matches the new token. The incoming identity is written too, because
+        a case-insensitive MySQL collation can match a row whose email or issuer is spelled
+        differently. Rows that carry a ``grant_id`` belong to the authorization server and are never
+        reused.
 
-        Post: exactly one live row for the device, carrying ``token``; the previous token, if any,
-        no longer authenticates and its cache entry is gone. If clearing that cache entry fails,
-        the row is written back as it was and the error is raised.
+        Pre: the caller holds the device's approval guard, which serialises a device's first insert.
+        Post: exactly one live device-flow row for the device, carrying ``token``; the previous
+        token's row is gone from the database lookup and its cache entry is deleted, though a
+        resolver that read it just before may still serve it from cache for up to the positive
+        cache TTL. If deleting that cache entry fails, the row is written back as it was and the
+        error is raised.
         """
         with self._session_factory() as session:
             row = session.scalar(
@@ -61,6 +69,7 @@ class SQLAlchemyOAuthDeviceTokenRepository:
                     OAuthAccessToken.subject_issuer == token.subject_issuer,
                     OAuthAccessToken.client_id == token.client_id,
                     OAuthAccessToken.device_label == token.device_label,
+                    OAuthAccessToken.grant_id.is_(None),
                 )
                 .order_by(OAuthAccessToken.revoked_at.is_not(None))
                 .limit(1)
@@ -87,6 +96,8 @@ class SQLAlchemyOAuthDeviceTokenRepository:
                     .where(OAuthAccessToken.id == row.id)
                     .values(
                         id=rotation.token_id,
+                        subject_email=token.subject_email,
+                        subject_issuer=token.subject_issuer,
                         account_id=token.account_id,
                         prefix=token.prefix,
                         token_hash=token.token_hash,
@@ -139,6 +150,8 @@ class SQLAlchemyOAuthDeviceTokenRepository:
                     .where(OAuthAccessToken.id == rotation.token_id)
                     .values(
                         id=previous.id,
+                        subject_email=previous.subject_email,
+                        subject_issuer=previous.subject_issuer,
                         account_id=previous.account_id,
                         prefix=previous.prefix,
                         token_hash=previous.token_hash,
@@ -161,6 +174,23 @@ class SQLAlchemyOAuthDeviceTokenRepository:
             except Exception:
                 logger.exception("failed to invalidate rolled-back OAuth token caches")
         return True
+
+    def is_live(self, *, token_id: str, token_hash: str) -> bool:
+        """Whether ``token_id`` is still the live, unexpired token with ``token_hash``.
+
+        Reads the database, not the bearer cache, so a token replaced by a later rotation is
+        reported dead at once. Pure read; no side effects.
+        """
+        with self._session_factory() as session:
+            found = session.scalar(
+                select(OAuthAccessToken.id).where(
+                    OAuthAccessToken.id == token_id,
+                    OAuthAccessToken.token_hash == token_hash,
+                    OAuthAccessToken.revoked_at.is_(None),
+                    OAuthAccessToken.expires_at > datetime.now(UTC),
+                )
+            )
+        return found is not None
 
     def list_account_sessions(
         self,

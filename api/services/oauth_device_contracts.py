@@ -78,6 +78,8 @@ class OAuthDeviceTokenRowState:
     """A device token row's values before a rotation overwrote them, kept so a rollback can write them back."""
 
     id: str
+    subject_email: str
+    subject_issuer: str | None
     prefix: str
     token_hash: str | None
     account_id: str | None
@@ -217,6 +219,10 @@ class AuthorizationPendingError(OAuthDeviceError):
 
 class AccessDeniedError(OAuthDeviceError):
     pass
+
+
+class ApprovalSupersededError(OAuthDeviceError):
+    """The approved token was replaced by a later approval for the same device before it was collected."""
 
 
 class ExpiredOrUnknownError(OAuthDeviceError):

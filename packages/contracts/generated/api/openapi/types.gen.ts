@@ -605,6 +605,7 @@ export type DeviceFlowErrorResponse = {
     | 'access_denied'
     | 'already_resolved'
     | 'approval_outcome_unknown'
+    | 'approval_superseded'
     | 'approve_in_progress'
     | 'authorization_pending'
     | 'expired_or_unknown'

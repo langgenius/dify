@@ -41,6 +41,7 @@ from services.oauth_device_contracts import (
     AlreadyResolvedError,
     ApprovalInProgressError,
     ApprovalOutcomeUnknownError,
+    ApprovalSupersededError,
     AuthorizationPendingError,
     DeviceStateLostError,
     ExpiredOrUnknownError,
@@ -78,6 +79,8 @@ def _error_response(error: OAuthDeviceError) -> tuple[dict[str, str], int]:
             return {"error": "authorization_pending"}, HTTPStatus.BAD_REQUEST
         case AccessDeniedError():
             return {"error": "access_denied"}, HTTPStatus.BAD_REQUEST
+        case ApprovalSupersededError():
+            return {"error": "approval_superseded"}, HTTPStatus.BAD_REQUEST
         case ExpiredOrUnknownError():
             return {"error": "expired_or_unknown"}, HTTPStatus.NOT_FOUND
         case AlreadyResolvedError():

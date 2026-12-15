@@ -24,6 +24,7 @@ from services.oauth_device_contracts import (
     ApprovalInProgressError,
     ApprovalOutcomeUnknownError,
     ApprovalSessionConsumedError,
+    ApprovalSupersededError,
     ApprovalTransitionConfirmation,
     AuthorizationPendingError,
     DeviceFlowStatus,
@@ -189,6 +190,7 @@ class FakeTokens:
     rollbacks: list[str] = field(default_factory=list)
     sessions: tuple[OAuthDeviceSession, ...] = ()
     revoke_allowed: bool = True
+    live: bool = True
 
     def issue_account_token(
         self,
@@ -217,6 +219,10 @@ class FakeTokens:
     def rollback_token(self, token: IssuedOAuthToken) -> bool:
         self.rollbacks.append(token.token_id)
         return True
+
+    def token_is_live(self, *, token_id: str, token: str) -> bool:
+        _ = (token_id, token)
+        return self.live
 
     def list_account_sessions(self, *, account_id: str, page: int, limit: int) -> OAuthDeviceSessionPage:
         _ = account_id
@@ -677,6 +683,18 @@ def test_poll_does_not_return_a_token_consumed_by_another_request() -> None:
     harness.service.approve(RequestContext("request-1", None, "account-1", "workspace-1"), user_code="ABCD-EFGH")
 
     with patch.object(harness.store, "consume_on_poll", return_value=None), pytest.raises(ExpiredTokenError):
+        harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")
+
+
+# spec: openapi-auth/superseded-approval-is-not-handed-out
+def test_poll_refuses_a_token_a_later_approval_replaced() -> None:
+    harness = _harness()
+    harness.service.approve(RequestContext("request-1", None, "account-1", "workspace-1"), user_code="ABCD-EFGH")
+    harness.tokens.live = False
+
+    with pytest.raises(ApprovalSupersededError):
+        harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")
+    with pytest.raises(ExpiredTokenError):
         harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")
 
 

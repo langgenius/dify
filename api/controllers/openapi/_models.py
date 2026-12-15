@@ -259,6 +259,7 @@ class DeviceFlowErrorResponse(BaseModel):
         "expired_token",
         "authorization_pending",
         "access_denied",
+        "approval_superseded",
         "expired_or_unknown",
         "already_resolved",
         "approve_in_progress",
