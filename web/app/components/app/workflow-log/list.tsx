@@ -45,6 +45,7 @@ type ILogs = {
 const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRefresh }: ILogs) => {
   const { t } = useTranslation(['appLog'])
   const { formatTime } = useTimestamp()
+  const dateTimeFormat = t(($) => $.dateTimeFormat)
 
   const [showDrawer, setShowDrawer] = useState<boolean>(false)
   const [currentLog, setCurrentLog] = useState<WorkflowAppLogPartialResponse | undefined>()
@@ -126,10 +127,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
                       {log.created_at == null ? (
                         <LogCellPlaceholder />
                       ) : (
-                        formatTime(
-                          log.created_at,
-                          t(($) => $.dateTimeFormat, { ns: 'appLog' }),
-                        )
+                        formatTime(log.created_at, dateTimeFormat)
                       )}
                     </DrawerTrigger>
                   </td>
