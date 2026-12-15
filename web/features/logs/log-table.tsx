@@ -155,15 +155,14 @@ export function LogTitleButton({ value, fallbackId, render, className }: LogTitl
 
 type LogTableRowProps = {
   selected: boolean
-  unreadLabel?: string
   children: ReactNode
 }
 
-export function LogTableRow({ selected, unreadLabel, children }: LogTableRowProps) {
+export function LogTableRow({ selected, children }: LogTableRowProps) {
   return (
     <tr
       className={cn(
-        'h-10 cursor-pointer border-b border-divider-subtle hover:bg-background-default-hover [&>td:not(:first-child)]:px-3',
+        'h-10 cursor-pointer border-b border-divider-subtle hover:bg-background-default-hover [&>td]:px-3',
         selected && 'bg-background-default-hover',
       )}
       onClick={(event) => {
@@ -178,18 +177,23 @@ export function LogTableRow({ selected, unreadLabel, children }: LogTableRowProp
         currentTarget.querySelector<HTMLButtonElement>(logDetailTriggerSelector)?.click()
       }}
     >
-      <td className="p-0">
-        {unreadLabel && (
-          <>
-            <span
-              aria-hidden
-              className="mx-auto block size-1.5 rounded-full bg-util-colors-blue-blue-500"
-            />
-            <span className="sr-only">{unreadLabel}</span>
-          </>
-        )}
-      </td>
       {children}
     </tr>
+  )
+}
+
+export function LogUnreadCell({ label }: { label?: string }) {
+  return (
+    <td className="p-0!">
+      {label && (
+        <>
+          <span
+            aria-hidden
+            className="mx-auto block size-1.5 rounded-full bg-util-colors-blue-blue-500"
+          />
+          <span className="sr-only">{label}</span>
+        </>
+      )}
+    </td>
   )
 }

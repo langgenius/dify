@@ -78,7 +78,6 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
           limit={logs?.limit}
         >
           <colgroup>
-            <col className="w-5" />
             <col className="w-46" />
             <col className="w-40" />
             <col className="w-28" />
@@ -87,7 +86,6 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
             {isWorkflow && <col className="w-40" />}
           </colgroup>
           <LogTableHead>
-            <td className="p-0" />
             <LogColumnHeader>
               {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
             </LogColumnHeader>
@@ -110,7 +108,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
             )}
           </LogTableHead>
           <LogTableBody
-            columns={isWorkflow ? 7 : 6}
+            columns={isWorkflow ? 6 : 5}
             isPending={!logs && !isError}
             isError={isError}
             onRetry={onRefresh}

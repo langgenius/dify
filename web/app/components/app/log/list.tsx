@@ -32,6 +32,7 @@ import {
   LogTableHead,
   LogTableRow,
   LogTitleButton,
+  LogUnreadCell,
 } from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -182,11 +183,8 @@ const ConversationList = ({
               const annotation =
                 'annotation' in log && log.annotation?.content ? log.annotation : undefined
               return (
-                <LogTableRow
-                  key={log.id}
-                  selected={activeConversationId === log.id}
-                  unreadLabel={log.read_at ? undefined : unreadLabel}
-                >
+                <LogTableRow key={log.id} selected={activeConversationId === log.id}>
+                  <LogUnreadCell label={log.read_at ? undefined : unreadLabel} />
                   <td>
                     <LogTitleButton
                       value={leftValue}

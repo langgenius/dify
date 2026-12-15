@@ -13,6 +13,7 @@ import {
   LogTableHead,
   LogTableRow,
   LogTitleButton,
+  LogUnreadCell,
 } from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -103,11 +104,8 @@ function AgentLogsTableBody({
       empty={<AgentLogsEmpty agentId={agentId} />}
     >
       {logs.map((log) => (
-        <LogTableRow
-          key={log.id}
-          selected={selectedLogId === log.id}
-          unreadLabel={log.unread ? unreadLabel : undefined}
-        >
+        <LogTableRow key={log.id} selected={selectedLogId === log.id}>
+          <LogUnreadCell label={log.unread ? unreadLabel : undefined} />
           <td>
             <LogTitleButton
               value={log.title}

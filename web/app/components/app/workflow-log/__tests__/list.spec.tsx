@@ -122,7 +122,7 @@ describe('WorkflowAppLogList', () => {
       )
 
       const loadingRow = screen.getByRole('row', { busy: true })
-      expect(within(loadingRow).getByRole('cell')).toHaveAttribute('colspan', '7')
+      expect(within(loadingRow).getByRole('cell')).toHaveAttribute('colspan', '6')
     })
 
     it('should render loading state when appDetail is undefined', () => {
@@ -149,10 +149,10 @@ describe('WorkflowAppLogList', () => {
       expect(within(header).queryByRole('button')).not.toBeInTheDocument()
       const [headerRow, firstRow] = screen.getAllByRole('row')
       const exposedHeader = within(headerRow!)
-      expect(
-        exposedHeader.getAllByRole('cell').length +
-          exposedHeader.getAllByRole('columnheader').length,
-      ).toBe(within(firstRow!).getAllByRole('cell').length)
+      expect(exposedHeader.queryByRole('cell')).not.toBeInTheDocument()
+      expect(exposedHeader.getAllByRole('columnheader')).toHaveLength(
+        within(firstRow!).getAllByRole('cell').length,
+      )
       const timestamps = screen.getAllByRole('button', { name: /^formatted-/ })
       expect(timestamps.map((button) => button.textContent)).toEqual([
         'formatted-1000',
@@ -475,7 +475,7 @@ describe('WorkflowAppLogList', () => {
       const emptyCell = await screen.findByRole('cell', {
         name: /appLog\.table\.empty\.element\.title/,
       })
-      expect(emptyCell).toHaveAttribute('colspan', '7')
+      expect(emptyCell).toHaveAttribute('colspan', '6')
     })
   })
 })
