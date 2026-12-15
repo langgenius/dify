@@ -277,7 +277,7 @@ class AgentConfigService:
                 raise AgentConfigServiceError("config_skill_not_found", "config skill not found", status_code=404)
             return self._sign_download(
                 metadata=runtime_skill.source.archive,
-                file_kind="tool_file",
+                kind=FileKind.TOOL,
                 file_id=runtime_skill.source.tool_file_id,
                 filename=f"{runtime_skill.identity.name}.zip",
                 default_mime_type="application/zip",
@@ -1332,7 +1332,7 @@ class AgentConfigService:
 
         return self._sign_download(
             metadata=metadata,
-            file_kind=file_kind,
+            kind=kind,
             file_id=file_id,
             filename=filename,
             default_mime_type=default_mime_type,
@@ -1342,13 +1342,13 @@ class AgentConfigService:
     def _sign_download(
         *,
         metadata: FileContentRecord,
-        file_kind: Literal["upload_file", "tool_file"],
+        kind: FileKind,
         file_id: str,
         filename: str,
         default_mime_type: str,
     ) -> ConfigDownloadRequest:
         """Sign the exact file selected and authorized by the workspace metadata query."""
-        if file_kind == "tool_file":
+        if kind == FileKind.TOOL:
             extension = (
                 os.path.splitext(metadata.name)[1].lower()
                 or (mimetypes.guess_extension(metadata.mime_type) if metadata.mime_type else None)
