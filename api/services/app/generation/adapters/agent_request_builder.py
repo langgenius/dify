@@ -96,6 +96,9 @@ class AgentAppRuntimeBuildContext:
 AgentAppRuntimeToolDefinition = AgentRuntimeToolDefinition
 
 
+AgentAppRuntimeToolDefinition = AgentRuntimeToolDefinition
+
+
 @dataclass(frozen=True, slots=True)
 class AgentAppRuntimeRequest:
     """Backend request plus API-owned, credential-free display snapshots.
@@ -441,4 +444,5 @@ __all__ = [
     "AgentAppRuntimeRequest",
     "AgentAppRuntimeRequestBuildError",
     "AgentAppRuntimeRequestBuilder",
+    "AgentAppRuntimeToolDefinition",
 ]
