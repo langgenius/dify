@@ -8,7 +8,7 @@ import { ContextSelectorProvider } from '@/context/selector-provider'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createInstalledPluginFixture } from '@/test/fixtures/plugin'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { PluginPageContext } from '../../context'
 import Empty from '../index'
 
@@ -82,11 +82,11 @@ function renderEmpty({
   }
   const queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
-  const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper()
+  const onUrlUpdate = vi.fn()
   renderWithConsoleQuery(
-    <UrlProvider>
+    <QueryTestingAdapter onUrlUpdate={onUrlUpdate}>
       <Caller />
-    </UrlProvider>,
+    </QueryTestingAdapter>,
     {
       features: {
         plugin_github_install_enabled: !cloudSandbox,

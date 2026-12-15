@@ -115,15 +115,20 @@ describe('request error codes', () => {
   })
 
   it('translates every plan-limit text the console checks answer with', () => {
-    const readApi = (file: string) =>
-      readFileSync(path.resolve(process.cwd(), '../api', file), 'utf8')
-    // The knowledge rate limit is raised by its service, and the console check relays its text.
+    const wraps = readFileSync(
+      path.resolve(process.cwd(), '../api/controllers/console/wraps.py'),
+      'utf8',
+    )
+    const knowledgeRateLimit = readFileSync(
+      path.resolve(process.cwd(), '../api/services/knowledge_rate_limit_service.py'),
+      'utf8',
+    )
     const backendMessages = [
-      ...readApi('controllers/console/wraps.py').matchAll(/abort\(\s*403,\s*"([^"]+)"/g),
-      ...readApi('services/knowledge_rate_limit_service.py').matchAll(
-        /KnowledgeRateLimitExceededError\(\s*"([^"]+)"/g,
+      ...[...wraps.matchAll(/abort\(\s*403,\s*"([^"]+)"/g)].map((match) => match[1]!),
+      ...[...knowledgeRateLimit.matchAll(/KnowledgeRateLimitExceededError\(\s*"([^"]+)"/g)].map(
+        (match) => match[1]!,
       ),
-    ].map((match) => match[1]!)
+    ]
 
     expect(Object.keys(planLimitMessages).sort()).toEqual([...new Set(backendMessages)].sort())
     expect(Object.values(planLimitMessages).sort()).toEqual(
