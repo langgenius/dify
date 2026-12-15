@@ -39,6 +39,9 @@ on a branch that deploys it blocks the deploy for everyone.
   comparison having been run.
 - `1e46e3ed898` fix(api): pass lint, type check and unit tests on the new dev dependencies
   (#45308).
+- `ed959f8ea50` refactor(api): log console knowledge rate limits through the service session
+  (#48554) — the Web translation test still read only the console controller after the rate-limit
+  message moved to the service. Register both sources for Vitest's changed-file runs.
 - `.github/workflows/style.yml` (steps "Run Import Linter" … "Run No New Test Doubles Guard");
   `Makefile` target `lint`.
 

@@ -119,9 +119,15 @@ describe('request error codes', () => {
       path.resolve(process.cwd(), '../api/controllers/console/wraps.py'),
       'utf8',
     )
-    const backendMessages = [...wraps.matchAll(/abort\(\s*403,\s*"([^"]+)"/g)].map(
-      (match) => match[1]!,
+    const knowledgeRateLimitService = readFileSync(
+      path.resolve(process.cwd(), '../api/services/knowledge_rate_limit_service.py'),
+      'utf8',
     )
+    const backendMessages = [
+      ...wraps.matchAll(/abort\(\s*403,\s*"([^"]+)"/g),
+      // The console forwards the service exception's message in its 403 response.
+      ...knowledgeRateLimitService.matchAll(/raise KnowledgeRateLimitExceededError\(\s*"([^"]+)"/g),
+    ].map((match) => match[1]!)
 
     expect(Object.keys(planLimitMessages).sort()).toEqual([...new Set(backendMessages)].sort())
     expect(Object.values(planLimitMessages).sort()).toEqual(

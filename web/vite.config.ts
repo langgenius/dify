@@ -27,6 +27,9 @@ const forceRerunTriggers = [
   '**/web/i18n/lib.{client,server}.ts',
   '**/web/app/route-metadata.ts',
   '**/web/scripts/check-i18n{.js,-values.ts}',
+  // The request error codes spec reads the console plan-limit messages from Python sources.
+  '**/api/controllers/console/wraps.py',
+  '**/api/services/knowledge_rate_limit_service.py',
   // Tests and the Vite plugin load this workspace package from its built `dist`.
   '**/packages/openapi-content-mapper/src/**',
   // Browser setup loads global styles through CSS imports, which the module graph does not track.
