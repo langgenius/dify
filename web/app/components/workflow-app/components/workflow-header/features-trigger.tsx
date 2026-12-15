@@ -19,6 +19,10 @@ import { AppPublisher } from '@/app/components/app/app-publisher'
 import { appPublisherOpenAtom } from '@/app/components/app/app-publisher/state'
 import { useFeatures } from '@/app/components/base/features/hooks'
 import {
+  getNonConflictingWorkflowOutputNames,
+  getWorkflowOutputTypeConflicts,
+} from '@/app/components/tools/workflow-tool/utils'
+import {
   useWorkflowAppSelector as useStore,
   useWorkflowAppStore as useWorkflowStore,
 } from '@/app/components/workflow-app/store/workflow'
@@ -112,6 +116,15 @@ const FeaturesTrigger = () => {
         }))
       }),
     [nodes],
+  )
+
+  const nonConflictingOutputNames = useMemo(
+    () => getNonConflictingWorkflowOutputNames(nodes, connections),
+    [nodes, connections],
+  )
+  const outputTypeConflicts = useMemo(
+    () => getWorkflowOutputTypeConflicts(nodes, connections),
+    [nodes, connections],
   )
 
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
@@ -277,6 +290,8 @@ const FeaturesTrigger = () => {
           toolPublished,
           inputs: variables,
           outputs: endVariables,
+          nonConflictingOutputNames,
+          outputTypeConflicts,
           onRefreshData: handleToolConfigureUpdate,
           onPublish,
           onPublishEvaluation: evaluationEnabled ? onPublishEvaluation : undefined,
