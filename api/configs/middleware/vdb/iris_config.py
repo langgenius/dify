@@ -77,8 +77,6 @@ class IrisVectorConfig(BaseSettings):
             ValueError: If the minimum pool size exceeds the maximum pool size.
         """
         if self.IRIS_MIN_CONNECTION > self.IRIS_MAX_CONNECTION:
-            raise ValueError(
-                "IRIS_MIN_CONNECTION must be less than or equal to IRIS_MAX_CONNECTION"
-            )
+            raise ValueError("IRIS_MIN_CONNECTION must be less than or equal to IRIS_MAX_CONNECTION")
 
         return self
