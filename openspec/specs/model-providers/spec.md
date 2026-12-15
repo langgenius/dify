@@ -2,19 +2,19 @@
 
 ## Purpose
 
-Define the observable behavior of workspace model provider discovery, routing between system-hosted and custom credentials, Cloud hosted quota selection, model catalog construction and status resolution, model enablement, capability and parameter-rule discovery, workspace default model selection, and runtime model resolution in Dify. Credential lifecycle, masking, and Enterprise credential policy enforcement are owned by [Credential Management](../credential-management/spec.md); plugin installation and uninstall cleanup are owned by [Plugin Management](../plugin-management/spec.md); load balancing, cooldown failover, and hosted quota settlement are owned by [Model Load Balancing](../model-load-balancing/spec.md). Note: a few current quirks are documented as observed and tracked separately—default-model validation checks whether the model name is active anywhere in the workspace rather than specifically on the chosen provider; preferred-provider switching reports success even when refused or unchanged; and unrestricted hosted quota buckets do not mark models `quota-exceeded` when exhausted. Provider names in examples are synthetic unless illustrating built-in legacy aliases.
+Define the observable behavior of workspace model provider discovery, routing between system-hosted and custom credentials, Cloud hosted quota selection, model catalog construction and status resolution, model enablement, capability and parameter-rule discovery, workspace default model selection, and runtime model resolution in Dify. Credential lifecycle, masking, and Enterprise credential policy enforcement are owned by [Credential Management](../credential-management/spec.md); plugin installation and uninstall cleanup are owned by [Plugin Management](../plugin-management/spec.md); load balancing, cooldown failover, and hosted quota settlement are owned by [Model Load Balancing](../model-load-balancing/spec.md). Note: a few current quirks are documented as observed and tracked separately—provider-filtered model listing compares the supplied provider string directly without legacy-name normalization (so legacy short names, unknown IDs, and malformed IDs currently return an empty list instead of resolving or failing); default-model validation checks whether the model name is active anywhere in the workspace rather than specifically on the chosen provider; preferred-provider switching reports success even when refused or unchanged; and unrestricted hosted quota buckets do not mark models `quota-exceeded` when exhausted. Provider names in examples are synthetic unless illustrating built-in legacy aliases.
 
 ## Requirements
 
 ### Requirement: Discover installed model providers and normalize identity
 
-A workspace's model provider catalog SHALL be assembled from installed model plugins filtered by deployment include/exclude rules. Providers SHALL use canonical `<organization>/<plugin>/<provider>` identifiers, while bare lowercase built-in Langgenius names SHALL normalize to `langgenius/<name>/<name>` (with `google` mapping to `langgenius/gemini/google`) and remain accepted in lookups. Empty or malformed identifiers SHALL be rejected.
+A workspace's model provider catalog SHALL be assembled from installed model plugins filtered by deployment include/exclude rules. Providers SHALL use canonical `<organization>/<plugin>/<provider>` identifiers, while bare lowercase built-in Langgenius names SHALL normalize to `langgenius/<name>/<name>` (with `google` mapping to `langgenius/gemini/google`) and remain accepted in provider lookups. Empty or malformed identifiers SHALL be rejected.
 
 #### Scenario: Legacy built-in provider name resolves alongside canonical identifier
 
 - **GIVEN** a workspace with the Langgenius `openai` and `gemini` model plugins installed
-- **WHEN** a member queries provider details or models using `openai` or `google`, or using `langgenius/openai/openai` or `langgenius/gemini/google`
-- **THEN** both forms resolve to the same provider configuration and model catalog
+- **WHEN** a member looks up provider details or resolves a runtime model using `openai` or `google`, or using `langgenius/openai/openai` or `langgenius/gemini/google`
+- **THEN** both forms resolve to the same provider configuration
 
 #### Scenario: Malformed or unknown provider identifier is rejected
 
