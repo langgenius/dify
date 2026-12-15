@@ -5,7 +5,7 @@ import DataSourcePluginActions from '@/app/components/header/account-setting/dat
 import ProviderCardActions from '@/app/components/header/account-setting/model-provider-page/provider-added-card/provider-card-actions'
 import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { setupFakeApi } from '@/test/fake-api'
+import { hold, setupFakeApi } from '@/test/fake-api'
 import { createPluginEntity } from '@/test/fixtures/plugin'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import DetailHeader from '../../plugin-detail-panel/detail-header'
@@ -22,7 +22,7 @@ const detail = normalizeInstalledPluginDetail({
 })
 
 // Any other request, including provider detail loading or GitHub release lookup, fails the test.
-setupFakeApi({
+const fake = setupFakeApi({
   console: {
     workspaces: {
       current: {
@@ -117,20 +117,34 @@ it.each([
   },
 )
 
-it('opens pricing from a GitHub provider without rerendering the Marketplace provider', async () => {
+const marketplace = {
+  ...createPluginEntity({
+    id: 'marketplace-id',
+    plugin_id: 'test/marketplace',
+    plugin_unique_identifier: 'test/marketplace:2.0.0@test',
+    version: '2.0.0',
+  }),
+  declaration: { ...plugin.declaration, category: PluginCategoryEnum.model, version: '2.0.0' },
+}
+
+async function renderProviders() {
   const { wrapper } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: 'CLOUD', enable_marketplace: true },
     features: { plugin_github_install_enabled: false },
     workspacePermissionKeys: ['plugin.install'],
   })
-  const marketplace = createPluginEntity({ plugin_id: 'test/marketplace', version: '2.0.0' })
   const onUrlUpdate = vi.fn()
   const onRender = vi.fn()
   await render(
     <QueryTestingAdapter onUrlUpdate={onUrlUpdate}>
       <Profiler id="marketplace" onRender={onRender}>
         <ProviderCardActions
-          summary={{ ...marketplace, installation_id: marketplace.id }}
+          summary={{
+            ...marketplace,
+            installation_id: marketplace.id,
+            latestVersion: '3.0.0',
+            latestUniqueIdentifier: 'test/marketplace:3.0.0@test',
+          }}
           providerLabel="Marketplace provider"
         />
       </Profiler>
@@ -145,11 +159,48 @@ it('opens pricing from a GitHub provider without rerendering the Marketplace pro
   await expect.element(page.getByRole('button', { name: '2.0.0' })).toBeVisible()
   const upgrade = page.getByRole('button', { name: badge, exact: false })
   await expect.element(upgrade).toBeVisible()
+  return { upgrade, onUrlUpdate, onRender }
+}
+
+it('opens pricing from a GitHub provider without rerendering the Marketplace provider', async () => {
+  const { upgrade, onUrlUpdate, onRender } = await renderProviders()
   expect(onRender).toHaveBeenCalled()
   onRender.mockClear()
   await upgrade.click()
   await expect.poll(() => onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
   expect(onRender).not.toHaveBeenCalled()
+})
+
+it('discards a pending Marketplace update when the user opens GitHub upgrade pricing', async () => {
+  const api = fake.use({
+    console: {
+      workspaces: {
+        current: {
+          plugin: {
+            list: { installations: { ids: { post: () => ({ plugins: [marketplace] }) } } },
+          },
+        },
+      },
+    },
+  })
+  const pending = hold(api.console.workspaces.current.plugin.list.installations.ids.post)
+  const { upgrade, onUrlUpdate } = await renderProviders()
+  const update = page.getByRole('button', {
+    name: 'plugin.detailPanel.operation.update',
+    exact: true,
+  })
+  await update.click()
+  expect(await pending.arrived).toEqual({ body: { plugin_ids: [marketplace.plugin_id] } })
+  await expect.element(update).toHaveAttribute('aria-disabled', 'true')
+  const updateButton = update.element()
+  await upgrade.click()
+  await expect.poll(() => onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
+
+  pending.release()
+  await expect.element(updateButton).not.toHaveAttribute('aria-disabled', 'true')
+  await expect
+    .element(page.getByRole('dialog', { name: 'plugin.upgrade.title' }))
+    .not.toBeInTheDocument()
 })
 
 it('keeps plugin info available but hides GitHub updates under Marketplace-only policy', async () => {

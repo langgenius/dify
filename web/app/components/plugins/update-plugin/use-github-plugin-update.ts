@@ -16,7 +16,10 @@ export function useGitHubPluginUpdate(enabled = true) {
   const checkUpdate = async (plugin: GitHubPlugin | (() => Promise<GitHubPlugin | undefined>)) => {
     if (!enabled) return
     if (!github) {
-      if (offerUpgrade) openPricing()
+      if (offerUpgrade) {
+        beginGitHubPluginIntent(queryClient)
+        openPricing()
+      }
       return
     }
 
