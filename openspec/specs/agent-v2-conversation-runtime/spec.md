@@ -105,6 +105,8 @@ An authorized application log reader SHALL be able to inspect the direct Agent C
 - **WHEN** a reader requests a Call from another workspace, application, turn or node, a deleted conversation, a detached message, a draft or a debugger run
 - **THEN** the requested Call and its attachments are unavailable through the published log
 - **AND** a Workflow log entry cannot replace the required Chatflow message
+- **AND** changing the sender or conversation owner cannot move a Call to an unrelated user
+- **AND** a Web guest's earlier messages remain readable after a valid transfer to a signed-in account
 
 #### Scenario: Recheck Chatflow attachment access
 

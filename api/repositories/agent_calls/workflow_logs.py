@@ -21,6 +21,7 @@ from models.workflow import (
     WorkflowType,
 )
 from repositories.app.console_repository import find_console_app
+from repositories.conversation_access import end_user_turn_owner_matches
 from services.agent_calls.contracts import PrincipalKind
 
 
@@ -99,7 +100,7 @@ class LoggedWorkflowRun:
         return (*self.turn_filters(), matching_node.exists())
 
 
-def _chatflow_sender() -> ColumnElement[bool]:
+def _chatflow_sender(app_id: str) -> ColumnElement[bool]:
     """Match the original sender. A Web guest's conversation may since have transferred to an account."""
     return or_(
         and_(
@@ -107,6 +108,7 @@ def _chatflow_sender() -> ColumnElement[bool]:
             Message.from_account_id == WorkflowRun.created_by,
             Message.from_end_user_id.is_(None),
             Conversation.from_account_id == Message.from_account_id,
+            Conversation.from_end_user_id.is_(None),
             # OpenAPI writes the subject ID into from_account_id even for EndUser subjects.
             or_(WorkflowRun.created_by_role == CreatorUserRole.ACCOUNT, Message.invoke_from == InvokeFrom.OPENAPI),
         ),
@@ -115,6 +117,7 @@ def _chatflow_sender() -> ColumnElement[bool]:
             Message.from_end_user_id == WorkflowRun.created_by,
             Message.from_account_id.is_(None),
             WorkflowRun.created_by_role == CreatorUserRole.END_USER,
+            end_user_turn_owner_matches(app_id),
         ),
     )
 
@@ -173,7 +176,7 @@ def find_logged_run(session: Session, tenant_id: str, app_id: str, run_id: str) 
             Conversation.is_deleted.is_(False),
             Conversation.invoke_from != InvokeFrom.DEBUGGER,
             Conversation.from_source == Message.from_source,
-            _chatflow_sender(),
+            _chatflow_sender(app_id),
         )
         .limit(2)
     ).all()

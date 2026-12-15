@@ -33,7 +33,7 @@ from models.agent_call import (
 from models.enums import ConversationFromSource, InvokeFrom, WorkflowRunTriggeredFrom
 from models.external_agent import ExternalAgentHead, ExternalAgentInvocation
 from models.external_agent_trace import ExternalAgentTraceRecord, ExternalAgentTraceStep
-from models.model import App, AppMode, Conversation, Message
+from models.model import App, AppMode, Conversation, EndUser, Message
 from models.tools import ToolFile
 from models.workflow import (
     Workflow,
@@ -1229,3 +1229,31 @@ def test_chatflow_keeps_a_published_turn_when_the_obsolete_definition_is_removed
         == turn.node.id
     )
     assert harness.client.get(chatflow_log.download, headers=harness.headers).get_data() == b"first"
+
+
+@pytest.mark.parametrize("chatflow_entry", [InvokeFrom.SERVICE_API, InvokeFrom.WEB_APP])
+# spec: agent-v2-conversation-runtime/reject-unrelated-chatflow-calls
+def test_chatflow_end_user_change_requires_a_transferred_web_guest(
+    harness: Harness,
+    grant_log_permissions: set[tuple[str, str]],
+    chatflow_log: _ChatflowLog,
+    chatflow_entry: InvokeFrom,
+) -> None:
+    turn = chatflow_log.first
+    grant_log_permissions.add(("app_log_and_annotation", turn.run.app_id))
+    other = make_end_user(end_user_id=_id(), tenant_id=harness.tenant_id, app_id=turn.run.app_id, session_id=_id())
+    with harness.sessions.begin() as session:
+        session.add(other)
+        session.get_one(Conversation, turn.message.conversation_id).from_end_user_id = other.id
+    detail = f"{turn.calls}?call_id={chatflow_log.failed.id}"
+    for path in (turn.discovery, turn.calls, detail):
+        assert harness.client.get(path, headers=harness.headers).status_code == HTTPStatus.NOT_FOUND
+    with harness.sessions.begin() as session:
+        session.get_one(EndUser, other.id).account_id = harness.account_id
+    response = harness.client.get(detail, headers=harness.headers)
+    if chatflow_entry == InvokeFrom.WEB_APP:
+        assert response.status_code == HTTPStatus.OK
+        assert response.get_json()["detail"]["files"][0]["availability"] == "permission_denied"
+    else:
+        assert response.status_code == HTTPStatus.NOT_FOUND
+    assert harness.client.get(chatflow_log.download, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
