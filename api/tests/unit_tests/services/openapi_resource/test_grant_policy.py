@@ -12,7 +12,8 @@ from services.openapi_resource.grant_policy import (
     GrantLimits,
     GrantScopeInsufficientError,
     GrantWorkspaceNotReachedError,
-    authorize_grant,
+    check_grant_scopes,
+    grant_workspaces,
 )
 
 READ = frozenset({Scope.OPENAPI_READ})
@@ -48,27 +49,22 @@ def test_a_grant_holds_the_scopes_it_consented_to_and_write_includes_read(
 ) -> None:
     grant = _grant(*held)
     if allowed:
-        assert authorize_grant(grant, needed=needed, addressed_workspace_id=_not_asked) is UNRESTRICTED
+        check_grant_scopes(grant, needed=needed)
         return
     with pytest.raises(GrantScopeInsufficientError):
-        authorize_grant(grant, needed=needed, addressed_workspace_id=_not_asked)
+        check_grant_scopes(grant, needed=needed)
 
 
-def test_the_scopes_are_checked_before_the_addressed_workspace_is_looked_up() -> None:
-    with pytest.raises(GrantScopeInsufficientError):
-        authorize_grant(
-            _grant(Scope.OPENAPI_READ, tenant_ids={GRANTED}), needed=WRITE, addressed_workspace_id=_not_asked
-        )
+def test_a_grant_that_reaches_every_workspace_never_looks_up_the_addressed_one() -> None:
+    assert grant_workspaces(_grant(Scope.OPENAPI_READ), addressed_workspace_id=_not_asked) is UNRESTRICTED
 
 
 @pytest.mark.parametrize("addressed", [GRANTED, None])
 def test_a_grant_that_names_its_workspaces_narrows_the_request_to_them(addressed: str | None) -> None:
     grant = _grant(Scope.OPENAPI_READ, tenant_ids={GRANTED})
-    assert authorize_grant(grant, needed=READ, addressed_workspace_id=lambda: addressed) == frozenset({GRANTED})
+    assert grant_workspaces(grant, addressed_workspace_id=lambda: addressed) == frozenset({GRANTED})
 
 
 def test_a_grant_refuses_a_workspace_it_does_not_reach() -> None:
     with pytest.raises(GrantWorkspaceNotReachedError):
-        authorize_grant(
-            _grant(Scope.OPENAPI_READ, tenant_ids={GRANTED}), needed=READ, addressed_workspace_id=lambda: OTHER
-        )
+        grant_workspaces(_grant(Scope.OPENAPI_READ, tenant_ids={GRANTED}), addressed_workspace_id=lambda: OTHER)

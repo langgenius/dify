@@ -99,6 +99,8 @@ A `dfoa_` credential issued when an account signs an MCP client in to this surfa
 - **GIVEN** a sign-in approved for `openapi:read` only
 - **WHEN** it calls an operation that changes or deletes something, or one that reveals a secret such as an API key
 - **THEN** the response is 403 `insufficient_scope`, and its `WWW-Authenticate` header asks the client to sign in again for `openapi:write`
+- **AND** an operation that would refuse the account anyway, for its workspace role or its permissions, answers that refusal instead, without the header
+- **AND** a refused call counts nothing against the workspace's knowledge request rate limit
 
 #### Scenario: Read-only sign-in calls a write operation over MCP
 
@@ -117,7 +119,7 @@ A `dfoa_` credential issued when an account signs an MCP client in to this surfa
 
 - **GIVEN** a sign-in approved for workspace `ws-1` and an account that also belongs to `ws-2`
 - **WHEN** it calls an operation for `ws-2` or for an app in `ws-2`
-- **THEN** the response is 403 `workspace_not_granted`
+- **THEN** the response is 403 `workspace_not_granted`, before the operation's own role or permission checks and without asking the client to sign in again
 - **AND** workspace and app discovery list only `ws-1` and its apps
 
 #### Scenario: Sign-in for every workspace
@@ -128,7 +130,7 @@ A `dfoa_` credential issued when an account signs an MCP client in to this surfa
 
 #### Scenario: Operation that needs the full scope
 
-- **GIVEN** a sign-in approved for `openapi:write`
+- **GIVEN** a sign-in approved for `openapi:read`, or for `openapi:write`
 - **WHEN** it calls an operation that requires `full`, such as ending one of the account's sessions
 - **THEN** the response is 403 `insufficient_scope` without a `WWW-Authenticate` header, because signing in again cannot grant it
 

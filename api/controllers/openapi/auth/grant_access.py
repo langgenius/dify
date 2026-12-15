@@ -22,7 +22,8 @@ from services.openapi_resource.grant_policy import (
     GrantLimits,
     GrantScopeInsufficientError,
     GrantWorkspaceNotReachedError,
-    authorize_grant,
+    check_grant_scopes,
+    grant_workspaces,
 )
 from services.openapi_resource.profile import OPENAPI_RESOURCE
 
@@ -78,8 +79,12 @@ class InsufficientGrantScope(Forbidden):
         return [*super().get_headers(environ, scope), *self._challenge.items()]
 
 
-class CheckGrant(Requirement):
-    """Hold a grant-bound bearer to what ``authorize_grant`` allows, and narrow its workspace listings."""
+class CheckGrantWorkspace(Requirement):
+    """Hold a grant-bound bearer to the workspaces its grant reaches, and narrow its workspace listings.
+
+    Ranked early, so ``workspace_not_granted`` answers before the route's own checks and before any
+    prompt to sign in again, which could not lift it.
+    """
 
     rank = Rank.EARLY
 
@@ -89,13 +94,30 @@ class CheckGrant(Requirement):
         if grant is None:
             return
         try:
-            ctx.personal_workspace_ids = authorize_grant(
-                grant, needed=ctx.grant_scopes, addressed_workspace_id=lambda: _addressed_workspace_id(ctx)
+            ctx.personal_workspace_ids = grant_workspaces(
+                grant, addressed_workspace_id=lambda: _addressed_workspace_id(ctx)
             )
-        except GrantScopeInsufficientError:
-            raise InsufficientGrantScope() from None
         except GrantWorkspaceNotReachedError:
             raise Forbidden(_WORKSPACE_NOT_GRANTED) from None
+
+
+class CheckGrantScope(Requirement):
+    """Hold a grant-bound bearer to the access its grant was approved for.
+
+    It keeps the default rank, so it runs after the route's own checks: a sign-in is asked to sign in
+    again for write access only when write access is all it lacks, never on a route that needs ``full``
+    or that its role refuses. Checks that spend a budget rank after it, so a refused request spends none.
+    """
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        grant = subject.auth.grant
+        if grant is None:
+            return
+        try:
+            check_grant_scopes(grant, needed=ctx.grant_scopes)
+        except GrantScopeInsufficientError:
+            raise InsufficientGrantScope() from None
 
 
 def _addressed_workspace_id(ctx: Context) -> str | None:

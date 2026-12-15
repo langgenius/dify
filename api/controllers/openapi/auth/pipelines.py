@@ -15,7 +15,7 @@ from controllers.openapi._catalog import CATALOG_HEADER, current_catalog
 from controllers.openapi._errors import CatalogStale
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext, reset_auth_ctx, set_auth_ctx
-from controllers.openapi.auth.grant_access import CheckGrant
+from controllers.openapi.auth.grant_access import CheckGrantScope, CheckGrantWorkspace
 from controllers.openapi.auth.loaders import load_caller
 from controllers.openapi.auth.personal_access import CheckPersonalAccess
 from controllers.openapi.auth.requirements import (
@@ -108,7 +108,13 @@ class _RequiresCurrentCatalog(Requirement):
 
 
 class AccountPipeline(Pipeline, serves=AccountSubject):
-    fixed = (_RequiresCurrentCatalog(), CheckPersonalAccess(), CheckGrant(), ResolveCaller())
+    fixed = (
+        _RequiresCurrentCatalog(),
+        CheckPersonalAccess(),
+        CheckGrantWorkspace(),
+        CheckGrantScope(),
+        ResolveCaller(),
+    )
 
 
 class ResourceAccessPipeline(Pipeline, serves=ResourceAccessSubject):

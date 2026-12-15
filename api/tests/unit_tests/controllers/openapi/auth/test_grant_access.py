@@ -10,21 +10,26 @@ from typing import Final, override
 from unittest.mock import patch
 
 import pytest
+import sqlalchemy as sa
 from flask import Flask
 from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.exceptions import Forbidden
 
 from app_factory import create_flask_app_with_configs
 from constants.oauth_bearer import Scope, TokenType
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext
+from controllers.openapi.auth.requirements import CheckKnowledgeRateLimit, Requirement
 from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import CatalogMeta, EndpointSpec, Kind
+from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import AccountRequestContext
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode, AppModelConfig
 from services.authorization_server.contracts import BearerVerifier, InvalidToken, VerifiedBearer
+from services.feature_service import FeatureService
 from services.personal_access_token_service import PersonalAccessTokenScopes
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
@@ -111,13 +116,13 @@ def test_a_read_only_grant_is_admitted_on_a_head_request(app: Flask) -> None:
 
 # spec: openapi-auth/operation-that-needs-the-full-scope
 # spec: openapi-auth/full-scope-satisfies-a-route-scope
-def test_a_grant_never_reaches_a_full_only_route_and_a_device_token_does(app: Flask) -> None:
+@pytest.mark.parametrize("scopes", [{"openapi:read"}, {"openapi:read", "openapi:write"}], ids=["read", "write"])
+def test_a_grant_never_reaches_a_full_only_route_and_a_device_token_does(app: Flask, scopes: set[str]) -> None:
+    """Signing in again with write access would not help, so no grant is asked to."""
     path = f"/openapi/v1/account/sessions/{SESSION_ID}"
-    granted = call_route(
-        app, auth=grant_auth(scopes={"openapi:read", "openapi:write"}, tenant_ids=None), method="DELETE", path=path
-    )
+    granted = call_route(app, auth=grant_auth(scopes=scopes, tenant_ids=None), method="DELETE", path=path)
     assert granted.status_code == 403
-    assert "WWW-Authenticate" not in granted.headers  # CheckScope(FULL), not CheckGrant
+    assert "WWW-Authenticate" not in granted.headers
     assert call_route(app, auth=make_auth(TokenType.OAUTH_ACCOUNT), method="DELETE", path=path).status_code == 404
 
 
@@ -228,6 +233,60 @@ def test_a_read_only_grant_is_refused_a_write_op_that_declares_read(app: Flask) 
     assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
 
 
+FENCED: Final = "/fenced"
+_ROUTE_REFUSAL: Final = "refused by the route"
+
+
+class _RouteRefuses(Requirement):
+    """Stands for a route's own refusal, such as a role or RBAC check."""
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        raise Forbidden(_ROUTE_REFUSAL)
+
+
+def _fenced(*, ctx: Context, workspace_id: str) -> dict[str, str]:
+    return {"workspace_id": workspace_id, "request_id": ctx.request_id}
+
+
+def _mount(app: Flask, *requirements: Requirement) -> None:
+    spec = EndpointSpec(
+        requirements=requirements, catalog=CatalogMeta(op="test.fenced", kind=Kind.OBJECT, summary="fenced")
+    )
+    app.add_url_rule(f"{FENCED}/<workspace_id>", "fenced", subject_router.guard(spec)(_fenced), methods=["DELETE"])
+
+
+@pytest.mark.parametrize("scopes", [{"openapi:read"}, {"openapi:read", "openapi:write"}], ids=["read", "write"])
+# spec: openapi-auth/sign-in-for-one-workspace
+def test_a_workspace_the_grant_does_not_reach_is_refused_before_the_routes_own_checks(
+    app: Flask, scopes: set[str]
+) -> None:
+    """Neither the route's refusal nor a prompt for write access hides that the grant does not reach it."""
+    _mount(app, _RouteRefuses())
+    auth = grant_auth(scopes=scopes, tenant_ids={TENANT_ID})
+    response = call_route(app, auth=auth, method="DELETE", path=f"{FENCED}/{OTHER_TENANT_ID}")
+    assert response.status_code == 403
+    assert "workspace_not_granted" in response.get_data(as_text=True)
+    assert "WWW-Authenticate" not in response.headers
+
+
+# spec: openapi-auth/read-only-sign-in-calls-a-write-operation
+def test_a_write_refused_for_its_grant_spends_no_knowledge_rate_limit(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spent: list[str] = []
+    monkeypatch.setattr(FeatureService, "has_knowledge_subscription_limits", staticmethod(lambda: True))
+    monkeypatch.setattr("controllers.openapi.auth.requirements.enforce_knowledge_rate_limit", spent.append)
+    _mount(app, CheckKnowledgeRateLimit())
+    auth = grant_auth(scopes={"openapi:read"}, tenant_ids={TENANT_ID})
+
+    response = call_route(app, auth=auth, method="DELETE", path=f"{FENCED}/{TENANT_ID}")
+
+    assert response.status_code == 403
+    assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
+    assert spent == []
+
+
 @pytest.fixture
 def secret_ops(
     member_of_two: Flask,
@@ -336,11 +395,21 @@ def test_consenting_to_write_is_what_lets_a_signed_in_token_write(
         assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
 
 
+def _set_member_role(session: Session, world: World, role: TenantAccountRole) -> None:
+    session.execute(
+        sa.update(TenantAccountJoin)
+        .where(TenantAccountJoin.tenant_id == world.tenant, TenantAccountJoin.account_id == world.member)
+        .values(role=role)
+    )
+    session.commit()
+
+
 # spec: openapi-auth/read-only-sign-in-calls-a-write-operation-over-mcp
 def test_a_read_only_sign_in_is_asked_to_sign_in_for_write_over_mcp(
     app: Flask, world: World, sqlite_session: Session
 ) -> None:
     persist(sqlite_session, make_app(app_id=APP_IN_FIRST, tenant_id=world.tenant))
+    _set_member_role(sqlite_session, world, TenantAccountRole.EDITOR)
     flow = authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL, scopes=["openapi:read"])
     headers = bearer(exchange(world, flow).access_token)
     call = _tool_call("dify_read", "get.app_api_key", {"app_id": APP_IN_FIRST})
@@ -354,6 +423,22 @@ def test_a_read_only_sign_in_is_asked_to_sign_in_for_write_over_mcp(
     assert 'error="insufficient_scope"' in challenge
     assert 'scope="openapi:write"' in challenge
     assert challenge == direct.headers["WWW-Authenticate"]
+
+
+# spec: openapi-auth/read-only-sign-in-calls-a-write-operation
+def test_a_read_only_sign_in_the_route_refuses_anyway_is_not_asked_to_sign_in_again(
+    app: Flask, world: World, sqlite_session: Session
+) -> None:
+    """A normal member may not read API keys, so write access would not help."""
+    persist(sqlite_session, make_app(app_id=APP_IN_FIRST, tenant_id=world.tenant))
+    flow = authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL, scopes=["openapi:read"])
+
+    direct = app.test_client().get(
+        f"/openapi/v1/apps/{APP_IN_FIRST}/api-keys", headers=bearer(exchange(world, flow).access_token)
+    )
+
+    assert direct.status_code == 403
+    assert "WWW-Authenticate" not in direct.headers
 
 
 # spec: openapi-auth/sign-in-for-one-workspace
