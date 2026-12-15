@@ -26,6 +26,10 @@ class DatasetMemberAccessUnavailableError(RuntimeError):
     """RBAC answered without the whitelist of a requested dataset."""
 
 
+class DatasetMemberNotInWorkspaceError(ValueError):
+    """The request would add accounts that are not members of the dataset's workspace."""
+
+
 @dataclass(frozen=True)
 class DatasetMemberAccess:
     """Who may reach a dataset, as the dataset API states it.

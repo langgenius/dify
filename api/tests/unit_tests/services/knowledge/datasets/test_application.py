@@ -24,6 +24,7 @@ from services.knowledge.datasets.member_access import (
     DatasetMemberAccess,
     DatasetMemberAccessRequiresRBACError,
     DatasetMemberAccessUnavailableError,
+    DatasetMemberNotInWorkspaceError,
     DatasetWhitelist,
 )
 from services.knowledge.datasets.retrieval import retrieval_methods
@@ -92,7 +93,9 @@ def cleanup_records() -> list[DatasetCleanupRecord]:
 
 @pytest.fixture
 def member_access() -> Mock:
-    return create_autospec(DatasetMemberAccessGateway, instance=True, spec_set=True)
+    gateway = create_autospec(DatasetMemberAccessGateway, instance=True, spec_set=True)
+    gateway.non_members.return_value = ()
+    return gateway
 
 
 @pytest.fixture
@@ -505,6 +508,7 @@ def test_replace_member_access_applies_the_plan_in_order(
     access.require_accessible.assert_called_once_with(CONTEXT, "dataset")
     assert member_access.mock_calls == [
         call.whitelists(CONTEXT, ["dataset"]),
+        call.non_members(CONTEXT, ("c",)),
         call.include_workspace_members(CONTEXT, "dataset", enabled=False),
         call.remove_member(CONTEXT, "dataset", "a"),
         call.add_member(CONTEXT, "dataset", "c"),
@@ -522,6 +526,24 @@ def test_replace_member_access_keeps_owners_when_restricting_to_only_me(
     service.replace_member_access(CONTEXT, dataset_id="dataset", access=DatasetMemberAccess(PermissionEnum.ONLY_ME, ()))
 
     member_access.remove_member.assert_called_once_with(CONTEXT, "dataset", "a")
+    member_access.add_member.assert_not_called()
+
+
+def test_replace_member_access_rejects_outsiders_before_any_write(
+    service: DatasetApplicationService, operations: Mock, member_access: Mock
+) -> None:
+    _owned_dataset(operations)
+    member_access.whitelists.return_value = {"dataset": DatasetWhitelist(True, ("creator", "maintainer", "a"), ())}
+    member_access.non_members.return_value = ("stranger",)
+
+    with pytest.raises(DatasetMemberNotInWorkspaceError, match="stranger"):
+        service.replace_member_access(
+            CONTEXT, dataset_id="dataset", access=DatasetMemberAccess(PermissionEnum.PARTIAL_TEAM, ("a", "stranger"))
+        )
+
+    member_access.non_members.assert_called_once_with(CONTEXT, ("stranger",))
+    member_access.include_workspace_members.assert_not_called()
+    member_access.remove_member.assert_not_called()
     member_access.add_member.assert_not_called()
 
 

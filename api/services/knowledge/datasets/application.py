@@ -31,6 +31,7 @@ from services.knowledge.datasets.member_access import (
     DatasetMemberAccess,
     DatasetMemberAccessRequiresRBACError,
     DatasetMemberAccessUnavailableError,
+    DatasetMemberNotInWorkspaceError,
     DatasetWhitelist,
     plan_whitelist_change,
     read_member_access,
@@ -92,6 +93,7 @@ class DatasetMemberAccessGateway(Protocol):
     def include_workspace_members(self, context: RequestContext, dataset_id: str, *, enabled: bool) -> None: ...
     def add_member(self, context: RequestContext, dataset_id: str, account_id: str) -> None: ...
     def remove_member(self, context: RequestContext, dataset_id: str, account_id: str) -> None: ...
+    def non_members(self, context: RequestContext, account_ids: Sequence[str]) -> tuple[str, ...]: ...
 
 
 class DatasetModelConfigurationGateway(Protocol):
@@ -334,6 +336,7 @@ class DatasetApplicationService:
         Preconditions: RBAC is on and the caller passed the endpoint's access-config check.
         Postconditions: the returned value is the whitelist read back after the writes; the
         dataset's creator, maintainer and locked accounts stay listed.
+        Accounts the change would add must be workspace members; this is checked before any write.
         The writes are separate RBAC calls with no shared transaction. A failure midway
         leaves part of the change applied; repeating the request converges.
         """
@@ -341,6 +344,9 @@ class DatasetApplicationService:
         owner_ids = _owner_ids(self._operations.get_dataset(context, self._dataset(context, dataset_id)))
         current = self._whitelists(context, [dataset_id])[dataset_id]
         change = plan_whitelist_change(current, access, owner_ids=owner_ids)
+        outsiders = self._member_access.non_members(context, change.add_ids)
+        if outsiders:
+            raise DatasetMemberNotInWorkspaceError(f"Accounts {list(outsiders)} are not members of this workspace.")
         self._member_access.include_workspace_members(context, dataset_id, enabled=change.includes_workspace_members)
         for account_id in change.remove_ids:
             self._member_access.remove_member(context, dataset_id, account_id)

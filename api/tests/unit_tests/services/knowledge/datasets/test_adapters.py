@@ -49,6 +49,7 @@ from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge.dataset_repository import (
     SQLAlchemyDatasetRepository,
 )
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.dataset_knowledge_fs_upgrade_service import KnowledgeFSUpgradeModelPreferences
 from services.enterprise import rbac_service
 from services.enterprise.base import EnterpriseRequest
@@ -327,7 +328,9 @@ def service(
         mutations=mutations,
         models=model_configuration,
         cleanup_dataset=cleanup_dataset,
-        member_access=RBACDatasetMemberAccess(create_autospec(ResourceAccessService, instance=True)),
+        member_access=RBACDatasetMemberAccess(
+            create_autospec(ResourceAccessService, instance=True), create_autospec(WorkspaceRepository, instance=True)
+        ),
         rbac_enabled=False,
         service_api_url="",
         vector_store="milvus",
@@ -1775,7 +1778,7 @@ def test_rbac_member_access_reads_dataset_whitelists(monkeypatch: pytest.MonkeyP
 def test_rbac_member_access_adds_with_the_default_policy_and_removes_with_none() -> None:
     resources = create_autospec(ResourceAccessService, instance=True)
     context = RequestContext("request", None, "actor", "tenant")
-    gateway = RBACDatasetMemberAccess(resources)
+    gateway = RBACDatasetMemberAccess(resources, create_autospec(WorkspaceRepository, instance=True))
 
     gateway.add_member(context, "ds-1", "a")
     gateway.remove_member(context, "ds-1", "b")
@@ -1786,3 +1789,24 @@ def test_rbac_member_access_adds_with_the_default_policy_and_removes_with_none()
     assert removed.model_dump(exclude_unset=True) == {"access_policy_ids": []}
     [toggle] = resources.replace_whitelist.call_args_list
     assert toggle.args[3].automatic_include_workspace_members is True
+
+
+def test_rbac_member_access_lists_requested_accounts_outside_the_workspace(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                TenantAccountJoin(tenant_id="tenant", account_id="member", role=TenantAccountRole.NORMAL),
+                TenantAccountJoin(tenant_id="other", account_id="foreign", role=TenantAccountRole.NORMAL),
+            ]
+        )
+    gateway = RBACDatasetMemberAccess(
+        create_autospec(ResourceAccessService, instance=True), WorkspaceRepository(sqlite_session_factory)
+    )
+
+    context = RequestContext("request", None, "actor", "tenant")
+
+    outsiders = gateway.non_members(context, ["member", "foreign", "missing"])
+
+    assert outsiders == ("foreign", "missing")

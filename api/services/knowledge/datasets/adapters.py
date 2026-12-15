@@ -1,7 +1,7 @@
 """Session-owning dataset administration adapters."""
 
 import datetime
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from sqlalchemy import select
@@ -32,6 +32,7 @@ from repositories.knowledge.document_query_repository import (
     get_error_documents,
     list_dataset_documents,
 )
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.app.query_service import RelatedApps
 from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeModelPreferences,
@@ -399,8 +400,9 @@ class SQLAlchemyDatasetOperations:
 class RBACDatasetMemberAccess:
     """Dataset whitelists in the RBAC service, written through the console's resource-access service."""
 
-    def __init__(self, resources: ResourceAccessService) -> None:
+    def __init__(self, resources: ResourceAccessService, workspaces: WorkspaceRepository) -> None:
         self._resources = resources
+        self._workspaces = workspaces
 
     @staticmethod
     def whitelists(context: RequestContext, dataset_ids: list[str]) -> Mapping[str, DatasetWhitelist]:
@@ -431,6 +433,13 @@ class RBACDatasetMemberAccess:
             dataset_id,
             rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=enabled),
             language=None,
+        )
+
+    def non_members(self, context: RequestContext, account_ids: Sequence[str]) -> tuple[str, ...]:
+        return tuple(
+            account_id
+            for account_id in account_ids
+            if self._workspaces.member_role(context.active_workspace_id, account_id) is None
         )
 
     def add_member(self, context: RequestContext, dataset_id: str, account_id: str) -> None:

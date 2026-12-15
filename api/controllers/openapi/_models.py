@@ -1951,7 +1951,8 @@ class DatasetAccessPayload(BaseModel):
     partial_member_list: list[DatasetPartialMemberPayload] = Field(
         default_factory=list,
         description="Members who may reach the knowledge base; required exactly when `permission` is "
-        "`partial_members`. Members already listed keep their access policies; new ones get the default policy.",
+        "`partial_members`. Members already listed keep their access policies; new ones get the default policy "
+        "and must belong to the workspace.",
     )
 
     @model_validator(mode="after")

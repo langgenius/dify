@@ -258,7 +258,7 @@ def build_knowledge_services(
         models=model_configuration,
         operations=dataset_operations,
         cleanup_dataset=dispatch_dataset_cleanup,
-        member_access=RBACDatasetMemberAccess(rbac_resources),
+        member_access=RBACDatasetMemberAccess(rbac_resources, workspaces),
         rbac_enabled=dify_config.RBAC_ENABLED,
         service_api_url=dify_config.SERVICE_API_URL,
         vector_store=dify_config.VECTOR_STORE,

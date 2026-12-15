@@ -3877,7 +3877,7 @@ Workspace owners and admins reach every knowledge base, and its creator always k
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| partial_member_list | [ [DatasetPartialMemberPayload](#datasetpartialmemberpayload) ] | Members who may reach the knowledge base; required exactly when `permission` is `partial_members`. Members already listed keep their access policies; new ones get the default policy. | No |
+| partial_member_list | [ [DatasetPartialMemberPayload](#datasetpartialmemberpayload) ] | Members who may reach the knowledge base; required exactly when `permission` is `partial_members`. Members already listed keep their access policies; new ones get the default policy and must belong to the workspace. | No |
 | permission | [DatasetPermission](#datasetpermission) |  | Yes |
 
 #### DatasetAccessResponse
