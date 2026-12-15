@@ -7,6 +7,7 @@ import { useReactFlow } from 'reactflow'
 import {
   createEdge,
   createNode,
+  createNodeTracing,
   createStartNode,
 } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowHook as renderHook } from '@/app/components/workflow/__tests__/workflow-test-env'
@@ -22,6 +23,7 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleClient } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
+import { route, setupFakeApi, sseResponse } from '@/test/fake-api'
 import useOneStepRun from '../use-one-step-run'
 
 const mockHitlIm = vi.hoisted(() => ({ enabled: true }))
@@ -502,6 +504,85 @@ describe('useOneStepRun single-run input vars', () => {
         enabled
           ? { isValid: true, errorMessage: '' }
           : { isValid: false, errorMessage: 'workflow.nodes.humanInputV2.disabled' },
+      )
+    },
+  )
+})
+
+describe('useOneStepRun container single run (issue #46165)', () => {
+  const fake = setupFakeApi({})
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/app/app-id/workflow')
+  })
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await act(async () => toast.dismiss())
+  })
+
+  it.each([BlockEnum.Iteration, BlockEnum.Loop])(
+    'records the completion event in the %s single-run trace',
+    async (type) => {
+      const started = createNodeTracing({
+        id: 'container-execution',
+        node_id: 'if-else-node',
+        node_type: type,
+        status: NodeRunningStatus.Running,
+      })
+      const child = createNodeTracing({
+        id: 'child-execution',
+        node_id: 'child-node',
+        status: NodeRunningStatus.Succeeded,
+        execution_metadata: {
+          total_tokens: 0,
+          total_price: 0,
+          currency: 'USD',
+          ...(type === BlockEnum.Iteration
+            ? { iteration_id: 'if-else-node', iteration_index: 0 }
+            : { loop_id: 'if-else-node', loop_index: 0 }),
+        },
+      })
+      const completed = {
+        ...started,
+        status: NodeRunningStatus.Succeeded,
+        elapsed_time: 1.25,
+        outputs: { output: ['done'] },
+      }
+      fake.use({
+        routes: [
+          route('POST', 'console', `/apps/:appId/workflows/draft/${type}/nodes/:nodeId/run`, () =>
+            sseResponse([
+              { event: `${type}_started`, data: started },
+              { event: 'node_started', data: child },
+              { event: 'node_finished', data: child },
+              { event: `${type}_completed`, data: completed },
+              { event: 'workflow_finished', data: { created_by: { name: 'Tester' } } },
+            ]),
+          ),
+        ],
+      })
+      const { result } = renderUseOneStepRun(type)
+
+      await act(async () => result.current.handleRun({}))
+
+      await waitFor(() =>
+        expect(
+          type === BlockEnum.Iteration
+            ? result.current.iterationRunResult
+            : result.current.loopRunResult,
+        ).toHaveLength(2),
+      )
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)))
+      const trace =
+        type === BlockEnum.Iteration
+          ? result.current.iterationRunResult
+          : result.current.loopRunResult
+      expect(trace[0]).toEqual(
+        expect.objectContaining({
+          id: started.id,
+          status: completed.status,
+          elapsed_time: completed.elapsed_time,
+          outputs: completed.outputs,
+        }),
       )
     },
   )

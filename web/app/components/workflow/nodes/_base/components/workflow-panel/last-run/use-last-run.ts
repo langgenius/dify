@@ -3,6 +3,7 @@ import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/c
 import type { Params as OneStepRunParams } from '@/app/components/workflow/nodes/_base/hooks/use-one-step-run'
 // import
 import type { CommonNodeType, ValueSelector } from '@/app/components/workflow/types'
+import type { NodeTracing } from '@/types/workflow'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useStoreApi } from 'reactflow'
@@ -244,7 +245,6 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
     checkValid,
   } = oneStepRunRes
 
-  const nodeInfo = runResult
   const useSingleRunFormParams = externalScope
     ? getExternalAgentSingleRunFormParams
     : isNativeAgent
@@ -264,6 +264,13 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
     iterationRunResult,
     loopRunResult,
   })
+  // Iteration and Loop single runs collect their child executions in
+  // iterationRunResult/loopRunResult. Their form params fold those children into
+  // nodeInfo.details, which Last Run needs to offer the child logs (issue #46165).
+  // Other nodes keep the raw single-run result.
+  const containerNodeInfo = (singleRunParams as { nodeInfo?: NodeTracing | null }).nodeInfo
+  const nodeInfo =
+    (isIterationNode || isLoopNode) && containerNodeInfo ? containerNodeInfo : runResult
 
   const toSubmitData = useCallback(
     (data: Record<string, any>) => {

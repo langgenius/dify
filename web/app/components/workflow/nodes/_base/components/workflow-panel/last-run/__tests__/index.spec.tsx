@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowComponent as render } from '@/app/components/workflow/__tests__/workflow-test-env'
-import { NodeRunningStatus } from '@/app/components/workflow/types'
+import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { createHttpError } from '@/service/http-error'
@@ -208,3 +208,47 @@ it('keeps a blocked missing-run action keyboard accessible and restores running 
   await user.click(configuredAction)
   expect(props.onSingleRunClicked).toHaveBeenCalledOnce()
 })
+
+it.each([BlockEnum.Iteration, BlockEnum.Loop])(
+  'opens child logs for a completed %s single run (issue #46165)',
+  async (nodeType) => {
+    const user = userEvent.setup()
+    const onShowDetails = vi.fn()
+    const details = [[createNodeTracing({ id: 'child-execution' })]]
+    const durationMap = { 0: 1.25 }
+    lastRun.mockResolvedValue({
+      ...result,
+      node_id: 'node-1',
+      node_type: nodeType,
+      status: NodeRunningStatus.Succeeded,
+    })
+    setup({
+      runningStatus: NodeRunningStatus.Succeeded,
+      nodeInfo: createNodeTracing({
+        node_id: 'node-1',
+        node_type: nodeType,
+        status: NodeRunningStatus.Succeeded,
+        details,
+        execution_metadata: {
+          total_tokens: 0,
+          total_price: 0,
+          currency: 'USD',
+          ...(nodeType === BlockEnum.Iteration
+            ? { iteration_duration_map: durationMap }
+            : { loop_duration_map: durationMap }),
+        },
+      }),
+      handleShowIterationResultList: onShowDetails,
+      handleShowLoopResultList: onShowDetails,
+    })
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: new RegExp(`nodes\\.${nodeType}\\.${nodeType}s`),
+      }),
+    )
+    const expectedArgs =
+      nodeType === BlockEnum.Iteration ? [details, durationMap] : [details, durationMap, {}]
+    expect(onShowDetails).toHaveBeenCalledExactlyOnceWith(...expectedArgs)
+  },
+)
