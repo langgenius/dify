@@ -1,3 +1,4 @@
+import type { TooltipChangeEventDetails } from '@langgenius/dify-ui/tooltip'
 import type { AriaAttributes, ReactElement, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -10,12 +11,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useLayoutEffect, useRef } from 'react'
-import {
-  logDetailTriggerProps,
-  logDetailTriggerSelector,
-  showOnlyWhenTruncated,
-} from './log-table-utils'
-import { LogTruncatedText } from './log-truncated-text'
+import { logDetailTriggerProps, logDetailTriggerSelector } from './log-detail-trigger'
 
 type LogTableProps = {
   label: string
@@ -94,6 +90,12 @@ export function LogColumnHeader({
   )
 }
 
+// Measure on demand so column resizing never leaves a stale overflow flag.
+function showOnlyWhenTruncated(open: boolean, details: TooltipChangeEventDetails) {
+  const { trigger } = details
+  if (open && trigger && trigger.scrollWidth <= trigger.clientWidth) details.cancel()
+}
+
 type LogCellTextProps = {
   value?: string | number | null
   className?: string
@@ -104,7 +106,16 @@ export function LogCellText({ value, className }: LogCellTextProps) {
   if (typeof value === 'number')
     return className ? <span className={className}>{value}</span> : value
 
-  return <LogTruncatedText value={value} className={className} />
+  return (
+    <Tooltip onOpenChange={showOnlyWhenTruncated}>
+      <TooltipTrigger
+        render={<span className={cn('block min-w-0 truncate', className)}>{value}</span>}
+      />
+      <TooltipContent>
+        <div className="max-h-[50dvh] overflow-y-auto wrap-anywhere">{value}</div>
+      </TooltipContent>
+    </Tooltip>
+  )
 }
 
 type LogTitleButtonProps = {

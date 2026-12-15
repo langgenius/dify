@@ -19,6 +19,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EmptyElement from '@/app/components/app/log/empty-element'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { logDetailTriggerProps } from '@/features/logs/log-detail-trigger'
 import { LogRunStatus } from '@/features/logs/log-run-status'
 import {
   LogCellPlaceholder,
@@ -29,7 +30,6 @@ import {
   LogTableRow,
 } from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
-import { logDetailTriggerProps } from '@/features/logs/log-table-utils'
 import useTimestamp from '@/hooks/use-timestamp'
 import DetailPanel from './detail'
 import { getWorkflowLogIdentity } from './log-filters'
