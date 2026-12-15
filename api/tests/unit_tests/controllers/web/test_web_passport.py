@@ -190,3 +190,139 @@ class TestPassportResource:
         with app.test_request_context("/passport", headers={"X-App-Code": "code1"}):
             with pytest.raises(NotFound):
                 PassportResource().get()
+
+
+# ---------------------------------------------------------------------------
+# PassportResource.get with web app access control on
+# ---------------------------------------------------------------------------
+class TestPassportResourceWebAppAuth:
+    FOREIGN_BEARER = {"X-App-Code": "code1", "Authorization": "Bearer proxy-token"}
+
+    @pytest.mark.parametrize(
+        "verify_result",
+        [Unauthorized("Invalid token."), {"token_source": "other"}],
+        ids=["unverifiable-token", "wrong-source-token"],
+    )
+    @patch("controllers.web.passport.WebAppAuthService.get_app_auth_type", return_value=WebAppAuthType.PUBLIC)
+    @patch("controllers.web.passport.PassportService")
+    @patch("controllers.web.passport.db")
+    @patch("controllers.web.passport.FeatureService.get_system_features")
+    def test_public_app_ignores_foreign_bearer_token(
+        self,
+        mock_features: MagicMock,
+        mock_db: MagicMock,
+        mock_passport_cls: MagicMock,
+        mock_auth_type: MagicMock,
+        verify_result: object,
+        app: Flask,
+    ) -> None:
+        mock_features.return_value = SimpleNamespace(webapp_auth=SimpleNamespace(enabled=True))
+        site = SimpleNamespace(app_id="app-1", code="code1")
+        app_model = SimpleNamespace(id="app-1", status="normal", enable_site=True, tenant_id="t1")
+        existing_user = SimpleNamespace(id="eu-1", session_id="sess-1")
+        mock_db.session.scalar.side_effect = [site, app_model, existing_user]
+        if isinstance(verify_result, Exception):
+            mock_passport_cls.return_value.verify.side_effect = verify_result
+        else:
+            mock_passport_cls.return_value.verify.return_value = verify_result
+        mock_passport_cls.return_value.issue.return_value = "issued-token"
+
+        with app.test_request_context("/passport?user_id=sess-1", headers=self.FOREIGN_BEARER):
+            response = PassportResource().get()
+
+        assert response.get_json()["access_token"] == "issued-token"
+        mock_auth_type.assert_called_once_with(app_code="code1")
+        mock_passport_cls.return_value.verify.assert_not_called()
+        assert mock_passport_cls.return_value.issue.call_args.args[0]["end_user_id"] == "eu-1"
+
+    @pytest.mark.parametrize("auth_type", [WebAppAuthType.INTERNAL, WebAppAuthType.EXTERNAL])
+    @patch("controllers.web.passport.exchange_token_for_existing_web_user")
+    @patch("controllers.web.passport.WebAppAuthService.get_app_auth_type")
+    @patch("controllers.web.passport.PassportService")
+    @patch("controllers.web.passport.FeatureService.get_system_features")
+    def test_private_app_rejects_unverifiable_bearer_token(
+        self,
+        mock_features: MagicMock,
+        mock_passport_cls: MagicMock,
+        mock_auth_type: MagicMock,
+        mock_exchange: MagicMock,
+        auth_type: WebAppAuthType,
+        app: Flask,
+    ) -> None:
+        mock_features.return_value = SimpleNamespace(webapp_auth=SimpleNamespace(enabled=True))
+        mock_auth_type.return_value = auth_type
+        mock_passport_cls.return_value.verify.side_effect = Unauthorized("Invalid token.")
+
+        with app.test_request_context("/passport", headers=self.FOREIGN_BEARER):
+            with pytest.raises(Unauthorized, match="Invalid token"):
+                PassportResource().get()
+
+        mock_passport_cls.return_value.verify.assert_called_once_with("proxy-token")
+        mock_passport_cls.return_value.issue.assert_not_called()
+        mock_exchange.assert_not_called()
+
+    @pytest.mark.parametrize("auth_type", [WebAppAuthType.INTERNAL, WebAppAuthType.EXTERNAL])
+    @patch("controllers.web.passport.exchange_token_for_existing_web_user")
+    @patch("controllers.web.passport.WebAppAuthService.get_app_auth_type")
+    @patch("controllers.web.passport.PassportService")
+    @patch("controllers.web.passport.FeatureService.get_system_features")
+    def test_private_app_rejects_wrong_source_token(
+        self,
+        mock_features: MagicMock,
+        mock_passport_cls: MagicMock,
+        mock_auth_type: MagicMock,
+        mock_exchange: MagicMock,
+        auth_type: WebAppAuthType,
+        app: Flask,
+    ) -> None:
+        mock_features.return_value = SimpleNamespace(webapp_auth=SimpleNamespace(enabled=True))
+        mock_auth_type.return_value = auth_type
+        mock_passport_cls.return_value.verify.return_value = {"token_source": "other"}
+
+        with app.test_request_context("/passport", headers=self.FOREIGN_BEARER):
+            with pytest.raises(Unauthorized, match="token source"):
+                PassportResource().get()
+
+        mock_exchange.assert_not_called()
+
+    @pytest.mark.parametrize("auth_type", [WebAppAuthType.INTERNAL, WebAppAuthType.EXTERNAL])
+    @patch("controllers.web.passport.WebAppAuthService.get_app_auth_type")
+    @patch("controllers.web.passport.FeatureService.get_system_features")
+    def test_private_app_requires_login_without_token(
+        self,
+        mock_features: MagicMock,
+        mock_auth_type: MagicMock,
+        auth_type: WebAppAuthType,
+        app: Flask,
+    ) -> None:
+        mock_features.return_value = SimpleNamespace(webapp_auth=SimpleNamespace(enabled=True))
+        mock_auth_type.return_value = auth_type
+
+        with app.test_request_context("/passport", headers={"X-App-Code": "code1"}):
+            with pytest.raises(WebAppAuthRequiredError):
+                PassportResource().get()
+
+    @patch("controllers.web.passport.exchange_token_for_existing_web_user")
+    @patch("controllers.web.passport.WebAppAuthService.get_app_auth_type", return_value=WebAppAuthType.INTERNAL)
+    @patch("controllers.web.passport.PassportService")
+    @patch("controllers.web.passport.FeatureService.get_system_features")
+    def test_private_app_exchanges_valid_login_token(
+        self,
+        mock_features: MagicMock,
+        mock_passport_cls: MagicMock,
+        mock_auth_type: MagicMock,
+        mock_exchange: MagicMock,
+        app: Flask,
+    ) -> None:
+        mock_features.return_value = SimpleNamespace(webapp_auth=SimpleNamespace(enabled=True))
+        decoded = {"token_source": "webapp_login_token", "user_id": "u1"}
+        mock_passport_cls.return_value.verify.return_value = decoded
+        mock_exchange.return_value = "exchanged"
+
+        with app.test_request_context("/passport", headers={"X-App-Code": "code1", "Authorization": "Bearer login"}):
+            assert PassportResource().get() == "exchanged"
+
+        mock_auth_type.assert_called_once_with(app_code="code1")
+        mock_exchange.assert_called_once_with(
+            app_code="code1", enterprise_user_decoded=decoded, auth_type=WebAppAuthType.INTERNAL
+        )

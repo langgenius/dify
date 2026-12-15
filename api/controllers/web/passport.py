@@ -39,9 +39,10 @@ class PassportResource(Resource):
         if app_code is None:
             raise Unauthorized("X-App-Code header is missing.")
         if system_features.webapp_auth.enabled:
-            enterprise_user_decoded = decode_enterprise_webapp_user_id(access_token)
             app_auth_type = WebAppAuthService.get_app_auth_type(app_code=app_code)
+            # Public apps never use the login token, so a foreign Authorization header must not block them.
             if app_auth_type != WebAppAuthType.PUBLIC:
+                enterprise_user_decoded = decode_enterprise_webapp_user_id(access_token)
                 if not enterprise_user_decoded:
                     raise WebAppAuthRequiredError()
                 return exchange_token_for_existing_web_user(
