@@ -336,10 +336,10 @@ def cloud_edition_billing_knowledge_limit_check[**P, R](
     return interceptor
 
 
-def check_knowledge_rate_limit() -> None:
+def check_knowledge_rate_limit(enforce: Callable[[str], None] = enforce_knowledge_rate_limit) -> None:
     _, current_tenant_id = current_account_with_tenant()
     try:
-        enforce_knowledge_rate_limit(current_tenant_id)
+        enforce(current_tenant_id)
     except KnowledgeRateLimitExceededError as error:
         abort(403, str(error))
 
