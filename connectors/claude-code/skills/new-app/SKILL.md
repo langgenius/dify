@@ -1,6 +1,6 @@
 ---
 name: new-app
-description: "Turn a plain-language description into a working, tested Dify app (Workflow or Chatflow) in the user's workspace, end to end and without opening the Dify console: spec, build, import, draft tests, then publish, web app link and API key on the user's yes. Works on Dify Cloud and self-hosted. Use when the user runs /dify:new-app, or asks to build, create or prototype an AI app, chatbot, agent, RAG / knowledge-base Q&A, or automation workflow on Dify."
+description: "Turn a plain-language description into a working, tested Dify app (Workflow or Chatflow) in the user's workspace, end to end and without opening the Dify console: spec, build, import, draft tests, then publish and web app link on the user's yes. Works on Dify Cloud and self-hosted. Use when the user runs /dify:new-app, or asks to build, create or prototype an AI app, chatbot, agent, RAG / knowledge-base Q&A, or automation workflow on Dify."
 argument-hint: '<what the app should do>'
 ---
 
@@ -8,7 +8,7 @@ argument-hint: '<what the app should do>'
 
 **In Codex**, read [`../setup/references/codex.md`](../setup/references/codex.md) first: it says how to find the plugin folder and what differs. In Claude Code, skip it.
 
-Goal: the user describes what they need and ends up with a Dify app that is built in their workspace, has passed real test cases, and, on their yes, is published with a web link and an API key. The user never has to open the Dify console.
+Goal: the user describes what they need and ends up with a Dify app that is built in their workspace, has passed real test cases, and, on their yes, is published with a web link. The user never has to open the Dify console.
 
 The user's request: $ARGUMENTS
 
@@ -23,8 +23,6 @@ If there can be no connection (the server has no official API, `path` is `upgrad
 **If the sign-in stops working partway** (`auth_expired`, `not_logged_in` or HTTP 401 from any command), stop there. Do not retry with another account, token or workspace, and do not report it as a network or permission problem. Tell the user their Dify sign-in has expired, run the `setup` skill to sign in again to the same server, then continue from the step that failed: the spec, plan and files in the app folder are kept. A `403` or `access_denied` is a permission, plan or access setting, not the sign-in: report it as it is (the cases below say how).
 
 **App name:** propose a short English name (for example `feedback-sentiment`) even when the user writes in another language, and put the native-language title in the description. Dify turns the app name into the tool name when the app is later connected through MCP (`/dify:connect-app`), and non-Latin characters become underscores there.
-
-Below, `dify_api` means `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/dify_api.py"`. On Windows use the Python command the `setup` skill found (`py -3` where `python3` is missing).
 
 ## Build with difyctl
 
@@ -68,13 +66,13 @@ Mention `sso_verified` or `public` only if they ask for people outside the works
 
 For a published smoke test use `difyctl run console_app <mode>` with the confirmed workspace.
 
-For an API key, look for one with `difyctl help api key`. If it finds one and it would print the key, give the user that command to run in their own terminal, piped into `dify_api key set <app-slug> --base-url <api-base> --stdin`, so the key never reaches the chat (`--stdin` makes it read the key from the pipe; without it the command asks for the key and refuses a pipe). If the catalog has none, say so plainly, then give the user the page to create one: open `<server>/app/<app_id>/access-point` (Dify 1.20 and later; on older servers `<server>/app/<app_id>/overview`), where the **Service API** card has the **API Key** button. Write the link out with the real server and app id (Dify Cloud: `https://cloud.dify.ai`); do not guess other paths such as `/develop`, which return 404. Have them save it in their own terminal with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/dify_api.py" key set <app-slug> --base-url <api-base>`. Never ask for the key in the chat. `<api-base>` is `https://api.dify.ai/v1` for Dify Cloud (not the console's address) and `<server>/v1` for a self-hosted server; add `--workspace-id <id>` so the key stays tied to this workspace. Then test through the API with `dify_api app test <app-slug> <cases.json>`.
+Do not create, fetch or save an API key for the app, and do not test it through the Service API: this plugin keeps no API keys for now. If the user wants one, give them the page to create it themselves: `<server>/app/<app_id>/access-point` (Dify 1.20 and later; on older servers `<server>/app/<app_id>/overview`), the **Service API** card, **API Key** (Dify Cloud: `https://cloud.dify.ai`). Never ask for the key in the chat.
 
 ## Offline: app.yml only
 
 Without a connection nothing can be imported or tested, so the result is a checked file for the user to import.
 
-1. **Spec.** Restate the request, ask for whatever is missing, one question at a time, and pick Workflow or Chatflow with one line on why. Write `dify-apps/<app-slug>/spec.md` (goal, mode, requirements R1.., acceptance cases that cover every requirement and the edge cases that matter) and `cases.json` (format in the `test-app` skill). Cover the whole request; do not trim the scope unless the user asks. Get a yes.
+1. **Spec.** Restate the request, ask for whatever is missing, one question at a time, and pick Workflow or Chatflow with one line on why. Write `dify-apps/<app-slug>/spec.md` (goal, mode, requirements R1.., acceptance cases that cover every requirement and the edge cases that matter). Cover the whole request; do not trim the scope unless the user asks. Get a yes.
 2. **Build.** Copy the matching template from this skill's `templates/` (`workflow-llm.yml` or `chatflow-llm.yml`) to `dify-apps/<app-slug>/app.yml` and build on it with the node recipes in [`references/dsl-format.md`](references/dsl-format.md). Keep the template's default model and use only node types the reference covers; list anything else (tool, HTTP request, classifier, iteration) as a follow-up. Check it until it prints OK (it needs PyYAML or Ruby, which macOS has; if it reports neither, ask before `python3 -m pip install --user pyyaml`):
 
    ```bash
@@ -85,6 +83,6 @@ Without a connection nothing can be imported or tested, so the result is a check
 
 ## Close
 
-Summarize in the user's language: app name, mode, app id, the web link and API alias if made, the test results, and how to change it later ("tell me what to change; I will update the draft, test it, and ask before publishing again"). Offer `/dify:connect-app` to call the app from Claude Code.
+Summarize in the user's language: app name, mode, app id, the web link if made, the test results, and how to change it later ("tell me what to change; I will update the draft, test it, and ask before publishing again"). Offer `/dify:connect-app` to call the app from Claude Code.
 
 Never publish, delete, or change access without the user's explicit yes.

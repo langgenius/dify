@@ -12,7 +12,6 @@ from unittest.mock import patch, Mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import cli_result
-import dify_api
 import dify_server
 import doctor
 import model_status
@@ -118,28 +117,6 @@ class Environments(unittest.TestCase):
         self.assertFalse(self.models((first,None),(None,"timeout"))["complete"])
         self.assertEqual(self.models((None,"exit 2"),(last,None))["active_count"],1)
 
-    def test_blocks_wrong_target_before_network(self):
-        for base, workspace in ((LOCAL,"A"),(CLOUD,"B"),(CLOUD,None)):
-            args = ["dify_api.py","kb","create","kb","--name","example",
-                    "--expect-base-url",CLOUD,"--expect-workspace-id","A"]
-            with patch.object(sys,"argv",args), patch.object(dify_api,"request") as request, \
-                 patch.object(dify_api,"resolve",return_value={"base_url":base,"workspace_id":workspace}):
-                with self.assertRaises(dify_api.Failure):
-                    dify_api.main()
-                request.assert_not_called()
-
-    def test_valid_binding(self):
-        cfg = {"base_url":CLOUD,"workspace_id":"A"}
-        with patch.object(dify_api,"resolve",return_value=cfg):
-            self.assertEqual(dify_api.checked_key(Mock(expect_base_url=CLOUD+"/",expect_workspace_id="A")),cfg)
-
-    def test_prevent_interactive_overwrite(self):
-        with patch.object(dify_api,"load_keys",return_value={"kb":{"base_url":LOCAL}}), \
-             patch.object(dify_api.getpass,"getpass") as prompt:
-            with self.assertRaises(dify_api.Failure):
-                dify_api.cmd_key(Mock(alias="kb",action="set",base_url=CLOUD,replace=True))
-            prompt.assert_not_called()
-
     def test_instructions(self):
         # Our own skills carry these rules; skills/difyctl is an unmodified upstream copy that a sync replaces.
         self.assertIn("its own input variable name", (ROOT/"skills/new-app/SKILL.md").read_text())
@@ -157,14 +134,6 @@ class Environments(unittest.TestCase):
         self.assertEqual(self.models(({"data":[]},None))["active_count"],0)
         first = {"data": [], "has_more": True}
         self.assertFalse(self.models((first,None),({},None))["complete"])
-
-    def test_legacy_alias(self):
-        args = Mock(expect_base_url=LOCAL,expect_workspace_id=None)
-        with patch.object(dify_api,"resolve",return_value={"base_url":LOCAL}):
-            self.assertEqual(dify_api.checked_key(args)["base_url"],LOCAL)
-            os.environ["DIFY_WORKSPACE_ID"] = "B"
-            with self.assertRaises(dify_api.Failure):
-                dify_api.checked_key(args)
 
     def test_isolated_model_helper(self):
         result = subprocess.run([sys.executable, "-I", "-B", str(ROOT/"scripts/model_status.py"),

@@ -1,6 +1,6 @@
 ---
 name: doctor
-description: "Check the Dify plugin's health in one report: difyctl install and version, whether the server has the official API, whether you are signed in, the current workspace, available models, and saved API keys (masked). Read-only. Use when the user runs /dify:doctor, or when a Dify command fails and the cause is unclear."
+description: "Check the Dify plugin's health in one report: difyctl install and version, whether the server has the official API, whether you are signed in, the current workspace, and available models. Read-only. Use when the user runs /dify:doctor, or when a Dify command fails and the cause is unclear."
 argument-hint: '[server-url]'
 ---
 
@@ -31,6 +31,6 @@ Before you write the report, look at the words the user typed, above and earlier
 - Server: whether it has the official API (`path` is `difyctl`; `upgrade` means it is too old or has it turned off, and the plugin cannot sign in), and whether it is Dify Cloud.
 - Signed in: report account and workspace only after verification. A failed workspace check means unverified. Explain the reason from problems, and do not infer logout or zero models from missing values.
 - Models: how many active LLMs, and the first few by name.
-- Saved API keys: alias, base URL and the masked key, exactly as printed.
+- If `old_keys_file` is set: a file of API keys saved by plugin versions before 0.8.0 is still on this computer. The plugin no longer uses it; the user can delete it (give the path). Do not delete it yourself.
 
 Then list each entry in `problems` with its fix, most important first. Offer to run the fix (usually `/dify:setup`), but do not run it unasked. When the problem is no active LLM, offer to add a model provider right here, and on a yes follow `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/models.md`; do not send the user to `/dify:setup` for it. If `problems` is empty, say everything is ready and suggest `/dify:new-app`.

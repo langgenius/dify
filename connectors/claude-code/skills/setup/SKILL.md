@@ -67,7 +67,7 @@ Follow the `logout` skill: it says what signing out affects and waits for the us
 
 A server keeps one difyctl sign-in per account and computer. Signing in again to the same server, even with a different `DIFY_CONFIG_DIR`, ends the earlier one, which then fails with `auth_expired`.
 
-To switch server or account, sign out and run this skill again. Saved API keys are separate and stay where they are; say so.
+To switch server or account, sign out and run this skill again.
 
 ## 3. Check for a model
 

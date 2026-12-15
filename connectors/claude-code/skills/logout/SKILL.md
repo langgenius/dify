@@ -17,7 +17,7 @@ Otherwise tell the user, briefly:
 
 - which server and account will be signed out;
 - that the difyctl in their own terminal is signed out too, because it shares this sign-in, and that signing back in needs a new device code approved in the browser;
-- that saved API keys (`~/.config/dify-claude-plugin/keys.json`), apps, knowledge bases and everything else on the Dify server stay as they are.
+- that apps, knowledge bases and everything else on the Dify server stay as they are.
 
 Ask them to confirm, and **end your turn**.
 

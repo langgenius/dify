@@ -1,6 +1,6 @@
 {
   "name": "dify",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Build, test and publish Dify apps from Codex. Connect a Dify workspace (Cloud or self-hosted), describe what you need, and get a working Workflow or Chatflow app, using the official difyctl CLI.",
   "author": {
     "name": "Dify",

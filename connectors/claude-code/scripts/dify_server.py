@@ -16,9 +16,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import dify_api  # noqa: E402  (shared output and error helpers)
-
 CLOUD_HOSTS = {"cloud.dify.ai"}
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "0.0.0.0", "::1"}
 
@@ -31,11 +28,20 @@ UPGRADE = ("This Dify server does not have the official API (/openapi/v1) that t
 
 
 def out(obj, code=0):
-    dify_api.out(obj, code)
+    print(json.dumps(obj, ensure_ascii=False, indent=2))
+    sys.exit(code)
+
+
+class Failure(Exception):
+    """A command error. main() prints it."""
+
+    def __init__(self, message, **extra):
+        super().__init__(message)
+        self.detail = {"message": message, **extra}
 
 
 def fail(message, **extra):
-    dify_api.fail(message, **extra)
+    raise Failure(message, **extra)
 
 
 def norm_server(url):
@@ -215,5 +221,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except dify_api.Failure as e:
-        dify_api.out({"error": e.detail}, 1)
+    except Failure as e:
+        out({"error": e.detail}, 1)

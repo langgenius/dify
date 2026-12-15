@@ -17,7 +17,6 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import add_mcp_server
-import dify_api
 import difyctl_setup
 import dify_server
 
@@ -205,90 +204,6 @@ class TesterReport(unittest.TestCase):
         self.assertNotIn("AbC123xyz", buf.getvalue())
         self.assertIn("Added MCP server dify-x", buf.getvalue())
 
-    def http_error(self, code, body):
-        import urllib.error
-        return urllib.error.HTTPError("https://api.dify.ai/v1/x", code, "x", {}, io.BytesIO(json.dumps(body).encode()))
-
-    def test_knowledge_rate_limit_is_named(self):
-        err = self.http_error(403, {"code": "forbidden", "message": "Sorry, you have reached the knowledge base "
-                                    "request rate limit of your subscription."})
-        with patch.object(dify_api.urllib.request, "urlopen", side_effect=err):
-            with self.assertRaises(dify_api.Failure) as f:
-                dify_api.request({"base_url": "https://api.dify.ai/v1", "key": "dataset-x"}, "POST", "/datasets/a/retrieve")
-        self.assertTrue(f.exception.detail["rate_limited"])
-        self.assertIn("rate limited", f.exception.detail["message"])
-
-    def test_plain_403_is_not_a_rate_limit(self):
-        with patch.object(dify_api.urllib.request, "urlopen", side_effect=self.http_error(403, {"code": "forbidden"})):
-            with self.assertRaises(dify_api.Failure) as f:
-                dify_api.request({"base_url": "https://api.dify.ai/v1", "key": "app-x"}, "GET", "/info")
-        self.assertNotIn("rate_limited", f.exception.detail)
-
-    def test_chunking(self):
-        auto = Mock(chunk_separator=None, chunk_size=None, chunk_overlap=None)
-        self.assertEqual(dify_api.process_rule(auto), {"mode": "automatic"})
-        rule = dify_api.process_rule(Mock(chunk_separator="\\n## ", chunk_size=None, chunk_overlap=None))
-        self.assertEqual(rule["mode"], "custom")
-        self.assertEqual(rule["rules"]["segmentation"], {"separator": "\\n## ", "max_tokens": 500, "chunk_overlap": 0})
-
-    def test_kb_delete_needs_the_right_name(self):
-        calls = []
-
-        def request(cfg, method, path, *a, **k):
-            calls.append(method)
-            return {"name": "plugin-test-faq", "document_count": 3} if method == "GET" else {}
-        args = ["dify_api.py", "kb", "delete", "kb", "D1", "--confirm-name", "other"]
-        with patch.object(sys, "argv", args), patch.object(dify_api, "request", side_effect=request), \
-             patch.object(dify_api, "resolve", return_value={"base_url": "https://api.dify.ai/v1", "key": "dataset-x"}):
-            with self.assertRaises(dify_api.Failure):
-                dify_api.main()
-            self.assertEqual(calls, ["GET"])
-            args[-1] = "plugin-test-faq"
-            result, code = capture(dify_api.main)
-        self.assertEqual(calls, ["GET", "GET", "DELETE"])
-        self.assertEqual(result["deleted"], "D1")
-
-    def test_key_check_verdicts(self):
-        for side_effect, want in ((None, "ok"),
-                                  (dify_api.Failure("HTTP 401", http_status=401), "refused"),
-                                  (dify_api.Failure("HTTP 404", http_status=404), "refused"),
-                                  (dify_api.Failure("rate limited", http_status=403, rate_limited=True), "unknown"),
-                                  (dify_api.Failure("cannot reach"), "unknown")):
-            with patch.object(dify_api, "request", side_effect=side_effect, return_value={}):
-                self.assertEqual(dify_api.try_key({"key": "app-x", "base_url": "https://api.dify.ai/v1"})[0], want)
-
-    def save(self, typed, verdict):
-        saved = {}
-        buf = io.StringIO()
-        with patch.object(sys, "argv", ["dify_api.py", "key", "set", "a"]), \
-             patch.object(sys.stdin, "isatty", return_value=True), \
-             patch.object(dify_api.getpass, "getpass", return_value=typed), \
-             patch.object(dify_api, "load_keys", return_value=saved), \
-             patch.object(dify_api, "save_keys") as save_keys, \
-             patch.object(dify_api, "try_key", return_value=(verdict, "fixture")), \
-             contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
-            try:
-                dify_api.main()
-            except (dify_api.Failure, SystemExit):
-                pass
-        return save_keys.called
-
-    def test_rejected_or_junk_keys_are_not_saved(self):
-        self.assertFalse(self.save("app-abcdef123456", "refused"))
-        self.assertFalse(self.save("asdf", "ok"))
-        self.assertTrue(self.save("app-abcdef123456", "ok"))
-        self.assertTrue(self.save("dataset-abcdef123456", "unknown"))  # offline: kept, and said so
-
-    def test_chunk_size_is_checked_before_any_upload(self):
-        for extra in (["--chunk-size", "10"], ["--chunk-size", "5000"], ["--chunk-overlap", "600"],
-                      ["--chunk-separator", ""]):
-            args = ["dify_api.py", "kb", "add", "kb", "D1", __file__, *extra]
-            with patch.object(sys, "argv", args), patch.object(dify_api, "request") as request, \
-                 patch.object(dify_api, "resolve", return_value={"base_url": "https://api.dify.ai/v1", "key": "dataset-x"}):
-                with self.assertRaises(dify_api.Failure, msg=extra):
-                    dify_api.main()
-                request.assert_not_called()
-
     def test_wrong_bin_fails_before_asking_for_the_url(self):
         with patch.object(sys, "argv", ["add_mcp_server.py", "dify-x", "--bin", "/no/such/codex"]), \
              patch.object(sys.stdin, "isatty", return_value=True), \
@@ -301,7 +216,7 @@ class TesterReport(unittest.TestCase):
 
 class Rules(unittest.TestCase):
     def test_skills_that_call_difyctl_handle_an_expired_sign_in(self):
-        for skill in ("new-app", "knowledge", "test-app"):
+        for skill in ("new-app",):
             text = (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
             self.assertIn("auth_expired", text, skill)
             self.assertIn("`setup` skill to sign in again", text, skill)
@@ -314,7 +229,7 @@ class Rules(unittest.TestCase):
         self.assertIn("`logout` skill", (ROOT / "skills/setup/references/codex.md").read_text(encoding="utf-8"))
 
     def test_language_survives_a_refused_command(self):
-        for skill in ("setup", "new-app", "knowledge", "test-app", "connect-app", "doctor", "logout"):
+        for skill in ("setup", "new-app", "knowledge", "connect-app", "doctor", "logout"):
             text = (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
             self.assertIn("refused or blocked command", text, skill)
 

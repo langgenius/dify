@@ -2,8 +2,7 @@
 """doctor.py: one read-only health report for the Dify plugin.
 
 Combines the server check (dify_server.py detect), the difyctl install check
-(difyctl_setup.py status), sign-in state, current workspace, available LLMs and the
-saved API keys (masked). It changes nothing, logs in to nothing and never
+(difyctl_setup.py status), sign-in state, current workspace and available LLMs. It changes nothing, logs in to nothing and never
 prints a secret. Prints one JSON object.
 
 usage: doctor.py [server-url]
@@ -137,7 +136,8 @@ def main():
     server_arg = sys.argv[1] if len(sys.argv) > 1 else None
     report = {"plugin_version": None, "difyctl": None, "server": None, "path": None,
               "signed_in": False, "account": None, "workspace": None,
-              "models": {"active_count": None, "active": []}, "keys": [], "problems": [], "runtime": None}
+              "models": {"active_count": None, "active": []}, "problems": [], "runtime": None,
+              "old_keys_file": None}
     problems = report["problems"]
 
     # First: is this the user's own computer? In a cloud sandbox nothing on their computer is reachable,
@@ -238,8 +238,10 @@ def main():
                         "provider's official plugin (for OpenAI: langgenius/openai) and you type its API key in your own terminal; "
                         "follow skills/setup/references/models.md")
 
-    keys, _ = py("dify_api.py", "key", "list")
-    report["keys"] = (keys or {}).get("keys", [])
+    # Versions before 0.8.0 saved app and Knowledge API keys here. The plugin no longer reads it.
+    old = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", pathlib.Path.home() / ".config")) / "dify-claude-plugin" / "keys.json"
+    if old.is_file():
+        report["old_keys_file"] = str(old)
 
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
