@@ -8,7 +8,6 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
-  DrawerBackdrop,
   DrawerClose,
   DrawerContent,
   DrawerDescription,
@@ -65,6 +64,9 @@ function TestAgentSession({
   const { t } = useTranslation(['agentRoster', 'common'])
   const formatForDisplay = useFormatForDisplay()
   const [expanded, setExpanded] = useState(false)
+  const resizeLabel = expanded
+    ? t(($) => $['external.overview.collapseTest'])
+    : t(($) => $['external.overview.expandTest'])
   const [showAllExamples, setShowAllExamples] = useState(false)
   const taskRef = useRef<HTMLTextAreaElement>(null)
   const formId = useId()
@@ -104,10 +106,8 @@ function TestAgentSession({
     <DrawerPopup
       initialFocus={taskRef}
       className={cn(
-        'data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-2xl',
-        expanded
-          ? 'data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:w-[calc(100vw-1rem)]'
-          : 'data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:w-100',
+        'pointer-events-auto data-ending-style:shadow-none data-starting-style:shadow-none data-[swipe-direction=right]:top-1 data-[swipe-direction=right]:right-1 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:max-w-[calc(100vw-0.5rem)] data-[swipe-direction=right]:rounded-2xl data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(100%+0.5rem))] data-starting-style:data-[swipe-direction=right]:transform-[translateX(calc(100%+0.5rem))]',
+        expanded ? 'data-[swipe-direction=right]:w-full' : 'data-[swipe-direction=right]:w-100',
       )}
     >
       <div className="relative shrink-0 px-4 pt-3.5 pb-1">
@@ -120,23 +120,26 @@ function TestAgentSession({
             : t(($) => $['external.overview.testDescription'])}
         </DrawerDescription>
         <div className="absolute end-2.5 top-2.5 flex">
-          <IconButton
-            size="lg"
-            aria-label={
-              expanded
-                ? t(($) => $['external.overview.collapseTest'])
-                : t(($) => $['external.overview.expandTest'])
-            }
-            onClick={() => setExpanded((value) => !value)}
-          >
-            <span
-              aria-hidden
-              className={cn(
-                'size-4',
-                expanded ? 'i-ri-collapse-diagonal-line' : 'i-ri-expand-diagonal-line',
-              )}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <IconButton
+                  size="lg"
+                  aria-label={resizeLabel}
+                  onClick={() => setExpanded((value) => !value)}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'size-4',
+                      expanded ? 'i-ri-collapse-diagonal-line' : 'i-ri-expand-diagonal-line',
+                    )}
+                  />
+                </IconButton>
+              }
             />
-          </IconButton>
+            <TooltipContent side="bottom">{resizeLabel}</TooltipContent>
+          </Tooltip>
           <DrawerClose
             render={
               <IconButton size="lg" aria-label={t(($) => $['operation.close'], { ns: 'common' })}>
@@ -433,7 +436,13 @@ function ExternalAgentTestPage({ overview }: TestAgentProps) {
   )
 
   return (
-    <Drawer modal swipeDirection="right" open={open} onOpenChange={changeOpen}>
+    <Drawer
+      modal={false}
+      disablePointerDismissal
+      swipeDirection="right"
+      open={open}
+      onOpenChange={changeOpen}
+    >
       <DrawerTrigger render={<Button variant="secondary" aria-labelledby={triggerLabelId} />}>
         <span
           aria-hidden
@@ -451,8 +460,7 @@ function ExternalAgentTestPage({ overview }: TestAgentProps) {
         </span>
       </DrawerTrigger>
       <DrawerPortal>
-        <DrawerBackdrop />
-        <DrawerViewport>
+        <DrawerViewport className="pointer-events-none">
           <TestAgentSession
             overview={overview}
             task={task}

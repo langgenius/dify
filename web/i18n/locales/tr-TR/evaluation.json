@@ -169,6 +169,8 @@
   "results.status.failed": "Başarısız",
   "results.status.passed": "Başarılı",
   "results.title": "Test Ayrıntıları",
+  "testRunGuidance.action": "Değerlendirmeye git",
+  "testRunGuidance.description": "Birden çok durumu aynı anda test edin ve hangi çıktıların ölçütlerinizi karşıladığını görün.",
   "title": "Değerlendirme",
   "unpublishedPreview.agents.description": "Değerlendirme yalnızca yayınlanmış ajanlarda çalışır.",
   "unpublishedPreview.agents.title": "Değerlendirmeyi ayarlamadan önce ajanınızı yayınlayın.",

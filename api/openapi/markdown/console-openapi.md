@@ -19312,6 +19312,7 @@ Recover the current account's active exports and undismissed results in its acti
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginDebuggingKeyResponse](#plugindebuggingkeyresponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/plugin/fetch-manifest
@@ -19358,6 +19359,7 @@ Recover the current account's active exports and undismissed results in its acti
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginInstallTaskStartResponse](#plugininstalltaskstartresponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/plugin/install/marketplace
@@ -19388,6 +19390,7 @@ Recover the current account's active exports and undismissed results in its acti
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginInstallTaskStartResponse](#plugininstalltaskstartresponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/plugin/installed-ids
@@ -19639,6 +19642,7 @@ Recover the current account's active exports and undismissed results in its acti
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginInstallTaskStartResponse](#plugininstalltaskstartresponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/plugin/upgrade/marketplace
@@ -19668,6 +19672,7 @@ Recover the current account's active exports and undismissed results in its acti
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginBundleUploadResponse](#pluginbundleuploadresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/plugin/upload/github
@@ -19683,6 +19688,7 @@ Recover the current account's active exports and undismissed results in its acti
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginDecodeResponse](#plugindecoderesponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/plugin/upload/pkg
@@ -19698,6 +19704,7 @@ Recover the current account's active exports and undismissed results in its acti
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginDecodeResponse](#plugindecoderesponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/plugin/{category}/list
@@ -22713,7 +22720,7 @@ FE can show "auto-continuing...".
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ActionKind | string | Action button styling / semantics (spec §2, §5).  ``automatic`` actions are not buttons — the client must not render them; the server auto-advances. They exist in the stream only so the FE can show "auto-continuing...". |  |
+| ActionKind | string, <br>**Available values:** "automatic", "destructive", "primary", "secondary" | Action button styling / semantics (spec §2, §5).  ``automatic`` actions are not buttons — the client must not render them; the server auto-advances. They exist in the stream only so the FE can show "auto-continuing...". |  |
 
 #### ActivateCheckQuery
 
@@ -23120,7 +23127,7 @@ The retained Build Sandbox is no longer available.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentCallCandidateKind | string |  |  |
+| AgentCallCandidateKind | string, <br>**Available values:** "dify", "external" |  |  |
 
 #### AgentCallCandidateRef
 
@@ -23175,7 +23182,7 @@ composer/publish validators and skipped by runtime request builders.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentCliToolAuthorizationStatus | string | Authorization state for Agent-scoped CLI tools.  Missing status keeps backward compatibility with draft rows and CLI tools that do not need pre-authorization. Explicit denied-like states are blocked by the composer/publish validators and skipped by runtime request builders. |  |
+| AgentCliToolAuthorizationStatus | string, <br>**Available values:** "allowed", "authorized", "denied", "forbidden", "not_required", "pending", "pre_authorized", "unauthorized" | Authorization state for Agent-scoped CLI tools.  Missing status keeps backward compatibility with draft rows and CLI tools that do not need pre-authorization. Explicit denied-like states are blocked by the composer/publish validators and skipped by runtime request builders. |  |
 
 #### AgentCliToolConfig
 
@@ -23220,7 +23227,7 @@ Risk marker for CLI tool bootstrap commands.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentCliToolRiskLevel | string | Risk marker for CLI tool bootstrap commands. |  |
+| AgentCliToolRiskLevel | string, <br>**Available values:** "dangerous", "safe", "unknown" | Risk marker for CLI tool bootstrap commands. |  |
 
 #### AgentComposerAgentResponse
 
@@ -23379,7 +23386,7 @@ Editable Agent Soul draft workspace type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentConfigDraftType | string | Editable Agent Soul draft workspace type. |  |
+| AgentConfigDraftType | string, <br>**Available values:** "debug_build", "draft" | Editable Agent Soul draft workspace type. |  |
 
 #### AgentConfigFileItemResponse
 
@@ -23474,7 +23481,7 @@ Audit operation recorded for Agent Soul version/revision changes.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentConfigRevisionOperation | string | Audit operation recorded for Agent Soul version/revision changes. |  |
+| AgentConfigRevisionOperation | string, <br>**Available values:** "create_version", "import_package", "publish_draft", "restore_version", "save_current_version", "save_new_agent", "save_new_version", "save_to_roster" | Audit operation recorded for Agent Soul version/revision changes. |  |
 
 #### AgentConfigRevisionResponse
 
@@ -23673,7 +23680,7 @@ Derived health of a bound managed ``difyctl`` PAT.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentDifyctlPatHealth | string | Derived health of a bound managed ``difyctl`` PAT. |  |
+| AgentDifyctlPatHealth | string, <br>**Available values:** "access_issue", "active", "revoked" | Derived health of a bound managed ``difyctl`` PAT. |  |
 
 #### AgentDifyctlPatResponse
 
@@ -23705,7 +23712,7 @@ Agent Feature, used to describe the features of the agent strategy.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentFeature | string | Agent Feature, used to describe the features of the agent strategy. |  |
+| AgentFeature | string, <br>**Available values:** "history-messages" | Agent Feature, used to describe the features of the agent strategy. |  |
 
 #### AgentFeatureToggleConfig
 
@@ -23789,7 +23796,7 @@ Supported icon storage formats for Agent roster entries.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentIconType | string | Supported icon storage formats for Agent roster entries. |  |
+| AgentIconType | string, <br>**Available values:** "emoji", "image", "link" | Supported icon storage formats for Agent roster entries. |  |
 
 #### AgentIdPath
 
@@ -23875,7 +23882,7 @@ the current roster/workflow APIs scoped to Dify Agent.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentKind | string | Agent implementation family.  This leaves room for future non-Dify agent implementations while keeping the current roster/workflow APIs scoped to Dify Agent. |  |
+| AgentKind | string, <br>**Available values:** "dify_agent", "external_a2a" | Agent implementation family.  This leaves room for future non-Dify agent implementations while keeping the current roster/workflow APIs scoped to Dify Agent. |  |
 
 #### AgentKnowledgeDatasetConfig
 
@@ -23954,7 +23961,7 @@ validation so draft saves can persist partially configured knowledge sets.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentKnowledgeQueryMode | string |  |  |
+| AgentKnowledgeQueryMode | string, <br>**Available values:** "generated_query", "user_query" |  |  |
 
 #### AgentKnowledgeRerankingModelConfig
 
@@ -24525,7 +24532,7 @@ Visibility and lifecycle scope of an Agent record.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentScope | string | Visibility and lifecycle scope of an Agent record. |  |
+| AgentScope | string, <br>**Available values:** "roster", "workflow_only" | Visibility and lifecycle scope of an Agent record. |  |
 
 #### AgentSecretRefConfig
 
@@ -24780,7 +24787,7 @@ Origin that created or imported the Agent.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentSource | string | Origin that created or imported the Agent. |  |
+| AgentSource | string, <br>**Available values:** "agent_app", "imported", "roster", "system", "workflow" | Origin that created or imported the Agent. |  |
 
 #### AgentStatisticChartsResponse
 
@@ -24832,7 +24839,7 @@ Soft lifecycle state for Agent records.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentStatus | string | Soft lifecycle state for Agent records. |  |
+| AgentStatus | string, <br>**Available values:** "active", "archived" | Soft lifecycle state for Agent records. |  |
 
 #### AgentStrategyEntity
 
@@ -24889,7 +24896,7 @@ Keep all the types from PluginParameterType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentStrategyParameterType | string | Keep all the types from PluginParameterType |  |
+| AgentStrategyParameterType | string, <br>**Available values:** "any", "app-selector", "array[tools]", "boolean", "file", "files", "model-selector", "number", "secret-input", "select", "string", "system-files" | Keep all the types from PluginParameterType |  |
 
 #### AgentStrategyProviderEntity
 
@@ -25306,7 +25313,7 @@ Enum class for api provider schema type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ApiProviderSchemaType | string | Enum class for api provider schema type. |  |
+| ApiProviderSchemaType | string, <br>**Available values:** "openai_actions", "openai_plugin", "openapi", "swagger" | Enum class for api provider schema type. |  |
 
 #### ApiSchemaParseResponse
 
@@ -26104,7 +26111,7 @@ Publication state of a Dify app exposed as an MCP server; only ACTIVE servers ac
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AppMCPServerStatus | string | Publication state of a Dify app exposed as an MCP server; only ACTIVE servers accept MCP calls. |  |
+| AppMCPServerStatus | string, <br>**Available values:** "active", "inactive", "normal" | Publication state of a Dify app exposed as an MCP server; only ACTIVE servers accept MCP calls. |  |
 
 #### AppMessageFeedbackPayload
 
@@ -26161,7 +26168,7 @@ Publication state of a Dify app exposed as an MCP server; only ACTIVE servers ac
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AppMode | string |  |  |
+| AppMode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "channel", "chat", "completion", "rag-pipeline", "workflow" |  |  |
 
 #### AppModelConfigPayload
 
@@ -26508,7 +26515,7 @@ The app preview owner is unavailable.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AppSelectorScope | string |  |  |
+| AppSelectorScope | string, <br>**Available values:** "all", "chat", "completion", "workflow" |  |  |
 
 #### AppSensitiveWordAvoidanceResponse
 
@@ -26794,7 +26801,7 @@ Audio size exceeded. {message}
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AuthReasonCode | string |  |  |
+| AuthReasonCode | string, <br>**Available values:** "credential_expired", "credential_invalid", "credential_revoked", "provider_network_error", "provider_rate_limited", "provider_timeout", "provider_unavailable" |  |  |
 
 #### AuthenticationFailedError
 
@@ -26808,7 +26815,7 @@ Invalid email or password.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AuthorizedCategory | string |  |  |
+| AuthorizedCategory | string, <br>**Available values:** "community", "langgenius", "partner" |  |  |
 
 #### AutoDisableLogsResponse
 
@@ -26932,7 +26939,7 @@ ExporleBanner status
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| BannerStatus | string | ExporleBanner status |  |
+| BannerStatus | string, <br>**Available values:** "disabled", "enabled" | ExporleBanner status |  |
 
 #### BatchGetContactOptionsQuery
 
@@ -27067,7 +27074,7 @@ Sandbox file download is unavailable.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| BuilderCopyId | string |  |  |
+| BuilderCopyId | string, <br>**Available values:** "actions.applyTheFix", "actions.approveChanges", "actions.approveFix", "actions.approvePlan", "actions.cancelTest", "actions.confirmResources", "actions.confirmTestOperation", "actions.continue", "actions.continueAdjusting", "actions.continueTest", "actions.discardThisChangePlan", "actions.finish", "actions.fixAgain", "actions.keepDraft", "actions.publish", "actions.publishFix", "actions.reCheck", "actions.reject", "actions.restartFromCurrentDraft", "actions.retry", "actions.revert", "actions.reviewDraftChanges", "actions.runAffectedPathTests", "actions.runAffectedTests", "actions.runTest", "actions.runTests", "actions.runValidation", "actions.send", "actions.submit", "actions.submitRequirements", "actions.submitRules", "actions.tryAgain", "build.applyFailed", "build.completedDraft", "build.generationFailed", "build.graphApplied", "build.graphCreated", "build.invalidGraph", "build.plan.ready", "build.requirements.defaultsFilled", "confirmed.completed", "confirmed.completedNote", "confirmed.failed", "confirmed.notCompleted", "confirmed.unknown", "decision.howShouldBuilderContinue", "decision.howShouldBuilderContinueAfterTheRevert", "decision.howShouldBuilderProceedWithThisFix", "decision.howShouldBuilderRecover", "decision.isThisChangePlanReadyToApply", "decision.isThisWorkflowPlanReadyToApply", "decision.testOperationApproval", "decision.testOperationApprovalDescription", "decision.whatShouldBuilderDoNext", "decision.whatShouldBuilderDoWithTheAppliedFix", "decision.whatShouldBuilderDoWithTheBuiltWorkflow", "decision.whatShouldBuilderDoWithTheProposedRepair", "decision.whatShouldBuilderDoWithTheUpdatedWorkflow", "decision.whatShouldHappenToTheseChanges", "decision.whatShouldHappenToThisFix", "decision.whatShouldHappenToThisWorkflow", "diagnosis.checklistComplete", "diagnosis.complete", "edit.adjust", "edit.adjustWithoutTargets", "edit.applied", "edit.completedDraft", "edit.ineffectiveProposal", "edit.inspected", "edit.inspectedWithoutTargets", "edit.noEffectiveChanges", "edit.plan.ready", "forms.editRules.description", "forms.editRules.title", "forms.goal", "forms.requirements.description", "forms.requirements.title", "forms.testData.confirmEffect", "forms.testData.description", "forms.testData.effectAccount", "forms.testData.title", "forms.userMessage", "json.failed", "labels.appliedTheFixReadyToRetest", "labels.approvedTheChangePlan", "labels.approvedThePlan", "labels.buildPlan", "labels.changePlan", "labels.checklist", "labels.checklistStillFailingReDiagnosing", "labels.chooseOneOptionToContinue", "labels.choseToPublish", "labels.confirmedResources", "labels.couldnTApplyTheFix", "labels.couldnTApplyTheWorkflow", "labels.executionFailed", "labels.executionSucceededOutputNeedsReview", "labels.finishedTheRepairAttempt", "labels.keptTheDraft", "labels.keptTheDraftDespiteTheFailure", "labels.noChangesWereProposed", "labels.noRepairAvailable", "labels.nothingWasApplied", "labels.reApproveToApplyTheChange", "labels.recommendedResources", "labels.rejectedTheProposedRepair", "labels.requestedARevert", "labels.restartingThePlan", "labels.restorePoint", "labels.retryingTheRepair", "labels.revisedPlan", "labels.submittedEditRules", "labels.submittedRequirements", "labels.theChangeWouldnTDoWhatYouAsked", "labels.theWorkflowCanTStart", "model.changed", "model.configurationUnavailable", "operation.failed", "operation.modelFailed", "progress.analyzeTheRequestedChange", "progress.applyTheApprovedRepair", "progress.applyTheChangePlan", "progress.applyTheRepairToTheCanvas", "progress.applyTheWorkflowToTheCanvas", "progress.assessRepairRisk", "progress.bindSelectedResourcesToThePlan", "progress.createANewPreEditCheckpoint", "progress.createAPreBuildCheckpoint", "progress.createAPreEditCheckpoint", "progress.diagnoseTheConfigurationIssue", "progress.diagnoseTheFailedPath", "progress.diagnoseTheFailedWorkflow", "progress.diagnoseTheRootCause", "progress.draftTheChangePlan", "progress.draftTheWorkflowPlan", "progress.evaluateTheTestResult", "progress.evaluateValidationResults", "progress.findCompatibleResources", "progress.generateAffectedPathTestInputs", "progress.generateTestInputs", "progress.generateTheWorkflowGraph", "progress.generateValidationInputs", "progress.highlightEditTargets", "progress.inspectChecklistFindings", "progress.inspectTheCurrentWorkflow", "progress.inspectTheWorkflowAndNodeOutputs", "progress.loadTheFailedRun", "progress.prepareASafeRepair", "progress.prepareAffectedPathTests", "progress.prepareCanvasChanges", "progress.prepareRepairContext", "progress.prepareRequirementFields", "progress.prepareResourceRecommendations", "progress.prepareTheConfirmedToolTest", "progress.prepareTheImpactSummary", "progress.prepareTheWorkflowTest", "progress.prepareToRetestAffectedPaths", "progress.prepareToRetestTheWorkflow", "progress.prepareValidationInputs", "progress.proposeASafeRepair", "progress.publishTheNewWorkflow", "progress.publishTheRepairedWorkflow", "progress.publishTheUpdatedWorkflow", "progress.rebuildTheChangePlan", "progress.rebuildTheWorkflowPlan", "progress.recordTheConfirmedTestResult", "progress.reviewConfirmedEditRules", "progress.reviewConfirmedRequirements", "progress.reviseTheWorkflowPlan", "progress.runAffectedWorkflowPaths", "progress.runConfirmedToolTest", "progress.runTheRepairedWorkflow", "progress.runTheWorkflow", "progress.summarizeTheAppliedChanges", "progress.understandTheRequestedWorkflow", "progress.validateChangesAgainstTheCurrentCanvas", "publish.buildComplete", "publish.complete", "publish.editComplete", "publish.verificationRequired", "receipts.noResourcesSelected", "receipts.submittedForm", "recovery.continuing", "recovery.restarted", "repair.applied", "repair.appliedFallback", "repair.changesApplied", "repair.configurationUpdated", "repair.invalidGraph", "repair.noSafeFound", "repair.proposed", "repair.proposedFix", "repair.reason", "repair.riskNote", "repair.staleProposal", "replies.aRequiredOutputReferenceWasUnresolved", "replies.bindJSONParseTextFromA", "replies.builderCannotSafelyTestThisTool", "replies.builderCannotSafelyTestThisTool2", "replies.builderCouldnTProduceAUsable", "replies.builderDoesNotYetHaveSafe", "replies.editTemplateVariablesToUseUnique", "replies.executionOutcomeIsUnknownRunAgainBeforePublishing", "replies.executionSafetyRequiresReviewOrRevised", "replies.iCouldnTApplyTheChange", "replies.iCouldnTApplyTheWorkflow", "replies.iCouldnTDetermineTheTestSOutcomeTwiceInARowSeeTheNotice", "replies.iCouldnTGenerateAValid", "replies.iCouldnTProduceAUsable", "replies.iDidnTApplyAnythingThe", "replies.iDidnTApplyTheChange", "replies.iDidnTApplyTheChange2", "replies.iDidnTApplyTheWorkflow", "replies.iFilledInTestInputsEditThemIfYouLikeThenRunTheTest", "replies.installTheQualifiedJSONProcessVersion", "replies.noAutomaticFixFoundTryAgainOrFinishThisSession", "replies.noChangesSinceYouLastLeftResumingWhereYouWere", "replies.noEffectiveChangesWereNeededThe", "replies.noFixIsStagedForThisFailureKeepTheDraftOrRevert", "replies.noWorkspaceResourcesMatchedThisPlanContinuingWithoutAny", "replies.notStatedInYourRequestAddItIfYouHaveOne", "replies.onlyNodeSettingsChangedSinceYouLeftContinueOrRestart", "replies.otherPathsAndGoalAcceptanceWere", "replies.otherPathsAndGoalAcceptanceWereNotVerified", "replies.provideTestInputsOrUseMockDataToRunTheAffectedPathTest", "replies.provideTestInputsOrUseMockDataToRunValidation", "replies.putThisJSONContentInA", "replies.reduceJSONParseInputOrOutput", "replies.reduceTemplateSizeOrSelectedText", "replies.reviewTheRulesContinueAdjustingApprove", "replies.setJSONParseContentAndFilter", "replies.templateSupportsScalarTextIfElif", "replies.theInstalledJSONProcessVersionChanged", "replies.theNodesThisTaskWasWorking", "replies.theRunFailedOnItsInputsProvideTestDataAndRetry", "replies.theRunFinishedButReachedNo", "replies.theTestFinishedWithoutProducingAnyOutputSeeTheNotice", "replies.theTestSOutcomeCouldnT", "replies.theTestSOutcomeCouldnT2", "replies.theWorkflowStructureChangedButThe", "replies.tryAgainToFindARepairOrFinishThisSession", "replies.useASupportedJSONPathSelection", "replies.useTemplateInputsFromStartScalars", "resources.catalogueUnavailable", "resources.changed", "resources.description", "resources.selectionRequired", "resources.title", "test.contextChanged", "test.effectAlwaysMocked", "test.effectCalls", "test.effectConfirmRequired", "test.effectsChanged", "test.effectsIntro", "test.failedFallback", "test.invalidInputs", "test.mockedNote", "test.noDetailedError", "test.permissionDenied", "test.policyReview", "test.preparationFailed", "test.runtimeServiceFailed", "values.empty", "values.no", "values.yes" |  |  |
 
 #### BuilderErrorCode
 
@@ -27075,7 +27082,7 @@ Stable HTTP error codes returned by the Builder console routes.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| BuilderErrorCode | string | Stable HTTP error codes returned by the Builder console routes. |  |
+| BuilderErrorCode | string, <br>**Available values:** "bad_request", "conflict", "feature_unavailable", "model_unavailable", "not_found", "session_busy" | Stable HTTP error codes returned by the Builder console routes. |  |
 
 #### BuilderKnowledgeChoice
 
@@ -27166,7 +27173,7 @@ Button styles for user actions.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ButtonStyle | string | Button styles for user actions. |  |
+| ButtonStyle | string, <br>**Available values:** "accent", "default", "ghost", "primary" | Button styles for user actions. |  |
 
 #### CallAgentChecklistResponse
 
@@ -27179,19 +27186,19 @@ Button styles for user actions.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallAgentFindingReason | string |  |  |
+| CallAgentFindingReason | string, <br>**Available values:** "check_incomplete", "deleted", "disabled", "forbidden", "not_configured", "not_connected", "unpublished" |  |  |
 
 #### CallAgentFixKind
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallAgentFixKind | string |  |  |
+| CallAgentFixKind | string, <br>**Available values:** "agent_config", "contact_maintainer", "retry", "workflow_node" |  |  |
 
 #### CallFileVariableType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallFileVariableType | string |  |  |
+| CallFileVariableType | string, <br>**Available values:** "array[file]", "file" |  |  |
 
 #### CallLogAuthorization
 
@@ -27207,7 +27214,7 @@ Retained provider action with an optional verified help path.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallLogFileAvailability | string |  |  |
+| CallLogFileAvailability | string, <br>**Available values:** "available", "deleted", "permission_denied" |  |  |
 
 #### CallLogLocation
 
@@ -27240,13 +27247,13 @@ An admitted Console address for one particular Call.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallLogMessageRole | string |  |  |
+| CallLogMessageRole | string, <br>**Available values:** "parent", "subagent" |  |  |
 
 #### CallLogMessageType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallLogMessageType | string |  |  |
+| CallLogMessageType | string, <br>**Available values:** "authorization_required", "input_required", "input_unavailable", "needs_input", "progress", "supplement" |  |  |
 
 #### CallLogPage
 
@@ -27273,7 +27280,7 @@ An admitted Console address for one particular Call.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallLogStatus | string |  |  |
+| CallLogStatus | string, <br>**Available values:** "authorization_required", "dispatching", "failed", "input_required", "not_executed", "outcome_unknown", "queued", "running", "stop_unconfirmed", "stopped", "succeeded" |  |  |
 
 #### CallLogStatusDetails
 
@@ -27315,7 +27322,7 @@ Independent lifecycle facts; business replies are only in Input, Output and Mess
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallLogSurface | string |  |  |
+| CallLogSurface | string, <br>**Available values:** "agent_app", "native_agent", "workflow", "workflow_last_run" |  |  |
 
 #### CallLogTraceResponse
 
@@ -27328,19 +27335,19 @@ Independent lifecycle facts; business replies are only in Input, Output and Mess
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallLogView | string |  |  |
+| CallLogView | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary" |  |  |
 
 #### CallReplyState
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallReplyState | string |  |  |
+| CallReplyState | string, <br>**Available values:** "no_reply", "pending", "received" |  |  |
 
 #### CallStatus
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallStatus | string |  |  |
+| CallStatus | string, <br>**Available values:** "dispatching", "failed", "not_executed", "outcome_unknown", "queued", "running", "stop_unconfirmed", "stopped", "succeeded" |  |  |
 
 #### CallTargetCard
 
@@ -27523,7 +27530,7 @@ HTTP failure with only provider-supplied diagnostic identifiers.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ChannelStatus | string |  |  |
+| ChannelStatus | string, <br>**Available values:** "configured", "connected", "connection_failure", "invalid_credentials" |  |  |
 
 #### ChannelSummary
 
@@ -27730,7 +27737,7 @@ TEAM: Team collaboration paid plan
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CloudPlan | string | Enum representing user plan types in the cloud platform.  SANDBOX: Free/default plan with limited features PROFESSIONAL: Professional paid plan TEAM: Team collaboration paid plan |  |
+| CloudPlan | string, <br>**Available values:** "professional", "sandbox", "team" | Enum representing user plan types in the cloud platform.  SANDBOX: Free/default plan with limited features PROFESSIONAL: Professional paid plan TEAM: Team collaboration paid plan |  |
 
 #### CodeBasedExtensionItemResponse
 
@@ -27943,7 +27950,7 @@ Original outcome of one candidate addition, separate from current draft state.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ComposerSaveStrategy | string |  |  |
+| ComposerSaveStrategy | string, <br>**Available values:** "add_call_agent", "node_job_only", "save_as_new_agent", "save_as_new_version", "save_to_current_version", "save_to_roster" |  |  |
 
 #### ComposerSoulLockPayload
 
@@ -27973,7 +27980,7 @@ Original outcome of one candidate addition, separate from current draft state.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ComposerVariant | string |  |  |
+| ComposerVariant | string, <br>**Available values:** "agent_app", "workflow" |  |  |
 
 #### Condition
 
@@ -27997,7 +28004,7 @@ Enum class for configurate method of provider model.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ConfigurateMethod | string | Enum class for configurate method of provider model. |  |
+| ConfigurateMethod | string, <br>**Available values:** "customizable-model", "predefined-model" | Enum class for configurate method of provider model. |  |
 
 #### ConflictError
 
@@ -28039,13 +28046,13 @@ must never be written back as a global credential state change.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ConnectionCredentialStatus | string | Last known credential lifecycle state, not readiness for a particular node.  Keep the existing storage values. App-specific Client mismatches and unbinding must never be written back as a global credential state change. |  |
+| ConnectionCredentialStatus | string, <br>**Available values:** "connected", "invalid", "reconnect_required" | Last known credential lifecycle state, not readiness for a particular node.  Keep the existing storage values. App-specific Client mismatches and unbinding must never be written back as a global credential state change. |  |
 
 #### ConnectionCredentialType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ConnectionCredentialType | string |  |  |
+| ConnectionCredentialType | string, <br>**Available values:** "api-key", "oauth2" |  |  |
 
 #### ConnectionCredentialsInvalidError
 
@@ -28206,6 +28213,9 @@ Expose Console feature entry points only after account admission.
 | knowledge_pipeline | [KnowledgePipeline](#knowledgepipeline) |  | Yes |
 | members | [LimitationModel](#limitationmodel) |  | Yes |
 | model_load_balancing_enabled | boolean |  | Yes |
+| plugin_debug_enabled | boolean | Whether the current workspace may obtain a plugin remote-debugging key. | Yes |
+| plugin_github_install_enabled | boolean | Whether the current workspace may upload, install, or upgrade plugins from GitHub releases. | Yes |
+| plugin_local_package_install_enabled | boolean | Whether the current workspace may upload or install local plugin packages and bundles. | Yes |
 | trigger_event | [Quota](#quota) |  | Yes |
 | webapp_account_login_enabled | boolean | Whether Account login is enabled for Web Apps and the personal Web App portal. | Yes |
 | webapp_copyright_enabled | boolean |  | Yes |
@@ -28251,7 +28261,7 @@ Frozen form definition and effective expiration in UTC epoch seconds.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ConsoleLogIdentitySource | string |  |  |
+| ConsoleLogIdentitySource | string, <br>**Available values:** "account", "end-user" |  |  |
 
 #### ConsoleSegmentListResponse
 
@@ -28395,7 +28405,7 @@ Query params for selecting contacts in workflow editors.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ConversationAnnotationStatus | string |  |  |
+| ConversationAnnotationStatus | string, <br>**Available values:** "all", "annotated", "not_annotated" |  |  |
 
 #### ConversationCursorNotFoundError
 
@@ -28630,7 +28640,7 @@ The conversation was not found for this user and app.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ConversationSort | string |  |  |
+| ConversationSort | string, <br>**Available values:** "-created_at", "-updated_at", "created_at", "updated_at" |  |  |
 
 #### ConversationVariableItemPayload
 
@@ -28803,7 +28813,7 @@ Payload for creating a new snippet.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CreatorUserRole | string |  |  |
+| CreatorUserRole | string, <br>**Available values:** "account", "dataset_api_key", "end_user" |  |  |
 
 #### CredentialCheckResult
 
@@ -28820,7 +28830,7 @@ Outcome of a single provider check, separate from stored credential state.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CredentialCheckStatus | string | Outcome of a single provider check, separate from stored credential state. |  |
+| CredentialCheckStatus | string, <br>**Available values:** "invalid", "temporarily_unavailable", "unsupported", "valid" | Outcome of a single provider check, separate from stored credential state. |  |
 
 #### CredentialCheckUnavailableError
 
@@ -28859,7 +28869,7 @@ Model class for credential form schema.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CredentialType | string |  |  |
+| CredentialType | string, <br>**Available values:** "api-key", "oauth2", "unauthorized" |  |  |
 
 #### CurrentPasswordIncorrectError
 
@@ -28906,7 +28916,7 @@ Enum class for custom configuration status.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CustomConfigurationStatus | string | Enum class for custom configuration status. |  |
+| CustomConfigurationStatus | string, <br>**Available values:** "active", "no-configure" | Enum class for custom configuration status. |  |
 
 #### CustomModelConfiguration
 
@@ -28928,7 +28938,7 @@ Site token customization strategy
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CustomizeTokenStrategy | string | Site token customization strategy |  |
+| CustomizeTokenStrategy | string, <br>**Available values:** "allow", "must", "not_allow", "uuid" | Site token customization strategy |  |
 
 #### CustomizedMetricOutputField
 
@@ -29422,7 +29432,7 @@ Dataset query source
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DatasetQuerySource | string | Dataset query source |  |
+| DatasetQuerySource | string, <br>**Available values:** "app", "hit_testing" | Dataset query source |  |
 
 #### DatasetRerankingModelResponse
 
@@ -29662,7 +29672,7 @@ removes TOOLS_SELECTOR from PluginParameterType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DatasourceParameterType | string | removes TOOLS_SELECTOR from PluginParameterType |  |
+| DatasourceParameterType | string, <br>**Available values:** "boolean", "file", "files", "number", "secret-input", "select", "string", "system-files" | removes TOOLS_SELECTOR from PluginParameterType |  |
 
 #### DatasourceProviderAuthListResponse
 
@@ -29724,7 +29734,7 @@ Enum class for datasource provider
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DatasourceProviderType | string | Enum class for datasource provider |  |
+| DatasourceProviderType | string, <br>**Available values:** "local_file", "online_document", "online_drive", "website_crawl" | Enum class for datasource provider |  |
 
 #### DatasourceUpdateNamePayload
 
@@ -29748,7 +29758,7 @@ Delivery selection for editor debugging, resolved to current channel configurati
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DebugChannel | string | Delivery selection for editor debugging, resolved to current channel configuration. |  |
+| DebugChannel | string, <br>**Available values:** "ding_talk", "email", "feishu", "lark", "ms_teams", "slack", "we_com" | Delivery selection for editor debugging, resolved to current channel configuration. |  |
 
 #### DebugModeConfig
 
@@ -29858,7 +29868,7 @@ Per-output retry configuration that mirrors ``graphon.RetryConfig`` shape.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DeclaredOutputType | string |  |  |
+| DeclaredOutputType | string, <br>**Available values:** "array", "boolean", "file", "number", "object", "string" |  |  |
 
 #### DefaultBlockConfigItemResponse
 
@@ -29921,7 +29931,7 @@ Default model entity.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DefaultValueType | string |  |  |
+| DefaultValueType | string, <br>**Available values:** "array[boolean]", "array[file]", "array[number]", "array[object]", "array[string]", "boolean", "number", "object", "string" |  |  |
 
 #### DeleteIMBindingResponse
 
@@ -29942,7 +29952,7 @@ Enum representing the deployment edition of the platform.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DeploymentEdition | string | Enum representing the deployment edition of the platform. |  |
+| DeploymentEdition | string, <br>**Available values:** "CLOUD", "COMMUNITY", "ENTERPRISE" | Enum representing the deployment edition of the platform. |  |
 
 #### DifyBuilderActionResponse
 
@@ -31301,7 +31311,7 @@ Email provider supported by organization-level Human Input delivery.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| EmailProviderType | string | Email provider supported by organization-level Human Input delivery. |  |
+| EmailProviderType | string, <br>**Available values:** "resend" | Email provider supported by organization-level Human Input delivery. |  |
 
 #### EmailRecipients
 
@@ -31522,7 +31532,7 @@ declaration of an endpoint
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| EndpointProviderConfigScope | string |  |  |
+| EndpointProviderConfigScope | string, <br>**Available values:** "all", "builtin", "chat", "completion", "custom", "llm", "moderation", "rerank", "speech2text", "text-embedding", "tts", "vision", "workflow" |  |  |
 
 #### EndpointProviderDeclaration
 
@@ -31558,7 +31568,7 @@ declaration of an endpoint group
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| EntryMode | string |  |  |
+| EntryMode | string, <br>**Available values:** "build", "edit", "fix", "fix_checklist" |  |  |
 
 #### EnvironmentVariableItemPayload
 
@@ -31633,7 +31643,7 @@ stays open because ``HTTPException.data`` may carry extra keys.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ErrorStrategy | string |  |  |
+| ErrorStrategy | string, <br>**Available values:** "default-value", "fail-branch" |  |  |
 
 #### EvaluationAssociatedTargetListResponse
 
@@ -31934,7 +31944,7 @@ The type of the parameter
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| EventParameterType | string | The type of the parameter |  |
+| EventParameterType | string, <br>**Available values:** "app-selector", "array", "boolean", "checkbox", "dynamic-select", "file", "files", "model-selector", "number", "object", "select", "string" | The type of the parameter |  |
 
 #### EventStreamResponse
 
@@ -31956,7 +31966,7 @@ The type of the parameter
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ExecutionContentType | string |  |  |
+| ExecutionContentType | string, <br>**Available values:** "human_input" |  |  |
 
 #### ExecutionProgress
 
@@ -32199,7 +32209,7 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ExternalAgentTimeoutPolicy | string |  |  |
+| ExternalAgentTimeoutPolicy | string, <br>**Available values:** "cancel_and_retry", "end_waiting", "request_cancellation" |  |  |
 
 #### ExternalAgentVerificationFailureDetailsResponse
 
@@ -32253,19 +32263,19 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ExternalAssetSortBy | string |  |  |
+| ExternalAssetSortBy | string, <br>**Available values:** "created_at", "updated_at" |  |  |
 
 #### ExternalAssetSortOrder
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ExternalAssetSortOrder | string |  |  |
+| ExternalAssetSortOrder | string, <br>**Available values:** "asc", "desc" |  |  |
 
 #### ExternalAuthType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ExternalAuthType | string |  |  |
+| ExternalAuthType | string, <br>**Available values:** "bearer", "none" |  |  |
 
 #### ExternalConnectionSaverResponse
 
@@ -32310,7 +32320,7 @@ Request body for creating or updating one external contact.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ExternalCredentialAction | string |  |  |
+| ExternalCredentialAction | string, <br>**Available values:** "keep", "remove", "replace" |  |  |
 
 #### ExternalDatasetCreatePayload
 
@@ -32437,7 +32447,7 @@ Frozen public output types deliberately exclude the internal integer alias.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ExternalOutputType | string | Frozen public output types deliberately exclude the internal integer alias. |  |
+| ExternalOutputType | string, <br>**Available values:** "array", "boolean", "file", "number", "object", "string" | Frozen public output types deliberately exclude the internal integer alias. |  |
 
 #### ExternalPasteLinkPayload
 
@@ -32563,7 +32573,7 @@ Dispatch-frozen gates. A null source gate means there was no source App.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ExternalTraceCaptureReason | string |  |  |
+| ExternalTraceCaptureReason | string, <br>**Available values:** "content_not_available", "legacy_snapshot_unavailable", "payload_budget_exceeded", "redaction_unavailable", "source_app_disabled", "target_content_disabled" |  |  |
 
 #### ExternalTraceCaptureResponse
 
@@ -32577,7 +32587,7 @@ Dispatch-frozen gates. A null source gate means there was no source App.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ExternalTraceCaptureStatus | string |  |  |
+| ExternalTraceCaptureStatus | string, <br>**Available values:** "content_included", "metadata_only", "pending", "unknown" |  |  |
 
 #### ExternalTraceDeliveryListResponse
 
@@ -32662,7 +32672,7 @@ Dispatch-frozen gates. A null source gate means there was no source App.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ExternalTraceTargetKind | string |  |  |
+| ExternalTraceTargetKind | string, <br>**Available values:** "app", "asset" |  |  |
 
 #### ExternalTracingConfigEnvelopeResponse
 
@@ -32782,7 +32792,7 @@ Enum class for fetch from.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FetchFrom | string | Enum class for fetch from. |  |
+| FetchFrom | string, <br>**Available values:** "customizable-model", "predefined-model" | Enum class for fetch from. |  |
 
 #### FieldModelSchema
 
@@ -32853,7 +32863,7 @@ The file extension is blocked for security reasons.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FileScanFallbackAction | string |  |  |
+| FileScanFallbackAction | string, <br>**Available values:** "allow", "block" |  |  |
 
 #### FileScanPolicyPayload
 
@@ -32937,13 +32947,13 @@ File size exceeded. {message}
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FileTransferMethod | string |  |  |
+| FileTransferMethod | string, <br>**Available values:** "datasource_file", "local_file", "remote_url", "tool_file" |  |  |
 
 #### FileType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FileType | string |  |  |
+| FileType | string, <br>**Available values:** "audio", "custom", "document", "image", "video" |  |  |
 
 #### FileWithSignedUrl
 
@@ -33089,7 +33099,7 @@ Enum class for form type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FormType | string | Enum class for form type. |  |
+| FormType | string, <br>**Available values:** "radio", "secret-input", "select", "switch", "text-input" | Enum class for form type. |  |
 
 #### GenerateSummaryPayload
 
@@ -33267,7 +33277,7 @@ Concrete contact classification resolved in one workspace.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| HumanInputContactType | string | Concrete contact classification resolved in one workspace. |  |
+| HumanInputContactType | string, <br>**Available values:** "external", "platform", "workspace" | Concrete contact classification resolved in one workspace. |  |
 
 #### HumanInputContent
 
@@ -33478,7 +33488,7 @@ Resolution scope of a contact-to-IM-identity binding.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| IMBindingScope | string | Resolution scope of a contact-to-IM-identity binding. |  |
+| IMBindingScope | string, <br>**Available values:** "organization", "workspace" | Resolution scope of a contact-to-IM-identity binding. |  |
 
 #### IMChannelCreatePayload
 
@@ -33563,7 +33573,7 @@ Whether a synchronized IM identity is currently bound.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| IMIdentityBindingStatus | string | Whether a synchronized IM identity is currently bound. |  |
+| IMIdentityBindingStatus | string, <br>**Available values:** "bound", "unbound" | Whether a synchronized IM identity is currently bound. |  |
 
 #### IMIdentitySnapshot
 
@@ -33582,7 +33592,7 @@ IM provider supported by Human Input contact and delivery flows.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| IMProvider | string | IM provider supported by Human Input contact and delivery flows. |  |
+| IMProvider | string, <br>**Available values:** "ding_talk", "feishu", "lark", "ms_teams", "slack", "we_com" | IM provider supported by Human Input contact and delivery flows. |  |
 
 #### IMProviderCredentialsInput
 
@@ -33608,7 +33618,7 @@ Stable reason for removing or replacing a current IM binding.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| IMSyncRemovalReason | string | Stable reason for removing or replacing a current IM binding. |  |
+| IMSyncRemovalReason | string, <br>**Available values:** "binding_invalidated", "binding_replaced", "not_present_in_directory" | Stable reason for removing or replacing a current IM binding. |  |
 
 #### IMSyncResultAdded
 
@@ -33665,7 +33675,7 @@ Stable reconciliation bucket for one synchronized directory entry.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| IMSyncResultType | string | Stable reconciliation bucket for one synchronized directory entry. |  |
+| IMSyncResultType | string, <br>**Available values:** "added", "failed", "not_matched", "removed", "skipped" | Stable reconciliation bucket for one synchronized directory entry. |  |
 
 #### IMSyncRun
 
@@ -33705,7 +33715,7 @@ Lifecycle state of a manual IM directory synchronization.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| IMSyncRunStatus | string | Lifecycle state of a manual IM directory synchronization. |  |
+| IMSyncRunStatus | string, <br>**Available values:** "failed", "queued", "running", "succeeded" | Lifecycle state of a manual IM directory synchronization. |  |
 
 #### IconInfo
 
@@ -33724,7 +33734,7 @@ Supported App and Site icon representations.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| IconType | string | Supported App and Site icon representations. |  |
+| IconType | string, <br>**Available values:** "emoji", "image", "link" | Supported App and Site icon representations. |  |
 
 #### IdentityMode
 
@@ -33732,7 +33742,7 @@ How Dify forwards the end-user's identity to an MCP server.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| IdentityMode | string | How Dify forwards the end-user's identity to an MCP server. |  |
+| IdentityMode | string, <br>**Available values:** "idp_token", "off" | How Dify forwards the end-user's identity to an MCP server. |  |
 
 #### Import
 
@@ -33752,7 +33762,7 @@ How Dify forwards the end-user's identity to an MCP server.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ImportStatus | string |  |  |
+| ImportStatus | string, <br>**Available values:** "completed", "completed-with-warnings", "failed", "pending" |  |  |
 
 #### IncludeSecretQuery
 
@@ -33764,7 +33774,7 @@ How Dify forwards the end-user's identity to an MCP server.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| IndexTechniqueType | string |  |  |
+| IndexTechniqueType | string, <br>**Available values:** "economy", "high_quality" |  |  |
 
 #### IndexingEstimate
 
@@ -33868,7 +33878,7 @@ Sandbox inspector is unavailable.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| InstalledAppListMode | string |  |  |
+| InstalledAppListMode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow" |  |  |
 
 #### InstalledAppListResponse
 
@@ -34004,7 +34014,7 @@ The app is not available in this app library.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| InstantMessageProvider | string |  |  |
+| InstantMessageProvider | string, <br>**Available values:** "discord", "slack", "teams" |  |  |
 
 #### InstantMessageRecipients
 
@@ -34374,7 +34384,7 @@ The OAuth authorization request the agent opened the consent page with.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeAgentClientKind | string |  |  |
+| KnowledgeAgentClientKind | string, <br>**Available values:** "cimd", "dcr" |  |  |
 
 #### KnowledgeAgentGrantAccountResponse
 
@@ -34388,7 +34398,7 @@ The OAuth authorization request the agent opened the consent page with.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeAgentGrantKind | string |  |  |
+| KnowledgeAgentGrantKind | string, <br>**Available values:** "oauth", "personal" |  |  |
 
 #### KnowledgeAgentGrantResponse
 
@@ -34454,7 +34464,7 @@ The OAuth authorization request the agent opened the consent page with.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeChoiceDisabledReason | string |  |  |
+| KnowledgeChoiceDisabledReason | string, <br>**Available values:** "permission", "unavailable", "workflow_disabled" |  |  |
 
 #### KnowledgeConfig
 
@@ -34490,25 +34500,25 @@ JSON serialization preserves its public economy or high_quality value.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSActivityAction | string |  |  |
+| KnowledgeFSActivityAction | string, <br>**Available values:** "document.failed", "document.published", "permission.updated", "profile.published", "query.completed", "query.failed", "query.requested", "settings.updated", "source.failed", "source.synced", "worker.failed" |  |  |
 
 #### KnowledgeFSActivityActorType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSActivityActorType | string |  |  |
+| KnowledgeFSActivityActorType | string, <br>**Available values:** "member", "system" |  |  |
 
 #### KnowledgeFSActivityResourceType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSActivityResourceType | string |  |  |
+| KnowledgeFSActivityResourceType | string, <br>**Available values:** "document", "knowledge-space", "permission", "profile", "publication", "query", "source", "worker" |  |  |
 
 #### KnowledgeFSActivityResult
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSActivityResult | string |  |  |
+| KnowledgeFSActivityResult | string, <br>**Available values:** "canceled", "failure", "pending", "success" |  |  |
 
 #### KnowledgeFSAdmittedQueryRequest
 
@@ -34573,7 +34583,7 @@ JSON serialization preserves its public economy or high_quality value.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSAppSpaceJoinStatus | string |  |  |
+| KnowledgeFSAppSpaceJoinStatus | string, <br>**Available values:** "active", "revoked" |  |  |
 
 #### KnowledgeFSAppSpaceJoinType
 
@@ -34581,7 +34591,7 @@ Which kind of app reads the knowledge base.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSAppSpaceJoinType | string | Which kind of app reads the knowledge base. |  |
+| KnowledgeFSAppSpaceJoinType | string, <br>**Available values:** "agent", "workflow" | Which kind of app reads the knowledge base. |  |
 
 #### KnowledgeFSAsyncCrawlPreviewImportPayload
 
@@ -34626,31 +34636,31 @@ Which kind of app reads the knowledge base.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSAttentionActionKind | string |  |  |
+| KnowledgeFSAttentionActionKind | string, <br>**Available values:** "open-resource", "review-models", "review-permissions" |  |  |
 
 #### KnowledgeFSAttentionResourceType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSAttentionResourceType | string |  |  |
+| KnowledgeFSAttentionResourceType | string, <br>**Available values:** "document", "failed-query", "knowledge-space", "source" |  |  |
 
 #### KnowledgeFSAttentionRule
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSAttentionRule | string |  |  |
+| KnowledgeFSAttentionRule | string, <br>**Available values:** "failed-document", "low-quality-query", "model-readiness", "permission-readiness", "stale-source" |  |  |
 
 #### KnowledgeFSAttentionSeverity
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSAttentionSeverity | string |  |  |
+| KnowledgeFSAttentionSeverity | string, <br>**Available values:** "critical", "info", "warning" |  |  |
 
 #### KnowledgeFSAttentionStatus
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSAttentionStatus | string |  |  |
+| KnowledgeFSAttentionStatus | string, <br>**Available values:** "active", "dismissed", "resolved" |  |  |
 
 #### KnowledgeFSBackgroundTaskFailureResponse
 
@@ -34669,7 +34679,7 @@ What a background task acts on: one document, many documents, or a source.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSBackgroundTaskKind | string | What a background task acts on: one document, many documents, or a source. |  |
+| KnowledgeFSBackgroundTaskKind | string, <br>**Available values:** "document", "document_bulk", "source" | What a background task acts on: one document, many documents, or a source. |  |
 
 #### KnowledgeFSBackgroundTaskListQuery
 
@@ -34690,7 +34700,7 @@ What a background task acts on: one document, many documents, or a source.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSBackgroundTaskOperation | string |  |  |
+| KnowledgeFSBackgroundTaskOperation | string, <br>**Available values:** "document_delete", "document_processing", "document_reindex", "document_upload", "source_bulk", "source_crawl_import", "source_crawl_preview", "source_online_document_import", "source_online_drive_import", "source_sync" |  |  |
 
 #### KnowledgeFSBackgroundTaskResponse
 
@@ -34725,7 +34735,7 @@ What a background task acts on: one document, many documents, or a source.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSBackgroundTaskState | string |  |  |
+| KnowledgeFSBackgroundTaskState | string, <br>**Available values:** "canceled", "completed", "failed", "queued", "running" |  |  |
 
 #### KnowledgeFSBadCaseCreatePayload
 
@@ -34760,7 +34770,7 @@ What a background task acts on: one document, many documents, or a source.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSBadCaseStatus | string |  |  |
+| KnowledgeFSBadCaseStatus | string, <br>**Available values:** "dismissed", "fixed", "open", "replaying" |  |  |
 
 #### KnowledgeFSBadCaseTraceReferenceResponse
 
@@ -34813,7 +34823,7 @@ What became of one document of a bulk deletion.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSBulkDeletionStatus | string | What became of one document of a bulk deletion. |  |
+| KnowledgeFSBulkDeletionStatus | string, <br>**Available values:** "accepted", "pending", "rejected" | What became of one document of a bulk deletion. |  |
 
 #### KnowledgeFSBulkDocumentAvailabilityFailureResponse
 
@@ -34888,13 +34898,13 @@ What became of one document of a bulk deletion.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSBulkJobStatus | string |  |  |
+| KnowledgeFSBulkJobStatus | string, <br>**Available values:** "canceled", "completed", "failed", "running" |  |  |
 
 #### KnowledgeFSBulkJobType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSBulkJobType | string |  |  |
+| KnowledgeFSBulkJobType | string, <br>**Available values:** "document_delete", "document_reindex", "document_upload" |  |  |
 
 #### KnowledgeFSBulkLogicalDocumentDeleteItemPayload
 
@@ -34915,13 +34925,13 @@ The last stage a compilation job reached.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSCompilationStage | string | The last stage a compilation job reached. |  |
+| KnowledgeFSCompilationStage | string, <br>**Available values:** "canceled", "failed", "nodes_generated", "outline_built", "parsed", "projection_built", "published", "queued", "smoke_eval_passed" | The last stage a compilation job reached. |  |
 
 #### KnowledgeFSConfigurationState
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSConfigurationState | string |  |  |
+| KnowledgeFSConfigurationState | string, <br>**Available values:** "active", "pending-validation", "setup-required", "validation-failed" |  |  |
 
 #### KnowledgeFSControlSpacePermissionRole
 
@@ -34929,7 +34939,7 @@ A member's role on one knowledge base.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSControlSpacePermissionRole | string | A member's role on one knowledge base. |  |
+| KnowledgeFSControlSpacePermissionRole | string, <br>**Available values:** "editor", "owner", "viewer" | A member's role on one knowledge base. |  |
 
 #### KnowledgeFSControlSpaceState
 
@@ -34937,7 +34947,7 @@ Where Dify's record of a knowledge base stands; only ``active`` ones are bound t
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSControlSpaceState | string | Where Dify's record of a knowledge base stands; only ``active`` ones are bound to KnowledgeFS. |  |
+| KnowledgeFSControlSpaceState | string, <br>**Available values:** "active", "deleted", "deleting", "error", "provisioning" | Where Dify's record of a knowledge base stands; only ``active`` ones are bound to KnowledgeFS. |  |
 
 #### KnowledgeFSControlSpaceVisibility
 
@@ -34945,7 +34955,7 @@ Who in the workspace sees a knowledge base besides its owner.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSControlSpaceVisibility | string | Who in the workspace sees a knowledge base besides its owner. |  |
+| KnowledgeFSControlSpaceVisibility | string, <br>**Available values:** "all_team_members", "only_me", "partial_members" | Who in the workspace sees a knowledge base besides its owner. |  |
 
 #### KnowledgeFSCrawlImportPagePayload
 
@@ -35026,7 +35036,7 @@ Whether deleting a source deletes its documents too.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSDeletionMode | string | Whether deleting a source deletes its documents too. |  |
+| KnowledgeFSDeletionMode | string, <br>**Available values:** "cascade", "keep" | Whether deleting a source deletes its documents too. |  |
 
 #### KnowledgeFSDocumentAvailabilityFailureStatus
 
@@ -35034,7 +35044,7 @@ Why one document of a bulk availability change was left unchanged.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSDocumentAvailabilityFailureStatus | string | Why one document of a bulk availability change was left unchanged. |  |
+| KnowledgeFSDocumentAvailabilityFailureStatus | string, <br>**Available values:** "conflict", "not_found" | Why one document of a bulk availability change was left unchanged. |  |
 
 #### KnowledgeFSDocumentAvailabilityPayload
 
@@ -35055,7 +35065,7 @@ What a chunk holds.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSDocumentChunkKind | string | What a chunk holds. |  |
+| KnowledgeFSDocumentChunkKind | string, <br>**Available values:** "chunk", "image", "section", "summary", "table" | What a chunk holds. |  |
 
 #### KnowledgeFSDocumentChunkListQuery
 
@@ -35256,7 +35266,7 @@ What became of one document of a reindex request.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSDocumentReindexStatus | string | What became of one document of a reindex request. |  |
+| KnowledgeFSDocumentReindexStatus | string, <br>**Available values:** "disabled", "failed", "not_found", "pending", "queued" | What became of one document of a reindex request. |  |
 
 #### KnowledgeFSDocumentResponse
 
@@ -35305,7 +35315,7 @@ Where one uploaded version of a document stands: only the ``active`` one is sear
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSDocumentRevisionState | string | Where one uploaded version of a document stands: only the ``active`` one is searched. |  |
+| KnowledgeFSDocumentRevisionState | string, <br>**Available values:** "active", "candidate", "failed", "superseded" | Where one uploaded version of a document stands: only the ``active`` one is searched. |  |
 
 #### KnowledgeFSDocumentStagedUploadAcceptedResponse
 
@@ -35497,7 +35507,7 @@ Where one uploaded version of a document stands: only the ``active`` one is sear
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSGoldenQuestionImportStatus | string |  |  |
+| KnowledgeFSGoldenQuestionImportStatus | string, <br>**Available values:** "active", "draft" |  |  |
 
 #### KnowledgeFSGoldenQuestionListResponse
 
@@ -35512,7 +35522,7 @@ Whether a replay passes on ``all`` expected evidence or on ``any`` of it.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSGoldenQuestionMatchPolicy | string | Whether a replay passes on ``all`` expected evidence or on ``any`` of it. |  |
+| KnowledgeFSGoldenQuestionMatchPolicy | string, <br>**Available values:** "all", "any" | Whether a replay passes on ``all`` expected evidence or on ``any`` of it. |  |
 
 #### KnowledgeFSGoldenQuestionPayload
 
@@ -35546,13 +35556,13 @@ Whether a replay passes on ``all`` expected evidence or on ``any`` of it.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSGoldenQuestionStatus | string |  |  |
+| KnowledgeFSGoldenQuestionStatus | string, <br>**Available values:** "active", "draft", "paused", "stale" |  |  |
 
 #### KnowledgeFSGoldenQuestionStatusReason
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSGoldenQuestionStatusReason | string |  |  |
+| KnowledgeFSGoldenQuestionStatusReason | string, <br>**Available values:** "source-deleted", "source-disabled" |  |  |
 
 #### KnowledgeFSInitialOnlineDocumentSourcePayload
 
@@ -35765,7 +35775,7 @@ Where a logical document stands.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSLogicalDocumentStatus | string | Where a logical document stands. |  |
+| KnowledgeFSLogicalDocumentStatus | string, <br>**Available values:** "deleting", "failed", "pending", "ready" | Where a logical document stands. |  |
 
 #### KnowledgeFSMemberBindingPayload
 
@@ -35829,7 +35839,7 @@ Where a logical document stands.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSMetadataFieldType | string |  |  |
+| KnowledgeFSMetadataFieldType | string, <br>**Available values:** "number", "string", "time" |  |  |
 
 #### KnowledgeFSMetadataFieldUpdatePayload
 
@@ -35852,7 +35862,7 @@ What kind of non-text content a manifest item is.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSMultimodalModality | string | What kind of non-text content a manifest item is. |  |
+| KnowledgeFSMultimodalModality | string, <br>**Available values:** "code", "image", "page", "table" | What kind of non-text content a manifest item is. |  |
 
 #### KnowledgeFSOnlineDocumentWorkflowImportItemPayload
 
@@ -36034,7 +36044,7 @@ What kind of non-text content a manifest item is.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSOverviewHealthState | string |  |  |
+| KnowledgeFSOverviewHealthState | string, <br>**Available values:** "degraded", "healthy", "unavailable", "unknown" |  |  |
 
 #### KnowledgeFSOverviewIndexCoverageResponse
 
@@ -36136,7 +36146,7 @@ How far back the overview counts.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSOverviewWindow | string | How far back the overview counts. |  |
+| KnowledgeFSOverviewWindow | string, <br>**Available values:** "24h", "30d", "7d" | How far back the overview counts. |  |
 
 #### KnowledgeFSOverviewWindowQuery
 
@@ -36180,7 +36190,7 @@ granted when the caller holds the dataset permission it maps to (see
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSProductPermission | string | Product-level capability of a caller on one Agent Knowledge Base.  These values are what the console returns as ``permission_keys`` so the web can gate its UI. Enterprise RBAC is not evaluated in this vocabulary: Agent Knowledge Bases reuse the Classic Knowledge Base (``dataset_*``) permission points, and each capability is granted when the caller holds the dataset permission it maps to (see :data:`RBAC_PERMISSION_BY_PRODUCT_PERMISSION`). |  |
+| KnowledgeFSProductPermission | string, <br>**Available values:** "knowledge_space_access_config", "knowledge_space_create", "knowledge_space_delete", "knowledge_space_document_write", "knowledge_space_edit", "knowledge_space_query", "knowledge_space_read" | Product-level capability of a caller on one Agent Knowledge Base.  These values are what the console returns as ``permission_keys`` so the web can gate its UI. Enterprise RBAC is not evaluated in this vocabulary: Agent Knowledge Bases reuse the Classic Knowledge Base (``dataset_*``) permission points, and each capability is granted when the caller holds the dataset permission it maps to (see :data:`RBAC_PERMISSION_BY_PRODUCT_PERMISSION`). |  |
 
 #### KnowledgeFSProductRerankProfile
 
@@ -36211,19 +36221,19 @@ granted when the caller holds the dataset permission it maps to (see
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSProfileKind | string |  |  |
+| KnowledgeFSProfileKind | string, <br>**Available values:** "embedding", "retrieval" |  |  |
 
 #### KnowledgeFSProfileMigrationCheckpoint
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSProfileMigrationCheckpoint | string |  |  |
+| KnowledgeFSProfileMigrationCheckpoint | string, <br>**Available values:** "activated", "candidate-built", "evaluated", "queued" |  |  |
 
 #### KnowledgeFSProfileMigrationRebuildScope
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSProfileMigrationRebuildScope | string |  |  |
+| KnowledgeFSProfileMigrationRebuildScope | string, <br>**Available values:** "clone-publication", "full-page-index-summary-outline", "full-vector-space" |  |  |
 
 #### KnowledgeFSProfileMigrationResponse
 
@@ -36246,7 +36256,7 @@ granted when the caller holds the dataset permission it maps to (see
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSProfileMigrationRunState | string |  |  |
+| KnowledgeFSProfileMigrationRunState | string, <br>**Available values:** "canceled", "failed", "queued", "running", "succeeded" |  |  |
 
 #### KnowledgeFSProfileModelSelection
 
@@ -36392,7 +36402,7 @@ granted when the caller holds the dataset permission it maps to (see
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSQualityReplayState | string |  |  |
+| KnowledgeFSQualityReplayState | string, <br>**Available values:** "canceled", "failed", "passed", "queued", "running" |  |  |
 
 #### KnowledgeFSQualityReplaySummary
 
@@ -36488,13 +36498,13 @@ the file name and a short-lived signed preview URL for files the caller still ow
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSReadinessIssueCode | string |  |  |
+| KnowledgeFSReadinessIssueCode | string, <br>**Available values:** "binding_missing", "incompatible", "missing", "unavailable", "validation_failed" |  |  |
 
 #### KnowledgeFSReadinessIssueField
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSReadinessIssueField | string |  |  |
+| KnowledgeFSReadinessIssueField | string, <br>**Available values:** "embedding", "publication", "reasoning", "rerank" |  |  |
 
 #### KnowledgeFSRerankIntent
 
@@ -36642,7 +36652,7 @@ How deep a retrieval run searches a knowledge base.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSRetrievalMode | string | How deep a retrieval run searches a knowledge base. |  |
+| KnowledgeFSRetrievalMode | string, <br>**Available values:** "deep", "fast", "research" | How deep a retrieval run searches a knowledge base. |  |
 
 #### KnowledgeFSRetrievalProfileIntent
 
@@ -36677,7 +36687,7 @@ How deep a retrieval run searches a knowledge base.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSScoreThresholdStage | string |  |  |
+| KnowledgeFSScoreThresholdStage | string, <br>**Available values:** "mode-final", "rerank" |  |  |
 
 #### KnowledgeFSSemanticEnrichmentResponse
 
@@ -36697,7 +36707,7 @@ How deep a retrieval run searches a knowledge base.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSSemanticEnrichmentState | string |  |  |
+| KnowledgeFSSemanticEnrichmentState | string, <br>**Available values:** "disabled", "failed", "not_scheduled", "pending", "ready", "running" |  |  |
 
 #### KnowledgeFSSettingsPayload
 
@@ -36739,7 +36749,7 @@ How a source connection proves itself to its provider.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSSourceAuthKind | string | How a source connection proves itself to its provider. |  |
+| KnowledgeFSSourceAuthKind | string, <br>**Available values:** "api-key", "endpoint", "oauth2" | How a source connection proves itself to its provider. |  |
 
 #### KnowledgeFSSourceCapability
 
@@ -36747,7 +36757,7 @@ What kind of content a source provider can import.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSSourceCapability | string | What kind of content a source provider can import. |  |
+| KnowledgeFSSourceCapability | string, <br>**Available values:** "online-document", "online-drive", "website-crawl" | What kind of content a source provider can import. |  |
 
 #### KnowledgeFSSourceConnectionAuthKind
 
@@ -36755,7 +36765,7 @@ The ways a connection created from the console may prove itself; OAuth connectio
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSSourceConnectionAuthKind | string | The ways a connection created from the console may prove itself; OAuth connections are made elsewhere. |  |
+| KnowledgeFSSourceConnectionAuthKind | string, <br>**Available values:** "api-key", "endpoint" | The ways a connection created from the console may prove itself; OAuth connections are made elsewhere. |  |
 
 #### KnowledgeFSSourceConnectionCreatePayload
 
@@ -36809,7 +36819,7 @@ The ways a connection created from the console may prove itself; OAuth connectio
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSSourceConnectionStatus | string |  |  |
+| KnowledgeFSSourceConnectionStatus | string, <br>**Available values:** "active", "error", "expired", "provisioning", "revoked" |  |  |
 
 #### KnowledgeFSSourceCrawlResponse
 
@@ -36893,13 +36903,13 @@ How the console asks for a string setting: hidden as a password, or as a URI.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSSourceFieldFormat | string | How the console asks for a string setting: hidden as a password, or as a URI. |  |
+| KnowledgeFSSourceFieldFormat | string, <br>**Available values:** "password", "uri" | How the console asks for a string setting: hidden as a password, or as a URI. |  |
 
 #### KnowledgeFSSourceFieldType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSSourceFieldType | string |  |  |
+| KnowledgeFSSourceFieldType | string, <br>**Available values:** "boolean", "integer", "string" |  |  |
 
 #### KnowledgeFSSourceFileBucketResponse
 
@@ -37090,7 +37100,7 @@ Where a source stands: ``error`` means its last import or sync failed.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSSourceStatus | string | Where a source stands: ``error`` means its last import or sync failed. |  |
+| KnowledgeFSSourceStatus | string, <br>**Available values:** "active", "disabled", "error", "syncing" | Where a source stands: ``error`` means its last import or sync failed. |  |
 
 #### KnowledgeFSSourceSyncPolicyPayload
 
@@ -37124,7 +37134,7 @@ Where a source's content comes from.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSSourceType | string | Where a source's content comes from. |  |
+| KnowledgeFSSourceType | string, <br>**Available values:** "connector", "object-storage", "upload", "web" | Where a source's content comes from. |  |
 
 #### KnowledgeFSSourceUpdatePayload
 
@@ -37320,7 +37330,7 @@ KnowledgeFS accepted the file; ``failed`` waits for a retried claim; ``aborted``
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSStagedUploadStatus | string | Where a file staged in the workspace stands on its way into one knowledge base.  ``uploaded`` waits for a claim; ``claiming`` is a claim under way; ``claimed`` is final once KnowledgeFS accepted the file; ``failed`` waits for a retried claim; ``aborted`` and ``expired`` are final and no longer hold the file. |  |
+| KnowledgeFSStagedUploadStatus | string, <br>**Available values:** "aborted", "claimed", "claiming", "expired", "failed", "uploaded" | Where a file staged in the workspace stands on its way into one knowledge base.  ``uploaded`` waits for a claim; ``claiming`` is a claim under way; ``claimed`` is final once KnowledgeFS accepted the file; ``failed`` waits for a retried claim; ``aborted`` and ``expired`` are final and no longer hold the file. |  |
 
 #### KnowledgeFSStreamCapabilityPayload
 
@@ -37343,7 +37353,7 @@ When a source syncs: only on request, on KnowledgeFS's interval, or on its own i
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSSyncPolicyMode | string | When a source syncs: only on request, on KnowledgeFS's interval, or on its own interval. |  |
+| KnowledgeFSSyncPolicyMode | string, <br>**Available values:** "custom", "interval", "manual" | When a source syncs: only on request, on KnowledgeFS's interval, or on its own interval. |  |
 
 #### KnowledgeFSTechnicalSummary
 
@@ -37533,7 +37543,7 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSTraceEntryKind | string |  |  |
+| KnowledgeFSTraceEntryKind | string, <br>**Available values:** "directory", "resource" |  |  |
 
 #### KnowledgeFSTraceEntryListResponse
 
@@ -37571,7 +37581,7 @@ The retrieval mode a run was asked with; ``auto`` left the choice to KnowledgeFS
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSTraceMode | string | The retrieval mode a run was asked with; ``auto`` left the choice to KnowledgeFS. |  |
+| KnowledgeFSTraceMode | string, <br>**Available values:** "auto", "deep", "fast", "research" | The retrieval mode a run was asked with; ``auto`` left the choice to KnowledgeFS. |  |
 
 #### KnowledgeFSTraceProfileResponse
 
@@ -37620,7 +37630,7 @@ Where a recorded retrieval run was asked from.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSTraceSource | string | Where a recorded retrieval run was asked from. |  |
+| KnowledgeFSTraceSource | string, <br>**Available values:** "agent", "mcp", "retrieval_test", "service_api", "workflow" | Where a recorded retrieval run was asked from. |  |
 
 #### KnowledgeFSTraceStageResponse
 
@@ -37634,13 +37644,13 @@ Where a recorded retrieval run was asked from.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSTraceStepStatus | string |  |  |
+| KnowledgeFSTraceStepStatus | string, <br>**Available values:** "error", "ok", "skipped" |  |  |
 
 #### KnowledgeFSUpgradeBlockReason
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSUpgradeBlockReason | string |  |  |
+| KnowledgeFSUpgradeBlockReason | string, <br>**Available values:** "already_upgraded", "feature_disabled", "retry_required", "unsupported_dataset_provider", "upgrade_in_progress" |  |  |
 
 #### KnowledgeFSUpgradeDiscoveryResponse
 
@@ -37679,7 +37689,7 @@ Where a recorded retrieval run was asked from.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSUpgradeJobStatus | string |  |  |
+| KnowledgeFSUpgradeJobStatus | string, <br>**Available values:** "failed", "queued", "running", "succeeded" |  |  |
 
 #### KnowledgeFSUpgradeModelChoice
 
@@ -37749,7 +37759,7 @@ Where a recorded retrieval run was asked from.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSUpgradeStage | string |  |  |
+| KnowledgeFSUpgradeStage | string, <br>**Available values:** "completed", "creating_sources", "finalizing", "migrating_access", "submitting_documents", "validating", "waiting_for_space" |  |  |
 
 #### KnowledgeFSUpgradeStartPayload
 
@@ -37797,7 +37807,7 @@ How the client sends the file's bytes in an upload session.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSUploadSessionMode | string | How the client sends the file's bytes in an upload session. |  |
+| KnowledgeFSUploadSessionMode | string, <br>**Available values:** "multipart", "single", "small_fallback" | How the client sends the file's bytes in an upload session. |  |
 
 #### KnowledgeFSUploadSessionMutationResponse
 
@@ -37832,7 +37842,7 @@ How the client sends the file's bytes in an upload session.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSUploadSessionStatus | string |  |  |
+| KnowledgeFSUploadSessionStatus | string, <br>**Available values:** "aborted", "aborting", "completed", "completing", "creating", "expired", "failed", "ready" |  |  |
 
 #### KnowledgeFileInfo
 
@@ -37960,7 +37970,7 @@ Enum class for large language model mode.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| LLMMode | string | Enum class for large language model mode. |  |
+| LLMMode | string, <br>**Available values:** "chat", "completion" | Enum class for large language model mode. |  |
 
 #### LarkCredentialsInput
 
@@ -38051,7 +38061,7 @@ Enum class for large language model mode.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| LicenseStatus | string |  |  |
+| LicenseStatus | string, <br>**Available values:** "active", "expired", "expiring", "inactive", "lost", "none" |  |  |
 
 #### LicenseStatusModel
 
@@ -38206,7 +38216,7 @@ The public opt-in state for a task with a live download.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| LogExportEmailState | string | The public opt-in state for a task with a live download. |  |
+| LogExportEmailState | string, <br>**Available values:** "off", "queued", "waiting" | The public opt-in state for a task with a live download. |  |
 
 #### LogExportIdentityLabel
 
@@ -38222,7 +38232,7 @@ A display label captured by the requester for an identity in the export filters.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| LogExportKind | string |  |  |
+| LogExportKind | string, <br>**Available values:** "agent", "conversation", "workflow" |  |  |
 
 #### LogExportLimitReachedError
 
@@ -38268,7 +38278,7 @@ Only ready and failed task states are exposed as result notifications.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| LogExportResultStatus | string | Only ready and failed task states are exposed as result notifications. |  |
+| LogExportResultStatus | string, <br>**Available values:** "failed", "ready" | Only ready and failed task states are exposed as result notifications. |  |
 
 #### LogExportResultsResponse
 
@@ -38291,13 +38301,13 @@ Only ready and failed task states are exposed as result notifications.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| LogExportStage | string |  |  |
+| LogExportStage | string, <br>**Available values:** "preparing", "uploading", "writing" |  |  |
 
 #### LogExportStatus
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| LogExportStatus | string |  |  |
+| LogExportStatus | string, <br>**Available values:** "canceled", "failed", "pending", "processing", "ready" |  |  |
 
 #### LogExportTaskNotCancelableError
 
@@ -38311,7 +38321,7 @@ Only queued log export tasks can be canceled.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| LoginMode | string |  |  |
+| LoginMode | string, <br>**Available values:** "console", "end_user" |  |  |
 
 #### LoginPayload
 
@@ -38872,7 +38882,7 @@ Enum class for llm feature.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelFeature | string | Enum class for llm feature. |  |
+| ModelFeature | string, <br>**Available values:** "agent-thought", "audio", "document", "multi-tool-call", "polling", "stream-tool-call", "structured-output", "tool-call", "video", "vision" | Enum class for llm feature. |  |
 
 #### ModelLoadBalancingConfigResponse
 
@@ -38905,7 +38915,7 @@ Enum class for model property key.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelPropertyKey | string | Enum class for model property key. |  |
+| ModelPropertyKey | string, <br>**Available values:** "audio_type", "context_size", "default_voice", "file_upload_limit", "max_characters_per_chunk", "max_chunks", "max_workers", "mode", "supported_file_extensions", "voices", "word_limit" | Enum class for model property key. |  |
 
 #### ModelProviderCreditsResponse
 
@@ -38999,7 +39009,7 @@ Model class for i18n object.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelSelectorScope | string |  |  |
+| ModelSelectorScope | string, <br>**Available values:** "llm", "moderation", "rerank", "speech2text", "text-embedding", "tts", "vision" |  |  |
 
 #### ModelStatus
 
@@ -39007,7 +39017,7 @@ Enum class for model status.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelStatus | string | Enum class for model status. |  |
+| ModelStatus | string, <br>**Available values:** "active", "credential-removed", "disabled", "no-configure", "no-permission", "quota-exceeded" | Enum class for model status. |  |
 
 #### ModelType
 
@@ -39015,7 +39025,7 @@ Enum class for model type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelType | string | Enum class for model type. |  |
+| ModelType | string, <br>**Available values:** "llm", "moderation", "rerank", "speech2text", "text-embedding", "tts" | Enum class for model type. |  |
 
 #### ModelWithProviderEntityResponse
 
@@ -39088,7 +39098,7 @@ The exact target's recorded execution, without the caller's internal state.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| NativeCanvasNodeStatus | string |  |  |
+| NativeCanvasNodeStatus | string, <br>**Available values:** "exception", "failed", "paused", "retry", "running", "stopped", "succeeded" |  |  |
 
 #### NativeCanvasPath
 
@@ -39310,7 +39320,7 @@ The current selection's effective status for one published Tool node.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| NodeConnectionStatus | string | The current selection's effective status for one published Tool node. |  |
+| NodeConnectionStatus | string, <br>**Available values:** "connected", "disconnected", "invalid", "reconnect_required" | The current selection's effective status for one published Tool node. |  |
 
 #### NodeDataMigrationBlocker
 
@@ -39433,7 +39443,7 @@ Lifecycle status of a single declared output within a run.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| NodeOutputStatus | string | Lifecycle status of a single declared output within a run. |  |
+| NodeOutputStatus | string, <br>**Available values:** "failed", "not_produced", "output_check_failed", "pending", "ready", "running", "type_check_failed" | Lifecycle status of a single declared output within a run. |  |
 
 #### NodeOutputView
 
@@ -39526,7 +39536,7 @@ Coarse node-level status used by Inspector to pick a banner.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| NodeStatus | string | Coarse node-level status used by Inspector to pick a banner. |  |
+| NodeStatus | string, <br>**Available values:** "failed", "idle", "ready", "running" | Coarse node-level status used by Inspector to pick a banner. |  |
 
 #### NodeType
 
@@ -39702,7 +39712,7 @@ Only support workflow app.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| NotionPageType | string |  |  |
+| NotionPageType | string, <br>**Available values:** "database", "page" |  |  |
 
 #### OAuthCallbackQuery
 
@@ -39882,7 +39892,7 @@ output check fails and any configured retry attempts have been exhausted.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| OutputErrorStrategy | string | Per-output failure handling strategy.  Mirrors ``graphon.ErrorStrategy`` but scoped to a single declared output of a Workflow Agent Node. The runtime applies the strategy after type check or output check fails and any configured retry attempts have been exhausted. |  |
+| OutputErrorStrategy | string, <br>**Available values:** "default_value", "fail_branch", "stop" | Per-output failure handling strategy.  Mirrors ``graphon.ErrorStrategy`` but scoped to a single declared output of a Workflow Agent Node. The runtime applies the strategy after type check or output check fails and any configured retry attempts have been exhausted. |  |
 
 #### OutputPreviewView
 
@@ -39990,7 +40000,7 @@ Enum class for parameter type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ParameterType | string | Enum class for parameter type. |  |
+| ParameterType | string, <br>**Available values:** "boolean", "float", "int", "string", "text" | Enum class for parameter type. |  |
 
 #### Parameters
 
@@ -40395,7 +40405,7 @@ Shared permission levels for resources (datasets, credentials, etc.)
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PermissionEnum | string | Shared permission levels for resources (datasets, credentials, etc.) |  |
+| PermissionEnum | string, <br>**Available values:** "all_team_members", "only_me", "partial_members" | Shared permission levels for resources (datasets, credentials, etc.) |  |
 
 #### PersonalAccessTokenCandidateQuery
 
@@ -40552,7 +40562,7 @@ Coarse UX phase shown in the panel header (spec §2).
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| Phase | string | Coarse UX phase shown in the panel header (spec §2). |  |
+| Phase | string, <br>**Available values:** "clarify", "complete", "modify", "plan", "publish", "resources", "review", "test", "understand" | Coarse UX phase shown in the panel header (spec §2). |  |
 
 #### PipelineDataset
 
@@ -40678,7 +40688,7 @@ Plaintext secret values are not allowed in Agent config.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PlanningStrategy | string |  |  |
+| PlanningStrategy | string, <br>**Available values:** "function_call", "react", "react_router", "router" |  |  |
 
 #### PluginAutoUpgradeChangeResponse
 
@@ -40749,7 +40759,7 @@ Plaintext secret values are not allowed in Agent config.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PluginBundleDependencyType | string |  |  |
+| PluginBundleDependencyType | string, <br>**Available values:** "github", "marketplace", "package" |  |  |
 
 #### PluginBundleUploadResponse
 
@@ -40761,7 +40771,7 @@ Plaintext secret values are not allowed in Agent config.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PluginCategory | string |  |  |
+| PluginCategory | string, <br>**Available values:** "agent-strategy", "datasource", "extension", "model", "tool", "trigger" |  |  |
 
 #### PluginCategoryBuiltinToolProviderResponse
 
@@ -40937,7 +40947,7 @@ Plaintext secret values are not allowed in Agent config.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PluginDependencyType | string |  |  |
+| PluginDependencyType | string, <br>**Available values:** "github", "marketplace", "package" |  |  |
 
 #### PluginDynamicOptionsResponse
 
@@ -41010,7 +41020,7 @@ Plugin operation failed.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PluginInstallTaskStatus | string |  |  |
+| PluginInstallTaskStatus | string, <br>**Available values:** "failed", "pending", "running", "success" |  |  |
 
 #### PluginInstallationItemResponse
 
@@ -41042,13 +41052,13 @@ Plugin operation failed.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PluginInstallationScope | string |  |  |
+| PluginInstallationScope | string, <br>**Available values:** "all", "none", "official_and_specific_partners", "official_only" |  |  |
 
 #### PluginInstallationSource
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PluginInstallationSource | string |  |  |
+| PluginInstallationSource | string, <br>**Available values:** "github", "marketplace", "package", "remote" |  |  |
 
 #### PluginInstallationsResponse
 
@@ -41104,7 +41114,7 @@ Plugin operation failed.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PluginParameterAutoGenerateType | string |  |  |
+| PluginParameterAutoGenerateType | string, <br>**Available values:** "prompt_instruction" |  |  |
 
 #### PluginParameterOption
 
@@ -41194,7 +41204,7 @@ Verification of the plugin.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PreProcessingRuleKey | string |  |  |
+| PreProcessingRuleKey | string, <br>**Available values:** "remove_extra_spaces", "remove_stopwords", "remove_urls_emails" |  |  |
 
 #### PreflightContextCard
 
@@ -41264,7 +41274,7 @@ Dataset process-rule mode.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ProcessRuleMode | string | Dataset process-rule mode. |  |
+| ProcessRuleMode | string, <br>**Available values:** "automatic", "custom", "hierarchical" | Dataset process-rule mode. |  |
 
 #### ProcessRuleResponse
 
@@ -41287,7 +41297,7 @@ Prompt configuration type
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PromptType | string | Prompt configuration type |  |
+| PromptType | string, <br>**Available values:** "advanced", "simple" | Prompt configuration type |  |
 
 #### ProviderConfig
 
@@ -41317,7 +41327,7 @@ Model class for common provider settings like credentials
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ProviderConfigType | string |  |  |
+| ProviderConfigType | string, <br>**Available values:** "app-selector", "array[tools]", "boolean", "model-selector", "secret-input", "select", "text-input" |  |  |
 
 #### ProviderCredentialSchema
 
@@ -41453,7 +41463,7 @@ Your quota for Dify Hosted Model Provider has been exhausted. Please go to Setti
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ProviderQuotaType | string |  |  |
+| ProviderQuotaType | string, <br>**Available values:** "free", "paid", "trial" |  |  |
 
 #### ProviderResponse
 
@@ -41481,7 +41491,7 @@ Model class for provider response.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ProviderType | string |  |  |
+| ProviderType | string, <br>**Available values:** "custom", "system" |  |  |
 
 #### ProviderWithModelsResponse
 
@@ -41501,7 +41511,7 @@ Model class for provider with models response.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PublicationCheckStatus | string |  |  |
+| PublicationCheckStatus | string, <br>**Available values:** "incomplete", "invalid", "valid" |  |  |
 
 #### PublicationFindingResponse
 
@@ -41564,7 +41574,7 @@ Model class for provider with models response.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| QueryType | string |  |  |
+| QueryType | string, <br>**Available values:** "image_query", "text_query" |  |  |
 
 #### Quota
 
@@ -41591,7 +41601,7 @@ Model class for provider quota configuration.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| QuotaUnit | string |  |  |
+| QuotaUnit | string, <br>**Available values:** "credits", "times", "tokens" |  |  |
 
 #### RBACResourceType
 
@@ -41599,7 +41609,7 @@ Resource types understood by access policies.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| RBACResourceType | string | Resource types understood by access policies. |  |
+| RBACResourceType | string, <br>**Available values:** "agent", "app", "dataset" | Resource types understood by access policies. |  |
 
 #### RBACRole
 
@@ -42042,7 +42052,7 @@ Response body returned after batch-removing contacts.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| RerankMode | string |  |  |
+| RerankMode | string, <br>**Available values:** "reranking_model", "weighted_score" |  |  |
 
 #### RerankingModel
 
@@ -42185,7 +42195,7 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ResourceAccessTokenResourceType | string |  |  |
+| ResourceAccessTokenResourceType | string, <br>**Available values:** "app", "knowledge" |  |  |
 
 #### ResourceAccessTokenRowResponse
 
@@ -42295,7 +42305,7 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| RetrievalMethod | string |  |  |
+| RetrievalMethod | string, <br>**Available values:** "full_text_search", "hybrid_search", "keyword_search", "semantic_search" |  |  |
 
 #### RetrievalModel
 
@@ -42502,13 +42512,13 @@ Widened run-status vocabulary (spec §2).
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| RunStatus | string | Widened run-status vocabulary (spec §2).  ``processing`` => ``canvas_read_only = true`` (WORKING). ``waiting_*``/``paused`` => editable (WAITING). ``complete``/``failed`` => terminal. |  |
+| RunStatus | string, <br>**Available values:** "complete", "failed", "paused", "processing", "waiting_confirmation", "waiting_input" | Widened run-status vocabulary (spec §2).  ``processing`` => ``canvas_read_only = true`` (WORKING). ``waiting_*``/``paused`` => editable (WAITING). ``complete``/``failed`` => terminal. |  |
 
 #### SSOProtocol
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| SSOProtocol | string |  |  |
+| SSOProtocol | string, <br>**Available values:** "oauth2", "oidc", "saml" |  |  |
 
 #### SandboxDownloadResponse
 
@@ -43007,7 +43017,7 @@ One user message and optional uploaded context for the Skill Authoring assistant
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| SkillDraftFileOperation | string |  |  |
+| SkillDraftFileOperation | string, <br>**Available values:** "delete", "mkdir", "rename", "upsert_text", "upsert_tool_file" |  |  |
 
 #### SkillDraftFileOperationPayload
 
@@ -43073,7 +43083,7 @@ Draft file entry kind.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| SkillFileKind | string | Draft file entry kind. |  |
+| SkillFileKind | string, <br>**Available values:** "directory", "file" | Draft file entry kind. |  |
 
 #### SkillFilePreviewResponse
 
@@ -43112,7 +43122,7 @@ How a draft file's content is stored.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| SkillFileStorage | string | How a draft file's content is stored. |  |
+| SkillFileStorage | string, <br>**Available values:** "text", "tool_file" | How a draft file's content is stored. |  |
 
 #### SkillFileUploadResponse
 
@@ -43486,7 +43496,7 @@ Snippet Type Enum
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| SnippetType | string | Snippet Type Enum |  |
+| SnippetType | string, <br>**Available values:** "group", "node" | Snippet Type Enum |  |
 
 #### SnippetUseCountResponse
 
@@ -43708,7 +43718,7 @@ The subscription constructor of the trigger provider
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| SupportedComparisonOperator | string |  |  |
+| SupportedComparisonOperator | string, <br>**Available values:** "<", "=", ">", "all of", "contains", "empty", "end with", "exists", "in", "is", "is not", "not contains", "not empty", "not exists", "not in", "not null", "null", "start with", "≠", "≤", "≥" |  |  |
 
 #### SwitchWorkspacePayload
 
@@ -43829,7 +43839,7 @@ Tag type
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TagType | string | Tag type |  |
+| TagType | string, <br>**Available values:** "agent", "app", "knowledge", "skill", "snippet" | Tag type |  |
 
 #### TagUpdateRequestPayload
 
@@ -43841,13 +43851,13 @@ Tag type
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TargetKind | string |  |  |
+| TargetKind | string, <br>**Available values:** "dify", "external", "temporary" |  |  |
 
 #### TargetState
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TargetState | string |  |  |
+| TargetState | string, <br>**Available values:** "available", "deleted", "disabled", "forbidden", "not_connected", "unavailable", "unpublished", "version_unavailable" |  |  |
 
 #### TaskSummary
 
@@ -43884,7 +43894,7 @@ Tag type
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TenantAccountRole | string |  |  |
+| TenantAccountRole | string, <br>**Available values:** "admin", "dataset_operator", "editor", "normal", "owner" |  |  |
 
 #### TenantInfoResponse
 
@@ -43926,31 +43936,31 @@ Tag type
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TenantPluginAutoUpgradeCategory | string |  |  |
+| TenantPluginAutoUpgradeCategory | string, <br>**Available values:** "agent-strategy", "datasource", "extension", "model", "tool", "trigger" |  |  |
 
 #### TenantPluginAutoUpgradeMode
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TenantPluginAutoUpgradeMode | string |  |  |
+| TenantPluginAutoUpgradeMode | string, <br>**Available values:** "all", "exclude", "partial" |  |  |
 
 #### TenantPluginAutoUpgradeStrategySetting
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TenantPluginAutoUpgradeStrategySetting | string |  |  |
+| TenantPluginAutoUpgradeStrategySetting | string, <br>**Available values:** "disabled", "fix_only", "latest" |  |  |
 
 #### TenantPluginDebugPermission
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TenantPluginDebugPermission | string |  |  |
+| TenantPluginDebugPermission | string, <br>**Available values:** "admins", "everyone", "noone" |  |  |
 
 #### TenantPluginInstallPermission
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TenantPluginInstallPermission | string |  |  |
+| TenantPluginInstallPermission | string, <br>**Available values:** "admins", "everyone", "noone" |  |  |
 
 #### TestCredentialCheck
 
@@ -43988,7 +43998,7 @@ Tag type
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TestCredentialStatus | string |  |  |
+| TestCredentialStatus | string, <br>**Available values:** "connected", "disconnected", "incompatible", "invalid", "reconnect_required", "temporarily_unavailable" |  |  |
 
 #### TestCredentialsNotReadyError
 
@@ -44106,37 +44116,37 @@ Available voices
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TidyActionName | string |  |  |
+| TidyActionName | string, <br>**Available values:** "adopt", "disable_document", "dismiss", "review", "undo" |  |  |
 
 #### TidyFindingKind
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TidyFindingKind | string |  |  |
+| TidyFindingKind | string, <br>**Available values:** "conflict", "duplicate", "similar" |  |  |
 
 #### TidyFindingStatus
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TidyFindingStatus | string |  |  |
+| TidyFindingStatus | string, <br>**Available values:** "disabled", "dismissed", "open", "outdated", "reviewed" |  |  |
 
 #### TidyFurtherActionName
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TidyFurtherActionName | string |  |  |
+| TidyFurtherActionName | string, <br>**Available values:** "disable_document", "dismiss", "review" |  |  |
 
 #### TidyScanState
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TidyScanState | string |  |  |
+| TidyScanState | string, <br>**Available values:** "complete", "failed", "pending", "scanning" |  |  |
 
 #### TidySettingsError
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TidySettingsError | string |  |  |
+| TidySettingsError | string, <br>**Available values:** "authorization_failed", "model_unavailable", "scan_failed" |  |  |
 
 #### TimeoutUnit
 
@@ -44144,7 +44154,7 @@ Timeout unit for form expiration.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TimeoutUnit | string | Timeout unit for form expiration. |  |
+| TimeoutUnit | string, <br>**Available values:** "day", "hour" | Timeout unit for form expiration. |  |
 
 #### TimeoutUnit_Strict_strict_False_
 
@@ -44152,7 +44162,7 @@ Timeout unit for form expiration.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TimeoutUnit_Strict_strict_False_ | string | Timeout unit for form expiration. |  |
+| TimeoutUnit_Strict_strict_False_ | string, <br>**Available values:** "day", "hour" | Timeout unit for form expiration. |  |
 
 #### TokensPerSecondStatisticItem
 
@@ -44232,7 +44242,7 @@ Tool label
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ToolLabelEnum | string |  |  |
+| ToolLabelEnum | string, <br>**Available values:** "business", "design", "education", "entertainment", "finance", "image", "medical", "news", "other", "productivity", "rag", "search", "social", "travel", "utilities", "videos", "weather" |  |  |
 
 #### ToolLabelListResponse
 
@@ -44282,7 +44292,7 @@ Tool-specific parameter declaration and invocation-value normalization.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ToolParameterForm | string |  |  |
+| ToolParameterForm | string, <br>**Available values:** "form", "llm", "schema" |  |  |
 
 #### ToolParameterType
 
@@ -44290,7 +44300,7 @@ removes TOOLS_SELECTOR from PluginParameterType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ToolParameterType | string | removes TOOLS_SELECTOR from PluginParameterType |  |
+| ToolParameterType | string, <br>**Available values:** "any", "app-selector", "array", "boolean", "checkbox", "date", "date-range", "dynamic-select", "file", "files", "model-selector", "number", "object", "secret-input", "select", "string", "system-files" | removes TOOLS_SELECTOR from PluginParameterType |  |
 
 #### ToolProviderApiEntityResponse
 
@@ -44390,13 +44400,13 @@ Enum class for tool provider
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ToolProviderType | string | Enum class for tool provider |  |
+| ToolProviderType | string, <br>**Available values:** "api", "app", "builtin", "dataset-retrieval", "mcp", "plugin", "workflow" | Enum class for tool provider |  |
 
 #### ToolSelectorScope
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ToolSelectorScope | string |  |  |
+| ToolSelectorScope | string, <br>**Available values:** "all", "builtin", "custom", "workflow" |  |  |
 
 #### TraceAppConfigResponse
 
@@ -44519,7 +44529,7 @@ Adapter support declarations, not successful-delivery or platform-verification r
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TraceSourceKind | string |  |  |
+| TraceSourceKind | string, <br>**Available values:** "message", "node", "workflow" |  |  |
 
 #### TracingAlreadyAcceptedError
 
@@ -44671,7 +44681,7 @@ The user has exceeded the trial app limit.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TrialAppMode | string |  |  |
+| TrialAppMode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "chat", "completion", "workflow" |  |  |
 
 #### TrialAppModel
 
@@ -44763,7 +44773,7 @@ the app is not allowed to be trial.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TrialIconType | string |  |  |
+| TrialIconType | string, <br>**Available values:** "emoji", "image", "link" |  |  |
 
 #### TrialModelsResponse
 
@@ -44851,7 +44861,7 @@ the app is not allowed to be trial.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TriggerCreationMethod | string |  |  |
+| TriggerCreationMethod | string, <br>**Available values:** "APIKEY", "MANUAL", "OAUTH" |  |  |
 
 #### TriggerNodeLimitDetails
 
@@ -45283,7 +45293,7 @@ in form definition, or a variable while the workflow is running.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ValueSourceType | string | ValueSourceType records whether the value comes from a static setting in form definition, or a variable while the workflow is running. |  |
+| ValueSourceType | string, <br>**Available values:** "constant", "variable" | ValueSourceType records whether the value comes from a static setting in form definition, or a variable while the workflow is running. |  |
 
 #### VectorSpaceLimitationModel
 
@@ -45305,7 +45315,7 @@ External Agent verification failed.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| VerificationFailureReason | string |  |  |
+| VerificationFailureReason | string, <br>**Available values:** "authentication_failed", "connection_failed", "invalid_agent_card", "unsupported_protocol" |  |  |
 
 #### VerificationTokenResponse
 
@@ -45346,7 +45356,7 @@ External Agent verification failed.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| WebAppAccessMode | string |  |  |
+| WebAppAccessMode | string, <br>**Available values:** "private", "private_all", "public", "sso_verified" |  |  |
 
 #### WebAppAccessUnavailableError
 
@@ -45464,7 +45474,7 @@ A website crawl provider.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| WebsiteCrawlProvider | string | A website crawl provider. |  |
+| WebsiteCrawlProvider | string, <br>**Available values:** "firecrawl", "jinareader", "watercrawl" | A website crawl provider. |  |
 
 #### WebsiteCrawlResponse
 
@@ -45531,7 +45541,7 @@ How a workflow node is bound to an Agent.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| WorkflowAgentBindingType | string | How a workflow node is bound to an Agent. |  |
+| WorkflowAgentBindingType | string, <br>**Available values:** "inline_agent", "roster_agent" | How a workflow node is bound to an Agent. |  |
 
 #### WorkflowAgentComposerQuery
 
@@ -45969,7 +45979,7 @@ Data entity
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| WorkflowExecutionStatus | string |  |  |
+| WorkflowExecutionStatus | string, <br>**Available values:** "failed", "partial-succeeded", "paused", "running", "scheduled", "stopped", "succeeded" |  |  |
 
 #### WorkflowFeatureTogglePayload
 
@@ -46061,7 +46071,7 @@ Data entity
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| WorkflowGenerateErrorCode | string |  |  |
+| WorkflowGenerateErrorCode | string, <br>**Available values:** "DANGLING_EDGE", "DUPLICATE_NODE_ID", "EMPTY_INSTRUCTION", "EMPTY_PLAN", "GRAPH_CYCLE", "INSTRUCTION_TOO_LONG", "INVALID_BRANCH_HANDLE", "INVALID_CONTAINER", "INVALID_HTTP_BODY", "INVALID_JSON", "INVALID_SCHEMA", "MISSING_START", "MISSING_TERMINAL", "MODEL_ERROR", "UNKNOWN_NODE_REFERENCE", "UNKNOWN_TOOL", "UNRESOLVED_REFERENCE" |  |  |
 
 #### WorkflowGenerateErrorResponse
 
@@ -46380,13 +46390,13 @@ with every node that writes `NodeRunResult.metadata`.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| WorkflowNodeExecutionMetadataKey | string | Node Run Metadata Key.  Values in this enum are persisted as execution metadata and must stay in sync with every node that writes `NodeRunResult.metadata`. |  |
+| WorkflowNodeExecutionMetadataKey | string, <br>**Available values:** "agent_log", "completed_reason", "currency", "datasource_info", "error_strategy", "iteration_duration_map", "iteration_id", "iteration_index", "loop_duration_map", "loop_id", "loop_index", "loop_variable_map", "parallel_id", "parallel_mode_run_id", "parallel_start_node_id", "parent_parallel_id", "parent_parallel_start_node_id", "tool_info", "total_price", "total_tokens", "trigger_info" | Node Run Metadata Key.  Values in this enum are persisted as execution metadata and must stay in sync with every node that writes `NodeRunResult.metadata`. |  |
 
 #### WorkflowNodeExecutionStatus
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| WorkflowNodeExecutionStatus | string |  |  |
+| WorkflowNodeExecutionStatus | string, <br>**Available values:** "exception", "failed", "paused", "pending", "retry", "running", "stopped", "succeeded" |  |  |
 
 #### WorkflowNodeJobConfig
 
@@ -46414,7 +46424,7 @@ with every node that writes `NodeRunResult.metadata`.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| WorkflowNodeJobMode | string |  |  |
+| WorkflowNodeJobMode | string, <br>**Available values:** "let_agent_figure_it_out", "tell_agent_what_to_do" |  |  |
 
 #### WorkflowNotActiveError
 
@@ -46582,7 +46592,7 @@ Data entity
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| WorkflowRunArchiveDeletionStatus | string |  |  |
+| WorkflowRunArchiveDeletionStatus | string, <br>**Available values:** "completed", "failed", "pending", "processing" |  |  |
 
 #### WorkflowRunArchiveDeletionTaskResponse
 
@@ -46608,7 +46618,7 @@ Lifecycle state for an asynchronous archive download request.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| WorkflowRunArchiveDownloadStatus | string | Lifecycle state for an asynchronous archive download request. |  |
+| WorkflowRunArchiveDownloadStatus | string, <br>**Available values:** "failed", "pending", "processing", "ready" | Lifecycle state for an asynchronous archive download request. |  |
 
 #### WorkflowRunArchiveDownloadTaskResponse
 
@@ -46819,7 +46829,7 @@ Reason for workflow start events across graph/queue/SSE layers.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| WorkflowStartReason | string | Reason for workflow start events across graph/queue/SSE layers. |  |
+| WorkflowStartReason | string, <br>**Available values:** "initial", "resumption" | Reason for workflow start events across graph/queue/SSE layers. |  |
 
 #### WorkflowStartStreamResponseData
 
