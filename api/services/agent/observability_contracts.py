@@ -10,6 +10,8 @@ from uuid import UUID
 from machinery.context import RequestContext
 from services.entities.log_identity import ConsoleLogIdentity
 
+AGENT_LOG_DEBUGGER_SOURCE = "debugger"
+
 
 class AgentObservabilityNotFoundError(Exception):
     """The requested Agent or its runtime App is unavailable in the admitted workspace."""

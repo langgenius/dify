@@ -47,6 +47,7 @@ from repositories.log_export_queries import execute_log_export_count, read_log_e
 from repositories.log_identity_queries import search_log_identities
 from repositories.message_projection import snapshot_agent_thought
 from services.agent.observability_contracts import (
+    AGENT_LOG_DEBUGGER_SOURCE,
     AgentLogExportCounts,
     AgentLogExportFilters,
     AgentLogExportQuery,
@@ -121,7 +122,7 @@ class AgentObservabilityQueries:
         "web": InvokeFrom.WEB_APP,
         "web-app": InvokeFrom.WEB_APP,
         "web_app": InvokeFrom.WEB_APP,
-        "debugger": InvokeFrom.DEBUGGER,
+        AGENT_LOG_DEBUGGER_SOURCE: InvokeFrom.DEBUGGER,
         "dev": InvokeFrom.DEBUGGER,
         "openapi": InvokeFrom.OPENAPI,
         "trigger": InvokeFrom.TRIGGER,

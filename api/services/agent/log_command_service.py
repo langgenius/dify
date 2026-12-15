@@ -3,7 +3,7 @@
 from typing import Protocol
 
 from machinery.context import RequestContext
-from services.agent.observability_contracts import AgentLogMessagePage
+from services.agent.observability_contracts import AGENT_LOG_DEBUGGER_SOURCE, AgentLogMessagePage
 
 
 class AgentLogCommandStore(Protocol):
@@ -26,7 +26,7 @@ class AgentLogCommandService:
 
         Propagate AgentObservabilityNotFoundError if the runtime binding is no longer valid.
         """
-        if any(source != "debugger" for source in page.webapp_sources):
+        if any(source != AGENT_LOG_DEBUGGER_SOURCE for source in page.webapp_sources):
             self._store.mark_log_read(
                 context, agent_id=page.agent_id, app_id=page.app_id, conversation_id=page.conversation_id
             )
