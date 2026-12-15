@@ -666,20 +666,16 @@ class AppLifecycleGateway(AppLifecycle):
 
     @override
     def delete(self, context: RequestContext, app_id: str, *, backfill: bool = True) -> AppDeletion:
-        """Delete a visible App and optionally replace its slot. Return cleanup only after commit.
-
-        Resolve Billing before opening the transaction. Failed creation cleanup does
-        not release a user slot and must not depend on Billing availability.
-        """
+        """Transfer a slot only for user deletions in Cloud, never for creation cleanup."""
         tenant_id = context.active_workspace_id
-        quota = AppQuotaService.resolve_deletion_quota(tenant_id) if backfill else None
+        backfill = backfill and FeatureService.has_app_subscription_limits()
         with self._session_factory.begin() as session:
-            if quota is not None:
+            if backfill:
                 lock_tenant_app_quota(session, tenant_id=tenant_id)
             app = require_console_app(session, context, app_id, include_disabled=True)
             return ConsoleAppRepository.delete_app_record(
                 app,
-                quota=quota,
+                backfill=backfill,
                 account_id=context.account_id,
                 session=session,
                 stage_evaluation_cleanup=self._stage_evaluation_cleanup,

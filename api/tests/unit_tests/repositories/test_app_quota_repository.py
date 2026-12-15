@@ -14,11 +14,9 @@ from machinery.context import RequestContext
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
 from models.enums import AppStatus
 from models.model import App, AppMode
-from repositories.app_quota_repository import count_available_app_slots, set_app_quota_status
+from repositories.app_quota_repository import releases_available_slot, set_app_quota_status
 from services.app.console_gateway import AppLifecycleGateway
 from services.app.console_service import ConsoleAppNotFoundError
-from services.entities.feature_entities import FeatureModel, LimitationModel
-from services.errors.app import AppQuotaCheckError
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from tests.helpers.unit.config_override import config_overrides_context
@@ -35,19 +33,14 @@ def gateway(
     monkeypatch: pytest.MonkeyPatch,
 ) -> AppLifecycleGateway:
     config_overrides(DEPLOYMENT_EDITION="CLOUD")
-    _billing(monkeypatch, limit=2)
+
+    def unexpected_lookup(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Slot transfers must not query Billing")
+
+    monkeypatch.setattr(FeatureService, "get_features", unexpected_lookup)
     return AppLifecycleGateway(
         session_factory=sqlite_session_factory,
         stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
-    )
-
-
-def _billing(monkeypatch: pytest.MonkeyPatch, *, limit: int) -> None:
-    # Billing usage deliberately disagrees with the database.
-    monkeypatch.setattr(
-        FeatureService,
-        "get_features",
-        lambda *_args, **_kwargs: FeatureModel(apps=LimitationModel(limit=limit, size=99)),
     )
 
 
@@ -96,7 +89,6 @@ def test_delete_uses_one_pool_and_does_not_reorder_survivors(
                 *excluded,
             ]
         )
-        assert count_available_app_slots(session, tenant_id=TENANT) == 2
 
     gateway.delete(ACTOR, "delete")
     with pytest.raises(ConsoleAppNotFoundError):
@@ -111,15 +103,14 @@ def test_delete_uses_one_pool_and_does_not_reorder_survivors(
         assert restored.app_id is None
         assert restored.backing_app_id is None
         assert session.get_one(App, other.id).status == AppStatus.DISABLED
-        assert count_available_app_slots(session, tenant_id=TENANT) == 2
+        assert session.get_one(Agent, active_external.id).status == AgentStatus.ACTIVE
         for resource in excluded:
             assert session.get_one(type(resource), resource.id).status == resource.status
 
 
 def test_ranking_ties_and_status_only_restoration(
-    gateway: AppLifecycleGateway, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    gateway: AppLifecycleGateway, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
-    _billing(monkeypatch, limit=12)
     base = datetime(2026, 1, 15) - timedelta(days=10)
     newer = base + timedelta(days=1)
     first = _agent("same")
@@ -156,7 +147,10 @@ def test_ranking_ties_and_status_only_restoration(
             row = session.get_one(type(expected), expected.id)
             assert row.status == (AppStatus.NORMAL if isinstance(row, App) else AgentStatus.ACTIVE)
             assert row.updated_at == expected.updated_at
-            assert count_available_app_slots(session, tenant_id=TENANT) == len(ordered)
+            for pending in ordered[i + 1 :]:
+                assert session.get_one(type(pending), pending.id).status == (
+                    AppStatus.DISABLED if isinstance(pending, App) else AgentStatus.DISABLED
+                )
     with sqlite_session_factory.begin() as session:
         restored = session.get_one(App, legacy.id)
         assert restored.maintainer == "owner"
@@ -167,28 +161,19 @@ def test_ranking_ties_and_status_only_restoration(
         assert not set_app_quota_status(session, tenant_id=TENANT, app_id=restored.id, status=AppStatus.NORMAL)
 
 
+def test_external_agent_cannot_release_a_slot() -> None:
+    external = _agent("external", AgentStatus.ACTIVE)
+    external.agent_kind = AgentKind.EXTERNAL_A2A
+    assert not releases_available_slot(make_app(mode=AppMode.AGENT), external)
+
+
 @pytest.mark.parametrize(
-    ("target", "limit", "expected"),
-    [
-        (make_app(status=AppStatus.DISABLED), 2, AppStatus.DISABLED),
-        (make_app(is_universal=True), 2, AppStatus.DISABLED),
-        (make_app(mode=AppMode.AGENT), 2, AppStatus.DISABLED),
-        (make_app(), 1, AppStatus.DISABLED),
-        (make_app(), 2, AppStatus.NORMAL),
-        (make_app(), 0, AppStatus.NORMAL),
-        (make_app(), -1, AppStatus.NORMAL),
-    ],
+    "target", [make_app(status=AppStatus.DISABLED), make_app(is_universal=True), make_app(mode=AppMode.AGENT)]
 )
 # spec: agent-v2-lifecycle/do-not-replace-an-ineligible-deletion
-def test_only_released_available_slots_with_room_are_replaced(
-    gateway: AppLifecycleGateway,
-    sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
-    target: App,
-    limit: int,
-    expected: AppStatus,
+def test_deletion_without_a_released_slot_skips_backfill(
+    gateway: AppLifecycleGateway, sqlite_session_factory: sessionmaker[Session], target: App
 ) -> None:
-    _billing(monkeypatch, limit=limit)
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [
@@ -201,7 +186,7 @@ def test_only_released_available_slots_with_room_are_replaced(
     gateway.delete(ACTOR, target.id)
     with sqlite_session_factory() as session:
         assert session.get(App, target.id) is None
-        assert session.get_one(App, "next").status == expected
+        assert session.get_one(App, "next").status == AppStatus.DISABLED
 
 
 def test_non_cloud_and_compensation_do_not_backfill(
@@ -262,30 +247,21 @@ def test_concurrent_deletions_replace_each_released_slot_once(
         assert len(session.scalars(select(Agent.id).where(Agent.status == AgentStatus.ACTIVE)).all()) == deleted
 
 
-# spec: agent-v2-lifecycle/unknown-capacity-during-deletion
-def test_lookup_failure_cannot_partially_delete(
-    gateway: AppLifecycleGateway, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+# spec: agent-v2-lifecycle/transfer-a-slot-without-a-new-admission-check
+def test_deletion_preserves_upgraded_availability_without_billing(
+    gateway: AppLifecycleGateway, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
-    def unavailable(*_args: object, **_kwargs: object) -> None:
-        raise RuntimeError("Billing unavailable")
-
-    monkeypatch.setattr(FeatureService, "get_features", unavailable)
     with sqlite_session_factory.begin() as session:
-        session.add_all(
-            [
-                make_tenant(tenant_id=TENANT),
-                make_app(app_id="target"),
-                make_app(app_id="exempt", is_universal=True),
-                make_app(app_id="disabled", status=AppStatus.DISABLED),
-            ]
-        )
-    gateway.delete(ACTOR, "exempt")
-    with pytest.raises(AppQuotaCheckError):
-        gateway.delete(ACTOR, "target")
+        session.add(make_tenant(tenant_id=TENANT))
+        session.add_all(make_app(app_id=str(i)) for i in range(10))
+        session.add(make_app(app_id="next", status=AppStatus.DISABLED))
+
+    gateway.delete(ACTOR, "0")
     with sqlite_session_factory() as session:
-        assert session.get_one(App, "target").status == AppStatus.NORMAL
-        assert session.get_one(App, "disabled").status == AppStatus.DISABLED
-    gateway.delete(ACTOR, "disabled")
-    gateway.delete(ACTOR, "target")
+        available = session.scalars(select(App.id).where(App.tenant_id == TENANT, App.status == AppStatus.NORMAL))
+        assert set(available) == {"next", *(str(i) for i in range(1, 10))}
+
+    # No remaining candidate: the next deletion simply releases its slot.
+    gateway.delete(ACTOR, "1")
     with sqlite_session_factory() as session:
-        assert session.scalar(select(App.id).where(App.tenant_id == TENANT)) is None
+        assert session.get(App, "1") is None

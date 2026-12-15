@@ -8,11 +8,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from domain.app_quota import AppQuotaAllowance
 from models.model import AppMode, IconType
 from services.entities.app_list_entities import AppListMode, AppListSortBy
 from services.entities.dsl_entities import DslImportWarning
-from services.errors.app import AppQuotaCheckError
 
 
 class SupportedAppType(StrEnum):
@@ -245,11 +243,6 @@ class AppEvent:
     id: str
     tenant_id: str
     mode: str
-
-
-# Defer a lookup failure until the locked deletion actually needs a replacement.
-# A failed lookup must never be interpreted as an unlimited allowance.
-type AppDeletionQuota = AppQuotaAllowance | AppQuotaCheckError
 
 
 @dataclass(frozen=True, slots=True)

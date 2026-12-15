@@ -228,7 +228,7 @@ def build_agent_app_services(
         database_client=database_client, store=knowledge_store
     )
     deletion_service = AgentAppDeletionService(
-        store=apps, notify_deleted=notify_app_deleted, resolve_quota=AppQuotaService.resolve_deletion_quota
+        store=apps, notify_deleted=notify_app_deleted, backfill=FeatureService.has_app_subscription_limits()
     )
     detail = AgentAppDetailService(
         store=apps,
