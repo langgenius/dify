@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from functools import partial
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import Engine, Index, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT
@@ -96,7 +96,7 @@ def test_issue_account_token_persists_with_short_lived_session(
     assert record.token_hash == sha256_hex(issued.token)
 
 
-def test_issue_rotates_matching_live_token_and_invalidates_old_cache(
+def test_issue_reuses_the_device_row_under_a_new_id_and_invalidates_old_cache(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -113,11 +113,50 @@ def test_issue_rotates_matching_live_token_and_invalidates_old_cache(
     second = issue_token()
 
     sqlite_session.expire_all()
-    records = list(sqlite_session.scalars(select(OAuthAccessToken).order_by(OAuthAccessToken.created_at)).all())
-    assert len(records) == 2
-    assert sum(record.revoked_at is None for record in records) == 1
-    assert records[-1].id == second.token_id
+    records = list(sqlite_session.scalars(select(OAuthAccessToken)).all())
+    assert [(record.id, record.token_hash, record.revoked_at) for record in records] == [
+        (second.token_id, sha256_hex(second.token), None)
+    ]
+    assert second.token_id != first.token_id
     assert redis.deleted == [TOKEN_CACHE_KEY_FMT.format(hash=sha256_hex(first.token))]
+
+
+def _add_mysql_device_index(engine: Engine) -> None:
+    # MySQL builds uq_oauth_active_per_device without its WHERE revoked_at IS NULL.
+    Index(
+        "uq_oauth_active_per_device",
+        OAuthAccessToken.subject_email,
+        OAuthAccessToken.subject_issuer,
+        OAuthAccessToken.client_id,
+        OAuthAccessToken.device_label,
+        unique=True,
+    ).create(engine)
+
+
+def test_relogin_after_logout_succeeds_under_the_mysql_index(
+    sqlite_engine: Engine,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    _add_mysql_device_index(sqlite_engine)
+    issuer, repository, _redis, _ttl_policy = _repository(sqlite_session_factory)
+    issue_token = partial(
+        issuer.issue_account_token,
+        account=_account(),
+        workspace_id="workspace-1",
+        client_id="difyctl",
+        device_label="Laptop",
+    )
+
+    first = issue_token()
+    second = issue_token()
+    assert repository.revoke_account_session(account_id="account-1", token_id=second.token_id) is True
+    third = issue_token()
+
+    sqlite_session.expire_all()
+    records = list(sqlite_session.scalars(select(OAuthAccessToken)).all())
+    assert [(record.id, record.revoked_at) for record in records] == [(third.token_id, None)]
+    assert len({first.token_id, second.token_id, third.token_id}) == 3
 
 
 def test_rollback_rotation_removes_new_token_and_restores_previous_session(
@@ -141,6 +180,7 @@ def test_rollback_rotation_removes_new_token_and_restores_previous_session(
     first_record = sqlite_session.get(OAuthAccessToken, first.token_id)
     assert first_record is not None
     assert first_record.revoked_at is None
+    assert first_record.token_hash == sha256_hex(first.token)
     assert sqlite_session.get(OAuthAccessToken, second.token_id) is None
     assert redis.deleted == [
         TOKEN_CACHE_KEY_FMT.format(hash=sha256_hex(first.token)),
@@ -169,10 +209,8 @@ def test_rollback_does_not_restore_predecessor_after_later_rotation(
 
     sqlite_session.expire_all()
     records = list(sqlite_session.scalars(select(OAuthAccessToken)).all())
-    assert [record.id for record in records if record.revoked_at is None] == [third.token_id]
-    first_record = sqlite_session.get(OAuthAccessToken, first.token_id)
-    assert first_record is not None
-    assert first_record.revoked_at is not None
+    assert [(record.id, record.revoked_at) for record in records] == [(third.token_id, None)]
+    assert first.token_id != third.token_id
 
 
 def test_list_account_sessions_pages_only_live_owned_tokens(

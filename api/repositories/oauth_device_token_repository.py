@@ -8,15 +8,30 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT
 from extensions.ext_redis import RedisClientWrapper
+from libs.uuid_utils import uuidv7
 from models.oauth import OAuthAccessToken
 from services.oauth_device_contracts import (
     OAuthDeviceSession,
     OAuthDeviceSessionPage,
     OAuthDeviceTokenRotation,
+    OAuthDeviceTokenRowState,
     OAuthDeviceTokenWrite,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _row_state(row: OAuthAccessToken) -> OAuthDeviceTokenRowState:
+    return OAuthDeviceTokenRowState(
+        id=row.id,
+        prefix=row.prefix,
+        token_hash=row.token_hash,
+        account_id=row.account_id,
+        expires_at=row.expires_at,
+        created_at=row.created_at,
+        last_used_at=row.last_used_at,
+        revoked_at=row.revoked_at,
+    )
 
 
 class SQLAlchemyOAuthDeviceTokenRepository:
@@ -25,58 +40,83 @@ class SQLAlchemyOAuthDeviceTokenRepository:
         self._redis = redis
 
     def rotate_token(self, token: OAuthDeviceTokenWrite) -> OAuthDeviceTokenRotation:
-        old_hash: str | None = None
-        replaced_token_id: str | None = None
+        """Mint ``token`` as the device's one live token, reusing the device's row when it has one.
+
+        A device is ``(subject_email, subject_issuer, client_id, device_label)``. On MySQL its
+        unique index has no ``revoked_at IS NULL`` condition, so a revoked row keeps holding the
+        key and a second row for the device would be a duplicate. The device's row (live first,
+        else a revoked one) is therefore overwritten in place under a new id; a device with no row
+        gets a new one. The new id keeps every login distinct: an old id in an audit log or an
+        in-flight expiry never matches the new token.
+
+        Post: exactly one live row for the device, carrying ``token``; the previous token, if any,
+        no longer authenticates and its cache entry is gone. If clearing that cache entry fails,
+        the row is written back as it was and the error is raised.
+        """
         with self._session_factory() as session:
-            prior = session.execute(
-                select(OAuthAccessToken.id, OAuthAccessToken.token_hash)
+            row = session.scalar(
+                select(OAuthAccessToken)
                 .where(
                     OAuthAccessToken.subject_email == token.subject_email,
                     OAuthAccessToken.subject_issuer == token.subject_issuer,
                     OAuthAccessToken.client_id == token.client_id,
                     OAuthAccessToken.device_label == token.device_label,
-                    OAuthAccessToken.revoked_at.is_(None),
                 )
+                .order_by(OAuthAccessToken.revoked_at.is_not(None))
                 .limit(1)
                 .with_for_update()
-            ).first()
-            if prior is not None:
-                old_hash = prior.token_hash
-                replaced_token_id = str(prior.id)
-                session.execute(
-                    update(OAuthAccessToken).where(OAuthAccessToken.id == prior.id).values(revoked_at=datetime.now(UTC))
-                )
-
-            record = OAuthAccessToken(
-                subject_email=token.subject_email,
-                subject_issuer=token.subject_issuer,
-                account_id=token.account_id,
-                client_id=token.client_id,
-                device_label=token.device_label,
-                prefix=token.prefix,
-                token_hash=token.token_hash,
-                expires_at=token.expires_at,
             )
-            session.add(record)
-            session.flush()
-            token_id = record.id
+            if row is None:
+                record = OAuthAccessToken(
+                    subject_email=token.subject_email,
+                    subject_issuer=token.subject_issuer,
+                    account_id=token.account_id,
+                    client_id=token.client_id,
+                    device_label=token.device_label,
+                    prefix=token.prefix,
+                    token_hash=token.token_hash,
+                    expires_at=token.expires_at,
+                )
+                session.add(record)
+                session.flush()
+                rotation = OAuthDeviceTokenRotation(token_id=record.id, replaced=None)
+            else:
+                rotation = OAuthDeviceTokenRotation(token_id=str(uuidv7()), replaced=_row_state(row))
+                session.execute(
+                    update(OAuthAccessToken)
+                    .where(OAuthAccessToken.id == row.id)
+                    .values(
+                        id=rotation.token_id,
+                        account_id=token.account_id,
+                        prefix=token.prefix,
+                        token_hash=token.token_hash,
+                        expires_at=token.expires_at,
+                        created_at=datetime.now(UTC),
+                        last_used_at=None,
+                        revoked_at=None,
+                    )
+                )
             session.commit()
 
-        rotation = OAuthDeviceTokenRotation(
-            token_id=token_id,
-            replaced_token_id=replaced_token_id,
-            replaced_token_hash=old_hash,
-        )
-        if old_hash:
+        if rotation.replaced is not None and rotation.replaced.token_hash:
             try:
-                self._redis.delete(TOKEN_CACHE_KEY_FMT.format(hash=old_hash))
+                self._redis.delete(TOKEN_CACHE_KEY_FMT.format(hash=rotation.replaced.token_hash))
             except Exception:
                 self.rollback_rotation(rotation)
                 raise
         return rotation
 
     def rollback_rotation(self, rotation: OAuthDeviceTokenRotation) -> bool:
-        new_hash: str | None = None
+        """Undo ``rotation`` while its token is still the device's live token.
+
+        Pre: ``rotation`` came from ``rotate_token``.
+        Post on True: the minted token no longer authenticates; a new row is deleted and a reused
+        row holds its previous values again, live or revoked as it was. Both tokens' cache entries
+        are cleared on a best-effort basis.
+        Post on False: nothing changed, because a later rotation, a revoke or an expiry already
+        replaced the minted token; restoring the old row then would bring back a token the device
+        no longer holds.
+        """
         with self._session_factory() as session:
             current = session.scalar(
                 select(OAuthAccessToken)
@@ -86,31 +126,33 @@ class SQLAlchemyOAuthDeviceTokenRepository:
                 )
                 .with_for_update()
             )
-            # A later successful rotation already superseded this token. In
-            # that case restoring its predecessor would create two live rows.
             if current is None:
                 return False
 
             new_hash = current.token_hash
-            session.delete(current)
-            session.flush()
-            if rotation.replaced_token_id is not None:
-                predecessor = session.scalar(
-                    select(OAuthAccessToken)
-                    .where(
-                        OAuthAccessToken.id == rotation.replaced_token_id,
-                        OAuthAccessToken.revoked_at.is_not(None),
+            previous = rotation.replaced
+            if previous is None:
+                session.delete(current)
+            else:
+                session.execute(
+                    update(OAuthAccessToken)
+                    .where(OAuthAccessToken.id == rotation.token_id)
+                    .values(
+                        id=previous.id,
+                        account_id=previous.account_id,
+                        prefix=previous.prefix,
+                        token_hash=previous.token_hash,
+                        expires_at=previous.expires_at,
+                        created_at=previous.created_at,
+                        last_used_at=previous.last_used_at,
+                        revoked_at=previous.revoked_at,
                     )
-                    .with_for_update()
                 )
-                if predecessor is None:
-                    raise RuntimeError("OAuth token rotation predecessor could not be restored")
-                predecessor.revoked_at = None
             session.commit()
 
         cache_keys = [
             TOKEN_CACHE_KEY_FMT.format(hash=token_hash)
-            for token_hash in (new_hash, rotation.replaced_token_hash)
+            for token_hash in (new_hash, previous.token_hash if previous is not None else None)
             if token_hash
         ]
         if cache_keys:
