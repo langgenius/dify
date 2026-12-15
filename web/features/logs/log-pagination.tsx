@@ -1,3 +1,4 @@
+import { startTransition } from 'react'
 import {
   Pagination,
   PaginationContent,
@@ -39,7 +40,7 @@ export function LogPagination({
       aria-busy={isPlaceholderData || undefined}
       aria-disabled={isPlaceholderData || undefined}
       onPageChange={(nextPage) => {
-        if (!isPlaceholderData) onPageChange(nextPage)
+        if (!isPlaceholderData) startTransition(() => onPageChange(nextPage))
       }}
       className="min-h-14 shrink-0 px-0 aria-busy:opacity-60"
     >
@@ -55,8 +56,10 @@ export function LogPagination({
           options={pageSizeOptions}
           onValueChange={(nextLimit) => {
             if (isPlaceholderData) return
-            onPageChange(1)
-            onLimitChange(nextLimit)
+            startTransition(() => {
+              onPageChange(1)
+              onLimitChange(nextLimit)
+            })
           }}
         />
       </PaginationContent>
