@@ -43,6 +43,21 @@ it('returns the env token without touching the store', async () => {
   expect(await (await new Context().get(token)).get()).toBe('dfoa_env')
 })
 
+it('reads the token again once another process saves a different login', async () => {
+  const ctx = new Context()
+  await (await ctx.get(session)).save(LOGIN)
+  const t = await ctx.get(token)
+  await t.write(LOGIN, 'dfoa_first')
+  expect(await t.get()).toBe('dfoa_first')
+
+  const other: Login = { ...LOGIN, email: 'other@x', account: null }
+  const otherCtx = new Context()
+  await (await otherCtx.get(session)).save(other)
+  await (await otherCtx.get(token)).write(other, 'dfoa_other')
+
+  expect(await t.get()).toBe('dfoa_other')
+})
+
 it('write and remove keep the cached bearer in sync on the same Context', async () => {
   const ctx = new Context()
   await (await ctx.get(session)).save(LOGIN)

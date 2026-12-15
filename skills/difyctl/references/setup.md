@@ -4,7 +4,7 @@
 
 `login` uses the device flow: it prints a URL and a code, the human approves in a browser, and difyctl stores a token. Each config dir holds one login, shared by every difyctl process that uses it. A new login replaces the old one, and it replaces the code the human is looking at.
 
-**Parallel sessions.** Sessions on one machine share the default config dir and so share one login: log in once. For a different workspace per session, put `DIFY_WORKSPACE_ID=<id>` on each command instead of logging in again.
+**Parallel sessions.** Sessions on one machine share the default config dir and so share one login: log in once. For a different workspace per session, put `DIFY_WORKSPACE_ID=<id>` on each command instead of logging in again. One `login --no-wait` per config dir at a time: a second one replaces the first one's code.
 
 **Server.** Always pass `--server <url>`; `login` fails with `usage_missing_arg` without it. If the human has not named a server, ask which one. Never guess one.
 

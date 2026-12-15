@@ -83,7 +83,7 @@ POST /openapi/v1/oauth/device/token
 
 - **GIVEN** two logins running at once in one config directory
 - **WHEN** both are approved
-- **THEN** each poll that may collect a token and the save that follows it hold one lock in the config directory, and the server refuses a token a later approval replaced, so the saved login carries the live token
+- **THEN** each poll that may collect a token and the save that follows it hold one lock in the config directory, and the server refuses a token a later approval replaced, so the saved login carries the live token. This holds while each login still has its device code: a config directory keeps one pending `--no-wait` login, so a second `--no-wait` start replaces the first one's code, and if that first code is then approved last, `--resume` fails with `auth_expired` and the user logs in again
 
 ### Requirement: Store or remove a local session
 
