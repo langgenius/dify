@@ -1,6 +1,6 @@
 ---
 name: doctor
-description: 'Check the Dify plugin''s health in one report: difyctl install and version, whether the server has the official API, whether you are signed in, the current workspace, available models, and saved API keys (masked). Read-only. Use when the user runs /dify:doctor, or when a Dify command fails and the cause is unclear.'
+description: "Check the Dify plugin's health in one report: difyctl install and version, whether the server has the official API, whether you are signed in, the current workspace, available models, and saved API keys (masked). Read-only. Use when the user runs /dify:doctor, or when a Dify command fails and the cause is unclear."
 argument-hint: '[server-url]'
 ---
 

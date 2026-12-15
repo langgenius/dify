@@ -11,7 +11,16 @@
   "homepage": "https://dify.ai",
   "repository": "https://github.com/langgenius/dify",
   "license": "LicenseRef-Dify-Open-Source-License",
-  "keywords": ["dify", "workflow", "chatflow", "llm-apps", "agents", "rag", "automation", "difyctl"],
+  "keywords": [
+    "dify",
+    "workflow",
+    "chatflow",
+    "llm-apps",
+    "agents",
+    "rag",
+    "automation",
+    "difyctl"
+  ],
   "icon": "./assets/icon.png",
   "documentationUrl": "https://docs.dify.ai",
   "supportUrl": "https://github.com/langgenius/dify/issues",

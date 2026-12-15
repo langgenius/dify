@@ -1,6 +1,6 @@
 ---
 name: new-app
-description: 'Turn a plain-language description into a working, tested Dify app (Workflow or Chatflow) in the user''s workspace, end to end and without opening the Dify console: spec, build, import, draft tests, then publish, web app link and API key on the user''s yes. Works on Dify Cloud and self-hosted. Use when the user runs /dify:new-app, or asks to build, create or prototype an AI app, chatbot, agent, RAG / knowledge-base Q&A, or automation workflow on Dify.'
+description: "Turn a plain-language description into a working, tested Dify app (Workflow or Chatflow) in the user's workspace, end to end and without opening the Dify console: spec, build, import, draft tests, then publish, web app link and API key on the user's yes. Works on Dify Cloud and self-hosted. Use when the user runs /dify:new-app, or asks to build, create or prototype an AI app, chatbot, agent, RAG / knowledge-base Q&A, or automation workflow on Dify."
 argument-hint: '<what the app should do>'
 ---
 
@@ -80,6 +80,7 @@ Without a connection nothing can be imported or tested, so the result is a check
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/validate_dsl.py" dify-apps/<app-slug>/app.yml
    ```
+
 3. **Hand over.** Tell the user plainly: import it in Dify (Studio → Create app → Import DSL file), pick a model in each LLM node, then run the cases from `spec.md`. If their server lacked the official API, repeat in one line what `detect` said about upgrading. Offer to finish the job (import, test, publish) once they can sign in.
 
 ## Close

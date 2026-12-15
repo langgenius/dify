@@ -44,15 +44,21 @@ Every branch needs an edge.
 ```yaml
 type: llm
 title: Draft reply
-model: {provider: langgenius/openai/openai, name: gpt-4o-mini, mode: chat, completion_params: {temperature: 0.7}}
+model:
+  {
+    provider: langgenius/openai/openai,
+    name: gpt-4o-mini,
+    mode: chat,
+    completion_params: { temperature: 0.7 },
+  }
 prompt_template:
-  - {role: system, text: "You are ... Rules: ..."}
-  - {role: user, text: "{{#start.input_text#}}"}     # Workflow only; a Chatflow takes the user turn from memory
-context: {enabled: false, variable_selector: []}       # set enabled + selector [kb, result] to feed retrieved chunks; then put {{#context#}} in the system prompt
-vision: {enabled: false}
+  - { role: system, text: 'You are ... Rules: ...' }
+  - { role: user, text: '{{#start.input_text#}}' } # Workflow only; a Chatflow takes the user turn from memory
+context: { enabled: false, variable_selector: [] } # set enabled + selector [kb, result] to feed retrieved chunks; then put {{#context#}} in the system prompt
+vision: { enabled: false }
 variables: []
 # Chatflow only:
-memory: {query_prompt_template: "{{#sys.query#}}", window: {enabled: false, size: 10}}
+memory: { query_prompt_template: '{{#sys.query#}}', window: { enabled: false, size: 10 } }
 ```
 
 **end** (Workflow): `outputs: [{variable: result, value_type: string, value_selector: [llm, text]}]`. Output names are unique across end nodes.
@@ -69,7 +75,13 @@ cases:
     id: urgent
     logical_operator: and
     conditions:
-      - {id: c1, variable_selector: [start, priority], comparison_operator: is, value: high, varType: string}
+      - {
+          id: c1,
+          variable_selector: [start, priority],
+          comparison_operator: is,
+          value: high,
+          varType: string,
+        }
 ```
 
 Operators for strings: `contains`, `not contains`, `start with`, `end with`, `is`, `is not`, `empty`, `not empty`. Numbers: `=`, `≠`, `>`, `<`, `≥`, `≤`. Edges leave by `urgent` and `false`.
@@ -83,8 +95,8 @@ code_language: python3
 code: |
   def main(text: str) -> dict:
       return {"length": len(text)}
-variables: [{variable: text, value_selector: [start, input_text]}]
-outputs: {length: {type: number, children: null}}
+variables: [{ variable: text, value_selector: [start, input_text] }]
+outputs: { length: { type: number, children: null } }
 ```
 
 Output types: `string`, `number`, `object`, `array[string]`, `array[number]`, `array[object]`. Use code only for logic no other node can do.
@@ -96,10 +108,10 @@ Output types: `string`, `number`, `object`, `array[string]`, `array[number]`, `a
 ```yaml
 type: knowledge-retrieval
 title: Search policy docs
-query_variable_selector: [sys, query]    # Workflow: [start, question]
-dataset_ids: ["<id from the user>"]
+query_variable_selector: [sys, query] # Workflow: [start, question]
+dataset_ids: ['<id from the user>']
 retrieval_mode: multiple
-multiple_retrieval_config: {top_k: 4, reranking_enable: false}
+multiple_retrieval_config: { top_k: 4, reranking_enable: false }
 ```
 
 Never invent a dataset id. If the user has none yet, build without retrieval and tell them how to add it in the console.

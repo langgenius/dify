@@ -11,7 +11,12 @@
   "plugins": [
     {
       "name": "dify",
-      "source": {"source": "git-subdir", "url": "https://github.com/langgenius/dify.git", "path": "connectors/claude-code", "ref": "1.22.0"},
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/langgenius/dify.git",
+        "path": "connectors/claude-code",
+        "ref": "1.22.0"
+      },
       "description": "Build, test and publish Dify apps from Claude Code with the official difyctl CLI.",
       "version": "0.7.1",
       "category": "development",

@@ -53,9 +53,21 @@ Use the acceptance cases from the app's `spec.md` when there is one (`dify-apps/
 
 ```json
 [
-  {"id": "A1", "inputs": {"feedback": "The machine leaks"}, "expect": {"check": "exact", "output": "sentiment", "value": "负面"}},
-  {"id": "A2", "query": "How long is the refund window?", "expect": {"check": "contains", "value": ["30"]}},
-  {"id": "A3", "inputs": {"feedback": "ok I guess"}, "expect": {"check": "judged", "rubric": "neutral, summary under 50 chars"}}
+  {
+    "id": "A1",
+    "inputs": { "feedback": "The machine leaks" },
+    "expect": { "check": "exact", "output": "sentiment", "value": "负面" }
+  },
+  {
+    "id": "A2",
+    "query": "How long is the refund window?",
+    "expect": { "check": "contains", "value": ["30"] }
+  },
+  {
+    "id": "A3",
+    "inputs": { "feedback": "ok I guess" },
+    "expect": { "check": "judged", "rubric": "neutral, summary under 50 chars" }
+  }
 ]
 ```
 

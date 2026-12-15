@@ -1,6 +1,6 @@
 ---
 name: knowledge
-description: 'Create and fill a Dify knowledge base from local files (Markdown, text, PDF, Word and more) and test what it retrieves, through Dify''s Knowledge API. Works on Dify Cloud and self-hosted. Use when the user runs /dify:knowledge, or wants to upload docs to Dify, build a RAG knowledge base, or check retrieval quality.'
+description: "Create and fill a Dify knowledge base from local files (Markdown, text, PDF, Word and more) and test what it retrieves, through Dify's Knowledge API. Works on Dify Cloud and self-hosted. Use when the user runs /dify:knowledge, or wants to upload docs to Dify, build a RAG knowledge base, or check retrieval quality."
 argument-hint: '[folder or files]'
 ---
 

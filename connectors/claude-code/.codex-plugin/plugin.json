@@ -26,10 +26,7 @@
     "longDescription": "Build, test and publish Dify apps from Codex. Connect a Dify workspace (Cloud or self-hosted), describe what you need, and get a working Workflow or Chatflow app, using the official difyctl CLI.",
     "developerName": "Dify",
     "category": "Developer Tools",
-    "capabilities": [
-      "Read",
-      "Write"
-    ],
+    "capabilities": ["Read", "Write"],
     "websiteURL": "https://dify.ai",
     "privacyPolicyURL": "https://dify.ai/privacy",
     "termsOfServiceURL": "https://dify.ai/terms",

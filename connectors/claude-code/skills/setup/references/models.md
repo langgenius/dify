@@ -25,6 +25,7 @@ Say in two or three lines: the workspace has no model set up yet, so apps can't 
    ```
 
    Use `--secret` for fields of type `secret-input` and `--plain` for the rest (for example a base URL). Only required fields are needed. Write out the full command with the real plugin path, and on Windows the Python command that works there (`py -3`). Ask them to reply "done".
+
 4. Check again with `model_status.py`. If the key was rejected, the script printed the server's message; ask them to run it again.
 
 ## If the script fails
