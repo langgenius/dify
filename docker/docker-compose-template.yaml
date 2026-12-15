@@ -553,7 +553,7 @@ services:
       - path: ./envs/databases/db-mysql.env
         required: false
       - ./envs/databases/db-mysql.defaults
-    image: mysql:8.0
+    image: mysql:8.4
     profiles:
       - mysql
     restart: always
