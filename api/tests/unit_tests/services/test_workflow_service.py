@@ -4001,7 +4001,10 @@ class TestWorkflowServiceCases:
                 )
 
         def test_run_draft_workflow_node_gives_the_query_to_a_non_start_node_as_sys_query(
-            self, service: WorkflowService, sqlite_engine: _workflow_service_Engine
+            self,
+            service: WorkflowService,
+            sqlite_engine: _workflow_service_Engine,
+            monkeypatch: pytest.MonkeyPatch,
         ) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
             account = TestWorkflowAssociatedDataFactory.create_account(account_id="user-1")
@@ -4025,8 +4028,8 @@ class TestWorkflowServiceCases:
                 },
             )
 
+            monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
             with (
-                patch("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine)),
                 patch("services.workflow_service.WorkflowDraftVariableService"),
                 patch("services.workflow_service.DraftVarLoader"),
                 patch(
