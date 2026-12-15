@@ -99,6 +99,7 @@ describe('KnowledgeSettingsPage', () => {
     expect(screen.getByText('knowledgeSettings.settings.dangerZone')).toBeInTheDocument()
   })
 
+  // spec: knowledge-space-settings/settings-cannot-be-loaded
   it('shows the query error state and retries the failed server graph', async () => {
     const user = userEvent.setup()
     serviceMock.getSpace.mockRejectedValueOnce(new Error('unavailable'))
@@ -111,6 +112,7 @@ describe('KnowledgeSettingsPage', () => {
     expect(await screen.findByText('settings-form')).toBeInTheDocument()
   })
 
+  // spec: knowledge-space-settings/returning-after-configuration
   it('returns to a validated source page when its blocked capability becomes available', async () => {
     navigationMock.searchParams = new URLSearchParams({
       capability: 'ingest',

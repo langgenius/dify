@@ -543,6 +543,7 @@ export { post54Errors as 'POST /workspaces/current/plugin/upgrade/github' } from
 export { post55Errors as 'POST /apps/{app_id}/workflows/draft/features' } from './apps/errors.gen.ts'
 export { post55Errors as 'POST /workspaces/current/plugin/upgrade/marketplace' } from './workspaces/errors.gen.ts'
 export { post56Errors as 'POST /apps/{app_id}/workflows/draft/human-input/nodes/{node_id}/delivery-test' } from './apps/errors.gen.ts'
+export { post56Errors as 'POST /workspaces/current/plugin/upload/bundle' } from './workspaces/errors.gen.ts'
 export { post57Errors as 'POST /apps/{app_id}/workflows/draft/human-input/nodes/{node_id}/form/preview' } from './apps/errors.gen.ts'
 export { post57Errors as 'POST /workspaces/current/plugin/upload/github' } from './workspaces/errors.gen.ts'
 export { post58Errors as 'POST /apps/{app_id}/workflows/draft/human-input/nodes/{node_id}/form/run' } from './apps/errors.gen.ts'

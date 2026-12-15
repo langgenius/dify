@@ -42,8 +42,6 @@ const QuotaInfotip = ({ tipText }: QuotaInfotipProps) => {
     <Popover>
       <PopoverTrigger
         openOnHover
-        delay={300}
-        closeDelay={200}
         aria-label={tipText}
         onClick={handleClick}
         className="ms-0.5 inline-flex size-3 shrink-0 items-center justify-center rounded-sm border-0 bg-transparent p-0"

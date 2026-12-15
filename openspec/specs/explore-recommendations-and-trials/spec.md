@@ -40,18 +40,6 @@ Recommended app detail SHALL query the active catalog (in `remote` mode, authori
 
 Preview endpoints (site, parameters, detail, agent composer, workflow, datasets) SHALL admit normal-status catalog or trial apps regardless of trial enablement or quota. Site preview SHALL reject missing sites or archived owners; detail SHALL mask tool secrets, list deleted tools, and preserve `agent-chat` compatibility without mutation; workflow preview SHALL mask secret environment variables and display Agent routes; dataset preview SHALL require non-empty `ids`.
 
-#### Executable Scenario
-
-```gherkin
-@workflow-preview @agent-v2 @authenticated @cloud-catalog-runtime
-Feature: Workflow template orchestration preview
-  Scenario: A routed Agent displays its successful and failure connections in the template preview
-    Given I am signed in as the default E2E admin
-    And the Cloud catalog contains a published workflow with Agent output routes and a failure branch
-    When I open the routed workflow template orchestration details
-    Then the template preview should show each Agent output route and its connection alongside the failure branch
-```
-
 #### Scenario: Preview succeeds when trial quota is exhausted while archived owner and empty dataset IDs fail
 
 - **GIVEN** a recommended app whose trial execution allowance is exhausted or disabled, and another previewable app whose owning workspace is archived

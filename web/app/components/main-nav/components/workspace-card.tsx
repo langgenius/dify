@@ -157,7 +157,7 @@ function WorkspaceCardTrigger({
           {(credits !== null || meteredBalance) && (
             <Link
               href={creditsHref}
-              className="flex min-w-0 flex-1 items-center gap-0.5 px-1 text-start text-text-tertiary transition-colors hover:text-text-secondary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              className="flex min-w-0 flex-1 items-center gap-0.5 px-1 text-start text-text-tertiary -outline-offset-2 outline-state-accent-solid transition-colors hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-solid"
             >
               <span className="i-custom-vender-main-nav-credits size-3 shrink-0" aria-hidden />
               <WorkspaceCreditsLabel
@@ -170,7 +170,7 @@ function WorkspaceCardTrigger({
             <button
               type="button"
               title={planActionLabel}
-              className="max-w-30 shrink-0 truncate px-1 system-xs-semibold-uppercase text-saas-dify-blue-accessible transition-colors hover:text-saas-dify-blue-static-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              className="max-w-30 shrink-0 truncate px-1 system-xs-semibold-uppercase text-saas-dify-blue-accessible -outline-offset-2 outline-state-accent-solid transition-colors hover:text-saas-dify-blue-static-hover focus-visible:outline-2 focus-visible:outline-solid"
               onClick={onPlanClick}
             >
               {planActionLabel}
