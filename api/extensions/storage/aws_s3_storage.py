@@ -1,7 +1,6 @@
 import logging
-from collections.abc import Generator
 from pathlib import Path
-from typing import override
+from typing import NoReturn, override
 from urllib.parse import quote
 
 import boto3
@@ -10,12 +9,12 @@ from botocore.client import Config
 from botocore.exceptions import ClientError
 
 from configs import dify_config
-from extensions.storage.base_storage import BaseStorage
+from extensions.storage.s3_compatible_storage import S3CompatibleStorage
 
 logger = logging.getLogger(__name__)
 
 
-class AwsS3Storage(BaseStorage):
+class AwsS3Storage(S3CompatibleStorage):
     """Implementation for Amazon Web Services S3 storage."""
 
     def __init__(self):
@@ -67,10 +66,6 @@ class AwsS3Storage(BaseStorage):
                 raise
 
     @override
-    def save(self, filename, data):
-        self.client.put_object(Bucket=self.bucket_name, Key=filename, Body=data)
-
-    @override
     def save_from_path(self, key: str, source: Path) -> None:
         """Upload a completed local file with one multipart transfer at a time."""
         self.client.upload_file(
@@ -81,44 +76,12 @@ class AwsS3Storage(BaseStorage):
         )
 
     @override
-    def load_once(self, filename: str) -> bytes:
-        try:
-            data: bytes = self.client.get_object(Bucket=self.bucket_name, Key=filename)["Body"].read()
-        except ClientError as ex:
-            if ex.response.get("Error", {}).get("Code") == "NoSuchKey":
-                raise FileNotFoundError("File not found") from ex
-            else:
-                raise
-        return data
-
-    @override
-    def load_stream(self, filename: str) -> Generator:
-        try:
-            response = self.client.get_object(Bucket=self.bucket_name, Key=filename)
-            yield from response["Body"].iter_chunks()
-        except ClientError as ex:
-            if ex.response.get("Error", {}).get("Code") == "NoSuchKey":
-                raise FileNotFoundError("file not found") from ex
-            elif "reached max retries" in str(ex):
-                raise ValueError("please do not request the same file too frequently") from ex
-            else:
-                raise
-
-    @override
-    def download(self, filename, target_filepath):
-        self.client.download_file(self.bucket_name, filename, target_filepath)
-
-    @override
-    def exists(self, filename):
-        try:
-            self.client.head_object(Bucket=self.bucket_name, Key=filename)
-            return True
-        except ClientError:
-            return False
-
-    @override
-    def delete(self, filename: str):
-        self.client.delete_object(Bucket=self.bucket_name, Key=filename)
+    def _raise_load_stream_error(self, ex: ClientError) -> NoReturn:
+        if self._is_missing_key(ex):
+            raise FileNotFoundError("file not found") from ex
+        if "reached max retries" in str(ex):
+            raise ValueError("please do not request the same file too frequently") from ex
+        raise ex
 
     @override
     def generate_presigned_url(
