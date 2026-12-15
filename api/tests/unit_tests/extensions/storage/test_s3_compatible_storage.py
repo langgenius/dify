@@ -12,7 +12,7 @@ from extensions.storage.s3_compatible_storage import S3CompatibleStorage
 
 
 def _build_aws(config_overrides: Callable[..., None], client: MagicMock) -> S3CompatibleStorage:
-    client.head_bucket.return_value = {}
+    client.head_bucket.return_value = dict[str, object]()
     config_overrides(S3_USE_AWS_MANAGED_IAM=False, S3_BUCKET_NAME="dify-files")
     with patch("extensions.storage.aws_s3_storage.boto3.client", return_value=client):
         return AwsS3Storage()
