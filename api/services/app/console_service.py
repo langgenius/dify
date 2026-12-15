@@ -46,11 +46,15 @@ from services.workflow_tool_references import WorkflowToolTarget, retarget_workf
 logger = logging.getLogger(__name__)
 
 
-class ConsoleAppNotFoundError(Exception):
-    pass
+class ConsoleResourceLookupError(Exception):
+    """A scoped resource lookup failed before the requested operation could proceed."""
 
 
-class ConsoleResourceQuotaDisabledError(ConsoleAppNotFoundError):
+class ConsoleAppNotFoundError(ConsoleResourceLookupError):
+    """The App is absent or not visible to the caller."""
+
+
+class ConsoleResourceQuotaDisabledError(ConsoleResourceLookupError):
     """A visible resource is locked by quota rather than missing."""
 
     def __init__(self, resource_type: ResourceKind = ResourceKind.APP) -> None:

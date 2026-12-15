@@ -75,6 +75,7 @@ from controllers.console.app.workflow_draft_variable import (
     WorkflowDraftVariableListQuery,
     WorkflowDraftVariableUpdatePayload,
 )
+from core.errors.error import ProviderTokenNotInitError, QuotaExceededError
 from fields import app_fields
 from fields.app_model_config_response import AppModelConfigResponse
 from libs.login import AccountWithTenant
@@ -270,7 +271,7 @@ class TestAppApisCases:
         ) -> None:
             api = completion_module.CompletionMessageApi()
             method = unwrap(api.post)
-            generation = _CompletionGenerationFake(error=completion_module.ProviderTokenNotInitError("x"))
+            generation = _CompletionGenerationFake(error=ProviderTokenNotInitError("x"))
             monkeypatch.setattr(
                 completion_module,
                 "application_services",
@@ -295,7 +296,7 @@ class TestAppApisCases:
         ) -> None:
             api = completion_module.CompletionMessageApi()
             method = unwrap(api.post)
-            generation = _CompletionGenerationFake(error=completion_module.QuotaExceededError())
+            generation = _CompletionGenerationFake(error=QuotaExceededError())
             monkeypatch.setattr(
                 completion_module,
                 "application_services",

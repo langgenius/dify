@@ -166,14 +166,13 @@ def test_operations_require_visible_workflow_in_current_workspace(
         run = partial(repository.list_triggers, context, app_id)
     else:
         run = partial(repository.set_enabled, context, app_id, scope.trigger_id, enabled=False)
-    with pytest.raises(ConsoleAppNotFoundError) as raised:
+    expected = ConsoleResourceQuotaDisabledError if visibility == "disabled" else ConsoleAppNotFoundError
+    with pytest.raises(expected) as raised:
         run()
     assert not open_connections
     if visibility == "wrong_mode":
         assert str(raised.value) == "App mode is not in the supported list: {'workflow'}"
-    elif visibility == "disabled":
-        assert isinstance(raised.value, ConsoleResourceQuotaDisabledError)
-    else:
+    elif visibility != "disabled":
         assert str(raised.value) == "App not found"
     with sqlite_session_factory() as session:
         assert session.get_one(AppTrigger, scope.trigger_id).status == AppTriggerStatus.ENABLED

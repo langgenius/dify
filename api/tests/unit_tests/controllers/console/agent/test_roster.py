@@ -19,7 +19,9 @@ from controllers.console.agent.roster import (
 )
 from controllers.console.app import completion as completion_controller
 from controllers.console.app.error import CompletionRequestError
+from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums import DeploymentEdition
+from graphon.model_runtime.errors.invoke import InvokeError
 from models.account import Account, TenantAccountRole
 from models.agent import Agent, AgentConfigDraftType, AgentScope, AgentSource
 from models.model import App, AppMode, IconType
@@ -569,16 +571,16 @@ def test_resolve_current_user_agent_debug_conversation_uses_agent_or_backing_app
             completion_controller.AppUnavailableError,
         ),
         (
-            completion_controller.ProviderTokenNotInitError("not initialized"),
+            ProviderTokenNotInitError("not initialized"),
             completion_controller.ProviderNotInitializeError,
         ),
-        (completion_controller.QuotaExceededError(), completion_controller.ProviderQuotaExceededError),
+        (QuotaExceededError(), completion_controller.ProviderQuotaExceededError),
         (
-            completion_controller.ModelCurrentlyNotSupportError(),
+            ModelCurrentlyNotSupportError(),
             completion_controller.ProviderModelCurrentlyNotSupportError,
         ),
         (completion_controller.InvokeRateLimitError("rate limited"), completion_controller.InvokeRateLimitHttpError),
-        (completion_controller.InvokeError("invoke failed"), completion_controller.CompletionRequestError),
+        (InvokeError("invoke failed"), completion_controller.CompletionRequestError),
         (RuntimeError("unexpected"), InternalServerError),
     ],
 )

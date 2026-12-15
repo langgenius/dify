@@ -27,6 +27,7 @@ from controllers.openapi.app_dsl import AppDslCheckApi, AppDslExportApi, AppDslI
 from controllers.openapi.auth.spec import EndpointSpec
 from libs.external_api import ExternalApi
 from machinery.context import AppRequestContext, RequestContext
+from models.enums import AppStatus
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
 from repositories.app.export_repository import AppExportRepository
@@ -44,6 +45,7 @@ from services.errors.base import NoPermissionError
 from services.workflow import graph_check
 from services.workflow.graph_check import IssueCode, IssueSeverity
 from services.workflow.graph_diff import current_draft_token, draft_token
+from tests.helpers.unit.model_factories import make_app
 from tests.unit_tests.controllers.conftest import ControllerTestServices
 
 
@@ -326,14 +328,20 @@ def test_check_uses_the_overwritten_apps_mode(app: Flask, sqlite_session: Sessio
 
 
 @pytest.mark.usefixtures("app_query_services", "credentials")
-def test_check_answers_404_for_an_app_outside_the_workspace(app: Flask, sqlite_session: Session) -> None:
-    sqlite_session.add(
-        App(id="app-1", tenant_id="workspace-2", name="a", mode=AppMode.WORKFLOW, enable_site=True, enable_api=True)
-    )
+@pytest.mark.parametrize(
+    ("workspace", "status"),
+    [("workspace-2", AppStatus.NORMAL), ("workspace-1", AppStatus.DISABLED)],
+    ids=["foreign", "quota-disabled"],
+)
+def test_check_hides_unavailable_targets(
+    app: Flask, sqlite_session: Session, workspace: str, status: AppStatus
+) -> None:
+    sqlite_session.add(make_app(app_id="app-1", tenant_id=workspace, mode=AppMode.WORKFLOW, status=status))
     sqlite_session.commit()
 
-    with pytest.raises(NotFound):
+    with pytest.raises(NotFound) as error:
         _check(app, DslCheckPayload(yaml_content=_dsl("workflow", _START), app_id="app-1"))
+    assert error.value.description == "App not found"
 
 
 @pytest.mark.parametrize("yaml_content", [_dsl("chat"), _dsl("future-mode"), "app: [", "- a list"])

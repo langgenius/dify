@@ -24,7 +24,7 @@ from domain.app_quota import ResourceKind
 from libs.external_api import ExternalApi
 from machinery.errors import ActiveWorkspaceRequiredError
 from services.agent.errors import AgentQuotaDisabledError
-from services.app.console_service import ConsoleAppNotFoundError, ConsoleResourceQuotaDisabledError
+from services.app.console_service import ConsoleResourceLookupError, ConsoleResourceQuotaDisabledError
 from services.retention.workflow_run.archive_log_service import (
     WorkflowRunArchiveDownloadNotReadyError,
     WorkflowRunArchiveDownloadTaskNotFoundError,
@@ -51,6 +51,8 @@ register_moderation_error_handlers(api)
 api.document_generic_errors(
     NotSetupError,
     NotInitValidateError,
+    AppQuotaDisabledError,
+    AgentQuotaDisabledError,
     AccountNotInitializedError,
     UnauthorizedAndForceLogout,
     InvalidArgumentError,
@@ -60,8 +62,8 @@ api.document_generic_errors(
 )
 
 
-@api.errorhandler(ConsoleAppNotFoundError)  # pyrefly: ignore[not-callable] - Flask-RESTX decorator typing
-def _handle_console_app_lookup_error(error: ConsoleAppNotFoundError):
+@api.errorhandler(ConsoleResourceLookupError)  # pyrefly: ignore[not-callable] - Flask-RESTX decorator typing
+def _handle_console_resource_lookup_error(error: ConsoleResourceLookupError):
     """Translate workspace lookups only; public and catalog lookups keep their own contracts."""
     got_request_exception.send(current_app, exception=error)
     if isinstance(error, ConsoleResourceQuotaDisabledError):
@@ -116,7 +118,7 @@ def _handle_workflow_run_archive_download_not_ready_error(
 # Flask-RESTX dispatches in registration order; the shared Exception handler
 # must not shadow these Console-specific error mappings.
 for error_type in (
-    ConsoleAppNotFoundError,
+    ConsoleResourceLookupError,
     ActiveWorkspaceRequiredError,
     WorkflowRunArchiveInvalidMonthError,
     WorkflowRunArchiveNotFoundError,
@@ -135,8 +137,6 @@ api.document_error_handler(WorkflowRunArchiveInvalidMonthError, status=HTTPStatu
 api.document_error_handler(WorkflowRunArchiveNotFoundError, status=HTTPStatus.NOT_FOUND, code="not_found")
 api.document_error_handler(WorkflowRunArchiveDownloadTaskNotFoundError, status=HTTPStatus.NOT_FOUND, code="not_found")
 api.document_error_handler(WorkflowRunArchiveDownloadNotReadyError, status=HTTPStatus.CONFLICT, code="conflict")
-# Any resource-scoped Console route can reject quota-locked use.
-api.document_generic_errors(AppQuotaDisabledError, AgentQuotaDisabledError)
 
 
 console_ns = Namespace("console", description="Console management API operations", path="/")

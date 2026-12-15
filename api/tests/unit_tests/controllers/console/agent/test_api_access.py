@@ -410,6 +410,32 @@ def test_quota_disabled_agent_is_not_reported_as_missing(harness: Harness) -> No
     }
 
 
+@pytest.mark.parametrize(
+    ("endpoint", "payload"),
+    [
+        ("chat-messages", {"inputs": {}, "query": "Hello", "response_mode": "streaming"}),
+        ("audio-to-text", {}),
+        ("text-to-audio", {"text": "Hello"}),
+    ],
+)
+def test_agent_invocation_preserves_quota_denial(harness: Harness, endpoint: str, payload: dict[str, object]) -> None:
+    agent_id, _ = harness.create_agent(published=True)
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, agent_id).status = AgentStatus.DISABLED
+
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        response = harness.client.post(
+            f"/console/api/agent/{agent_id}/{endpoint}", headers=harness.headers, json=payload
+        )
+
+    assert response.status_code == HTTPStatus.FORBIDDEN, response.get_json()
+    assert response.get_json()["code"] == "agent_disabled"
+    with harness.sessions() as session:
+        assert (
+            session.scalar(select(AgentDebugConversation.id).where(AgentDebugConversation.agent_id == agent_id)) is None
+        )
+
+
 def test_unpublished_cannot_enable_and_foreign_agents_are_not_found(harness: Harness) -> None:
     agent_id, app_id = harness.create_agent()
     assert harness.get(agent_id).get_json()["access_ready"] is False

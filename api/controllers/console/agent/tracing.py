@@ -36,7 +36,7 @@ from libs.helper import dump_response
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
 from services.agent.agent_app_contracts import AgentAppNotFoundError
-from services.app.console_service import ConsoleAppNotFoundError, ConsoleResourceQuotaDisabledError
+from services.app.console_service import ConsoleAppNotFoundError
 from services.app_tracing_config_service import (
     AppTraceSettings,
     AppTracingConfigAlreadyExistsError,
@@ -79,8 +79,6 @@ def _tracing_call[T](call: Callable[[], T]) -> T:
     """Translate configuration-domain failures without returning credentials or provider errors."""
     try:
         return call()
-    except ConsoleResourceQuotaDisabledError:
-        raise
     except (AgentAppNotFoundError, ConsoleAppNotFoundError) as error:
         raise NotFound("Agent not found") from error
     except AppTracingConfigAppNotFoundError as error:
@@ -260,8 +258,6 @@ class AppTraceCapabilitiesApi(Resource):
     def get(self, context: RequestContext, app_id: UUID):
         try:
             application_services().apps.console.get_trace(context, str(app_id))
-        except ConsoleResourceQuotaDisabledError:
-            raise
         except ConsoleAppNotFoundError as error:
             raise NotFound("App not found") from error
         return _provider_capabilities()
