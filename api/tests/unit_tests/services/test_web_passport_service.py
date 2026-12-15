@@ -89,11 +89,14 @@ class PassportTokens(WebPassportTokenGateway):
     def __init__(self) -> None:
         self.claims: dict[str, object] = {}
         self.token = "issued-token"
+        self.rejected = False
         self.verify_calls: list[str] = []
         self.issue_calls: list[dict[str, object]] = []
 
     def verify(self, token: str) -> Mapping[str, object]:
         self.verify_calls.append(token)
+        if self.rejected:
+            raise WebPassportUnauthorizedError("Invalid token.")
         return self.claims
 
     def issue(self, payload: Mapping[str, object]) -> str:
@@ -207,10 +210,11 @@ def test_issue_returns_not_found_when_app_becomes_inactive_before_user_creation(
     assert tokens.issue_calls == []
 
 
-def test_issue_requires_login_for_private_webapp() -> None:
+@pytest.mark.parametrize("auth_type", [WebAppAuthType.INTERNAL, WebAppAuthType.EXTERNAL])
+def test_issue_requires_login_for_private_webapp(auth_type: WebAppAuthType) -> None:
     auth = PassportAuth()
     auth.enabled = True
-    auth.auth_type = WebAppAuthType.INTERNAL
+    auth.auth_type = auth_type
     service, _repository, _auth, _tokens = _service(auth=auth)
 
     with pytest.raises(WebPassportAuthenticationRequiredError):
@@ -328,9 +332,43 @@ def test_public_webapp_does_not_use_incidental_login_to_switch_identity() -> Non
 
     service.issue(_request(access_token="login-token"))
 
-    assert tokens.verify_calls == ["login-token"]
+    assert tokens.verify_calls == []
     assert repository.account_calls == []
     assert tokens.issue_calls[0]["iss"] == "app-1"
+
+
+@pytest.mark.parametrize("rejected", [True, False], ids=["unverifiable-token", "account-login-token"])
+def test_public_webapp_ignores_foreign_bearer_token(rejected: bool) -> None:
+    auth = PassportAuth()
+    auth.enabled = True
+    auth.auth_type = WebAppAuthType.PUBLIC
+    tokens = PassportTokens()
+    tokens.rejected = rejected
+    tokens.claims = webapp_login_claims()
+    service, repository, _auth, _tokens = _service(auth=auth, tokens=tokens)
+
+    result = service.issue(_request(user_session_id="session-1", access_token="proxy-token"))
+
+    assert result.access_token == "issued-token"
+    assert tokens.verify_calls == []
+    assert repository.standard_calls == [(APP, "session-1")]
+    assert "token_source" not in tokens.issue_calls[0]
+
+
+@pytest.mark.parametrize("auth_type", [WebAppAuthType.INTERNAL, WebAppAuthType.EXTERNAL])
+def test_private_webapp_rejects_unverifiable_bearer_token(auth_type: WebAppAuthType) -> None:
+    auth = PassportAuth()
+    auth.enabled = True
+    auth.auth_type = auth_type
+    tokens = PassportTokens()
+    tokens.rejected = True
+    service, repository, _auth, _tokens = _service(auth=auth, tokens=tokens)
+
+    with pytest.raises(WebPassportUnauthorizedError, match="Invalid token"):
+        service.issue(_request(access_token="proxy-token"))
+
+    assert repository.standard_calls == repository.authenticated_calls == []
+    assert tokens.issue_calls == []
 
 
 def test_internal_account_issuance_never_exposes_account_identity() -> None:
