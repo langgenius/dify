@@ -15,14 +15,14 @@ import { logDetailTriggerProps, logDetailTriggerSelector } from './log-table-uti
 
 type LogTableProps = {
   label: string
-  className: string
-  pagination: { page: number; limit: number } | undefined
+  className?: string
+  page: number | undefined
+  limit: number | undefined
   children: ReactNode
 }
 
-export function LogTable({ label, className, pagination, children }: LogTableProps) {
+export function LogTable({ label, className, page, limit, children }: LogTableProps) {
   const viewportRef = useRef<HTMLDivElement>(null)
-  const { page, limit } = pagination ?? {}
 
   // Follow the displayed page so placeholder rows stay put while the next page loads.
   useLayoutEffect(() => {

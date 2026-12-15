@@ -45,7 +45,8 @@ export function AgentLogsTable({
     <LogTable
       label={t(($) => $.title, { ns: 'appLog' })}
       className="min-w-288"
-      pagination={bodyProps.logs}
+      page={bodyProps.logs?.page}
+      limit={bodyProps.logs?.limit}
     >
       <LogsTableColGroup />
       <LogTableHead>

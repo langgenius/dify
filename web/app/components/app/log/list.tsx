@@ -108,7 +108,12 @@ const ConversationList = ({
           if (!open) onCloseDialog()
         }}
       >
-        <LogTable label={t(($) => $.title)} className="min-w-288" pagination={logs}>
+        <LogTable
+          label={t(($) => $.title)}
+          className="min-w-288"
+          page={logs?.page}
+          limit={logs?.limit}
+        >
           <colgroup>
             <col className="w-5" />
             <col />
