@@ -3,6 +3,7 @@ import type { AwaitOptions } from '@/auth/device-flow'
 import type { Pending, PendingLoginStore } from '@/auth/pending-login'
 import type { CommandContext } from '@/plugins/base'
 import type { Login as SavedLogin } from '@/plugins/session'
+import type { Hint } from '@/protocol/hint'
 import { z } from 'zod'
 import { deviceApi } from '@/auth/device-api'
 import { awaitAuthorization, pollAuthorization, realClock } from '@/auth/device-flow'
@@ -67,6 +68,9 @@ const NO_EMAIL_MESSAGE = 'login response carries no account or subject email'
 const NO_SERVER_MESSAGE = 'pass --server <url>: the Dify server to log in to'
 const NO_SERVER_HINT = 'ask the user which server; Dify Cloud is https://cloud.dify.ai'
 const PREVIOUS_CLEANUP_FAILED_PREFIX = 'could not clear the previous login: '
+const LOGIN_OP = 'login'
+const FORCE_LOGIN_SUMMARY =
+  'Log in as another account. This replaces the login for every difyctl that uses this config dir; their running commands fail until they pick up the new login'
 
 // A present-but-empty email is the same as absent: neither account.email nor
 // subject_email is meaningful until it has a value.
@@ -116,9 +120,9 @@ export default class Login extends Command<typeof INPUT> {
     const streams = await ctx.get(io)
     const saved = await sessionService.current()
     // A new login would replace the saved one for every difyctl sharing this config dir.
-    if (!input.force && saved?.server === server && (await savedLoginIsLive(ctx, saved))) {
+    if (!input.force && saved?.server === server && (await savedLoginIsLive(ctx))) {
       streams.notice(`already logged in as ${saved.email}; pass --force to log in again`)
-      return loginReport(saved)
+      return { ...loginReport(saved), hints: [forceLoginHint(saved)] }
     }
 
     const api = deviceApi(server, { insecure: input.insecure })
@@ -161,6 +165,12 @@ function loginReport(login: SavedLogin) {
     account: login.account,
     workspace_id: login.workspaceId,
   }
+}
+
+function forceLoginHint(saved: SavedLogin): Hint {
+  const input: Record<string, unknown> = { server: saved.server, force: true }
+  if (saved.insecure) input.insecure = true
+  return { summary: FORCE_LOGIN_SUMMARY, op: LOGIN_OP, input }
 }
 
 // Runs only once the new token is in hand, so an abandoned login keeps the old one. The server

@@ -10,7 +10,7 @@
 
 Log in only this way:
 
-1. `difyctl login --server <url> --no-browser --no-wait`. If the saved login to that server still works, it prints that login's `email` and starts nothing: you are logged in. Otherwise it saves a pending login and prints `verification_uri`, `user_code` and `expires_in` (seconds), then exits. Pass `--force` only when the human asks for a new login; it replaces the login of every difyctl that shares this config dir.
+1. `difyctl login --server <url> --no-browser --no-wait`. If the saved login to that server still works, it prints that login's `email` and a `login --force` hint, and starts nothing: you are logged in. Otherwise it saves a pending login and prints `verification_uri`, `user_code` and `expires_in` (seconds), then exits. Pass `--force` only when the human asks for a new login; it replaces the login of every difyctl that shares this config dir.
 2. Give the human the URL and the code. Ask them to reply when they have approved. Then end your turn. Do not poll, do not sleep, and do not start a background job.
 3. When the human replies, run `difyctl login --resume` once. If it prints the account `email`, you are logged in. If it prints `status: pending`, tell the human it is not approved yet and end your turn again.
 4. If the code expires or the human denies it, `--resume` fails. Start again from step 1.
@@ -38,4 +38,4 @@ The token goes to the OS keyring by default. On Linux without a DBus session, di
 
 `DIFY_CONFIG_DIR` holds login, tokens and catalog. `DIFY_CACHE_DIR` is unused.
 
-If you copy a config dir to another machine, delete `installation.yml` in the copy. It identifies this config dir to the server, so two machines that share it log each other out.
+For an independent login on another machine or in another sandbox, start from an empty config dir and log in there. If you copy a config dir, leave out `installation.yml`, `login.yml`, `login-pending.yml` and `tokens.yml`: `installation.yml` identifies the config dir to the server, and the others carry its login.

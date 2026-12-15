@@ -11,6 +11,8 @@ export const POLL_RETRY_INITIAL_MS = 1_000
 export const POLL_RETRY_CAP_MS = 16_000
 
 const CANCELLED_MESSAGE = 'cancelled'
+const SUPERSEDED_MESSAGE =
+  'a later login approved for this config dir replaced this one before it was collected; nothing was saved'
 
 export type Clock = {
   sleepMs: (ms: number) => Promise<void>
@@ -76,6 +78,11 @@ function settle(result: PollResult): PollSuccess | undefined {
       throw new BaseError({
         code: ErrorCode.AccessDenied,
         message: 'authorization denied',
+      })
+    case 'superseded':
+      throw new BaseError({
+        code: ErrorCode.AuthExpired,
+        message: SUPERSEDED_MESSAGE,
       })
     case 'retry_5xx':
       throw new BaseError({

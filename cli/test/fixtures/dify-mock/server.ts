@@ -647,8 +647,11 @@ export function buildApp(getScenario: () => Scenario, state?: MockState): Hono {
     })
   })
 
-  // External subjects have no workspace scope: every app is listed.
+  // External subjects have no workspace scope: every app is listed. Like the server, only an
+  // external-SSO token may list them.
   app.get('/openapi/v1/permitted-external-apps', (c) => {
+    if (!(c.req.header('Authorization') ?? '').includes(' dfoe_'))
+      return errorResponse(ServerErrorCode.Forbidden, 'external SSO subjects only', 403)
     const page = Number(c.req.query('page') ?? '1')
     const limit = Number(c.req.query('limit') ?? '20')
     const start = (page - 1) * limit
@@ -826,6 +829,7 @@ export function buildApp(getScenario: () => Scenario, state?: MockState): Hono {
     const scenario = getScenario()
     if (scenario === 'denied')
       return c.json({ error: 'access_denied', error_description: 'user rejected' }, { status: 400 })
+    if (scenario === 'superseded') return c.json({ error: 'approval_superseded' }, { status: 400 })
     if (scenario === 'expired')
       return c.json(
         { error: 'expired_token', error_description: 'device_code expired' },

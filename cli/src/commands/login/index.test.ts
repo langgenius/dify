@@ -45,21 +45,55 @@ it('with --force, runs the device flow, then logs the previous login out and sav
   expect(login?.deviceId).toBe(await installationId(w.ctx))
   expect(await (await w.ctx.get(token)).get()).toBe('dfoa_test')
   expect(JSON.parse(w.io.outBuf())).toMatchObject({ server: w.mock.url, workspace_id: 'ws-1' })
+  expect(JSON.parse(w.io.outBuf())).not.toHaveProperty('hints')
 })
 
+// spec: cli-session-and-builtins/working-login-is-kept
 it.each([
-  ['external-SSO', null],
-  ['account', { id: 'acc-1', email: 'me@x', name: 'Me' }],
-] as const)('keeps a working %s login instead of starting a new one', async (_kind, account) => {
-  const w = await reloginWorld()
-  const sessionService = await w.ctx.get(session)
-  await sessionService.save({ ...(await sessionService.require()), account })
+  ['account', { id: 'acc-1', email: 'me@x', name: 'Me' }, 'dfoa_file'],
+  ['older account (no account in login.yml)', null, 'dfoa_file'],
+  ['external-SSO', null, 'dfoe_file'],
+] as const)(
+  'keeps a working %s login instead of starting a new one',
+  async (_kind, account, bearer) => {
+    const w = await reloginWorld()
+    const sessionService = await w.ctx.get(session)
+    const login = { ...(await sessionService.require()), account }
+    await sessionService.save(login)
+    await (await w.ctx.get(token)).write(login, bearer)
 
-  expect(await (await w.ctx.get(commands)).run()).toBe(0)
+    expect(await (await w.ctx.get(commands)).run()).toBe(0)
 
-  expect(w.mock.lastDeviceCodeBody).toBeNull()
-  expect(w.io.errBuf()).toContain('already logged in as me@x; pass --force to log in again')
-  expect(JSON.parse(w.io.outBuf())).toMatchObject({ server: w.mock.url, email: 'me@x' })
+    expect(w.mock.lastDeviceCodeBody).toBeNull()
+    expect(w.io.errBuf()).toContain('already logged in as me@x; pass --force to log in again')
+    expect(JSON.parse(w.io.outBuf())).toEqual({
+      server: w.mock.url,
+      email: 'me@x',
+      account,
+      workspace_id: 'ws-1',
+      hints: [
+        {
+          summary: expect.stringContaining('replaces the login for every difyctl'),
+          op: 'login',
+          input: { server: w.mock.url, force: true },
+        },
+      ],
+    })
+    expect(await (await w.ctx.get(token)).get()).toBe(bearer)
+  },
+)
+
+// spec: cli-session-and-builtins/poll-disposition
+it('keeps the saved login when a later approval replaced this one before it was collected', async () => {
+  const w = await reloginWorld('--force')
+  w.mock.setScenario('superseded')
+
+  await expect((await w.ctx.get(commands)).run()).rejects.toMatchObject({
+    code: 'auth_expired',
+    message: expect.stringContaining('replaced this one before it was collected'),
+  })
+
+  expect((await (await w.ctx.get(session)).current())?.email).toBe('me@x')
   expect(await (await w.ctx.get(token)).get()).toBe('dfoa_file')
 })
 
@@ -84,6 +118,7 @@ it('a --no-wait login keeps the saved login until the new one is approved', asyn
   expect(await (await w.ctx.get(token)).get()).toBe('dfoa_file')
 })
 
+// spec: cli-session-and-builtins/concurrent-logins-in-one-config-directory
 it('saves only once another login in the same config dir has finished saving', async () => {
   const w = await reloginWorld('--force')
   let release = () => {}
@@ -110,6 +145,7 @@ it('saves only once another login in the same config dir has finished saving', a
   expect(await (await w.ctx.get(token)).get()).toBe('dfoa_test')
 })
 
+// spec: cli-session-and-builtins/config-directories-are-separate-devices
 it('two config dirs on one host log in with different device labels', async () => {
   const labels: unknown[] = []
   for (const _dir of ['first', 'second']) {
@@ -319,7 +355,7 @@ it('resume under an env login refuses a pending login before polling', async () 
   expect(existsSync(pendingPath)).toBe(true)
 })
 
-it.each(['happy', 'denied', 'expired'] as const)(
+it.each(['happy', 'denied', 'expired', 'superseded'] as const)(
   'resume (%s) leaves a pending login another process saved meanwhile',
   async (scenario) => {
     const seed = await testContext({ login: false })
@@ -339,7 +375,7 @@ it.each(['happy', 'denied', 'expired'] as const)(
   },
 )
 
-it.each(['happy', 'denied', 'expired'] as const)(
+it.each(['happy', 'denied', 'expired', 'superseded'] as const)(
   'resume (%s) clears its own pending login',
   async (scenario) => {
     const seed = await testContext({ login: false })

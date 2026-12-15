@@ -52,6 +52,7 @@ beforeEach(() => {
 })
 
 describe('KeychainTokenStore', () => {
+  // spec: cli-session-and-builtins/config-directories-are-separate-devices
   it('keeps each config dir in its own entry and a pre-device-id login in the shared one', async () => {
     const shared = new KeychainTokenStore(SERVICE, null)
     const first = new KeychainTokenStore(SERVICE, 'dir-1')
