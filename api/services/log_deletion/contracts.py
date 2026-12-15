@@ -41,11 +41,14 @@ class LogDeletionBatchResult:
     """Outcome of one atomically committed hard-deletion batch and task progress checkpoint.
 
     ``task`` is ``None`` when the worker lost its active claim lease before commit,
-    indicating that the batch database transaction was rolled back.
+    indicating that the batch database transaction was rolled back. File IDs
+    are candidates from committed logs only and still require owner checks.
     """
 
     task: LogDeletionTaskAgg | None
     has_more: bool
+    upload_file_ids: tuple[str, ...] = ()
+    tool_file_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -220,7 +220,7 @@ from services.explore_banner_query_service import ExploreBannerQueryService
 from services.feature_query_service import FeatureQueryService
 from services.feature_service import FeatureService
 from services.feature_service_gateway import FeatureServiceGateway
-from services.file_adapters import build_file_service, build_log_deletion_file_reclaimer, delete_upload_blob
+from services.file_adapters import build_file_service, build_log_deletion_file_cleanup, delete_upload_blob
 from services.file_grant_gateways import FileGrantFileGateway, FileGrantRemoteFileGateway, FileGrantTokenGateway
 from services.file_grant_service import FileGrantService
 from services.file_service import FileService
@@ -930,23 +930,19 @@ def build_application_services(
     )
     log_deletion_settings_repo = SQLAlchemyAppApiLogDeletionSettingsRepository(session_factory=database_client)
     log_deletion_task_repo = SQLAlchemyLogDeletionTaskRepository(session_factory=database_client)
-    log_deletion_upload_reclaimer = build_log_deletion_file_reclaimer(session_factory=database_client)
     agent_log_deleter = SQLAlchemyAgentLogDeleter(
         session_factory=database_client,
         delete_blob=delete_upload_blob,
-        upload_file_reclaimer=log_deletion_upload_reclaimer,
         enqueue_agent_resource_collection=enqueue_agent_resource_collection,
     )
     conversation_log_deleter = SQLAlchemyConversationLogDeleter(
         session_factory=database_client,
         delete_blob=delete_upload_blob,
-        upload_file_reclaimer=log_deletion_upload_reclaimer,
         enqueue_agent_resource_collection=enqueue_agent_resource_collection,
     )
     workflow_log_deleter = SQLAlchemyWorkflowLogDeleter(
         session_factory=database_client,
         delete_blob=delete_upload_blob,
-        upload_file_reclaimer=log_deletion_upload_reclaimer,
         enqueue_agent_resource_collection=enqueue_agent_resource_collection,
     )
 
@@ -998,6 +994,9 @@ def build_application_services(
         ),
         log_deletion_tasks=LogDeletionTaskService(
             store=log_deletion_task_repo,
+            reclaim_files=build_log_deletion_file_cleanup(
+                session_factory=database_client, delete_blob=delete_upload_blob
+            ),
             queue=RedisLogDeletionWorkspaceQueue(redis=redis),
             dispatcher=CeleryLogDeletionDispatcher(),
             deleters={

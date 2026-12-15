@@ -39,7 +39,6 @@ from repositories.log_deletion.task_repository import (
 from repositories.log_deletion.transaction import log_deletion_transaction
 from repositories.log_deletion.workflow_run_cleanup import (
     AgentResourceCollectorPort,
-    UploadFileReclaimerPort,
     decode_keyset_cursor,
     effective_log_deletion_upper_bound,
     encode_keyset_cursor,
@@ -110,13 +109,11 @@ class SQLAlchemyAgentLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer):
         *,
         session_factory: sessionmaker[Session],
         delete_blob: Callable[[str], None],
-        upload_file_reclaimer: UploadFileReclaimerPort | None = None,
         enqueue_agent_resource_collection: AgentResourceCollectorPort | None = None,
         batch_size: int = DEFAULT_AGENT_LOG_DELETION_BATCH_SIZE,
     ) -> None:
         self._session_factory = session_factory
         self._delete_blob = delete_blob
-        self._upload_file_reclaimer = upload_file_reclaimer
         self._enqueue_agent_resource_collection = enqueue_agent_resource_collection
         self._batch_size = max(1, batch_size)
 
@@ -277,19 +274,21 @@ class SQLAlchemyAgentLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer):
                 session.rollback()
                 return LogDeletionBatchResult(task=None, has_more=False)
 
-        # 3. Check surviving file owners only after the batch commits.
-        if cleanup.deleted_conversations > 0:
-            run_post_commit_log_deletion_cleanup(
-                session_factory=self._session_factory,
-                tenant_id=tenant_id,
-                task_id=task_id,
-                blob_keys=cleanup.exclusive_blob_keys,
-                upload_file_ids=cleanup.candidate_upload_file_ids,
-                tool_file_ids=cleanup.candidate_tool_file_ids,
-                workspace_ids=cleanup.retired_workspace_ids,
-                delete_blob=self._delete_blob,
-                upload_file_reclaimer=self._upload_file_reclaimer,
-                enqueue_agent_resource_collection=self._enqueue_agent_resource_collection,
-            )
+        # Shared file IDs go to the worker only after the log checkpoint commits.
+        if not cleanup.deleted_conversations:
+            return LogDeletionBatchResult(task=updated_task, has_more=has_more)
+        run_post_commit_log_deletion_cleanup(
+            tenant_id=tenant_id,
+            task_id=task_id,
+            blob_keys=cleanup.exclusive_blob_keys,
+            workspace_ids=cleanup.retired_workspace_ids,
+            delete_blob=self._delete_blob,
+            enqueue_agent_resource_collection=self._enqueue_agent_resource_collection,
+        )
 
-        return LogDeletionBatchResult(task=updated_task, has_more=has_more)
+        return LogDeletionBatchResult(
+            task=updated_task,
+            has_more=has_more,
+            upload_file_ids=cleanup.candidate_upload_file_ids,
+            tool_file_ids=cleanup.candidate_tool_file_ids,
+        )

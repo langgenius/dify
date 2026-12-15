@@ -34,7 +34,6 @@ from repositories.log_deletion.transaction import log_deletion_transaction
 from repositories.log_deletion.workflow_run_cleanup import (
     TERMINAL_WORKFLOW_RUN_STATUSES,
     AgentResourceCollectorPort,
-    UploadFileReclaimerPort,
     collect_workflow_run_cleanup_artifacts,
     decode_keyset_cursor,
     delete_workflow_runs_in_session,
@@ -149,7 +148,6 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
         *,
         session_factory: sessionmaker[Session],
         delete_blob: Callable[[str], None],
-        upload_file_reclaimer: UploadFileReclaimerPort | None = None,
         enqueue_agent_resource_collection: AgentResourceCollectorPort | None = None,
         batch_size: int = DEFAULT_WORKFLOW_LOG_DELETION_BATCH_SIZE,
     ) -> None:
@@ -157,7 +155,6 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
             raise ValueError("batch_size must be positive.")
         self._session_factory = session_factory
         self._delete_blob = delete_blob
-        self._upload_file_reclaimer = upload_file_reclaimer
         self._enqueue_agent_resource_collection = enqueue_agent_resource_collection
         self._batch_size = batch_size
 
@@ -362,18 +359,19 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
                 session.rollback()
                 return LogDeletionBatchResult(task=None, has_more=False)
 
-        # 3. Post-commit external storage, workspace, and UploadFile reclamation outside DB locks.
-        if blob_keys_to_delete or upload_ids_to_reclaim or retired_workspace_ids:
+        # Shared file IDs go to the worker only after the log checkpoint commits.
+        if blob_keys_to_delete or retired_workspace_ids:
             run_post_commit_log_deletion_cleanup(
-                session_factory=self._session_factory,
                 tenant_id=tenant_id,
                 task_id=task_id,
                 blob_keys=blob_keys_to_delete,
-                upload_file_ids=upload_ids_to_reclaim,
                 workspace_ids=retired_workspace_ids,
                 delete_blob=self._delete_blob,
-                upload_file_reclaimer=self._upload_file_reclaimer,
                 enqueue_agent_resource_collection=self._enqueue_agent_resource_collection,
             )
 
-        return LogDeletionBatchResult(task=updated_task, has_more=has_more)
+        return LogDeletionBatchResult(
+            task=updated_task,
+            has_more=has_more,
+            upload_file_ids=upload_ids_to_reclaim,
+        )

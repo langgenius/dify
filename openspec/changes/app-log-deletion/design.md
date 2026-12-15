@@ -91,9 +91,15 @@ This avoids searching every finished run's graph, inputs, outputs and node data 
 
 Detaching an annotation leaves its question and answer text unchanged. Log cleanup does not scan annotation or chat text for file links or IDs. A link alone neither makes a file a cleanup candidate nor protects it from reclamation. If cleanup removes the underlying file, an embedded image or download link in a saved reply may stop working.
 
-After a successful commit, attempt to remove exclusive storage objects such as pause state, temporary leases, and tool files, request collection of retired Agent workspaces, and reclaim eligible uploads. This order avoids removing a file required by a rolled-back batch.
+After each commit, remove exclusive objects such as pause state and temporary copies, and request collection of retired Agent workspaces. Within one worker claim, deduplicate upload and tool file IDs across up to five committed batches. Check at most 500 files at a time and flush the last group before completing the task. Each group locks the candidates and verifies current owners in a fresh transaction. Only the IDs are buffered.
 
-Log unexpected cleanup errors and continue processing logs. A worker crash after commit can lose the in-memory cleanup candidates. Retrying a log task may never revisit those files. Accept this storage cost without a separate durable file-deletion queue or a cross-system transaction.
+Check attachments first. For unresolved files, read the tenant's application IDs and filter conversation and message inputs by those IDs. Check the elapsed time between result pages because a series of short cursor fetches can outlast a statement timeout. A timed-out or canceled query stops further shared file checks for this claim. Other check failures affect only their group. Continue deleting logs in either case.
+
+For manual follow-up, filter worker logs by tenant, task and attempt. Separate upload and tool IDs from `failed`, `skipped` and `unprocessed` entries. A `pending` entry alone does not establish failure. Never delete objects based solely on logged IDs.
+
+After the task stops, verify the tenant and deduplicate each kind. Use the callable returned by `build_log_deletion_file_cleanup` with the application session factory and `delete_upload_blob`. Pass `tenant_id`, `upload_file_ids` and `tool_file_ids` in groups of at most 500 IDs total. Each call rechecks current ownership before deleting metadata. If metadata has already been deleted, investigate remaining blobs separately using the storage error log and storage maintenance tools.
+
+These diagnostics are best effort. Cancellation or lease loss stops new file checks. A hard crash can lose buffered IDs or interrupt logging. Resuming from the committed log cursor does not replay previous file checks.
 
 ### 6. Service API and Console setting
 

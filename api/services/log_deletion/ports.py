@@ -163,6 +163,18 @@ class LogDeletionBatchDeleter(Protocol):
     ) -> LogDeletionBatchResult: ...
 
 
+class LogDeletionFileReclaimer(Protocol):
+    """Check committed candidates under fresh locks and return released IDs.
+
+    Raise TimeoutError for a canceled or timed-out query. Other failures
+    propagate without modifying the committed log checkpoint.
+    """
+
+    def __call__(
+        self, *, tenant_id: str, upload_file_ids: tuple[str, ...], tool_file_ids: tuple[str, ...]
+    ) -> tuple[str, ...]: ...
+
+
 class LogDeletionWorkspaceQueue(Protocol):
     """Best-effort workspace FIFO coordinator serializing heavy hard deletions per workspace."""
 

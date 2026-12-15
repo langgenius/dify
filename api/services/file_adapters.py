@@ -1,5 +1,6 @@
 """Storage and extraction adapters composing the file application service."""
 
+from collections.abc import Callable
 from contextlib import suppress
 from functools import partial
 
@@ -23,7 +24,10 @@ from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.knowledge.upload_file_references import (
     get_referenced_upload_file_ids as get_knowledge_file_reference_ids,
 )
-from repositories.log_deletion.workflow_run_cleanup import get_log_deletion_workflow_file_reference_ids
+from repositories.log_deletion.workflow_run_cleanup import (
+    get_log_deletion_workflow_file_reference_ids,
+    reclaim_log_deletion_files,
+)
 from repositories.workflow.human_input.upload_file_references import (
     get_referenced_upload_file_ids as get_human_input_file_reference_ids,
 )
@@ -36,6 +40,7 @@ from repositories.workspace.upload_file_references import (
 from services.entities.upload_file import UploadFileRecord
 from services.file_service import FileService
 from services.file_upload_policy import configured_file_upload_policy
+from services.log_deletion.ports import LogDeletionFileReclaimer
 from services.system_feature_service import SystemFeatureService
 
 _APP_AND_WORKSPACE_QUERIES: tuple[UploadFileReferenceQuery, ...] = (
@@ -110,6 +115,18 @@ def build_log_deletion_file_reclaimer(*, session_factory: sessionmaker[Session])
             get_human_input_file_reference_ids,
             *_APP_AND_WORKSPACE_QUERIES,
         ),
+    )
+
+
+def build_log_deletion_file_cleanup(
+    *, session_factory: sessionmaker[Session], delete_blob: Callable[[str], None]
+) -> LogDeletionFileReclaimer:
+    """Bind the log-specific owner checks and storage callback without opening a transaction."""
+    return partial(
+        reclaim_log_deletion_files,
+        session_factory=session_factory,
+        upload_file_reclaimer=build_log_deletion_file_reclaimer(session_factory=session_factory),
+        delete_blob=delete_blob,
     )
 
 

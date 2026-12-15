@@ -54,7 +54,7 @@ from repositories.log_deletion import (
     SQLAlchemyAgentLogDeleter,
     SQLAlchemyLogDeletionTaskRepository,
 )
-from services.file_adapters import build_log_deletion_file_reclaimer
+from services.file_adapters import build_log_deletion_file_cleanup
 from services.log_deletion import (
     CreateLogDeletionTaskCommand,
     LogDeletionTaskService,
@@ -449,11 +449,9 @@ def test_agent_log_deletion_deletes_webapp_conversations_and_preserves_host_work
         }
 
     clock = _SteppingClock(t0 + timedelta(hours=1))
-    reclaimer = build_log_deletion_file_reclaimer(session_factory=sqlite_session_factory)
     deleter = SQLAlchemyAgentLogDeleter(
         session_factory=sqlite_session_factory,
         delete_blob=blob_store.delete,
-        upload_file_reclaimer=reclaimer,
         enqueue_agent_resource_collection=collector,
         batch_size=10,
     )
@@ -464,6 +462,9 @@ def test_agent_log_deletion_deletes_webapp_conversations_and_preserves_host_work
         dispatcher=_RecordingDispatcher(),
         deleters={LogDeletionKind.AGENT: deleter},
         previewers={LogDeletionKind.AGENT: deleter},
+        reclaim_files=build_log_deletion_file_cleanup(
+            session_factory=sqlite_session_factory, delete_blob=blob_store.delete
+        ),
         clock=clock,
     )
     filters = AgentLogDeletionFilters(

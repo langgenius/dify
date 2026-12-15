@@ -13,8 +13,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Protocol
 
+from psycopg2.errors import QueryCanceled
+from pymysql.constants import ER
+from pymysql.err import OperationalError as PyMySQLOperationalError
 from sqlalchemy import Select, delete, select, update
 from sqlalchemy.engine import CursorResult
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
@@ -448,23 +452,17 @@ def delete_storage_blobs(
 
 def run_post_commit_log_deletion_cleanup(
     *,
-    session_factory: sessionmaker[Session],
     tenant_id: str,
     task_id: str,
     blob_keys: Sequence[str],
-    upload_file_ids: Sequence[str],
-    tool_file_ids: Sequence[str] = (),
     workspace_ids: Sequence[str],
     delete_blob: Callable[[str], None],
-    upload_file_reclaimer: UploadFileReclaimerPort | None,
     enqueue_agent_resource_collection: AgentResourceCollectorPort | None,
 ) -> None:
-    """Reclaim resources for a committed batch. A failed ownership check rolls back only the file transaction.
+    """Remove exclusive blobs and enqueue retired workspaces for one committed log batch.
 
-    Running strictly after commit guarantees rolled-back, canceled, or lost-lease
-    batches never delete external objects. Individual post-commit failures are
-    logged rather than aborting subsequent batches, matching Dify's
-    ``UploadFileReclaimer`` and app-deletion reclamation semantics.
+    Log individual failures and continue. The worker groups potentially shared
+    files across batches and checks their owners separately.
     """
     if blob_keys:
         delete_storage_blobs(blob_keys, delete_blob=delete_blob)
@@ -480,24 +478,39 @@ def run_post_commit_log_deletion_cleanup(
                 exc_info=True,
             )
 
-    if (upload_file_ids or tool_file_ids) and upload_file_reclaimer is not None:
-        try:
-            with log_deletion_transaction(session_factory) as session:
-                upload_file_reclaimer.delete_unreferenced_files_in_session(
-                    session,
-                    tenant_id=tenant_id,
-                    file_ids=upload_file_ids,
-                    tool_file_ids=tool_file_ids,
-                    delete_blob=delete_blob,
-                    retry_on_contention=True,
-                )
-        except Exception:
-            logger.warning(
-                "File reclamation failed after log deletion: tenant=%s task=%s",
-                tenant_id,
-                task_id,
-                exc_info=True,
+
+def reclaim_log_deletion_files(
+    *,
+    session_factory: sessionmaker[Session],
+    upload_file_reclaimer: UploadFileReclaimerPort,
+    delete_blob: Callable[[str], None],
+    tenant_id: str,
+    upload_file_ids: tuple[str, ...],
+    tool_file_ids: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Recheck one group from committed logs in a fresh transaction and return released IDs.
+
+    Roll back failed checks before reporting a statement timeout or propagating other errors.
+    The reclaimer publishes blob deletions only after metadata commits.
+    """
+    try:
+        with log_deletion_transaction(session_factory) as session:
+            return upload_file_reclaimer.delete_unreferenced_files_in_session(
+                session,
+                tenant_id=tenant_id,
+                file_ids=upload_file_ids,
+                tool_file_ids=tool_file_ids,
+                delete_blob=delete_blob,
+                # Surface owner lock conflicts so the worker can report the affected IDs.
+                retry_on_contention=True,
             )
+    except DBAPIError as error:
+        original = error.orig
+        if isinstance(original, QueryCanceled) or (
+            isinstance(original, PyMySQLOperationalError) and original.args and original.args[0] == ER.QUERY_TIMEOUT
+        ):
+            raise TimeoutError("Log deletion file reference query canceled or timed out.") from error
+        raise
 
 
 def delete_workflow_runs_in_session(

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import override
+from typing import Never, override
+from uuid import uuid4
 
 import pytest
 import redis
@@ -111,6 +113,8 @@ class _BatchSpec:
     next_cursor: str | None = None
     on_before_commit: Callable[[str | None], None] | None = None
     on_after_commit: Callable[[str | None], None] | None = None
+    upload_file_ids: tuple[str, ...] = ()
+    tool_file_ids: tuple[str, ...] = ()
 
 
 @dataclass
@@ -166,7 +170,9 @@ class _ScriptedDeleter:
             )
         if updated is not None and spec.on_after_commit is not None:
             spec.on_after_commit(after_cursor)
-        return LogDeletionBatchResult(task=updated, has_more=spec.has_more)
+        return LogDeletionBatchResult(
+            task=updated, has_more=spec.has_more, upload_file_ids=spec.upload_file_ids, tool_file_ids=spec.tool_file_ids
+        )
 
 
 def _workflow_command(*, app_id: str = _APP_1, app_mode: str = "workflow") -> CreateLogDeletionTaskCommand:
@@ -183,6 +189,132 @@ def _workflow_command(*, app_id: str = _APP_1, app_mode: str = "workflow") -> Cr
             status=WorkflowTerminalStatus.SUCCEEDED,
         ),
     )
+
+
+def test_reclaim_files_every_five_commits_and_drain_an_empty_tail(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Defer checks across committed batches, deduplicate IDs by kind and flush before completing."""
+    calls = []
+    deleter = _ScriptedDeleter(
+        session_factory=sqlite_session_factory,
+        steps=[
+            *[_BatchSpec(1, 1, 0, True, upload_file_ids=("shared",), tool_file_ids=("tool",)) for _ in range(5)],
+            _BatchSpec(1, 1, 0, True, upload_file_ids=("last",)),
+            _BatchSpec(0, 0, 1, False),
+        ],
+    )
+
+    def reclaim(*, tenant_id: str, upload_file_ids: tuple[str, ...], tool_file_ids: tuple[str, ...]) -> tuple[str, ...]:
+        """Record the batch boundary at which the reclaimer receives the IDs."""
+        calls.append((len(deleter.cursors_seen), tenant_id, upload_file_ids, tool_file_ids))
+        return ()
+
+    service = LogDeletionTaskService(
+        store=SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory),
+        queue=_InMemoryWorkspaceQueue(),
+        dispatcher=_RecordingDispatcher(),
+        deleters={LogDeletionKind.WORKFLOW: deleter},
+        reclaim_files=reclaim,
+        clock=_SteppingClock(datetime(2026, 6, 1)),
+    )
+    task = service.create_task(_workflow_command())
+    result = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task.task_id)
+    assert result is not None
+    assert result.status is LogDeletionStatus.COMPLETED
+    assert (result.deleted_log_count, result.skipped_count) == (6, 1)
+    assert calls == [(5, _TENANT_ID, ("shared",), ("tool",)), (7, _TENANT_ID, ("last",), ())]
+
+
+@pytest.mark.parametrize("timeout", [True, False])
+def test_reclamation_failure_limits_one_claim_and_reports_candidates(
+    sqlite_session_factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture, timeout: bool
+) -> None:
+    """Split a large batch, stop only on timeout and keep later tasks independent of the failure."""
+    uploads = tuple(str(uuid4()) for _ in range(499))
+    first, second, later, fresh = (str(uuid4()) for _ in range(4))
+    deleter = _ScriptedDeleter(
+        session_factory=sqlite_session_factory,
+        steps=[
+            _BatchSpec(1, 1, 0, True, upload_file_ids=uploads, tool_file_ids=(first, second)),
+            _BatchSpec(1, 1, 0, False, upload_file_ids=(later,)),
+            _BatchSpec(1, 1, 0, False, upload_file_ids=(fresh,)),
+        ],
+    )
+    calls = []
+
+    def reclaim(*, tenant_id: str, upload_file_ids: tuple[str, ...], tool_file_ids: tuple[str, ...]) -> tuple[str, ...]:
+        """Fail the first group after recording the bounded set of candidates."""
+        calls.append((tenant_id, upload_file_ids, tool_file_ids))
+        if len(calls) == 1:
+            raise TimeoutError() if timeout else RuntimeError()
+        return ()
+
+    service = LogDeletionTaskService(
+        store=SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory),
+        queue=_InMemoryWorkspaceQueue(),
+        dispatcher=_RecordingDispatcher(),
+        deleters={LogDeletionKind.WORKFLOW: deleter},
+        reclaim_files=reclaim,
+        clock=_SteppingClock(datetime(2026, 6, 1)),
+    )
+    task = service.create_task(_workflow_command())
+    result = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task.task_id)
+    assert result is not None
+    assert result.status is LogDeletionStatus.COMPLETED
+    assert result.deleted_log_count == 2
+    assert calls[0] == (_TENANT_ID, tuple(sorted(uploads)), (first,))
+    assert task.task_id in caplog.text
+    assert "status=failed" in caplog.text
+    assert first in caplog.text
+    if timeout:
+        assert len(calls) == 1
+        assert "skipped=2" in caplog.text
+        assert second in caplog.text
+        assert later in caplog.text
+    else:
+        assert calls[1:] == [(_TENANT_ID, (later,), (second,))]
+    next_task = service.create_task(_workflow_command())
+    service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=next_task.task_id)
+    assert calls[-1] == (_TENANT_ID, (fresh,), ())
+
+
+@pytest.mark.parametrize("during_check", [True, False])
+def test_interrupted_claim_reports_only_committed_candidates(
+    sqlite_session_factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture, during_check: bool
+) -> None:
+    """A controlled exit while buffering or checking files reports only committed candidate IDs."""
+    committed, untouched = str(uuid4()), str(uuid4())
+    deleter = _ScriptedDeleter(
+        session_factory=sqlite_session_factory,
+        steps=[
+            _BatchSpec(1, 1, 0, not during_check, upload_file_ids=(committed, "untrusted input")),
+            _BatchSpec(1, 1, 0, False, tool_file_ids=(untouched,)),
+        ],
+    )
+
+    def interrupt(**kwargs: object) -> Never:
+        """Stop at the first cleanup or pacing boundary."""
+        assert bool(kwargs) is during_check
+        raise SystemExit
+
+    service = LogDeletionTaskService(
+        store=SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory),
+        queue=_InMemoryWorkspaceQueue(),
+        dispatcher=_RecordingDispatcher(),
+        deleters={LogDeletionKind.WORKFLOW: deleter},
+        reclaim_files=interrupt,
+        pace_between_batches=interrupt,
+        clock=_SteppingClock(datetime(2026, 6, 1)),
+    )
+    task = service.create_task(_workflow_command())
+    with caplog.at_level(logging.INFO), pytest.raises(SystemExit):
+        service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task.task_id)
+    assert task.task_id in caplog.text
+    assert untouched not in caplog.text
+    assert "untrusted input" not in caplog.text
+    for status in ("pending", "unprocessed"):
+        assert any(f"status={status}" in message and committed in message for message in caplog.messages)
 
 
 def test_workspace_fifo_serialization_chunk_cursor_and_pacing(
@@ -419,12 +551,15 @@ def test_service_validates_mode_mismatch_missing_task_and_missing_executor(
 
 def test_cancel_during_pacing_stops_before_next_batch_and_late_cancel_never_marks_completed(
     sqlite_session_factory: sessionmaker[Session],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """Cancellation between batches reports buffered candidates and prevents further work."""
     clock = _SteppingClock(datetime(2026, 6, 1, 12, 0, 0))
     store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
     queue = _InMemoryWorkspaceQueue()
     dispatcher = _RecordingDispatcher()
     active_task_id: list[str] = []
+    buffered_id = str(uuid4())
 
     def _cancel_during_pacing() -> None:
         service.cancel_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=active_task_id[0])
@@ -432,7 +567,14 @@ def test_cancel_during_pacing_stops_before_next_batch_and_late_cancel_never_mark
     deleter = _ScriptedDeleter(
         session_factory=sqlite_session_factory,
         steps=[
-            _BatchSpec(deleted_logs=5, deleted_rows=5, skipped=1, has_more=True, next_cursor="c-1"),
+            _BatchSpec(
+                deleted_logs=5,
+                deleted_rows=5,
+                skipped=1,
+                has_more=True,
+                next_cursor="c-1",
+                tool_file_ids=(buffered_id,),
+            ),
             # Must NOT execute once cancellation arrives during pacing before batch 2.
             _BatchSpec(deleted_logs=99, deleted_rows=99, skipped=0, has_more=False, next_cursor="c-2"),
         ],
@@ -443,6 +585,7 @@ def test_cancel_during_pacing_stops_before_next_batch_and_late_cancel_never_mark
         dispatcher=dispatcher,
         deleters={LogDeletionKind.WORKFLOW: deleter},
         clock=clock,
+        reclaim_files=lambda **_kwargs: pytest.fail("must not start a new check on cancellation"),
         pace_between_batches=_cancel_during_pacing,
     )
 
@@ -453,6 +596,7 @@ def test_cancel_during_pacing_stops_before_next_batch_and_late_cancel_never_mark
     assert result.status is LogDeletionStatus.CANCELED
     assert result.deleted_log_count == 5
     assert len(deleter.steps) == 1
+    assert any("status=unprocessed kind=tool" in line and buffered_id in line for line in caplog.messages)
 
     # Late cancel right after final batch commits must finalize as CANCELED, never COMPLETED.
     task_late = service.create_task(_workflow_command(app_id=_APP_2))

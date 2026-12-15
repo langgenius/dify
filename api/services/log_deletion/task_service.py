@@ -31,9 +31,11 @@ from .errors import (
     LogDeletionTaskNotFoundError,
     LogDeletionUnsupportedAppModeAppError,
 )
+from .file_cleanup import LogDeletionFileCleanup
 from .ports import (
     LogDeletionBatchDeleter,
     LogDeletionDispatcher,
+    LogDeletionFileReclaimer,
     LogDeletionPreviewer,
     LogDeletionTaskStore,
     LogDeletionWorkspaceQueue,
@@ -59,6 +61,7 @@ class LogDeletionTaskService:
         dispatcher: LogDeletionDispatcher,
         deleters: Mapping[LogDeletionKind, LogDeletionBatchDeleter],
         clock: Callable[[], datetime],
+        reclaim_files: LogDeletionFileReclaimer | None = None,
         previewers: Mapping[LogDeletionKind, LogDeletionPreviewer] | None = None,
         id_generator: Callable[[], str] | None = None,
         pace_between_batches: Callable[[], None] | None = None,
@@ -72,6 +75,7 @@ class LogDeletionTaskService:
         self._deleters = dict(deleters)
         self._previewers = dict(previewers) if previewers is not None else {}
         self._clock = clock
+        self._reclaim_files = reclaim_files
         self._id_generator = id_generator or (lambda: str(uuid4()))
         self._pace_between_batches = pace_between_batches
         self._lease_duration = lease_duration
@@ -197,7 +201,11 @@ class LogDeletionTaskService:
         return task_record_from_agg(canceled)
 
     def execute_task(self, *, tenant_id: str, app_id: str, task_id: str) -> LogDeletionTaskRecord | None:
-        """Claim and execute one deletion task chunk-by-chunk until completion, cancel, or failure."""
+        """Execute an eligible task until completion, cancellation, failure or lease loss.
+
+        Only committed batches contribute file IDs. Each claim owns its buffer
+        and timeout state. File reclamation failures leave log progress intact.
+        """
         claim_token = self._id_generator()
         claimed = self._store.claim_next_for_task(
             tenant_id=tenant_id,
@@ -229,6 +237,11 @@ class LogDeletionTaskService:
             return None
 
         current = claimed
+        cleanup = (
+            LogDeletionFileCleanup(claimed.tenant_id, claimed.id, claimed.attempt, self._reclaim_files)
+            if self._reclaim_files is not None
+            else None
+        )
         try:
             while True:
                 active = self._store.prepare_next_batch(
@@ -271,6 +284,8 @@ class LogDeletionTaskService:
                     return None
 
                 current = batch.task
+                if cleanup is not None and not current.cancel_requested:
+                    cleanup.add_batch(batch)
                 if not batch.has_more:
                     break
                 if current.cancel_requested:
@@ -346,6 +361,9 @@ class LogDeletionTaskService:
                 self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
                 return task_record_from_agg(terminal)
             return None
+        finally:
+            if cleanup is not None:
+                cleanup.report_pending()
 
     def recover_stalled_tasks(self, *, limit: int = 100) -> int:
         """Scan DB for stalled pending or expired-lease tasks and redrive or fail exhausted ones."""

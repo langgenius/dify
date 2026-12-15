@@ -95,13 +95,12 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
-from repositories.file.upload_file_reclamation import SQLAlchemyUploadFileReclaimer
 from repositories.log_deletion import (
     SQLAlchemyConversationLogDeleter,
     SQLAlchemyLogDeletionTaskRepository,
     delete_conversations_batch_in_session,
 )
-from services.file_adapters import build_log_deletion_file_reclaimer
+from services.file_adapters import build_log_deletion_file_cleanup
 from services.log_deletion import (
     CreateLogDeletionTaskCommand,
     LogDeletionTaskService,
@@ -352,15 +351,8 @@ def _seed_workflow_run(
     return run
 
 
-@pytest.fixture
-def log_file_reclaimer(sqlite_session_factory: sessionmaker[Session]) -> SQLAlchemyUploadFileReclaimer:
-    """Use the same owner checks as production log cleanup against the test database."""
-    return build_log_deletion_file_reclaimer(session_factory=sqlite_session_factory)
-
-
 def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotations_and_preserves_shared_assets(
     sqlite_session_factory: sessionmaker[Session],
-    log_file_reclaimer: SQLAlchemyUploadFileReclaimer,
 ) -> None:
     t0 = datetime(2026, 5, 10, 12, 0, 0)
     blob_store = _InMemoryBlobStore()
@@ -954,7 +946,6 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
     deleter = SQLAlchemyConversationLogDeleter(
         session_factory=sqlite_session_factory,
         delete_blob=blob_store.delete,
-        upload_file_reclaimer=log_file_reclaimer,
         enqueue_agent_resource_collection=collector,
         batch_size=10,
     )
@@ -965,6 +956,9 @@ def test_chatflow_conversation_hard_delete_cascades_all_tables_detaches_annotati
         dispatcher=_RecordingDispatcher(),
         deleters={LogDeletionKind.CONVERSATION: deleter},
         previewers={LogDeletionKind.CONVERSATION: deleter},
+        reclaim_files=build_log_deletion_file_cleanup(
+            session_factory=sqlite_session_factory, delete_blob=blob_store.delete
+        ),
         clock=clock,
     )
     filters = ConversationLogDeletionFilters(
@@ -1130,7 +1124,6 @@ def test_conversation_deletion_checks_form_ownership_after_run_removal(
 
 def test_conversation_deletion_preserves_tool_files_reused_without_a_direct_message_file_id(
     sqlite_session_factory: sessionmaker[Session],
-    log_file_reclaimer: SQLAlchemyUploadFileReclaimer,
 ) -> None:
     """Only the originating conversation is selected. The surviving references must keep their files usable."""
     start = datetime(2026, 5, 10)
@@ -1203,13 +1196,13 @@ def test_conversation_deletion_preserves_tool_files_reused_without_a_direct_mess
     deleter = SQLAlchemyConversationLogDeleter(
         session_factory=sqlite_session_factory,
         delete_blob=blobs.delete,
-        upload_file_reclaimer=log_file_reclaimer,
     )
     service = LogDeletionTaskService(
         store=SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory),
         queue=_InMemoryWorkspaceQueue(),
         dispatcher=_RecordingDispatcher(),
         deleters={LogDeletionKind.CONVERSATION: deleter},
+        reclaim_files=build_log_deletion_file_cleanup(session_factory=sqlite_session_factory, delete_blob=blobs.delete),
         clock=_SteppingClock(start + timedelta(days=3)),
     )
     task = service.create_task(
@@ -1549,7 +1542,6 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
 
 def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob_error(
     sqlite_session_factory: sessionmaker[Session],
-    log_file_reclaimer: SQLAlchemyUploadFileReclaimer,
 ) -> None:
     t0 = datetime(2026, 5, 12, 12, 0, 0)
     blob_store = _InMemoryBlobStore()
@@ -1602,7 +1594,6 @@ def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob
     deleter = SQLAlchemyConversationLogDeleter(
         session_factory=sqlite_session_factory,
         delete_blob=blob_store.delete,
-        upload_file_reclaimer=log_file_reclaimer,
         batch_size=2,
     )
     store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
@@ -1611,6 +1602,9 @@ def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob
         queue=_InMemoryWorkspaceQueue(),
         dispatcher=_RecordingDispatcher(),
         deleters={LogDeletionKind.CONVERSATION: deleter},
+        reclaim_files=build_log_deletion_file_cleanup(
+            session_factory=sqlite_session_factory, delete_blob=blob_store.delete
+        ),
         clock=clock,
     )
     filters = ConversationLogDeletionFilters(

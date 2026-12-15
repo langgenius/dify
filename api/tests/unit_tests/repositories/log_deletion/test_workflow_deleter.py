@@ -109,7 +109,7 @@ from repositories.log_deletion import (
     effective_log_deletion_upper_bound,
     encode_keyset_cursor,
 )
-from services.file_adapters import build_log_deletion_file_reclaimer
+from services.file_adapters import build_log_deletion_file_cleanup
 from services.log_deletion import (
     CreateLogDeletionTaskCommand,
     LogDeletionTaskService,
@@ -622,11 +622,9 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
         shared_file_id = shared_file.id
 
     clock = _SteppingClock(t0 + timedelta(days=1))
-    reclaimer = build_log_deletion_file_reclaimer(session_factory=sqlite_session_factory)
     deleter = SQLAlchemyWorkflowLogDeleter(
         session_factory=sqlite_session_factory,
         delete_blob=blob_store.delete,
-        upload_file_reclaimer=reclaimer,
         enqueue_agent_resource_collection=collector,
         batch_size=10,
     )
@@ -637,6 +635,9 @@ def test_workflow_hard_deletion_full_cascade_and_shared_upload_preservation(
         dispatcher=_RecordingDispatcher(),
         deleters={LogDeletionKind.WORKFLOW: deleter},
         previewers={LogDeletionKind.WORKFLOW: deleter},
+        reclaim_files=build_log_deletion_file_cleanup(
+            session_factory=sqlite_session_factory, delete_blob=blob_store.delete
+        ),
         clock=clock,
     )
 
@@ -1023,11 +1024,9 @@ def test_workflow_deletion_handles_post_commit_cleanup_errors_and_protects_blobs
         upload_id, run_1_id, run_2_id, ws_id = upload.id, run_1.id, run_2.id, ws.id
 
     clock = _SteppingClock(t0 + timedelta(minutes=5))
-    reclaimer = build_log_deletion_file_reclaimer(session_factory=sqlite_session_factory)
     deleter = SQLAlchemyWorkflowLogDeleter(
         session_factory=sqlite_session_factory,
         delete_blob=blob_store.delete,
-        upload_file_reclaimer=reclaimer,
         enqueue_agent_resource_collection=collector,
         batch_size=1,
     )
@@ -1037,6 +1036,9 @@ def test_workflow_deletion_handles_post_commit_cleanup_errors_and_protects_blobs
         queue=_InMemoryWorkspaceQueue(),
         dispatcher=_RecordingDispatcher(),
         deleters={LogDeletionKind.WORKFLOW: deleter},
+        reclaim_files=build_log_deletion_file_cleanup(
+            session_factory=sqlite_session_factory, delete_blob=blob_store.delete
+        ),
         clock=clock,
         max_attempts=3,
     )
