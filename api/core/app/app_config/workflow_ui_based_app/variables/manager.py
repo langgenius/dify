@@ -1,6 +1,7 @@
 import contextlib
 import json
-from typing import Any
+from collections.abc import Mapping, Sequence
+from typing import Any, Protocol
 
 from core.app.app_config.entities import RagPipelineVariableEntity
 from graphon.variables.input_entities import VariableEntity
@@ -8,9 +9,16 @@ from models.workflow import Workflow
 from services.rag_pipeline.datasource_parameters import datasource_variable_names
 
 
+class WorkflowVariableSource(Protocol):
+    @property
+    def graph_dict(self) -> Mapping[str, Any]: ...
+
+    def user_input_form(self, to_old_structure: bool = False) -> list[Any]: ...
+
+
 class WorkflowVariablesConfigManager:
     @classmethod
-    def convert(cls, workflow: Workflow) -> list[VariableEntity]:
+    def convert(cls, workflow: WorkflowVariableSource) -> list[VariableEntity]:
         """
         Convert workflow start variables to variables
 
@@ -55,12 +63,20 @@ class WorkflowVariablesConfigManager:
         Accept a stored workflow and start node ID. Return validated input entities
         without changing the configuration; propagate invalid-entity errors.
         """
+        return cls.convert_pipeline_inputs(
+            workflow, start_node_id, rag_pipeline_variables=workflow.rag_pipeline_variables
+        )
+
+    @classmethod
+    def convert_pipeline_inputs(
+        cls, workflow: WorkflowVariableSource, start_node_id: str, *, rag_pipeline_variables: Sequence[dict[str, Any]]
+    ) -> list[RagPipelineVariableEntity]:
         node = next(
             (n.get("data", {}) for n in workflow.graph_dict.get("nodes", []) if n.get("id") == start_node_id), {}
         )
         preprocessing = datasource_variable_names(node.get("datasource_parameters"))
         return [
             RagPipelineVariableEntity.model_validate(item)
-            for item in workflow.rag_pipeline_variables
+            for item in rag_pipeline_variables
             if item.get("belong_to_node_id") in (start_node_id, "shared") and item["variable"] not in preprocessing
         ]
