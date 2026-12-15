@@ -289,6 +289,7 @@ jobs:
             api/tests/unit_tests/repositories/test_tool_file_repository.py
             api/tests/unit_tests/services/test_vector_space_admission_service.py
             api/tests/unit_tests/services/test_tidb_binding_service.py
+            api/providers/vdb/vdb-tidb-on-qdrant/tests/unit_tests/src/dify_vdb_tidb_on_qdrant/test_tidb_service.py
           )
           for path in "${test_touchpoints[@]}"; do
             add_test_target "$path"

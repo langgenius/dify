@@ -1,3 +1,4 @@
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import dify_vdb_tidb_on_qdrant.tidb_service as tidb_service_module
@@ -51,7 +52,14 @@ class FakeTidbCloudClient:
     def post(self, url: str, *, json: object, auth: object) -> httpx.Response:
         return self._reply(CloudRequest("POST", url, auth))
 
-    def get(self, url: str, *, auth: object, params: object = None, timeout: object = None) -> httpx.Response:
+    def get(
+        self,
+        url: str,
+        *,
+        auth: httpx.Auth,
+        params: Mapping[str, str | Sequence[str]] | None = None,
+        timeout: httpx.Timeout | None = None,
+    ) -> httpx.Response:
         return self._reply(CloudRequest("GET", url, auth, params))
 
     def _reply(self, request: CloudRequest) -> httpx.Response:
@@ -350,7 +358,7 @@ class TestBatchUpdateTidbServerlessClusterStatus:
         )
 
         TidbService.batch_update_tidb_serverless_cluster_status(
-            [binding], "proj", "url", "iam", "pub", "priv", session_maker=session_maker
+            [binding], "proj", "url", "iam", "pub", "priv", session_maker=session_maker, http_client=cloud_client
         )
 
         sqlite3_session.expire_all()
@@ -379,7 +387,7 @@ class TestBatchUpdateTidbServerlessClusterStatus:
         )
 
         TidbService.batch_update_tidb_serverless_cluster_status(
-            [binding], "proj", "url", "iam", "pub", "priv", session_maker=session_maker
+            [binding], "proj", "url", "iam", "pub", "priv", session_maker=session_maker, http_client=cloud_client
         )
 
         sqlite3_session.expire_all()
@@ -406,7 +414,7 @@ class TestBatchUpdateTidbServerlessClusterStatus:
         )
 
         TidbService.batch_update_tidb_serverless_cluster_status(
-            [binding], "proj", "url", "iam", "pub", "priv", session_maker=session_maker
+            [binding], "proj", "url", "iam", "pub", "priv", session_maker=session_maker, http_client=cloud_client
         )
 
         sqlite3_session.expire_all()
@@ -453,7 +461,7 @@ class TestBatchUpdateTidbServerlessClusterStatus:
 
         try:
             TidbService.batch_update_tidb_serverless_cluster_status(
-                [binding], "proj", "url", "iam", "pub", "priv", session_maker=session_maker
+                [binding], "proj", "url", "iam", "pub", "priv", session_maker=session_maker, http_client=cloud_client
             )
         finally:
             event.remove(engine, "checkout", _on_checkout)
@@ -476,7 +484,7 @@ class TestBatchUpdateTidbServerlessClusterStatus:
         session_maker = sessionmaker(bind=engine, expire_on_commit=False)
 
         TidbService.batch_update_tidb_serverless_cluster_status(
-            [], "proj", "url", "iam", "pub", "priv", session_maker=session_maker
+            [], "proj", "url", "iam", "pub", "priv", session_maker=session_maker, http_client=cloud_client
         )
         assert cloud_client.requests == []
 
@@ -498,7 +506,7 @@ class TestBatchUpdateTidbServerlessClusterStatus:
         )
         try:
             TidbService.batch_update_tidb_serverless_cluster_status(
-                [binding], "proj", "url", "iam", "pub", "priv", session_maker=session_maker
+                [binding], "proj", "url", "iam", "pub", "priv", session_maker=session_maker, http_client=cloud_client
             )
         finally:
             event.remove(engine, "checkout", _on_checkout)
@@ -508,3 +516,31 @@ class TestBatchUpdateTidbServerlessClusterStatus:
         persisted = sqlite3_session.get(TidbAuthBinding, binding.id)
         assert persisted is not None
         assert persisted.status == TidbAuthBindingStatus.CREATING
+
+    def test_ignores_unknown_clusters_and_raises_on_http_error(
+        self,
+        cloud_client: FakeTidbCloudClient,
+        sqlite3_session: Session,
+    ) -> None:
+        binding = _persist_tidb_auth_binding(sqlite3_session)
+        session_maker = sessionmaker(bind=sqlite3_session.get_bind(), expire_on_commit=False)
+        cloud_client.queue(
+            httpx.Response(
+                200,
+                json={"clusters": [{"clusterId": "other-cluster", "state": "ACTIVE", "userPrefix": "pfx"}]},
+            ),
+            httpx.Response(500, text="Server Error"),
+        )
+
+        TidbService.batch_update_tidb_serverless_cluster_status(
+            [binding], "proj", "url", "iam", "pub", "priv", session_maker=session_maker, http_client=cloud_client
+        )
+        sqlite3_session.expire_all()
+        persisted = sqlite3_session.get(TidbAuthBinding, binding.id)
+        assert persisted is not None
+        assert persisted.status == TidbAuthBindingStatus.CREATING
+
+        with pytest.raises(httpx.HTTPStatusError, match="500 Internal Server Error"):
+            TidbService.batch_update_tidb_serverless_cluster_status(
+                [binding], "proj", "url", "iam", "pub", "priv", session_maker=session_maker, http_client=cloud_client
+            )
