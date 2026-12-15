@@ -3833,19 +3833,9 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/__tests__/edge-contextmenu.spec.tsx": {
-    "react/globals": {
-      "count": 3
-    }
-  },
   "web/app/components/workflow/__tests__/index.spec.tsx": {
     "react/button-has-type": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/__tests__/selection-contextmenu.spec.tsx": {
-    "react/globals": {
-      "count": 2
     }
   },
   "web/app/components/workflow/__tests__/workflow-edge-events.spec.tsx": {
@@ -3998,9 +3988,6 @@
   "web/app/components/workflow/comment/mention-input.browser.spec.tsx": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "react/globals": {
-      "count": 1
     }
   },
   "web/app/components/workflow/comment/mention-input.tsx": {
@@ -4103,11 +4090,6 @@
   "web/app/components/workflow/hooks/__tests__/use-locate-node.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 9
-    }
-  },
-  "web/app/components/workflow/hooks/__tests__/use-node-keyboard-interactions.spec.tsx": {
-    "react/globals": {
-      "count": 1
     }
   },
   "web/app/components/workflow/hooks/__tests__/use-schedule-draft-save.spec.ts": {
@@ -4220,11 +4202,6 @@
   },
   "web/app/components/workflow/nodes/_base/components/__tests__/memory-config.spec.tsx": {
     "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/__tests__/node-handle.browser.spec.tsx": {
-    "react/globals": {
       "count": 1
     }
   },
@@ -4622,11 +4599,6 @@
   },
   "web/app/components/workflow/nodes/data-source-empty/hooks.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/data-source/__tests__/before-run-form.spec.tsx": {
-    "react/globals": {
       "count": 1
     }
   },
