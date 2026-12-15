@@ -1529,11 +1529,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/prompt-editor/__tests__/hooks.spec.tsx": {
-    "react/globals": {
-      "count": 2
-    }
-  },
   "web/app/components/base/prompt-editor/__tests__/prompt-editor-content.spec.tsx": {
     "react/immutability": {
       "count": 2
@@ -3433,11 +3428,6 @@
       "count": 1
     }
   },
-  "web/app/components/rag-pipeline/components/rag-pipeline-header/__tests__/run-mode.spec.tsx": {
-    "react/globals": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/components/rag-pipeline-header/publisher/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -3611,11 +3601,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 4
-    }
-  },
-  "web/app/components/snippets/components/snippet-header/__tests__/run-mode.spec.tsx": {
-    "react/globals": {
-      "count": 1
     }
   },
   "web/app/components/snippets/components/snippet-header/run-mode.tsx": {
@@ -3840,19 +3825,9 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/__tests__/edge-contextmenu.spec.tsx": {
-    "react/globals": {
-      "count": 3
-    }
-  },
   "web/app/components/workflow/__tests__/index.spec.tsx": {
     "react/button-has-type": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/__tests__/selection-contextmenu.spec.tsx": {
-    "react/globals": {
-      "count": 2
     }
   },
   "web/app/components/workflow/__tests__/workflow-edge-events.spec.tsx": {
@@ -4005,15 +3980,9 @@
   "web/app/components/workflow/comment/mention-input.browser.spec.tsx": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "react/globals": {
-      "count": 1
     }
   },
   "web/app/components/workflow/comment/mention-input.tsx": {
-    "react/refs": {
-      "count": 3
-    },
     "typescript/no-floating-promises": {
       "count": 2
     },
@@ -4113,11 +4082,6 @@
   "web/app/components/workflow/hooks/__tests__/use-locate-node.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 9
-    }
-  },
-  "web/app/components/workflow/hooks/__tests__/use-node-keyboard-interactions.spec.tsx": {
-    "react/globals": {
-      "count": 1
     }
   },
   "web/app/components/workflow/hooks/__tests__/use-schedule-draft-save.spec.ts": {
@@ -4230,11 +4194,6 @@
   },
   "web/app/components/workflow/nodes/_base/components/__tests__/memory-config.spec.tsx": {
     "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/__tests__/node-handle.browser.spec.tsx": {
-    "react/globals": {
       "count": 1
     }
   },
@@ -4632,11 +4591,6 @@
   },
   "web/app/components/workflow/nodes/data-source-empty/hooks.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/data-source/__tests__/before-run-form.spec.tsx": {
-    "react/globals": {
       "count": 1
     }
   },

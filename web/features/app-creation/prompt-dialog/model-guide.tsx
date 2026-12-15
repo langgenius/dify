@@ -100,8 +100,6 @@ export function PromptModelGuide({
       <PopoverTrigger
         render={children}
         openOnHover={showGuide}
-        delay={300}
-        closeDelay={200}
         onFocus={() => {
           if (showGuide && !suppressFocusOpenRef.current) setOpen(true)
         }}

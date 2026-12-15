@@ -2,6 +2,7 @@ import type { CustomRunFormProps, DataSourceNodeType } from '../types'
 import type { DataSourceShape } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef, useImperativeHandle } from 'react'
 import { useStoreApi } from 'reactflow'
 import {
   useDataSourceStore,
@@ -172,9 +173,10 @@ const createProps = (overrides: Partial<CustomRunFormProps> = {}): CustomRunForm
 })
 
 function setup(props = createProps()) {
-  let flow: ReturnType<typeof useStoreApi>
+  const flowRef = createRef<ReturnType<typeof useStoreApi>>()
   function Form() {
-    flow = useStoreApi()
+    const flow = useStoreApi()
+    useImperativeHandle(flowRef, () => flow, [flow])
     return <BeforeRunForm {...props} />
   }
   renderWorkflowFlowComponent(<Form />, {
@@ -182,6 +184,7 @@ function setup(props = createProps()) {
     nodes: [createNode({ id: props.nodeId, data: props.payload })],
     hooksStoreProps: { doSyncWorkflowDraft: async (_skip, callbacks) => callbacks?.onSuccess?.() },
   })
+  const flow = flowRef.current!
   return { props, nodeData: () => flow.getState().getNodes()[0]!.data }
 }
 

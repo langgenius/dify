@@ -126,7 +126,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
       className={cn(
         'h-auto min-h-15 w-full gap-2 rounded-lg border p-3 text-2xl leading-[30px] font-medium whitespace-normal shadow-none disabled:cursor-default *:aria-hidden:size-5',
         isPrimaryAction
-          ? 'border-saas-dify-blue-static bg-saas-dify-blue-static text-white hover:bg-saas-dify-blue-static-hover data-disabled:text-white data-disabled:hover:bg-saas-dify-blue-static'
+          ? 'border-saas-dify-blue-static bg-saas-dify-blue-static text-white outline-offset-2 hover:bg-saas-dify-blue-static-hover data-disabled:text-white data-disabled:hover:bg-saas-dify-blue-static'
           : 'border-text-accent bg-transparent text-text-accent hover:bg-state-accent-hover-alt data-disabled:text-text-accent data-disabled:hover:bg-transparent',
         (isPlanDisabled || !canManageBilling) &&
           'data-disabled:bg-components-button-tertiary-bg-disabled data-disabled:text-components-button-tertiary-text-disabled data-disabled:hover:bg-components-button-tertiary-bg-disabled',

@@ -6,6 +6,7 @@ import AppIcon from '@/app/components/base/app-icon'
 import { SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { getReferencedAppPath } from '../routes'
 
 const appListClassName =
   'divide-y divide-divider-subtle overflow-hidden rounded-xl border border-divider-regular'
@@ -67,17 +68,12 @@ export function ExternalAgentUsedInApps({ agentId }: { agentId: string }) {
           {apps.map((app) => (
             <li key={app.app_id}>
               <Link
-                href={`/app/${encodeURIComponent(app.app_id)}/overview`}
+                href={getReferencedAppPath(app.app_id)}
                 className="flex items-center gap-2.5 px-4 py-3 hover:bg-background-default-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               >
                 <AppIcon
                   size="small"
-                  icon={{
-                    icon_type: app.icon_type ?? null,
-                    icon: app.icon ?? null,
-                    icon_background: app.icon_background ?? null,
-                    icon_url: app.icon_url ?? null,
-                  }}
+                  icon={app}
                   fallback={{ content: app.mode === 'workflow' ? '🔄' : '💬' }}
                 />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">

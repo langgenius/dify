@@ -13,7 +13,7 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import Cropper from 'react-easy-crop'
 import { useTranslation } from 'react-i18next'
 import { ALLOW_FILE_EXTENSIONS } from '@/types/app'
@@ -47,6 +47,10 @@ export function ImageIconInput({
   const [crop, setCrop] = useState({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(1)
   const selectionRef = useRef(0)
+  const hintId = useId()
+  const errorId = useId()
+  const emptyDescribedBy = error ? `${hintId} ${errorId}` : hintId
+  const changeDescribedBy = error ? errorId : undefined
   useEffect(
     () => () => {
       selectionRef.current += 1
@@ -126,7 +130,11 @@ export function ImageIconInput({
               alt={t(($) => $['iconPicker.image'], { ns: 'app' })}
               className="size-16 rounded-2xl object-contain"
             />
-            <FileDropTrigger ref={initialFocusRef} render={<Button />}>
+            <FileDropTrigger
+              ref={initialFocusRef}
+              aria-describedby={changeDescribedBy}
+              render={<Button />}
+            >
               {t(($) => $['operation.change'], { ns: 'common' })}
             </FileDropTrigger>
           </>
@@ -174,11 +182,15 @@ export function ImageIconInput({
             <span className="i-ri-image-add-line size-5 text-text-tertiary" aria-hidden="true" />
             <div className="system-sm-medium">
               {t(($) => $['imageInput.dropImageHere'], { ns: 'common' })}{' '}
-              <FileDropTrigger ref={initialFocusRef} className="rounded-sm text-text-accent">
+              <FileDropTrigger
+                ref={initialFocusRef}
+                aria-describedby={emptyDescribedBy}
+                className="rounded-sm text-text-accent"
+              >
                 {t(($) => $['imageInput.browse'], { ns: 'common' })}
               </FileDropTrigger>
             </div>
-            <div className="system-xs-regular text-text-tertiary">
+            <div id={hintId} className="system-xs-regular text-text-tertiary">
               {t(($) => $['imageInput.supportedFormats'], { ns: 'common' })}
             </div>
           </>
@@ -186,7 +198,7 @@ export function ImageIconInput({
       </div>
       {pending && <p role="status">{t(($) => $.loading, { ns: 'common' })}</p>}
       {error && (
-        <p role="alert" className="mt-2 text-text-destructive">
+        <p id={errorId} role="alert" className="mt-2 text-text-destructive">
           {error}
         </p>
       )}
@@ -213,7 +225,7 @@ export function ImageIconInput({
               </SliderControl>
             </Slider>
           )}
-          <FileDropTrigger render={<Button />}>
+          <FileDropTrigger aria-describedby={changeDescribedBy} render={<Button />}>
             {t(($) => $['operation.change'], { ns: 'common' })}
           </FileDropTrigger>
         </div>

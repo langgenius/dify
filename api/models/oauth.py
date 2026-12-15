@@ -100,6 +100,9 @@ class OAuthAccessToken(TypeBase):
     treats NULLs as distinct in unique indices, so the partial unique
     index on (subject_email, subject_issuer, client_id, device_label)
     WHERE revoked_at IS NULL would otherwise fail to rotate in place.
+    MySQL builds that index without the WHERE, so a revoked row still holds
+    the key there: a device-flow login reuses the device's row instead of
+    adding one.
     """
 
     __tablename__ = "oauth_access_tokens"
