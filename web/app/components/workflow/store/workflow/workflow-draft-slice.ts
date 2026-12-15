@@ -31,10 +31,13 @@ export type WorkflowDraftSliceShape = {
   setIsWorkflowDataLoaded: (loaded: boolean) => void
   nodes: Node[]
   setNodes: (nodes: Node[]) => void
+  registerPromptFlush: (flush: () => void) => () => void
+  flushPendingPrompts: () => void
   flushPendingSync: () => void
 }
 
 export const createWorkflowDraftSlice: StateCreator<WorkflowDraftSliceShape> = (set) => {
+  const promptFlushes = new Set<() => void>()
   // Create the debounced function and store it with access to cancel/flush methods
   const debouncedFn = debounce((syncWorkflowDraft: () => void) => syncWorkflowDraft(), 5000, {
     maxWait: 10000,
@@ -59,6 +62,15 @@ export const createWorkflowDraftSlice: StateCreator<WorkflowDraftSliceShape> = (
     setIsWorkflowDataLoaded: (loaded) => set(() => ({ isWorkflowDataLoaded: loaded })),
     nodes: [],
     setNodes: (nodes) => set(() => ({ nodes })),
+    registerPromptFlush: (flush) => {
+      promptFlushes.add(flush)
+      return () => {
+        promptFlushes.delete(flush)
+      }
+    },
+    flushPendingPrompts: () => {
+      for (const flush of promptFlushes) flush()
+    },
     flushPendingSync: () => {
       // Flush any pending debounced sync operations
       if (debouncedFn.flush) debouncedFn.flush()

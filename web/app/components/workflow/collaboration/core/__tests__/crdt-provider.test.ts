@@ -103,6 +103,42 @@ describe('CRDTProvider', () => {
     expect(emit).not.toHaveBeenCalled()
   })
 
+  it('retries a late rejection once without starting another join on a second 401', () => {
+    const doc = new LoroDoc()
+    const { socket, emit } = createSocket('provider')
+    const rejoin = vi.fn()
+    const provider = new CRDTProvider(socket, doc, rejoin)
+    providers.push(provider)
+    doc.getMap('nodes').set('prompt', 'AB')
+    doc.commit()
+    const [, update, reject] = emit.mock.calls[0]!
+    provider.flushRejectedUpdates()
+    reject(401)
+    expect(emit).toHaveBeenLastCalledWith('graph_event', update, expect.any(Function))
+    emit.mock.lastCall![2](401)
+    expect(emit).toHaveBeenCalledTimes(2)
+    expect(rejoin).not.toHaveBeenCalled()
+  })
+
+  it('discards rejected operations and outstanding acknowledgements on disconnect', () => {
+    const doc = new LoroDoc()
+    const { socket, emit, receive } = createSocket('provider')
+    const rejoin = vi.fn()
+    const provider = new CRDTProvider(socket, doc, rejoin)
+    providers.push(provider)
+    for (const prompt of ['AB', 'ABC']) {
+      doc.getMap('nodes').set('prompt', prompt)
+      doc.commit()
+    }
+    emit.mock.calls[0]![2](401)
+    receive('disconnect')
+    receive('connect')
+    provider.flushRejectedUpdates()
+    emit.mock.calls[1]![2](401)
+    expect(emit).toHaveBeenCalledTimes(2)
+    expect(rejoin).toHaveBeenCalledOnce()
+  })
+
   function deliverSnapshotFallback(accept: boolean) {
     const doc = new LoroDoc()
     const { socket, receive } = createSocket('provider')

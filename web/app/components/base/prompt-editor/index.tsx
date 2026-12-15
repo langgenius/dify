@@ -115,6 +115,7 @@ type PromptEditorProps = PromptEditorAriaProps & {
   value?: string
   editable?: boolean
   batchChanges?: boolean
+  registerPromptFlush?: (flush: () => void) => () => void
   onChange?: (text: string) => void
   onBlur?: () => void
   onFocus?: () => void
@@ -162,6 +163,7 @@ const PromptEditor = ({
   value,
   editable = true,
   batchChanges = false,
+  registerPromptFlush,
   onChange,
   onBlur,
   onFocus,
@@ -238,31 +240,46 @@ const PromptEditor = ({
     if (pending) onChangeRef.current?.(pending.text)
   }, [changeTimeout])
 
-  useLayoutEffect(() => flushChange, [flushChange])
-
-  const handleEditorChange = (editorState: EditorState, editor: LexicalEditor) => {
-    if (editor.isComposing()) return
-
-    const text = editorState.read(() => {
-      return $getRoot()
-        .getChildren()
-        .map((p) => p.getTextContent())
-        .join('\n')
-    })
-    if (!batchChanges) {
-      onChange?.(text)
-      return
+  useEffect(() => {
+    if (!batchChanges) return
+    const unregister = registerPromptFlush?.(flushChange)
+    return () => {
+      unregister?.()
+      flushChange()
     }
+  }, [batchChanges, flushChange, registerPromptFlush])
 
-    const overdue = pendingRef.current && !changeTimeout.isStarted()
-    pendingRef.current = text === value ? undefined : { text, value }
-    if (!pendingRef.current || changeTimeout.isStarted()) return
-    if (overdue) flushChange()
-    else
-      changeTimeout.start(250, () => {
-        if (!editor.isComposing()) flushChange()
+  const handleBlur = useCallback(() => {
+    if (batchChanges) queueMicrotask(flushChange)
+    onBlur?.()
+  }, [batchChanges, flushChange, onBlur])
+
+  const handleEditorChange = useCallback(
+    (editorState: EditorState, editor: LexicalEditor) => {
+      if (editor.isComposing()) return
+
+      const text = editorState.read(() => {
+        return $getRoot()
+          .getChildren()
+          .map((p) => p.getTextContent())
+          .join('\n')
       })
-  }
+      if (!batchChanges) {
+        onChange?.(text)
+        return
+      }
+
+      const overdue = pendingRef.current && !changeTimeout.isStarted()
+      pendingRef.current = text === value ? undefined : { text, value }
+      if (!pendingRef.current || changeTimeout.isStarted()) return
+      if (overdue) flushChange()
+      else
+        changeTimeout.start(250, () => {
+          if (!editor.isComposing()) flushChange()
+        })
+    },
+    [batchChanges, changeTimeout, flushChange, onChange, value],
+  )
 
   useEffect(() => {
     eventEmitter?.emit({
@@ -324,10 +341,7 @@ const PromptEditor = ({
               isSupportFileVar={isSupportFileVar}
               disableSlashPicker={disableSlashPicker}
               disableBracePicker={disableBracePicker}
-              onBlur={() => {
-                flushChange()
-                onBlur?.()
-              }}
+              onBlur={handleBlur}
               onFocus={onFocus}
               instanceId={instanceId}
               floatingAnchorElem={floatingAnchorElem}

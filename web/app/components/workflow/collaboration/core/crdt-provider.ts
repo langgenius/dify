@@ -12,6 +12,8 @@ export class CRDTProvider {
   private onSnapshotImported?: () => void
   private shouldImportSnapshot?: () => boolean
   private unsubscribeDoc?: () => void
+  private rejectedUpdates: Uint8Array[] = []
+  private joinEpoch = 0
 
   constructor(
     socket: Socket,
@@ -30,14 +32,31 @@ export class CRDTProvider {
 
   private setupEventListeners(): void {
     this.unsubscribeDoc = this.doc.subscribeLocalUpdates((update) => {
-      if (!this.socket.connected) return
-
-      emitWithAuthGuard(this.socket, 'graph_event', update, {
-        onUnauthorized: this.onUnauthorized,
-      })
+      if (this.socket.connected) this.emitGraphUpdate(update)
     })
 
     this.socket.on('graph_update', this.handleGraphUpdate)
+    this.socket.on('disconnect', this.destroy)
+  }
+
+  private emitGraphUpdate(update: Uint8Array, retry = false): void {
+    const epoch = this.joinEpoch
+    emitWithAuthGuard(this.socket, 'graph_event', update, {
+      onUnauthorized: () => {
+        if (!this.unsubscribeDoc || !this.socket.connected) return
+        if (epoch !== this.joinEpoch) {
+          this.emitGraphUpdate(update, true)
+          return
+        }
+        this.rejectedUpdates.push(update)
+        if (!retry) this.onUnauthorized?.()
+      },
+    })
+  }
+
+  flushRejectedUpdates(): void {
+    this.joinEpoch++
+    for (const update of this.rejectedUpdates.splice(0)) this.emitGraphUpdate(update, true)
   }
 
   private handleGraphUpdate = (updateData: Uint8Array): void => {
@@ -60,9 +79,11 @@ export class CRDTProvider {
     }
   }
 
-  destroy(): void {
+  destroy = (): void => {
+    this.rejectedUpdates.length = 0
     this.unsubscribeDoc?.()
     this.unsubscribeDoc = undefined
     this.socket.off('graph_update', this.handleGraphUpdate)
+    this.socket.off('disconnect', this.destroy)
   }
 }
