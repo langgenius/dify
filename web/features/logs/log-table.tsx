@@ -162,7 +162,7 @@ export function LogTableRow({ selected, children }: LogTableRowProps) {
   return (
     <tr
       className={cn(
-        'h-10 cursor-pointer border-b border-divider-subtle hover:bg-background-default-hover [&>td]:px-3',
+        'h-10 cursor-pointer border-b border-divider-subtle hover:bg-background-default-hover [&>td:not([data-unread-cell])]:px-3',
         selected && 'bg-background-default-hover',
       )}
       onClick={(event) => {
@@ -184,7 +184,7 @@ export function LogTableRow({ selected, children }: LogTableRowProps) {
 
 export function LogUnreadCell({ label }: { label?: string }) {
   return (
-    <td className="p-0!">
+    <td data-unread-cell className="p-0">
       {label && (
         <>
           <span
