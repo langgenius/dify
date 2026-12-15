@@ -26,6 +26,10 @@
 /cli/ @GareArc
 /.github/workflows/cli-tests.yml @GareArc
 
+# Connectors
+/connectors/claude-code/ @yaxuanm @GareArc
+/.github/workflows/connectors-claude-code.yml @yaxuanm @GareArc
+
 # Dify Agent
 /dify-agent/ @BeautyyuYanli
 

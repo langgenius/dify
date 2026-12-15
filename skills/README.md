@@ -32,3 +32,8 @@ parses. Add an op's descriptor there when a doc starts
 naming it.
 
 A change here reaches users with the next difyctl build.
+
+The Claude Code and Codex plugin in `connectors/claude-code/` ships a copy of
+this skill, because those agents fetch only that folder. After a change here,
+run `sh connectors/claude-code/scripts/sync-difyctl-skill.sh`; the plugin's CI
+fails while the copy differs.

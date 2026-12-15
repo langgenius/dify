@@ -1,0 +1,100 @@
+name: Claude Code / Codex plugin
+
+on:
+  pull_request:
+    paths:
+      - 'connectors/claude-code/**'
+      - 'skills/difyctl/**'
+      - '.github/workflows/connectors-claude-code.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'connectors/claude-code/**'
+      - 'skills/difyctl/**'
+      - '.github/workflows/connectors-claude-code.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: connectors-claude-code-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: connectors/claude-code
+
+jobs:
+  checks:
+    name: Checks and tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every platform the pinned difyctl ships for: Linux x64/ARM64, macOS Apple Silicon/Intel, Windows x64.
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+    env:
+      PYTHONUTF8: '1'
+      # Raises the GitHub rate limit for the difyctl download; read-only.
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.x'
+
+      - name: Install check tools
+        run: python -m pip install --quiet pyyaml pyflakes vermin
+
+      - name: Manifests, release tag, difyctl pin and skill copy agree
+        run: python scripts/check_manifests.py
+
+      - name: Lint Python
+        run: python -m pyflakes scripts tests
+
+      - name: Scripts run on Python 3.8 and later
+        run: vermin --target=3.8- --no-tips --violations scripts tests
+
+      - name: Offline tests
+        run: python -m unittest discover -s tests -v
+
+      - name: App templates pass the DSL check
+        shell: bash
+        run: |
+          for f in skills/new-app/templates/*.yml; do python scripts/validate_dsl.py "$f"; done
+
+      - name: Install the pinned difyctl, then status and doctor
+        run: python tests/ci_smoke.py
+
+      # Windows: users without python3 run the scripts through the py launcher; check that path too.
+      - name: Same checks through the py launcher (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          py -3 --version
+          py -3 tests/ci_smoke.py --skip-install
+          py -3 scripts/dify_server.py where
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  plugin:
+    name: Plugin validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Claude Code plugin checks (the ones the plugin directory runs)
+        run: |
+          npm install --global --silent @anthropic-ai/claude-code
+          claude plugin validate . --profile directory
