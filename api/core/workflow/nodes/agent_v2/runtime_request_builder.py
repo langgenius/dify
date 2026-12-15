@@ -593,9 +593,15 @@ class WorkflowAgentRuntimeRequestBuilder:
         if used_download_mapping:
             return json.dumps(prompt_payload, ensure_ascii=False, separators=(",", ":"))
 
-        text = str(value)
-        if len(text) > 2000:
-            return text[:2000] + "...[truncated]"
+        # Structured values must reach the agent as JSON, not as a Python repr.
+        text = (
+            value
+            if isinstance(value, str)
+            else json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+        )
+        max_length = dify_config.WORKFLOW_AGENT_V2_CONTEXT_VALUE_MAX_LENGTH
+        if len(text) > max_length:
+            return text[:max_length] + "...[truncated]"
         return text
 
     @classmethod

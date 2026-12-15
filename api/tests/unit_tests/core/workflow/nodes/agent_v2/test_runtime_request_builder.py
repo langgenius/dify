@@ -48,6 +48,7 @@ from extensions.tracing import bind_tracing
 from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from graphon.runtime.variable_pool import VariablePool
+from graphon.variables.factory import build_segment
 from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment, StringSegment
 from models.agent import (
     Agent,
@@ -2048,6 +2049,74 @@ def test_previous_node_remote_url_file_mapping_is_not_truncated_in_workflow_cont
         "url": remote_url,
     }
     assert "...[truncated]" not in _workflow_user_prompt(result)
+
+
+def test_previous_node_long_text_output_is_not_truncated_under_default_limit():
+    long_text = "a" * 2500
+
+    class LongTextVariablePool(FakeVariablePool):
+        def get(self, selector):
+            if list(selector) == ["previous-node", "text"]:
+                return StringSegment(value=long_text)
+            return super().get(selector)
+
+    context = replace(_context(), variable_pool=LongTextVariablePool())
+    context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {
+            "workflow_prompt": "Review {{#previous-node.text#}} before responding.",
+        }
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+
+    user_prompt = _workflow_user_prompt(result)
+    assert f"  - previous-node.text: {long_text}" in user_prompt
+    assert "...[truncated]" not in user_prompt
+
+
+def test_previous_node_text_output_respects_configured_max_length(monkeypatch):
+    monkeypatch.setattr(
+        "core.workflow.nodes.agent_v2.runtime_request_builder.dify_config.WORKFLOW_AGENT_V2_CONTEXT_VALUE_MAX_LENGTH",
+        10,
+    )
+    context = _context()
+    context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {
+            "workflow_prompt": "Review {{#previous-node.text#}} before responding.",
+        }
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+
+    user_prompt = _workflow_user_prompt(result)
+    assert "  - previous-node.text: Previous r...[truncated]" in user_prompt
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ({"title": "it's 中文", "draft": False, "line": None}, '{"title":"it\'s 中文","draft":false,"line":null}'),
+        ([{"path": "a.py", "line": 3}], '[{"path":"a.py","line":3}]'),
+        (True, "true"),
+        (3, "3"),
+        ("it's {not} json", "it's {not} json"),
+    ],
+)
+def test_previous_node_structured_output_is_json(value, expected):
+    class StructuredVariablePool(FakeVariablePool):
+        def get(self, selector):
+            if list(selector) == ["previous-node", "result"]:
+                return build_segment(value)
+            return super().get(selector)
+
+    context = replace(_context(), variable_pool=StructuredVariablePool())
+    context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {"workflow_prompt": "Use {{#previous-node.result#}}"}
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+
+    assert f"  - previous-node.result: {expected}" in _workflow_user_prompt(result).splitlines()
 
 
 # ── Agent config declaration layer ────────────────────────────────────────────
