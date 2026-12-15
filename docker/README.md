@@ -42,7 +42,7 @@ For a new deployment, follow these steps:
    Open `.env` and paste the output as the value of
    `DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN`. Keep
    `COMPOSE_PROFILES=weaviate,postgresql,collaboration` for the default deployment.
-   No other configuration files are required.
+   The value must be non-empty. No other configuration files are required.
 
 3. Start the services and check their status:
 
@@ -52,7 +52,8 @@ For a new deployment, follow these steps:
    ```
 
    Wait for the long-running services to start and their health checks to pass.
-   The one-time `init_permissions` service is expected to exit with code `0`.
+   The one-time `init_permissions` and `local_sandbox_token_check` services are
+   expected to exit with code `0`.
 
 4. Open [http://localhost/install](http://localhost/install) and complete the
    initial setup. If you changed the published HTTP port, use that port in the URL.
@@ -324,6 +325,7 @@ not application readiness.
 | A service still uses its old value | Run `docker compose up -d`. Check for a higher-priority value in root `.env`, the shell, or an explicit Compose `environment` entry. |
 | A port or profile change has no effect | Put the setting in root `.env`; these settings cannot be supplied through a service env file. |
 | Service overrides resolve unexpectedly | Check that Docker Compose is v2.35.0 or later and that container-variable mapping expressions are intact. |
+| `local_sandbox` keeps restarting with an auth-token error | Set `DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN` to a non-empty value in root `docker/.env` (the legacy `DIFY_AGENT_SHELLCTL_AUTH_TOKEN` is still accepted). The `local_sandbox_token_check` service exits with an error naming the variable when it is missing or whitespace-only. |
 | Python sandbox code returns `operation not permitted` | Check the network-setting note in [sandbox.defaults](envs/core-services/sandbox.defaults). Sandbox 0.2.15 restricts the `epoll_pwait` syscall when networking is disabled on both ARM64 and AMD64. The runtime failure has been reproduced on ARM64. |
 
 ## Review configuration after an upgrade
@@ -335,6 +337,23 @@ files; a copied service file can pin values from an older release.
 Review any saved `OPENSEARCH_VERIFY_CERTS=false`: it stays in effect after an
 upgrade. Remove the assignment or set it to `true` to enable certificate
 verification.
+
+### Set required credentials before upgrading from earlier releases
+
+Before starting the upgraded stack, check the cumulative required settings below
+in your existing root `docker/.env`. Complete these checks before stopping the old
+containers so a failed check does not leave the deployment without its previous
+runtime.
+
+- When the Local Agent sandbox is enabled, set
+  `DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN` to a non-empty value (required since
+  1.18.0). Preserve an existing token; generate one with `openssl rand -hex 32`
+  only when none exists. The legacy `DIFY_AGENT_SHELLCTL_AUTH_TOKEN` is still
+  accepted as a fallback. A missing or whitespace-only value makes the
+  `local_sandbox_token_check` service fail fast instead of leaving `local_sandbox`
+  in a restart loop.
+- Verify that `DIFY_AGENT_API_TOKEN` and `AGENT_BACKEND_API_TOKEN` have the same
+  value when you set them explicitly.
 
 Bundled service templates now use the `.defaults` extension. Root `.env.example`
 remains the only required starting template, and the Compose generator creates

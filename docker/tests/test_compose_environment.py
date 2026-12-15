@@ -289,6 +289,68 @@ class ComposeEnvironmentTests(unittest.TestCase):
                     services["local_sandbox"]["environment"]["SHELLCTL_AUTH_TOKEN"],
                     expected,
                 )
+                self.assertEqual(
+                    services["local_sandbox_token_check"]["environment"]["DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN"],
+                    expected,
+                )
+
+    def test_local_sandbox_token_preflight_rejects_blank_values_and_accepts_legacy_fallback(self):
+        root = self.project / ".env"
+        original = root.read_text()
+        cases = (
+            (
+                "DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN=",
+                None,
+                False,
+            ),
+            (
+                'DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN="   "',
+                None,
+                False,
+            ),
+            (
+                "DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN=root-token",
+                None,
+                True,
+            ),
+            (
+                "DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN=",
+                "DIFY_AGENT_SHELLCTL_AUTH_TOKEN=legacy-token",
+                True,
+            ),
+        )
+        for canonical_line, legacy_line, accepted in cases:
+            with self.subTest(canonical_line=canonical_line, legacy_line=legacy_line):
+                content = re.sub(
+                    r"(?m)^DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN=.*$",
+                    canonical_line,
+                    original,
+                )
+                if legacy_line is not None:
+                    content += f"\n{legacy_line}\n"
+                root.write_text(content)
+                services = self.render()
+                check = services["local_sandbox_token_check"]
+                command = [arg.replace("$$", "$") for arg in check["command"]]
+                result = subprocess.run(
+                    command,
+                    check=False,
+                    cwd=self.project,
+                    env={**check["environment"], "PATH": os.environ.get("PATH", "")},
+                    text=True,
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode == 0, accepted, result.stderr)
+                if not accepted:
+                    self.assertIn("DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN", result.stderr)
+                    self.assertIn("docker/.env", result.stderr)
+
+        services = self.render(all_profiles=False)
+        self.assertIn("local_sandbox_token_check", services)
+        self.assertEqual(
+            services["local_sandbox"]["depends_on"]["local_sandbox_token_check"]["condition"],
+            "service_completed_successfully",
+        )
 
     def test_legacy_agent_names_and_canonical_overrides(self):
         self.override_root({"DIFY_AGENT_SHELLCTL_ENTRYPOINT": "http://legacy-sandbox:5004", "ENABLE_AGENT_V2": "false"})
@@ -1162,6 +1224,23 @@ class ComposeEnvironmentTests(unittest.TestCase):
         self.assertEqual(values["DIFY_AGENT_RUNTIME_BACKEND"], "e2b")
         self.assertEqual(values["DIFY_AGENT_E2B_API_KEY"], "service-api-key")
         self.assertEqual(values["DIFY_AGENT_E2B_TEMPLATE"], "custom-template")
+
+    def test_e2b_overlay_skips_local_sandbox_token_preflight(self):
+        self.copy_template("docker-compose.e2b.yaml", "docker-compose.e2b.yaml")
+        self.copy_template(
+            ".env.example",
+            ".env",
+            {"DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN": ""},
+        )
+        services = self.render(
+            "-f",
+            "docker-compose.yaml",
+            "-f",
+            "docker-compose.e2b.yaml",
+            all_profiles=False,
+        )
+        self.assertNotIn("local_sandbox", services)
+        self.assertNotIn("local_sandbox_token_check", services)
 
     def test_generator_creates_only_root_env_and_preserves_edits(self):
         for source in (

@@ -619,6 +619,25 @@ services:
     networks:
       - ssrf_proxy_network
 
+  # Fail fast before starting the Local sandbox when its shared auth token is
+  # empty or whitespace-only. Compose's `${VAR:?}` interpolation cannot be used
+  # here because it also fails for deployments (such as E2B) that do not start
+  # local_sandbox; docker-compose.e2b.yaml profiles this check alongside it.
+  local_sandbox_token_check:
+    image: busybox:latest
+    command:
+      - sh
+      - -c
+      - |
+        token="$$DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN"
+        if [ -z "$$(printf '%s' "$$token" | tr -d '[:space:]')" ]; then
+          echo "DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN is required since 1.18.0; set a non-empty value in docker/.env (legacy DIFY_AGENT_SHELLCTL_AUTH_TOKEN is still accepted)." >&2
+          exit 1
+        fi
+    environment:
+      DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN: ${DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN:-${DIFY_AGENT_SHELLCTL_AUTH_TOKEN:-}}
+    restart: "no"
+
   # Local sandbox for Dify Agent shell workspaces.
   # Network isolation: local_sandbox has NO direct route to `api`. Its only
   # networks are `agent_sandbox_network` (so agent_backend can reach it on 5004
@@ -632,6 +651,9 @@ services:
     image: langgenius/dify-agent-local-sandbox:1.21.0
     command: ["shellctl", "serve", "--listen", "0.0.0.0:5004", "--require-auth-token"]
     restart: always
+    depends_on:
+      local_sandbox_token_check:
+        condition: service_completed_successfully
     env_file:
       - path: ./envs/core-services/local-sandbox.env
         required: false
