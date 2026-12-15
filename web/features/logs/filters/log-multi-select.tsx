@@ -19,6 +19,7 @@ import {
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LogTruncatedText } from '../log-truncated-text'
 
 export function LogMultiSelectContent<Value>({
   variant,
@@ -119,9 +120,7 @@ export function LogMultiSelectContent<Value>({
             )}
           >
             {!isField && leftIcon}
-            <span title={singleLabel} className="min-w-0 grow truncate">
-              {summary}
-            </span>
+            <LogTruncatedText value={summary} className="grow" />
             {!hasSelection && <ComboboxIcon />}
           </ComboboxTrigger>
           {hasSelection && (
@@ -165,9 +164,7 @@ export function LogMultiSelectContent<Value>({
                             className="gap-0.5 rounded-lg pe-1"
                             aria-description={t(($) => $['filter.removeItemHint'])}
                           >
-                            <span title={name} className="min-w-0 truncate">
-                              {name}
-                            </span>
+                            <LogTruncatedText value={name} />
                             <ComboboxChipRemove
                               aria-label={t(($) => $['filter.removeItem'], { name })}
                             />
