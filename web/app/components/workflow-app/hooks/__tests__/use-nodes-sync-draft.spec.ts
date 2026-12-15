@@ -83,10 +83,14 @@ vi.mock('@/app/components/workflow/collaboration/core/collaboration-manager', ()
   },
 }))
 
-const mockFetchWorkflowDraft = vi.fn()
+const mockFetchWorkflowDraft = vi.hoisted(() => vi.fn())
+vi.mock('@/service/console', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/console')>()),
+  consoleClient: { apps: { byAppId: { workflows: { draft: { get: mockFetchWorkflowDraft } } } } },
+}))
+
 const mockSyncWorkflowDraft = vi.fn()
 vi.mock('@/service/workflow', () => ({
-  fetchWorkflowDraft: (url: string) => mockFetchWorkflowDraft(url),
   syncWorkflowDraft: (p: unknown) => mockSyncWorkflowDraft(p),
 }))
 
@@ -374,7 +378,10 @@ describe('useNodesSyncDraft', () => {
       await expect(syncPromise).resolves.toEqual({ hash: 'new', updatedAt: 1 })
     })
 
-    expect(mockFetchWorkflowDraft).toHaveBeenCalledExactlyOnceWith('/apps/app-1/workflows/draft')
+    expect(mockFetchWorkflowDraft).toHaveBeenCalledExactlyOnceWith(
+      { params: { app_id: 'app-1' } },
+      { context: { silent: true } },
+    )
     expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith(
       draftRequest(
         expect.objectContaining({
