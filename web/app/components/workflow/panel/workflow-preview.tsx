@@ -155,7 +155,7 @@ const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPrevi
   )
 
   const handleOpenTracingTab = useCallback(() => {
-    switchTab('TRACING')
+    setCurrentTab('TRACING')
   }, [])
 
   return (
