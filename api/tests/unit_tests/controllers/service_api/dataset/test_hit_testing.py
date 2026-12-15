@@ -294,3 +294,64 @@ class TestHitTestingApiPost:
             api = HitTestingApi()
             with pytest.raises(Forbidden):
                 HitTestingApi.post.__wrapped__(api, tenant_id, dataset_id)
+
+
+def _collect_schema_refs(schema: object) -> set[str]:
+    refs: set[str] = set()
+    if isinstance(schema, dict):
+        ref = schema.get("$ref")
+        if isinstance(ref, str):
+            refs.add(ref)
+        for value in schema.values():
+            refs |= _collect_schema_refs(value)
+    elif isinstance(schema, list):
+        for item in schema:
+            refs |= _collect_schema_refs(item)
+    return refs
+
+
+class TestHitTestingSchemaRegistration:
+    """Verify Swagger definitions for hit-testing metadata filter models."""
+
+    def test_service_api_swagger_resolves_hit_testing_metadata_filter_refs(self):
+        from flask import Flask
+        from flask_restx import Api
+        from flask_restx.model import SchemaModel
+
+        from controllers.service_api import service_api_ns
+
+        required_models = {
+            "HitTestingPayload",
+            "HitTestingRetrievalModel",
+            "MetadataCondition",
+            "Condition",
+        }
+        assert required_models.issubset(service_api_ns.models.keys())
+
+        flask_app = Flask("test_service_api_hit_testing_schema")
+        flask_app.config["RESTX_INCLUDE_ALL_MODELS"] = True
+        restx_api = Api(flask_app)
+        for model_name, model in service_api_ns.models.items():
+            if isinstance(model, SchemaModel):
+                restx_api.models[model_name] = model
+
+        with flask_app.test_request_context():
+            schema = restx_api.__schema__
+            assert schema is not None
+            definitions = schema.get("definitions", {})
+        assert isinstance(definitions, dict)
+
+        assert required_models.issubset(definitions.keys())
+
+        payload_refs = _collect_schema_refs(definitions["HitTestingPayload"])
+        assert "#/definitions/HitTestingRetrievalModel" in payload_refs
+
+        retrieval_refs = _collect_schema_refs(definitions["HitTestingRetrievalModel"])
+        assert "#/definitions/MetadataCondition" in retrieval_refs
+
+        metadata_refs = _collect_schema_refs(definitions["MetadataCondition"])
+        assert "#/definitions/Condition" in metadata_refs
+
+        for model_name in ("HitTestingRetrievalModel", "MetadataCondition", "Condition"):
+            assert f"#/definitions/{model_name}" in payload_refs
+            assert model_name in definitions
