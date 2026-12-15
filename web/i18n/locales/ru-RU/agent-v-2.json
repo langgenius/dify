@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "Рабочий процесс",
   "agentDetail.logs.loadFailed": "Не удалось загрузить журналы",
   "agentDetail.logs.table.source": "Источник",
-  "agentDetail.logs.table.unread": "Непрочитанные",
   "agentDetail.logs.title": "Журналы",
   "agentDetail.metadata.sourceLabel": "Источник",
   "agentDetail.monitoring.dateRangeLabel": "Диапазон дат",

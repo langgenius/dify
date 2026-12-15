@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "वर्कफ़्लो",
   "agentDetail.logs.loadFailed": "लॉग लोड नहीं हो सके",
   "agentDetail.logs.table.source": "स्रोत",
-  "agentDetail.logs.table.unread": "अपठित",
   "agentDetail.logs.title": "लॉग",
   "agentDetail.metadata.sourceLabel": "स्रोत",
   "agentDetail.monitoring.dateRangeLabel": "दिनांक सीमा",

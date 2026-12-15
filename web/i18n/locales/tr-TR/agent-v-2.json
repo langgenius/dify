@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "İş akışı",
   "agentDetail.logs.loadFailed": "Günlükler yüklenemedi",
   "agentDetail.logs.table.source": "Kaynak",
-  "agentDetail.logs.table.unread": "Okunmamış",
   "agentDetail.logs.title": "Günlükler",
   "agentDetail.metadata.sourceLabel": "Kaynak",
   "agentDetail.monitoring.dateRangeLabel": "Tarih aralığı",

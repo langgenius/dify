@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "İş axını",
   "agentDetail.logs.loadFailed": "Jurnal qeydlərini yükləmək mümkün olmadı",
   "agentDetail.logs.table.source": "Mənbə",
-  "agentDetail.logs.table.unread": "Oxunmamış",
   "agentDetail.logs.title": "Jurnallar",
   "agentDetail.metadata.sourceLabel": "Mənbə",
   "agentDetail.monitoring.dateRangeLabel": "Tarix aralığı",

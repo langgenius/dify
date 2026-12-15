@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "گردش کار",
   "agentDetail.logs.loadFailed": "بارگیری گزارش‌ها ناموفق بود",
   "agentDetail.logs.table.source": "منبع",
-  "agentDetail.logs.table.unread": "خوانده‌نشده",
   "agentDetail.logs.title": "گزارش‌ها",
   "agentDetail.metadata.sourceLabel": "منبع",
   "agentDetail.monitoring.dateRangeLabel": "بازه تاریخ",

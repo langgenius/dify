@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "Робочий процес",
   "agentDetail.logs.loadFailed": "Не вдалося завантажити журнали",
   "agentDetail.logs.table.source": "Джерело",
-  "agentDetail.logs.table.unread": "Непрочитані",
   "agentDetail.logs.title": "Журнали",
   "agentDetail.metadata.sourceLabel": "Джерело",
   "agentDetail.monitoring.dateRangeLabel": "Діапазон дат",

@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "Workflow",
   "agentDetail.logs.loadFailed": "Impossibile caricare i log",
   "agentDetail.logs.table.source": "Fonte",
-  "agentDetail.logs.table.unread": "Non letto",
   "agentDetail.logs.title": "Log",
   "agentDetail.metadata.sourceLabel": "Origine",
   "agentDetail.monitoring.dateRangeLabel": "Intervallo di date",

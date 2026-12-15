@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "Potek dela",
   "agentDetail.logs.loadFailed": "Dnevnikov ni bilo mogoče naložiti",
   "agentDetail.logs.table.source": "Vir",
-  "agentDetail.logs.table.unread": "Neprebrano",
   "agentDetail.logs.title": "Dnevniki",
   "agentDetail.metadata.sourceLabel": "Vir",
   "agentDetail.monitoring.dateRangeLabel": "Datumsko obdobje",

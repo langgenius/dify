@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "ເວີກໂຟລ",
   "agentDetail.logs.loadFailed": "ໂຫຼດບັນທຶກບໍ່ສຳເລັດ",
   "agentDetail.logs.table.source": "ແຫຼ່ງທີ່ມາ",
-  "agentDetail.logs.table.unread": "ຍັງບໍ່ໄດ້ອ່ານ",
   "agentDetail.logs.title": "ບັນທຶກ (Logs)",
   "agentDetail.metadata.sourceLabel": "ແຫຼ່ງທີ່ມາ",
   "agentDetail.monitoring.dateRangeLabel": "ໄລຍະວັນທີ",

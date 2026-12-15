@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "Workflow",
   "agentDetail.logs.loadFailed": "Logboeken laden mislukt",
   "agentDetail.logs.table.source": "Bron",
-  "agentDetail.logs.table.unread": "Ongelezen",
   "agentDetail.logs.title": "Logs",
   "agentDetail.metadata.sourceLabel": "Bron",
   "agentDetail.monitoring.dateRangeLabel": "Datumbereik",

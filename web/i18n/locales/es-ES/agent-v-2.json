@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "Flujo de trabajo",
   "agentDetail.logs.loadFailed": "No se pudieron cargar los registros",
   "agentDetail.logs.table.source": "Fuente",
-  "agentDetail.logs.table.unread": "Sin leer",
   "agentDetail.logs.title": "Registros",
   "agentDetail.metadata.sourceLabel": "Fuente",
   "agentDetail.monitoring.dateRangeLabel": "Rango de fechas",

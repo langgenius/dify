@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "Quy trình làm việc",
   "agentDetail.logs.loadFailed": "Không tải được nhật ký",
   "agentDetail.logs.table.source": "Nguồn",
-  "agentDetail.logs.table.unread": "Chưa đọc",
   "agentDetail.logs.title": "Nhật ký",
   "agentDetail.metadata.sourceLabel": "Nguồn",
   "agentDetail.monitoring.dateRangeLabel": "Khoảng ngày",

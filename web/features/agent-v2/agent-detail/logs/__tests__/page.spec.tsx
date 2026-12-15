@@ -364,7 +364,7 @@ describe('AgentLogsPage', () => {
       const messages = createDeferred<AgentLogMessageListResponse>()
       mocks.messagesQueryFn.mockReturnValue(messages.promise)
       const { row, drawer } = await openUnreadConversation()
-      const unread = 'agentV2.agentDetail.logs.table.unread'
+      const unread = 'appLog.table.unread'
       expect(row.getByText(unread)).toBeInTheDocument()
       messages.resolve(messagesResponse)
       expect(await drawer.findByText('Translated chapter summary')).toBeVisible()
@@ -379,7 +379,7 @@ describe('AgentLogsPage', () => {
         else mocks.messagesQueryFn.mockRejectedValue(new Error('Failed to load messages'))
         const { row, drawer } = await openUnreadConversation()
         expect(await drawer.findByText(`agentV2.agentDetail.logs.${state}`)).toBeVisible()
-        expect(row.getByText('agentV2.agentDetail.logs.table.unread')).toBeInTheDocument()
+        expect(row.getByText('appLog.table.unread')).toBeInTheDocument()
         expect(mocks.logsQueryFn).toHaveBeenCalledTimes(1)
       },
     )
@@ -401,12 +401,10 @@ describe('AgentLogsPage', () => {
       const readRow = screen.getByRole('row', { name: /Previous conversation/ })
       expect(
         within(unreadRow).getByRole('cell', {
-          name: 'agentV2.agentDetail.logs.table.unread',
+          name: 'appLog.table.unread',
         }),
       ).toBeInTheDocument()
-      expect(
-        within(readRow).queryByText('agentV2.agentDetail.logs.table.unread'),
-      ).not.toBeInTheDocument()
+      expect(within(readRow).queryByText('appLog.table.unread')).not.toBeInTheDocument()
     })
 
     it('includes the visible fallback label in an untitled log button name', async () => {

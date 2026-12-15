@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "Workflow",
   "agentDetail.logs.loadFailed": "Nu s-au putut încărca jurnalele",
   "agentDetail.logs.table.source": "Sursă",
-  "agentDetail.logs.table.unread": "Necitit",
   "agentDetail.logs.title": "Jurnale",
   "agentDetail.metadata.sourceLabel": "Sursă",
   "agentDetail.monitoring.dateRangeLabel": "Interval de date",

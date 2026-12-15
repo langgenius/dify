@@ -53,7 +53,7 @@ export function AgentLogsTable({
       <LogsTableColGroup />
       <LogTableHead>
         <th scope="col" className="px-0">
-          <span className="sr-only">{t(($) => $['agentDetail.logs.table.unread'])}</span>
+          <span className="sr-only">{t(($) => $['table.unread'], { ns: 'appLog' })}</span>
         </th>
         <LogColumnHeader>{t(($) => $['table.header.summary'], { ns: 'appLog' })}</LogColumnHeader>
         <LogColumnHeader>{t(($) => $['agentDetail.logs.table.source'])}</LogColumnHeader>
@@ -88,7 +88,7 @@ function AgentLogsTableBody({
   const logs = response?.data ?? []
   const { t } = useTranslation(['agentV2', 'appLog'])
   const { formatTime } = useTimestamp()
-  const unreadLabel = t(($) => $['agentDetail.logs.table.unread'])
+  const unreadLabel = t(($) => $['table.unread'], { ns: 'appLog' })
   const dateTimeFormat = t(($) => $.dateTimeFormat, { ns: 'appLog' })
   const formatLogTime = (value?: number | null) =>
     value == null ? <LogCellPlaceholder /> : formatTime(value, dateTimeFormat)

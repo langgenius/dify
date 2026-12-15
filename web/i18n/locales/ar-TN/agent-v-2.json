@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "سير العمل",
   "agentDetail.logs.loadFailed": "تعذر تحميل السجلات",
   "agentDetail.logs.table.source": "المصدر",
-  "agentDetail.logs.table.unread": "غير مقروء",
   "agentDetail.logs.title": "السجلات",
   "agentDetail.metadata.sourceLabel": "المصدر",
   "agentDetail.monitoring.dateRangeLabel": "نطاق التاريخ",

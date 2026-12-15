@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "Alur kerja",
   "agentDetail.logs.loadFailed": "Gagal memuat log",
   "agentDetail.logs.table.source": "Sumber",
-  "agentDetail.logs.table.unread": "Belum dibaca",
   "agentDetail.logs.title": "Log",
   "agentDetail.metadata.sourceLabel": "Sumber",
   "agentDetail.monitoring.dateRangeLabel": "Rentang tanggal",

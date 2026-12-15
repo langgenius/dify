@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "ワークフロー",
   "agentDetail.logs.loadFailed": "ログの読み込みに失敗しました",
   "agentDetail.logs.table.source": "ソース",
-  "agentDetail.logs.table.unread": "未読",
   "agentDetail.logs.title": "ログ",
   "agentDetail.metadata.sourceLabel": "ソース",
   "agentDetail.monitoring.dateRangeLabel": "日付範囲",

@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "워크플로",
   "agentDetail.logs.loadFailed": "로그를 불러오지 못했습니다",
   "agentDetail.logs.table.source": "소스",
-  "agentDetail.logs.table.unread": "읽지 않음",
   "agentDetail.logs.title": "로그",
   "agentDetail.metadata.sourceLabel": "소스",
   "agentDetail.monitoring.dateRangeLabel": "날짜 범위",

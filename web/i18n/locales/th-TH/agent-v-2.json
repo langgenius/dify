@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "เวิร์กโฟลว์",
   "agentDetail.logs.loadFailed": "โหลดบันทึกไม่สำเร็จ",
   "agentDetail.logs.table.source": "แหล่งที่มา",
-  "agentDetail.logs.table.unread": "ยังไม่ได้อ่าน",
   "agentDetail.logs.title": "บันทึก",
   "agentDetail.metadata.sourceLabel": "แหล่งที่มา",
   "agentDetail.monitoring.dateRangeLabel": "ช่วงวันที่",

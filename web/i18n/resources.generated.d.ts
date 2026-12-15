@@ -848,7 +848,6 @@ export default interface Resources {
     'agentDetail.logs.filters.source.workflow': 'Workflow'
     'agentDetail.logs.loadFailed': 'Failed to load logs'
     'agentDetail.logs.table.source': 'Source'
-    'agentDetail.logs.table.unread': 'Unread'
     'agentDetail.logs.title': 'Logs'
     'agentDetail.metadata.sourceLabel': 'Source'
     'agentDetail.monitoring.dateRangeLabel': 'Date range'

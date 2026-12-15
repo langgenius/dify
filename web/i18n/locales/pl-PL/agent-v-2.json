@@ -325,7 +325,6 @@
   "agentDetail.logs.filters.source.workflow": "Workflow",
   "agentDetail.logs.loadFailed": "Nie udało się wczytać logów",
   "agentDetail.logs.table.source": "Źródło",
-  "agentDetail.logs.table.unread": "Nieprzeczytane",
   "agentDetail.logs.title": "Logi",
   "agentDetail.metadata.sourceLabel": "Źródło",
   "agentDetail.monitoring.dateRangeLabel": "Zakres dat",
