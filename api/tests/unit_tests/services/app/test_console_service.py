@@ -1728,7 +1728,6 @@ def test_planning_new_workflow_tools_checks_tool_management_under_rbac(
         storage_backend=storage,
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )
-    workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     gateway = AppTransferGateway(
         workspace_skills=workspace_skills,
         session_factory=sqlite_session_factory,
