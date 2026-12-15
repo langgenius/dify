@@ -590,10 +590,9 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             app = require_console_app(session, context, app_id)
             app = self._lock_app_for_update(app, session=session)
             agent = find_app_roster_agent(session, app)
+            agent_id = agent.id if agent is not None else None
             self.update_locked_app(app, params, agent=agent, account_id=context.account_id, session=session)
-            return app_record(
-                app, session=session, projection="detail-with-site", bound_agent_id=agent.id if agent else None
-            )
+            return app_record(app, session=session, projection="detail-with-site", bound_agent_id=agent_id)
 
     @override
     def update_fields(self, context: RequestContext, app_id: str, changes: AppFieldChanges) -> AppRecord:
@@ -1349,8 +1348,8 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             if expected_agent_id is not None:
                 stmt = stmt.where(Agent.id == expected_agent_id)
             backing_agent = session.scalar(stmt.limit(1).with_for_update().execution_options(populate_existing=True))
-            if expected_agent_id is not None and backing_agent is None:
-                raise AgentAppNotFoundError
+        if expected_agent_id is not None and backing_agent is None:
+            raise AgentAppNotFoundError
         if backing_agent is not None:
             stage_evaluation_cleanup(
                 session=session,
