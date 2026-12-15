@@ -74,6 +74,77 @@ def test_multiple_select_normalization_splits_legacy_comma_separated_string() ->
     assert parameter.init_frontend_parameter("") == []
 
 
+class _EmptyTemplatePool:
+    def get(self, _selector: object) -> None:
+        return None
+
+
+def _render_constant_like_tool_node(value: object) -> str:
+    """Mirror graphon ToolNode._generate_parameters for CONSTANT/MIXED inputs.
+
+    The node renders ``str(tool_input.value)`` as a template, so a list
+    constant reaches tool validation as its Python repr.
+    """
+    from graphon.variables.template_resolution import convert_template
+
+    return convert_template(_EmptyTemplatePool(), str(value)).text
+
+
+@pytest.mark.parametrize(
+    ("constant", "expected"),
+    [
+        (["id1", "id2"], ["id1", "id2"]),
+        (["a,b", "c"], ["a,b", "c"]),
+        (["it's"], ["it's"]),
+        (["only"], ["only"]),
+        ([], []),
+    ],
+)
+def test_multiple_dynamic_select_accepts_list_constant_rendered_by_tool_node(
+    constant: list[str], expected: list[str]
+) -> None:
+    # Regression for #45672: a constant list chosen in a tool node must reach
+    # the tool unchanged instead of being split into bracketed, quoted items.
+    parameter = _make_select_parameter(
+        type=ToolParameter.ToolParameterType.DYNAMIC_SELECT, multiple=True, required=False
+    )
+
+    assert parameter.init_frontend_parameter(_render_constant_like_tool_node(constant)) == expected
+
+
+def test_multiple_select_accepts_list_constant_rendered_by_tool_node() -> None:
+    # Same for a static select, where the corrupted items failed the options check.
+    parameter = _make_select_parameter(multiple=True, required=True)
+
+    assert parameter.init_frontend_parameter(_render_constant_like_tool_node(["a", "b"])) == ["a", "b"]
+
+
+def test_multiple_select_repr_parsing_keeps_option_checks() -> None:
+    parameter = _make_select_parameter(multiple=True, required=False)
+
+    with pytest.raises(ValueError, match="not in options"):
+        parameter.init_frontend_parameter("['a', 'missing']")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("[1, 2", ["[1", "2"]),
+        ("[1, 2]", ["[1", "2]"]),
+        ("['a', 2]", ["['a'", "2]"]),
+        ("[invalid", ["[invalid"]),
+    ],
+)
+def test_multiple_select_bracketed_non_repr_strings_keep_comma_split(value: str, expected: list[str]) -> None:
+    # A bracketed string that is not the repr of a list of strings keeps the
+    # previous comma-separated behavior.
+    parameter = _make_select_parameter(
+        type=ToolParameter.ToolParameterType.DYNAMIC_SELECT, multiple=True, required=False
+    )
+
+    assert parameter.init_frontend_parameter(value) == expected
+
+
 def test_multiple_select_normalization_keeps_required_and_option_checks_for_strings() -> None:
     # The string-to-list normalization must not weaken the existing checks:
     # a required parameter stays required, and SELECT options still apply.
