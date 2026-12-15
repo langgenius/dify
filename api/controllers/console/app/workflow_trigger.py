@@ -21,6 +21,7 @@ from libs.helper import dump_response
 from machinery.context import RequestContext
 from models.enums import AppTriggerType
 from models.utils.trigger_endpoint import generate_webhook_trigger_endpoint
+from services.app.console_service import ConsoleAppNotFoundError
 from services.trigger.app_trigger_store import (
     AppTriggerNotFoundError as AppTriggerMissing,
 )
@@ -112,6 +113,8 @@ class WebhookTriggerApi(Resource):
         """Get webhook trigger for a node"""
         try:
             webhook = application_services().apps.triggers.get_webhook(context, str(app_id), req_data.node_id)
+        except ConsoleAppNotFoundError as error:
+            raise AppNotFoundError(str(error)) from error
         except WebhookTriggerMissing as error:
             raise WebhookTriggerNotFoundError(str(error)) from error
         return dump_response(
@@ -131,7 +134,10 @@ class AppTriggersApi(Resource):
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())])
     def get(self, context: RequestContext, app_id: UUID) -> dict[str, object]:
         """Get app triggers list"""
-        triggers = application_services().apps.triggers.list_triggers(context, str(app_id))
+        try:
+            triggers = application_services().apps.triggers.list_triggers(context, str(app_id))
+        except ConsoleAppNotFoundError as error:
+            raise AppNotFoundError(str(error)) from error
         return dump_response(
             WorkflowTriggerListResponse, {"data": [_with_trigger_icon(trigger) for trigger in triggers]}
         )
@@ -153,6 +159,8 @@ class AppTriggerEnableApi(Resource):
             trigger = application_services().apps.triggers.set_enabled(
                 context, str(app_id), req_data.trigger_id, enabled=req_data.enable_trigger
             )
+        except ConsoleAppNotFoundError as error:
+            raise AppNotFoundError(str(error)) from error
         except AppTriggerMissing as error:
             raise AppTriggerNotFoundError(str(error)) from error
         return dump_response(WorkflowTriggerResponse, _with_trigger_icon(trigger))

@@ -31,8 +31,10 @@ from services.file_reference_parser import added_trusted_upload_file_ids
 
 def _agent(session: Session, tenant_id: str, agent_id: str) -> Agent:
     """Load a tenant-owned roster Agent, preserving the legacy archived-Agent behavior."""
-    agent = find_console_agent(
-        session, tenant_id=tenant_id, agent_id=agent_id, scope=AgentScope.ROSTER, include_archived=True
+    agent = session.scalar(
+        select(Agent)
+        .where(Agent.tenant_id == tenant_id, Agent.id == agent_id, Agent.scope == AgentScope.ROSTER)
+        .limit(1)
     )
     if agent is None:
         raise VersionAgentNotFoundError
@@ -127,7 +129,11 @@ class SQLAlchemyAgentVersionRepository:
         unavailable snapshot or upload leaves the previous draft unchanged.
         """
         with self._session_factory.begin() as session:
-            agent = _agent(session, tenant_id, agent_id)
+            agent = find_console_agent(
+                session, tenant_id=tenant_id, agent_id=agent_id, scope=AgentScope.ROSTER, include_archived=True
+            )
+            if agent is None:
+                raise VersionAgentNotFoundError
             snapshot = find_visible_agent_snapshot(session, tenant_id=tenant_id, agent=agent, version_id=version_id)
             if snapshot is None:
                 raise AgentVersionUnavailableError

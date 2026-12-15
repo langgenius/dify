@@ -112,7 +112,6 @@ class DatabaseRecommendedAppCatalogRepository(RecommendedAppCatalogQuery):
                         RecommendedApp.app_id == app_id,
                         RecommendedApp.is_listed.is_(True),
                         App.is_public.is_(True),
-                        available_app(),
                     )
                     .limit(1)
                 )
@@ -166,7 +165,7 @@ class DatabaseRecommendedAppCatalogRepository(RecommendedAppCatalogQuery):
             return (), set()
 
         app_ids = [recommended_app.app_id for recommended_app in recommended_apps]
-        apps_by_id = {app.id: app for app in session.scalars(select(App).where(App.id.in_(app_ids), available_app()))}
+        apps_by_id = {app.id: app for app in session.scalars(select(App).where(App.id.in_(app_ids))).all()}
         sites_by_app_id = {
             site.app_id: site for site in session.scalars(select(Site).where(Site.app_id.in_(app_ids))).all()
         }

@@ -2,7 +2,7 @@
 
 ### Requirement: Preserve management exits for unavailable Apps
 
-Quota-disabled Apps SHALL reject detail, preview, modification, copying, publication and new execution. After authorization, Console use SHALL return `403 app_disabled`; a missing, foreign or unauthorized resource SHALL retain its existing response. Export and deletion SHALL remain available only under their existing authorization and format restrictions.
+Quota-disabled Apps SHALL reject detail, preview, modification, copying, publication and new execution. After authorization, these Console operations SHALL return `403 app_disabled`; a missing, foreign or unauthorized resource SHALL retain its existing response. Export and deletion SHALL remain available only under their existing authorization and format restrictions.
 
 #### Scenario: Export without opening the editor
 
@@ -22,13 +22,13 @@ Quota-disabled Apps SHALL reject detail, preview, modification, copying, publica
 
 #### Scenario: Console distinguishes quota locking from absence
 
-- **WHEN** an authorized Console user addresses a quota-disabled App
+- **WHEN** an authorized Console user opens the detail or editor of a quota-disabled App
 - **THEN** the response is `403 app_disabled`, not `404 app_not_found`, while authorized export and deletion remain available
 
 #### Scenario: A trial template source becomes unavailable
 
 - **WHEN** the source App is no longer normal
-- **THEN** the database-backed recommended and Learn Dify catalogs omit the template, and preview or trial execution returns 404, including when generation rechecks after admission
+- **THEN** catalog membership and trial listing rules stay unchanged, but opening template details, previewing the App or starting a trial is rejected, including when generation rechecks after admission
 - **AND** a rejected trial does not consume a trial use
 
 #### Scenario: Public visitor opens a disabled App

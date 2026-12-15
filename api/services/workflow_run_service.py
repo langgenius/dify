@@ -136,7 +136,6 @@ class WorkflowRunService:
         :param args: request args
         :param triggered_from: workflow run triggered from (default: DEBUGGING)
         """
-        self._workflow_runs.require_console_app(tenant_id=context.active_workspace_id, app_id=app_id)
         limit = int(args.get("limit", 20))
         last_id = args.get("last_id")
         status = args.get("status")
@@ -158,7 +157,6 @@ class WorkflowRunService:
         :param app_id: app id
         :param run_id: workflow run id
         """
-        self._workflow_runs.require_console_app(tenant_id=context.active_workspace_id, app_id=app_id)
         return self._workflow_runs.get_workflow_run_by_id(
             tenant_id=context.active_workspace_id,
             app_id=app_id,
@@ -184,7 +182,6 @@ class WorkflowRunService:
         :param triggered_from: workflow run triggered from (default: DEBUGGING)
         :return: dict with total and status counts
         """
-        self._workflow_runs.require_console_app(tenant_id=context.active_workspace_id, app_id=app_id)
         return self._workflow_runs.get_workflow_runs_count(
             tenant_id=context.active_workspace_id,
             app_id=app_id,

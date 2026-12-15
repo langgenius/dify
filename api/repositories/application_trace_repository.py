@@ -30,7 +30,6 @@ from models.application_trace import ApplicationTraceBatch, ApplicationTraceInvo
 from models.enums import MessageStatus
 from models.model import App, AppMode, Conversation, Message, TraceAppConfig
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowRun
-from repositories.app.console_visibility import console_app_exists
 from repositories.tracing_store_errors import tracing_store_errors
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.tracing.collection import AppTracingSnapshot, SourceMessage, TraceApp, TraceAppMode, TraceRun
@@ -256,10 +255,6 @@ class ApplicationTraceRepository(TraceRunRepository, TraceRunQuery, TraceSourceQ
         return source
 
     @override
-    def console_app_exists(self, *, tenant_id: str, app_id: str) -> bool:
-        with self._read() as session:
-            return console_app_exists(session, workspace_id=tenant_id, app_id=app_id)
-
     def app(self, *, tenant_id: str, app_id: str) -> TraceApp | None:
         with self._read() as session:
             app = session.scalar(select(App).where(App.id == app_id, App.tenant_id == tenant_id))

@@ -101,8 +101,6 @@ class APIWorkflowRunRepository(Protocol):
     and bulk operations with data backup support.
     """
 
-    def require_console_app(self, *, tenant_id: str, app_id: str) -> None: ...
-
     def get_paginated_workflow_runs(
         self,
         tenant_id: str,

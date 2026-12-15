@@ -23,6 +23,7 @@ from libs.helper import dump_response
 from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
 from models.model import AppMode
+from services.app.console_service import ConsoleAppNotFoundError
 
 
 class WorkflowStatisticQuery(BaseModel):
@@ -114,7 +115,10 @@ class WorkflowDailyRunsStatistic(Resource):
     )
     @model_validate(WorkflowStatisticQuery)
     def get(self, req_data: WorkflowStatisticQuery, request_context: RequestContext, app_id: UUID) -> dict[str, object]:
-        app = application_services().apps.console.get_reference(request_context, str(app_id))
+        try:
+            app = application_services().apps.console.get_reference(request_context, str(app_id))
+        except ConsoleAppNotFoundError as error:
+            raise AppNotFoundError() from error
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().workflow_statistics.get_daily_runs(
             request_context,
@@ -144,7 +148,10 @@ class WorkflowDailyTerminalsStatistic(Resource):
     )
     @model_validate(WorkflowStatisticQuery)
     def get(self, req_data: WorkflowStatisticQuery, request_context: RequestContext, app_id: UUID) -> dict[str, object]:
-        app = application_services().apps.console.get_reference(request_context, str(app_id))
+        try:
+            app = application_services().apps.console.get_reference(request_context, str(app_id))
+        except ConsoleAppNotFoundError as error:
+            raise AppNotFoundError() from error
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().workflow_statistics.get_daily_terminals(
             request_context,
@@ -174,7 +181,10 @@ class WorkflowDailyTokenCostStatistic(Resource):
     )
     @model_validate(WorkflowStatisticQuery)
     def get(self, req_data: WorkflowStatisticQuery, request_context: RequestContext, app_id: UUID) -> dict[str, object]:
-        app = application_services().apps.console.get_reference(request_context, str(app_id))
+        try:
+            app = application_services().apps.console.get_reference(request_context, str(app_id))
+        except ConsoleAppNotFoundError as error:
+            raise AppNotFoundError() from error
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().workflow_statistics.get_daily_token_costs(
             request_context,
@@ -204,7 +214,10 @@ class WorkflowAverageAppInteractionStatistic(Resource):
     )
     @model_validate(WorkflowStatisticQuery)
     def get(self, req_data: WorkflowStatisticQuery, request_context: RequestContext, app_id: UUID) -> dict[str, object]:
-        app = application_services().apps.console.get_reference(request_context, str(app_id))
+        try:
+            app = application_services().apps.console.get_reference(request_context, str(app_id))
+        except ConsoleAppNotFoundError as error:
+            raise AppNotFoundError() from error
         supported_modes = (AppMode.WORKFLOW,)
         if app.mode not in supported_modes:
             mode_values = {mode.value for mode in supported_modes}

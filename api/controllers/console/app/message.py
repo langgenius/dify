@@ -43,6 +43,7 @@ from models.enums import FeedbackRating
 from models.model import AppMode
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
+from services.app.console_service import ConsoleAppNotFoundError
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageAccount
 from services.errors.conversation import ConversationNotExistsError
@@ -124,7 +125,10 @@ class ChatMessageListApi(Resource):
     )
     @model_validate(ChatMessagesQuery)
     def get(self, req_data: ChatMessagesQuery, context: RequestContext, app_id: UUID) -> dict[str, object]:
-        app = application_services().apps.console.get_reference(context, str(app_id))
+        try:
+            app = application_services().apps.console.get_reference(context, str(app_id))
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError() from exc
         if app.mode not in (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT):
             raise AppNotFoundError("App mode does not support chat messages")
         return _list_chat_messages(args=req_data, context=context, app_id=app.id)
@@ -167,7 +171,10 @@ class MessageFeedbackApi(Resource):
     @console_account_admission()
     @model_validate(AppMessageFeedbackPayload)
     def post(self, req_data: AppMessageFeedbackPayload, context: RequestContext, app_id: UUID) -> dict[str, object]:
-        app = application_services().apps.console.get_reference(context, str(app_id))
+        try:
+            app = application_services().apps.console.get_reference(context, str(app_id))
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError() from exc
         return _update_message_feedback(args=req_data, context=context, app_id=app.id)
 
 
@@ -219,7 +226,10 @@ class MessageSuggestedQuestionApi(Resource):
     @console_ns.response(HTTPStatus.INTERNAL_SERVER_ERROR, "Unexpected server error")
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),))
     def get(self, context: RequestContext, app_id: UUID, message_id: UUID) -> dict[str, object]:
-        app = application_services().apps.console.get_reference(context, str(app_id))
+        try:
+            app = application_services().apps.console.get_reference(context, str(app_id))
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError() from exc
         if app.mode not in (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT):
             raise AppNotFoundError("App mode does not support suggested questions")
         return _get_message_suggested_questions(
@@ -275,7 +285,10 @@ class MessageApi(Resource):
     @console_ns.response(HTTPStatus.NOT_FOUND, "Message not found")
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),))
     def get(self, context: RequestContext, app_id: UUID, message_id: UUID) -> dict[str, object]:
-        app = application_services().apps.console.get_reference(context, str(app_id))
+        try:
+            app = application_services().apps.console.get_reference(context, str(app_id))
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError() from exc
         return _get_message_detail(context=context, app_id=app.id, message_id=message_id)
 
 

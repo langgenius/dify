@@ -17,7 +17,7 @@ from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
 from machinery.context import RequestContext
 from models import WorkflowRun, WorkflowRunTriggeredFrom
-from models.enums import AppStatus, CreatorUserRole
+from models.enums import CreatorUserRole
 from models.workflow import WorkflowPause
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
@@ -31,7 +31,6 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
     _PrivateWorkflowPauseEntity,
 )
 from services import workflow_run_service as service_module
-from services.app.console_service import ConsoleAppNotFoundError, ConsoleResourceQuotaDisabledError
 from services.workflow_node_execution_trace_service import WorkflowNodeExecutionTrace
 from services.workflow_pause_service import WorkflowPauseSnapshot
 from services.workflow_run_service import (
@@ -40,7 +39,6 @@ from services.workflow_run_service import (
     WorkflowRunPausedNode,
     WorkflowRunService,
 )
-from tests.helpers.unit.model_factories import make_app
 
 """Unit tests for the Console workflow-run application service."""
 
@@ -91,24 +89,6 @@ def _workflow_run(
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by="account-1",
     )
-
-
-@pytest.mark.parametrize("same_workspace", [True, False])
-def test_workflow_run_reads_classify_only_owned_disabled_apps(
-    sqlite_session_factory: sessionmaker[Session], same_workspace: bool
-) -> None:
-    with sqlite_session_factory.begin() as session:
-        session.add(make_app(status=AppStatus.DISABLED))
-    service = WorkflowRunService(
-        workflow_runs=DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory),
-        node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory),
-        session_factory=sqlite_session_factory,
-    )
-    context = _workflow_run_service_request_context(workspace_id="tenant-1" if same_workspace else "other")
-    expected = ConsoleResourceQuotaDisabledError if same_workspace else ConsoleAppNotFoundError
-    with pytest.raises(expected) as error:
-        service.get_workflow_run(context, app_id="app-1", run_id="run-1")
-    assert type(error.value) is expected
 
 
 class TestWorkflowRunServiceCases:

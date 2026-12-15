@@ -312,12 +312,17 @@ def test_all_queries_validate_app_tenant_and_status(
     else:
         sqlite_session.execute(text("UPDATE apps SET status = 'disabled' WHERE id = :id"), {"id": app_id})
     sqlite_session.commit()
-    with pytest.raises(ConsoleResourceQuotaDisabledError if visibility == "disabled" else AnnotationAppNotFoundError):
+    expected = (
+        ConsoleResourceQuotaDisabledError
+        if visibility == "disabled" and operation == "count"
+        else AnnotationAppNotFoundError
+    )
+    with pytest.raises(expected):
         _query(repository, operation, tenant_id=tenant_id, app_id=app_id, annotation_id=annotation.id)
 
 
 @pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.ARCHIVED])
-def test_annotation_queries_hide_workflow_backing_apps(
+def test_only_count_hides_workflow_backing_apps(
     repository: AnnotationRepository, sqlite_session: Session, scope: Scope, status: AgentStatus
 ) -> None:
     scope.app.mode = AppMode.AGENT
@@ -335,16 +340,18 @@ def test_annotation_queries_hide_workflow_backing_apps(
     sqlite_session.commit()
     with pytest.raises(AnnotationAppNotFoundError):
         repository.count(tenant_id=scope.app.tenant_id, app_id=scope.app.id)
-    with pytest.raises(AnnotationAppNotFoundError):
-        repository.get_page(tenant_id=scope.app.tenant_id, app_id=scope.app.id, page=1, limit=20, keyword="")
-    with pytest.raises(AnnotationAppNotFoundError):
-        repository.get_all(tenant_id=scope.app.tenant_id, app_id=scope.app.id)
-    with pytest.raises(AnnotationAppNotFoundError):
-        repository.get_setting(tenant_id=scope.app.tenant_id, app_id=scope.app.id)
-    with pytest.raises(AnnotationAppNotFoundError):
+    page = repository.get_page(tenant_id=scope.app.tenant_id, app_id=scope.app.id, page=1, limit=20, keyword="")
+    assert [record.id for record in page.data] == [annotation.id]
+    assert [record.id for record in repository.get_all(tenant_id=scope.app.tenant_id, app_id=scope.app.id)] == [
+        annotation.id
+    ]
+    assert not repository.get_setting(tenant_id=scope.app.tenant_id, app_id=scope.app.id).enabled
+    assert (
         repository.get_hit_history_page(
             tenant_id=scope.app.tenant_id, app_id=scope.app.id, annotation_id=annotation.id, page=1, limit=20
-        )
+        ).total
+        == 0
+    )
 
 
 def test_count_keeps_roster_agent_app_visible(
@@ -884,7 +891,7 @@ def test_writes_require_app_tenant_and_normal_status(
     else:
         sqlite_session.execute(text("UPDATE apps SET status = 'disabled' WHERE id = :id"), {"id": app_id})
     sqlite_session.commit()
-    with pytest.raises(ConsoleResourceQuotaDisabledError if visibility == "disabled" else AnnotationAppNotFoundError):
+    with pytest.raises(AnnotationAppNotFoundError):
         _write(
             repository,
             operation,
@@ -900,7 +907,7 @@ def test_writes_require_app_tenant_and_normal_status(
 
 @pytest.mark.parametrize("operation", _WRITE_OPERATIONS)
 @pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.ARCHIVED])
-def test_writes_reject_hidden_workflow_backing_apps(
+def test_writes_keep_workflow_backing_apps_visible(
     repository: AnnotationRepository,
     sqlite_session: Session,
     write_scope: _WriteScope,
@@ -921,18 +928,23 @@ def test_writes_reject_hidden_workflow_backing_apps(
         )
     )
     sqlite_session.commit()
-    with pytest.raises(AnnotationAppNotFoundError):
-        _write(
-            repository,
-            operation,
-            tenant_id=write_scope.app.tenant_id,
-            app_id=write_scope.app.id,
-            account_id=write_scope.account.id,
-            annotation_id=annotation_id,
-        )
-    sqlite_session.refresh(annotation)
-    assert (annotation.question, annotation.content) == ("Old question", "Old answer")
-    assert sqlite_session.scalar(select(func.count()).select_from(MessageAnnotation)) == 1
+    _write(
+        repository,
+        operation,
+        tenant_id=write_scope.app.tenant_id,
+        app_id=write_scope.app.id,
+        account_id=write_scope.account.id,
+        annotation_id=annotation_id,
+    )
+    sqlite_session.expire_all()
+    stored = sqlite_session.scalar(select(MessageAnnotation).where(MessageAnnotation.id == annotation_id))
+    if operation in ("delete", "delete_many", "clear"):
+        assert stored is None
+    elif operation == "update":
+        assert stored is not None
+        assert stored.question == "New question"
+    else:
+        assert sqlite_session.scalar(select(func.count()).select_from(MessageAnnotation)) == 2
 
 
 @pytest.mark.parametrize("enabled", [True, False])
@@ -1363,7 +1375,7 @@ def test_update_setting_checks_app_visibility_before_setting(
     else:
         sqlite_session.execute(text("UPDATE apps SET status = 'disabled' WHERE id = :id"), {"id": app_id})
     sqlite_session.commit()
-    with pytest.raises(ConsoleResourceQuotaDisabledError if visibility == "disabled" else AnnotationAppNotFoundError):
+    with pytest.raises(AnnotationAppNotFoundError):
         repository.update_setting(
             tenant_id=tenant_id,
             app_id=app_id,

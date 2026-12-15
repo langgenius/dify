@@ -54,14 +54,15 @@ def _add_trial(session: Session, *, trial_limit: int = 3) -> None:
 
 
 def test_existing_ids_returns_only_trial_apps(sqlite_session_factory: sessionmaker[Session]) -> None:
-    with sqlite_session_factory.begin() as session:
-        _add_app(session)
-        _add_trial(session)
-        session.add(TrialApp(app_id=_OTHER_APP_ID, tenant_id=_OTHER_TENANT_ID))
+    eligible_id = str(uuid.uuid4())
+    other_id = str(uuid.uuid4())
+    with sqlite_session_factory() as session:
+        session.add(TrialApp(app_id=eligible_id, tenant_id=str(uuid.uuid4())))
+        session.commit()
 
-    result = TrialAppRepository(sqlite_session_factory).existing_ids([_APP_ID, _OTHER_APP_ID])
+    result = TrialAppRepository(sqlite_session_factory).existing_ids([eligible_id, other_id])
 
-    assert result == frozenset({_APP_ID})
+    assert result == frozenset({eligible_id})
 
 
 def test_existing_ids_skips_session_for_empty_input(
@@ -133,7 +134,7 @@ def test_disabled_trial_is_denied_by_its_actual_owner_without_changing_usage(
         _add_trial(session)
         session.get_one(App, _APP_ID).status = AppStatus.DISABLED
     repository = TrialAppRepository(sqlite_session_factory)
-    assert not repository.existing_ids([_APP_ID])
+    assert repository.existing_ids([_APP_ID]) == frozenset({_APP_ID})
     service = TrialAppAccessService(apps=repository)
     with pytest.raises(AppExecutionUnavailableError):
         service.get_access(app_id=_APP_ID, account_id=_ACCOUNT_ID)

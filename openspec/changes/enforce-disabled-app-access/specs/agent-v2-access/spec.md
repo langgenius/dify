@@ -6,7 +6,7 @@ A quota-disabled non-external Roster Agent SHALL be unavailable for direct use a
 
 #### Scenario: Console distinguishes a disabled Agent from a missing Agent
 
-- **WHEN** an authorized Console user addresses a quota-disabled Agent
+- **WHEN** an authorized Console user opens the detail or editor of a quota-disabled Agent
 - **THEN** the response is `403 agent_disabled`; a missing or foreign Agent retains its existing not-found response
 
 #### Scenario: A normal backing App does not grant access to a disabled Agent

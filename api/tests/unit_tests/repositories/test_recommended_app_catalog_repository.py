@@ -205,7 +205,7 @@ def test_list_recommended_skips_private_apps_and_apps_without_sites(
     assert repository.list_recommended("en-US").recommended_apps == ()
 
 
-def test_disabled_source_is_hidden_from_lists_membership_and_detail(
+def test_disabled_source_stays_listed_but_cannot_supply_template_details(
     redis_transport: tuple[RedisClientWrapper, MagicMock], sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     with sqlite_session_factory() as session:
@@ -215,8 +215,8 @@ def test_disabled_source_is_hidden_from_lists_membership_and_detail(
 
     repository = _repository(sqlite_session_factory, redis=redis_transport[0])
     for page in (repository.list_recommended("en-US"), repository.list_learn_dify("en-US")):
-        assert [app.app_id for app in page.recommended_apps] == [visible.id]
-    assert not repository.contains(disabled.id)
+        assert {app.app_id for app in page.recommended_apps} == {disabled.id, visible.id}
+    assert repository.contains(disabled.id)
     assert repository.get_detail(disabled.id) is None
 
 

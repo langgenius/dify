@@ -20,7 +20,6 @@ from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
 from constants import HEADER_NAME_CSRF_TOKEN
-from controllers.console import api as console_api
 from controllers.console.app import statistic, workflow_statistic
 from controllers.console.wraps import _is_setup_completed
 from enums import DeploymentEdition
@@ -35,7 +34,6 @@ from models import Account, DifySetup, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole
 from models.agent import Agent, AgentScope, AgentSource
 from models.engine import db
-from models.enums import AppStatus
 from models.model import App, AppMode
 from tests.helpers.unit.config_override import config_overrides_context
 
@@ -130,7 +128,6 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
         login_manager.init_app(app)
         blueprint = Blueprint("console", __name__, url_prefix="/console/api")
         api = ExternalApi(blueprint)
-        api.error_handlers = console_api.error_handlers.copy()
         for endpoint in _ENDPOINTS:
             api.add_resource(endpoint.resource, f"/apps/<uuid:app_id>/{endpoint.path}")
         app.register_blueprint(blueprint)
@@ -231,22 +228,6 @@ def test_statistics_reject_inaccessible_apps(harness: _Harness, endpoint: _Endpo
     assert body["code"] == "app_not_found"
     assert response.content_type == "application/json"
     assert harness.sessions
-
-
-@pytest.mark.parametrize("endpoint", _ENDPOINTS, ids=lambda endpoint: endpoint.path)
-def test_statistics_distinguish_quota_disabled_apps(harness: _Harness, endpoint: _Endpoint) -> None:
-    app_id = harness.create_app(endpoint.mode)
-    with harness.session_factory.begin() as session:
-        session.get_one(App, app_id).status = AppStatus.DISABLED
-
-    response = harness.get(endpoint, app_id)
-
-    assert response.status_code == HTTPStatus.FORBIDDEN
-    assert response.get_json() == {
-        "code": "app_disabled",
-        "message": "App disabled by quota.",
-        "status": HTTPStatus.FORBIDDEN,
-    }
 
 
 @pytest.mark.parametrize("endpoint", _ENDPOINTS, ids=lambda endpoint: endpoint.path)

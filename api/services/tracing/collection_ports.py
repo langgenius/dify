@@ -82,8 +82,6 @@ class TraceRunQuery(Protocol):
 class TraceSourceQuery(Protocol):
     """The records a run is collected for."""
 
-    def console_app_exists(self, *, tenant_id: str, app_id: str) -> bool: ...
-
     def app(self, *, tenant_id: str, app_id: str) -> TraceApp | None: ...
 
     def app_tracing(self, *, tenant_id: str, app_id: str) -> AppTracingSnapshot | None:

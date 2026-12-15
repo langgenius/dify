@@ -51,6 +51,7 @@ from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
+from services.app.console_service import ConsoleAppNotFoundError
 from services.entities.conversation_entities import ConsoleConversationFilters
 from services.entities.log_identity import ConsoleLogIdentitySource
 from services.errors.base import NoPermissionError
@@ -178,22 +179,29 @@ class CompletionConversationApi(Resource):
         queries = application_services().conversation_queries
         try:
             scope = queries.get_console_scope(request_context, str(app_id), kind="completion")
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError(str(exc)) from exc
         except NoPermissionError as exc:
             raise UnauthorizedError(str(exc)) from exc
         req_data = _validate_log_query(CompletionConversationQuery)
         start, end = _parse_log_time_range(req_data, scope.timezone)
-        page = queries.get_console_page(
-            scope=scope,
-            filters=ConsoleConversationFilters(
-                keyword=req_data.keyword,
-                start=start,
-                end=end.replace(second=59) if end else None,
-                annotation_status=req_data.annotation_status,
-                sort_by="-created_at",
-                page=req_data.page,
-                limit=req_data.limit,
-            ),
-        )
+        try:
+            page = queries.get_console_page(
+                scope=scope,
+                filters=ConsoleConversationFilters(
+                    keyword=req_data.keyword,
+                    start=start,
+                    end=end,
+                    annotation_status=req_data.annotation_status,
+                    sort_by="-created_at",
+                    end_user_ids=tuple(str(user_id) for user_id in req_data.end_user_ids),
+                    account_ids=tuple(str(account_id) for account_id in req_data.account_ids),
+                    page=req_data.page,
+                    limit=req_data.limit,
+                ),
+            )
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError(str(exc)) from exc
         return dump_response(ConversationPaginationResponse, page)
 
 
@@ -222,6 +230,8 @@ class CompletionConversationDetailApi(Resource):
             services.conversation_commands.mark_console_read(
                 request_context, str(app_id), str(conversation_id), kind="completion"
             )
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError(str(exc)) from exc
         except ConversationNotExistsError as exc:
             raise ConversationNotFoundHTTPError() from exc
         return response
@@ -243,6 +253,8 @@ class CompletionConversationDetailApi(Resource):
             application_services().conversation_commands.delete_console(
                 request_context, str(app_id), str(conversation_id), kind="completion"
             )
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError(str(exc)) from exc
         except ConversationNotExistsError as exc:
             raise ConversationNotFoundHTTPError() from exc
         return "", HTTPStatus.NO_CONTENT
@@ -270,22 +282,29 @@ class ChatConversationApi(Resource):
         queries = application_services().conversation_queries
         try:
             scope = queries.get_console_scope(request_context, str(app_id), kind="chat")
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError(str(exc)) from exc
         except NoPermissionError as exc:
             raise UnauthorizedError(str(exc)) from exc
         req_data = _validate_log_query(ChatConversationQuery)
         start, end = _parse_log_time_range(req_data, scope.timezone)
-        page = queries.get_console_page(
-            scope=scope,
-            filters=ConsoleConversationFilters(
-                keyword=req_data.keyword,
-                start=start,
-                end=end.replace(second=59) if end else None,
-                annotation_status=req_data.annotation_status,
-                sort_by=req_data.sort_by,
-                page=req_data.page,
-                limit=req_data.limit,
-            ),
-        )
+        try:
+            page = queries.get_console_page(
+                scope=scope,
+                filters=ConsoleConversationFilters(
+                    keyword=req_data.keyword,
+                    start=start,
+                    end=end,
+                    annotation_status=req_data.annotation_status,
+                    sort_by=req_data.sort_by,
+                    end_user_ids=tuple(str(user_id) for user_id in req_data.end_user_ids),
+                    account_ids=tuple(str(account_id) for account_id in req_data.account_ids),
+                    page=req_data.page,
+                    limit=req_data.limit,
+                ),
+            )
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError(str(exc)) from exc
         return dump_response(ConversationWithSummaryPaginationResponse, page)
 
 
@@ -305,9 +324,12 @@ class ChatConversationIdentityOptionsApi(Resource):
     def get(self, request_context: RequestContext, app_id: UUID) -> dict[str, object]:
         """Return up to 20 matches per identity type for the admitted app."""
         query = validate_request(ConversationLogIdentitySearchQuery)
-        matches = application_services().conversation_queries.search_console_log_identities(
-            request_context, str(app_id), keyword=query.keyword
-        )
+        try:
+            matches = application_services().conversation_queries.search_console_log_identities(
+                request_context, str(app_id), keyword=query.keyword
+            )
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError(str(exc)) from exc
         return dump_response(ConversationLogIdentitySearchResponse, {"data": matches})
 
 
@@ -336,6 +358,8 @@ class ChatConversationDetailApi(Resource):
             services.conversation_commands.mark_console_read(
                 request_context, str(app_id), str(conversation_id), kind="chat"
             )
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError(str(exc)) from exc
         except ConversationNotExistsError as exc:
             raise ConversationNotFoundHTTPError() from exc
         return response
@@ -357,6 +381,8 @@ class ChatConversationDetailApi(Resource):
             application_services().conversation_commands.delete_console(
                 request_context, str(app_id), str(conversation_id), kind="chat"
             )
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError(str(exc)) from exc
         except ConversationNotExistsError as exc:
             raise ConversationNotFoundHTTPError() from exc
         return "", HTTPStatus.NO_CONTENT
@@ -377,5 +403,10 @@ class AdvancedChatDebugConversationWorkspacesRetireApi(Resource):
         rbac_checks=(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()),),
     )
     def post(self, request_context: RequestContext, app_id: UUID) -> tuple[str, HTTPStatus]:
-        application_services().conversation_commands.retire_console_debug_agent_workspaces(request_context, str(app_id))
+        try:
+            application_services().conversation_commands.retire_console_debug_agent_workspaces(
+                request_context, str(app_id)
+            )
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError(str(exc)) from exc
         return "", HTTPStatus.NO_CONTENT

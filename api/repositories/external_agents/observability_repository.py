@@ -55,7 +55,6 @@ from models.external_agent_trace import (
     ExternalAgentTraceStep as StepRow,
 )
 from models.model import App, Message, TraceAppConfig, UploadFile
-from repositories.app.console_visibility import console_app_exists
 from repositories.app.tracing_config_repository import trace_settings_from_column
 from services.external_agents.contracts import (
     ExternalAgentForbiddenError,
@@ -238,9 +237,6 @@ class DatabaseExternalObservationAccess:
             needed = "app.acl.log_and_annotation" if owner.origin == "production" else "app.acl.test_and_run"
             if needed not in keys:
                 raise ObservationAccessDeniedError("run_read_permission_required")
-            with self._sessions() as session:
-                if not console_app_exists(session, workspace_id=owner.tenant_id, app_id=owner.app_id):
-                    raise ObservationNotFoundError("external_invocation_not_found")
 
 
 class ExternalObservabilityRepository:

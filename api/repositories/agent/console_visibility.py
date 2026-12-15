@@ -29,14 +29,6 @@ def find_console_agent(
     )
 
 
-def console_agent_exists(session: Session, *, tenant_id: str, agent_id: str, include_archived: bool = False) -> bool:
-    """Check ownership without loading the Agent. Disabled owners raise rather than appearing absent."""
-    identity = read_console_agent_projection(
-        session, select(Agent.id), tenant_id=tenant_id, agent_id=agent_id, include_archived=include_archived
-    )
-    return identity is not None
-
-
 def read_console_agent_projection[T](
     session: Session,
     projection: Select[tuple[T]],

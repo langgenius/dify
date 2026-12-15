@@ -174,10 +174,6 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
         # Set to False for new deployments without legacy data in PostgreSQL
         self._enable_dual_read = os.environ.get("LOGSTORE_DUAL_READ_ENABLED", "true").lower() == "true"
 
-    @override
-    def require_console_app(self, *, tenant_id: str, app_id: str) -> None:
-        self._control_repository.require_console_app(tenant_id=tenant_id, app_id=app_id)
-
     # Pause state and task ownership are transactional control data, independent
     # of the append-only backend used for workflow history.
     @override

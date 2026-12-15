@@ -1,5 +1,3 @@
-from collections.abc import Generator
-from contextlib import contextmanager
 from http import HTTPStatus
 from typing import Any, Literal
 from uuid import UUID
@@ -48,7 +46,6 @@ from services.annotation_import_service import (
 )
 from services.annotation_query import AnnotationAppNotFoundError, AnnotationNotFoundError
 from services.annotation_reply_service import AnnotationReplyJobNotFoundError
-from services.app.console_service import ConsoleResourceLookupError
 from services.errors.message import MessageNotExistsError
 
 
@@ -502,23 +499,6 @@ class AnnotationUpdateDeleteApi(Resource):
         return "", HTTPStatus.NO_CONTENT
 
 
-@contextmanager
-def _annotation_import_errors() -> Generator[None]:
-    try:
-        yield
-    except AnnotationAppNotFoundError as error:
-        raise NotFoundError("App not found") from error
-    except AnnotationImportJobNotFoundError as error:
-        raise NotFoundError("The job does not exist.") from error
-    except AnnotationImportLimitError as error:
-        raise AnnotationImportRateLimitError(str(error)) from error
-    except (AnnotationImportValidationError, ConsoleResourceLookupError):
-        raise
-    except Exception as error:
-        # Infrastructure ValueErrors must not become client-side invalid_param responses.
-        raise InternalServerError() from error
-
-
 @console_ns.route("/apps/<uuid:app_id>/annotations/batch-import")
 class AnnotationBatchImportApi(Resource):
     @error_responses(NoFileUploadedError, TooManyFilesError)
@@ -566,16 +546,22 @@ class AnnotationBatchImportApi(Resource):
         if file_size == 0:
             raise ValueError("The uploaded file is empty")
         try:
-            with _annotation_import_errors():
-                result = application_services().annotation_imports.import_csv(
-                    tenant_id=context.active_workspace_id,
-                    app_id=str(app_id),
-                    account_id=context.account_id,
-                    stream=file.stream,
-                )
+            result = application_services().annotation_imports.import_csv(
+                tenant_id=context.active_workspace_id,
+                app_id=str(app_id),
+                account_id=context.account_id,
+                stream=file.stream,
+            )
+        except AnnotationAppNotFoundError as exc:
+            raise NotFoundError("App not found") from exc
+        except AnnotationImportLimitError as exc:
+            raise AnnotationImportRateLimitError(str(exc)) from exc
         except AnnotationImportValidationError as exc:
             # Retain the existing import response for CSV and record-quota validation failures.
             return dump_response(AnnotationBatchImportResponse, {"error_msg": str(exc)}), HTTPStatus.OK
+        except Exception as exc:
+            # Infrastructure ValueErrors must not become client-side invalid_param responses.
+            raise InternalServerError() from exc
         return dump_response(AnnotationBatchImportResponse, result), HTTPStatus.OK
 
 
@@ -598,10 +584,16 @@ class AnnotationBatchImportStatusApi(Resource):
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
     def get(self, context: RequestContext, app_id: UUID, job_id: UUID) -> tuple[dict[str, object], HTTPStatus]:
-        with _annotation_import_errors():
+        try:
             result = application_services().annotation_imports.get_status(
                 tenant_id=context.active_workspace_id, app_id=str(app_id), job_id=str(job_id)
             )
+        except AnnotationAppNotFoundError as exc:
+            raise NotFoundError("App not found") from exc
+        except AnnotationImportJobNotFoundError as exc:
+            raise NotFoundError("The job does not exist.") from exc
+        except Exception as exc:
+            raise InternalServerError() from exc
         return dump_response(AnnotationJobStatusDetailResponse, result), HTTPStatus.OK
 
 
