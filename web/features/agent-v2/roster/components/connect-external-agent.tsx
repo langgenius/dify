@@ -4,7 +4,12 @@ import type {
   ExternalAgentCreatePayload,
   ExternalAgentVerificationResponse,
 } from '@dify/contracts/api/console/external-agents/types.gen'
-import type { DialogActions, DialogContentProps, DialogHandle } from '@langgenius/dify-ui/dialog'
+import type {
+  DialogActions,
+  DialogContentProps,
+  DialogProps,
+  DialogTriggerProps,
+} from '@langgenius/dify-ui/dialog'
 import type { RefObject } from 'react'
 import type { ExternalAgentConnectionDetails } from './external-agent-details-form'
 import type { ExternalConnectionSettings } from './external-connection-verification'
@@ -51,19 +56,38 @@ type CreateRecovery = {
   review: ExternalAgentVerificationResponse
 }
 
-export function ConnectExternalAgent() {
-  const router = useRouter()
-  const { identityScope } = useExternalConnectionIdentity()
+export function ConnectExternalAgentTrigger({
+  handle,
+  id,
+  disabled,
+}: Required<Pick<DialogTriggerProps, 'handle'>> & Pick<DialogTriggerProps, 'id' | 'disabled'>) {
+  const { t } = useTranslation(['agentRoster'])
+
   return (
-    <ConnectExternalAgentModal
-      key={identityScope}
+    <DialogTrigger
+      handle={handle}
+      id={id}
+      render={<Button variant="primary" disabled={disabled} />}
+    >
+      <span aria-hidden className="i-ri-add-line size-4" />
+      {t(($) => $['external.connect'])}
+    </DialogTrigger>
+  )
+}
+
+type ConnectExternalAgentProps = Required<Pick<DialogProps, 'handle'>>
+
+export function ConnectExternalAgent({ handle }: ConnectExternalAgentProps) {
+  const router = useRouter()
+  return (
+    <ConnectExternalAgentDialog
+      handle={handle}
       onConnected={(agentId) => router.push(getExternalAgentOverviewPath(agentId))}
     />
   )
 }
 
-type ConnectExternalAgentDialogProps = {
-  handle: DialogHandle
+type ConnectExternalAgentDialogProps = ConnectExternalAgentProps & {
   finalFocus?: DialogContentProps['finalFocus']
   onConnected: (agentId: string) => void
 }
@@ -77,8 +101,7 @@ function ConnectExternalAgentModal({
   handle,
   finalFocus,
   onConnected,
-}: Omit<ConnectExternalAgentDialogProps, 'handle'> & { handle?: DialogHandle }) {
-  const { t } = useTranslation(['agentRoster'])
+}: ConnectExternalAgentDialogProps) {
   const analytics = useExternalAgentConnectionAnalytics('create')
   const dialogActionsRef = useRef<DialogActions>(null)
   const endpointRef = useRef<HTMLInputElement>(null)
@@ -133,12 +156,6 @@ function ConnectExternalAgentModal({
         if (!open) create.reset()
       }}
     >
-      {!handle && (
-        <DialogTrigger render={<Button variant="primary" disabled={!executionEnabled} />}>
-          <span aria-hidden className="i-ri-add-line size-4" />
-          {t(($) => $['external.connect'])}
-        </DialogTrigger>
-      )}
       <DialogContent className="w-150" initialFocus={endpointRef} finalFocus={finalFocus}>
         <ConnectExternalAgentSession
           endpointRef={endpointRef}

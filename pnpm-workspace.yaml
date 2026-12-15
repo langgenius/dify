@@ -271,11 +271,14 @@ minimumReleaseAgeExclude:
   - '@vitest/*'
 optimisticRepeatInstall: true
 overrides:
+  '@hey-api/shared@0.5.0>cross-spawn': 7.1.2
   # Keep Streamdown's math renderer aligned with the application's KaTeX stylesheet.
   '@streamdown/math@1.0.4>katex': 0.19.1
   '@tsslint/cli>minimatch': 11.0.10
   '@tsslint/config>minimatch': 11.0.10
   '@tsslint/core>minimatch': 11.0.10
+  css-select@6.0.0>css-what: 8.1.0
+  engine.io-client@6.6.6>ws: 8.23.1
   eslint-plugin-no-barrel-files>minimatch: 11.0.10
   fflate@>=0.7.0 <0.7.5: 0.7.5
   # The ESM SVG importer uses the unchanged synchronous APIs; tools v5 removes extract-zip.
@@ -283,9 +286,11 @@ overrides:
   js-yaml@<=4.3.1: ^4.3.2
   # micromark math still declares vulnerable KaTeX 0.16; verify its HTML compiler separately.
   micromark-extension-math>katex: 0.19.1
+  miniflare@5.20261127.1-beta>ws: 8.23.1
   # PDF previews render in the browser and do not need PDF.js's native Node canvas.
   'pdfjs-dist@4.4.168>canvas:optional': '-'
   'rehype-katex@7.0.1>katex': 0.19.1
+  svgo@4.1.0>css-what: 8.1.0
   vite@*: 'catalog:'
   vitest@*: 'catalog:'
 packages:

@@ -27,6 +27,10 @@ export function FileDropHeroDemo() {
   const [files, setFiles] = React.useState<SelectedFile[]>([])
   const [skipped, setSkipped] = React.useState<{ event: Event; messages: string[] }>()
   const nextIdRef = React.useRef(0)
+  const hintId = React.useId()
+  const errorId = React.useId()
+  const hasSkipped = Boolean(skipped && skipped.messages.length > 0)
+  const describedBy = hasSkipped ? `${hintId} ${errorId}` : hintId
 
   const reportSkipped = (event: Event, messages: string[]) =>
     setSkipped((current) =>
@@ -65,16 +69,19 @@ export function FileDropHeroDemo() {
         <span aria-hidden="true" className="i-ri-upload-cloud-2-line size-6 text-text-tertiary" />
         <p className="system-sm-regular text-text-secondary">
           Drag documents here, or{' '}
-          <FileDropTrigger className="rounded-sm system-sm-medium text-text-accent hover:underline active:opacity-80">
+          <FileDropTrigger
+            aria-describedby={describedBy}
+            className="rounded-sm system-sm-medium text-text-accent hover:underline active:opacity-80"
+          >
             browse
           </FileDropTrigger>
         </p>
-        <p className="system-xs-regular text-text-tertiary">
+        <p id={hintId} className="system-xs-regular text-text-tertiary">
           PDF, Markdown, TXT or DOCX. Up to 5 files, 15 MB each.
         </p>
       </FileDrop>
-      {skipped && skipped.messages.length > 0 && (
-        <p role="alert" className="system-xs-regular text-text-destructive">
+      {hasSkipped && skipped && (
+        <p id={errorId} role="alert" className="system-xs-regular text-text-destructive">
           Skipped {skipped.messages.join(', ')}
         </p>
       )}
