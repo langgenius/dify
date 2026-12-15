@@ -149,6 +149,36 @@ def test_fix_app_site_missing_rolls_back_when_signal_fails(
     assert sqlite_session.query(Site).filter_by(app_id=app.id).first() is None
 
 
+def test_fix_app_site_missing_skips_app_when_tenant_has_no_accounts(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+) -> None:
+    tenant = _fix_app_site_missing_Tenant(name="Orphan workspace")
+    app = make_app(
+        app_id=str(uuid.uuid4()),
+        tenant_id=tenant.id,
+        name="Orphan Missing Site App",
+        mode=AppMode.CHAT,
+    )
+    sqlite_session.add_all([tenant, app])
+    sqlite_session.commit()
+    _bind_command_to_sqlite(monkeypatch, sqlite_session)
+
+    called = False
+
+    def unexpected_signal(_sender: App, **_kwargs: object) -> None:
+        nonlocal called
+        called = True
+
+    monkeypatch.setattr(system_commands.app_was_created, "send", unexpected_signal)
+
+    _run_fix_app_site_missing()
+
+    assert not called
+    sqlite_session.expire_all()
+    assert sqlite_session.query(Site).filter_by(app_id=app.id).first() is None
+
+
 def _seed_legacy_chat_app(
     session: Session,
     *,
