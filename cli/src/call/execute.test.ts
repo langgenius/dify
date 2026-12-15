@@ -1,8 +1,10 @@
 import type { TestWorld } from '@test/fixtures/kernel'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { Writable } from 'node:stream'
 import { testContext } from '@test/fixtures/kernel'
 import { afterEach, expect, it } from 'vite-plus/test'
+import { main } from '@/main'
 import { commands } from '@/plugins/commands'
 
 const worlds: TestWorld[] = []
@@ -181,6 +183,31 @@ it('a stale catalog is refreshed once and the op is retried', async () => {
   })
   worlds.push(w2)
   expect(await (await w2.ctx.get(commands)).run()).toBe(0)
+})
+
+// spec: cli-operation-output/stream-output-failure
+it.each([
+  ['ENOSPC', 1, { error: { code: 'unknown', message: 'ENOSPC' } }],
+  ['EPIPE', 0, null],
+])('handles %s while writing a streamed event', async (code, expectedExit, expectedError) => {
+  const args = [
+    'run',
+    'console_app',
+    'workflow',
+    '--input',
+    '{"app_id":"app-2","inputs":{}}',
+    '--stream',
+  ]
+  const w = await world(args)
+  w.io.out = new Writable({
+    write(_chunk, _encoding, callback) {
+      callback(Object.assign(new Error(code), { code }))
+    },
+  }).on('error', () => {})
+
+  const exit = await main(args, w.overrides)
+  expect(exit).toBe(expectedExit)
+  expect(JSON.parse(w.io.errBuf() || 'null')).toEqual(expectedError)
 })
 
 it('a stream that dies mid-run folds as incomplete, exit 0, with one stderr notice', async () => {

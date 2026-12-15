@@ -56,6 +56,12 @@ For `sse` operations the CLI SHALL either print each event as one JSON line with
 - **GIVEN** an sse operation run with `--stream`
 - **THEN** every event prints as one JSON line as it arrives with embedded newlines flattened; `--only <event>` keeps only the named event types, is repeatable, and requires `--stream`
 
+#### Scenario: Stream output failure
+
+- **GIVEN** an operation running with `--stream`
+- **WHEN** writing an event to stdout fails because the destination is full
+- **THEN** the CLI reports the write error on stderr and exits with code 1. A reader closing the pipe early still ends the run successfully.
+
 #### Scenario: Folded result shape
 
 - **GIVEN** any sse operation run without `--stream`
