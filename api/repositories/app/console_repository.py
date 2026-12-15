@@ -50,7 +50,7 @@ from models.workflow import Workflow
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import load_app_parameter_config
-from repositories.app_quota_repository import create_app_record
+from repositories.app_quota_repository import backfill_deleted_app_slot, create_app_record, releases_available_slot
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.tag_repository import TagRepository
 from repositories.workflow.draft_variable_repository import find_draft_workflow_id
@@ -78,6 +78,7 @@ from services.entities.app_entities import (
     AppChange,
     AppCreationSettings,
     AppDeletion,
+    AppDeletionQuota,
     AppEvent,
     AppFieldChanges,
     AppListBaseParams,
@@ -119,14 +120,15 @@ class StageTargetEvaluationCleanup(Protocol):
         ...
 
 
-def find_console_app(session: Session, *, workspace_id: str, app_id: str) -> App | None:
-    """Shared normal-app lookup, including the hidden workflow backing-app gate."""
+def find_console_app(session: Session, *, workspace_id: str, app_id: str, include_disabled: bool = False) -> App | None:
+    """Find a visible workspace App. Only deletion may include disabled Apps; hidden workflow Apps stay hidden."""
+    statuses = (AppStatus.NORMAL, AppStatus.DISABLED) if include_disabled else (AppStatus.NORMAL,)
     app = session.scalar(
         select(App)
         .where(
             App.id == app_id,
             App.tenant_id == workspace_id,
-            App.status == AppStatus.NORMAL,
+            App.status.in_(statuses),
         )
         .limit(1)
     )
@@ -137,8 +139,13 @@ def find_console_app(session: Session, *, workspace_id: str, app_id: str) -> App
     return app
 
 
-def require_console_app(session: Session, context: RequestContext, app_id: str) -> App:
-    app = find_console_app(session, workspace_id=context.active_workspace_id, app_id=app_id)
+def require_console_app(
+    session: Session, context: RequestContext, app_id: str, *, include_disabled: bool = False
+) -> App:
+    """Resolve an admitted workspace App or raise not found, preserving the normal-only default."""
+    app = find_console_app(
+        session, workspace_id=context.active_workspace_id, app_id=app_id, include_disabled=include_disabled
+    )
     if app is None:
         raise ConsoleAppNotFoundError("App not found")
     return app
@@ -1448,8 +1455,12 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         account_id: str | None,
         session: Session,
         stage_evaluation_cleanup: StageTargetEvaluationCleanup,
+        quota: AppDeletionQuota | None,
     ) -> AppDeletion:
-        """Stage App deletion, evaluation cleanup and resource retirement together.
+        """Stage deletion, cleanup and at most one replacement together.
+
+        A quota requires the workspace lock before target lookup. None skips replacement
+        for non-Cloud and compensation. A failed restoration aborts the transaction.
 
         Preconditions: app belongs to the admitted tenant's write transaction
         and the caller supplies its evaluation cleanup adapter. Postconditions:
@@ -1469,6 +1480,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
+        released = releases_available_slot(app, backing_agent)
         if backing_agent is not None:
             stage_evaluation_cleanup(
                 session=session,
@@ -1552,6 +1564,8 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             else []
         )
         retired_workspace_ids = resources.retire_all_for_app(tenant_id=app.tenant_id, app_id=app.id)
+        if released and quota is not None:
+            backfill_deleted_app_slot(session, tenant_id=app.tenant_id, quota=quota)
         return AppDeletion(
             app=app_event,
             workflow_agent_ids=workflow_agent_ids,

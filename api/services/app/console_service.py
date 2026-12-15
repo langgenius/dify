@@ -199,7 +199,9 @@ class AppLifecycle(Protocol):
 
     def create_draft(self, context: RequestContext, app_id: str) -> None: ...
 
-    def delete(self, context: RequestContext, app_id: str) -> AppDeletion: ...
+    def delete(self, context: RequestContext, app_id: str, *, backfill: bool) -> AppDeletion:
+        """Delete atomically and return cleanup details. Only user deletions can replace capacity."""
+        ...
 
     def prepare_creation(self, context: RequestContext, params: CreateAppParams) -> AppCreationSettings: ...
 
@@ -371,7 +373,7 @@ class ConsoleAppService:
     def _discard_imported_apps(self, context: RequestContext, app_ids: list[str]) -> None:
         for app_id in reversed(app_ids):
             try:
-                self.delete(context, app_id)
+                self._delete(context, app_id, backfill=False)
             except Exception:
                 logger.exception("Failed to delete App %s left by a failed package import", app_id)
 
@@ -471,7 +473,7 @@ class ConsoleAppService:
         try:
             self._lifecycle.create_draft(context, app.id)
         except Exception:
-            self.delete(context, app.id)
+            self._delete(context, app.id, backfill=False)
             raise
         return app
 
@@ -510,7 +512,12 @@ class ConsoleAppService:
         return result.app
 
     def delete(self, context: RequestContext, app_id: str) -> None:
-        deleted = self._lifecycle.delete(context, app_id)
+        """Delete an authorized App and allow replacement of one available Cloud slot."""
+        self._delete(context, app_id, backfill=True)
+
+    def _delete(self, context: RequestContext, app_id: str, *, backfill: bool) -> None:
+        """Publish cleanup for both user deletions and compensation only after a successful commit."""
+        deleted = self._lifecycle.delete(context, app_id, backfill=backfill)
         self._lifecycle.deleted(context, deleted)
 
     def set_starred(self, context: RequestContext, app_id: str, starred: bool) -> None:

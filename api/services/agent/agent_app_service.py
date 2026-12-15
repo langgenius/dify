@@ -20,6 +20,7 @@ from services.agent.agent_config_contracts import AgentConfigSelection
 from services.entities.app_entities import (
     AppCreationSettings,
     AppDeletion,
+    AppDeletionQuota,
     AppListParams,
     AppRecord,
     CreateAppParams,
@@ -107,8 +108,8 @@ class AgentApiAccessService:
 class AgentAppDeletionStore(Protocol):
     """Persist deletion of a tenant-owned Agent App."""
 
-    def delete_agent(self, context: RequestContext, agent_id: str) -> AppDeletion:
-        """Commit the Agent App deletion or raise AgentAppNotFoundError."""
+    def delete_agent(self, context: RequestContext, agent_id: str, *, quota: AppDeletionQuota | None) -> AppDeletion:
+        """Commit deletion and optional Cloud backfill or raise AgentAppNotFoundError for an absent target."""
         ...
 
 
@@ -120,13 +121,16 @@ class AgentAppDeletionService:
         *,
         store: AgentAppDeletionStore,
         notify_deleted: Callable[[RequestContext, AppDeletion], None],
+        resolve_quota: Callable[[str], AppDeletionQuota | None],
     ) -> None:
         self._store = store
         self._notify_deleted = notify_deleted
+        self._resolve_quota = resolve_quota
 
     def delete(self, context: RequestContext, agent_id: str) -> None:
-        """Delete the admitted workspace's Agent App, then publish its cleanup."""
-        deleted = self._store.delete_agent(context, agent_id)
+        """Resolve quota before the write. Publish cleanup only if deletion and any replacement commit."""
+        quota = self._resolve_quota(context.active_workspace_id)
+        deleted = self._store.delete_agent(context, agent_id, quota=quota)
         self._notify_deleted(context, deleted)
 
 

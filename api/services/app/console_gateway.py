@@ -34,6 +34,7 @@ from repositories.app.console_repository import (
     require_console_app,
 )
 from repositories.app.response import app_record
+from repositories.app_quota_repository import lock_tenant_app_quota
 from services.agent.agent_app_contracts import AgentAppDetail
 from services.agent.errors import AgentNameConflictError
 from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
@@ -664,11 +665,21 @@ class AppLifecycleGateway(AppLifecycle):
                 return
 
     @override
-    def delete(self, context: RequestContext, app_id: str) -> AppDeletion:
+    def delete(self, context: RequestContext, app_id: str, *, backfill: bool = True) -> AppDeletion:
+        """Delete a visible App and optionally replace its slot. Return cleanup only after commit.
+
+        Resolve Billing before opening the transaction. Failed creation cleanup does
+        not release a user slot and must not depend on Billing availability.
+        """
+        tenant_id = context.active_workspace_id
+        quota = AppQuotaService.resolve_deletion_quota(tenant_id) if backfill else None
         with self._session_factory.begin() as session:
-            app = require_console_app(session, context, app_id)
+            if quota is not None:
+                lock_tenant_app_quota(session, tenant_id=tenant_id)
+            app = require_console_app(session, context, app_id, include_disabled=True)
             return ConsoleAppRepository.delete_app_record(
                 app,
+                quota=quota,
                 account_id=context.account_id,
                 session=session,
                 stage_evaluation_cleanup=self._stage_evaluation_cleanup,

@@ -97,7 +97,7 @@ from repositories.app.console_repository import (
     find_console_app,
 )
 from repositories.app.response import app_record
-from repositories.app_quota_repository import create_app_record
+from repositories.app_quota_repository import create_app_record, lock_tenant_app_quota
 from repositories.file.upload_file_repository import (
     lock_added_upload_file_references,
     lock_and_validate_owned_upload_files_in_session,
@@ -163,6 +163,7 @@ from services.audio_types import AudioAppRef
 from services.entities.app_entities import (
     AppCreationSettings,
     AppDeletion,
+    AppDeletionQuota,
     AppListParams,
     AppRecord,
     AppUpdateArguments,
@@ -626,9 +627,15 @@ class AgentAppRepository:
         ).all()
         return sorted({str(app_id) for app_id in app_ids if app_id})
 
-    def delete_agent(self, context: RequestContext, agent_id: str) -> AppDeletion:
-        """Resolve and delete an active roster Agent App in one transaction."""
+    def delete_agent(self, context: RequestContext, agent_id: str, *, quota: AppDeletionQuota | None) -> AppDeletion:
+        """Delete a non-archived Roster Agent App in its workspace or raise if absent.
+
+        Cloud supplies the quota lookup result. Lock before reading the Agent so a concurrent
+        plan change cannot alter its status between lookup and archival.
+        """
         with self._session_factory.begin() as session:
+            if quota is not None:
+                lock_tenant_app_quota(session, tenant_id=context.active_workspace_id)
             app = self._resolve_roster_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
             ResourceAccessTokenCleanupRepository(session=session).delete_resource_relations(
                 tenant_id=context.active_workspace_id,
@@ -637,6 +644,7 @@ class AgentAppRepository:
             )
             return ConsoleAppRepository.delete_app_record(
                 app,
+                quota=quota,
                 account_id=context.account_id,
                 session=session,
                 stage_evaluation_cleanup=self._stage_evaluation_cleanup,
