@@ -154,6 +154,12 @@ A connection SHALL be given between 1 and 100 knowledge bases, each of which the
 - **THEN** it is refused with `sign_in_limit_reached`, and the page names the limit and links to where signed-in agents are disconnected
 - **AND** allowing one of the 50 agents again still works, because it replaces that agent's connection
 
+#### Scenario: Agents approved together at the limit
+
+- **GIVEN** a member with 49 agents signed in, who allowed two more agents before either finished signing in
+- **WHEN** both agents redeem their authorization codes
+- **THEN** the first is signed in, and the second is refused with `invalid_grant` and stores nothing, so the member never holds more than 50
+
 ### Requirement: Replace the earlier connection when the same agent authorizes again
 
 By design, when a member authorizes the same agent client again in the same workspace, the new authorization SHALL replace the earlier connection of that member, agent and workspace: the earlier connection and its tokens stop working when the new one is issued, and only the new one is listed, with the newly chosen knowledge bases. Connections of the same agent in another workspace, connections of other agents, and personal tokens SHALL be unaffected.

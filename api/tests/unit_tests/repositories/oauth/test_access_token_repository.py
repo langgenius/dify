@@ -205,6 +205,32 @@ def test_an_expired_row_is_revoked_and_cached_as_invalid(sqlite_session_factory:
     assert redis.sent[-1] == ("SETEX", KEY, NEGATIVE_TTL_SECONDS, "invalid")
 
 
+def test_a_stale_expiry_never_retires_the_token_a_refresh_just_rotated_in(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lookup reads the expired bearer; a refresh rotates the row before the lookup retires it."""
+    token_id = _seed(sqlite_session_factory, expires_at=datetime.now(UTC) - timedelta(seconds=1))
+    fresh_expiry = datetime.now(UTC) + timedelta(hours=1)
+    retire = SQLAlchemyOAuthAccessTokenRepository._hard_expire
+
+    def refresh_first(
+        repo: SQLAlchemyOAuthAccessTokenRepository, session: Session, row_id: str, token_hash: str
+    ) -> None:
+        with sqlite_session_factory.begin() as other:
+            rotated = other.get_one(OAuthAccessToken, row_id)
+            rotated.token_hash = "rotated-hash"
+            rotated.expires_at = fresh_expiry
+        retire(repo, session, row_id, token_hash)
+
+    monkeypatch.setattr(SQLAlchemyOAuthAccessTokenRepository, "_hard_expire", refresh_first)
+
+    assert _lookup(sqlite_session_factory).find_live(TOKEN_HASH) is None
+
+    with sqlite_session_factory() as session:
+        row = session.get_one(OAuthAccessToken, token_id)
+        assert (row.token_hash, row.revoked_at) == ("rotated-hash", None)
+
+
 @pytest.mark.parametrize(
     "ended",
     [

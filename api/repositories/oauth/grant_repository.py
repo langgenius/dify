@@ -29,9 +29,9 @@ from services.authorization_server.ports import (
     GrantRepository,
     NewGrant,
     OAuthConnection,
-    RefreshRefusal,
     RefreshRotation,
     StoredSecret,
+    TokenRefusal,
 )
 
 logger = logging.getLogger(__name__)
@@ -55,11 +55,49 @@ def _other_sign_in(*, tenant_id: str | None, client_ref: str | None) -> sa.Colum
     return sa.or_(OAuthGrant.tenant_id.is_distinct_from(tenant_id), OAuthGrant.client_ref.is_distinct_from(client_ref))
 
 
+def _count_other_sign_ins(
+    session: Session,
+    *,
+    spec: ResourceSpec,
+    account_id: str,
+    tenant_id: str | None,
+    client_ref: str | None,
+    now: datetime,
+) -> int:
+    """The account's live OAuth sign-ins on ``spec`` at ``now``, in the caller's transaction, leaving out those a
+    new sign-in of ``client_ref`` with this workspace reach (``tenant_id``, None for every workspace) replaces."""
+    return (
+        session.scalar(
+            sa.select(sa.func.count())
+            .select_from(OAuthGrant)
+            .where(
+                OAuthGrant.resource.in_(spec.paths),
+                OAuthGrant.account_id == account_id,
+                OAuthGrant.kind == GrantKind.OAUTH,
+                _other_sign_in(tenant_id=tenant_id, client_ref=client_ref),
+                live_grant(now),
+            )
+        )
+        or 0
+    )
+
+
 class GrantRevocation(NamedTuple):
     """What ending a grant changed, for the caller's cache invalidation and audit trail."""
 
     newly_revoked: bool
     token_hashes: tuple[str, ...]
+
+
+def lock_grant(session: Session, grant_id: str) -> OAuthGrant | None:
+    """Lock a grant's row for the caller's transaction, before any of its bearer or refresh token rows.
+
+    Every write that touches more than one of a grant's rows starts here (or with an update of the
+    grant row, which takes the same lock), so such writers of one grant queue on its row instead of
+    each holding a row the other needs. A single-row compare-and-set, such as expiring one bearer row,
+    takes no other lock and needs none. For the repositories of this package only.
+    """
+    return session.scalar(sa.select(OAuthGrant).where(OAuthGrant.id == grant_id).with_for_update())
 
 
 def revoke_grant_rows(session: Session, grant_id: str, *, revoked_at: datetime) -> GrantRevocation:
@@ -118,9 +156,20 @@ class SQLAlchemyGrantRepository(GrantRepository):
         self._now = clock
 
     @override
-    def connect(self, connection: OAuthConnection) -> tuple[str, ...]:
+    def connect(self, connection: OAuthConnection) -> tuple[str, ...] | TokenRefusal:
         grant = connection.grant
         with self._sessions.begin() as session:
+            session.execute(sa.select(Account.id).where(Account.id == grant.account_id).with_for_update())
+            others = _count_other_sign_ins(
+                session,
+                spec=connection.spec,
+                account_id=grant.account_id,
+                tenant_id=grant.tenant_id,
+                client_ref=grant.client_ref,
+                now=connection.used_at,
+            )
+            if others >= connection.sign_in_limit:
+                return TokenRefusal.SIGN_IN_LIMIT_REACHED
             previous = session.scalars(
                 sa.select(OAuthGrant.id).where(
                     OAuthGrant.resource.in_(connection.spec.paths),
@@ -151,19 +200,8 @@ class SQLAlchemyGrantRepository(GrantRepository):
         self, *, spec: ResourceSpec, account_id: str, tenant_id: str | None, client_ref: str, now: datetime
     ) -> int:
         with self._sessions() as session:
-            return (
-                session.scalar(
-                    sa.select(sa.func.count())
-                    .select_from(OAuthGrant)
-                    .where(
-                        OAuthGrant.resource.in_(spec.paths),
-                        OAuthGrant.account_id == account_id,
-                        OAuthGrant.kind == GrantKind.OAUTH,
-                        _other_sign_in(tenant_id=tenant_id, client_ref=client_ref),
-                        live_grant(now),
-                    )
-                )
-                or 0
+            return _count_other_sign_ins(
+                session, spec=spec, account_id=account_id, tenant_id=tenant_id, client_ref=client_ref, now=now
             )
 
     @override
@@ -182,16 +220,25 @@ class SQLAlchemyGrantRepository(GrantRepository):
             )
 
     @override
-    def rotate_refresh(self, rotation: RefreshRotation) -> str | RefreshRefusal:
+    def rotate_refresh(self, rotation: RefreshRotation) -> str | TokenRefusal:
         with self._sessions.begin() as session:
-            row = session.scalar(
-                sa.select(OAuthRefreshToken)
-                .where(OAuthRefreshToken.token_hash == rotation.token_hash)
-                .with_for_update()
+            grant_id = session.scalar(
+                sa.select(OAuthRefreshToken.grant_id).where(OAuthRefreshToken.token_hash == rotation.token_hash)
             )
-            grant = session.get(OAuthGrant, row.grant_id) if row else None
+            grant = lock_grant(session, grant_id) if grant_id else None
+            # Read again under the grant's lock: a refresh or a revocation that held it first may have
+            # rotated or deleted the token since.
+            row = (
+                session.scalar(
+                    sa.select(OAuthRefreshToken)
+                    .where(OAuthRefreshToken.token_hash == rotation.token_hash)
+                    .with_for_update()
+                )
+                if grant
+                else None
+            )
             if row is None or grant is None or grant.revoked_at is not None:
-                return RefreshRefusal.INVALID
+                return TokenRefusal.INVALID
             refusal = self._refresh_refusal(session, rotation, row, grant)
             if refusal is not None:
                 return refusal
@@ -209,18 +256,18 @@ class SQLAlchemyGrantRepository(GrantRepository):
 
     def _refresh_refusal(
         self, session: Session, rotation: RefreshRotation, row: OAuthRefreshToken, grant: OAuthGrant
-    ) -> RefreshRefusal | None:
+    ) -> TokenRefusal | None:
         client = session.get(OAuthClient, grant.client_ref) if grant.client_ref else None
         if client is None or rotation.client_id != client.client_id:
-            return RefreshRefusal.OTHER_CLIENT
+            return TokenRefusal.OTHER_CLIENT
         if row.rotated_at is not None:
             # Refresh tokens rotate: a second use means a copy leaked. End the whole connection.
             self._revoke(session, rotation.spec, grant.id, reason=RevocationReason.REFRESH_TOKEN_REUSED)
-            return RefreshRefusal.REUSED
+            return TokenRefusal.REUSED
         if ensure_aware_utc(row.expires_at) <= rotation.now or not _member_active(session, grant):
-            return RefreshRefusal.NO_LONGER_VALID
+            return TokenRefusal.NO_LONGER_VALID
         if not rotation.names_resource:
-            return RefreshRefusal.WRONG_RESOURCE
+            return TokenRefusal.WRONG_RESOURCE
         return None
 
     @override

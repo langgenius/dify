@@ -63,9 +63,9 @@ from services.authorization_server.ports import (
     GrantRepository,
     NewGrant,
     OAuthConnection,
-    RefreshRefusal,
     RefreshRotation,
     StoredSecret,
+    TokenRefusal,
     WorkspaceNames,
 )
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
@@ -294,8 +294,13 @@ class AuthorizationServer:
                 access=tokens.access,
                 refresh=tokens.refresh,
                 used_at=now,
+                sign_in_limit=MAX_SIGN_INS_PER_SERVER,
             )
         )
+        if isinstance(previous, TokenRefusal):
+            # Consent let it through, but sign-ins approved at the same time filled the account first.
+            self._codes.release(code_ref)
+            raise previous.oauth_error()
         entry.store_limits(self._grants, grant_id=grant_id, tenant_id=payload["tenant_id"], limits=payload["limits"])
         self._grants.revoke(previous, resources=(entry.spec,), reason=RevocationReason.REPLACED)
         if self._codes.was_replayed(code_ref):
@@ -333,7 +338,7 @@ class AuthorizationServer:
         path = self._grants.refresh_token_resource(token_hash)
         entry = self._resources.by_path(path) if path else None
         if entry is None:
-            raise RefreshRefusal.INVALID.oauth_error()
+            raise TokenRefusal.INVALID.oauth_error()
         if not entry.policy.enabled():
             raise _unavailable()
         now = self._now()
@@ -349,7 +354,7 @@ class AuthorizationServer:
                 now=now,
             )
         )
-        if isinstance(outcome, RefreshRefusal):
+        if isinstance(outcome, TokenRefusal):
             raise outcome.oauth_error()
         return tokens.issued(outcome)
 

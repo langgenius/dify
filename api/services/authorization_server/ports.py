@@ -58,6 +58,8 @@ class OAuthConnection:
     refresh: StoredSecret
     # When the client completed the sign-in.
     used_at: datetime
+    # The most live sign-ins the account may hold on the resource, leaving out those this one replaces.
+    sign_in_limit: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,14 +76,18 @@ class RefreshRotation:
     now: datetime
 
 
-class RefreshRefusal(Enum):
-    """Why a refresh token was not rotated, with the RFC 6749 error it is answered with."""
+class TokenRefusal(Enum):
+    """Why the token endpoint issued nothing, with the RFC 6749 error it is answered with."""
 
     INVALID = (OAuthErrorCode.INVALID_GRANT, "The refresh token is invalid")
     OTHER_CLIENT = (OAuthErrorCode.INVALID_GRANT, "The refresh token belongs to another client")
     REUSED = (OAuthErrorCode.INVALID_GRANT, "The refresh token was already used")
     NO_LONGER_VALID = (OAuthErrorCode.INVALID_GRANT, "The refresh token is no longer valid")
     WRONG_RESOURCE = (OAuthErrorCode.INVALID_TARGET, "resource does not match the authorization")
+    SIGN_IN_LIMIT_REACHED = (
+        OAuthErrorCode.INVALID_GRANT,
+        "The account has the most sign-ins this MCP server allows; disconnect one and sign in again",
+    )
 
     def __init__(self, code: OAuthErrorCode, message: str) -> None:
         self.code = code
@@ -100,9 +106,15 @@ class GrantRepository(Protocol):
     ``resources`` limits an operation to grants stored under one of their paths or aliases.
 
     Concurrency:
-    - ``rotate_refresh`` locks the refresh token row for the whole transaction, so concurrent
-      requests presenting one token run one after another: exactly one rotates it, and every later
-      one finds it rotated and ends the grant (reuse detection).
+    - ``connect`` locks the account's row for its whole transaction, so an account's sign-ins are
+      stored one after another: each counts the account's sign-ins and reads the grants it replaces
+      after every earlier one committed, and two of them can neither pass the limit together nor
+      both stay live for one client and reach.
+    - Every write to a grant's rows locks the grant row first, then its bearer and refresh token
+      rows, so two writers of one grant queue instead of deadlocking.
+    - ``rotate_refresh`` locks the grant and then the refresh token row for the whole transaction,
+      so concurrent requests presenting one token run one after another: exactly one rotates it,
+      and every later one finds it rotated and ends the grant (reuse detection).
     - ``revoke_owned`` locks the grant row, so of two concurrent disconnects one ends the grant
       and the other finds it ended.
     - Bearer rows are upserted under a lock on the grant's row in ``oauth_access_tokens``. A
@@ -111,8 +123,10 @@ class GrantRepository(Protocol):
     - Revocation is a conditional write (``revoked_at IS NULL``), so only the first one is audited.
     """
 
-    def connect(self, connection: OAuthConnection) -> tuple[str, ...]:
-        """Store the grant with its tokens and mark its client used.
+    def connect(self, connection: OAuthConnection) -> tuple[str, ...] | TokenRefusal:
+        """Store the grant with its tokens and mark its client used, unless the account already holds
+        ``connection.sign_in_limit`` other live sign-ins on the resource (``SIGN_IN_LIMIT_REACHED``,
+        nothing stored).
 
         Returns the earlier live grants of the same account, workspace reach, client and resource,
         which the new grant replaces once its limits are stored; the caller ends them.
@@ -134,7 +148,7 @@ class GrantRepository(Protocol):
         """The resource path of the grant a refresh token belongs to, read without a lock; never changes."""
         ...
 
-    def rotate_refresh(self, rotation: RefreshRotation) -> str | RefreshRefusal:
+    def rotate_refresh(self, rotation: RefreshRotation) -> str | TokenRefusal:
         """Rotate a refresh token and the grant's bearer under the refresh token's row lock; returns the grant's scope.
 
         Checked in this order, each on the locked row: the token and a live grant exist, the

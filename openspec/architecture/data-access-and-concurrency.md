@@ -145,7 +145,8 @@ write that treats zero affected rows as a conflict; a row lock (`FOR UPDATE`) or
 held across both, with the state re-read after the lock is taken. A one-time value (authorisation
 code, OAuth state, proxy context) is consumed with a single atomic operation (`GETDEL`,
 `SET … NX`), never read and then deleted. Reads made before the lock are advisory. The port's
-documentation names the mechanism.
+documentation names the mechanism. Writers that lock several rows of one aggregate (a grant, its
+bearer row and its refresh tokens) lock its root row first, so they queue instead of deadlocking.
 
 **Why.** Check-then-write across two statements lets two requests both pass: a one-time code is
 redeemed twice, a revoked record is written to again, a per-tenant limit is exceeded.
@@ -171,7 +172,13 @@ redeemed twice, a revoked record is written to again, a per-tenant limit is exce
 `api/tests/unit_tests/services/knowledge_agent/test_access_edges.py` ›
 `test_a_connection_revoked_while_its_bases_are_being_checked_is_not_written_to`;
 `api/tests/unit_tests/services/tools/test_builtin_tools_manage_service.py` ›
-`test_checks_count_limit_inside_lock`; CI workflow
+`test_checks_count_limit_inside_lock`;
+`api/tests/unit_tests/services/authorization_server/test_authorization.py` ›
+`test_agents_approved_before_either_signed_in_cannot_pass_the_limit`;
+`api/tests/unit_tests/repositories/oauth/test_access_token_repository.py` ›
+`test_a_stale_expiry_never_retires_the_token_a_refresh_just_rotated_in`;
+`api/tests/unit_tests/repositories/oauth/test_grant_repository.py` ›
+`test_every_write_of_a_grant_takes_the_grant_row_first`; CI workflow
 `.github/workflows/mysql-transaction-tests.yml`.
 
 ### DIFY-DATA-06 — Serialise first-time creation of shared state, and tell the loser to retry

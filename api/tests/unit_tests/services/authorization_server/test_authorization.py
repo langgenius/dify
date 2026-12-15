@@ -144,6 +144,23 @@ def test_a_member_at_the_sign_in_limit_is_refused_a_new_agent(world: World) -> N
     assert refused.value.details == {"limit": 2}
 
 
+# spec: knowledge-agent-access/agents-approved-together-at-the-limit
+@pytest.mark.usefixtures("two_sign_ins")
+def test_agents_approved_before_either_signed_in_cannot_pass_the_limit(world: World) -> None:
+    exchange(world, authorize(world, client_id=register(world, "Claude Code"), resource=OPENAPI_URL))
+    cursor = authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL)
+    codex = authorize(world, client_id=register(world, "Codex"), resource=OPENAPI_URL)
+
+    exchange(world, cursor)
+    with pytest.raises(OAuthError) as refused:
+        exchange(world, codex)
+
+    assert refused.value.code == "invalid_grant"
+    with world.sessions() as session:
+        names = session.scalars(select(OAuthGrant.name).where(OAuthGrant.revoked_at.is_(None))).all()
+    assert sorted(names) == ["Claude Code", "Cursor"]
+
+
 # spec: knowledge-agent-access/too-many-signed-in-agents
 @pytest.mark.usefixtures("two_sign_ins")
 def test_signing_in_the_same_agent_again_at_the_limit_replaces_it(world: World) -> None:

@@ -23,7 +23,7 @@ from typing_extensions import TypedDict
 
 from libs.datetime_utils import ensure_aware_utc, utc_now
 from models.oauth import OAuthAccessToken, OAuthGrant
-from repositories.oauth.grant_repository import live_grant, revoke_grant_rows
+from repositories.oauth.grant_repository import live_grant, lock_grant, revoke_grant_rows
 from repositories.oauth.token_cache import TOKEN_CACHE_KEY_FMT, TokenCacheClient
 from services.account_ports import AccountSessionRepository
 from services.authorization_server.contracts import StoredGrant, StoredToken, TokenLookup
@@ -125,17 +125,17 @@ class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository
             return
         now = self._now()
         with self._sessions.begin() as session:
+            # The grant's row before its bearer row, the order every writer of a grant keeps.
+            if grant_id is not None:
+                session.execute(
+                    sa.update(OAuthGrant)
+                    .where(OAuthGrant.id == grant_id)
+                    .values(last_used_at=now)
+                    .execution_options(synchronize_session=False)
+                )
             session.execute(
                 sa.update(OAuthAccessToken)
                 .where(OAuthAccessToken.id == token_id)
-                .values(last_used_at=now)
-                .execution_options(synchronize_session=False)
-            )
-            if grant_id is None:
-                return
-            session.execute(
-                sa.update(OAuthGrant)
-                .where(OAuthGrant.id == grant_id)
                 .values(last_used_at=now)
                 .execution_options(synchronize_session=False)
             )
@@ -192,6 +192,10 @@ class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository
         revoked_at: datetime,
     ) -> AccountSessionRevocation:
         with self._sessions.begin() as session:
+            # A row's grant never changes, so it is read before any lock to take the grant's lock first.
+            grant_id = session.scalar(sa.select(OAuthAccessToken.grant_id).where(OAuthAccessToken.id == token_id))
+            if grant_id is not None:
+                lock_grant(session, grant_id)
             row = session.execute(
                 sa.select(
                     OAuthAccessToken.account_id,
@@ -253,10 +257,18 @@ class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository
             )
 
     def _hard_expire(self, session: Session, row_id: str, token_hash: str) -> None:
-        """Atomic CAS: only the worker that flips revoked_at emits audit; replays are idempotent."""
+        """Atomic CAS: only the worker that flips revoked_at emits audit; replays are idempotent.
+
+        It matches the hash it read too: a grant's bearer row is rotated in place, so a refresh that commits
+        between the read and this update leaves a new, live token that no stale read may retire.
+        """
         result = session.execute(
             sa.update(OAuthAccessToken)
-            .where(OAuthAccessToken.id == row_id, OAuthAccessToken.revoked_at.is_(None))
+            .where(
+                OAuthAccessToken.id == row_id,
+                OAuthAccessToken.token_hash == token_hash,
+                OAuthAccessToken.revoked_at.is_(None),
+            )
             .values(revoked_at=utc_now(), token_hash=None)
         )
         session.commit()
