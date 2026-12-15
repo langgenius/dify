@@ -115,7 +115,7 @@ function AgentRosterPlaceholderState({
             {description && <p>{description}</p>}
           </div>
           {action && (
-            <Button size="small" variant="secondary" onClick={action.onClick}>
+            <Button size="sm" variant="secondary" onClick={action.onClick}>
               {action.label}
             </Button>
           )}
@@ -496,7 +496,7 @@ export function AgentRosterList({
             role="alert"
           >
             <span>{t(($) => $['roster.loadingError'], { ns: 'agentRoster' })}</span>
-            <Button size="small" variant="secondary" onClick={state.footer.onRetry}>
+            <Button size="sm" variant="secondary" onClick={state.footer.onRetry}>
               {tCommon(($) => $['operation.retry'])}
             </Button>
           </div>

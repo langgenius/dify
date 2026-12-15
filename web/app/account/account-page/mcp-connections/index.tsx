@@ -110,7 +110,7 @@ export default function McpConnections() {
                       payload={connection}
                       render={
                         <Button
-                          size="small"
+                          size="sm"
                           tone="destructive"
                           aria-label={t(($) => $['mcpServer.disconnectLabel'], {
                             name: connection.name,

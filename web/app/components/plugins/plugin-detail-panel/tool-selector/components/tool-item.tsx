@@ -152,7 +152,7 @@ export function ToolItem({
       {!isError && !uninstalled && !versionMismatch && noAuth && (
         <PopoverTrigger
           render={
-            <Button className="relative z-10" variant="secondary" size="small">
+            <Button className="relative z-10" variant="secondary" size="sm">
               {t(($) => $.notAuthorized, { ns: 'tools' })}
               <StatusDot status="warning" />
             </Button>
@@ -162,7 +162,7 @@ export function ToolItem({
       {!isError && !uninstalled && !versionMismatch && authRemoved && (
         <PopoverTrigger
           render={
-            <Button className="relative z-10" variant="secondary" size="small">
+            <Button className="relative z-10" variant="secondary" size="sm">
               {t(($) => $['auth.authRemoved'], { ns: 'plugin' })}
               <StatusDot status="error" />
             </Button>
@@ -193,7 +193,7 @@ export function ToolItem({
       {!isError && uninstalled && installInfo && (
         <div className="relative z-10">
           <InstallPluginButton
-            size="small"
+            size="sm"
             uniqueIdentifier={installInfo}
             onSuccess={() => {
               onInstall?.()

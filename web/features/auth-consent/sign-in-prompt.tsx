@@ -18,7 +18,7 @@ export function SignInPrompt({ returnUrl, label, children }: Props) {
     <div className="flex flex-col gap-2">
       <Link
         href={`/signin?redirect_url=${encodeURIComponent(returnUrl)}`}
-        className={cn(buttonVariants({ variant: 'primary', size: 'large' }), 'w-full')}
+        className={cn(buttonVariants({ variant: 'primary', size: 'lg' }), 'w-full')}
         onClick={() => setPostLoginRedirect(returnUrl)}
       >
         {label}

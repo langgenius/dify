@@ -17,7 +17,7 @@ export function ConsentActions({ allowLabel, onAllow, onCancel, pending, allowDi
     <div className="flex flex-col gap-2">
       <Button
         variant="primary"
-        size="large"
+        size="lg"
         className="w-full"
         disabled={allowDisabled}
         loading={pending}
@@ -27,7 +27,7 @@ export function ConsentActions({ allowLabel, onAllow, onCancel, pending, allowDi
       </Button>
       <Button
         variant="secondary"
-        size="large"
+        size="lg"
         className="w-full"
         loading={pending}
         onClick={onCancel}

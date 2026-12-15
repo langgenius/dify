@@ -103,7 +103,7 @@ const AuthorizeSSO = ({ onApproved, onError }: Props) => {
           <span className="system-sm-semibold text-text-primary">{ctx.subject_issuer}</span>
         </div>
       )}
-      <Button variant="primary" size="large" className="w-full" onClick={approve} loading={busy}>
+      <Button variant="primary" size="lg" className="w-full" onClick={approve} loading={busy}>
         {t(($) => $['authorize.approve'])}
       </Button>
     </div>

@@ -29,7 +29,7 @@ export function SignedInAccount({ name, email, avatarUrl, workspace, onSwitch }:
           </div>
         </div>
         {onSwitch && (
-          <Button variant="tertiary" size="small" onClick={onSwitch}>
+          <Button variant="tertiary" size="sm" onClick={onSwitch}>
             {t(($) => $.switchAccount)}
           </Button>
         )}

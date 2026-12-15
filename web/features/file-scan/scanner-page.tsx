@@ -115,7 +115,7 @@ function ScannerItem({
           <div className="flex shrink-0 items-center gap-1">
             <Button
               aria-labelledby={`${testLabelId} ${nameId}`}
-              size="small"
+              size="sm"
               loading={testMutation.isPending}
               onClick={() => testMutation.mutate({ params: { provider_id: provider.id } })}
             >
@@ -123,7 +123,7 @@ function ScannerItem({
             </Button>
             <Button
               aria-labelledby={`${editLabelId} ${nameId}`}
-              size="small"
+              size="sm"
               onClick={() => onEdit(provider)}
             >
               <span id={editLabelId}>{tCommon(($) => $['operation.edit'])}</span>
@@ -136,7 +136,7 @@ function ScannerItem({
             >
               <AlertDialogTrigger
                 aria-labelledby={`${deleteLabelId} ${nameId}`}
-                render={<Button size="small" />}
+                render={<Button size="sm" />}
               >
                 <span id={deleteLabelId}>{tCommon(($) => $['operation.delete'])}</span>
               </AlertDialogTrigger>

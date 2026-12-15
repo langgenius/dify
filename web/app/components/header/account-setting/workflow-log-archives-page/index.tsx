@@ -507,7 +507,7 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
               <TooltipTrigger
                 render={
                   <Button
-                    size="small"
+                    size="sm"
                     variant="secondary"
                     loading={isPreparing}
                     disabled={isDownloadUnavailable}
@@ -548,7 +548,7 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
                 <AlertDialogTrigger
                   render={
                     <Button
-                      size="small"
+                      size="sm"
                       variant="tertiary"
                       tone="destructive"
                       className="shrink-0"

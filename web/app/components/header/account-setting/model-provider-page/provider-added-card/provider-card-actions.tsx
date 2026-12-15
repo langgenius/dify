@@ -227,14 +227,14 @@ function ProviderCardActions(props: Props) {
               render={
                 <Button
                   variant="ghost"
-                  size="small"
+                  size="sm"
                   loading={loadingVersions}
                   className="relative h-5 overflow-visible rounded-[5px] border border-divider-deep px-1.25 system-xs-medium text-text-tertiary"
                 >
                   {hasNewVersion && (
                     <StatusDot
                       status="error"
-                      size="small"
+                      size="sm"
                       className="absolute -inset-e-0.5 -top-0.5"
                     />
                   )}
@@ -249,7 +249,7 @@ function ProviderCardActions(props: Props) {
             <span className="relative inline-flex shrink-0">
               <Badge size="md">{version}</Badge>
               {hasNewVersion && (
-                <StatusDot status="error" size="small" className="absolute -inset-e-0.5 -top-0.5" />
+                <StatusDot status="error" size="sm" className="absolute -inset-e-0.5 -top-0.5" />
               )}
             </span>
           ))}
@@ -313,7 +313,7 @@ function ProviderCardActions(props: Props) {
             render={
               <Button
                 variant="secondary-accent"
-                size="small"
+                size="sm"
                 className="h-5"
                 loading={detailQuery.isFetching && !versionMenuRequested}
                 onClick={handleUpdate}

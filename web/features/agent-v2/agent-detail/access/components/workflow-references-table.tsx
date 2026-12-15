@@ -76,7 +76,7 @@ export function WorkflowReferencesTable({ agentId, enabled = true }: WorkflowRef
                 <span>{t(($) => $['agentDetail.access.workflow.loadFailed'])}</span>
                 <Button
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   onClick={() => {
                     void workflowReferencesQuery.refetch()
                   }}

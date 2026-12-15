@@ -149,7 +149,7 @@ export default function OAuthAuthorize() {
         {isOAuthError && (
           <Button
             variant="secondary"
-            size="large"
+            size="lg"
             onClick={() => void refetchOAuthApp()}
             loading={isOAuthFetching}
           >

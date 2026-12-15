@@ -680,7 +680,7 @@ export const useNodesInteractions = () => {
 
   const { deleteNodeInspectorVars } = useInspectVarsCrud()
   const handleNodeDelete = useCallback(
-    (nodeId: string) => {
+    function deleteNode(nodeId: string): void {
       if (getNodesReadOnly()) return
 
       const { nodes, setNodes, edges, setEdges } = collaborativeWorkflow.getState()
@@ -700,13 +700,13 @@ export const useNodesInteractions = () => {
         if (iterationChildren.length) {
           if (currentNode.data._isBundled) {
             iterationChildren.forEach((child) => {
-              handleNodeDelete(child.id)
+              deleteNode(child.id)
             })
-            return handleNodeDelete(nodeId)
+            return deleteNode(nodeId)
           } else {
             if (iterationChildren.length === 1) {
-              handleNodeDelete(iterationChildren[0]!.id)
-              handleNodeDelete(nodeId)
+              deleteNode(iterationChildren[0]!.id)
+              deleteNode(nodeId)
 
               return
             }
@@ -718,9 +718,9 @@ export const useNodesInteractions = () => {
                 desc: t(($) => $['nodes.iteration.deleteDesc'], { ns: 'workflow' }),
                 onConfirm: () => {
                   iterationChildren.forEach((child) => {
-                    handleNodeDelete(child.id)
+                    deleteNode(child.id)
                   })
-                  handleNodeDelete(nodeId)
+                  deleteNode(nodeId)
                   handleSyncWorkflowDraft()
                   setShowConfirm(undefined)
                 },
@@ -737,13 +737,13 @@ export const useNodesInteractions = () => {
         if (loopChildren.length) {
           if (currentNode.data._isBundled) {
             loopChildren.forEach((child) => {
-              handleNodeDelete(child.id)
+              deleteNode(child.id)
             })
-            return handleNodeDelete(nodeId)
+            return deleteNode(nodeId)
           } else {
             if (loopChildren.length === 1) {
-              handleNodeDelete(loopChildren[0]!.id)
-              handleNodeDelete(nodeId)
+              deleteNode(loopChildren[0]!.id)
+              deleteNode(nodeId)
 
               return
             }
@@ -755,9 +755,9 @@ export const useNodesInteractions = () => {
                 desc: t(($) => $['nodes.loop.deleteDesc'], { ns: 'workflow' }),
                 onConfirm: () => {
                   loopChildren.forEach((child) => {
-                    handleNodeDelete(child.id)
+                    deleteNode(child.id)
                   })
-                  handleNodeDelete(nodeId)
+                  deleteNode(nodeId)
                   handleSyncWorkflowDraft()
                   setShowConfirm(undefined)
                 },

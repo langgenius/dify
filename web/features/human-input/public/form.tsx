@@ -131,7 +131,7 @@ const HumanInputV2Form = ({ token, transport: injectedTransport, now }: HumanInp
             errorCopy(state.error)
           ) : state.phase === 'form-error' || retryingForm ? (
             <Button
-              size="small"
+              size="sm"
               loading={retryingForm}
               onClick={() => {
                 setRetryError(state.error)

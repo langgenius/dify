@@ -1,8 +1,10 @@
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
+from http import HTTPStatus
 
 import pytest
+from flask import Flask
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.oauth_bearer import TokenType
@@ -16,12 +18,57 @@ from controllers.openapi.auth.subjects import AccountSubject
 from enums import WebAppAccessMode
 from extensions.ext_application_services import ApplicationServices
 from models import AppMode
+from models.agent import AgentSource
+from models.model import App
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
 from services.errors.enterprise import EnterpriseServiceError
 from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
 from services.webapp_access_query_service import WebAppAccessQueryService
+from tests.helpers.unit.agent_model_factories import make_test_agent
 from tests.helpers.unit.model_factories import make_app
+from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
+
+
+@pytest.mark.parametrize(
+    ("route", "payload", "code"),
+    [
+        ("app-info", {"name": "Taken"}, "conflict"),
+        ("service-api", {"enabled": True}, "agent_not_published"),
+        ("webapp", {"enabled": True}, "agent_not_published"),
+    ],
+)
+def test_agent_settings_keep_openapi_conflict_responses(
+    admitted_bearer: AdmittedWorld,
+    openapi_app: Flask,
+    account_application_services: ApplicationServices,
+    sqlite_session: Session,
+    route: str,
+    payload: dict[str, object],
+    code: str,
+) -> None:
+    openapi_app.extensions["application_services"] = account_application_services
+    world = admitted_bearer
+    app = sqlite_session.get(App, world.app_id)
+    assert app is not None
+    app.mode = AppMode.AGENT
+    app.enable_api = app.enable_site = False
+    sqlite_session.add_all(
+        [
+            make_test_agent(tenant_id=world.workspace_id, app_id=app.id, source=AgentSource.AGENT_APP),
+            make_test_agent(tenant_id=world.workspace_id, agent_id="other-agent", name="Taken"),
+        ]
+    )
+    sqlite_session.commit()
+
+    response = world.client.patch(f"/openapi/v1/apps/{world.app_id}/{route}/agent", headers=world.headers, json=payload)
+
+    assert response.status_code == HTTPStatus.CONFLICT, response.get_json()
+    assert response.get_json()["code"] == code
+    sqlite_session.refresh(app)
+    assert app.name == "caller app"
+    assert not app.enable_api
+    assert not app.enable_site
 
 
 def _context(session: Session) -> Context:

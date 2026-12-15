@@ -75,7 +75,7 @@ function GroupItem({
         <span className="shrink-0 system-xs-regular text-text-tertiary">{group.groupSize}</span>
       </SubjectToggleButton>
       <Button
-        size="small"
+        size="sm"
         disabled={selected}
         variant="ghost-accent"
         className="me-1 flex shrink-0 items-center justify-between py-1"
@@ -149,7 +149,7 @@ function SubjectToggleButton({
       render={
         <Button
           variant="ghost"
-          size="medium"
+          size="md"
           className={cn(
             'min-h-8 min-w-0 grow justify-start gap-2 p-1 ps-2 text-start whitespace-normal',
             className,

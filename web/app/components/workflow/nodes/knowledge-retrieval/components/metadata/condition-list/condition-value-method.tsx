@@ -20,7 +20,7 @@ const ConditionValueMethod = ({
 }: ConditionValueMethodProps) => {
   return (
     <Menu>
-      <MenuTrigger render={<Button className="shrink-0" variant="ghost" size="small" />}>
+      <MenuTrigger render={<Button className="shrink-0" variant="ghost" size="sm" />}>
         {capitalize(valueMethod)}
         <span aria-hidden className="i-ri-arrow-down-s-line size-3.5" />
       </MenuTrigger>

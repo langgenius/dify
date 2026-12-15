@@ -172,7 +172,7 @@ export default function DevicePage() {
           <CodeInput value={typed} onChange={setTyped} />
           <Button
             variant="primary"
-            size="large"
+            size="lg"
             className="w-full"
             onClick={onContinue}
             disabled={!isValidUserCode(typed)}
@@ -331,7 +331,7 @@ export default function DevicePage() {
           <Separator decorative className="my-3 h-[0.5px]" />
           <Button
             variant="primary"
-            size="large"
+            size="lg"
             className="w-full"
             onClick={() => {
               setErrMsg(null)

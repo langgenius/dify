@@ -32,7 +32,7 @@ const Chooser = ({ userCode, ssoAvailable }: Props) => {
       {ssoAvailable && (
         <a
           href={`/openapi/v1/oauth/device/sso-initiate?user_code=${encodeURIComponent(userCode)}`}
-          className={cn(buttonVariants({ variant: 'secondary', size: 'large' }), 'w-full')}
+          className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }), 'w-full')}
         >
           <span aria-hidden="true" className="i-ri-shield-line h-4 w-4" />
           {t(($) => $['chooser.signInSSO'])}

@@ -29,7 +29,7 @@ export default function McpServerConnect() {
             {t(($) => $['mcpServer.title'])}
           </h2>
           <Badge size="md" tone={enabled ? 'success' : 'neutral'}>
-            <StatusDot size="small" status={enabled ? 'success' : 'disabled'} />
+            <StatusDot size="sm" status={enabled ? 'success' : 'disabled'} />
             {enabled ? t(($) => $['mcpServer.statusOn']) : t(($) => $['mcpServer.statusOff'])}
           </Badge>
         </div>

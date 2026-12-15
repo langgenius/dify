@@ -352,7 +352,7 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
           <AlertTitle>{t(($) => $['agents.workspaceChangedTitle'])}</AlertTitle>
           <AlertDescription>{t(($) => $['agents.workspaceChangedDescription'])}</AlertDescription>
           <AlertActions>
-            <Button size="small" onClick={() => window.location.reload()}>
+            <Button size="sm" onClick={() => window.location.reload()}>
               {t(($) => $['errorBoundary.reloadPage'], { ns: 'common' })}
             </Button>
           </AlertActions>

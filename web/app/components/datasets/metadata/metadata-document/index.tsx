@@ -61,15 +61,15 @@ const MetadataDocument = ({
               canEdit &&
               (isEdit ? (
                 <div className="flex space-x-1">
-                  <Button variant="ghost" size="small" onClick={handleCancel}>
+                  <Button variant="ghost" size="sm" onClick={handleCancel}>
                     <div>{t(($) => $['operation.cancel'], { ns: 'common' })}</div>
                   </Button>
-                  <Button variant="primary" size="small" onClick={handleSave}>
+                  <Button variant="primary" size="sm" onClick={handleSave}>
                     <div>{t(($) => $['operation.save'], { ns: 'common' })}</div>
                   </Button>
                 </div>
               ) : (
-                <Button variant="ghost" size="small" onClick={startToEdit}>
+                <Button variant="ghost" size="sm" onClick={startToEdit}>
                   <span className="i-ri-edit-line size-3.5 text-text-tertiary" />
                   <div>{t(($) => $['operation.edit'], { ns: 'common' })}</div>
                 </Button>

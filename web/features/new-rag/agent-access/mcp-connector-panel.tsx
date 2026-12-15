@@ -49,7 +49,7 @@ export function McpConnectorButton() {
     <>
       <Button
         variant="ghost"
-        size="small"
+        size="sm"
         className="overflow-hidden text-text-tertiary"
         onClick={() => setOpen(true)}
       >
@@ -147,7 +147,7 @@ export function McpConnectorPanel({
                           {t(($) => $['agents.connectionsTitle'])}
                         </h3>
                         <Button
-                          size="small"
+                          size="sm"
                           disabled={!mine.data.agent_access_enabled}
                           onClick={() => setCreating(true)}
                         >
