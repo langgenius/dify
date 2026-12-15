@@ -653,6 +653,7 @@ def _node(
     capture_agent_evaluation_trace: bool = False,
     continue_agent_session: bool = True,
     agent_session_generation: str = "",
+    retry_config: dict[str, object] | None = None,
 ) -> DifyAgentNode:
     graph_init_params = InitParams(
         workflow_id="workflow-1",
@@ -699,6 +700,7 @@ def _node(
                 "agent_session_generation": agent_session_generation,
                 "agent_output_routes": binding_resolver.binding.node_job_config.output_routes.model_dump(),
                 "error_strategy": error_strategy,
+                "retry_config": retry_config or {},
                 "default_value": [{"key": "text", "type": "string", "value": "fallback"}]
                 if error_strategy == ErrorStrategy.DEFAULT_VALUE
                 else [],
@@ -939,6 +941,89 @@ def test_output_retry_continues_latest_snapshot_and_cumulative_limit(
     list(_node(session_store=FakeSessionStore(snapshot=snapshots[-1]), agent_backend_client=next_client)._run())
     assert next_client.request is not None
     assert "initial_tool_call_limits" not in next_client.request.model_dump(mode="json")
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_node_retry_starts_a_new_backend_run_and_keeps_session_and_limits(enabled: bool) -> None:
+    """The engine runs the same node execution again; the backend must not replay the failed run."""
+    from graphon.engine.event.node_failure import NodeFailureHandler
+    from graphon.engine_events.node import NodeRunFailedEvent, NodeRunRetryEvent
+    from graphon.graph.graph import Graph
+
+    identity = '["builtin","search","search"]'
+    limits = {
+        tool_call_digest(identity): ToolCallLimitSnapshot(
+            tool_identity=identity, limit=3, used=1, call_ids={tool_call_digest("call-1"): 1}
+        )
+    }
+    failed_snapshot = SessionSnapshot(layers={"history": {"messages": [{"attempt": 0}]}})
+
+    requests: list[CreateRunRequest] = []
+
+    class FailingOnceClient(PlainTextOutputBackendClient):
+        @override
+        def create_run(self, request: CreateRunRequest) -> CreateRunResponse:
+            requests.append(request)
+            return super().create_run(request)
+
+        @override
+        def _events(self, run_id: str) -> tuple[RunEvent, ...]:
+            if len(requests) > 1:
+                return super()._events(run_id)
+            return (
+                RunFailedEvent(
+                    id="2-0",
+                    run_id=run_id,
+                    created_at=datetime(2026, 1, 1, tzinfo=UTC),
+                    tool_call_limits=limits,
+                    data=RunFailedEventData(error="model unreachable", session_snapshot=failed_snapshot),
+                ),
+            )
+
+    class SavingSessionStore(FakeSessionStore):
+        @override
+        def save_active_snapshot(
+            self, *, scope: WorkflowAgentSessionScope, binding_id: str, snapshot: SessionSnapshot | None
+        ) -> None:
+            super().save_active_snapshot(scope=scope, binding_id=binding_id, snapshot=snapshot)
+            self.loaded_snapshot = snapshot
+
+    node = _node(
+        agent_backend_client=FailingOnceClient(),
+        session_store=SavingSessionStore(),
+        retry_config={"retry_enabled": enabled, "max_retries": 1, "retry_interval": 0},
+    )
+    state = NodeExecution(execution_id=node.execution_id)
+    execution = GraphExecution(workflow_id="workflow-1", node_executions={("root", "agent-node"): state})
+    vars(node.runtime_state).update(graph_execution=execution, container_frames=lambda: (), container_runs=lambda: ())
+    handler = NodeFailureHandler(Graph(root_node=node, nodes={"agent-node": node}), execution)
+
+    failed = list(node._run())[-1].node_run_result
+    assert failed.status == WorkflowNodeExecutionStatus.FAILED
+    decision = handler.handle(
+        frame_id="root",
+        event=NodeRunFailedEvent(
+            id=node.execution_id,
+            node_id="agent-node",
+            node_type=BuiltinNodeTypes.AGENT,
+            start_at=datetime.now(UTC),
+            finished_at=datetime.now(UTC),
+            error=failed.error,
+            node_run_result=failed,
+        ),
+    )
+    if not enabled:
+        assert decision is None
+        return
+    assert isinstance(decision, NodeRunRetryEvent)
+    state.increment_retry()
+
+    assert list(node._run())[-1].node_run_result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    first, second = requests
+    assert second.idempotency_key == f"{first.idempotency_key}:node-retry-1"
+    assert second.session_snapshot == failed_snapshot
+    assert not first.initial_tool_call_limits
+    assert second.initial_tool_call_limits == limits
 
 
 def test_agent_node_uses_resolved_backend_binding_before_backend_invocation() -> None:

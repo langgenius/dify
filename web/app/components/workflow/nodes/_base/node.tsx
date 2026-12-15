@@ -250,7 +250,7 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
           data={data}
           child={cloneElement(children, { id, data } satisfies Partial<NodeChildProps>)}
         />
-        {hasRetryNode(data.type) && <RetryOnNode id={id} data={data} />}
+        {hasRetryNode(data) && <RetryOnNode id={id} data={data} />}
         {hasErrorHandleNode(data.type) && <ErrorHandleOnNode id={id} data={data} />}
         <NodeDescription data={data} />
         {data.type === BlockEnum.Tool && data.provider_type === ToolType.MCP && (

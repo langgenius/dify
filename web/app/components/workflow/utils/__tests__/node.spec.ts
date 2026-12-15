@@ -225,22 +225,21 @@ describe('getNestedNodePosition', () => {
 })
 
 describe('hasRetryNode', () => {
-  it.each([BlockEnum.LLM, BlockEnum.Tool, BlockEnum.HttpRequest, BlockEnum.Code])(
-    'should return true for %s',
-    (nodeType) => {
-      expect(hasRetryNode(nodeType)).toBe(true)
-    },
-  )
+  const agentV2 = { agent_node_kind: 'dify_agent', version: '2' }
 
-  it.each([BlockEnum.Start, BlockEnum.End, BlockEnum.IfElse, BlockEnum.Iteration])(
-    'should return false for %s',
-    (nodeType) => {
-      expect(hasRetryNode(nodeType)).toBe(false)
-    },
-  )
-
-  it('should return false when nodeType is undefined', () => {
-    expect(hasRetryNode()).toBe(false)
+  it.each([
+    ['an LLM node', BlockEnum.LLM, {}, true],
+    ['a tool node', BlockEnum.Tool, {}, true],
+    ['an HTTP request node', BlockEnum.HttpRequest, {}, true],
+    ['a code node', BlockEnum.Code, {}, true],
+    ['an Agent v2 node', BlockEnum.Agent, agentV2, true],
+    ['a legacy agent node', BlockEnum.Agent, {}, false],
+    ['an external agent node', BlockEnum.Agent, { agent_node_kind: 'external_a2a' }, false],
+    ['a start node', BlockEnum.Start, {}, false],
+    ['an iteration node', BlockEnum.Iteration, {}, false],
+  ])('should answer for %s', (_name, type, extra, expected) => {
+    const data = { title: 'Node', desc: '', type, ...extra } as CommonNodeType
+    expect(hasRetryNode(data)).toBe(expected)
   })
 })
 

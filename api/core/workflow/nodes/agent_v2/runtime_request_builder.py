@@ -150,9 +150,12 @@ class WorkflowAgentRuntimeBuildContext:
     # Stage 4 §7 / D-4: 0 for the first run, then incremented per retry. Drives the
     # idempotency key so the backend treats each retry as a fresh request.
     attempt: int = 0
+    # How many times the engine has run this node execution again after a failure.
+    node_retry: int = 0
     session_snapshot: SessionSnapshot | None = None
-    # Only output-validation retries inherit reservations and safe failure details.
+    # Output-validation and node-level retries inherit reservations.
     initial_tool_call_limits: Mapping[str, ToolCallLimitSnapshot] | None = None
+    # Only output-validation retries carry safe failure details.
     retry_failures: tuple[FailedOutput, ...] = ()
 
 
@@ -468,6 +471,7 @@ class WorkflowAgentRuntimeRequestBuilder:
             workflow_run_id=context.workflow_run_id,
             node_execution_id=context.node_execution_id,
             attempt=context.attempt,
+            node_retry=context.node_retry,
         )
 
     @staticmethod
