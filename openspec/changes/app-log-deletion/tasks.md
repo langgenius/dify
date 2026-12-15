@@ -27,7 +27,7 @@ The current milestone covers the Service API and its Console access setting. Ste
 - [x] 2.2 Implement `api/repositories/log_deletion/task_repository.py`, Redis workspace FIFO queue/lease adapter, and Celery execution/recovery sweep tasks for `pending`/`processing` tasks with stale leases.
   - Verification: Targeted unit & SQLite repository tests (`test_task_repository.py`, `test_task_service.py`) covering per-app active exclusivity, workspace FIFO queueing, `pending` cancel, `processing` cancel between chunks, terminal cancel rejection, retryable/fatal failure handling, and stale-lease recovery.
 - [x] 2.3 Group file candidates across committed batches, suspend checks after a timeout and record IDs for manual follow-up.
-  - Verify group limits, interruption and timeout isolation in `test_task_service.py`, tenant-scoped input checks in `test_upload_file_references.py`, and recovery using current owners in `test_workflow_run_cleanup.py`.
+  - Verify group size, the shared time budget, the lease margin and interruption in `test_task_service.py`. Cover empty input scans in `test_upload_file_references.py` and interrupted storage reads in `test_workflow_upload_file_references.py`. Check rollback, post-commit storage skips and recovery using current owners in `test_workflow_run_cleanup.py`.
 
 ## 3. Workflow Log Cleanup (Step 3)
 

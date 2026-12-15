@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from time import monotonic
 from typing import Protocol
 
 from psycopg2.errors import LockNotAvailable
@@ -15,7 +16,11 @@ from graphon.file import FileTransferMethod
 from models.model import App, Message, MessageFile
 from models.skill import SkillDraftFile, SkillVersion
 from models.tools import ToolFile
-from repositories.file.reference_queries import candidate_batches, payload_reference_predicate
+from repositories.file.reference_queries import (
+    FileReclamationContext,
+    candidate_batches,
+    payload_reference_predicate,
+)
 from repositories.file.upload_file_repository import UploadFileRepository
 from services.entities.upload_file import UploadFileReferenceCandidate
 from services.file_reference_parser import referenced_candidate_ids
@@ -58,8 +63,8 @@ def _delete_committed_blobs(session: Session) -> None:
     """Publish blob deletions after the outer database transaction commits.
 
     Preconditions: SQLAlchemy invokes this for a Session that may contain module-owned pending deletions.
-    Postconditions: nested commits do nothing; an outer commit consumes the holder and attempts every deletion,
-    logging storage failures because metadata is already durable.
+    Postconditions: nested commits do nothing. An outer commit consumes the holder and logs failed or
+    skipped storage deletes by key because metadata is already durable. Deadline skips identify the owning task.
     """
     # A released savepoint also emits after_commit. Its outer transaction can
     # still roll back, so only the outermost commit may publish this effect.
@@ -70,19 +75,28 @@ def _delete_committed_blobs(session: Session) -> None:
         return
     if not isinstance(value, _PendingBlobDeletions):
         raise TypeError(f"Invalid {_PENDING_DELETIONS} Session state")
+    context = FileReclamationContext.from_session(session)
     for deletion in value.items:
         for file in deletion.files:
-            try:
-                deletion.delete_blob(file.key)
-            except FileNotFoundError:
-                pass
-            except Exception:
-                # Metadata is already committed. Retaining an unowned blob is
-                # safe; the existing orphan-storage maintenance command can
-                # discover it by its storage key, including after a crash here.
-                logger.exception(
-                    "Committed upload deletion left an orphaned blob, file_id=%s key=%s", file.id, file.key
+            if context is not None and monotonic() >= context.deadline:
+                logger.warning(
+                    "Skipped blob deletion after cleanup deadline: tenant=%s task=%s file_id=%s key=%s",
+                    context.tenant_id,
+                    context.task_id,
+                    file.id,
+                    file.key,
+                    extra={"tenant_id": context.tenant_id, "task_id": context.task_id},
                 )
+            else:
+                try:
+                    deletion.delete_blob(file.key)
+                except FileNotFoundError:
+                    pass
+                except Exception:
+                    # Orphan storage maintenance can discover the unowned blob by key.
+                    logger.exception(
+                        "Committed upload deletion left an orphaned blob, file_id=%s key=%s", file.id, file.key
+                    )
 
 
 def _discard_rolled_back_blobs(session: Session, rolled_back: SessionTransaction) -> None:

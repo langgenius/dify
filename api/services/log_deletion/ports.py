@@ -166,12 +166,20 @@ class LogDeletionBatchDeleter(Protocol):
 class LogDeletionFileReclaimer(Protocol):
     """Check committed candidates under fresh locks and return released IDs.
 
-    Raise TimeoutError for a canceled or timed-out query. Other failures
-    propagate without modifying the committed log checkpoint.
+    Carry the originating task ID through post-commit storage cleanup.
+    Use the enclosing batch's absolute monotonic deadline. Raise TimeoutError
+    if ownership checks run out of time. A committed release stays committed
+    even when later object removal fails.
     """
 
     def __call__(
-        self, *, tenant_id: str, upload_file_ids: tuple[str, ...], tool_file_ids: tuple[str, ...]
+        self,
+        *,
+        tenant_id: str,
+        task_id: str,
+        upload_file_ids: tuple[str, ...],
+        tool_file_ids: tuple[str, ...],
+        deadline: float,
     ) -> tuple[str, ...]: ...
 
 

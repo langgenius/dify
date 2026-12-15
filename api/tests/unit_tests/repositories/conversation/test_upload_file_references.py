@@ -8,7 +8,9 @@ from enums.creator import CreatorUserRole
 from graphon.file import FileTransferMethod, FileType
 from models import MessageFile
 from models.enums import ConversationFromSource
+from repositories.conversation import upload_file_references
 from repositories.conversation.upload_file_references import _bounded_inputs, get_log_deletion_file_reference_ids
+from repositories.file import reference_queries
 from services.entities.upload_file import UploadFileReferenceCandidate
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_message
 
@@ -29,6 +31,43 @@ def test_expired_input_scan_does_not_report_an_empty_result() -> None:
     """When a cursor fetch outlives the budget, fail the ownership check and retain all candidates."""
     with pytest.raises(TimeoutError):
         next(_bounded_inputs([[{"file": {}}]], deadline=float("-inf")))
+
+
+def test_input_scan_checks_time_after_parsing_the_last_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A final page that used the remaining budget must not signal a complete scan."""
+    elapsed = 0.0
+    monkeypatch.setattr(reference_queries, "monotonic", lambda: elapsed)
+    inputs = _bounded_inputs([[{"file": {}}]], deadline=30.0)
+    assert next(inputs) == {"file": {}}
+    elapsed = 30.0
+    with pytest.raises(TimeoutError):
+        next(inputs)
+
+
+@pytest.mark.parametrize(("group_deadline", "elapsed_at_timeout"), [(None, 56), (60, 56), (20, 28)])
+def test_input_scan_checks_time_after_an_empty_final_query(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, group_deadline: float | None, elapsed_at_timeout: int
+) -> None:
+    """Even with no rows, stop after the read that exhausts the earlier budget."""
+    sqlite_session.add(make_app())
+    sqlite_session.flush()
+    elapsed = 0.0
+    monkeypatch.setattr(upload_file_references, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(reference_queries, "monotonic", lambda: elapsed)
+    if group_deadline is not None:
+        reference_queries.FileReclamationContext("tenant-1", "task-1", group_deadline).bind(sqlite_session)
+
+    @event.listens_for(sqlite_session.connection(), "after_cursor_execute")
+    def charge_read(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        """Advance only the elapsed time of real input queries."""
+        nonlocal elapsed
+        if "SELECT conversations.inputs" in statement or "SELECT messages.inputs" in statement:
+            elapsed += 28
+
+    candidate = UploadFileReferenceCandidate(id="candidate", key="")
+    with pytest.raises(TimeoutError):
+        get_log_deletion_file_reference_ids(sqlite_session, tenant_id="tenant-1", candidates=[candidate])
+    assert elapsed == elapsed_at_timeout
 
 
 def test_log_deletion_bounds_app_filters_and_checks_sibling_apps(sqlite_session: Session) -> None:

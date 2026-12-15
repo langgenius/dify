@@ -285,7 +285,7 @@ class LogDeletionTaskService:
 
                 current = batch.task
                 if cleanup is not None and not current.cancel_requested:
-                    cleanup.add_batch(batch)
+                    cleanup.add_batch(batch, now=self._clock())
                 if not batch.has_more:
                     break
                 if current.cancel_requested:

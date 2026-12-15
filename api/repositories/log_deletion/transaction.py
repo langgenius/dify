@@ -3,9 +3,12 @@
 import logging
 from collections.abc import Generator
 from contextlib import ExitStack, contextmanager, nullcontext
+from time import monotonic
 
-from sqlalchemy import Connection, Engine, text
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import Connection, Engine, event, text
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
+
+from repositories.file.reference_queries import FileReclamationContext, check_reclamation_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -86,3 +89,43 @@ def log_deletion_transaction(session_factory: sessionmaker[Session]) -> Generato
             elif dialect == "mysql":
                 _set_mysql_timeouts(session.connection(), cleanup)
             yield session
+
+
+@contextmanager
+def file_reclamation_transaction(
+    session_factory: sessionmaker[Session], context: FileReclamationContext
+) -> Generator[Session]:
+    """Recheck one committed group under its worker's absolute monotonic deadline.
+
+    Use a dedicated session. Abort before starting another query or committing an
+    expired check, including time spent flushing deletes. Only a successful outer
+    commit can publish storage deletions.
+    """
+    deadline = context.deadline
+    check_reclamation_deadline(deadline)
+    with log_deletion_transaction(session_factory) as session:
+        context.bind(session)
+        connection = session.connection()
+
+        def limit_statement() -> None:
+            """Propagate the remaining budget to PostgreSQL without relaxing stricter server settings."""
+            remaining_ms = int((deadline - monotonic()) * 1000)
+            if remaining_ms <= 0:
+                raise TimeoutError("File reclamation exceeded its time budget.")
+            if connection.dialect.name == "postgresql" and remaining_ms < _STATEMENT_TIMEOUT_MS:
+                # Use the connection directly to avoid re-entering the session event.
+                connection.execute(
+                    _POSTGRES_TIMEOUTS,
+                    {"statement_timeout": f"{remaining_ms}ms", "lock_timeout": f"{_LOCK_TIMEOUT_SECONDS}s"},
+                )
+
+        @event.listens_for(session, "do_orm_execute")
+        def limit_owner_query(_state: ORMExecuteState) -> None:
+            """Apply the shared limit to queries from every owner in this session only."""
+            limit_statement()
+
+        yield session
+        # ORM flushes bypass do_orm_execute. Check again while rollback is still possible.
+        limit_statement()
+        session.flush()
+        check_reclamation_deadline(deadline)

@@ -191,22 +191,33 @@ def _workflow_command(*, app_id: str = _APP_1, app_mode: str = "workflow") -> Cr
     )
 
 
+@pytest.mark.parametrize("initial_count", [0, 100])
 def test_reclaim_files_every_five_commits_and_drain_an_empty_tail(
-    sqlite_session_factory: sessionmaker[Session],
+    sqlite_session_factory: sessionmaker[Session], initial_count: int
 ) -> None:
-    """Defer checks across committed batches, deduplicate IDs by kind and flush before completing."""
+    """Count the first partial group after a split, deduplicate by kind and drain before completion."""
     calls = []
+    initial = tuple(str(uuid4()) for _ in range(initial_count))
     deleter = _ScriptedDeleter(
         session_factory=sqlite_session_factory,
         steps=[
-            *[_BatchSpec(1, 1, 0, True, upload_file_ids=("shared",), tool_file_ids=("tool",)) for _ in range(5)],
+            _BatchSpec(1, 1, 0, True, upload_file_ids=(*initial, "shared"), tool_file_ids=("tool",)),
+            *[_BatchSpec(1, 1, 0, True, upload_file_ids=("shared",), tool_file_ids=("tool",)) for _ in range(4)],
             _BatchSpec(1, 1, 0, True, upload_file_ids=("last",)),
             _BatchSpec(0, 0, 1, False),
         ],
     )
 
-    def reclaim(*, tenant_id: str, upload_file_ids: tuple[str, ...], tool_file_ids: tuple[str, ...]) -> tuple[str, ...]:
+    def reclaim(
+        *,
+        tenant_id: str,
+        task_id: str,
+        upload_file_ids: tuple[str, ...],
+        tool_file_ids: tuple[str, ...],
+        deadline: float,
+    ) -> tuple[str, ...]:
         """Record the batch boundary at which the reclaimer receives the IDs."""
+        del task_id, deadline
         calls.append((len(deleter.cursors_seen), tenant_id, upload_file_ids, tool_file_ids))
         return ()
 
@@ -223,7 +234,76 @@ def test_reclaim_files_every_five_commits_and_drain_an_empty_tail(
     assert result is not None
     assert result.status is LogDeletionStatus.COMPLETED
     assert (result.deleted_log_count, result.skipped_count) == (6, 1)
-    assert calls == [(5, _TENANT_ID, ("shared",), ("tool",)), (7, _TENANT_ID, ("last",), ())]
+    expected = [(1, _TENANT_ID, tuple(sorted(initial)), ())] if initial else []
+    assert calls == [*expected, (5, _TENANT_ID, ("shared",), ("tool",)), (7, _TENANT_ID, ("last",), ())]
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "deadlines", "skipped"),
+    [(0, [45, 45], 51), (95, [105], 151), (105, [], 251)],
+)
+def test_file_groups_share_time_left_before_lease_renewal(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    elapsed: int,
+    deadlines: list[int],
+    skipped: int,
+) -> None:
+    """A slow commit or blob delete limits this claim's checks without failing committed log batches."""
+    start = datetime(2026, 6, 1)
+    clock = _SteppingClock(start)
+    monkeypatch.setattr("services.log_deletion.file_cleanup.monotonic", lambda: (clock() - start).total_seconds())
+    uploads = tuple(str(uuid4()) for _ in range(250))
+    later = str(uuid4())
+    calls: list[float] = []
+
+    def after_commit(_cursor: str | None) -> None:
+        """Simulate time already spent before the worker receives committed IDs."""
+        clock.advance(elapsed)
+
+    def reclaim(
+        *,
+        tenant_id: str,
+        task_id: str,
+        upload_file_ids: tuple[str, ...],
+        tool_file_ids: tuple[str, ...],
+        deadline: float,
+    ) -> tuple[str, ...]:
+        """Simulate a successful metadata commit followed by a slow storage request."""
+        assert tenant_id == _TENANT_ID
+        assert task_id == task.task_id
+        assert len(upload_file_ids) == 100
+        assert not tool_file_ids
+        calls.append(deadline)
+        clock.advance(23)
+        return upload_file_ids
+
+    deleter = _ScriptedDeleter(
+        session_factory=sqlite_session_factory,
+        steps=[
+            _BatchSpec(1, 1, 0, True, upload_file_ids=uploads, on_after_commit=after_commit),
+            _BatchSpec(1, 1, 0, False, upload_file_ids=(later,)),
+        ],
+    )
+    service = LogDeletionTaskService(
+        store=SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory),
+        queue=_InMemoryWorkspaceQueue(),
+        dispatcher=_RecordingDispatcher(),
+        deleters={LogDeletionKind.WORKFLOW: deleter},
+        reclaim_files=reclaim,
+        clock=clock,
+    )
+    task = service.create_task(_workflow_command())
+    result = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task.task_id)
+    assert result is not None
+    assert result.status is LogDeletionStatus.COMPLETED
+    assert result.deleted_log_count == 2
+    assert calls == deadlines
+    assert f"skipped={skipped}" in caplog.text
+    assert uploads[-1] in caplog.text
+    assert later in caplog.text
+    assert "status=failed" not in caplog.text
 
 
 @pytest.mark.parametrize("timeout", [True, False])
@@ -231,7 +311,7 @@ def test_reclamation_failure_limits_one_claim_and_reports_candidates(
     sqlite_session_factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture, timeout: bool
 ) -> None:
     """Split a large batch, stop only on timeout and keep later tasks independent of the failure."""
-    uploads = tuple(str(uuid4()) for _ in range(499))
+    uploads = tuple(str(uuid4()) for _ in range(99))
     first, second, later, fresh = (str(uuid4()) for _ in range(4))
     deleter = _ScriptedDeleter(
         session_factory=sqlite_session_factory,
@@ -243,9 +323,17 @@ def test_reclamation_failure_limits_one_claim_and_reports_candidates(
     )
     calls = []
 
-    def reclaim(*, tenant_id: str, upload_file_ids: tuple[str, ...], tool_file_ids: tuple[str, ...]) -> tuple[str, ...]:
+    def reclaim(
+        *,
+        tenant_id: str,
+        task_id: str,
+        upload_file_ids: tuple[str, ...],
+        tool_file_ids: tuple[str, ...],
+        deadline: float,
+    ) -> tuple[str, ...]:
         """Fail the first group after recording the bounded set of candidates."""
-        calls.append((tenant_id, upload_file_ids, tool_file_ids))
+        del deadline
+        calls.append((tenant_id, task_id, upload_file_ids, tool_file_ids))
         if len(calls) == 1:
             raise TimeoutError() if timeout else RuntimeError()
         return ()
@@ -263,7 +351,7 @@ def test_reclamation_failure_limits_one_claim_and_reports_candidates(
     assert result is not None
     assert result.status is LogDeletionStatus.COMPLETED
     assert result.deleted_log_count == 2
-    assert calls[0] == (_TENANT_ID, tuple(sorted(uploads)), (first,))
+    assert calls[0] == (_TENANT_ID, task.task_id, tuple(sorted(uploads)), (first,))
     assert task.task_id in caplog.text
     assert "status=failed" in caplog.text
     assert first in caplog.text
@@ -273,10 +361,10 @@ def test_reclamation_failure_limits_one_claim_and_reports_candidates(
         assert second in caplog.text
         assert later in caplog.text
     else:
-        assert calls[1:] == [(_TENANT_ID, (later,), (second,))]
+        assert calls[1:] == [(_TENANT_ID, task.task_id, (later,), (second,))]
     next_task = service.create_task(_workflow_command())
     service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=next_task.task_id)
-    assert calls[-1] == (_TENANT_ID, (fresh,), ())
+    assert calls[-1] == (_TENANT_ID, next_task.task_id, (fresh,), ())
 
 
 @pytest.mark.parametrize("during_check", [True, False])

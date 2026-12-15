@@ -66,7 +66,8 @@ from models.workflow import (
     WorkflowRun,
 )
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
-from repositories.log_deletion.transaction import log_deletion_transaction
+from repositories.file.reference_queries import FileReclamationContext
+from repositories.log_deletion.transaction import file_reclamation_transaction
 from repositories.workflow.upload_file_references import get_referenced_upload_file_ids
 from services.entities.upload_file import UploadFileReferenceCandidate
 from services.file_reference_parser import TextLinkedUploadFileId, trusted_upload_file_ids
@@ -485,16 +486,20 @@ def reclaim_log_deletion_files(
     upload_file_reclaimer: UploadFileReclaimerPort,
     delete_blob: Callable[[str], None],
     tenant_id: str,
+    task_id: str,
     upload_file_ids: tuple[str, ...],
     tool_file_ids: tuple[str, ...],
+    deadline: float,
 ) -> tuple[str, ...]:
-    """Recheck one group from committed logs in a fresh transaction and return released IDs.
+    """Recheck committed candidates under a shared monotonic deadline and return released IDs.
 
-    Roll back failed checks before reporting a statement timeout or propagating other errors.
-    The reclaimer publishes blob deletions only after metadata commits.
+    Roll back failed checks before reporting a timeout or propagating other errors.
+    The reclaimer publishes blob deletions only after metadata commits and
+    identifies skipped deletes by their original tenant and task.
     """
+    context = FileReclamationContext(tenant_id=tenant_id, task_id=task_id, deadline=deadline)
     try:
-        with log_deletion_transaction(session_factory) as session:
+        with file_reclamation_transaction(session_factory, context) as session:
             return upload_file_reclaimer.delete_unreferenced_files_in_session(
                 session,
                 tenant_id=tenant_id,

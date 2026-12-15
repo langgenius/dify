@@ -1,4 +1,6 @@
 from datetime import datetime
+from functools import partial
+from time import monotonic
 
 import pytest
 from psycopg2.errors import LockNotAvailable, QueryCanceled
@@ -39,8 +41,14 @@ def test_recheck_failed_file_group_uses_current_owners(
             ]
         )
     deleted: list[str] = []
-    reclaim = build_log_deletion_file_cleanup(session_factory=sqlite_session_factory, delete_blob=deleted.append)
     candidates = ("shared", "exclusive", "foreign")
+    reclaim = partial(
+        build_log_deletion_file_cleanup(session_factory=sqlite_session_factory, delete_blob=deleted.append),
+        tenant_id="tenant-1",
+        task_id="task-1",
+        upload_file_ids=candidates,
+        tool_file_ids=(),
+    )
 
     def fail_owner_check(state: ORMExecuteState) -> None:
         """Interrupt the attachment query after locking the candidates."""
@@ -50,7 +58,7 @@ def test_recheck_failed_file_group_uses_current_owners(
     event.listen(sqlite_session_factory, "do_orm_execute", fail_owner_check)
     try:
         with pytest.raises(expected):
-            reclaim(tenant_id="tenant-1", upload_file_ids=candidates, tool_file_ids=())
+            reclaim(deadline=monotonic() + 45)
     finally:
         event.remove(sqlite_session_factory, "do_orm_execute", fail_owner_check)
     assert deleted == []
@@ -64,9 +72,64 @@ def test_recheck_failed_file_group_uses_current_owners(
             )
         )
 
-    assert reclaim(tenant_id="tenant-1", upload_file_ids=candidates, tool_file_ids=()) == ("exclusive",)
-    assert reclaim(tenant_id="tenant-1", upload_file_ids=candidates, tool_file_ids=()) == ()
+    assert reclaim(deadline=monotonic() + 45) == ("exclusive",)
+    assert reclaim(deadline=monotonic() + 45) == ()
     assert deleted == ["uploads/exclusive"]
+
+
+def test_reclamation_deadline_rolls_back_flushed_metadata(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Expiry during metadata removal must roll back deletes and discard pending storage callbacks."""
+    with sqlite_session_factory.begin() as session:
+        session.add(make_upload_file(file_id="exclusive", key="uploads/exclusive"))
+    deleted: list[str] = []
+    reclaim = build_log_deletion_file_cleanup(session_factory=sqlite_session_factory, delete_blob=deleted.append)
+    deadline = monotonic() + 45
+
+    @event.listens_for(sqlite_session_factory, "after_flush")
+    def expire_after_delete(session: Session, _context: object) -> None:
+        """Expire the shared deadline once an upload DELETE has reached the database."""
+        if session.deleted:
+            monkeypatch.setattr("repositories.file.reference_queries.monotonic", lambda: deadline)
+
+    with pytest.raises(TimeoutError):
+        reclaim(
+            tenant_id="tenant-1", task_id="task-1", upload_file_ids=("exclusive",), tool_file_ids=(), deadline=deadline
+        )
+    assert deleted == []
+    with sqlite_session_factory() as session:
+        assert session.get(UploadFile, "exclusive") is not None
+
+
+def test_reclamation_deadline_skips_only_remaining_blobs_after_commit(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A skipped blob keeps its committed deletion and can be traced by the originating tenant and task."""
+    candidates = ("first", "second")
+    with sqlite_session_factory.begin() as session:
+        session.add_all(make_upload_file(file_id=value, key=f"uploads/{value}") for value in candidates)
+    deleted: list[str] = []
+    deadline = monotonic() + 45
+
+    def delete_blob(key: str) -> None:
+        """Consume the remaining budget on the first storage request."""
+        deleted.append(key)
+        monkeypatch.setattr("repositories.file.upload_file_reclamation.monotonic", lambda: deadline)
+
+    reclaim = build_log_deletion_file_cleanup(session_factory=sqlite_session_factory, delete_blob=delete_blob)
+    released = reclaim(
+        tenant_id="tenant-1", task_id="task-42", upload_file_ids=candidates, tool_file_ids=(), deadline=deadline
+    )
+    assert set(released) == set(candidates)
+    assert len(deleted) == 1
+    skipped = next(value for value in candidates if f"uploads/{value}" not in deleted)
+    [warning] = [record for record in caplog.records if "Skipped blob deletion" in record.getMessage()]
+    assert f"tenant=tenant-1 task=task-42 file_id={skipped} key=uploads/{skipped}" in warning.getMessage()
+    assert vars(warning)["tenant_id"] == "tenant-1"
+    assert vars(warning)["task_id"] == "task-42"
+    with sqlite_session_factory() as session:
+        assert all(session.get(UploadFile, value) is None for value in candidates)
 
 
 def test_delete_workflow_runs_looks_up_workspaces_once_per_batch(sqlite_session: Session) -> None:

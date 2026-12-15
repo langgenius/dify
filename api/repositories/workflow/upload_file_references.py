@@ -19,7 +19,12 @@ from models.workflow import (
     WorkflowPause,
     WorkflowRun,
 )
-from repositories.file.reference_queries import candidate_batches, payload_reference_predicate
+from repositories.file.reference_queries import (
+    candidate_batches,
+    check_reclamation_deadline,
+    file_reclamation_deadline,
+    payload_reference_predicate,
+)
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.entities.upload_file import UploadFileReferenceCandidate
 from services.file_reference_parser import TextLinkedUploadFileId, referenced_candidate_ids, trusted_upload_file_ids
@@ -88,9 +93,12 @@ def _load_opaque_payload(
     key: str,
     *,
     byte_budget: int,
+    deadline: float | None,
 ) -> tuple[object | None, int, bool]:
     """Accumulate one streamed payload within the repository byte budget.
 
+    Check the optional monotonic deadline before opening storage and between
+    reads. Close the stream on timeout. An in-flight read cannot be interrupted.
     The final boolean reports whether the complete object fit in the budget. A
     missing object keeps its historical meaning: it contributes no reference.
     Other storage errors propagate so reclamation fails closed. Whether the
@@ -104,8 +112,10 @@ def _load_opaque_payload(
     within_budget = True
     payload_stream = None
     try:
+        check_reclamation_deadline(deadline)
         payload_stream = storage.load_stream(key)
         while not exhausted and within_budget:
+            check_reclamation_deadline(deadline)
             try:
                 chunk = next(payload_stream)
             except StopIteration:
@@ -121,6 +131,7 @@ def _load_opaque_payload(
         if payload_stream is not None:
             payload_stream.close()
 
+    check_reclamation_deadline(deadline)
     if not within_budget:
         return None, bytes_read, False
     return _decode_payload(b"".join(chunks).decode()), bytes_read, True
@@ -201,11 +212,13 @@ def _candidate_ids_maybe_referenced_by_opaque_payloads(
     *,
     tenant_id: str,
     candidates: Sequence[UploadFileReferenceCandidate],
+    deadline: float | None,
 ) -> set[str]:
     """Resolve opaque references with bounded SQL pages and payload buffers.
 
     Preconditions: candidate file locks are held in the supplied transaction.
-    Postconditions: tenant size alone never prevents a complete scan. One
+    A shared deadline, when supplied, applies to every page and object.
+    Expiry closes the key iterator and propagates TimeoutError. One
     oversized payload conservatively retains unresolved candidates; storage or
     query errors propagate. Each decoded payload is released before loading
     the next, so the byte budget limits a buffer, not total scanning progress.
@@ -221,10 +234,13 @@ def _candidate_ids_maybe_referenced_by_opaque_payloads(
     exhausted = False
     try:
         while scan_complete and remaining and not exhausted:
+            check_reclamation_deadline(deadline)
             key = next(keys, None)
             exhausted = key is None
             if key is not None:
-                payload, _, scan_complete = _load_opaque_payload(key, byte_budget=_OPAQUE_PAYLOAD_BYTE_LIMIT)
+                payload, _, scan_complete = _load_opaque_payload(
+                    key, byte_budget=_OPAQUE_PAYLOAD_BYTE_LIMIT, deadline=deadline
+                )
                 if payload is not None:
                     referenced.update(referenced_candidate_ids((payload,), remaining))
                     remaining = tuple(candidate for candidate in remaining if candidate.id not in referenced)
@@ -232,6 +248,7 @@ def _candidate_ids_maybe_referenced_by_opaque_payloads(
     finally:
         keys.close()
 
+    check_reclamation_deadline(deadline)
     if not scan_complete:
         logger.warning(
             "Opaque workflow payload scan exceeded the repository byte-buffer limit; "
@@ -256,7 +273,8 @@ def get_referenced_upload_file_ids(
     By default all execution history counts. Log deletion supplies the runs that
     still need their files. Standalone debug nodes, definitions, variables and
     direct storage associations remain protected in either case. Read failures
-    propagate so the caller retains the candidates.
+    and expiration of the session's optional reclamation deadline propagate so
+    the caller retains the candidates.
     """
 
     if not candidates:
@@ -269,6 +287,7 @@ def get_referenced_upload_file_ids(
         _opaque_payload_keys(session, tenant_id=tenant_id, node_scope=node_scope),
         tenant_id=tenant_id,
         candidates=candidates,
+        deadline=file_reclamation_deadline(session),
     )
     if all(candidate.id in referenced for candidate in candidates):
         return referenced

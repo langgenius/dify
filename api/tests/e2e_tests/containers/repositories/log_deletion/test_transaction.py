@@ -1,10 +1,13 @@
 """Check transaction-local log deletion limits on the real PostgreSQL and MySQL drivers."""
 
+from time import monotonic
+
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from repositories.log_deletion.transaction import log_deletion_transaction
+from repositories.file.reference_queries import FileReclamationContext
+from repositories.log_deletion.transaction import file_reclamation_transaction, log_deletion_transaction
 
 
 @pytest.mark.parametrize(
@@ -12,9 +15,13 @@ from repositories.log_deletion.transaction import log_deletion_transaction
     [(0, 60, (30_000, 3)), (750, 1, (750, 1))],
 )
 def test_worker_limits_preserve_stricter_settings_and_reset_before_pool_reuse(
-    db_session_with_containers: Session, statement_ms: int, lock_seconds: int, expected: tuple[int, int]
+    db_session_with_containers: Session,
+    statement_ms: int,
+    lock_seconds: int,
+    expected: tuple[int, int],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Reuse one physical connection after commit and rollback. Ordinary sessions must see their original limits."""
+    """Exercise both worker and file budgets. Pool reuse must restore the original limits."""
     engine = sa.create_engine(db_session_with_containers.get_bind().engine.url, pool_size=1, max_overflow=0)
     sessions = sessionmaker(bind=engine)
     try:
@@ -52,6 +59,18 @@ def test_worker_limits_preserve_stricter_settings_and_reset_before_pool_reuse(
                     assert limited[3] == expected[1]
                 if rollback:
                     session.rollback()
+            with sessions() as session:
+                assert session.execute(settings).one() == original
+
+        if engine.dialect.name == "postgresql":
+            deadline = monotonic() + 45
+            remaining = 45
+            monkeypatch.setattr("repositories.log_deletion.transaction.monotonic", lambda: deadline - remaining)
+            context = FileReclamationContext(tenant_id="tenant-1", task_id="task-1", deadline=deadline)
+            with file_reclamation_transaction(sessions, context) as session:
+                assert session.execute(settings).one()[1:3] == expected
+                remaining = 2
+                assert session.execute(settings).one()[1:3] == (min(expected[0], 2000), expected[1])
             with sessions() as session:
                 assert session.execute(settings).one() == original
     finally:

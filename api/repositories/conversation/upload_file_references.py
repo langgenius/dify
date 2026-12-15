@@ -11,6 +11,8 @@ from models import App, MessageFile
 from models.model import Conversation, Message
 from repositories.file.reference_queries import (
     candidate_batches,
+    check_reclamation_deadline,
+    file_reclamation_deadline,
     payload_reference_predicate,
 )
 from services.entities.upload_file import UploadFileReferenceCandidate
@@ -44,9 +46,9 @@ def _attached_file_ids(session: Session, candidates: Sequence[UploadFileReferenc
 def _bounded_inputs(pages: Iterable[Sequence[object]], deadline: float) -> Iterator[object]:
     """Yield fetched pages until the shared deadline. Never treat a partial scan as proof of no references."""
     for page in pages:
-        if monotonic() >= deadline:
-            raise TimeoutError("Log deletion input scan timed out.")
+        check_reclamation_deadline(deadline)
         yield from page
+        check_reclamation_deadline(deadline)
 
 
 def get_log_deletion_file_reference_ids(
@@ -55,7 +57,8 @@ def get_log_deletion_file_reference_ids(
     """Check surviving uses in a fresh transaction after locking the committed batch's file candidates.
 
     Check attachments and both initial and per-turn file inputs across all apps in this tenant.
-    Links in chat or annotation text do not establish ownership. Raise on a failed read so the caller retains the files.
+    Links in chat or annotation text do not establish ownership. Raise on a failed read or exhaustion
+    of either the input or reclamation budget so the caller retains the files.
     """
     referenced = _attached_file_ids(session, candidates)
     remaining = tuple(candidate for candidate in candidates if candidate.id not in referenced)
@@ -65,8 +68,12 @@ def get_log_deletion_file_reference_ids(
     # A server cursor can keep fetching pages without hitting a per-statement
     # timeout. Share one deadline across the two tables and all app groups.
     deadline = monotonic() + _INPUT_SCAN_SECONDS
+    if (group_deadline := file_reclamation_deadline(session)) is not None:
+        deadline = min(deadline, group_deadline)
+    check_reclamation_deadline(deadline)
     # Explicit app IDs let both tables use their app_id index prefix before filtering JSON.
     app_ids = session.scalars(select(App.id).where(App.tenant_id == tenant_id)).all()
+    check_reclamation_deadline(deadline)
     for model in (Conversation, Message):
         # Read the input snapshots after taking the file locks. FOR SHARE here would
         # lock every unrelated turn with a file input for the remainder of cleanup.
@@ -77,12 +84,13 @@ def get_log_deletion_file_reference_ids(
             inputs.contains(CANONICAL_FILE_REFERENCE_PREFIX),
         )
         for batch in batched(app_ids, _INPUT_APP_BATCH_SIZE, strict=False):
-            if monotonic() >= deadline:
-                raise TimeoutError("Log deletion input scan timed out.")
+            check_reclamation_deadline(deadline)
             input_query = select(model._inputs).where(model.app_id.in_(batch), has_file_input)
             with session.execute(input_query.execution_options(yield_per=64)) as rows:
                 pages = rows.scalars().partitions(64)
                 referenced.update(referenced_input_file_ids(_bounded_inputs(pages, deadline), remaining))
+            # Empty results and early matches can both bypass the end of the page iterator.
+            check_reclamation_deadline(deadline)
             remaining = tuple(candidate for candidate in remaining if candidate.id not in referenced)
             if not remaining:
                 return referenced
