@@ -10,6 +10,8 @@ import {
 } from '@/app/components/base/pagination'
 import { APP_PAGE_LIMIT } from '@/config'
 
+const pageSizeOptions = [APP_PAGE_LIMIT, ...[25, 50].filter((size) => size > APP_PAGE_LIMIT)]
+
 type LogPaginationProps = {
   page: number
   limit: number
@@ -50,7 +52,7 @@ export function LogPagination({
         <PaginationPageList className="@max-2xl:hidden" />
         <PaginationPageSize
           value={limit}
-          options={[APP_PAGE_LIMIT, 25, 50]}
+          options={pageSizeOptions}
           onValueChange={(nextLimit) => {
             if (isPlaceholderData) return
             onPageChange(1)
