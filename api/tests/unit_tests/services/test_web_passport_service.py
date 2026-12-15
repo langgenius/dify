@@ -233,6 +233,22 @@ def test_issue_rejects_wrong_login_token_source() -> None:
         service.issue(_request(access_token="login-token"))
 
 
+@pytest.mark.parametrize("auth_type", [WebAppAuthType.INTERNAL, WebAppAuthType.EXTERNAL])
+def test_private_webapp_rejects_valid_account_login_token(auth_type: WebAppAuthType) -> None:
+    auth = PassportAuth()
+    auth.enabled = True
+    auth.auth_type = auth_type
+    tokens = PassportTokens()
+    tokens.claims = webapp_login_claims()
+    service, repository, _auth, _tokens = _service(auth=auth, tokens=tokens)
+
+    with pytest.raises(WebPassportUnauthorizedError, match="Invalid web app login token source."):
+        service.issue(_request(access_token="account-login-token"))
+
+    assert repository.account_calls == repository.authenticated_calls == []
+    assert tokens.issue_calls == []
+
+
 def test_issue_rejects_auth_type_mismatch() -> None:
     auth = PassportAuth()
     auth.enabled = True
