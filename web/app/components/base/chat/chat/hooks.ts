@@ -101,6 +101,7 @@ type SendCallback = {
 type UseChatOptions = {
   isNewAgent?: boolean
   timezone?: string
+  initialTargetMessageId?: string
 }
 
 function mergeStreamingThought(
@@ -352,9 +353,10 @@ export const useChat = (
     setLocalChatTree(tree)
   }, [])
   const [targetMessageId, setTargetMessageId] = useState<string>()
+  const historyTargetMessageId = localChatTree ? undefined : options.initialTargetMessageId
   const threadMessages = useMemo(
-    () => getThreadMessages(chatTree, targetMessageId),
-    [chatTree, targetMessageId],
+    () => getThreadMessages(chatTree, targetMessageId ?? historyTargetMessageId),
+    [chatTree, targetMessageId, historyTargetMessageId],
   )
 
   const getIntroduction = useCallback(
