@@ -91,7 +91,11 @@ type SendCallback = {
     getAbortController: GetAbortController,
   ) => Promise<unknown>
   onConversationComplete?: (conversationId: string, workflowRunId?: string) => void
-  onAnswerComplete?: (conversationId: string, tree: ChatItemInTree[]) => Promise<void>
+  onAnswerComplete?: (
+    conversationId: string,
+    tree: ChatItemInTree[],
+    newestMessageId?: string,
+  ) => Promise<void>
   onUnhandledEvent?: StreamCallbacks['onUnhandledEvent']
   onSendSettled?: (hasError?: boolean) => void
   onNotifyError?: StreamCallbacks['onNotifyError']
@@ -101,6 +105,7 @@ type SendCallback = {
 type UseChatOptions = {
   isNewAgent?: boolean
   timezone?: string
+  initialTargetMessageId?: string
 }
 
 function mergeStreamingThought(
@@ -351,11 +356,21 @@ export const useChat = (
     chatTreeRef.current = tree
     setLocalChatTree(tree)
   }, [])
+  // Tree order is not chronological, so the newest message in the local tree is tracked apart.
+  const newestMessageIdRef = useRef<string | undefined>(undefined)
   const [targetMessageId, setTargetMessageId] = useState<string>()
-  const threadMessages = useMemo(
-    () => getThreadMessages(chatTree, targetMessageId),
-    [chatTree, targetMessageId],
+  // Held for the whole session, so a later refresh or stream update cannot move the open thread.
+  const [historyTargetMessageId, setHistoryTargetMessageId] = useState(
+    options.initialTargetMessageId,
   )
+  if (!localChatTree && !historyTargetMessageId && options.initialTargetMessageId)
+    setHistoryTargetMessageId(options.initialTargetMessageId)
+  const threadMessages = useMemo(() => {
+    const thread = getThreadMessages(chatTree, targetMessageId ?? historyTargetMessageId)
+    if (thread.length || targetMessageId) return thread
+    // History is paged, so a refresh can drop the held message.
+    return getThreadMessages(chatTree, options.initialTargetMessageId)
+  }, [chatTree, targetMessageId, historyTargetMessageId, options.initialTargetMessageId])
 
   const getIntroduction = useCallback(
     (str: string) => {
@@ -460,9 +475,10 @@ export const useChat = (
           })
         }
       })
+      if (!chatTreeRef.current) newestMessageIdRef.current = options.initialTargetMessageId
       setChatTree(nextState)
     },
-    [produceChatTreeNode, setChatTree],
+    [produceChatTreeNode, setChatTree, options.initialTargetMessageId],
   )
 
   const handleResponding = useCallback((isResponding: boolean) => {
@@ -873,7 +889,11 @@ export const useChat = (
             if (hasError) return
 
             if (onAnswerComplete && chatTreeRef.current)
-              await onAnswerComplete(conversationIdRef.current, chatTreeRef.current)
+              await onAnswerComplete(
+                conversationIdRef.current,
+                chatTreeRef.current,
+                newestMessageIdRef.current,
+              )
 
             if (onConversationComplete)
               onConversationComplete(conversationIdRef.current, workflowRunId)
@@ -1269,6 +1289,7 @@ export const useChat = (
           else parentNode.children![questionNodeIndex] = currentQA
         })
       }
+      newestMessageIdRef.current = responseItem.id
       setChatTree(nextState)
     },
     [chatTree, produceChatTreeNode, setChatTree],
@@ -1332,6 +1353,7 @@ export const useChat = (
       }
 
       setTargetMessageId(parentMessage?.id)
+      setHistoryTargetMessageId(undefined)
       updateCurrentQAOnTree({
         parentId: data.parent_message_id,
         responseItem: placeholderAnswerItem,
@@ -1613,7 +1635,11 @@ export const useChat = (
             }
 
             if (!hasError && onAnswerComplete && chatTreeRef.current)
-              await onAnswerComplete(conversationIdRef.current, chatTreeRef.current)
+              await onAnswerComplete(
+                conversationIdRef.current,
+                chatTreeRef.current,
+                newestMessageIdRef.current,
+              )
             notifyConversationComplete(completedWorkflowRunId)
 
             if (
