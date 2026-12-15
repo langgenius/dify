@@ -119,7 +119,7 @@ export function AgentTaskField({
   const external = variant === 'external'
 
   const { t } = useTranslation(['workflow', 'workflowAgent'])
-  const docLink = useDocLink(external ? { product: 'self-host' } : undefined)
+  const docLink = useDocLink()
   const getVarType = useWorkflowVariableType()
   const { availableVars, availableNodesWithParent } = useAvailableVarList(
     id,
