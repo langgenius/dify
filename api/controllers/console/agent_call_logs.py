@@ -514,6 +514,7 @@ class AgentAppCallLogsApi(Resource):
 )
 class WorkflowNodeCallLogsApi(Resource):
     @console_ns.doc("get_workflow_node_call_logs", params=query_params_from_model(CallLogQuery))
+    @console_ns.doc(description="List or inspect direct Calls from a Workflow log or a published Chatflow turn")
     @console_ns.response(
         200,
         "Direct handoffs from the admitted Workflow node execution",
@@ -529,16 +530,14 @@ class WorkflowNodeCallLogsApi(Resource):
             workflow_run_id=str(workflow_run_id),
             node_execution_id=str(node_execution_id),
         )
-        services = application_services()
         try:
-            owner = services.workflow_app_logs.get_log_scope(context, str(app_id))
-            scopes = services.agent_call_log_sources.workflow_node(
-                tenant_id=owner.tenant_id,
-                app_id=owner.app_id,
+            scopes = application_services().agent_call_log_sources.workflow_node(
+                tenant_id=context.active_workspace_id,
+                app_id=str(app_id),
                 workflow_run_id=str(workflow_run_id),
                 execution_id=str(node_execution_id),
             )
-        except (ConsoleAppNotFoundError, CallNotFoundError) as exc:
+        except CallNotFoundError as exc:
             raise NotFound() from exc
         return _read_log(context, origin, scopes)
 

@@ -209,6 +209,9 @@ the contract does not compile until it has an entry.
 - `cd452d4752` fix(workflow): collect single-step inputs for Agent V2 (#48399) excluded
   reserved namespaces from task inputs, but the picker still offered them (#47530).
   The picker, validation and debug form now share the same exclusions.
+- DIFY-3144 — External Agent help links forced self-hosted guides even when the deployment had
+  its own documentation. Use the shared document resolver and generated product availability
+  in `web/types/doc-paths.ts` when linking to a guide.
 
 **Test case.** `pnpm -C web type-check` (a missing registry entry is a compile error);
 `web/features/new-rag/tidy/__tests__/kinds.spec.ts` › "puts every kind on exactly one tab besides

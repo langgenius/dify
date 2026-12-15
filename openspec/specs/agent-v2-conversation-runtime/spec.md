@@ -53,7 +53,7 @@ Console Preview SHALL be available on Cloud and Enterprise and SHALL use the sha
 
 ### Requirement: Identify delegated conversations in Agent logs
 
-An authorized reader SHALL be able to distinguish conversations delegated to the selected Dify Agent from direct runs. The distinction SHALL be local to the target conversation and SHALL NOT grant access to the delegating Agent's logs.
+An authorized reader SHALL be able to distinguish conversations delegated to the selected Dify Agent from direct runs. A delegated conversation SHALL show the current display name of its immediate caller when that Agent is visible to the reader. The distinction SHALL be local to the target conversation and SHALL NOT grant access to the delegating Agent's logs.
 
 #### Scenario: Distinguish direct runs from incoming delegations
 
@@ -61,6 +61,19 @@ An authorized reader SHALL be able to distinguish conversations delegated to the
 - **WHEN** a reader opens the target Agent's logs
 - **THEN** only the delegated conversation is marked as a sub-agent conversation
 - **AND** a direct Workflow node execution is not marked as a delegation
+- **AND** direct runs have no caller name
+
+#### Scenario: Show the immediate caller in a nested delegation
+
+- **GIVEN** a coordinator delegates to a reviewer who delegates to a researcher
+- **WHEN** an authorized reader opens the researcher's logs
+- **THEN** the delegated conversation identifies the reviewer as the caller
+- **AND** continuing the conversation or filtering its messages preserves that attribution
+
+#### Scenario: Hide an unavailable caller name
+
+- **WHEN** a delegated conversation's caller is missing, archived or outside the reader's visibility
+- **THEN** the conversation remains marked as delegated without disclosing a caller name or identifier
 
 #### Scenario: Read a continued delegation
 
@@ -73,6 +86,34 @@ An authorized reader SHALL be able to distinguish conversations delegated to the
 
 - **WHEN** a message lacks a source and cannot be linked to a delegation to the selected Agent in the current workspace and conversation
 - **THEN** neither the log list nor message history admits it as a delegated message
+
+### Requirement: Read Agent Calls from published Chatflow conversations
+
+An authorized application log reader SHALL be able to inspect the direct Agent Calls of one published Chatflow turn using the workflow run recorded on its message. The reader SHALL receive the same node addresses, paginated exchanges, failure details and file states as in Workflow logs. Access to the target Agent's execution SHALL be checked independently.
+
+#### Scenario: Read calls for one published Chatflow turn
+
+- **GIVEN** several messages in a live conversation run the same Agent node
+- **WHEN** a reader selects one message and opens its Thinking details
+- **THEN** only that turn's Agent node executions with Calls are listed in execution order
+- **AND** a turn with no Calls returns an empty list
+- **AND** the selected node exposes only its own tasks, messages, outputs and errors
+- **AND** a reader lacking the target log permission receives no link to its execution
+
+#### Scenario: Reject unrelated Chatflow calls
+
+- **WHEN** a reader requests a Call from another workspace, application, turn or node, a deleted conversation, a detached message, a draft or a debugger run
+- **THEN** the requested Call and its attachments are unavailable through the published log
+- **AND** a Workflow log entry cannot replace the required Chatflow message
+- **AND** changing the sender or conversation owner cannot move a Call to an unrelated user
+- **AND** a Web guest's earlier messages remain readable after a valid transfer to a signed-in account
+
+#### Scenario: Recheck Chatflow attachment access
+
+- **GIVEN** an authorized reader inspects the output files of an Agent Call in a published Chatflow turn
+- **WHEN** the reader follows a download link
+- **THEN** the file must still belong to that Call and the reader must still have access to the turn and file
+- **AND** a deleted file and a restricted file retain their distinct availability states without disclosing the existence of restricted content
 
 ### Requirement: Show delegated output files in their original groups
 

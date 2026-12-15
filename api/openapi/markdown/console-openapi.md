@@ -4988,9 +4988,9 @@ Search identities in the visible logs of a Workflow app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-call-node-executions
-**Expose addresses only from the admitted app's logged Workflow run**
+**Expose only node addresses in the admitted app's published log**
 
-List Agent node executions with Call logs in the specified Workflow log
+List Agent node executions with Calls in a Workflow log or published Chatflow turn
 
 #### Parameters
 
@@ -5008,6 +5008,8 @@ List Agent node executions with Call logs in the specified Workflow log
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-calls/{call_id}/files/{file_id}
+Download a delivered Call file from a Workflow log or a published Chatflow turn
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -5027,6 +5029,8 @@ List Agent node executions with Call logs in the specified Workflow log
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/node-executions/{node_execution_id}/agent-calls
+List or inspect direct Calls from a Workflow log or a published Chatflow turn
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -23127,7 +23131,7 @@ The retained Build Sandbox is no longer available.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AgentCallCandidateKind | string |  |  |
+| AgentCallCandidateKind | string, <br>**Available values:** "dify", "external" |  |  |
 
 #### AgentCallCandidateRef
 
@@ -24038,6 +24042,7 @@ authorizes execution. Names/descriptions are author guidance, not authority.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | account_id | string |  | No |
+| caller_agent_name | string | Current display name of the Agent that directly delegated this conversation. Null for direct runs or when the calling Agent's name is unavailable. | No |
 | conversation_id | string |  | Yes |
 | created_at | integer |  | No |
 | end_user_id | string |  | No |
@@ -27185,19 +27190,19 @@ Button styles for user actions.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallAgentFindingReason | string |  |  |
+| CallAgentFindingReason | string, <br>**Available values:** "check_incomplete", "deleted", "disabled", "forbidden", "not_configured", "not_connected", "unpublished" |  |  |
 
 #### CallAgentFixKind
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallAgentFixKind | string |  |  |
+| CallAgentFixKind | string, <br>**Available values:** "agent_config", "contact_maintainer", "retry", "workflow_node" |  |  |
 
 #### CallFileVariableType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallFileVariableType | string |  |  |
+| CallFileVariableType | string, <br>**Available values:** "array[file]", "file" |  |  |
 
 #### CallLogAuthorization
 
@@ -27213,7 +27218,7 @@ Retained provider action with an optional verified help path.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallLogFileAvailability | string |  |  |
+| CallLogFileAvailability | string, <br>**Available values:** "available", "deleted", "permission_denied" |  |  |
 
 #### CallLogLocation
 
@@ -27246,13 +27251,13 @@ An admitted Console address for one particular Call.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallLogMessageRole | string |  |  |
+| CallLogMessageRole | string, <br>**Available values:** "parent", "subagent" |  |  |
 
 #### CallLogMessageType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallLogMessageType | string |  |  |
+| CallLogMessageType | string, <br>**Available values:** "authorization_required", "input_required", "input_unavailable", "needs_input", "progress", "supplement" |  |  |
 
 #### CallLogPage
 
@@ -27279,7 +27284,7 @@ An admitted Console address for one particular Call.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallLogStatus | string |  |  |
+| CallLogStatus | string, <br>**Available values:** "authorization_required", "dispatching", "failed", "input_required", "not_executed", "outcome_unknown", "queued", "running", "stop_unconfirmed", "stopped", "succeeded" |  |  |
 
 #### CallLogStatusDetails
 
@@ -27321,7 +27326,7 @@ Independent lifecycle facts; business replies are only in Input, Output and Mess
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallLogSurface | string |  |  |
+| CallLogSurface | string, <br>**Available values:** "agent_app", "native_agent", "workflow", "workflow_last_run" |  |  |
 
 #### CallLogTraceResponse
 
@@ -27334,19 +27339,19 @@ Independent lifecycle facts; business replies are only in Input, Output and Mess
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallLogView | string |  |  |
+| CallLogView | string, <br>**Available values:** "handoff", "internal_trace", "internal_trace_raw", "usage_summary" |  |  |
 
 #### CallReplyState
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallReplyState | string |  |  |
+| CallReplyState | string, <br>**Available values:** "no_reply", "pending", "received" |  |  |
 
 #### CallStatus
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CallStatus | string |  |  |
+| CallStatus | string, <br>**Available values:** "dispatching", "failed", "not_executed", "outcome_unknown", "queued", "running", "stop_unconfirmed", "stopped", "succeeded" |  |  |
 
 #### CallTargetCard
 
@@ -27949,7 +27954,7 @@ Original outcome of one candidate addition, separate from current draft state.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ComposerSaveStrategy | string, <br>**Available values:** "node_job_only", "save_as_new_agent", "save_as_new_version", "save_to_current_version", "save_to_roster" |  |  |
+| ComposerSaveStrategy | string, <br>**Available values:** "add_call_agent", "node_job_only", "save_as_new_agent", "save_as_new_version", "save_to_current_version", "save_to_roster" |  |  |
 
 #### ComposerSoulLockPayload
 
@@ -41510,7 +41515,7 @@ Model class for provider with models response.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PublicationCheckStatus | string |  |  |
+| PublicationCheckStatus | string, <br>**Available values:** "incomplete", "invalid", "valid" |  |  |
 
 #### PublicationFindingResponse
 
@@ -43850,13 +43855,13 @@ Tag type
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TargetKind | string |  |  |
+| TargetKind | string, <br>**Available values:** "dify", "external", "temporary" |  |  |
 
 #### TargetState
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| TargetState | string |  |  |
+| TargetState | string, <br>**Available values:** "available", "deleted", "disabled", "forbidden", "not_connected", "unavailable", "unpublished", "version_unavailable" |  |  |
 
 #### TaskSummary
 
