@@ -24,7 +24,7 @@ from core.rbac import RBACPermission
 from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolProviderType
 from core.tools.tool_manager import ToolManager
 from events.app_event import app_was_updated
-from extensions.application_services.agent import build_agent_app_repository
+from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.application_services.app import AppServices, build_roster_agent_package_importer
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
@@ -1722,10 +1722,14 @@ def test_planning_new_workflow_tools_checks_tool_management_under_rbac(
 ) -> None:
     config_overrides(RBAC_ENABLED=True)
     rbac_domain.transport.response = {"allowed": allowed}
+    workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     agent_packages = RosterAgentPackageExporter(
-        storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+        workspace_skills=workspace_skills,
+        storage_backend=storage,
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )
     gateway = AppTransferGateway(
+        workspace_skills=workspace_skills,
         session_factory=sqlite_session_factory,
         dsl_factory=AppDslService,
         packages=AppPackageService(),

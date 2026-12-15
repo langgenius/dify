@@ -38,6 +38,7 @@ from services.agent.agent_app_contracts import AgentAppDetail
 from services.agent.errors import AgentNameConflictError
 from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.agent.roster_package_entities import RosterAgentPackageExport
+from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app.access import AppAccessFilter, resolve_app_access_filter
 from services.app.console_service import (
     AppLifecycle,
@@ -270,6 +271,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         dsl_factory: Callable[[Session], AppDslService],
         packages: AppPackageService,
         agent_packages: RosterAgentPackageExporter,
+        workspace_skills: WorkspaceSkillReader,
         agent_importer: RosterAgentPackageImporter,
         recommended_packages: RecommendedAppPackageService,
     ) -> None:
@@ -277,6 +279,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         self._dsl_factory = dsl_factory
         self._packages = packages
         self._agent_packages = agent_packages
+        self._workspace_skills = workspace_skills
         self._agent_importer = agent_importer
         self._recommended_packages = recommended_packages
 
@@ -515,6 +518,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         with self._session_factory() as session:
             app = require_console_app(session, context, app_id)
         return self._packages.export_app(
+            workspace_skills=self._workspace_skills,
             app_model=app,
             include_secret=options.include_secret,
             workflow_id=options.workflow_id,
