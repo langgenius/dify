@@ -13,7 +13,7 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useState } from 'react'
+import { startTransition, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
@@ -117,6 +117,12 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
     hasSelectedIdentities: filters.identities.length > 0,
     isPlaceholderData: logsQuery.isPlaceholderData,
   })
+  function updateFilters(changes: Partial<typeof filters>) {
+    startTransition(() => {
+      setPage(1)
+      setFilters((previous) => ({ ...previous, ...changes }))
+    })
+  }
   const sourcePicker = {
     groups: logSourcesQuery.data?.groups ?? [],
     isLoading: logSourcesQuery.isPending,
@@ -146,20 +152,14 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
               options={periodItems}
               timezone={timezone}
               allowCustom={allowCustom}
-              onChange={({ period, customRange }) => {
-                setPage(1)
-                setFilters((previous) => ({ ...previous, period, customRange }))
-              }}
+              onChange={({ period, customRange }) => updateFilters({ period, customRange })}
             />
           )}
 
           <AgentLogSourcePicker
             {...sourcePicker}
             value={filters.sources}
-            onChange={(sources) => {
-              setPage(1)
-              setFilters((previous) => ({ ...previous, sources }))
-            }}
+            onChange={(sources) => updateFilters({ sources })}
           />
 
           <LogIdentityField
@@ -170,8 +170,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
             value={filters.identities}
             onChange={(identities) => {
               captureSnapshotIfUnfiltered(identities.length > 0)
-              setPage(1)
-              setFilters((previous) => ({ ...previous, identities }))
+              updateFilters({ identities })
             }}
           />
 
@@ -201,8 +200,10 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
                 },
               ]}
               onValueChange={(nextSortValue) => {
-                setPage(1)
-                setSort(nextSortValue)
+                startTransition(() => {
+                  setPage(1)
+                  setSort(nextSortValue)
+                })
               }}
             />
           </div>
