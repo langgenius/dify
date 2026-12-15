@@ -475,34 +475,6 @@ def test_run_draft_node_merges_local_files_into_the_inputs(
 
 
 @pytest.mark.usefixtures("knowledge_retrieval")
-@pytest.mark.parametrize(
-    ("node_type", "expected_inputs"),
-    [
-        ("code", {"#sys.query#": "Hi", "x": 1}),
-        ("start", {"x": 1}),
-    ],
-)
-def test_run_draft_node_gives_the_query_to_other_nodes_as_an_input(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
-    node_type: str,
-    expected_inputs: dict[str, object],
-) -> None:
-    service = _workflow_service(monkeypatch, sqlite_session_factory)
-    ctx = _app_context(sqlite_session)
-    _add_draft(sqlite_session, graph=json.dumps({"nodes": [{"id": "n1", "data": {"type": node_type}}], "edges": []}))
-    node_runs: list[dict[str, object]] = []
-    monkeypatch.setattr(service, "run_draft_workflow_node", lambda **kwargs: node_runs.append(kwargs))
-    monkeypatch.setattr(app_workflow, "node_execution_response_source", lambda *_args, **_kwargs: {"id": "e-1"})
-
-    run_draft_node(ctx, "n1", inputs={"x": 1}, query="Hi")
-
-    assert node_runs[0]["user_inputs"] == expected_inputs
-    assert node_runs[0]["query"] == "Hi"
-
-
-@pytest.mark.usefixtures("knowledge_retrieval")
 def test_run_draft_node_lists_unready_test_credentials(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,

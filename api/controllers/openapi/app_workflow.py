@@ -56,8 +56,6 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import EDITOR_ROLES, Requirement, account_app_guards
 from core.helper import encrypter
 from core.workflow.llm_environment_variable import environment_variable_value_type
-from core.workflow.node_factory import is_start_node_type
-from core.workflow.system_variables import SYSTEM_QUERY_INPUT_KEY
 from extensions.ext_application_services import application_services
 from factories import variable_factory
 from fields.workflow_run_fields import (
@@ -443,9 +441,6 @@ def run_draft_node(
     node_type = Workflow.get_node_type_from_node_config(node)
     if node_type in CONTAINER_NODE_TYPES:
         raise BadRequest("Loop and iteration nodes can't run alone; test them with a full draft run")
-    if query and not is_start_node_type(node_type):
-        # Only a start node takes query as sys.query; any other node reads it as an input.
-        inputs = {SYSTEM_QUERY_INPUT_KEY: query, **inputs}
     actor = FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role)
     tenant_id = ctx.workspace.id
     if files:

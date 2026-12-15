@@ -1578,7 +1578,8 @@ class WorkflowService:
             add_variables_to_pool(
                 variable_pool,
                 build_bootstrap_variables(
-                    system_variables=build_system_variables(),
+                    # Any node reading sys.query gets the caller's query, whatever its input key.
+                    system_variables=build_system_variables(query=query or None),
                     environment_variables=draft_workflow.environment_variables,
                 ),
             )

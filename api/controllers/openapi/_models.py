@@ -1050,8 +1050,7 @@ class NodeRunPayload(BaseModel):
 class AdvancedChatNodeRunPayload(NodeRunPayload):
     query: str = Field(
         default="",
-        description="The user message the node sees as sys.query. Any node other than the start node gets it as the "
-        "#sys.query# input, so a node that does not read sys.query rejects it.",
+        description="The user message the node sees as sys.query.",
     )
 
 
