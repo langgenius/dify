@@ -9,10 +9,16 @@ from dify_agent.layers.config import DifyConfigLayerConfig, DifyConfigSkillConfi
 from dify_agent.layers.dify_core_tools import DifyCoreToolConfig, DifyCoreToolsLayerConfig
 from dify_agent.layers.dify_plugin import DifyPluginToolConfig, DifyPluginToolsLayerConfig
 from dify_agent.layers.prompt import Config as PromptConfig
-from dify_agent.protocol import DIFY_AGENT_HISTORY_LAYER_ID, DIFY_AGENT_MODEL_LAYER_ID, DIFY_AGENT_OUTPUT_LAYER_ID
+from dify_agent.protocol import (
+    DIFY_AGENT_HISTORY_LAYER_ID,
+    DIFY_AGENT_MODEL_LAYER_ID,
+    DIFY_AGENT_OUTPUT_LAYER_ID,
+    CreateRunRequest,
+)
 from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot, tool_call_digest
 from flask import Flask
+from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
 from clients.agent_backend import (
@@ -25,6 +31,7 @@ from clients.agent_backend.request_builder import DIFY_SHELL_LAYER_ID
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.tools.entities.common_entities import I18nObject, I18nObjectDict
+from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent.agent_node import AgentNode as LegacyAgentNode
 from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder, WorkflowAgentToolLayers
@@ -62,18 +69,26 @@ from models.agent_config_entities import (
 )
 from models.workflow import Workflow
 from services.tracing.adapters import CeleryTraceEmitter
+from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
+@pytest.fixture
+def use_real_skill_bindings() -> bool:
+    """Only tests that seed workspace Skills opt into the binding query."""
+    return False
+
+
 @pytest.fixture(autouse=True)
-def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(
-        "core.workflow.nodes.agent_v2.runtime_request_builder.load_runtime_agent_skill_configs",
-        lambda **_kwargs: [],
-    )
+def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch, use_real_skill_bindings: bool) -> None:
+    if not use_real_skill_bindings:
+        monkeypatch.setattr(
+            "core.workflow.nodes.agent_v2.runtime_request_builder.load_runtime_agent_skill_configs",
+            lambda **_kwargs: [],
+        )
 
 
 class FakeCredentialsProvider:
@@ -128,6 +143,7 @@ class CapturingPluginLayerBuilder:
         self.last_invoke_from: InvokeFrom | None = None
         self.knowledge_fs_spaces = ()
         self.tool_labels: dict[str, I18nObjectDict] = {}
+        self.tool_icons: dict[str, str | EmojiIconDict] = {}
 
     def build_layers(self, *, tenant_id, app_id, user_id, tools, invoke_from, knowledge_fs_spaces=()):
         assert tenant_id == "tenant-1"
@@ -156,6 +172,7 @@ class CapturingPluginLayerBuilder:
             ),
             core_tools=None,
             tool_labels=self.tool_labels,
+            tool_icons=self.tool_icons,
         )
 
 
@@ -516,6 +533,18 @@ def _workflow_user_prompt(result) -> str:
     return cast(str, layer["config"]["user"])
 
 
+def test_retry_redacts_the_current_request_only_when_read(mocker: MockerFixture) -> None:
+    """Skip serialization during retry preparation and mask credentials when diagnostics are requested."""
+    serialize = mocker.spy(CreateRunRequest, "model_dump")
+    result = WorkflowAgentRuntimeRequestBuilder().build(replace(_context(), attempt=1))
+    serialize.assert_not_called()
+    result.request.metadata["access_token"] = "private"
+
+    assert result.redacted_request["metadata"]["access_token"] == "[REDACTED]"
+    serialize.assert_called_once()
+    assert result.request.metadata["access_token"] == "private"
+
+
 def test_retry_builds_safe_feedback_and_passes_explicit_reservations() -> None:
     context = _context()
     failure = FailedOutput(
@@ -663,6 +692,34 @@ def test_build_captures_credential_free_tool_snapshot_only_for_evaluation(
     tools_builder.tool_labels["current_time"]["en_US"] = "Changed after prepare"
     assert normal_result.tool_labels["current_time"]["en_US"] == "Friendly clock"
     assert evaluation_result.tool_labels["current_time"]["en_US"] == "Friendly clock"
+
+
+def test_build_carries_detached_tool_icons_outside_the_backend_request() -> None:
+    tools_builder = CapturingPluginLayerBuilder()
+    icon: EmojiIconDict = {"background": "#FFEAD5", "content": "⏰"}
+    tools_builder.tool_icons["current_time"] = icon
+    context = _context()
+    context.snapshot.config_snapshot.tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_type": "plugin",
+                    "provider_id": "langgenius/time/time",
+                    "tool_name": "current_time",
+                    "credential_type": "unauthorized",
+                }
+            ]
+        }
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder(dify_tools_builder=tools_builder).build(  # type: ignore[arg-type]
+        context
+    )
+
+    assert result.tool_icons == {"current_time": {"background": "#FFEAD5", "content": "⏰"}}
+    assert "⏰" not in result.request.model_dump_json()
+    icon["content"] = "changed"
+    assert result.tool_icons["current_time"] == {"background": "#FFEAD5", "content": "⏰"}
 
 
 def test_build_forwards_service_api_invoke_from_to_injected_plugin_layer_builder():
@@ -2139,19 +2196,18 @@ def test_workflow_run_request_contains_config_layer():
     assert warnings == []
 
 
-def test_workflow_run_request_includes_bound_workspace_skills(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(
-        "core.workflow.nodes.agent_v2.runtime_request_builder.load_runtime_agent_skill_configs",
-        lambda **_kwargs: [
-            DifyConfigSkillConfig(
-                name="workspace-skill",
-                description="Bound workspace skill.",
-                size=123,
-                mime_type="application/zip",
-            )
-        ],
-    )
+# spec: agent-v2-skills/use-an-earlier-snapshot-after-publishing-different-bindings
+@pytest.mark.parametrize("use_real_skill_bindings", [True])
+def test_workflow_run_request_uses_pinned_workspace_skills(sqlite_session: Session) -> None:
+    """Keep the selected node snapshot's Skill and prompt mention when the Agent publishes a different set."""
     context = _context()
+    context.agent.active_config_snapshot_id = "snapshot-2"
+    sqlite_session.add(context.agent)
+    add_bound_workspace_skill(sqlite_session, agent=context.agent, snapshot_id="snapshot-2", name="active-only")
+    add_bound_workspace_skill(
+        sqlite_session, agent=context.agent, snapshot_id=context.snapshot.id, name="workspace-skill"
+    )
+    sqlite_session.commit()
     context.snapshot.config_snapshot = AgentSoulConfig(
         prompt={"system_prompt": "Use [§skill:workspace-skill:Workspace Skill§]."},
         model=AgentSoulModelConfig(plugin_id="langgenius/openai", model_provider="openai", model="gpt-test"),
@@ -2456,3 +2512,46 @@ def test_unreferenced_workflow_image_is_not_attached(monkeypatch: pytest.MonkeyP
 
     assert "workflow_user_prompt" in _request_layers(result)
     assert "stale-image" not in _workflow_user_prompt(result)
+
+
+def test_workflow_agent_runtime_decrypts_difyctl_pat_into_shell_layer_and_omits_when_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    decrypt_calls: list[tuple[str, str]] = []
+
+    def fake_decrypt(tenant_id: str, ciphertext: str) -> str:
+        decrypt_calls.append((tenant_id, ciphertext))
+        return "dpat_workflow_decrypted_secret"
+
+    monkeypatch.setattr(
+        "core.workflow.nodes.agent_v2.runtime_request_builder.decrypt_token",
+        fake_decrypt,
+    )
+    builder = WorkflowAgentRuntimeRequestBuilder(
+        dify_tools_builder=CapturingPluginLayerBuilder(),  # type: ignore[arg-type]
+    )
+
+    context_without = _context()
+    context_without.agent.difyctl_pat_encrypted = None
+    result_without = builder.build(context_without)
+    shell_without = next(
+        layer.config for layer in result_without.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+    )
+    assert "difyctl_token" not in shell_without
+    assert decrypt_calls == []
+
+    context_with = _context()
+    context_with.agent.difyctl_pat_encrypted = "enc:workflow-pat"
+    result_with = builder.build(context_with)
+    shell_with = next(
+        layer.config for layer in result_with.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+    )
+    assert decrypt_calls == [("tenant-1", "enc:workflow-pat")]
+    assert shell_with["difyctl_token"] == "dpat_workflow_decrypted_secret"
+    redacted_shell = next(
+        layer["config"]
+        for layer in result_with.redacted_request["composition"]["layers"]
+        if layer["name"] == DIFY_SHELL_LAYER_ID
+    )
+    assert redacted_shell["difyctl_token"] == "[REDACTED]"
+    assert "dpat_workflow_decrypted_secret" not in json.dumps(result_with.redacted_request)

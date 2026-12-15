@@ -1,5 +1,10 @@
-import type { Import, PostAppsImportsData } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  AppImportListModeMismatchDetails,
+  Import,
+  PostAppsImportsData,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { AlertDialogActions, AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
+import { safe } from '@orpc/client'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { createElement, useRef, useState } from 'react'
@@ -17,8 +22,16 @@ import { getRedirection } from '@/utils/app-redirection'
 import { getErrorMessage } from '@/utils/error-message'
 import { resolveImportedAppRedirectionTarget } from '@/utils/imported-app-redirection'
 
+/** The list an import is for, Studio (`all`) or the Agents roster (`agent`); the server rejects an app it does not show. */
+export type AppImportListMode = Extract<
+  AppImportListModeMismatchDetails['list_mode'],
+  'all' | 'agent'
+>
+
+type WithoutListMode<Body> = Body extends unknown ? Omit<Body, 'list_mode'> : never
+
 /** A request body, or a local file: an `.ifpkg` package is uploaded, any other file is read as DSL. */
-export type AppImportSource = PostAppsImportsData['body'] | File
+export type AppImportSource = WithoutListMode<PostAppsImportsData['body']> | File
 
 /** Callbacks are captured when the import starts and reused if it completes after the version confirmation. */
 export type AppImportCallbacks = {
@@ -38,13 +51,17 @@ type PendingImport = {
   open: boolean
 }
 
-const toImportBody = async (source: AppImportSource): Promise<PostAppsImportsData['body']> => {
-  if (!(source instanceof File)) return source
-  if (source.name.toLowerCase().endsWith('.ifpkg')) return { file: source }
-  return { mode: 'yaml-content', yaml_content: await source.text() }
+const toImportBody = async (
+  source: AppImportSource,
+  listMode: AppImportListMode | undefined,
+): Promise<PostAppsImportsData['body']> => {
+  const scope = listMode ? { list_mode: listMode } : {}
+  if (!(source instanceof File)) return { ...source, ...scope }
+  if (source.name.toLowerCase().endsWith('.ifpkg')) return { file: source, ...scope }
+  return { mode: 'yaml-content', yaml_content: await source.text(), ...scope }
 }
 
-export function useAppImport() {
+export function useAppImport({ listMode }: { listMode?: AppImportListMode } = {}) {
   const { t } = useTranslation(['app'], { useSuspense: false })
   const { push } = useRouter()
   const queryClient = useQueryClient()
@@ -56,7 +73,9 @@ export function useAppImport() {
   const importMutation = useMutation({
     meta: { errorToast: false },
     mutationFn: async (source: AppImportSource) =>
-      importRequest.mutateAsync({ body: await toImportBody(source) }),
+      safe<Import, NonNullable<typeof importRequest.error>>(
+        importRequest.mutateAsync({ body: await toImportBody(source, listMode) }),
+      ),
   })
   const confirmMutation = useMutation(
     consoleQuery.apps.imports.byImportId.confirm.post.mutationOptions({
@@ -73,6 +92,19 @@ export function useAppImport() {
         description: description || undefined,
       },
     )
+
+  const listModeMismatchMessage = (details?: AppImportListModeMismatchDetails) => {
+    if (!details) return undefined
+    return t(
+      ($) =>
+        $[
+          details.app_mode === 'agent'
+            ? 'newApp.importBelongsInAgents'
+            : 'newApp.importBelongsInStudio'
+        ],
+      { ns: 'app' },
+    )
+  }
 
   const completeImport = async (response: Import, callbacks: AppImportCallbacks) => {
     const { status, app_id, app_mode, permission_keys } = response
@@ -118,11 +150,21 @@ export function useAppImport() {
   const startImport = async (source: AppImportSource, callbacks: AppImportCallbacks = {}) => {
     if (importMutation.isPending) return
 
-    let response: Import
+    let result: Awaited<ReturnType<typeof importMutation.mutateAsync>>
     try {
-      response = await importMutation.mutateAsync(source)
+      result = await importMutation.mutateAsync(source)
     } catch (error) {
       notifyFailure(getErrorMessage(error))
+      callbacks.onAbandoned?.()
+      return
+    }
+    const [error, response, isDefined] = result
+    if (error) {
+      notifyFailure(
+        isDefined && error.code === 'app_import_list_mode_mismatch'
+          ? listModeMismatchMessage(error.data.details)
+          : getErrorMessage(error),
+      )
       callbacks.onAbandoned?.()
       return
     }

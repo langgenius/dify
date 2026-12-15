@@ -216,12 +216,10 @@ const ComponentPicker = ({
       const effectiveQueryString = triggerMatchRef.current?.matchingString ?? queryString
 
       if (blurHidden) return null
-      if (
-        !(
-          anchorElementRef.current &&
-          (allFlattenOptions.length || workflowVariableBlock?.show || showAgentOutputAction)
-        )
-      )
+      if (!(
+        anchorElementRef.current &&
+        (allFlattenOptions.length || workflowVariableBlock?.show || showAgentOutputAction)
+      ))
         return null
 
       setTimeout(() => {

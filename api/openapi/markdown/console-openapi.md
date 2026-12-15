@@ -1303,6 +1303,61 @@ Stop a running Agent App chat message generation
 | 404 | Not Found | **application/json**: [AgentBuildSandboxNotFoundError](#agentbuildsandboxnotfounderror)<br>[AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [DELETE] /agent/{agent_id}/difyctl-pat
+**Unbind and revoke the Agent's managed ``difyctl`` PAT**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent difyctl PAT disabled and revoked | **application/json**: [AgentDifyctlPatResponse](#agentdifyctlpatresponse)<br> |
+| 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AgentArchivedError](#agentarchivederror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/difyctl-pat
+**Return masked ``difyctl`` PAT status for an Agent**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent difyctl PAT status | **application/json**: [AgentDifyctlPatResponse](#agentdifyctlpatresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /agent/{agent_id}/difyctl-pat
+**Issue or rotate the Agent's managed ``difyctl`` PAT**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent difyctl PAT enabled or rotated | **application/json**: [AgentDifyctlPatResponse](#agentdifyctlpatresponse)<br> |
+| 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AgentArchivedError](#agentarchivederror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /agent/{agent_id}/features
 Update an Agent App's presentation features (opener, follow-up, citations, ...)
 
@@ -2269,7 +2324,7 @@ Create a new application
 
 | Required | Schema |
 | -------- | ------ |
-| Yes | **application/json**: [AppImportPayload](#appimportpayload)<br>**multipart/form-data**: { **"app_id"**: string, **"description"**: string, **"file"**: binary, **"icon"**: string, **"icon_background"**: string, **"icon_type"**: string, **"name"**: string }<br> |
+| Yes | **application/json**: [AppImportPayload](#appimportpayload)<br>**multipart/form-data**: { **"app_id"**: string, **"description"**: string, **"file"**: binary, **"icon"**: string, **"icon_background"**: string, **"icon_type"**: string, **"list_mode"**: string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow", **"name"**: string }<br> |
 
 #### Responses
 
@@ -2277,7 +2332,7 @@ Create a new application
 | ---- | ----------- | ------ |
 | 200 | Import completed | **application/json**: [Import](#import)<br> |
 | 202 | Import pending confirmation | **application/json**: [Import](#import)<br> |
-| 400 | Import failed | **application/json**: [Import](#import)<br>[InvalidRosterAgentPackageError](#invalidrosteragentpackageerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Import failed | **application/json**: [Import](#import)<br>[AppImportListModeMismatchError](#appimportlistmodemismatcherror)<br>[InvalidRosterAgentPackageError](#invalidrosteragentpackageerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Insufficient import permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [RecommendedAppNotFoundError](#recommendedappnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Agent name conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -9730,7 +9785,7 @@ Run the scanner's connectivity check again and store the result
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets" }<br> |
+|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets", "knowledge_pipeline" }<br> |
 
 #### Responses
 
@@ -16494,7 +16549,7 @@ Remove one or more tag bindings from a target.
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets" }<br> |
+|  Yes | **multipart/form-data**: { **"file"**: binary, **"source"**: string, <br>**Available values:** "datasets", "knowledge_pipeline" }<br> |
 
 #### Responses
 
@@ -18070,6 +18125,70 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | 200 | Success | **application/json**: [HumanInputTestChannelsResponse](#humaninputtestchannelsresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /workspaces/current/log-exports/results
+Recover the current account's active exports and undismissed results in its active workspace
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| account_id | query |  | Yes | string (uuid) |
+| offset | query |  | No | integer |
+| workspace_id | query |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Export results | **application/json**: [LogExportResultsResponse](#logexportresultsresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [DELETE] /workspaces/current/log-exports/results/{export_kind}/{target_id}/{task_id}
+**Consume the caller's terminal result, without deleting the export**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| account_id | query |  | Yes | string (uuid) |
+| workspace_id | query |  | Yes | string (uuid) |
+| export_kind | path |  | Yes | string |
+| target_id | path |  | Yes | string (uuid) |
+| task_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 204 | Export result dismissed |  |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /workspaces/current/log-exports/results/{export_kind}/{target_id}/{task_id}
+**Start a new attempt for the exact failed task, retaining its normalized filters**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| account_id | query |  | Yes | string (uuid) |
+| workspace_id | query |  | Yes | string (uuid) |
+| export_kind | path |  | Yes | string |
+| target_id | path |  | Yes | string (uuid) |
+| task_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 202 | Export retry accepted | **application/json**: [LogExportRetryResponse](#logexportretryresponse)<br> |
+| 403 | Forbidden | **application/json**: [ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[AppNotFoundError](#appnotfounderror)<br>[LogExportResultNotFoundError](#logexportresultnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 429 | Too Many Requests | **application/json**: [LogExportLimitReachedError](#logexportlimitreachederror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /workspaces/current/members
 **Return the legacy roster or, when pagination/search is requested, a bounded page with its total**
 
@@ -18849,6 +18968,7 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginDebuggingKeyResponse](#plugindebuggingkeyresponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/plugin/fetch-manifest
@@ -18895,6 +19015,7 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginInstallTaskStartResponse](#plugininstalltaskstartresponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/plugin/install/marketplace
@@ -18925,6 +19046,7 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginInstallTaskStartResponse](#plugininstalltaskstartresponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/plugin/installed-ids
@@ -19176,6 +19298,7 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginInstallTaskStartResponse](#plugininstalltaskstartresponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/plugin/upgrade/marketplace
@@ -19205,6 +19328,7 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginBundleUploadResponse](#pluginbundleuploadresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/plugin/upload/github
@@ -19220,6 +19344,7 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginDecodeResponse](#plugindecoderesponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/plugin/upload/pkg
@@ -19235,6 +19360,7 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginDecodeResponse](#plugindecoderesponse)<br> |
 | 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/plugin/{category}/list
@@ -22585,6 +22711,14 @@ default (the config form sends the full desired feature state on save).
 | role | string | Agent role | No |
 | use_icon_as_answer_icon | boolean | Use icon as answer icon | No |
 
+#### AgentArchivedError
+
+Archived agent cannot be modified.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentArchivedError |  | Archived agent cannot be modified. |  |
+
 #### AgentAudioTranscriptFormPayload
 
 | Name | Type | Description | Required |
@@ -23143,6 +23277,25 @@ Stable Agent Soul reference to one normalized skill archive.
 | debug_conversation_has_messages | boolean |  | No |
 | debug_conversation_id | string |  | Yes |
 | debug_conversation_message_count | integer |  | No |
+
+#### AgentDifyctlPatHealth
+
+Derived health of a bound managed ``difyctl`` PAT.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentDifyctlPatHealth | string | Derived health of a bound managed ``difyctl`` PAT. |  |
+
+#### AgentDifyctlPatResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| enabled | boolean |  | Yes |
+| is_owner | boolean |  | No |
+| issuer_name | string |  | No |
+| last_used_at | string |  | No |
+| secret_last_four | string |  | No |
+| status | [AgentDifyctlPatHealth](#agentdifyctlpathealth) |  | No |
 
 #### AgentEnvVariableConfig
 
@@ -25347,6 +25500,21 @@ This class is used to store the schema information of an api based tool.
 | number_limits | integer |  | No |
 | transfer_methods | [ [FileTransferMethod](#filetransfermethod) ] |  | No |
 
+#### AppImportListModeMismatchDetails
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_mode | [AppMode](#appmode) |  | Yes |
+| list_mode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow" | *Enum:* `"advanced-chat"`, `"agent"`, `"agent-chat"`, `"all"`, `"channel"`, `"chat"`, `"completion"`, `"workflow"` | Yes |
+
+#### AppImportListModeMismatchError
+
+The imported app is not one the app list filtered by list_mode shows.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppImportListModeMismatchError |  | The imported app is not one the app list filtered by list_mode shows. |  |
+
 #### AppImportPayload
 
 | Name | Type | Description | Required |
@@ -25356,6 +25524,7 @@ This class is used to store the schema information of an api based tool.
 | icon | string |  | No |
 | icon_background | string |  | No |
 | icon_type | string |  | No |
+| list_mode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow" | Import only an app that the app list filtered by this mode shows: 'all' rejects Agents, 'agent' accepts only Agents. Omitted, any app type is imported. | No |
 | mode | string | Import mode | Yes |
 | name | string |  | No |
 | package_url | string |  | No |
@@ -27321,6 +27490,9 @@ Expose Console feature entry points only after account admission.
 | knowledge_pipeline | [KnowledgePipeline](#knowledgepipeline) |  | Yes |
 | members | [LimitationModel](#limitationmodel) |  | Yes |
 | model_load_balancing_enabled | boolean |  | Yes |
+| plugin_debug_enabled | boolean | Whether the current workspace may obtain a plugin remote-debugging key. | Yes |
+| plugin_github_install_enabled | boolean | Whether the current workspace may upload, install, or upgrade plugins from GitHub releases. | Yes |
+| plugin_local_package_install_enabled | boolean | Whether the current workspace may upload or install local plugin packages and bundles. | Yes |
 | trigger_event | [Quota](#quota) |  | Yes |
 | webapp_account_login_enabled | boolean | Whether Account login is enabled for Web Apps and the personal Web App portal. | Yes |
 | webapp_copyright_enabled | boolean |  | Yes |
@@ -37325,6 +37497,12 @@ A display label captured by the requester for an identity in the export filters.
 | label | string |  | Yes |
 | source | [ConsoleLogIdentitySource](#consolelogidentitysource) |  | Yes |
 
+#### LogExportKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogExportKind | string |  |  |
+
 #### LogExportLimitReachedError
 
 There is already an active log export for this requester and app.
@@ -37341,6 +37519,52 @@ The last reported stage and CSV data-row count for the current attempt.
 | ---- | ---- | ----------- | -------- |
 | rows_written | integer |  | Yes |
 | stage | [LogExportStage](#logexportstage) |  | Yes |
+
+#### LogExportResultNotFoundError
+
+The failed log export is no longer available.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogExportResultNotFoundError |  | The failed log export is no longer available. |  |
+
+#### LogExportResultResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string |  | Yes |
+| app_name | string |  | Yes |
+| end | string |  | Yes |
+| expires_at | dateTime |  | Yes |
+| kind | [LogExportKind](#logexportkind) |  | Yes |
+| start | string |  | Yes |
+| status | [LogExportResultStatus](#logexportresultstatus) |  | Yes |
+| task_id | string |  | Yes |
+
+#### LogExportResultStatus
+
+Only ready and failed task states are exposed as result notifications.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogExportResultStatus | string | Only ready and failed task states are exposed as result notifications. |  |
+
+#### LogExportResultsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| has_active | boolean |  | Yes |
+| next_offset | integer | Offset of the next candidate page, or null at the end. | Yes |
+| results | [ [LogExportResultResponse](#logexportresultresponse) ] |  | Yes |
+
+#### LogExportRetryResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| estimated_rows | integer | CSV row count from the preview at submission, if available. | No |
+| progress | [LogExportProgressResponse](#logexportprogressresponse) |  | No |
+| status | [LogExportStatus](#logexportstatus) |  | Yes |
+| task_id | string |  | Yes |
 
 #### LogExportStage
 
@@ -41627,6 +41851,7 @@ This Secret variable cannot be restored to its last run value. Rerun the node th
 | ---- | ---- | ----------- | -------- |
 | job_id | string |  | Yes |
 | job_status | string |  | Yes |
+| result | [SegmentImportResult](#segmentimportresult) |  | No |
 
 #### SegmentCreatePayload
 
@@ -41649,6 +41874,25 @@ This Secret variable cannot be restored to its last run value. Rerun the node th
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | segment_id | [ string ] | Segment IDs | No |
+
+#### SegmentImportIssue
+
+The first physical CSV line of an affected record, or None for a job-wide issue.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| message | string |  | Yes |
+| row | integer |  | No |
+
+#### SegmentImportResult
+
+Counts refer to data records. Headers and file-level diagnostics are not records.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| errors | [ [SegmentImportIssue](#segmentimportissue) ] |  | Yes |
+| failed_count | integer |  | Yes |
+| success_count | integer |  | Yes |
 
 #### SegmentListQuery
 

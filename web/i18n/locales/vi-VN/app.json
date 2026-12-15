@@ -236,6 +236,8 @@
   "newApp.foundResult": "{{count}} Kết quả",
   "newApp.foundResults": "{{count}} Kết quả",
   "newApp.import": "Nhập khẩu",
+  "newApp.importBelongsInAgents": "Tệp này là một tác nhân. Hãy nhập từ Tác nhân.",
+  "newApp.importBelongsInStudio": "Ứng dụng này thuộc về Studio. Hãy nhập từ Studio.",
   "newApp.menu.agentDescription": "Trò chuyện trong đó mô hình tự chọn công cụ, dành cho nghiên cứu, tra cứu dữ liệu hoặc tác vụ nhiều bước.",
   "newApp.menu.chatbotDescription": "Ứng dụng trò chuyện tạo bằng câu lệnh, không cần canvas, dành cho hỗ trợ khách hàng, hỗ trợ viết hoặc nhập vai.",
   "newApp.menu.chatflowDescription": "Duy trì cuộc hội thoại, phù hợp cho bot hỗ trợ, hỏi đáp tài liệu hoặc trợ lý hướng dẫn ban đầu.",

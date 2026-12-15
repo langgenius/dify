@@ -9,9 +9,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.storage.storage_type import StorageType
 from models.model import UploadFile
+from models.tools import ToolFile
 from services.entities.upload_file import UploadFileRecord
 from services.errors.file import UploadFileReferenceNotFoundError
-from services.file_reference_parser import TextLinkedUploadFileId, added_trusted_upload_file_ids
+from services.file_reference_parser import TextFileReferenceId, TextLinkedUploadFileId, added_trusted_upload_file_ids
 
 
 def _to_upload_file_record(file: UploadFile) -> UploadFileRecord:
@@ -62,21 +63,27 @@ def lock_and_validate_owned_upload_files_in_session(
     upload_file_ids: Sequence[str],
     optional_ids: Sequence[str] = (),
 ) -> dict[str, UploadFile]:
-    """Take shared locks before a business owner attaches tenant files.
+    """Validate references and lock their UploadFile rows in the owner transaction.
 
     Optional ids lock portable assets only when present in the workspace.
-    Every plain id in upload_file_ids must be a file of ``tenant_id``; otherwise
-    ``UploadFileReferenceNotFoundError`` is raised. ``TextLinkedUploadFileId``
-    values come from links in free text, which may name another workspace's or
-    a deleted file: those are locked when the tenant owns them and are otherwise
-    ignored, so they are absent from the returned mapping. An id supplied both
-    ways keeps the hard validation.
+    Plain IDs require a tenant UploadFile. ``TextFileReferenceId`` values from
+    execution results can also resolve to a tenant ToolFile. That lookup only
+    classifies the reference; it does not attach the tool file or authorize reads.
+    ``TextLinkedUploadFileId`` values from preview links are optional.
+    Plain IDs take precedence when an ID is supplied more than one way.
+    Return locked UploadFiles or raise ``UploadFileReferenceNotFoundError``
+    for required IDs that cannot be resolved.
     """
 
     invalid_ids = {file_id for file_id in upload_file_ids if not file_id}
     if invalid_ids:
         raise UploadFileReferenceNotFoundError(invalid_ids)
-    required_ids = {str(file_id) for file_id in upload_file_ids if not isinstance(file_id, TextLinkedUploadFileId)}
+    required_ids = {
+        str(file_id)
+        for file_id in upload_file_ids
+        if not isinstance(file_id, (TextLinkedUploadFileId, TextFileReferenceId))
+    }
+    text_reference_ids = {str(file_id) for file_id in upload_file_ids if isinstance(file_id, TextFileReferenceId)}
     ids = tuple(sorted({str(file_id) for file_id in upload_file_ids}.union(optional_ids)))
     if not ids:
         return {}
@@ -89,6 +96,12 @@ def lock_and_validate_owned_upload_files_in_session(
     ).all()
     files_by_id = {file.id: file for file in files}
     missing_ids = required_ids - files_by_id.keys()
+    unresolved_text_ids = text_reference_ids - files_by_id.keys() - required_ids
+    if unresolved_text_ids:
+        tool_file_ids = session.scalars(
+            select(ToolFile.id).where(ToolFile.tenant_id == tenant_id, ToolFile.id.in_(sorted(unresolved_text_ids)))
+        ).all()
+        missing_ids.update(unresolved_text_ids.difference(tool_file_ids))
     if missing_ids:
         raise UploadFileReferenceNotFoundError(missing_ids)
     return files_by_id

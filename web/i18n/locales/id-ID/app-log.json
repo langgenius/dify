@@ -88,6 +88,8 @@
   "export.noIdentities": "Tidak ada hasil yang cocok.",
   "export.noMatches": "Tidak ada catatan yang cocok",
   "export.noMatchesDescription": "Coba rentang waktu lain atau sesuaikan filter. Ekspor hanya tersedia jika minimal satu catatan cocok.",
+  "export.notificationFailed": "Ekspor log gagal",
+  "export.notificationReady": "Ekspor log siap",
   "export.previewAgentDescription": "Setiap baris memuat satu pertanyaan dan jawaban dari WebApp atau satu eksekusi node Agent di Workflow, beserta sumber, ID, identitas, waktu, status, dan umpan balik.",
   "export.previewChatflowDescription": "Setiap baris berisi satu pertanyaan dan jawabannya, beserta identitas, ID percakapan dan pesan, waktu, status percakapan, dan umpan balik.",
   "export.previewCompletionDescription": "Setiap baris berisi input dan output dari satu kali pembuatan teks, beserta identitas, ID pesan, waktu, dan umpan balik.",

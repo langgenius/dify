@@ -36,6 +36,8 @@ type CheckboxListProps = {
   maxHeight?: string | number
 }
 
+const EMPTY_VALUE: string[] = []
+
 export const CheckboxList = ({
   name,
   'aria-labelledby': ariaLabelledBy,
@@ -45,7 +47,7 @@ export const CheckboxList = ({
   label,
   description,
   options,
-  value = [],
+  value = EMPTY_VALUE,
   onChange,
   disabled = false,
   containerClassName,

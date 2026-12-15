@@ -4,6 +4,7 @@ import type { EvaluationFramework, EvaluationResourceProps } from '../types'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -33,10 +34,11 @@ const EvaluationFrameworkSelector = ({ resourceType, resourceId }: EvaluationRes
       }}
     >
       <EvaluationFrameworkLabel />
-      <SelectTrigger aria-label={t(($) => $['judgeFramework.title'])} className="mt-1.5 w-full">
+      <SelectTrigger aria-label={t(($) => $['judgeFramework.title'])} className="mt-1.5">
         <SelectValue<EvaluationFramework>>
           {(value) => FRAMEWORK_OPTIONS.find((option) => option.value === value)?.label}
         </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent>
         {FRAMEWORK_OPTIONS.map((option) => (

@@ -36,12 +36,20 @@ function renderPricing(
 
 function PricingEntry() {
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
-  return <button onClick={() => setPricing('open')}>Upgrade</button>
+  return (
+    <button type="button" onClick={() => setPricing('open')}>
+      Upgrade
+    </button>
+  )
 }
 
 function CancelPricing() {
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
-  return <button onClick={() => setPricing(null)}>Cancel opening</button>
+  return (
+    <button type="button" onClick={() => setPricing(null)}>
+      Cancel opening
+    </button>
+  )
 }
 
 describe('Pricing URL dialog', () => {

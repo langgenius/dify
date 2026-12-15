@@ -227,7 +227,7 @@ const VarReferencePickerTrigger = ({
   const hoveredPill =
     hoverPopup?.kind === 'full-path' ? (
       <PreviewCard>
-        <PreviewCardTrigger delay={300} closeDelay={200} render={pill} />
+        <PreviewCardTrigger render={pill} />
         <PreviewCardPortal>
           <PreviewCardPositioner>
             <PreviewCardPopup>{hoverPopup.panel}</PreviewCardPopup>

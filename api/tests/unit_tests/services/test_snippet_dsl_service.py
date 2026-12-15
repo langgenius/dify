@@ -12,7 +12,15 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from graphon.nodes import BuiltinNodeTypes
 from models import Account
-from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
+from models.agent import (
+    Agent,
+    AgentConfigSnapshot,
+    AgentScope,
+    AgentSource,
+    WorkflowAgentBindingType,
+    WorkflowAgentNodeBinding,
+)
+from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow, WorkflowKind
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
@@ -20,6 +28,7 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services import snippet_dsl_service
+from services.agent.dsl_entities import parse_agent_node_graph
 from services.snippet_dsl_service import (
     IMPORT_INFO_REDIS_EXPIRY,
     ImportMode,
@@ -936,6 +945,88 @@ def test_export_snippet_dsl_uses_requested_published_workflow(
     assert result["workflow"]["graph"] != draft_workflow.graph_dict
 
 
+@pytest.mark.usefixtures("plugin_catalog")
+def test_export_snippet_dsl_uses_bound_agent_snapshot_and_job(
+    service: SnippetDslService, sqlite_session: Session
+) -> None:
+    """Export the published graph's persisted Agent snapshot and job, without rewriting source state."""
+    snippet = _snippet()
+    agent = Agent(
+        id="agent-1",
+        tenant_id=snippet.tenant_id,
+        name="Roster Agent",
+        scope=AgentScope.ROSTER,
+        source=AgentSource.ROSTER,
+    )
+    bound = AgentConfigSnapshot(
+        id="snapshot-1",
+        tenant_id=snippet.tenant_id,
+        agent_id=agent.id,
+        version=1,
+        config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "Published Soul"}}),
+    )
+    active = AgentConfigSnapshot(
+        id="snapshot-2",
+        tenant_id=snippet.tenant_id,
+        agent_id=agent.id,
+        version=2,
+        config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "Newer Soul"}}),
+    )
+    agent.active_config_snapshot_id = active.id
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "agent-node",
+                "data": {
+                    "type": "agent",
+                    "version": "2",
+                    "agent_node_kind": "dify_agent",
+                    "agent_binding": {"binding_type": "roster_agent", "agent_id": agent.id},
+                    "continue_agent_session": True,
+                    "agent_job": {"workflow_prompt": "Stale graph prompt"},
+                },
+            }
+        ],
+        "edges": [],
+    }
+    workflow = _workflow(graph=graph)
+    workflow.version = "published-1"
+    job = WorkflowNodeJobConfig(
+        workflow_prompt="Saved binding prompt",
+        continue_agent_session=False,
+        session_generation="aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    )
+    binding = WorkflowAgentNodeBinding(
+        tenant_id=workflow.tenant_id,
+        app_id=workflow.app_id,
+        workflow_id=workflow.id,
+        workflow_version=workflow.version,
+        node_id="agent-node",
+        agent_id=agent.id,
+        current_snapshot_id=bound.id,
+        binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+        node_job_config=job,
+        created_by="account-1",
+    )
+    sqlite_session.add_all([snippet, workflow, agent, bound, active, binding])
+    sqlite_session.commit()
+
+    result = yaml.safe_load(service.export_snippet_dsl(snippet, workflow_id=workflow.id))
+
+    node = result["workflow"]["graph"]["nodes"][0]["data"]
+    assert node["agent_binding"] == {"binding_type": "roster_agent", "package_ref": "agent_1"}
+    assert node["agent_job"] == job.model_dump(mode="json")
+    assert node["continue_agent_session"] is False
+    assert node["agent_session_generation"] == job.session_generation
+    assert list(result["agent_packages"]) == ["agent_1"]
+    package = result["agent_packages"]["agent_1"]
+    assert package["metadata"]["name"] == "Roster Agent"
+    assert package["soul"]["prompt"]["system_prompt"] == "Published Soul"
+    assert result["dependencies"] == []
+    assert workflow.graph_dict == graph
+    assert binding.current_snapshot_id == bound.id
+
+
 def test_extract_dependencies_from_workflow_graph_covers_plugin_and_model_nodes(service: SnippetDslService) -> None:
     graph = {
         "nodes": [
@@ -1015,19 +1106,20 @@ def test_extract_dependencies_from_workflow_graph_covers_model_variants(service:
 def test_append_workflow_export_data_filters_credentials_and_extracts_dependencies(
     service: SnippetDslService,
 ) -> None:
-    empty_data: dict[str, object] = {}
-    workflow_dict = {
-        "graph": {
+    graph = parse_agent_node_graph(
+        {
             "nodes": [
-                {"data": empty_data},
+                {"id": "empty-node", "data": {}},
                 {
+                    "id": "tool-node",
                     "data": {
                         "type": BuiltinNodeTypes.TOOL,
                         "credential_id": "secret",
                         "tool_configurations": {"provider_type": "builtin", "provider": "langgenius/google"},
-                    }
+                    },
                 },
                 {
+                    "id": "agent-node",
                     "data": {
                         "type": BuiltinNodeTypes.AGENT,
                         "agent_parameters": {
@@ -1041,14 +1133,13 @@ def test_append_workflow_export_data_filters_credentials_and_extracts_dependenci
                                 ]
                             }
                         },
-                    }
+                    },
                 },
-            ]
-        },
-        "environment_variables": [{"name": "SECRET"}],
-        "conversation_variables": [{"name": "memory"}],
-    }
-    workflow = _workflow(graph=workflow_dict["graph"])
+            ],
+            "edges": [],
+        }
+    )
+    workflow = _workflow(graph=graph)
     export_data = {}
 
     service._append_workflow_export_data(
@@ -1069,19 +1160,21 @@ def test_append_workflow_export_data_filters_credentials_and_extracts_dependenci
 def test_append_workflow_export_data_rewrites_knowledge_dataset_ids(
     service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    workflow_dict = {
-        "graph": {
+    graph = parse_agent_node_graph(
+        {
             "nodes": [
                 {
+                    "id": "retrieval-node",
                     "data": {
                         "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
                         "dataset_ids": ["dataset-1", "dataset-2"],
-                    }
+                    },
                 }
-            ]
-        },
-    }
-    workflow = _workflow(graph=workflow_dict["graph"])
+            ],
+            "edges": [],
+        }
+    )
+    workflow = _workflow(graph=graph)
     monkeypatch.setattr(
         service,
         "_encrypt_dataset_id",
