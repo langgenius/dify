@@ -1370,7 +1370,7 @@ class TestBillingResourceLimits:
 class TestRateLimiting:
     """Test rate limiting decorator"""
 
-    @patch("controllers.console.wraps.redis_client")
+    @patch("services.knowledge_rate_limit_service.redis_client")
     def test_should_allow_requests_within_rate_limit(self, mock_redis: MagicMock):
         """Test that requests within rate limit are allowed"""
         # Arrange
@@ -1397,15 +1397,14 @@ class TestRateLimiting:
         mock_redis.zadd.assert_called_once()
         mock_redis.zremrangebyscore.assert_called_once()
 
-    @patch("controllers.console.wraps.redis_client")
-    @pytest.mark.parametrize("sqlite_session", [(RateLimitLog,)], indirect=True)
+    @patch("services.knowledge_rate_limit_service.redis_client")
     def test_should_reject_requests_over_rate_limit(
         self,
         mock_redis: MagicMock,
-        sqlite_session: Session,
+        sqlite_engine: Engine,
         monkeypatch: pytest.MonkeyPatch,
     ):
-        """Test that requests over rate limit are rejected and logged"""
+        """Over-limit requests are rejected and logged without committing the request session."""
         # Arrange
         app = create_app_with_login()
         mock_rate_limit = MagicMock()
@@ -1414,33 +1413,39 @@ class TestRateLimiting:
         mock_rate_limit.subscription_plan = "pro"
         mock_redis.zcard.return_value = 11  # Over limit
 
-        monkeypatch.setattr("controllers.console.wraps.db", SimpleNamespace(session=sqlite_session))
+        monkeypatch.setattr("services.knowledge_rate_limit_service.db", SimpleNamespace(engine=sqlite_engine))
 
         @cloud_edition_billing_rate_limit_check("knowledge")
         def knowledge_request():
             return "knowledge_success"
 
         # Act & Assert
-        with app.test_request_context():
-            with patch(
-                "controllers.console.wraps.current_account_with_tenant",
-                return_value=(MockUser("test_user"), "tenant123"),
-            ):
+        with Session(sqlite_engine) as request_session:
+            # Unrelated pending work on the request-scoped session must not be committed by the audit write.
+            request_session.add(RateLimitLog(tenant_id="pending", subscription_plan="pro", operation="knowledge"))
+
+            with app.test_request_context():
                 with patch(
-                    "controllers.console.wraps.FeatureService.get_knowledge_rate_limit", return_value=mock_rate_limit
+                    "controllers.console.wraps.current_account_with_tenant",
+                    return_value=(MockUser("test_user"), "tenant123"),
                 ):
-                    with pytest.raises(HTTPException) as exc_info:
-                        knowledge_request()
+                    with patch(
+                        "controllers.console.wraps.FeatureService.get_knowledge_rate_limit",
+                        return_value=mock_rate_limit,
+                    ):
+                        with pytest.raises(HTTPException) as exc_info:
+                            knowledge_request()
 
-                    # Verify error
-                    assert exc_info.value.code == 403
-                    assert "rate limit" in str(exc_info.value.description)
+            assert exc_info.value.code == 403
+            assert "rate limit" in str(exc_info.value.description)
 
-                    rate_limit_log = sqlite_session.scalar(select(RateLimitLog))
-                    assert rate_limit_log is not None
-                    assert rate_limit_log.tenant_id == "tenant123"
-                    assert rate_limit_log.subscription_plan == "pro"
-                    assert rate_limit_log.operation == "knowledge"
+        with Session(sqlite_engine) as verify_session:
+            rate_limit_logs = verify_session.scalars(select(RateLimitLog)).all()
+
+        assert len(rate_limit_logs) == 1
+        assert rate_limit_logs[0].tenant_id == "tenant123"
+        assert rate_limit_logs[0].subscription_plan == "pro"
+        assert rate_limit_logs[0].operation == "knowledge"
 
 
 class TestCloudUtmRecord:
@@ -1508,7 +1513,7 @@ class TestSystemSetup:
             return "admin_success"
 
         # Act
-        with patch("controllers.console.wraps.db.session", sqlite_session):
+        with patch("extensions.ext_database.db.session", sqlite_session):
             result = admin_view()
 
         # Assert
@@ -1522,7 +1527,7 @@ class TestSystemSetup:
         def admin_view():
             return "admin_success"
 
-        with patch("controllers.console.wraps.db.session", sqlite_session):
+        with patch("extensions.ext_database.db.session", sqlite_session):
             assert admin_view() == "admin_success"
             sqlite_session.delete(setup)
             sqlite_session.commit()
@@ -1538,7 +1543,7 @@ class TestSystemSetup:
             return "admin_success"
 
         with (
-            patch("controllers.console.wraps.db.session", sqlite_session),
+            patch("extensions.ext_database.db.session", sqlite_session),
         ):
             with pytest.raises(NotSetupError):
                 admin_view()
@@ -1555,7 +1560,7 @@ class TestSystemSetup:
             return "admin_success"
 
         config_overrides(INIT_PASSWORD="some_password")
-        with patch("controllers.console.wraps.db.session", sqlite_session):
+        with patch("extensions.ext_database.db.session", sqlite_session):
             with pytest.raises(NotInitValidateError):
                 admin_view()
 
@@ -1567,7 +1572,7 @@ class TestSystemSetup:
             return "admin_success"
 
         # Act & Assert
-        with patch("controllers.console.wraps.db.session", sqlite_session):
+        with patch("extensions.ext_database.db.session", sqlite_session):
             with pytest.raises(NotSetupError):
                 admin_view()
 
@@ -1577,7 +1582,7 @@ class TestSystemSetup:
     ) -> scoped_session[Session]:
         """The request-scoped ``db.session`` the wrapped view and later wrappers share."""
         registry = scoped_session(sqlite_session_factory)
-        monkeypatch.setattr(wraps_module, "db", BoundDatabase(registry))
+        monkeypatch.setattr("extensions.ext_database.db", BoundDatabase(registry))
         return registry
 
     @pytest.mark.parametrize("complete", [True, False], ids=["complete", "missing"])
