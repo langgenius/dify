@@ -82,6 +82,20 @@ def _config(module: ModuleType) -> Any:
     )
 
 
+def _build_vector(module: ModuleType, *, collection_name: str = "collection_1", config: Any | None = None) -> Any:
+    """Build a vector through its public initializer.
+
+    Preconditions: ``module`` is the reloaded plugin module with the fake ``pyobvector`` installed.
+    Postconditions: Return an ``OceanBaseVector`` that passed constructor validation and field setup;
+    tests override only the attributes each test exercises. Hybrid search starts disabled so the
+    constructor performs no version query.
+    """
+    if config is None:
+        config = _config(module)
+        config.enable_hybrid_search = False
+    return module.OceanBaseVector(collection_name, config)
+
+
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
@@ -104,8 +118,27 @@ def test_init_rejects_invalid_collection_name(oceanbase_module: ModuleType) -> N
         oceanbase_module.OceanBaseVector("invalid-name", _config(oceanbase_module))
 
 
+def test_build_vector_exercises_the_constructor(oceanbase_module: ModuleType) -> None:
+    """A bypassed instance lacks the state the initializer owns.
+
+    ``_client`` and ``_hybrid_search_enabled`` are only produced by
+    ``OceanBaseVector.__init__``, so this fails if the helper ever regresses to
+    ``__new__``.
+    """
+    config = _config(oceanbase_module)
+    config.enable_hybrid_search = False
+
+    vector = _build_vector(oceanbase_module, config=config)
+
+    assert vector._collection_name == "collection_1"
+    assert vector._config is config
+    assert isinstance(vector._client, oceanbase_module.ObVecClient)
+    assert vector._hybrid_search_enabled is False
+    assert vector._fields == []
+
+
 def test_distance_to_score_for_supported_metrics(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._config = SimpleNamespace(metric_type="l2")
     assert vector._distance_to_score(3.0) == pytest.approx(0.25)
 
@@ -117,7 +150,7 @@ def test_distance_to_score_for_supported_metrics(oceanbase_module: ModuleType) -
 
 
 def test_get_distance_func_raises_for_unknown_metric(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._config = SimpleNamespace(metric_type="manhattan")
 
     with pytest.raises(ValueError, match="Unsupported metric_type"):
@@ -125,7 +158,7 @@ def test_get_distance_func_raises_for_unknown_metric(oceanbase_module: ModuleTyp
 
 
 def test_process_search_results_handles_json_and_score_threshold(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     rows = [
         ("doc-1", '{"doc_id":"1"}', 0.9),
         ("doc-2", "not-json", 0.8),
@@ -141,7 +174,7 @@ def test_process_search_results_handles_json_and_score_threshold(oceanbase_modul
 
 
 def test_search_by_vector_validates_document_id_format(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._collection_name = "collection_1"
     vector._hnsw_ef_search = -1
     vector._config = SimpleNamespace(metric_type="cosine")
@@ -152,7 +185,7 @@ def test_search_by_vector_validates_document_id_format(oceanbase_module: ModuleT
 
 
 def test_search_by_full_text_returns_empty_when_disabled(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._hybrid_search_enabled = False
     vector._collection_name = "collection_1"
 
@@ -160,7 +193,7 @@ def test_search_by_full_text_returns_empty_when_disabled(oceanbase_module: Modul
 
 
 def test_check_hybrid_search_support_uses_version_comment(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._config = SimpleNamespace(enable_hybrid_search=True)
     vector._client = MagicMock()
     cursor = MagicMock()
@@ -193,7 +226,7 @@ def test_init_get_type_and_field_loading(oceanbase_module: ModuleType) -> None:
 
 
 def test_load_collection_fields_handles_missing_table_and_exception(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._collection_name = "collection_1"
     vector._fields = list[object]()
     vector._client = MagicMock()
@@ -208,7 +241,7 @@ def test_load_collection_fields_handles_missing_table_and_exception(oceanbase_mo
 
 
 def test_create_delegates_to_collection_and_insert(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._create_collection = MagicMock()
     vector.add_texts = MagicMock()
     docs = [Document(page_content="text", metadata={"doc_id": "1"})]
@@ -229,7 +262,7 @@ def test_create_collection_cache_and_existing_table_short_circuits(
     monkeypatch.setattr(oceanbase_module.redis_client, "lock", MagicMock(return_value=lock))
     monkeypatch.setattr(oceanbase_module.redis_client, "set", MagicMock())
 
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._collection_name = "collection_1"
     vector._vec_dim = 2
     vector._hybrid_search_enabled = False
@@ -261,7 +294,7 @@ def test_create_collection_happy_path_with_hybrid_and_index(
     monkeypatch.setattr(oceanbase_module, "Column", lambda *args, **kwargs: SimpleNamespace(args=args, kwargs=kwargs))
     monkeypatch.setattr(oceanbase_module, "VECTOR", lambda dim: SimpleNamespace(dim=dim))
 
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._collection_name = "collection_1"
     vector._vec_dim = 3
     vector._hybrid_search_enabled = True
@@ -312,7 +345,7 @@ def test_create_collection_resolves_parameter_value_by_column_name(
     monkeypatch.setattr(oceanbase_module, "VECTOR", lambda dim: SimpleNamespace(dim=dim))
 
     def _build(rows: list[list[_ParamRow] | None]) -> Any:
-        vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+        vector = _build_vector(oceanbase_module)
         vector._collection_name = "collection_1"
         vector._vec_dim = 2
         vector._hybrid_search_enabled = False
@@ -346,7 +379,7 @@ def test_create_collection_error_paths(oceanbase_module: ModuleType, monkeypatch
     monkeypatch.setattr(oceanbase_module, "Column", lambda *args, **kwargs: SimpleNamespace(args=args, kwargs=kwargs))
     monkeypatch.setattr(oceanbase_module, "VECTOR", lambda dim: SimpleNamespace(dim=dim))
 
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._collection_name = "collection_1"
     vector._vec_dim = 2
     vector._hybrid_search_enabled = True
@@ -387,7 +420,7 @@ def test_create_collection_fulltext_and_metadata_index_exceptions(
     monkeypatch.setattr(oceanbase_module, "Column", lambda *args, **kwargs: SimpleNamespace(args=args, kwargs=kwargs))
     monkeypatch.setattr(oceanbase_module, "VECTOR", lambda dim: SimpleNamespace(dim=dim))
 
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._collection_name = "collection_1"
     vector._vec_dim = 2
     vector._hybrid_search_enabled = True
@@ -415,7 +448,7 @@ def test_create_collection_fulltext_and_metadata_index_exceptions(
 
 
 def test_check_hybrid_search_support_false_and_exception(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._config = SimpleNamespace(enable_hybrid_search=False)
     vector._client = MagicMock()
     assert vector._check_hybrid_search_support() is False
@@ -426,7 +459,7 @@ def test_check_hybrid_search_support_false_and_exception(oceanbase_module: Modul
 
 
 def test_add_texts_batches_refresh_and_exceptions(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._collection_name = "collection_1"
     vector._config = SimpleNamespace(batch_size=2, hnsw_refresh_threshold=2)
     vector._client = MagicMock()
@@ -456,7 +489,7 @@ def test_add_texts_batches_refresh_and_exceptions(oceanbase_module: ModuleType) 
 
 
 def test_text_exists_and_delete_by_ids(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._collection_name = "collection_1"
     vector._client = MagicMock()
     vector._client.get.return_value = SimpleNamespace(rowcount=1)
@@ -479,7 +512,7 @@ def test_text_exists_and_delete_by_ids(oceanbase_module: ModuleType) -> None:
 
 
 def test_get_ids_and_delete_by_metadata_field(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._collection_name = "collection_1"
     vector._client = MagicMock()
     execute_result = [("id-1",), ("id-2",)]
@@ -508,7 +541,7 @@ def test_get_ids_and_delete_by_metadata_field(oceanbase_module: ModuleType) -> N
 
 
 def test_search_by_full_text_paths(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._collection_name = "collection_1"
     vector._hybrid_search_enabled = True
     vector.field_exists = MagicMock(return_value=False)
@@ -536,7 +569,7 @@ def test_search_by_full_text_paths(oceanbase_module: ModuleType) -> None:
 
 
 def test_search_by_vector_paths(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._collection_name = "collection_1"
     vector._hnsw_ef_search = -1
     vector._config = SimpleNamespace(metric_type="cosine")
@@ -563,7 +596,7 @@ def test_search_by_vector_paths(oceanbase_module: ModuleType) -> None:
 
 
 def test_get_distance_func_and_distance_to_score_errors(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._config = SimpleNamespace(metric_type="cosine")
     assert vector._get_distance_func() is oceanbase_module.cosine_distance
 
@@ -573,7 +606,7 @@ def test_get_distance_func_and_distance_to_score_errors(oceanbase_module: Module
 
 
 def test_delete_success_and_exception(oceanbase_module: ModuleType) -> None:
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._collection_name = "collection_1"
     vector._client = MagicMock()
 
@@ -640,7 +673,7 @@ def test_search_by_vector_rejects_document_id_with_trailing_newline(
     doc_ids are joined into a SQL `IN` clause so a trailing newline would
     land in the SQL fragment.
     """
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._collection_name = "collection_1"
     vector._hnsw_ef_search = -1
     vector._config = SimpleNamespace(metric_type="cosine")
@@ -668,7 +701,7 @@ def test_get_ids_by_metadata_field_rejects_key_with_trailing_newline(
     (`WHERE metadata->>'$.{key}' = :value`), so a trailing newline would
     land in the SQL fragment.
     """
-    vector = oceanbase_module.OceanBaseVector.__new__(oceanbase_module.OceanBaseVector)
+    vector = _build_vector(oceanbase_module)
     vector._collection_name = "collection_1"
     vector._client = MagicMock()
 
