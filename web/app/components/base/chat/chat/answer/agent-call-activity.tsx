@@ -2,6 +2,7 @@ import type {
   CallLogMessage,
   ConsoleCallLogDetail,
 } from '@dify/contracts/api/console/agent/types.gen'
+import type { ReactNode } from 'react'
 import type { AppIconProps } from '@/app/components/base/app-icon'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -11,6 +12,7 @@ import AppIcon from '@/app/components/base/app-icon'
 import { AgentCallFiles } from '@/app/components/base/file-uploader/agent-call-files'
 
 type AgentCallActivityProps = {
+  children?: ReactNode
   calls: ConsoleCallLogDetail[]
   name?: string
   icon?: AppIconProps['icon']
@@ -28,14 +30,14 @@ function readTextField(value: unknown, key: string) {
   return typeof field === 'string' ? field : undefined
 }
 
-function requestText(value: unknown, key: string) {
+function fieldOrText(value: unknown, key: string) {
   const text = readTextField(value, key)
   return text !== undefined && Object.keys(value as object).length === 1
     ? text
     : exchangeText(value)
 }
 
-function getExchangeMessages(call: ConsoleCallLogDetail) {
+function getExchangeMessages(call: ConsoleCallLogDetail, output: string) {
   const messages = call.messages ?? []
   if (call.target_kind === 'external') return messages
 
@@ -59,8 +61,7 @@ function getExchangeMessages(call: ConsoleCallLogDetail) {
   if (
     last?.type === 'progress' &&
     typeof last.payload === 'string' &&
-    typeof call.output === 'string' &&
-    call.output.trim() === last.payload.trim()
+    output.trim() === last.payload.trim()
   )
     entries.pop()
 
@@ -102,7 +103,7 @@ function AgentCallMessage({ message }: { message: CallLogMessage }) {
     return (
       <ExchangeText
         label={t(($) => $['agentDetail.configure.answer.call.followUp'])}
-        text={requestText(message.payload, 'text')}
+        text={fieldOrText(message.payload, 'text')}
       />
     )
   }
@@ -124,15 +125,18 @@ function AgentCallMessage({ message }: { message: CallLogMessage }) {
   )
 }
 
-function AgentCallExchange({
+export function AgentCallExchange({
   call,
   isFollowUp,
+  recorded = false,
 }: {
   call: ConsoleCallLogDetail
   isFollowUp: boolean
+  recorded?: boolean
 }) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
-  const input = requestText(call.input, 'task')
+  const input = fieldOrText(call.input, 'task')
+  const output = recorded ? fieldOrText(call.output, 'text') : exchangeText(call.output)
 
   return (
     <div className="flex flex-col gap-1">
@@ -141,7 +145,7 @@ function AgentCallExchange({
       )}
       {!!input?.trim() && (
         <ExchangeText
-          className={isFollowUp ? undefined : 'text-text-tertiary'}
+          className={isFollowUp || recorded ? undefined : 'text-text-tertiary'}
           label={
             isFollowUp
               ? t(($) => $['agentDetail.configure.answer.call.followUp'])
@@ -150,7 +154,7 @@ function AgentCallExchange({
           text={input}
         />
       )}
-      {getExchangeMessages(call).map((message) => (
+      {getExchangeMessages(call, output).map((message) => (
         <div
           key={message.sequence}
           className={cn(message.role === 'parent' && 'mt-1.5 border-t border-divider-subtle pt-2')}
@@ -158,13 +162,19 @@ function AgentCallExchange({
           <AgentCallMessage message={message} />
         </div>
       ))}
-      <ExchangeText text={exchangeText(call.output)} />
+      <ExchangeText text={output} />
       {!!call.files?.length && <AgentCallFiles files={call.files} compact />}
     </div>
   )
 }
 
-export function AgentCallActivity({ calls, name, icon, responding }: AgentCallActivityProps) {
+export function AgentCallActivity({
+  calls,
+  name,
+  icon,
+  responding,
+  children,
+}: AgentCallActivityProps) {
   const { t } = useTranslation(['agentV2', 'agentRoster', 'workflow', 'difyBuilder'])
   const firstCall = calls[0]
   const latestCall = calls.at(-1)
@@ -249,9 +259,10 @@ export function AgentCallActivity({ calls, name, icon, responding }: AgentCallAc
       </CollapsibleTrigger>
       <CollapsiblePanel className="w-full ps-3">
         <div className="flex flex-col border-s-[1.5px] border-divider-regular ps-2.5 pe-3 pt-1 pb-2 [&>*+*]:mt-2.5 [&>*+*]:border-t [&>*+*]:border-divider-subtle [&>*+*]:pt-2">
-          {calls.map((call, index) => (
-            <AgentCallExchange key={call.call_id} call={call} isFollowUp={index > 0} />
-          ))}
+          {children ??
+            calls.map((call, index) => (
+              <AgentCallExchange key={call.call_id} call={call} isFollowUp={index > 0} />
+            ))}
         </div>
       </CollapsiblePanel>
     </Collapsible>

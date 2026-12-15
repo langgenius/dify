@@ -4,6 +4,7 @@ import type { ToolActivity } from './tool-activity-item'
 import type { ThoughtItem } from '@/app/components/base/chat/chat/type'
 import type { ChatItem } from '@/app/components/base/chat/types'
 import type { Locale } from '@/i18n/locale'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +23,7 @@ type AgentRosterResponseContentProps = {
   responding?: boolean
   content?: string
   showThoughts?: boolean
+  additionalActivity?: ReactNode
   renderAgentCall?: (calls: AgentCallGroup, responding?: boolean) => ReactNode
 }
 
@@ -298,6 +300,7 @@ function AgentActivityDisclosure({
   defaultOpen,
   showThoughts,
   renderAgentCall,
+  additionalActivity,
 }: {
   item: ChatItem
   entries: AgentActivityEntry[]
@@ -305,6 +308,7 @@ function AgentActivityDisclosure({
   defaultOpen?: boolean
   showThoughts: boolean
   renderAgentCall?: AgentRosterResponseContentProps['renderAgentCall']
+  additionalActivity?: ReactNode
 }) {
   const { t } = useTranslation(['agentV2'])
   const workingDuration = useWorkingDuration(responding)
@@ -321,7 +325,10 @@ function AgentActivityDisclosure({
     <Collapsible className="w-full max-w-full items-start gap-1" defaultOpen={defaultOpen}>
       <CollapsibleTrigger
         aria-label={title}
-        className="group/thinking flex h-6 min-h-0 max-w-full touch-manipulation items-center justify-start gap-1 rounded-md p-1 text-start system-xs-medium text-text-tertiary select-none hover:bg-state-base-hover hover:text-text-primary focus-visible:bg-state-base-hover data-panel-open:text-text-primary"
+        className={cn(
+          'group/thinking flex h-6 min-h-0 max-w-full touch-manipulation items-center justify-start gap-1 rounded-md p-1 text-start system-xs-medium text-text-tertiary select-none hover:bg-state-base-hover hover:text-text-primary focus-visible:bg-state-base-hover',
+          !additionalActivity && 'data-panel-open:text-text-primary',
+        )}
       >
         <span>{thinking}</span>
         {duration && (
@@ -331,7 +338,10 @@ function AgentActivityDisclosure({
           </>
         )}
         <span
-          className="i-ri-arrow-right-s-line size-4 transition-transform duration-100 ease-out group-data-panel-open/thinking:rotate-90 motion-reduce:transition-none"
+          className={cn(
+            'i-ri-arrow-right-s-line size-4 transition-transform duration-100 ease-out group-data-panel-open/thinking:rotate-90 motion-reduce:transition-none',
+            !!additionalActivity && 'text-text-quaternary',
+          )}
           aria-hidden
         />
       </CollapsibleTrigger>
@@ -365,6 +375,7 @@ function AgentActivityDisclosure({
               />
             )
           })}
+          {additionalActivity}
         </div>
       </CollapsiblePanel>
     </Collapsible>
@@ -377,6 +388,7 @@ export function AgentRosterResponseContent({
   content,
   showThoughts = false,
   renderAgentCall,
+  additionalActivity,
 }: AgentRosterResponseContentProps) {
   if (item.annotation?.logAnnotation) {
     return (
@@ -392,6 +404,7 @@ export function AgentRosterResponseContent({
   const hasThinkingStatus =
     entries.length === 0 && !!item.agent_response_parts?.some((part) => part.type === 'thought')
   const hasActivity =
+    !!additionalActivity ||
     hasThinkingStatus ||
     (hasLiveResponseParts ? entries.some((entry) => entry.type !== 'message') : entries.length > 0)
   const standaloneMessages = hasLiveResponseParts
@@ -416,6 +429,7 @@ export function AgentRosterResponseContent({
           showThoughts={showThoughts}
           defaultOpen={!!responding || (hasLiveResponseParts && entries.length > 0)}
           renderAgentCall={renderAgentCall}
+          additionalActivity={additionalActivity}
         />
       )}
       {standaloneMessages.map((message) => (

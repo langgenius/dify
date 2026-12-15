@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "Versi {{version}}",
   "agentDetail.versionHistory.viewOnly": "Hanya lihat",
   "exportAgent": "Ekspor Agen",
-  "subagentCalls.continuesFrom": "Melanjutkan dari",
   "subagentCalls.fileDeleted": "File dihapus",
   "subagentCalls.messages": "Pesan",
   "subagentCalls.openAgentLogs": "Buka log agen",

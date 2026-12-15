@@ -950,7 +950,6 @@ export default interface Resources {
     'agentDetail.versionHistory.versionName': 'Version {{version}}'
     'agentDetail.versionHistory.viewOnly': 'View Only'
     exportAgent: 'Export Agent'
-    'subagentCalls.continuesFrom': 'Continues from'
     'subagentCalls.fileDeleted': 'File deleted'
     'subagentCalls.messages': 'Messages'
     'subagentCalls.openAgentLogs': 'Open agent logs'

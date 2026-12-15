@@ -28,6 +28,7 @@ import WorkflowToolActivity from './workflow-tool-activity'
 type AnswerProps = {
   footer?: ReactNode
   renderMessageFooter?: (item: ChatItem) => ReactNode
+  renderWorkflowAnswer?: (item: ChatItem) => ReactNode
   answerActionPosition?: AnswerActionPosition
   item: ChatItem
   question: string
@@ -67,6 +68,7 @@ const Answer = ({
   switchSibling,
   hideAvatar,
   renderAgentContent,
+  renderWorkflowAnswer,
   humanInputFormDisabled,
   onHumanInputFormSubmit,
 }: AnswerProps) => {
@@ -85,7 +87,9 @@ const Answer = ({
   } = item
   const hasAgentThoughts = !!agent_thoughts?.length
   const hasAgentResponseParts = !!item.agent_response_parts?.length
-  const hasAgentContent = hasAgentThoughts || hasAgentResponseParts || !!item.agent_calls?.length
+  const workflowAnswer = item.workflow_run_id && renderWorkflowAnswer?.(item)
+  const hasAgentContent =
+    !!workflowAnswer || hasAgentThoughts || hasAgentResponseParts || !!item.agent_calls?.length
   const hasHumanInputs = !!humanInputFormDataList?.length || !!humanInputFilledFormDataList?.length
   const hasWorkflowActivities = !!item.workflowAgentActivities?.length
   // Truthy only when there is real reasoning text. Rehydrated messages carry an empty
@@ -150,16 +154,18 @@ const Answer = ({
   )
 
   const contentIsEmpty = typeof content === 'string' && content.trim() === ''
-  const agentContentNode = renderAgentContent ? (
-    renderAgentContent({
-      item,
-      responding,
-      content,
-      showThoughts: !!config?.show_thoughts?.enabled,
-    })
-  ) : (
-    <AgentContent item={item} responding={responding} content={content} />
-  )
+  const agentContentNode =
+    workflowAnswer ||
+    (renderAgentContent ? (
+      renderAgentContent({
+        item,
+        responding,
+        content,
+        showThoughts: !!config?.show_thoughts?.enabled,
+      })
+    ) : (
+      <AgentContent item={item} responding={responding} content={content} />
+    ))
   // Reasoning is "done" — freeze the elapsed timer and collapse the panel — as soon as ANY of:
   //  ① the answer has begun streaming (first text delta): the only signal that fires
   //     mid-node, so it drives the normal think→answer handoff;
@@ -290,7 +296,10 @@ const Answer = ({
                     </div>
                   )}
                 {hasWorkflowActivities && (
-                  <WorkflowToolActivity item={item} responding={responding} />
+                  <WorkflowToolActivity
+                    activities={item.workflowAgentActivities}
+                    responding={responding}
+                  />
                 )}
                 {!contentIsEmpty && !hasAgentContent && <BasicContent item={item} />}
                 {hasAgentContent && agentContentNode}
@@ -387,7 +396,10 @@ const Answer = ({
                   </div>
                 )}
               {hasWorkflowActivities && (
-                <WorkflowToolActivity item={item} responding={responding} />
+                <WorkflowToolActivity
+                  activities={item.workflowAgentActivities}
+                  responding={responding}
+                />
               )}
               {!contentIsEmpty && !hasAgentContent && <BasicContent item={item} />}
               {hasAgentContent && agentContentNode}

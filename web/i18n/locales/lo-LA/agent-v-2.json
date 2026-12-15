@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "ເວີຊັນ {{version}}",
   "agentDetail.versionHistory.viewOnly": "ເບິ່ງໄດ້ຢ່າງດຽວ",
   "exportAgent": "ສົ່ງອອກ Agent",
-  "subagentCalls.continuesFrom": "ສືບຕໍ່ຈາກ",
   "subagentCalls.fileDeleted": "ໄຟລ໌ຖືກລຶບແລ້ວ",
   "subagentCalls.messages": "ຂໍ້ຄວາມ",
   "subagentCalls.openAgentLogs": "ເປີດບັນທຶກຕົວແທນ",

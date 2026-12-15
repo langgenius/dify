@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "Versiunea {{version}}",
   "agentDetail.versionHistory.viewOnly": "Doar vizualizare",
   "exportAgent": "Exportă agentul",
-  "subagentCalls.continuesFrom": "Continuare de la",
   "subagentCalls.fileDeleted": "Fișier șters",
   "subagentCalls.messages": "Mesaje",
   "subagentCalls.openAgentLogs": "Deschide jurnalele agentului",

@@ -7,7 +7,7 @@ import type {
   GetAppsByAppIdChatMessagesData,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { FeedbackFunc, IChatItem } from '@/app/components/base/chat/chat/type'
-import type { ChatConfig } from '@/app/components/base/chat/types'
+import type { ChatConfig, ChatItem } from '@/app/components/base/chat/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogClose, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -36,6 +36,7 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { AppSourceType } from '@/service/share'
+import { ChatflowAgentLog } from './chatflow-agent-log'
 import {
   applyAnnotationAdded,
   applyAnnotationEdited,
@@ -206,6 +207,12 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
 
   const isChatMode = appDetail.mode !== 'completion'
   const isAdvanced = appDetail.mode === 'advanced-chat'
+  const renderWorkflowAnswer = useCallback(
+    (item: ChatItem) => (
+      <ChatflowAgentLog key={item.workflow_run_id} appId={appDetail.id} item={item} />
+    ),
+    [appDetail.id],
+  )
   const logKind = selectedLogItem?.workflow_run_id
     ? 'workflow'
     : selectedLogItem?.agent_thoughts?.length
@@ -297,6 +304,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
               onFeedback={onFeedback}
               noChatInput
               onOpenLog={isAdvanced ? setSelectedLogItem : undefined}
+              renderWorkflowAnswer={isAdvanced ? renderWorkflowAnswer : undefined}
               hideProcessDetail
               chatContainerInnerClassName="px-3"
               switchSibling={switchSibling}
@@ -340,6 +348,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
                 onFeedback={onFeedback}
                 noChatInput
                 onOpenLog={isAdvanced ? setSelectedLogItem : undefined}
+                renderWorkflowAnswer={isAdvanced ? renderWorkflowAnswer : undefined}
                 hideProcessDetail
                 chatContainerInnerClassName="px-3"
                 switchSibling={switchSibling}

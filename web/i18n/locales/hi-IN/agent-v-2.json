@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "संस्करण {{version}}",
   "agentDetail.versionHistory.viewOnly": "केवल देखें",
   "exportAgent": "एजेंट निर्यात करें",
-  "subagentCalls.continuesFrom": "यहाँ से जारी",
   "subagentCalls.fileDeleted": "फ़ाइल हटा दी गई है",
   "subagentCalls.messages": "संदेश",
   "subagentCalls.openAgentLogs": "एजेंट के लॉग खोलें",

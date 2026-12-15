@@ -342,8 +342,9 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
     query: expect.objectContaining({ call_id: failedCall.call_id }),
   })
 
-  await screen.getByRole('button', { name: successfulCall.call_id }).click()
-  await expect.element(successful).toHaveFocus()
+  await expect.element(screen.getByText('Continues from')).not.toBeInTheDocument()
+
+  await successful.click()
   await expect.element(successful).toHaveAttribute('aria-expanded', 'true')
   await expect.element(failed).toHaveAttribute('aria-expanded', 'false')
   await expect.element(screen.getByText(timeoutMessage)).not.toBeInTheDocument()

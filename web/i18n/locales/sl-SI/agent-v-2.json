@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "Različica {{version}}",
   "agentDetail.versionHistory.viewOnly": "Samo ogled",
   "exportAgent": "Izvozi agenta",
-  "subagentCalls.continuesFrom": "Nadaljevanje klica",
   "subagentCalls.fileDeleted": "Datoteka izbrisana",
   "subagentCalls.messages": "Sporočila",
   "subagentCalls.openAgentLogs": "Odpri dnevnike agenta",

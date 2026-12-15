@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "版本 {{version}}",
   "agentDetail.versionHistory.viewOnly": "只读",
   "exportAgent": "导出 Agent",
-  "subagentCalls.continuesFrom": "接续自",
   "subagentCalls.fileDeleted": "文件已删除",
   "subagentCalls.messages": "消息",
   "subagentCalls.openAgentLogs": "打开 Agent 日志",

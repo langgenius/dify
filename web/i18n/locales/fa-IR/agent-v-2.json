@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "نسخه {{version}}",
   "agentDetail.versionHistory.viewOnly": "فقط نمایش",
   "exportAgent": "خروجی گرفتن از Agent",
-  "subagentCalls.continuesFrom": "ادامه از",
   "subagentCalls.fileDeleted": "فایل حذف شده است",
   "subagentCalls.messages": "پیام‌ها",
   "subagentCalls.openAgentLogs": "باز کردن گزارش‌های عامل",

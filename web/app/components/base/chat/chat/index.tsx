@@ -83,6 +83,7 @@ export type ChatProps = {
   speechToTextTarget?: SpeechToTextTarget
   onBeforeSpeechToText?: () => Promise<unknown>
   renderMessageFooter?: (item: ChatItem) => ReactNode
+  renderWorkflowAnswer?: (item: ChatItem) => ReactNode
   renderAgentContent?: (props: {
     item: ChatItem
     responding?: boolean
@@ -150,6 +151,7 @@ const Chat = ({
   speechToTextTarget,
   onBeforeSpeechToText,
   renderAgentContent,
+  renderWorkflowAnswer,
   renderMessageFooter,
   humanInputFormDisabled,
   onHumanInputFormSubmit,
@@ -257,6 +259,7 @@ const Chat = ({
                     switchSibling={stableSwitchSibling}
                     hideAvatar={hideAvatar}
                     renderAgentContent={renderAgentContent}
+                    renderWorkflowAnswer={renderWorkflowAnswer}
                     renderMessageFooter={renderMessageFooter}
                     humanInputFormDisabled={humanInputFormDisabled}
                     onHumanInputFormSubmit={stableOnHumanInputFormSubmit}

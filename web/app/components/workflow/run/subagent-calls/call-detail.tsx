@@ -123,23 +123,16 @@ function CallMetadata({ detail }: { detail: ConsoleCallLogDetail }) {
 export function SubagentCallDetail({
   detail,
   subagentCalls,
-  onOpenPreviousCall,
   onLoadMoreMessages,
   isLoadingMoreMessages,
 }: {
   detail: ConsoleCallLogDetail
   subagentCalls?: ReactNode
-  onOpenPreviousCall?: (callId: string) => void
   onLoadMoreMessages?: () => void
   isLoadingMoreMessages?: boolean
 }) {
   const { t } = useTranslation(['agentV2', 'workflow', 'runLog'])
-  const { status, status_details: statusDetails, previous_call_id: previousCallId } = detail
-  const previousLocation = detail.previous_location
-  const openPrevious =
-    previousCallId && previousLocation?.call_id === previousCallId && onOpenPreviousCall
-      ? () => onOpenPreviousCall(previousCallId)
-      : undefined
+  const { status, status_details: statusDetails } = detail
   const messages = detail.messages ?? []
   const messageCount = detail.last_sequence ?? messages.length
   const files = detail.files ?? []
@@ -154,23 +147,6 @@ export function SubagentCallDetail({
               ? t(($) => $['agentDetail.configure.preview.errors.agentRunLimitExceeded'])
               : t(($) => $['tracing.status.failed'], { ns: 'workflow' }))}
         </StatusContainer>
-      )}
-      {previousCallId && (
-        <div className="flex flex-wrap items-center gap-x-1 px-3 py-1 system-xs-regular text-text-tertiary">
-          <span>{t(($) => $['subagentCalls.continuesFrom'])}</span>
-          {openPrevious ? (
-            <button
-              type="button"
-              className="inline-flex min-w-0 items-center gap-0.5 rounded-sm system-xs-medium wrap-break-word text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-              onClick={openPrevious}
-            >
-              <span className="min-w-0">{previousCallId}</span>
-              <span aria-hidden className="i-ri-arrow-right-up-line size-3 shrink-0" />
-            </button>
-          ) : (
-            <span className="min-w-0 wrap-break-word">{previousCallId}</span>
-          )}
-        </div>
       )}
       <CallValue title={t(($) => $['common.input'], { ns: 'workflow' })} value={detail.input} />
       <CallValue

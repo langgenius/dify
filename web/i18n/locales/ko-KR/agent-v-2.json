@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "버전 {{version}}",
   "agentDetail.versionHistory.viewOnly": "보기 전용",
   "exportAgent": "에이전트 내보내기",
-  "subagentCalls.continuesFrom": "이전 호출",
   "subagentCalls.fileDeleted": "삭제된 파일",
   "subagentCalls.messages": "메시지",
   "subagentCalls.openAgentLogs": "에이전트 로그 열기",

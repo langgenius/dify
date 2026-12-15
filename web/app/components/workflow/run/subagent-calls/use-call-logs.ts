@@ -1,0 +1,115 @@
+import type {
+  CallLogSummary,
+  ConsoleCallLogsResponse,
+} from '@dify/contracts/api/console/apps/types.gen'
+import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { consoleQuery } from '@/service/console'
+
+const workflowNodeCallLogs =
+  consoleQuery.apps.byAppId.workflowAppLogs.byWorkflowRunId.nodeExecutions.byNodeExecutionId
+    .agentCalls.get
+const draftNodeCallLogs =
+  consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls.get
+const nativeCallLogs = consoleQuery.agent.byAgentId.logs.agentCalls.bySourceCallId.get
+
+export type CallLogSource =
+  | {
+      kind: 'workflow'
+      params: { app_id: string; workflow_run_id: string; node_execution_id: string }
+    }
+  | { kind: 'draft'; params: { app_id: string; node_id: string; node_execution_id: string } }
+  | { kind: 'native'; params: { agent_id: string; source_call_id: string } }
+
+export function useCallAgent(call: CallLogSummary) {
+  const { target_id: agentId, target_kind: kind } = call
+  const { data: nativeAgent } = useQuery(
+    consoleQuery.agent.byAgentId.get.queryOptions({
+      input: kind === 'dify' ? { params: { agent_id: agentId } } : skipToken,
+      meta: { errorToast: false },
+      retry: false,
+    }),
+  )
+  const { data: externalAgent } = useQuery(
+    consoleQuery.externalAgents.byAgentId.get.queryOptions({
+      input: kind === 'external' ? { params: { agent_id: agentId } } : skipToken,
+      select: ({ asset }) => asset,
+      meta: { errorToast: false },
+      retry: false,
+    }),
+  )
+  return nativeAgent ?? externalAgent
+}
+
+export function useCallDetail(source: CallLogSource | undefined, callId: string, open: boolean) {
+  const detailQuery = (afterSequence: number | null) => ({
+    call_id: callId,
+    ...(afterSequence === null ? {} : { after_sequence: afterSequence }),
+  })
+  const detailOptions = {
+    initialPageParam: null as number | null,
+    getNextPageParam: (response: ConsoleCallLogsResponse) =>
+      response.detail?.has_more ? response.detail.next_sequence : undefined,
+    enabled: open,
+    meta: { errorToast: false } as const,
+    retry: false,
+  }
+  const detailPages = useInfiniteQuery(
+    source?.kind === 'native'
+      ? nativeCallLogs.infiniteOptions({
+          ...detailOptions,
+          input: (cursor) => ({ params: source.params, query: detailQuery(cursor) }),
+        })
+      : source?.kind === 'draft'
+        ? draftNodeCallLogs.infiniteOptions({
+            ...detailOptions,
+            input: (cursor) => ({ params: source.params, query: detailQuery(cursor) }),
+          })
+        : workflowNodeCallLogs.infiniteOptions({
+            ...detailOptions,
+            input: source
+              ? (cursor) => ({ params: source.params, query: detailQuery(cursor) })
+              : skipToken,
+          }),
+  )
+  const latestDetail = detailPages.data?.pages.at(-1)?.detail
+  const detail = latestDetail
+    ? {
+        ...latestDetail,
+        messages: detailPages.data?.pages.flatMap((page) => page.detail?.messages ?? []),
+      }
+    : undefined
+  return { detailPages, detail }
+}
+
+export function useCallList(source: CallLogSource | undefined) {
+  const listQuery = (afterCallId: string | null) => ({
+    historical: false,
+    limit: 100,
+    ...(afterCallId ? { after_call_id: afterCallId } : {}),
+  })
+  const listOptions = {
+    initialPageParam: null as string | null,
+    getNextPageParam: (response: ConsoleCallLogsResponse) =>
+      response.page?.next_call_id ?? undefined,
+    meta: { errorToast: false } as const,
+    retry: false,
+  }
+  return useInfiniteQuery(
+    source?.kind === 'native'
+      ? nativeCallLogs.infiniteOptions({
+          ...listOptions,
+          input: (cursor) => ({ params: source.params, query: listQuery(cursor) }),
+        })
+      : source?.kind === 'draft'
+        ? draftNodeCallLogs.infiniteOptions({
+            ...listOptions,
+            input: (cursor) => ({ params: source.params, query: listQuery(cursor) }),
+          })
+        : workflowNodeCallLogs.infiniteOptions({
+            ...listOptions,
+            input: source
+              ? (cursor) => ({ params: source.params, query: listQuery(cursor) })
+              : skipToken,
+          }),
+  )
+}

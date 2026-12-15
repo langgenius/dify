@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "Versión {{version}}",
   "agentDetail.versionHistory.viewOnly": "Solo lectura",
   "exportAgent": "Exportar agente",
-  "subagentCalls.continuesFrom": "Continuación de",
   "subagentCalls.fileDeleted": "Archivo eliminado",
   "subagentCalls.messages": "Mensajes",
   "subagentCalls.openAgentLogs": "Abrir los registros del agente",

@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "バージョン {{version}}",
   "agentDetail.versionHistory.viewOnly": "表示のみ",
   "exportAgent": "エージェントをエクスポート",
-  "subagentCalls.continuesFrom": "継続元",
   "subagentCalls.fileDeleted": "ファイルは削除されました",
   "subagentCalls.messages": "メッセージ",
   "subagentCalls.openAgentLogs": "エージェントのログを開く",

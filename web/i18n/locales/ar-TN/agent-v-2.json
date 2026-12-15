@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "الإصدار {{version}}",
   "agentDetail.versionHistory.viewOnly": "عرض فقط",
   "exportAgent": "تصدير Agent",
-  "subagentCalls.continuesFrom": "استكمال من",
   "subagentCalls.fileDeleted": "تم حذف الملف",
   "subagentCalls.messages": "الرسائل",
   "subagentCalls.openAgentLogs": "فتح سجلات الوكيل",

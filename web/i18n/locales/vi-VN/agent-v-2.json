@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "Phiên bản {{version}}",
   "agentDetail.versionHistory.viewOnly": "Chỉ xem",
   "exportAgent": "Xuất tác nhân",
-  "subagentCalls.continuesFrom": "Tiếp tục từ",
   "subagentCalls.fileDeleted": "Tệp đã bị xóa",
   "subagentCalls.messages": "Tin nhắn",
   "subagentCalls.openAgentLogs": "Mở nhật ký tác nhân",

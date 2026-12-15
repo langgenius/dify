@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "Versiya {{version}}",
   "agentDetail.versionHistory.viewOnly": "Yalnız baxış",
   "exportAgent": "Agent-i ixrac et",
-  "subagentCalls.continuesFrom": "Davam etdiyi çağırış",
   "subagentCalls.fileDeleted": "Fayl silinib",
   "subagentCalls.messages": "Mesajlar",
   "subagentCalls.openAgentLogs": "Agent jurnallarını aç",

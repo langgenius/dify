@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "เวอร์ชัน {{version}}",
   "agentDetail.versionHistory.viewOnly": "ดูเท่านั้น",
   "exportAgent": "ส่งออกเอเจนต์",
-  "subagentCalls.continuesFrom": "ดำเนินการต่อจาก",
   "subagentCalls.fileDeleted": "ไฟล์ถูกลบแล้ว",
   "subagentCalls.messages": "ข้อความ",
   "subagentCalls.openAgentLogs": "เปิดบันทึกของเอเจนต์",

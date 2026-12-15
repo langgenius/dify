@@ -409,7 +409,6 @@
   "agentDetail.versionHistory.versionName": "Sürüm {{version}}",
   "agentDetail.versionHistory.viewOnly": "Yalnızca görüntüle",
   "exportAgent": "Ajanı dışa aktar",
-  "subagentCalls.continuesFrom": "Devam edilen çağrı",
   "subagentCalls.fileDeleted": "Dosya silindi",
   "subagentCalls.messages": "Mesajlar",
   "subagentCalls.openAgentLogs": "Ajan günlüklerini aç",
