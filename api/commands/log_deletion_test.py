@@ -23,10 +23,17 @@ from domain.log_deletion import (
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from libs.datetime_utils import naive_utc_now
-from models import AppLogDeletionTask, UploadFile
+from models import AppLogDeletionTask, AppMode, UploadFile
 from repositories.log_deletion.gray_schema import external_agent_tables_available, find_gray_app
-from repositories.log_deletion.gray_scope import init_gray_table
-from repositories.log_deletion.gray_seed import MAX_SEED_COUNT, seed_gray_logs
+from repositories.log_deletion.gray_scope import init_gray_table, resolve_seed_user_id
+from repositories.log_deletion.gray_seed import (
+    MAX_MESSAGES_PER_CONVERSATION,
+    MAX_NODES_PER_RUN,
+    MAX_SEED_COUNT,
+    MAX_SPREAD_HOURS,
+    seed_gray_logs,
+    validate_gray_seed,
+)
 from services.log_deletion.contracts import CreateLogDeletionTaskCommand, LogDeletionTaskRecord
 from services.log_deletion.errors import LogDeletionError
 
@@ -56,7 +63,7 @@ def init_db(apply: bool) -> None:
         click.echo(f"table={table} exists={inspect(connection).has_table(table)} external_agents={external_agents}")
 
 
-def _mode(tenant_id: str, app_id: str) -> str:
+def _mode(tenant_id: str, app_id: str) -> AppMode:
     """Read only the app mode. Reject unknown or cross-workspace targets before any write."""
     with create_session() as session:
         if not inspect(session.connection()).has_table(AppLogDeletionTask.__tablename__):
@@ -65,23 +72,59 @@ def _mode(tenant_id: str, app_id: str) -> str:
         mode = app.mode if app is not None else None
     if mode is None:
         raise click.ClickException("Unknown app in this workspace.")
-    return mode.value
+    return mode
 
 
 @log_deletion_test.command("seed")
 @click.option("--count", type=click.IntRange(1, MAX_SEED_COUNT), default=101, show_default=True)
 @click.option("--days-ago", type=click.IntRange(1, 365), default=2, show_default=True)
+@click.option(
+    "--messages-per-conversation", type=click.IntRange(1, MAX_MESSAGES_PER_CONVERSATION), default=1, show_default=True
+)
+@click.option("--nodes-per-run", type=click.IntRange(1, MAX_NODES_PER_RUN), default=1, show_default=True)
+@click.option(
+    "--spread-hours",
+    type=click.IntRange(0, MAX_SPREAD_HOURS),
+    default=0,
+    show_default=True,
+    help="Spread timestamps backwards from --days-ago.",
+)
+@click.option("--with-details", is_flag=True, help="Include feedback, annotations and agent thoughts where applicable.")
 @click.option("--with-files", is_flag=True, help="Add fake upload metadata without writing any blobs.")
 @click.option("--apply", is_flag=True)
 @click.pass_obj
-def seed(target: tuple[str, str], count: int, days_ago: int, with_files: bool, apply: bool) -> None:
-    """Plan a new seed, or insert it in one transaction with --apply."""
+def seed(
+    target: tuple[str, str],
+    count: int,
+    days_ago: int,
+    messages_per_conversation: int,
+    nodes_per_run: int,
+    spread_hours: int,
+    with_details: bool,
+    with_files: bool,
+    apply: bool,
+) -> None:
+    """Validate the plan before any insert. With --apply, write one group in a single transaction."""
     tenant_id, app_id = target
     mode = _mode(tenant_id, app_id)
+    try:
+        rows = validate_gray_seed(
+            mode,
+            count=count,
+            with_files=with_files,
+            messages_per_conversation=messages_per_conversation,
+            nodes_per_run=nodes_per_run,
+            spread_hours=spread_hours,
+            with_details=with_details,
+        )
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
     created_at = (naive_utc_now() - timedelta(days=days_ago)).replace(microsecond=0)
+    earliest = created_at - timedelta(hours=spread_hours if count > 1 else 0)
     click.echo(
-        f"tenant={tenant_id} app={app_id} mode={mode} count={count} "
-        f"created_at={created_at.isoformat()}Z files={with_files}"
+        f"tenant={tenant_id} app={app_id} mode={mode} count={count} rows={rows} "
+        f"start={earliest.isoformat()}Z end={created_at.isoformat()}Z files={with_files} details={with_details} "
+        f"messages_per_conversation={messages_per_conversation} nodes_per_run={nodes_per_run}"
     )
     if not apply:
         click.echo("Dry run. Use --apply to insert synthetic rows.")
@@ -95,21 +138,23 @@ def seed(target: tuple[str, str], count: int, days_ago: int, with_files: bool, a
         session_id=session_id,
         created_at=created_at,
         with_files=with_files,
+        messages_per_conversation=messages_per_conversation,
+        nodes_per_run=nodes_per_run,
+        spread_hours=spread_hours,
+        with_details=with_details,
     )
     click.echo(f"session_id={session_id} end_user_id={end_user_id}")
 
 
-def _filters(kind: LogDeletionKind, session_id: str) -> LogDeletionFilters:
-    """The service narrows the requested interval to the seed's exact timestamp before querying logs."""
+def _filters(kind: LogDeletionKind, user_id: str) -> LogDeletionFilters:
+    """Select all timestamps of a single CLI-generated user, including spread-out logs."""
     start = datetime(2000, 1, 1)
     end = naive_utc_now()
     if kind == LogDeletionKind.WORKFLOW:
-        return WorkflowLogDeletionFilters(start, end, status=None, end_user_session_ids=(session_id,))
+        return WorkflowLogDeletionFilters(start, end, status=None, end_user_ids=(user_id,))
     if kind == LogDeletionKind.AGENT:
-        return AgentLogDeletionFilters(start, end, end_user_session_ids=(session_id,))
-    return ConversationLogDeletionFilters(
-        start, end, ConversationAnnotationFilter.ALL, end_user_session_ids=(session_id,)
-    )
+        return AgentLogDeletionFilters(start, end, end_user_ids=(user_id,))
+    return ConversationLogDeletionFilters(start, end, ConversationAnnotationFilter.ALL, end_user_ids=(user_id,))
 
 
 def _report(task: LogDeletionTaskRecord) -> None:
@@ -118,15 +163,19 @@ def _report(task: LogDeletionTaskRecord) -> None:
         expiry = session.scalar(
             select(AppLogDeletionTask.lease_expires_at).where(AppLogDeletionTask.id == task.task_id)
         )
-        remaining = session.scalar(
-            select(func.count())
-            .select_from(UploadFile)
-            .where(
-                UploadFile.tenant_id == task.tenant_id,
-                UploadFile.created_by_role == CreatorUserRole.END_USER,
-                UploadFile.created_by.in_(task.filters.end_user_ids),
-                UploadFile.key.startswith("gray-log-deletion/"),
+        remaining = (
+            session.scalar(
+                select(func.count())
+                .select_from(UploadFile)
+                .where(
+                    UploadFile.tenant_id == task.tenant_id,
+                    UploadFile.created_by_role == CreatorUserRole.END_USER,
+                    UploadFile.created_by.in_(task.filters.end_user_ids),
+                    UploadFile.key.startswith("gray-log-deletion/"),
+                )
             )
+            if task.actor_type == LogDeletionActorType.GRAY_CLI
+            else None
         )
     click.echo(
         json.dumps(
@@ -158,9 +207,10 @@ def run(target: tuple[str, str], session_id: str, apply: bool, enqueue: bool) ->
     tenant_id, app_id = target
     mode = _mode(tenant_id, app_id)
     kind = log_deletion_kind_for_app_mode(mode)
-    filters = _filters(kind, session_id)
     tasks = application_services().log_deletion_tasks
     try:
+        user_id = resolve_seed_user_id(get_session_maker(), tenant_id=tenant_id, app_id=app_id, session_id=session_id)
+        filters = _filters(kind, user_id)
         preview = tasks.preview_logs(tenant_id=tenant_id, app_id=app_id, app_mode=mode, log_kind=kind, filters=filters)
         click.echo(
             f"tenant={tenant_id} app={app_id} kind={kind} log_count={preview.log_count} row_count={preview.row_count}"
@@ -177,7 +227,7 @@ def run(target: tuple[str, str], session_id: str, apply: bool, enqueue: bool) ->
                 log_kind=kind,
                 filters=filters,
                 actor_type=LogDeletionActorType.GRAY_CLI,
-                requested_by=str(UUID(hex=session_id.removeprefix("logdel-test-"))),
+                requested_by=user_id,
                 estimated_count=preview.log_count,
             ),
             dispatch=enqueue,

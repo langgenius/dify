@@ -16,6 +16,7 @@ from commands import log_deletion_test as gray
 from enums import DeploymentEdition
 from extensions.ext_application_services import build_application_services
 from extensions.ext_redis import RedisClientWrapper
+from extensions.ext_storage import storage
 from libs.datetime_utils import naive_utc_now
 from models import AppLogDeletionTask, AppMode, Conversation, EndUser, UploadFile
 from repositories.file import reference_queries
@@ -30,6 +31,7 @@ _APP = str(uuid4())
 @pytest.fixture
 def invoke(monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]) -> Callable[..., Result]:
     """Bind the image's normal application services. No shared Redis, worker or storage is needed."""
+    monkeypatch.setattr(storage, "delete", MagicMock())
     app = Flask(__name__)
     app.cli.add_command(gray.log_deletion_test)
     monkeypatch.setattr(gray, "get_session_maker", lambda: sqlite_session_factory)
@@ -114,7 +116,7 @@ def test_resume_requires_head_and_recovers_an_expired_lease(
     assert json.loads(result.output)["status"] == "completed"
 
 
-def test_worker_refuses_changed_seed(
+def test_worker_uses_the_stored_id_after_end_user_rename(
     invoke: Callable[..., Result],
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -127,14 +129,16 @@ def test_worker_refuses_changed_seed(
         session.scalars(select(EndUser)).one().name = "ordinary"
     monkeypatch.setattr(RedisLogDeletionWorkspaceQueue, "enqueue", lambda _self, **_kwargs: True)
     result = invoke("task", task_id, "--action", "resume", "--apply")
-    assert json.loads(result.output)["status"] == "failed"
+    assert json.loads(result.output)["status"] == "completed"
     with sqlite_session_factory() as session:
-        assert session.scalar(select(func.count()).select_from(Conversation)) == 1
+        assert session.scalar(select(func.count()).select_from(Conversation)) == 0
 
 
-def test_gray_task_skips_unexpected_file_keys(
-    invoke: Callable[..., Result], sqlite_session_factory: sessionmaker[Session]
+def test_gray_task_uses_the_normal_blob_deletion_callback(
+    invoke: Callable[..., Result], sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    delete = MagicMock()
+    monkeypatch.setattr(storage, "delete", delete)
     marker = invoke("seed", "--count", "1", "--with-files", "--apply").output.split("session_id=")[1].split()[0]
     with sqlite_session_factory.begin() as session:
         session.scalars(select(UploadFile)).one().key = "unrelated/key"
@@ -142,7 +146,8 @@ def test_gray_task_skips_unexpected_file_keys(
     assert result.exit_code == 0, result.exception
     assert json.loads(result.output.splitlines()[-1])["deleted"] == 1
     with sqlite_session_factory() as session:
-        assert session.scalars(select(UploadFile.key)).one() == "unrelated/key"
+        assert session.scalar(select(UploadFile.id)) is None
+    delete.assert_called_once_with("unrelated/key")
 
 
 def test_cancel_gray_task_before_worker_claim(
@@ -159,3 +164,28 @@ def test_cancel_gray_task_before_worker_claim(
     result = invoke("task", task_id, "--action", "cancel", "--apply")
     assert json.loads(result.output)["status"] == "canceled"
     assert "log_count=1" in invoke("run", "--session-id", marker).output
+
+
+def test_cli_seed_supports_distributed_chatflow_history(invoke: Callable[..., Result]) -> None:
+    args = (
+        "seed",
+        "--count",
+        "3",
+        "--messages-per-conversation",
+        "2",
+        "--nodes-per-run",
+        "4",
+        "--spread-hours",
+        "72",
+        "--with-details",
+    )
+    plan = invoke(*args)
+    assert plan.exit_code == 0, plan.exception
+    assert "Dry run" in plan.output
+    assert "messages_per_conversation=2 nodes_per_run=4" in plan.output
+    result = invoke(*args, "--apply")
+    assert result.exit_code == 0, result.exception
+    marker = result.output.split("session_id=")[1].split()[0]
+    assert "log_count=3 row_count=6" in invoke("run", "--session-id", marker).output
+    assert invoke("run", "--session-id", marker, "--apply").exit_code == 0
+    assert "log_count=0" in invoke("run", "--session-id", marker).output

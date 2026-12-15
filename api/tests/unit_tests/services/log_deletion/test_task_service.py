@@ -314,6 +314,11 @@ def test_file_groups_share_time_left_before_lease_renewal(
         assert f"{scope} group=1 checked=100 released=100 elapsed_ms=23000.0" in checks[0]
         assert f"budget_ms={(deadlines[0] - elapsed) * 1000:.1f}" in checks[0]
         assert "paused=True" in checks[-1]
+    summary = next(line for line in caplog.messages if "Log deletion finished" in line)
+    assert f"task={task.task_id} status=completed deleted_logs=2 deleted_rows=4" in summary
+    assert f"attempt_batches=2 attempt_slowest_batch=1 attempt_slowest_ms={elapsed * 1000:.1f}" in summary
+    assert "total_ms=" in summary
+    assert "logs_per_second=" in summary
     assert f"skipped={skipped}" in caplog.text
     assert uploads[-1] in caplog.text
     assert later in caplog.text

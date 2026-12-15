@@ -59,8 +59,9 @@ def enqueue_agent_resource_collection(
     workspace_ids: Iterable[str] = (),
     home_snapshot_ids: Iterable[str] = (),
     purge_agent_ids: Iterable[str] = (),
+    queue: str | None = None,
 ) -> None:
-    """Enqueue physical collection after retirement has committed."""
+    """Dispatch committed retirements. Only gray log deletion overrides the normal retention queue."""
 
     payload = {
         "binding_ids": sorted({resource_id for resource_id in binding_ids if resource_id}),
@@ -71,7 +72,10 @@ def enqueue_agent_resource_collection(
     if not any(payload.values()):
         return
     try:
-        collect_agent_resources.delay(tenant_id=tenant_id, **payload)
+        if queue is None:
+            collect_agent_resources.delay(tenant_id=tenant_id, **payload)
+        else:
+            collect_agent_resources.apply_async(kwargs={"tenant_id": tenant_id, **payload}, queue=queue)
     except Exception:
         logger.exception(
             "Failed to enqueue retired Agent resource collection",

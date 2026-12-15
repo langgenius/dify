@@ -1,11 +1,10 @@
-"""End-to-end HTTP admission, RBAC, entitlement, and persistence tests for the log-deletion toggle."""
+"""Console admission and RBAC tests for the fixed gray log-deletion setting."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
 from http import HTTPStatus
-from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -19,11 +18,11 @@ from constants import HEADER_NAME_CSRF_TOKEN
 from controllers.common.errors import register_permission_error_handler
 from controllers.console.app.log_deletion_settings import AppApiLogDeletionStatusApi
 from controllers.console.wraps import _is_setup_completed
-from enums import CloudPlan, DeploymentEdition
+from enums import DeploymentEdition
 from extensions.ext_application_services import build_application_services
 from extensions.ext_database import db
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
-from extensions.ext_redis import RedisClientWrapper
+from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import ExternalApi
 from libs.passport import PassportService
@@ -31,11 +30,8 @@ from libs.token import _real_cookie_name, generate_csrf_token
 from models import Account, Agent, AgentScope, AgentSource, App, AppMode, DifySetup, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole
 from services.enterprise.base import EnterpriseRequest
-from services.errors.billing import BillingError
-from services.feature_service import FeatureService
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.rbac_fakes import RBACTransport
-from tests.helpers.unit.redis_commands import RedisCommandEmulator
 
 
 @dataclass(frozen=True)
@@ -53,7 +49,7 @@ class _ToggleHarness:
         mode: AppMode = AppMode.WORKFLOW,
         tenant_id: str | None = None,
     ) -> str:
-        """Create an app without a temporary grant and return its ID."""
+        """Create an app in the target workspace and return its ID."""
         with self.sessions.begin() as session:
             app = App(
                 tenant_id=tenant_id or self.tenant_id,
@@ -114,11 +110,8 @@ def harness(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
-    redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> Iterator[_ToggleHarness]:
-    """Run Console settings requests against isolated SQL and in-memory Redis state."""
-    redis, commands = redis_transport
-    commands.side_effect = RedisCommandEmulator()
+    """Exercise Console admission against the isolated SQL fixture."""
     rbac_transport = RBACTransport(response={"allowed": True})
     monkeypatch.setattr(EnterpriseRequest, "send_inner_rbac_request", rbac_transport.send)
     with config_overrides_context(
@@ -135,7 +128,7 @@ def harness(
             database_client=sqlite_session_factory,
             deployment_edition=DeploymentEdition.COMMUNITY,
             initialization_password="",
-            redis=redis,
+            redis=redis_client,
         )
         app.extensions["application_services"] = services
         bind_account_loader(app, services.accounts.identity.load_user)
@@ -200,30 +193,19 @@ def harness(
                 db.engine.dispose()
 
 
-def test_http_toggle_grants_one_hour_per_app_and_revokes_immediately(
-    harness: _ToggleHarness, redis_transport: tuple[RedisClientWrapper, MagicMock]
-) -> None:
-    """An Owner can grant one app an expiring key and remove it without affecting other apps."""
+def test_http_gray_toggle_is_fixed_on_and_does_not_modify_the_app(harness: _ToggleHarness) -> None:
     app_id = harness.create_app(mode=AppMode.ADVANCED_CHAT)
-
-    initial = harness.get_toggle(app_id)
-    assert initial.status_code == HTTPStatus.OK
-    assert initial.get_json() == {"enable_api_log_deletion": False}
-
-    enabled = harness.set_toggle(app_id, {"enable_api_log_deletion": True})
-    assert enabled.status_code == HTTPStatus.OK
-    assert enabled.get_json() == {"enable_api_log_deletion": True}
-
-    key = f"log_deletion_gray:service_api:{harness.tenant_id}:{app_id}"
-    commands = redis_transport[1]
-    assert ("SET", key, "1", "EX", 3600) in [call.args for call in commands.call_args_list]
-    assert harness.get_toggle(app_id).get_json() == {"enable_api_log_deletion": True}
-    assert harness.get_toggle(harness.create_app()).get_json() == {"enable_api_log_deletion": False}
-
+    enabled: dict[str, object] = {"enable_api_log_deletion": True}
+    assert harness.get_toggle(app_id).get_json() == enabled
+    assert harness.set_toggle(app_id, enabled).get_json() == enabled
     disabled = harness.set_toggle(app_id, {"enable_api_log_deletion": False})
-    assert disabled.status_code == HTTPStatus.OK
-    assert disabled.get_json() == {"enable_api_log_deletion": False}
-    assert harness.get_toggle(app_id).get_json() == {"enable_api_log_deletion": False}
+    assert disabled.status_code == HTTPStatus.FORBIDDEN
+    assert "cannot be disabled" in disabled.get_json()["message"]
+    assert harness.get_toggle(app_id).get_json() == enabled
+    with harness.sessions() as session:
+        app = session.get(App, app_id)
+        assert app is not None
+        assert app.updated_by is None
 
 
 def test_http_rejects_unauthenticated_and_non_privileged_callers(harness: _ToggleHarness) -> None:
@@ -256,41 +238,7 @@ def test_http_workspace_admin_cannot_manage_toggle_even_with_log_permission(
         assert harness.set_toggle(app_id, {"enable_api_log_deletion": True}).status_code == HTTPStatus.FORBIDDEN
         assert harness.set_toggle(app_id, {"enable_api_log_deletion": False}).status_code == HTTPStatus.FORBIDDEN
     harness.set_role(TenantAccountRole.OWNER)
-    assert harness.get_toggle(app_id).get_json() == {"enable_api_log_deletion": False}
-
-
-# spec: app-log-deletion/free-and-downgraded-workspaces-cannot-use-cleanup
-def test_http_cloud_paid_plan_gating_downgrade_disable_and_billing_outage(
-    harness: _ToggleHarness,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    app_id = harness.create_app(mode=AppMode.WORKFLOW)
-
-    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
-        # Sandbox plan cannot enable.
-        monkeypatch.setattr(FeatureService, "get_workspace_plan", classmethod(lambda _cls, _t: CloudPlan.SANDBOX))
-        sandbox_res = harness.set_toggle(app_id, {"enable_api_log_deletion": True})
-        assert sandbox_res.status_code == HTTPStatus.FORBIDDEN
-        assert sandbox_res.get_json()["code"] == "paid_plan_required"
-
-        # Paid plan can enable.
-        monkeypatch.setattr(FeatureService, "get_workspace_plan", classmethod(lambda _cls, _t: CloudPlan.PROFESSIONAL))
-        paid_res = harness.set_toggle(app_id, {"enable_api_log_deletion": True})
-        assert paid_res.status_code == HTTPStatus.OK
-        assert paid_res.get_json() == {"enable_api_log_deletion": True}
-
-        # Billing outage fails closed when enabling.
-        def _billing_outage(_cls: type[FeatureService], _tenant_id: str) -> CloudPlan | None:
-            raise BillingError("billing down")
-
-        monkeypatch.setattr(FeatureService, "get_workspace_plan", classmethod(_billing_outage))
-        outage_res = harness.set_toggle(app_id, {"enable_api_log_deletion": True})
-        assert outage_res.status_code == HTTPStatus.SERVICE_UNAVAILABLE
-
-        # Disabling still succeeds even after plan downgrade or billing outage.
-        disable_res = harness.set_toggle(app_id, {"enable_api_log_deletion": False})
-        assert disable_res.status_code == HTTPStatus.OK
-        assert disable_res.get_json() == {"enable_api_log_deletion": False}
+    assert harness.get_toggle(app_id).get_json() == {"enable_api_log_deletion": True}
 
 
 def test_http_rejects_unsupported_mode_missing_app_and_invalid_payload(harness: _ToggleHarness) -> None:

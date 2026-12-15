@@ -3,12 +3,15 @@
 import logging
 from collections.abc import Generator
 from contextlib import ExitStack, contextmanager, nullcontext
-from time import monotonic
+from time import monotonic, perf_counter
 
-from sqlalchemy import Connection, Engine, event, text
+from sqlalchemy import Connection, Delete, Engine, Insert, Join, Select, Update, event, text
+from sqlalchemy.engine import ExecutionContext
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
+from models.base import TypeBase
 from repositories.file.reference_queries import FileReclamationContext, check_reclamation_deadline
+from services.log_deletion.diagnostics import LogDeletionDiagnostics, current_diagnostics
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +24,78 @@ _POSTGRES_TIMEOUTS = text("""
     FROM (VALUES ('statement_timeout', :statement_timeout), ('lock_timeout', :lock_timeout)) AS limits(name, cap)
     WHERE current_setting(name) = '0' OR current_setting(name)::interval > cap::interval
 """)
+
+
+def _statement_labels(context: ExecutionContext | None) -> tuple[str, str]:
+    """Return operation and primary table from compiled metadata without inspecting raw SQL or values."""
+    compiled = context.compiled if context else None
+    if compiled is None:
+        return "OTHER", "unknown"
+    statement = compiled.statement
+    if isinstance(statement, Select):
+        sources = getattr(compiled.compile_state, "froms", ())
+        source = sources[0] if sources else None
+        while isinstance(source, Join):
+            source = source.left
+    elif isinstance(statement, (Insert, Update, Delete)):
+        source = statement.table
+    else:
+        return "OTHER", "unknown"
+    table = getattr(source, "name", None)
+    return statement.__visit_name__.upper(), table if table in TypeBase.metadata.tables else "unknown"
+
+
+def _sql_group(session: Session, table: str) -> str:
+    """Attribute each statement once. An ownership check belongs to file cleanup regardless of its table."""
+    if FileReclamationContext.from_session(session) is not None:
+        return "file"
+    if table.startswith("workflow_node_"):
+        return "node"
+    if table.startswith("workflow"):
+        return "workflow"
+    if table.startswith("conversation"):
+        return "conversation"
+    if table.startswith("message"):
+        return "message"
+    return "other"
+
+
+def _time_statements(session: Session, diagnostics: LogDeletionDiagnostics, cleanup: ExitStack) -> None:
+    """Scope cursor listeners to this transaction's Connection, including SQL emitted by the final flush."""
+    connection = session.connection()
+    pending: tuple[ExecutionContext | None, float] | None = None
+
+    def finish(*_args: object, failed: bool = False) -> None:
+        """Count each execution once. Driver failures skip after_cursor_execute and finish at rollback."""
+        nonlocal pending
+        if pending is not None:
+            context, started = pending
+            pending = None
+            diagnostics.cursor_active = False
+            elapsed_ms = (perf_counter() - started) * 1000
+            operation, table = _statement_labels(context)
+            diagnostics.record_sql(_sql_group(session, table), operation, table, elapsed_ms, failed=failed)
+
+    def start(
+        _conn: Connection,
+        _cursor: object,
+        _statement: str,
+        _parameters: object,
+        context: ExecutionContext | None,
+        _many: bool,
+    ) -> None:
+        """Start the next driver call, finishing a previous failure if the caller handled it locally."""
+        nonlocal pending
+        if pending is not None:
+            finish(failed=True)
+        diagnostics.cursor_active = True
+        pending = context, perf_counter()
+
+    event.listen(connection, "before_cursor_execute", start)
+    cleanup.callback(event.remove, connection, "before_cursor_execute", start)
+    event.listen(connection, "after_cursor_execute", finish)
+    cleanup.callback(event.remove, connection, "after_cursor_execute", finish)
+    cleanup.callback(finish, failed=True)
 
 
 def _set_mysql_timeouts(connection: Connection, cleanup: ExitStack) -> None:
@@ -81,6 +156,8 @@ def log_deletion_transaction(session_factory: sessionmaker[Session]) -> Generato
             # Keep the connection checked out until session-level overrides have been restored.
             session.bind = cleanup.enter_context(bind.connect())
         with session.begin():
+            if diagnostics := current_diagnostics.get():
+                _time_statements(session, diagnostics, cleanup)
             if dialect == "postgresql":
                 session.execute(
                     _POSTGRES_TIMEOUTS,

@@ -21,6 +21,7 @@ from services.file_reference_parser import (
     referenced_candidate_ids,
     referenced_input_file_ids,
 )
+from services.log_deletion.diagnostics import measure_input_scan
 
 # Online deletion holds upload locks. Larger legacy histories are checked by
 # the existing clear-orphaned-file-records maintenance command.
@@ -86,7 +87,10 @@ def get_log_deletion_file_reference_ids(
         for batch in batched(app_ids, _INPUT_APP_BATCH_SIZE, strict=False):
             check_reclamation_deadline(deadline)
             input_query = select(model._inputs).where(model.app_id.in_(batch), has_file_input)
-            with session.execute(input_query.execution_options(yield_per=64)) as rows:
+            with (
+                measure_input_scan(model.__tablename__),
+                session.execute(input_query.execution_options(yield_per=64)) as rows,
+            ):
                 pages = rows.scalars().partitions(64)
                 referenced.update(referenced_input_file_ids(_bounded_inputs(pages, deadline), remaining))
             # Empty results and early matches can both bypass the end of the page iterator.
