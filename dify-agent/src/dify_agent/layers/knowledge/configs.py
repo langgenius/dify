@@ -256,6 +256,7 @@ class DifyKnowledgeBaseLayerConfig(BaseModel):
     execution_context: str = "execution_context"
 
     sets: list[DifyKnowledgeSetConfig]
+    signal_repeated_results: bool = False
     max_result_content_chars: int = Field(default=2000, ge=1)
     max_observation_chars: int = Field(default=12000, ge=1)
 

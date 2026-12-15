@@ -17,6 +17,7 @@ import logging
 from typing import cast, override
 
 import httpx
+from pydantic import JsonValue
 from pydantic_ai import RunContext, Tool
 from pydantic_ai.tools import ToolDefinition
 
@@ -173,6 +174,9 @@ class _KnowledgeOperations:
         )
         set_by_name = {knowledge_set.name: knowledge_set for knowledge_set in generated_sets}
 
+        # The runner creates a fresh toolset per run. Never store passage history in session state.
+        seen: set[bytes] | None = set() if self.config.signal_repeated_results else None
+
         async def knowledge_base_search(_ctx: RunContext[Deps], set_name: str, query: str) -> str:
             knowledge_set = set_by_name.get(set_name)
             if knowledge_set is None:
@@ -186,6 +190,7 @@ class _KnowledgeOperations:
                 knowledge_set=knowledge_set,
                 query=normalized_query,
                 retryable_observation=True,
+                seen=seen,
             )
 
         async def prepare_tool_definition(_ctx: RunContext[Deps], tool_def: ToolDefinition) -> ToolDefinition:
@@ -320,6 +325,7 @@ class _KnowledgeOperations:
         knowledge_set: DifyKnowledgeSetConfig,
         query: str,
         retryable_observation: bool,
+        seen: set[bytes] | None,
     ) -> str:
         try:
             response = await client.retrieve(
@@ -363,7 +369,7 @@ class _KnowledgeOperations:
                 exc_info=True,
             )
             raise
-        return _format_observation(response, self.config)
+        return _format_observation(response, self.config, seen=seen)
 
 
 def _build_caller_context(execution_context: object) -> dict[str, str]:
@@ -455,11 +461,19 @@ def _eager_config_fingerprint(user_query_sets: list[DifyKnowledgeSetConfig]) -> 
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
 
+def _attachment_evidence(file: JsonValue) -> JsonValue:
+    """A signed preview URL can rotate independently of the uploaded file."""
+    if isinstance(file, dict) and isinstance(file_id := file.get("id"), str) and file_id.strip():
+        return {key: value for key, value in file.items() if key != "source_url"}
+    return file
+
+
 def _format_observation(
     response: DifyKnowledgeRetrieveResponse,
     config: DifyKnowledgeBaseLayerConfig,
     *,
     include_heading: bool = True,
+    seen: set[bytes] | None = None,
 ) -> str:
     """Render inner-API retrieval results into the model-visible tool response.
 
@@ -471,11 +485,13 @@ def _format_observation(
     - each item includes title plus dataset/document/score metadata when those
       fields are present;
     - each content snippet is truncated by ``max_result_content_chars``;
+    - optional repeat hints never displace retrieved text or track clipped observations;
     - the final observation is truncated by ``max_observation_chars``.
     """
     if not response.results:
         return NO_RESULTS_OBSERVATION
 
+    fingerprints: list[bytes] = []
     lines = ["Knowledge base search results:"] if include_heading else []
     for index, result in enumerate(response.results, start=1):
         metadata = result.metadata
@@ -490,9 +506,26 @@ def _format_observation(
         content = _truncate_text(result.content or result.summary or "", config.max_result_content_chars)
         if content:
             lines.append(f"   Content: {content}")
+            if seen is not None:
+                # Ignore rank and score. Changed sources or file descriptors may carry new evidence.
+                files = [_attachment_evidence(file) for file in result.files or []]
+                evidence = [title, metadata.dataset_name, metadata.document_name, content, files]
+                fingerprints.append(hashlib.sha256(json.dumps(evidence, sort_keys=True).encode()).digest())
         lines.append("")
 
-    return _truncate_text("\n".join(lines).rstrip(), config.max_observation_chars)
+    rendered = "\n".join(lines).rstrip()
+    limit = config.max_observation_chars
+    if seen is None or len(rendered) > limit:
+        return _truncate_text(rendered, limit)
+
+    repeated = sum(key in seen for key in fingerprints)
+    seen.update(fingerprints)
+    if repeated:
+        total = len(fingerprints)
+        hint = f"\nText passages in this run: {total - repeated} of {total} new."
+        if len(rendered) + len(hint) <= limit:
+            return rendered + hint
+    return rendered
 
 
 def _truncate_text(text: str, max_chars: int) -> str:
