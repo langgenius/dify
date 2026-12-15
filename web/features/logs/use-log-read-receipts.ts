@@ -1,13 +1,11 @@
-import type {
-  AgentLogListResponse,
-  AgentLogMessageListResponse,
-} from '@dify/contracts/api/console/agent/types.gen'
+import type { AgentLogListResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type {
   ConversationPagination,
   ConversationWithSummaryPagination,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { QueryCacheNotifyEvent, QueryKey } from '@tanstack/react-query'
 import { partialMatchKey, useQueryClient } from '@tanstack/react-query'
+import { isPlainObject } from 'es-toolkit/predicate'
 import { useEffect } from 'react'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
@@ -58,8 +56,8 @@ function shouldReconcile(event: QueryCacheNotifyEvent, kind: LogKind) {
   if (event.type === 'updated') {
     if (event.action.type !== 'success' || event.action.manual) return false
     if (kind !== 'agent') return true
-    const messages: AgentLogMessageListResponse = event.action.data
-    return messages.data.length > 0
+    const messages: unknown = event.action.data
+    return isPlainObject(messages) && Array.isArray(messages.data) && messages.data.length > 0
   }
   // Leaving during the first request cancels it and reverts the query to pending/idle.
   // The server may already have committed the receipt. Ask the list instead of guessing.
