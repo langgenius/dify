@@ -8,9 +8,9 @@ from unittest.mock import MagicMock
 
 import pytest
 from click.testing import CliRunner
-from sqlalchemy import event, select
+from sqlalchemy import event, select, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, scoped_session, sessionmaker
+from sqlalchemy.orm import Session
 
 import commands
 from commands import system as system_commands
@@ -21,12 +21,12 @@ from libs.db_migration_lock import LockNotOwnedError, RedisError
 from models import Tenant as _reset_encrypt_key_pair_Tenant
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.account import Tenant as _fix_app_site_missing_Tenant
-from models.enums import CustomizeTokenStrategy
-from models.model import App, AppMode, IconType, Site
+from models.enums import ConversationFromSource, CustomizeTokenStrategy
+from models.model import App, AppMode, AppModelConfig, Conversation, IconType, Site
 from models.provider import Provider, ProviderModel, ProviderType
 from models.tools import ApiToolProvider, BuiltinToolProvider, MCPToolProvider
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.model_factories import make_tenant
+from tests.helpers.unit.model_factories import make_app, make_conversation, make_tenant
 
 
 def _persist_missing_site_owner(session: Session) -> tuple[Account, App]:
@@ -66,22 +66,6 @@ def _site_for(app: App) -> Site:
     )
 
 
-def _bind_command_database(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_engine: Engine,
-    sqlite_session_factory: sessionmaker[Session],
-) -> tuple[scoped_session[Session], Session]:
-    """Expose a callable real scoped session through the Flask-SQLAlchemy shape."""
-    command_sessions = scoped_session(sqlite_session_factory)
-    command_session = command_sessions()
-    monkeypatch.setattr(
-        system_commands,
-        "db",
-        SimpleNamespace(engine=sqlite_engine, session=command_sessions),
-    )
-    return command_sessions, command_session
-
-
 def _run_fix_app_site_missing() -> None:
     """Invoke the command callback through a narrowed, non-optional reference."""
     callback = system_commands.fix_app_site_missing.callback
@@ -89,32 +73,42 @@ def _run_fix_app_site_missing() -> None:
     callback()
 
 
+def _run_convert_to_agent_apps() -> None:
+    """Invoke the convert-to-agent-apps command callback directly."""
+    callback = system_commands.convert_to_agent_apps.callback
+    assert callback is not None
+    callback()
+
+
 def test_fix_app_site_missing_passes_loaded_session_to_signal(
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_engine: Engine,
     sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     account, app = _persist_missing_site_owner(sqlite_session)
-    command_sessions, command_session = _bind_command_database(monkeypatch, sqlite_engine, sqlite_session_factory)
+    _bind_command_to_sqlite(monkeypatch, sqlite_session)
     phase_events: list[str] = []
-    event.listen(command_session, "after_commit", lambda _session: phase_events.append("commit"))
+    signal_sessions: list[Session] = []
+
+    def _on_commit(session: Session) -> None:
+        if session in signal_sessions:
+            phase_events.append("commit")
 
     def create_site(sender: App, *, account: Account, session: Session) -> None:
         phase_events.append("signal")
+        signal_sessions.append(session)
         assert sender.id == app.id
         assert account.id == account_id
-        assert session is command_session
         session.add(_site_for(sender))
 
     account_id = account.id
     send = MagicMock(side_effect=create_site)
     monkeypatch.setattr(system_commands.app_was_created, "send", send)
+    event.listen(Session, "after_commit", _on_commit)
 
     try:
         _run_fix_app_site_missing()
     finally:
-        command_sessions.remove()
+        event.remove(Session, "after_commit", _on_commit)
 
     send.assert_called_once()
     assert phase_events == ["signal", "commit"]
@@ -125,34 +119,142 @@ def test_fix_app_site_missing_passes_loaded_session_to_signal(
 
 def test_fix_app_site_missing_rolls_back_when_signal_fails(
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_engine: Engine,
     sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     _account, app = _persist_missing_site_owner(sqlite_session)
-    command_sessions, command_session = _bind_command_database(monkeypatch, sqlite_engine, sqlite_session_factory)
+    _bind_command_to_sqlite(monkeypatch, sqlite_session)
     phase_events: list[str] = []
-    event.listen(command_session, "after_rollback", lambda _session: phase_events.append("rollback"))
+    signal_sessions: list[Session] = []
 
-    def fail_signal(sender: App, **_kwargs: object) -> None:
+    def _on_rollback(session: Session) -> None:
+        if session in signal_sessions:
+            phase_events.append("rollback")
+
+    def fail_signal(_sender: App, *, session: Session, **_kwargs: object) -> None:
         phase_events.append("signal")
-        # Ensure the command's next raw scan terminates while its own transaction
-        # still exercises the rollback path.
-        with sqlite_session_factory() as observer:
-            observer.add(_site_for(sender))
-            observer.commit()
+        signal_sessions.append(session)
         raise RuntimeError("failed")
 
     monkeypatch.setattr(system_commands.app_was_created, "send", MagicMock(side_effect=fail_signal))
+    event.listen(Session, "after_rollback", _on_rollback)
 
     try:
         _run_fix_app_site_missing()
     finally:
-        command_sessions.remove()
+        event.remove(Session, "after_rollback", _on_rollback)
 
     assert phase_events == ["signal", "rollback"]
     sqlite_session.expire_all()
     assert sqlite_session.get(App, app.id) is not None
+    assert sqlite_session.query(Site).filter_by(app_id=app.id).first() is None
+
+
+def _seed_legacy_chat_app(
+    session: Session,
+    *,
+    tenant_id: str,
+    name: str,
+    agent_mode: str | None,
+) -> tuple[App, Conversation]:
+    app_id = str(uuid.uuid4())
+    app_record = make_app(app_id=app_id, tenant_id=tenant_id, name=name, mode=AppMode.CHAT)
+    config = AppModelConfig(app_id=app_record.id, agent_mode=agent_mode)
+    app_record.app_model_config_id = config.id
+    conversation = make_conversation(
+        conversation_id=str(uuid.uuid4()),
+        app_id=app_record.id,
+        mode=AppMode.CHAT,
+        name=f"{name}-conv",
+        from_source=ConversationFromSource.CONSOLE,
+    )
+    session.add_all([app_record, config, conversation])
+    session.commit()
+    return app_record, conversation
+
+
+def test_convert_to_agent_apps_converts_matching_apps_and_conversations(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+) -> None:
+    tenant_id = str(uuid.uuid4())
+    fc_app, fc_conv = _seed_legacy_chat_app(
+        sqlite_session,
+        tenant_id=tenant_id,
+        name="FunctionCall Agent",
+        agent_mode='{"enabled": true, "strategy": "function_call"}',
+    )
+    react_app, react_conv = _seed_legacy_chat_app(
+        sqlite_session,
+        tenant_id=tenant_id,
+        name="ReAct Agent",
+        agent_mode='{"max_iteration": 5, "strategy": "react"}',
+    )
+    plain_app, plain_conv = _seed_legacy_chat_app(
+        sqlite_session,
+        tenant_id=tenant_id,
+        name="Plain Chat",
+        agent_mode=None,
+    )
+    _bind_command_to_sqlite(monkeypatch, sqlite_session)
+
+    _run_convert_to_agent_apps()
+
+    sqlite_session.expire_all()
+    assert sqlite_session.get_one(App, fc_app.id).mode == AppMode.AGENT_CHAT
+    assert sqlite_session.get_one(Conversation, fc_conv.id).mode == AppMode.AGENT_CHAT
+    assert sqlite_session.get_one(App, react_app.id).mode == AppMode.AGENT_CHAT
+    assert sqlite_session.get_one(Conversation, react_conv.id).mode == AppMode.AGENT_CHAT
+    assert sqlite_session.get_one(App, plain_app.id).mode == AppMode.CHAT
+    assert sqlite_session.get_one(Conversation, plain_conv.id).mode == AppMode.CHAT
+
+
+def test_convert_to_agent_apps_rolls_back_atomically_on_conversation_update_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_engine: Engine,
+    sqlite_session: Session,
+) -> None:
+    tenant_id = str(uuid.uuid4())
+    failing_app, failing_conv = _seed_legacy_chat_app(
+        sqlite_session,
+        tenant_id=tenant_id,
+        name="Failing Agent",
+        agent_mode='{"enabled": true, "strategy": "function_call"}',
+    )
+    healthy_app, healthy_conv = _seed_legacy_chat_app(
+        sqlite_session,
+        tenant_id=tenant_id,
+        name="Healthy Agent",
+        agent_mode='{"enabled": true, "strategy": "react"}',
+    )
+    _bind_command_to_sqlite(monkeypatch, sqlite_session)
+
+    with sqlite_engine.begin() as conn:
+        conn.execute(
+            text(
+                f"""
+                CREATE TRIGGER fail_conv_update
+                BEFORE UPDATE ON conversations
+                WHEN NEW.app_id = '{failing_app.id}'
+                BEGIN
+                    SELECT RAISE(ABORT, 'simulated conversation update failure');
+                END;
+                """
+            )
+        )
+
+    try:
+        _run_convert_to_agent_apps()
+    finally:
+        with sqlite_engine.begin() as conn:
+            conn.execute(text("DROP TRIGGER IF EXISTS fail_conv_update"))
+
+    sqlite_session.expire_all()
+    # Failing app must roll back both App.mode and Conversation.mode atomically.
+    assert sqlite_session.get_one(App, failing_app.id).mode == AppMode.CHAT
+    assert sqlite_session.get_one(Conversation, failing_conv.id).mode == AppMode.CHAT
+    # Subsequent apps must still convert cleanly in their own sessions.
+    assert sqlite_session.get_one(App, healthy_app.id).mode == AppMode.AGENT_CHAT
+    assert sqlite_session.get_one(Conversation, healthy_conv.id).mode == AppMode.AGENT_CHAT
 
 
 """SQLite-backed tests for the reset-encrypt-key-pair CLI command (#35396).
