@@ -3695,18 +3695,19 @@ export const identityOptions2 = {
 }
 
 /**
- * Expose addresses only from the admitted app's logged Workflow run
+ * Expose only node addresses in the admitted app's published log
  *
- * List Agent node executions with Call logs in the specified Workflow log
+ * List Agent node executions with Calls in a Workflow log or published Chatflow turn
  */
 export const get58 = oc
   .route({
-    description: 'List Agent node executions with Call logs in the specified Workflow log',
+    description:
+      'List Agent node executions with Calls in a Workflow log or published Chatflow turn',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutions',
     path: '/apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-call-node-executions',
-    summary: "Expose addresses only from the admitted app's logged Workflow run",
+    summary: "Expose only node addresses in the admitted app's published log",
     tags: ['console'],
   })
   .input(
@@ -3718,8 +3719,12 @@ export const agentCallNodeExecutions = {
   get: get58,
 }
 
+/**
+ * Download a delivered Call file from a Workflow log or a published Chatflow turn
+ */
 export const get59 = oc
   .route({
+    description: 'Download a delivered Call file from a Workflow log or a published Chatflow turn',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileId',
@@ -3749,8 +3754,12 @@ export const agentCalls = {
   byCallId,
 }
 
+/**
+ * List or inspect direct Calls from a Workflow log or a published Chatflow turn
+ */
 export const get60 = oc
   .route({
+    description: 'List or inspect direct Calls from a Workflow log or a published Chatflow turn',
     inputStructure: 'detailed',
     method: 'GET',
     operationId:

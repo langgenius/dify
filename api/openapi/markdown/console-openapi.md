@@ -4988,9 +4988,9 @@ Search identities in the visible logs of a Workflow app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-call-node-executions
-**Expose addresses only from the admitted app's logged Workflow run**
+**Expose only node addresses in the admitted app's published log**
 
-List Agent node executions with Call logs in the specified Workflow log
+List Agent node executions with Calls in a Workflow log or published Chatflow turn
 
 #### Parameters
 
@@ -5008,6 +5008,8 @@ List Agent node executions with Call logs in the specified Workflow log
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-calls/{call_id}/files/{file_id}
+Download a delivered Call file from a Workflow log or a published Chatflow turn
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -5027,6 +5029,8 @@ List Agent node executions with Call logs in the specified Workflow log
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/node-executions/{node_execution_id}/agent-calls
+List or inspect direct Calls from a Workflow log or a published Chatflow turn
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |

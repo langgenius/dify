@@ -100,6 +100,7 @@ class AgentLogCallFileApi(Resource):
 )
 class WorkflowLogCallFileApi(Resource):
     @console_ns.doc("download_workflow_log_call_file")
+    @console_ns.doc(description="Download a delivered Call file from a Workflow log or a published Chatflow turn")
     @console_ns.produces(["application/octet-stream"])
     @console_ns.response(200, "Delivered Agent Call file", console_ns.models[BinaryFileResponse.__name__])
     @console_ns.response(403, "Insufficient permission or file outside the requested log")
@@ -108,19 +109,15 @@ class WorkflowLogCallFileApi(Resource):
     def get(
         self, context: RequestContext, app_id: UUID, workflow_run_id: UUID, call_id: UUID, file_id: UUID
     ) -> Response:
-        services = application_services()
         try:
-            scope = services.workflow_app_logs.get_log_scope(context, str(app_id))
-            file, stream = services.agent_call_files.download_workflow_log_file(
-                tenant_id=scope.tenant_id,
+            file, stream = application_services().agent_call_files.download_workflow_log_file(
+                tenant_id=context.active_workspace_id,
                 account_id=context.account_id,
-                app_id=scope.app_id,
+                app_id=str(app_id),
                 workflow_run_id=str(workflow_run_id),
                 call_id=str(call_id),
                 file_id=str(file_id),
             )
-        except ConsoleAppNotFoundError as exc:
-            raise Forbidden("permission_denied") from exc
         except CallFileError as exc:
             raise _file_error(exc) from exc
         return _file_response(file, stream)

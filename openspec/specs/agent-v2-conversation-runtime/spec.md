@@ -87,6 +87,32 @@ An authorized reader SHALL be able to distinguish conversations delegated to the
 - **WHEN** a message lacks a source and cannot be linked to a delegation to the selected Agent in the current workspace and conversation
 - **THEN** neither the log list nor message history admits it as a delegated message
 
+### Requirement: Read Agent Calls from published Chatflow conversations
+
+An authorized application log reader SHALL be able to inspect the direct Agent Calls of one published Chatflow turn using the workflow run recorded on its message. The reader SHALL receive the same node addresses, paginated exchanges, failure details and file states as in Workflow logs. Access to the target Agent's execution SHALL be checked independently.
+
+#### Scenario: Read calls for one published Chatflow turn
+
+- **GIVEN** several messages in a live conversation run the same Agent node
+- **WHEN** a reader selects one message and opens its Thinking details
+- **THEN** only that turn's Agent node executions with Calls are listed in execution order
+- **AND** a turn with no Calls returns an empty list
+- **AND** the selected node exposes only its own tasks, messages, outputs and errors
+- **AND** a reader lacking the target log permission receives no link to its execution
+
+#### Scenario: Reject unrelated Chatflow calls
+
+- **WHEN** a reader requests a Call from another workspace, application, turn or node, a deleted conversation, a detached message, a draft or a debugger run
+- **THEN** the requested Call and its attachments are unavailable through the published log
+- **AND** a Workflow log entry cannot replace the required Chatflow message
+
+#### Scenario: Recheck Chatflow attachment access
+
+- **GIVEN** an authorized reader inspects the output files of an Agent Call in a published Chatflow turn
+- **WHEN** the reader follows a download link
+- **THEN** the file must still belong to that Call and the reader must still have access to the turn and file
+- **AND** a deleted file and a restricted file retain their distinct availability states without disclosing the existence of restricted content
+
 ### Requirement: Show delegated output files in their original groups
 
 Agent Call details SHALL preserve declared file variables and the positions of delivered files in each array. Each file's current availability SHALL be evaluated for the reader of the selected Call. Log access alone SHALL NOT grant file access.
