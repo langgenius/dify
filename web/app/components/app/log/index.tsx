@@ -6,7 +6,7 @@ import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { parseAsInteger, useQueryState } from 'nuqs'
-import { useEffect, useRef, useState } from 'react'
+import { startTransition, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
@@ -128,8 +128,10 @@ const Logs = ({ appDetail }: ILogsProps) => {
     captureSnapshotIfUnfiltered(Boolean(next.identities?.length))
     setQueryParams(next)
     applyQueryParamsTimeout.start(500, () => {
-      setAppliedQueryParams(next)
-      if (pageParamRef.current !== null) void setPageParam(null)
+      startTransition(() => {
+        setAppliedQueryParams(next)
+        if (pageParamRef.current !== null) void setPageParam(null)
+      })
     })
   }
 

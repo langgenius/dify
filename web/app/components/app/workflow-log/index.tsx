@@ -2,10 +2,10 @@
 
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { WorkflowLogQuery } from './log-filters'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
-import { useState } from 'react'
+import { startTransition, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
@@ -48,10 +48,11 @@ const Logs = ({ appDetail }: ILogsProps) => {
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
   const effectivePeriod = resolveLogTimePeriod(queryParams.period, cloudSandboxPlanState)
   const effectiveQueryParams = { ...queryParams, period: effectivePeriod }
-  const debouncedQueryParams = useDebouncedValue(queryParams, 500)
+  const applyQueryParamsTimeout = useTimeout()
+  const [appliedQueryParams, setAppliedQueryParams] = useState(queryParams)
   const requestQueryParams = {
-    ...debouncedQueryParams,
-    period: resolveLogTimePeriod(debouncedQueryParams.period, cloudSandboxPlanState),
+    ...appliedQueryParams,
+    period: resolveLogTimePeriod(appliedQueryParams.period, cloudSandboxPlanState),
   }
   const [limit, setLimit] = useState(APP_PAGE_LIMIT)
 
@@ -102,8 +103,13 @@ const Logs = ({ appDetail }: ILogsProps) => {
 
   function handleQueryParamsChange(next: WorkflowLogQuery) {
     captureSnapshotIfUnfiltered(Boolean(next.identities?.length))
-    setPage(1)
     setQueryParams(next)
+    applyQueryParamsTimeout.start(500, () => {
+      startTransition(() => {
+        setPage(1)
+        setAppliedQueryParams(next)
+      })
+    })
   }
 
   return (
