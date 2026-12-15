@@ -58,6 +58,7 @@ from services.agent.knowledge_spaces import AgentKnowledgeAuthorization
 from services.agent.knowledge_store import AgentKnowledgeAuthoringStore
 from services.agent.llm_inner_service import AgentLLMInnerService
 from services.agent.llm_runtime_gateway import resolve_agent_llm_model, resolve_agent_media_prompt_messages
+from services.agent.log_command_service import AgentLogCommandService
 from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.resource_collection_store import AgentResourceCollectionStore
@@ -360,9 +361,12 @@ def build_agent_invite_options_service(
     )
 
 
-def build_agent_observability(*, database_client: sessionmaker[Session]) -> AgentObservability:
-    """Wire Agent runtime observability for both roster and workflow-only Agents."""
-    return SQLAlchemyAgentObservabilityRepository(session_factory=database_client)
+def build_agent_observability(
+    *, database_client: sessionmaker[Session]
+) -> tuple[AgentObservability, AgentLogCommandService]:
+    """Wire separate Agent log queries and commands using the supplied session factory."""
+    repository = SQLAlchemyAgentObservabilityRepository(session_factory=database_client)
+    return repository, AgentLogCommandService(store=repository)
 
 
 def build_agent_difyctl_pat_service(

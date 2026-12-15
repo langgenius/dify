@@ -1,7 +1,6 @@
 """Framework-independent inputs and query port for Agent observability."""
 
 from collections.abc import Generator
-from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -47,6 +46,25 @@ class AgentLogQuery:
     end: str | None
     end_user_ids: tuple[str, ...] = ()
     account_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AgentLogMessagePage:
+    """Detached messages and their runtime binding in the admitted workspace.
+
+    WebApp invocation sources come only from messages retained after merging,
+    deduplication and pagination. Workflow executions contribute no source.
+    """
+
+    agent_id: str
+    app_id: str
+    conversation_id: str
+    webapp_sources: frozenset[str]
+    data: tuple[dict[str, object], ...]
+    page: int
+    limit: int
+    total: int
+    has_more: bool
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -113,14 +131,12 @@ class AgentObservability(Protocol):
         """Return a detached page of matching conversations."""
         ...
 
-    def open_log_messages(
+    def list_log_messages(
         self, context: RequestContext, agent_id: str, conversation_id: str, query: AgentLogQuery
-    ) -> AbstractContextManager[dict[str, object]]:
-        """Yield an admitted Agent's detached message page for rendering.
+    ) -> AgentLogMessagePage:
+        """Return the admitted Agent's detached message page without recording a read.
 
-        Only successful rendering of a visible WebApp message records a read.
-        A conditional update preserves the first reader and timestamp without
-        changing the sort order. An unavailable Agent raises AgentObservabilityNotFoundError.
+        Raise AgentObservabilityNotFoundError for an unavailable Agent or runtime App.
         """
         ...
 
