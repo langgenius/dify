@@ -23,22 +23,22 @@ class AppLogDeletionTask(TypeBase):
     """Durable record of one application-scoped asynchronous hard-deletion task.
 
     PostgreSQL and SQLite enforce single active-task exclusivity per app through the
-    dialect-gated partial unique index ``uq_gray_app_log_deletion_active_app`` registered
+    dialect-gated partial unique index ``uq_app_log_deletion_active_app`` registered
     below. MySQL does not support partial unique indexes, so it intentionally omits
-    that index and relies on repository row locking.
+    that index (matching the Alembic migration) and relies on repository row locking.
     """
 
-    __tablename__ = "gray_app_log_deletion_tasks"
+    __tablename__ = "app_log_deletion_tasks"
     __table_args__ = (
-        sa.PrimaryKeyConstraint("id", name="gray_app_log_deletion_task_pkey"),
+        sa.PrimaryKeyConstraint("id", name="app_log_deletion_task_pkey"),
         sa.Index(
-            "gray_app_log_deletion_task_tenant_app_created_idx",
+            "app_log_deletion_task_tenant_app_created_idx",
             "tenant_id",
             "app_id",
             "created_at",
         ),
         sa.Index(
-            "gray_app_log_deletion_task_status_lease_idx",
+            "app_log_deletion_task_status_lease_idx",
             "status",
             "lease_expires_at",
         ),
@@ -86,8 +86,8 @@ class AppLogDeletionTask(TypeBase):
 
 
 _ACTIVE_APP_PARTIAL_UNIQUE_INDEX_DDL = sa.DDL(
-    "CREATE UNIQUE INDEX IF NOT EXISTS uq_gray_app_log_deletion_active_app "
-    "ON gray_app_log_deletion_tasks (tenant_id, app_id) "
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_app_log_deletion_active_app "
+    "ON app_log_deletion_tasks (tenant_id, app_id) "
     "WHERE status IN ('pending', 'processing')"
 )
 

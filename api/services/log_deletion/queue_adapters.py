@@ -99,7 +99,7 @@ class RedisLogDeletionWorkspaceQueue(LogDeletionWorkspaceQueue):
 
     The database remains the durable source of truth: if Redis is flushed or
     temporarily unreachable, ``LogDeletionTaskService.recover_stalled_tasks``
-    re-enqueues eligible rows from ``gray_app_log_deletion_tasks``.
+    re-enqueues eligible rows from ``app_log_deletion_tasks``.
     """
 
     def __init__(

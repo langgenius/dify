@@ -112,8 +112,8 @@ class LogDeletionTaskService:
             )
         return previewer.preview(tenant_id=tenant_id, app_id=app_id, filters=filters, now=self._clock())
 
-    def create_task(self, command: CreateLogDeletionTaskCommand, *, dispatch: bool = True) -> LogDeletionTaskRecord:
-        """Persist a scoped task. Inline gray runs drive the same workspace FIFO from the CLI."""
+    def create_task(self, command: CreateLogDeletionTaskCommand) -> LogDeletionTaskRecord:
+        """Persist a pending deletion task, enqueue it in the workspace FIFO, and wake the head."""
         try:
             ensure_app_mode_matches_log_kind(command.app_mode, command.log_kind)
             if command.filters.log_kind is not command.log_kind:
@@ -136,8 +136,6 @@ class LogDeletionTaskService:
             raise LogDeletionInvalidFilterAppError(str(exc)) from exc
 
         created = self._store.create(agg)
-        if not dispatch:
-            return task_record_from_agg(created)
         self._enqueue_and_dispatch_head(
             tenant_id=created.tenant_id,
             app_id=created.app_id,

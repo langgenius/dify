@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -11,6 +12,7 @@ import pytest
 import sqlalchemy as sa
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
+from alembic.operations import Operations
 from alembic.runtime.environment import EnvironmentContext
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
@@ -21,7 +23,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from models import App, AppLogDeletionTask
-from repositories.log_deletion.gray_scope import init_gray_table
 
 _TENANT_ID = "11111111-1111-1111-1111-111111111111"
 _APP_ID = "22222222-2222-2222-2222-222222222222"
@@ -59,7 +60,8 @@ def _dump_create_ddl(url: str) -> list[str]:
     return statements
 
 
-def test_gray_model_does_not_require_new_app_columns() -> None:
+def test_gray_model_uses_the_release_task_table_without_new_app_columns() -> None:
+    assert AppLogDeletionTask.__tablename__ == "app_log_deletion_tasks"
     assert "enable_api_log_deletion" not in App.__table__.c
 
 
@@ -134,8 +136,8 @@ def test_alembic_include_object_ignores_reflected_partial_unique_index() -> None
 
     assert len(captured_filters) == 1
     include_object = captured_filters[0]
-    assert include_object(object(), "uq_gray_app_log_deletion_active_app", "index", True, None) is False
-    assert include_object(object(), "gray_app_log_deletion_task_tenant_app_created_idx", "index", True, None) is True
+    assert include_object(object(), "uq_app_log_deletion_active_app", "index", True, None) is False
+    assert include_object(object(), "app_log_deletion_task_tenant_app_created_idx", "index", True, None) is True
 
     # End-to-end Alembic autogenerate check on a real DB containing the partial unique index.
     target_metadata = sa.MetaData()
@@ -150,8 +152,7 @@ def test_alembic_include_object_ignores_reflected_partial_unique_index() -> None
             raw_ctx = MigrationContext.configure(conn)
             raw_diffs = compare_metadata(raw_ctx, target_metadata)
             assert any(
-                diff[0] == "remove_index" and diff[1].name == "uq_gray_app_log_deletion_active_app"
-                for diff in raw_diffs
+                diff[0] == "remove_index" and diff[1].name == "uq_app_log_deletion_active_app" for diff in raw_diffs
             )
 
             filtered_ctx = MigrationContext.configure(conn, opts={"include_object": include_object})
@@ -160,27 +161,59 @@ def test_alembic_include_object_ignores_reflected_partial_unique_index() -> None
         engine.dispose()
 
 
-def test_gray_init_only_adds_task_table_without_migration() -> None:
+def test_migration_upgrade_is_idempotent_when_table_exists_without_indexes() -> None:
+    api_dir = Path(__file__).resolve().parents[3]
+    migration_path = api_dir / "migrations" / "versions" / "2026_12_09_1600-9f4e2c1a7b38_add_app_log_deletion_schema.py"
+    spec = importlib.util.spec_from_file_location("log_deletion_migration_test", migration_path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
     engine = sa.create_engine("sqlite:///:memory:")
     with engine.begin() as conn:
         conn.execute(sa.text("CREATE TABLE apps (id VARCHAR(36) PRIMARY KEY)"))
-        init_gray_table(conn)
-        init_gray_table(conn)
-        inspector = sa.inspect(conn)
-        assert inspector.get_table_names() == ["apps", "gray_app_log_deletion_tasks"]
-        assert [col["name"] for col in inspector.get_columns("apps")] == ["id"]
-        indexes = {idx["name"] for idx in inspector.get_indexes("gray_app_log_deletion_tasks")}
-        assert "gray_app_log_deletion_task_tenant_app_created_idx" in indexes
-        assert "gray_app_log_deletion_task_status_lease_idx" in indexes
-        assert "uq_gray_app_log_deletion_active_app" in indexes
+        # Simulate an interrupted non-transactional DDL run where table exists but indexes were not created yet.
+        conn.execute(
+            sa.text(
+                "CREATE TABLE app_log_deletion_tasks ("
+                "id VARCHAR(36) PRIMARY KEY, "
+                "tenant_id VARCHAR(36) NOT NULL, "
+                "app_id VARCHAR(36) NOT NULL, "
+                "status VARCHAR(32) NOT NULL, "
+                "lease_expires_at DATETIME, "
+                "created_at DATETIME NOT NULL)"
+            )
+        )
+
+    with engine.begin() as conn:
+        ctx = MigrationContext.configure(conn)
+        with Operations.context(ctx):
+            module.upgrade()
+
+    inspector = sa.inspect(engine)
+    app_columns = {col["name"] for col in inspector.get_columns("apps")}
+    assert "enable_api_log_deletion" in app_columns
+    indexes = {idx["name"] for idx in inspector.get_indexes("app_log_deletion_tasks")}
+    assert "app_log_deletion_task_tenant_app_created_idx" in indexes
+    assert "app_log_deletion_task_status_lease_idx" in indexes
+
+    with engine.begin() as conn:
+        ctx = MigrationContext.configure(conn)
+        with Operations.context(ctx):
+            module.downgrade()
+
+    inspector = sa.inspect(engine)
+    assert "app_log_deletion_tasks" not in inspector.get_table_names()
+    assert "enable_api_log_deletion" not in {col["name"] for col in inspector.get_columns("apps")}
     engine.dispose()
 
 
-def test_alembic_has_single_head_without_gray_revision() -> None:
+def test_alembic_has_single_head_pointing_to_log_deletion_migration() -> None:
     api_dir = Path(__file__).resolve().parents[3]
     alembic_cfg = Config()
     alembic_cfg.set_main_option("script_location", str(api_dir / "migrations"))
     script = ScriptDirectory.from_config(alembic_cfg)
 
     heads = script.get_heads()
-    assert heads == ["b7e4c9a21f58"]
+    assert heads == ["9f4e2c1a7b38"]

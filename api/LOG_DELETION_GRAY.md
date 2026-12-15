@@ -6,26 +6,21 @@
 
 | 项目 | 灰度版 | 正式版设计 |
 | --- | --- | --- |
-| 任务表 | `gray_app_log_deletion_tasks` | `app_log_deletion_tasks` |
+| 任务表 | SRE 提前用 SQL 创建 `app_log_deletion_tasks` 及其索引 | 迁移复用已有任务表和索引 |
 | 应用设置 | 不改 `apps`。日志删除开关固定开启，关闭请求返回 403 | 使用 `apps.enable_api_log_deletion`，默认关闭，Owner 管理 |
 | Service API | 保留有效凭证、应用 API 总开关、工作区、应用归属和模式校验，跳过日志删除专用开关和付费套餐检查 | 额外校验专用开关及 Cloud 套餐 |
 | 处理范围 | 按请求条件处理该应用的历史日志，可选真实用户、账号或全部用户 | 相同 |
 | 运行方式 | 独立 Redis 键和 `log_deletion_gray` 队列，单 Worker 并发 1，默认无定时恢复 | 正式工作队列和定时恢复 |
 
-灰度表记录筛选条件、申请人、状态、租约、游标、统计和错误。它不存放日志副本。连接同一数据库时，会话、消息、工作流、附件及对象存储仍为共享数据。任务互斥也仅在灰度队列和灰度任务表内生效。不要同时用两套删除服务处理同一批历史记录。
+灰度和正式版共用任务表。正式版可以读取灰度期间的任务历史，定时恢复也可能继续执行未完成的任务。先结束灰度测试，再启用正式版。会话、消息、工作流、附件和对象存储始终是生产数据。
 
 ## 准备环境
 
 使用同一提交的 `langgenius/dify-api` 镜像启动 API 和 Worker。分支标签为 `build-test-log-del`，复测时固定提交 SHA 或镜像摘要。配置目标 PostgreSQL、Redis、存储等依赖，设置 `MIGRATION_ENABLED=false`、`LOG_LEVEL=INFO`。不要启动 Beat 或运行全量数据库迁移。镜像入口拒绝自动迁移。Worker 使用 `MODE=worker`，入口固定队列与并发。后台回收 Agent 工作区也使用该灰度队列。
 
-在镜像的 `/app/api` 下执行以下命令。使用一次性 Job 时设置 `MODE=job`，将 `flask` 后的参数作为容器参数传入。关闭自动重试可避免重复造数。
+部署前，由 SRE 按 [saas-deploy PR #1472](https://github.com/langgenius/saas-deploy/pull/1472) 中的 SQL 建表和验表。保留正式迁移文件，灰度期间不执行，`apps` 和 `alembic_version` 保持不变。External Agent 表组全部缺失时跳过相关检查，部分缺失时中止。
 
-```bash
-flask log-deletion-test init-db
-flask log-deletion-test init-db --apply
-```
-
-第一条只看灰度表和 External Agent 表组。第二条仅创建灰度任务表及其索引，重复运行会检查已有结构，不改 Alembic 版本。应用和 Worker 需要相应读写权限。External Agent 表组全部缺失时跳过相关检查，部分缺失时中止。该检查不覆盖整个产品的版本兼容性。
+以下 Flask 命令在镜像的 `/app/api` 下执行。一次性 Job 使用 `MODE=job`，将 `flask` 后的参数作为容器参数传入。关闭自动重试可避免重复造数。
 
 ## 用 Service API 测试历史数据
 
@@ -65,17 +60,9 @@ export LOG_DEL_TEST_TENANT_ID='<测试工作区 UUID>'
 export LOG_DEL_TEST_APP_ID='<测试应用 UUID>'
 flask log-deletion-test seed --count 101 --with-files
 flask log-deletion-test seed --count 101 --with-files --apply
-SESSION_ID='<复制 seed 输出的 session_id>'
-flask log-deletion-test run --session-id "$SESSION_ID"
 ```
 
-不加 `--apply` 只显示计划或预览。可将造数输出的时间范围和 `session_id` 填入 Service API 测试，或用下列命令单独清理一组。CLI 的 `run` 只认自己生成的用户 UUID，API 没有此限制。CLI 任务的 `actor_type` 为 `gray_cli`，`requested_by` 为测试用户 UUID。
-
-```bash
-flask log-deletion-test run --session-id "$SESSION_ID" --apply
-```
-
-默认在当前进程执行，增加 `--enqueue` 可测试异步 Worker。任一方式都应复查预览为 0，检查 `status=completed`、`deleted`、`skipped` 和 `remaining_test_uploads`。最后一项只统计 CLI 测试用户的模拟附件，API 任务返回 `null`。
+把造数命令输出的 `start`、`end` 和 `session_id` 填入对应的时间字段和 `end_user_session_ids` 数组，通过 Service API 预览和提交。确认预览数符合预期后再创建任务。完成后检查删除数、跳过数和附件回收日志，再次预览应为 0。
 
 | 参数 | 使用方法 |
 | --- | --- |
@@ -112,4 +99,4 @@ flask log-deletion-test task "$TASK_ID" --action resume --apply
 - `Log deletion input scans` 单列会话与消息输入的流式读取及解析耗时，扣除已统计的 SQL 执行时间。超过 500 毫秒另记 `Slow log deletion input scan`。
 - `Log deletion files checked` 显示检查数、释放数、耗时及预算。最多合并 5 批或 100 个文件。超时暂停本轮后续检查。排查 `failed`、`skipped`、`unprocessed` 时查看文件 UUID 和 `sqlstate`。任务完成不保证所有附件已回收。强杀可能导致候选记录不完整，恢复不会重放已提交的批次。
 
-完成后停止专用实例。灰度任务记录、测试用户及标注会保留，按测试记录核对。不要将灰度分支合入正式发布分支。
+结束测试时先停止提交，等待任务完成或确认取消。用验表 SQL 确认没有 `pending` 或 `processing` 任务，等队列和文件回收处理完毕后，再停止灰度实例。保留任务表、索引和历史记录，核对测试用户和标注。不要将灰度分支合入正式发布分支。

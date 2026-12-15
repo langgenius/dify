@@ -28,7 +28,6 @@ class LogDeletionKind(StrEnum):
 
 
 class LogDeletionActorType(StrEnum):
-    GRAY_CLI = "gray_cli"
     CONSOLE_ACCOUNT = "console_account"
     SERVICE_API_TOKEN = "service_api_token"
     RESOURCE_ACCESS_TOKEN = "resource_access_token"
