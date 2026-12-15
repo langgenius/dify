@@ -5,6 +5,8 @@ description: 'Operate a Dify server, through the dify_* MCP tools when they are 
 
 # difyctl
 
+Talk to the user in the language of their latest request, from the first reply to the last, even though this file and the command output are in English.
+
 ## Pick one way in
 
 1. When you have tools named `dify_find`, `dify_read` and `dify_write`, read [`references/mcp.md`](references/mcp.md) first. To build or change a Workflow or Chatflow app, then read [`references/build-workflow.md`](references/build-workflow.md). Skip the rest of this file.
