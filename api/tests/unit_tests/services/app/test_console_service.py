@@ -561,8 +561,8 @@ def test_trace_update_checks_ownership_and_provider_without_parsing_old_settings
 
 
 class Lifecycle:
-    def delete(self, context: RequestContext, app_id: str) -> AppDeletion:
-        del context, app_id
+    def delete(self, context: RequestContext, app_id: str, *, backfill: bool) -> AppDeletion:
+        del context, app_id, backfill
         pytest.fail("Unexpected app deletion")
 
     def create(self, context: RequestContext, params: CreateAppParams, settings: AppCreationSettings) -> AppRecord:

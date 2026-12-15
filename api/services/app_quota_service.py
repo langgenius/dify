@@ -11,6 +11,7 @@ from core.db.session_factory import session_factory
 from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from repositories.app_quota_repository import APP_QUOTA_EXCEEDED_MESSAGE, count_app_quota_resources
 from services.billing_service import BillingService
+from services.entities.app_entities import AppDeletionQuota
 from services.errors.app import AppQuotaCheckError
 from services.errors.base import NoPermissionError
 from services.feature_service import FeatureService
@@ -47,6 +48,20 @@ class AppQuotaService:
         except Exception as error:
             raise AppQuotaCheckError("Unable to check the app quota.") from error
         return AppQuotaAllowance(limit=apps.limit) if apps.limit > 0 else UNLIMITED_APP_QUOTA
+
+    @staticmethod
+    def resolve_deletion_quota(tenant_id: str) -> AppDeletionQuota | None:
+        """Resolve capacity before opening the transaction. None skips quota handling outside Cloud.
+
+        An outage must not block deletions that cannot restore anything. Return the
+        failure so the locked write can abort only if it finds a candidate.
+        """
+        if not FeatureService.has_app_subscription_limits():
+            return None
+        try:
+            return AppQuotaService.resolve_quota(tenant_id)
+        except AppQuotaCheckError as error:
+            return error
 
     @staticmethod
     def resolve_quota_for_app(tenant_id: str, *, is_universal: bool = False) -> AppQuotaAllowance:

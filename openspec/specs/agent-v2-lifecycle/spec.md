@@ -105,6 +105,38 @@ Authorized editors SHALL be able to create, copy, and delete Roster Agents. A co
 - **WHEN** a workspace member without permission to create Agents requests creation
 - **THEN** the system rejects the request without adding a Roster Agent
 
+### Requirement: Replace one released Cloud Apps slot
+
+After an authorized deletion of an available, counted App or Roster Agent, a Cloud workspace SHALL restore at most one disabled resource if its remaining available count is below the Apps limit. Deletion and restoration SHALL succeed or fail together and be serialized with plan adjustments. Restoration SHALL change only availability, preserving permissions, publication, configuration, credentials and edit time.
+
+#### Scenario: Restore across resource kinds
+
+- **GIVEN** a disabled ordinary App and a more recently run disabled native Roster Agent without a backing App
+- **WHEN** an available App is deleted and capacity is available
+- **THEN** only the Roster Agent becomes available
+
+#### Scenario: Release only one slot
+
+- **GIVEN** a workspace already below its limit with multiple disabled resources
+- **WHEN** an active Roster Agent is deleted
+- **THEN** at most one candidate returns, ordered by most recent run (never run last), latest edit, latest creation, ascending ID and finally resource kind
+
+#### Scenario: Do not replace an ineligible deletion
+
+- **WHEN** a disabled or exempt resource is deleted, or the remaining available count still reaches the limit
+- **THEN** no resource is restored
+
+#### Scenario: Unknown capacity during deletion
+
+- **GIVEN** the workspace limit cannot be determined
+- **WHEN** a deletion would release an available slot and a disabled candidate exists
+- **THEN** the deletion fails without changing either resource, while deletions without a possible replacement remain available
+
+#### Scenario: Restoration fails
+
+- **WHEN** a selected resource cannot be restored
+- **THEN** the deletion is not committed and no other resource changes availability
+
 ## Verification References
 
 - [Build draft API tests](../../../api/tests/unit_tests/controllers/console/agent/test_agent_build_session.py) cover account-scoped reads, forced checkout, and a concurrent save during apply.

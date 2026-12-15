@@ -227,7 +227,9 @@ def build_agent_app_services(
     knowledge_authorization = build_agent_knowledge_authorization(
         database_client=database_client, store=knowledge_store
     )
-    deletion_service = AgentAppDeletionService(store=apps, notify_deleted=notify_app_deleted)
+    deletion_service = AgentAppDeletionService(
+        store=apps, notify_deleted=notify_app_deleted, resolve_quota=AppQuotaService.resolve_deletion_quota
+    )
     detail = AgentAppDetailService(
         store=apps,
         presentation=AgentAppDetailPresentationGateway(members=rbac_members),

@@ -2,9 +2,10 @@
 
 from uuid import uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, and_, func, literal, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from domain.app_quota import AppQuotaAllowance
 from libs.uuid_utils import uuidv7
@@ -19,6 +20,9 @@ from models.agent import (
 )
 from models.enums import AppStatus
 from models.model import App, AppMode, IconType
+from services.app.run_recency import ResourceKind
+from services.entities.app_entities import AppDeletionQuota
+from services.errors.app import AppQuotaCheckError
 from services.errors.base import NoPermissionError
 
 APP_QUOTA_EXCEEDED_MESSAGE = "The number of apps has reached the limit of your subscription."
@@ -52,7 +56,7 @@ def count_app_quota_resources(session: Session, *, tenant_id: str) -> int:
 
 
 def lock_tenant_app_quota(session: Session, *, tenant_id: str) -> None:
-    """Serialize concurrent positive-growth quota admissions on the workspace tenant row."""
+    """Lock before reading the target or usage. Admission, deletion and plan changes serialize until commit."""
     bind = session.get_bind()
     if bind.dialect.name == "sqlite":
         # SQLite ignores SELECT ... FOR UPDATE; a no-op write acquires its write lock
@@ -60,6 +64,83 @@ def lock_tenant_app_quota(session: Session, *, tenant_id: str) -> None:
         session.execute(update(Tenant).where(Tenant.id == tenant_id).values(id=Tenant.id, updated_at=Tenant.updated_at))
         return
     session.scalar(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update())
+
+
+def _ordinary_app(tenant_id: str) -> ColumnElement[bool]:
+    """Scope a quota query to ordinary Apps, including legacy agent-chat but never runtime Apps."""
+    return and_(App.tenant_id == tenant_id, App.is_universal.is_(False), App.mode != AppMode.AGENT)
+
+
+def _native_roster_agent(tenant_id: str) -> ColumnElement[bool]:
+    """Scope a quota query to non-external Roster Agents regardless of backing App ownership."""
+    return and_(
+        Agent.tenant_id == tenant_id, Agent.scope == AgentScope.ROSTER, Agent.agent_kind != AgentKind.EXTERNAL_A2A
+    )
+
+
+def count_available_app_slots(session: Session, *, tenant_id: str) -> int:
+    """Count available Apps and native Roster Agents, not disabled resources retained for creation admission."""
+    apps = select(func.count()).select_from(App).where(_ordinary_app(tenant_id), App.status == AppStatus.NORMAL)
+    agents = (
+        select(func.count())
+        .select_from(Agent)
+        .where(_native_roster_agent(tenant_id), Agent.status == AgentStatus.ACTIVE)
+    )
+    return session.execute(select(apps.scalar_subquery() + agents.scalar_subquery())).scalar_one()
+
+
+def releases_available_slot(app: App, backing_agent: Agent | None) -> bool:
+    """Before deletion, check the current slot owner. A runtime App never releases a second slot."""
+    if app.mode != AppMode.AGENT:
+        return not app.is_universal and app.status == AppStatus.NORMAL
+    return (
+        backing_agent is not None
+        and backing_agent.scope == AgentScope.ROSTER
+        and backing_agent.agent_kind != AgentKind.EXTERNAL_A2A
+        and backing_agent.status == AgentStatus.ACTIVE
+    )
+
+
+def backfill_deleted_app_slot(session: Session, *, tenant_id: str, quota: AppDeletionQuota) -> None:
+    """After staging one available deletion under the tenant lock, restore at most one disabled resource.
+
+    Use Billing's reconciliation order, including the cross-table ID tie-break. Never
+    commit here: a lost status transition or any other write failure aborts deletion too.
+    """
+    session.flush()
+    apps = select(
+        literal(ResourceKind.APP.value).label("kind"), App.id, App.last_run_at, App.updated_at, App.created_at
+    ).where(_ordinary_app(tenant_id), App.status == AppStatus.DISABLED)
+    agents = select(
+        literal(ResourceKind.ROSTER_AGENT.value), Agent.id, Agent.last_run_at, Agent.updated_at, Agent.created_at
+    ).where(_native_roster_agent(tenant_id), Agent.status == AgentStatus.DISABLED)
+    pool = apps.union_all(agents).subquery()
+    candidate = session.execute(
+        select(pool.c.kind, pool.c.id)
+        .order_by(
+            pool.c.last_run_at.is_(None),
+            pool.c.last_run_at.desc(),
+            pool.c.updated_at.desc(),
+            pool.c.created_at.desc(),
+            pool.c.id,
+            pool.c.kind,
+        )
+        .limit(1)
+    ).first()
+    if candidate is None:
+        return
+    if isinstance(quota, AppQuotaCheckError):
+        raise quota
+    if quota.limit is not None and count_available_app_slots(session, tenant_id=tenant_id) >= quota.limit:
+        return
+
+    kind, resource_id = candidate
+    if kind == ResourceKind.APP:
+        restored = set_app_quota_status(session, tenant_id=tenant_id, app_id=resource_id, status=AppStatus.NORMAL)
+    else:
+        restored = set_agent_quota_status(session, tenant_id=tenant_id, agent_id=resource_id, status=AgentStatus.ACTIVE)
+    if not restored:
+        raise StaleDataError("The disabled resource changed during App quota backfill")
 
 
 def admit_app_quota_growth(
@@ -294,15 +375,11 @@ def set_app_quota_status(
     app_id: str,
     status: AppStatus,
 ) -> bool:
-    """Update only ``apps.status`` while preserving ``updated_at`` and all other App/Trigger settings."""
+    """Change only an ordinary App's quota status. A missing row or stale source status returns False."""
+    source = AppStatus.DISABLED if status == AppStatus.NORMAL else AppStatus.NORMAL
     result = session.execute(
         update(App)
-        .where(
-            App.tenant_id == tenant_id,
-            App.id == app_id,
-            App.is_universal.is_(False),
-            App.mode != AppMode.AGENT,
-        )
+        .where(_ordinary_app(tenant_id), App.id == app_id, App.status == source)
         .values(status=status, updated_at=App.updated_at)
     )
     return isinstance(result, CursorResult) and bool(result.rowcount)
@@ -321,12 +398,7 @@ def set_agent_quota_status(
     source = AgentStatus.ACTIVE if status == AgentStatus.DISABLED else AgentStatus.DISABLED
     result = session.execute(
         update(Agent)
-        .where(
-            Agent.tenant_id == tenant_id,
-            Agent.id == agent_id,
-            Agent.scope == AgentScope.ROSTER,
-            Agent.status == source,
-        )
+        .where(_native_roster_agent(tenant_id), Agent.id == agent_id, Agent.status == source)
         .values(status=status, updated_at=Agent.updated_at)
     )
     return isinstance(result, CursorResult) and bool(result.rowcount)
