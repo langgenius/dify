@@ -1,7 +1,7 @@
 // GENERATE BY script
 // DON NOT EDIT IT MANUALLY
 //
-// Generated from: https://raw.githubusercontent.com/langgenius/dify-docs/refs/heads/main/docs.json
+// Generated from: https://raw.githubusercontent.com/langgenius/dify-docs/refs/heads/cloud/1.21.0/docs.json
 
 // Language prefixes
 export type DocLanguage = 'en' | 'zh' | 'ja'
@@ -32,6 +32,9 @@ type UseDifyPath =
   | '/use-dify/debug/history-and-logs'
   | '/use-dify/debug/step-run'
   | '/use-dify/debug/variable-inspect'
+  | '/use-dify/evaluate/custom-evaluators'
+  | '/use-dify/evaluate/metrics'
+  | '/use-dify/evaluate/run-evaluations'
   | '/use-dify/getting-started/introduction'
   | '/use-dify/knowledge-base/create-knowledge-base'
   | '/use-dify/knowledge-base/maintain-knowledge-base'
@@ -438,11 +441,11 @@ export const docPathProductAvailability = {
   '/use-dify/build/app-builder': ['self-host'],
   '/use-dify/build/chatbot': ['cloud', 'self-host'],
   '/use-dify/build/goto-anything': ['cloud', 'self-host'],
-  '/use-dify/build/new-agent/a2a-endpoint-example': ['self-host'],
+  '/use-dify/build/new-agent/a2a-endpoint-example': ['cloud', 'self-host'],
   '/use-dify/build/new-agent/build': ['cloud', 'self-host'],
-  '/use-dify/build/new-agent/external-agents': ['self-host'],
+  '/use-dify/build/new-agent/external-agents': ['cloud', 'self-host'],
   '/use-dify/build/new-agent/overview': ['cloud', 'self-host'],
-  '/use-dify/build/new-agent/prepare-external-agents': ['self-host'],
+  '/use-dify/build/new-agent/prepare-external-agents': ['cloud', 'self-host'],
   '/use-dify/build/orchestrate-node': ['cloud', 'self-host'],
   '/use-dify/build/predefined-error-handling-logic': ['cloud', 'self-host'],
   '/use-dify/build/shortcut-key': ['cloud', 'self-host'],
@@ -451,11 +454,14 @@ export const docPathProductAvailability = {
   '/use-dify/build/text-generator': ['cloud', 'self-host'],
   '/use-dify/build/version-control': ['cloud', 'self-host'],
   '/use-dify/build/workflow-chatflow': ['cloud', 'self-host'],
-  '/use-dify/build/workflow-collaboration': ['self-host'],
+  '/use-dify/build/workflow-collaboration': ['cloud', 'self-host'],
   '/use-dify/debug/error-type': ['cloud', 'self-host'],
   '/use-dify/debug/history-and-logs': ['cloud', 'self-host'],
   '/use-dify/debug/step-run': ['cloud', 'self-host'],
   '/use-dify/debug/variable-inspect': ['cloud', 'self-host'],
+  '/use-dify/evaluate/custom-evaluators': ['cloud'],
+  '/use-dify/evaluate/metrics': ['cloud'],
+  '/use-dify/evaluate/run-evaluations': ['cloud'],
   '/use-dify/getting-started/introduction': ['cloud', 'self-host'],
   '/use-dify/knowledge-base/create-knowledge-base': ['cloud'],
   '/use-dify/knowledge-base/maintain-knowledge-base': ['cloud'],

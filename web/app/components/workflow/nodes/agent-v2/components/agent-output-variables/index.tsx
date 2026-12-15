@@ -144,7 +144,7 @@ function ChildOutputFrame({ children, depth }: { children: ReactNode; depth: num
 
 function ExternalAgentOutputHelp({ titleId }: { titleId: string }) {
   const { t } = useTranslation(['workflowAgent', 'common'])
-  const docLink = useDocLink({ product: 'self-host' })
+  const docLink = useDocLink()
 
   return (
     <Infotip>
