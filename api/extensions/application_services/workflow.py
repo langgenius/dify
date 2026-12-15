@@ -166,3 +166,14 @@ def build_workflow_execution_dependencies(
             files=files,
         ),
     )
+
+
+def build_workflow_suggestions(database_client: sessionmaker[Session]):
+    from core.workflow.generator.tool_catalogue import build_tool_catalogue, format_tool_catalogue
+    from repositories.knowledge.dataset_repository import SuggestionDatasetRepository
+    from services.workflow.generation.suggestions import WorkflowInstructionSuggestions
+
+    return WorkflowInstructionSuggestions(
+        datasets=SuggestionDatasetRepository(session_factory=database_client),
+        tools=lambda tenant_id: format_tool_catalogue(build_tool_catalogue(tenant_id)),
+    )

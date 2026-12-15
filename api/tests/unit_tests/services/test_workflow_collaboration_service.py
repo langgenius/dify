@@ -19,7 +19,7 @@ from graphon.file import helpers as file_helpers
 from models.account import Account, Tenant
 from models.model import App, AppMode
 from repositories.account.repository import SQLAlchemyAccountRepository
-from repositories.workflow_collaboration_repository import WorkflowCollaborationRepository, WorkflowSessionInfo
+from repositories.workflow.collaboration_repository import WorkflowCollaborationRepository, WorkflowSessionInfo
 from services.account_avatar_service import AccountAvatarService
 from services.workflow_collaboration_service import (
     SYNC_REQUEST_TIMEOUT_SECONDS,
@@ -40,7 +40,7 @@ def collaboration_redis(
 ) -> RedisClientWrapper:
     client, commands = redis_transport
     commands.side_effect = RedisState().execute
-    monkeypatch.setattr("repositories.workflow_collaboration_repository.redis_client", client)
+    monkeypatch.setattr("repositories.workflow.collaboration_repository.redis_client", client)
     return client
 
 

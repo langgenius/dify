@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import json
-from typing import NotRequired, TypedDict, override
+from typing import Any, NotRequired, TypedDict, override
 
 from redis.lock import Lock
 
-from extensions.ext_redis import redis_client
+from extensions.ext_redis import RedisClientWrapper, redis_client
 from extensions.redis_names import serialize_redis_name
 
 SESSION_STATE_TTL_SECONDS = 3600
@@ -67,8 +67,28 @@ class WorkflowPageSession(TypedDict):
 
 
 class WorkflowCollaborationRepository:
-    def __init__(self) -> None:
-        self._redis = redis_client
+    def __init__(self, *, redis: RedisClientWrapper | None = None) -> None:
+        self._redis = redis if redis is not None else redis_client
+
+    def online_users(self, app_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+        """Batch the existing collaboration hashes without changing their TTLs."""
+        results: dict[str, list[dict[str, Any]]] = {}
+        for start in range(0, len(app_ids), 50):
+            batch = app_ids[start : start + 50]
+            pipe = self._redis.pipeline(transaction=False)
+            for app_id in batch:
+                pipe.hgetall(self.workflow_key(app_id))
+            for app_id, entries in zip(batch, pipe.execute(), strict=True):
+                users = []
+                for raw in entries.values():
+                    try:
+                        value = json.loads(raw)
+                    except (TypeError, ValueError):
+                        continue
+                    if isinstance(value, dict):
+                        users.append(value)
+                results[app_id] = users
+        return results
 
     @override
     def __repr__(self) -> str:

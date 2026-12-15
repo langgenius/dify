@@ -36,6 +36,7 @@ from tests.helpers.unit.services.tracing_ports import deployment_provider_config
 
 if TYPE_CHECKING:
     from extensions.ext_application_services import ApplicationServices
+    from services.workflow.generation.suggestions import WorkflowInstructionSuggestions
     from tests.helpers.unit.account_domain import AccountDomain
 
 # Getting the absolute path of the current file's directory
@@ -555,3 +556,10 @@ def workflow_runtime(sqlite_session_factory: sessionmaker[Session]) -> WorkflowE
     from extensions.application_services.workflow import build_workflow_execution_dependencies
 
     return build_workflow_execution_dependencies(sqlite_session_factory, retrieval=make_knowledge_retriever())
+
+
+@pytest.fixture
+def workflow_suggestions(sqlite_session_factory: sessionmaker[Session]) -> WorkflowInstructionSuggestions:
+    from extensions.application_services.workflow import build_workflow_suggestions
+
+    return build_workflow_suggestions(sqlite_session_factory)
