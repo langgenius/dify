@@ -38,13 +38,15 @@ End your turn. Do not try the Knowledge API, a saved key or the console instead.
 
 List the files you will send: name, type and size. Say which knowledge base they go to (a new one, with the name you propose, or one the user named). Wait for their yes. Skip anything that looks like a secret, such as `.env` files or key files.
 
+Dify 1.21's MCP creates documents from text only (`create.dataset_document`, which takes `name` and `text`). Plain-text files (Markdown, `.txt`, `.csv`, `.json`, `.html` and similar) can be sent. PDF, Word, slides and spreadsheets cannot: list them as "upload by hand at `<server>/datasets`" in the same table, and do not convert them yourself unless the user asks. If `dify_find` later shows a document operation that takes a file, use that instead.
+
 ## 3. Knowledge base
 
 Use `dify_find` to find the knowledge base operations this login may use (search for "knowledge base", "document" and "indexing"). Reuse a knowledge base if the user named one. Creating one with high-quality indexing needs an embedding model in the workspace; if the server refuses for that reason, say so and follow `${CLAUDE_PLUGIN_ROOT}/skills/setup/references/models.md` to add a provider that has one.
 
 ## 4. Upload and index
 
-Send each file as `mcp.md` describes under Files (`prepare.upload`, run the returned command, then pass the returned id to the document operation). For plain text or Markdown, a document-from-text operation works too. Then check the indexing status until each document is `completed` or failed, and report the result as a table: file, status, and the reason for any failure.
+Read each plain-text file and send its content with the document-from-text operation (`create.dataset_document`: `name` is the file name, `text` its content). The first document of a new knowledge base must also set `indexing_technique`: `high_quality` when the workspace has an embedding model, otherwise `economy`. `prepare.upload` does not help here: in 1.21 no knowledge-base operation takes its id. Then check the indexing status until each document is `completed` or failed, and report the result as a table: file, status, and the reason for any failure.
 
 If `dify_find` lists no operation for a step (such as file upload into a knowledge base, or a retrieval test), say that this Dify server's MCP does not offer it yet, and give the user the Dify page to do it by hand: `<server>/datasets`. Do not work around it.
 
