@@ -31,6 +31,7 @@ from controllers.console.wraps import (
     RBACPermission,
     model_validate,
 )
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.agent_fields import AgentAppComposerResponse
 from fields.base import ResponseModel
@@ -39,7 +40,6 @@ from libs.external_api import document_errors, error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
 from services.agent.agent_config_contracts import (
     AgentConfigNodeUnboundError,
     AgentConfigRuntimeMissingError,
@@ -705,10 +705,7 @@ class AgentConfigSkillUploadApi(Resource):
     @console_ns.response(
         HTTPStatus.CREATED, "Uploaded config skill", console_ns.models[AgentConfigSkillUploadResponse.__name__]
     )
-    @console_account_admission(
-        allowed_roles=_EDIT_ROLES,
-        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
-    )
+    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
     def post(self, context: RequestContext, app_id: UUID) -> tuple[dict[str, object], int]:
         """Post the selected workflow Agent configuration asset."""
         return _with_app_route_target(context=context, app_id=app_id, action=_skill_upload_response)
@@ -798,10 +795,7 @@ class AgentConfigFilesApi(Resource):
     @console_ns.response(
         HTTPStatus.CREATED, "Uploaded config file", console_ns.models[AgentConfigFileUploadResponse.__name__]
     )
-    @console_account_admission(
-        allowed_roles=_EDIT_ROLES,
-        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
-    )
+    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
     @model_validate(AgentConfigFileUploadPayload)
     def post(
         self, req_data: AgentConfigFileUploadPayload, context: RequestContext, app_id: UUID
@@ -848,10 +842,7 @@ class AgentConfigFilesUploadApi(Resource):
     @console_ns.response(
         HTTPStatus.CREATED, "Bound config files", console_ns.models[AgentConfigFilesUploadResponse.__name__]
     )
-    @console_account_admission(
-        allowed_roles=_EDIT_ROLES,
-        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
-    )
+    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
     @model_validate(AgentConfigFilesUploadPayload)
     def post(
         self, req_data: AgentConfigFilesUploadPayload, context: RequestContext, app_id: UUID
@@ -1129,10 +1120,7 @@ class AgentConfigSkillApi(Resource):
         params={"app_id": "Application ID", "name": "Config skill name", **query_params_from_model(AgentConfigQuery)}
     )
     @console_ns.response(HTTPStatus.OK, "Config skill deleted", console_ns.models[AgentConfigDeleteResponse.__name__])
-    @console_account_admission(
-        allowed_roles=_EDIT_ROLES,
-        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
-    )
+    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
     def delete(self, context: RequestContext, app_id: UUID, name: str) -> dict[str, object]:
         """Delete the selected workflow Agent configuration asset."""
         return _with_app_route_target(
@@ -1244,10 +1232,7 @@ class AgentConfigFileApi(Resource):
         params={"app_id": "Application ID", "name": "Config file name", **query_params_from_model(AgentConfigQuery)}
     )
     @console_ns.response(HTTPStatus.OK, "Config file deleted", console_ns.models[AgentConfigDeleteResponse.__name__])
-    @console_account_admission(
-        allowed_roles=_EDIT_ROLES,
-        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
-    )
+    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
     def delete(self, context: RequestContext, app_id: UUID, name: str) -> dict[str, object]:
         """Delete the selected workflow Agent configuration asset."""
         return _with_app_route_target(

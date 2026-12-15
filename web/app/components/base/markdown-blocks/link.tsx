@@ -3,7 +3,7 @@
  * Extracted from the main markdown renderer for modularity.
  * Handles special rendering for "abbr:" type links for interactive chat actions.
  */
-import * as React from 'react'
+import type { MouseEvent } from 'react'
 import { useChatContextSelector } from '@/app/components/base/chat/chat/context'
 import { isValidUrl } from './utils'
 
@@ -29,7 +29,9 @@ const Link = ({ node, children, ...props }: any) => {
       <button
         type="button"
         className={`${commonClassName} inline appearance-none border-0 bg-transparent p-0 text-inherit`}
-        onClick={() => onSend?.(hidden_text)}
+        onClick={() => {
+          void onSend?.(hidden_text)
+        }}
         title={node.children[0]?.value || ''}
       >
         {node.children[0]?.value || ''}
@@ -39,7 +41,7 @@ const Link = ({ node, children, ...props }: any) => {
     const rawHref = props.href || node.properties?.href
     const href = rawHref?.toString()
     if (href && /^#[\w-]+$/.test(href)) {
-      const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+      const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
         e.preventDefault()
         // scroll to target element if exists within the answer container
         const answerContainer = e.currentTarget.closest('.chat-answer-container')

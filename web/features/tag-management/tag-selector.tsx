@@ -108,6 +108,7 @@ export const TagSelector = ({
   const canChangeBindings = requiresTargetEditPermission
     ? !!canBindOrUnbindTags
     : !!canBindOrUnbindTags || canManageTags
+  const collapseOverflow = type === 'agent' || type === 'app'
 
   const { isPending: isApplyingBindings, mutateAsync: saveBindings } = useApplyTagBindingsMutation()
   const { isPending: isCreatingTag, mutateAsync: createTag } = useMutation(
@@ -363,11 +364,17 @@ export const TagSelector = ({
         )}
         onClick={onClick}
       >
-        <TagTriggerContent tags={tagNames} emptyLabel={emptyTriggerLabel} />
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-e-0 top-0 h-full w-20 bg-tag-selector-mask-bg group-hover/tag-area:hidden group-focus-visible/tag-area:hidden group-data-popup-open/tag-area:hidden"
+        <TagTriggerContent
+          tags={tagNames}
+          emptyLabel={emptyTriggerLabel}
+          collapseOverflow={collapseOverflow}
         />
+        {!collapseOverflow && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-e-0 top-0 h-full w-20 bg-tag-selector-mask-bg group-hover/tag-area:hidden group-focus-visible/tag-area:hidden group-data-popup-open/tag-area:hidden"
+          />
+        )}
       </ComboboxTrigger>
       <ComboboxPortal>
         <ComboboxPositioner>

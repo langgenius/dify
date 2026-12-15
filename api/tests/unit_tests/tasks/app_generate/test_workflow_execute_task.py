@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import queue
+import socket
 import uuid
 from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import nullcontext
@@ -10,18 +12,30 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
+from typing import Never
 from unittest.mock import ANY, MagicMock, create_autospec
 
 import pytest
 from flask import Flask
 from pydantic import BaseModel
-from redis import Redis
+from redis import Connection, ConnectionPool, Redis
+from redis import exceptions as redis_errors
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants import UUID_NIL
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
+from core.app.apps.advanced_chat.generate_task_pipeline import (
+    AdvancedChatAppGenerateTaskPipeline,
+    ConversationSnapshot,
+    MessageSnapshot,
+    WorkflowSnapshot,
+)
+from core.app.apps.base_app_generator import BaseAppGenerator
+from core.app.apps.base_app_queue_manager import PublishFrom
+from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
+from core.app.apps.streaming_utils import STREAM_COMPLETE_SIGNAL
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import (
     AdvancedChatAppGenerateEntity,
@@ -29,6 +43,7 @@ from core.app.entities.app_invoke_entities import (
     UserFrom,
     WorkflowAppGenerateEntity,
 )
+from core.app.entities.queue_entities import QueueTextChunkEvent, QueueWorkflowPausedEvent, QueueWorkflowStartedEvent
 from core.app.layers.pause_state_persist_layer import (
     PauseStateLayerConfig,
     WorkflowResumptionContext,
@@ -36,6 +51,7 @@ from core.app.layers.pause_state_persist_layer import (
     _WorkflowGenerateEntityWrapper,
 )
 from core.app.layers.trigger_post_layer import TriggerPostLayer
+from core.workflow.system_variables import build_system_variables
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import build_application_services
@@ -44,11 +60,14 @@ from graphon.engine.filter import ResponseStreamFilter
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
+from libs.broadcast_channel.redis.sharded_channel import ShardedTopic
+from libs.broadcast_channel.redis.streams_channel import StreamsTopic
 from models.account import Account
 from models.enums import (
     AppStatus,
     AppTriggerType,
     ConversationFromSource,
+    MessageStatus,
     WorkflowRunTriggeredFrom,
     WorkflowTriggerStatus,
 )
@@ -131,8 +150,18 @@ def knowledge_retrieval(monkeypatch: pytest.MonkeyPatch) -> KnowledgeRetriever:
 class _ResponsePublisher(queue.Queue[bytes]):
     """Preserve actual published payloads in a FIFO queue without Redis I/O."""
 
+    def __init__(self) -> None:
+        """Start with an empty queue and no failures scheduled at one-based publish positions."""
+        super().__init__()
+        self.attempts: list[bytes] = []
+        self.failures: dict[int, Exception] = {}
+
     def publish(self, payload: bytes) -> None:
-        """Enqueue the payload unchanged for inspection by the consumer."""
+        """Record each attempt and enqueue the payload only if its publication succeeds."""
+        self.attempts.append(payload)
+        error = self.failures.get(len(self.attempts))
+        if error is not None:
+            raise error
         self.put(payload)
 
 
@@ -648,6 +677,413 @@ def test_publish_streaming_response_coerces_string_uuid(mock_topic: MagicMock) -
 
     payloads = _published_payloads(mock_topic)
     assert [payload["event"] for payload in payloads] == ["workflow_paused"]
+
+
+@pytest.mark.parametrize("command", ["XADD", "SPUBLISH"])
+@pytest.mark.parametrize("failure", ["direct", "errno", "cause", "context"])
+def test_chatflow_saves_message_after_stream_publish_broken_pipe(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    caplog: pytest.LogCaptureFixture,
+    command: str,
+    failure: str,
+) -> None:
+    """A dropped chunk must not stop consumption before the message commit and successful finish."""
+    attempts: list[dict[str, object]] = []
+    pipe: OSError = BrokenPipeError("private diagnostic")
+    if failure in {"errno", "context"}:
+        # OSError(errno.EPIPE, ...) would automatically construct a BrokenPipeError.
+        pipe = OSError("private diagnostic")
+        pipe.errno = errno.EPIPE
+    wrapped = redis_errors.ConnectionError("private Redis diagnostic")
+
+    def raise_wrapped() -> Never:
+        """Let Python attach the active pipe error as implicit context."""
+        raise wrapped
+
+    def execute_command(name: str, *args: object, **_kwargs: object) -> int:
+        assert name == command
+        payload = args[-1]
+        assert isinstance(payload, bytes)
+        attempts.append(json.loads(payload))
+        if len(attempts) == 2:
+            if failure in {"direct", "errno"}:
+                raise pipe
+            try:
+                raise pipe
+            except OSError as exc:
+                if failure == "cause":
+                    raise wrapped from exc
+                raise_wrapped()
+        return 1
+
+    metadata = {"usage": {"total_tokens": 7}}
+
+    def save_message() -> None:
+        with sqlite_session_factory.begin() as session:
+            message = session.get_one(Message, "message-id")
+            message.answer = "private answer"
+            message.message_metadata = json.dumps(metadata)
+
+    def response_stream() -> Generator[Mapping[str, object]]:
+        yield {"event": "workflow_started"}
+        yield {"event": "message", "answer": "private answer"}
+        assert pipe.__traceback__ is None
+        assert wrapped.__traceback__ is None
+        if failure == "context":
+            assert wrapped.__cause__ is None
+            assert not wrapped.__suppress_context__
+            assert wrapped.__context__ is pipe
+        save_message()
+        yield {"event": "message_end"}
+        yield {"event": "workflow_finished", "data": {"status": "succeeded"}}
+
+    with sqlite_session_factory.begin() as session:
+        message = _make_message()
+        message.answer = ""
+        session.add(message)
+
+    with Redis() as client:
+        monkeypatch.setattr(client, "execute_command", execute_command)
+        topic = StreamsTopic(client, "test", retention_seconds=0) if command == "XADD" else ShardedTopic(client, "test")
+        monkeypatch.setattr(
+            workflow_execute_task_module.MessageBasedAppGenerator, "get_response_topic", lambda *_: topic
+        )
+        _publish_streaming_response(
+            response_stream(), "workflow-run-id", AppMode.ADVANCED_CHAT, "workflow-id", {}, WorkflowStartReason.INITIAL
+        )
+
+    with sqlite_session_factory() as session:
+        saved = session.get_one(Message, "message-id")
+        assert saved.answer == "private answer"
+        assert saved.message_metadata_dict == metadata
+    assert [event["event"] for event in attempts] == ["workflow_started", "message", "message_end", "workflow_finished"]
+    assert _payload_data(attempts[-1])["status"] == "succeeded"
+    assert "workflow-run-id" in caplog.text
+    assert "private" not in caplog.text
+
+
+@pytest.mark.parametrize("fallback_fails", [False, True])
+def test_terminal_broken_pipe_attempts_fallback_once(
+    response_publisher: _ResponsePublisher, fallback_fails: bool
+) -> None:
+    """A broken terminal publish leaves the stream unfinished even if message_end was delivered."""
+    response_publisher.failures[3] = BrokenPipeError()
+    if fallback_fails:
+        response_publisher.failures[4] = BrokenPipeError()
+    events = [
+        {"event": "workflow_started", "task_id": "task-id"},
+        {"event": "message_end"},
+        {"event": "workflow_finished", "data": {"status": "succeeded"}},
+    ]
+
+    _publish_streaming_response(
+        events, "workflow-run-id", AppMode.ADVANCED_CHAT, "workflow-id", {}, WorkflowStartReason.INITIAL
+    )
+
+    attempts = response_publisher.attempts
+    assert len(attempts) == 4
+    assert [json.loads(payload) for payload in attempts[:3]] == events
+    fallback = json.loads(attempts[-1])
+    assert fallback["event"] == "workflow_finished"
+    assert fallback["task_id"] == "task-id"
+    assert fallback["data"]["status"] == WorkflowExecutionStatus.FAILED
+    assert fallback["data"]["error"] == "Workflow stream ended without a terminal event"
+    assert response_publisher.qsize() == (2 if fallback_fails else 3)
+
+
+def test_broken_pause_publish_persists_partial_answer_before_fallback(
+    response_publisher: _ResponsePublisher, sqlite_session: Session
+) -> None:
+    """The Chatflow pipeline saves the partial answer and pause status only after yielding workflow_paused."""
+    run = _make_workflow_run()
+    run.status = WorkflowExecutionStatus.PAUSED
+    message = _make_message()
+    message.answer = ""
+    sqlite_session.add_all([run, message])
+    sqlite_session.commit()
+
+    user = _make_account()
+    entity = _build_advanced_chat_generate_entity(message.conversation_id)
+    entity.user_id = user.id
+    entity.workflow_run_id = run.id
+    entity.app_config = WorkflowUIBasedAppConfig(
+        tenant_id=run.tenant_id, app_id=run.app_id, app_mode=AppMode.ADVANCED_CHAT, workflow_id=run.workflow_id
+    )
+    manager = MessageBasedAppQueueManager(
+        task_id=entity.task_id,
+        user_id=entity.user_id,
+        invoke_from=entity.invoke_from,
+        conversation_id=message.conversation_id,
+        app_mode=AppMode.ADVANCED_CHAT,
+        message_id=message.id,
+    )
+    manager.graph_runtime_state = RuntimeState(
+        workflow_id=run.workflow_id,
+        variable_pool=VariablePool.from_bootstrap(
+            system_variables=build_system_variables(workflow_execution_id=run.id)
+        ),
+        start_at=0.0,
+    )
+    pipeline = AdvancedChatAppGenerateTaskPipeline(
+        application_generate_entity=entity,
+        workflow=WorkflowSnapshot.from_workflow(_make_workflow()),
+        queue_manager=manager,
+        conversation=ConversationSnapshot.from_conversation(_make_conversation()),
+        message=MessageSnapshot.from_message(message),
+        user=user,
+        stream=True,
+        dialogue_count=1,
+        draft_var_saver_factory=BaseAppGenerator._get_draft_var_saver_factory(
+            entity.invoke_from, user, tenant_id=run.tenant_id
+        ),
+    )
+    manager.publish(QueueWorkflowStartedEvent(), PublishFrom.APPLICATION_MANAGER)
+    manager.publish(QueueTextChunkEvent(text="partial answer"), PublishFrom.APPLICATION_MANAGER)
+    manager.publish(QueueWorkflowPausedEvent(paused_nodes=["approval"]), PublishFrom.APPLICATION_MANAGER)
+    response_publisher.failures[3] = BrokenPipeError()
+
+    _publish_streaming_response(
+        pipeline._process_stream_response(),
+        run.id,
+        AppMode.ADVANCED_CHAT,
+        run.workflow_id,
+        {},
+        WorkflowStartReason.INITIAL,
+    )
+
+    sqlite_session.refresh(message)
+    assert message.answer == "partial answer"
+    assert message.status == MessageStatus.PAUSED
+    assert message.message_metadata_dict["usage"] is not None
+    events = [json.loads(payload) for payload in response_publisher.attempts]
+    assert [event["event"] for event in events] == [
+        "workflow_started",
+        "message",
+        "workflow_paused",
+        "workflow_finished",
+    ]
+    assert events[-1]["data"]["status"] == WorkflowExecutionStatus.FAILED
+
+
+def test_dropped_workflow_start_does_not_complete_as_a_direct_reply(response_publisher: _ResponsePublisher) -> None:
+    """A missed workflow start still requires a terminal event and a synthetic start on exhaustion."""
+    response_publisher.failures[1] = BrokenPipeError()
+    _publish_streaming_response(
+        [{"event": "workflow_started"}, {"event": "message_end"}],
+        "workflow-run-id",
+        AppMode.ADVANCED_CHAT,
+        "workflow-id",
+        {},
+        WorkflowStartReason.RESUMPTION,
+    )
+
+    events = [json.loads(payload) for payload in response_publisher.attempts]
+    assert [event["event"] for event in events] == [
+        "workflow_started",
+        "message_end",
+        "workflow_started",
+        "workflow_finished",
+    ]
+    assert events[2]["data"]["reason"] == WorkflowStartReason.RESUMPTION
+    assert events[3]["data"]["status"] == WorkflowExecutionStatus.FAILED
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        redis_errors.ConnectionError("broken pipe"),
+        redis_errors.TimeoutError("timeout"),
+        redis_errors.AuthenticationError("authentication failed"),
+        redis_errors.ResponseError("command rejected"),
+        ConnectionResetError("connection reset"),
+        RuntimeError("non-Redis error"),
+    ],
+)
+def test_non_pipe_publish_failure_propagates_after_fallback(
+    response_publisher: _ResponsePublisher, failure: Exception
+) -> None:
+    """Only Redis connection errors can wrap a pipe failure, and cycles must terminate."""
+    if isinstance(failure, RuntimeError | ConnectionResetError):
+        failure.__cause__ = BrokenPipeError()
+    elif isinstance(failure, redis_errors.ConnectionError):
+        failure.__cause__ = failure
+    _assert_publish_failure_propagates(response_publisher, failure)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        redis_errors.AuthenticationError("authentication failed"),
+        redis_errors.AuthorizationError("unauthorized"),
+        redis_errors.BusyLoadingError("loading"),
+        redis_errors.MaxConnectionsError("pool exhausted"),
+        redis_errors.MaxClientsReachedError("server full"),
+        ConnectionRefusedError(errno.ECONNREFUSED, "refused"),
+    ],
+    ids=lambda failure: type(failure).__name__,
+)
+def test_redis_reconnect_failure_propagates_after_old_socket_breaks(
+    monkeypatch: pytest.MonkeyPatch, response_publisher: _ResponsePublisher, failure: Exception
+) -> None:
+    """Redis reconnects inside the old socket's error handler. Only the new failure explains the publish."""
+    connection = Connection()
+    pipe = BrokenPipeError("old socket")
+
+    def can_read() -> Never:
+        raise pipe
+
+    def reconnect() -> Never:
+        raise failure
+
+    monkeypatch.setattr(connection, "can_read", can_read)
+    monkeypatch.setattr(connection, "_connect", reconnect)
+    with socket.socket() as old_socket:
+        monkeypatch.setattr(connection, "_sock", old_socket)
+        with pytest.raises(redis_errors.ConnectionError) as reconnect_error:
+            ConnectionPool().ensure_connection(connection)
+
+    assert failure.__context__ is pipe
+    if isinstance(failure, ConnectionRefusedError):
+        assert reconnect_error.value.__cause__ is failure
+    else:
+        assert reconnect_error.value is failure
+    _assert_publish_failure_propagates(response_publisher, reconnect_error.value)
+    assert pipe.__traceback__ is not None
+
+
+def test_redis_failure_with_suppressed_pipe_context_propagates(response_publisher: _ResponsePublisher) -> None:
+    """An explicitly suppressed context must not turn the current failure into a dropped publication."""
+
+    def reconnect() -> Never:
+        try:
+            raise BrokenPipeError("old socket")
+        except BrokenPipeError:
+            raise redis_errors.ConnectionError("reconnect failed") from None
+
+    with pytest.raises(redis_errors.ConnectionError) as raised:
+        reconnect()
+
+    assert isinstance(raised.value.__context__, BrokenPipeError)
+    assert raised.value.__suppress_context__
+    _assert_publish_failure_propagates(response_publisher, raised.value)
+
+
+def _assert_publish_failure_propagates(response_publisher: _ResponsePublisher, failure: Exception) -> None:
+    """Fail the second publish on a fresh topic and expect a failed terminal followed by the original exception."""
+    response_publisher.failures[2] = failure
+
+    with pytest.raises(type(failure)) as raised:
+        _publish_streaming_response(
+            [{"event": "workflow_started"}, {"event": "message"}],
+            "workflow-run-id",
+            AppMode.ADVANCED_CHAT,
+            "workflow-id",
+            {},
+            WorkflowStartReason.INITIAL,
+        )
+
+    assert raised.value is failure
+    assert len(response_publisher.attempts) == 3
+    fallback = json.loads(response_publisher.attempts[-1])
+    assert fallback["data"]["status"] == WorkflowExecutionStatus.FAILED
+    assert fallback["data"]["error"] == str(failure)
+
+
+def test_generator_broken_pipe_propagates_even_if_fallback_breaks(response_publisher: _ResponsePublisher) -> None:
+    """A generator failure keeps its own traceback and is never treated as a dropped publication."""
+    response_publisher.failures[2] = BrokenPipeError("fallback")
+
+    def response_stream() -> Generator[Mapping[str, object]]:
+        yield {"event": "workflow_started"}
+        raise BrokenPipeError("generator")
+
+    with pytest.raises(BrokenPipeError, match="generator") as raised:
+        _publish_streaming_response(
+            response_stream(), "workflow-run-id", AppMode.ADVANCED_CHAT, "workflow-id", {}, WorkflowStartReason.INITIAL
+        )
+
+    assert raised.value.__traceback__ is not None
+    assert json.loads(response_publisher.attempts[-1])["data"]["error"] == "generator"
+
+
+def test_fallback_redis_error_propagates_despite_generator_broken_pipe(response_publisher: _ResponsePublisher) -> None:
+    """The active generator exception is unrelated to a new fallback publication failure."""
+    pipe = BrokenPipeError("generator")
+    failure = redis_errors.ConnectionError("fallback")
+    response_publisher.failures[2] = failure
+
+    def response_stream() -> Generator[Mapping[str, object]]:
+        yield {"event": "workflow_started"}
+        raise pipe
+
+    with pytest.raises(redis_errors.ConnectionError) as raised:
+        _publish_streaming_response(
+            response_stream(), "workflow-run-id", AppMode.ADVANCED_CHAT, "workflow-id", {}, WorkflowStartReason.INITIAL
+        )
+
+    assert raised.value is failure
+    assert failure.__context__ is pipe
+    assert pipe.__traceback__ is not None
+    assert len(response_publisher.attempts) == 2
+    assert json.loads(response_publisher.attempts[-1])["data"]["error"] == "generator"
+
+
+def test_direct_reply_completes_after_broken_pipe(response_publisher: _ResponsePublisher) -> None:
+    """A dropped chunk does not turn a completed direct reply into a workflow."""
+    response_publisher.failures[1] = BrokenPipeError()
+    _publish_streaming_response(
+        [{"event": "message"}, {"event": "message_end"}],
+        "workflow-run-id",
+        AppMode.ADVANCED_CHAT,
+        "workflow-id",
+        {},
+        WorkflowStartReason.INITIAL,
+    )
+
+    assert len(response_publisher.attempts) == 3
+    assert json.loads(response_publisher.get_nowait()) == {"event": "message_end"}
+    assert response_publisher.get_nowait() == STREAM_COMPLETE_SIGNAL
+
+
+def test_resume_chatflow_reaches_pause_after_broken_pipe(
+    monkeypatch: pytest.MonkeyPatch,
+    response_publisher: _ResponsePublisher,
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_session: Session,
+    knowledge_retrieval: KnowledgeRetriever,
+) -> None:
+    """A resumed stream can pause again after an intermediate event was dropped."""
+    response_publisher.failures[2] = BrokenPipeError()
+
+    def resume(*_args: object, **_kwargs: object) -> Generator[Mapping[str, object]]:
+        yield {"event": "workflow_started"}
+        yield {"event": "message"}
+        yield {"event": "workflow_paused"}
+
+    monkeypatch.setattr(AdvancedChatAppGenerator, "resume", resume)
+    _resume_advanced_chat(
+        knowledge_retrieval=knowledge_retrieval,
+        app_model=_make_app(),
+        workflow=_make_workflow(),
+        user=_make_account(),
+        conversation=_make_conversation(),
+        message=_make_message(),
+        generate_entity=_build_advanced_chat_generate_entity("conversation-id"),
+        graph_runtime_state=RuntimeState(workflow_id="workflow-id", variable_pool=VariablePool(), start_at=0.0),
+        response_stream_filter=ResponseStreamFilter(),
+        session_factory=sqlite_session_factory,
+        pause_state_config=PauseStateLayerConfig(
+            session_factory=sqlite_session_factory, state_owner_user_id="account-id"
+        ),
+        workflow_run_id="workflow-run-id",
+        workflow_run=_make_workflow_run(),
+        session=sqlite_session,
+    )
+
+    assert len(response_publisher.attempts) == 3
+    assert json.loads(response_publisher.get_nowait()) == {"event": "workflow_started"}
+    assert json.loads(response_publisher.get_nowait()) == {"event": "workflow_paused"}
 
 
 def test_publish_streaming_response_publishes_started_then_failed_terminal_when_iteration_raises(

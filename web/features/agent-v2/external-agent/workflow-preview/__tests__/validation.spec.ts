@@ -1,4 +1,5 @@
 import type { ExternalAgentWorkflowPreviewNodeData } from '../types'
+import { ORPCError } from '@orpc/client'
 import { describe, expect, it } from 'vite-plus/test'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toExternalAgentOverview } from '@/features/agent-v2/external-agent/model'
@@ -28,8 +29,14 @@ describe('external workflow validation', () => {
     const overview = toExternalAgentOverview(createExternalAgentDetail({ asset }))
     expect(getExternalAgentNodeIssues(node, overview, true, [], ['text/plain']).issues).toEqual([])
     expect(getExternalAgentNodeIssues(node, undefined, undefined, [], undefined).issues).toEqual([])
-    expect(getExternalAgentNodeIssues(node, undefined, true, [], [], true).issues).toEqual([
+    const forbidden = new ORPCError('FORBIDDEN')
+    expect(getExternalAgentNodeIssues(node, undefined, true, [], [], forbidden).issues).toEqual([
       'detailUnavailable',
+    ])
+    const notFound = new ORPCError('NOT_FOUND')
+    const staleOverview = { ...overview, asset: { ...asset, enabled: false } }
+    expect(getExternalAgentNodeIssues(node, staleOverview, true, [], [], notFound).issues).toEqual([
+      'unconnected',
     ])
     expect(
       getExternalAgentNodeIssues(
@@ -81,5 +88,54 @@ describe('external workflow validation', () => {
         { ...output, failure_strategy: { on_failure: 'default_value', default_value: {} } },
       ]),
     ).toBe(true)
+  })
+
+  it.each([
+    { itemType: 'number', value: [], unsupported: false },
+    { itemType: 'number', value: [0, 1], unsupported: false },
+    { itemType: 'number', value: [0, '1'], unsupported: true },
+    { itemType: 'number', value: [false], unsupported: true },
+    { itemType: 'number', value: [Infinity], unsupported: true },
+    { itemType: 'number', value: [null], unsupported: true },
+    { itemType: 'boolean', value: [false, true], unsupported: false },
+    { itemType: 'boolean', value: ['false'], unsupported: true },
+    { itemType: 'string', value: [''], unsupported: false },
+    { itemType: 'string', value: [1], unsupported: true },
+    { itemType: 'object', value: [{}], unsupported: false },
+    { itemType: 'object', value: [[]], unsupported: true },
+  ] as const)(
+    'marks a $itemType array default $value as unsupported=$unsupported',
+    ({ itemType, value, unsupported }) => {
+      expect(
+        hasUnsupportedExternalOutputs([
+          {
+            name: 'items',
+            type: 'array',
+            array_item: { type: itemType },
+            failure_strategy: { on_failure: 'default_value', default_value: value },
+          },
+        ]),
+      ).toBe(unsupported)
+    },
+  )
+
+  it('validates nested object members while allowing omitted optional fields and extra properties', () => {
+    const array = {
+      name: 'items',
+      type: 'array' as const,
+      array_item: {
+        type: 'object' as const,
+        children: [
+          { name: 'score', type: 'number' as const },
+          { name: 'note', type: 'string' as const, required: false },
+        ],
+      },
+    }
+    const supported = { ...array, default_value: [{ score: 0, extra: true }] }
+    expect(hasUnsupportedExternalOutputs([supported])).toBe(false)
+    const missingRequired = { ...array, default_value: [{}] }
+    expect(hasUnsupportedExternalOutputs([missingRequired])).toBe(true)
+    const wrongOptionalType = { ...array, default_value: [{ score: 0, note: false }] }
+    expect(hasUnsupportedExternalOutputs([wrongOptionalType])).toBe(true)
   })
 })

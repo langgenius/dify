@@ -5,6 +5,7 @@ import type {
   MarketplaceTimestamp,
 } from '@dify/contracts/marketplace'
 import type { Plugin } from '@/app/components/plugins/types'
+import { getDarkIconUrl } from '../plugin-identity-icon/asset-url'
 
 type CreatorProfileKind = 'individual' | 'organization'
 type CreatorProfileBadge = 'partner' | 'verified'
@@ -66,7 +67,12 @@ type CreatorCreationTarget =
     }
 
 type CreatorCreationIcon =
-  | { type: 'image'; src: string }
+  | {
+      type: 'image'
+      src: string
+      darkSrc?: string
+      category?: MarketplacePlugin['category'] | 'bundle'
+    }
   | { type: 'emoji'; value: string; background?: string }
 
 export type CreatorCreation = {
@@ -76,7 +82,7 @@ export type CreatorCreation = {
   description: string
   target: CreatorCreationTarget
   icon: CreatorCreationIcon
-  dependencyIcons: string[]
+  dependencyIcons: Array<{ id: string; src: string; category?: MarketplacePlugin['category'] }>
   dependencyCount: number
   updatedAt: number
   createdAt: number
@@ -233,31 +239,44 @@ export const adaptCreations = ({
   | 'resolveTemplateIcon'
   | 'resolveDependencyIcon'
 >): CreatorCreation[] => {
-  const pluginCreations = plugins.map((plugin): CreatorCreation => ({
-    id: `${plugin.type}:${plugin.org}/${plugin.name}`,
-    kind: 'plugin',
-    title: getCreatorLocalizedText(plugin.labels ?? plugin.label, locale) || plugin.name,
-    description:
-      getCreatorLocalizedText(
-        plugin.type === 'bundle' ? plugin.description : plugin.brief,
-        locale,
-      ) ||
-      plugin.introduction ||
-      '',
-    target: {
-      type: 'plugin',
-      org: plugin.org,
-      name: plugin.name,
-      pluginType: plugin.type,
-    },
-    icon: { type: 'image', src: resolvePluginIcon(plugin) },
-    dependencyIcons: [],
-    dependencyCount: 0,
-    updatedAt: toTimestamp(plugin.version_updated_at || plugin.updated_at),
-    createdAt: toTimestamp(plugin.created_at),
-    popularity: plugin.install_count || 0,
-  }))
+  const pluginCreations = plugins.map((plugin): CreatorCreation => {
+    const iconSrc = resolvePluginIcon(plugin)
+    return {
+      id: `${plugin.type}:${plugin.org}/${plugin.name}`,
+      kind: 'plugin',
+      title: getCreatorLocalizedText(plugin.labels ?? plugin.label, locale) || plugin.name,
+      description:
+        getCreatorLocalizedText(
+          plugin.type === 'bundle' ? plugin.description : plugin.brief,
+          locale,
+        ) ||
+        plugin.introduction ||
+        '',
+      target: {
+        type: 'plugin',
+        org: plugin.org,
+        name: plugin.name,
+        pluginType: plugin.type,
+      },
+      icon: {
+        type: 'image',
+        src: iconSrc,
+        darkSrc: getDarkIconUrl(iconSrc, plugin.icon_dark),
+        category: plugin.type === 'bundle' ? 'bundle' : plugin.category,
+      },
+      dependencyIcons: [],
+      dependencyCount: 0,
+      updatedAt: toTimestamp(plugin.version_updated_at || plugin.updated_at),
+      createdAt: toTimestamp(plugin.created_at),
+      popularity: plugin.install_count || 0,
+    }
+  })
 
+  const pluginCategories = new Map<string, MarketplacePlugin['category']>(
+    plugins
+      .filter((plugin) => plugin.type === 'plugin')
+      .map((plugin) => [`${plugin.org}/${plugin.name}`, plugin.category] as const),
+  )
   const templateCreations = templates.map((template): CreatorCreation => {
     const templateIcon = resolveTemplateIcon(template)
     const dependencyIds = (template.deps_plugins ?? []).filter(
@@ -279,7 +298,11 @@ export const adaptCreations = ({
       icon: templateIcon
         ? { type: 'image', src: templateIcon }
         : { type: 'emoji', value: template.icon || '📄', background: template.icon_background },
-      dependencyIcons: dependencyIds.map(resolveDependencyIcon),
+      dependencyIcons: dependencyIds.map((id) => ({
+        id,
+        src: resolveDependencyIcon(id),
+        category: pluginCategories.get(id),
+      })),
       dependencyCount: dependencyIds.length,
       updatedAt: toTimestamp(template.updated_at),
       createdAt: toTimestamp(template.created_at),

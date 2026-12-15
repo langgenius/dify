@@ -14,13 +14,14 @@ import { createStore, Provider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import {
   createDefaultModelFixture,
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { renderWithNuqs } from '@/test/nuqs-testing'
@@ -52,7 +53,7 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
   usePathname: () => '/agents/agent-1/configure',
 }))
 vi.mock('@/app/notifications', () => ({ toast: { error: api.error, success: api.success } }))
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: api.track }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.track }))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
   return createStreamRecorder({ post: ssePost, get: vi.fn() })
@@ -103,6 +104,7 @@ vi.mock('@/service/console', async (importOriginal) => {
         binary: false,
         truncated: false,
       }),
+      'agent.byAgentId.difyctlPat.get': async () => ({ enabled: false }),
       'agent.byAgentId.sandbox.get': async () => ({ workspace_cwd: '.' }),
       'agent.byAgentId.sandbox.files.get': async () => ({
         path: '.',
@@ -240,6 +242,7 @@ export function createEnvironment({
   previewEnabled = true,
   permissions = Object.values(AgentPermission),
   conversationId = 'old-build',
+  refreshAfterWrites = false,
 }: {
   composer?: ReturnType<typeof createComposer> | null
   buildDraft?: ReturnType<typeof createBuildDraft>
@@ -247,8 +250,13 @@ export function createEnvironment({
   previewEnabled?: boolean
   permissions?: string[]
   conversationId?: string | null
+  /** Refresh the agent's queries after each write, like the app's QueryClient does. */
+  refreshAfterWrites?: boolean
 } = {}) {
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
+    ...(refreshAfterWrites && {
+      queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
+    }),
     systemFeatures: { deployment_edition: edition, license: { status: 'lost' } },
     features: {
       agent_preview_enabled: previewEnabled,

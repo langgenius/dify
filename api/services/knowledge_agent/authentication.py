@@ -19,23 +19,15 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.oauth_bearer import TokenType
+from enums.account import TenantAccountJoinStatus
 from libs.oauth_bearer import BearerAuthenticator, InvalidBearerError, OAuthAccessTokenResolver
 from models.account import Account, AccountStatus, TenantAccountJoin
-from models.knowledge_agent import (
-    KnowledgeAgentClient,
-    KnowledgeAgentGrant,
-    KnowledgeAgentGrantSpace,
-    KnowledgeAgentWorkspaceSetting,
-)
-from models.oauth import OAuthAccessToken
-from services.knowledge_agent.contracts import (
-    Clock,
-    KnowledgeAgentAuthFailure,
-    KnowledgeAgentPrincipal,
-    KnowledgeAgentRedis,
-    aware,
-)
-from services.knowledge_agent.oauth import sha256_hex
+from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
+from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant
+from services.authorization_server.contracts import AuthorizationRedis, Clock, aware
+from services.authorization_server.oauth import sha256_hex
+from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
+from services.knowledge_agent.oauth import RESOURCE_PATH
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 
 _TOUCH_INTERVAL = timedelta(minutes=5)
@@ -49,7 +41,7 @@ class KnowledgeAgentBearerAuthentication:
         *,
         session_maker: sessionmaker[Session],
         bearer_session: Callable[[], Session],
-        redis_client: KnowledgeAgentRedis,
+        redis_client: AuthorizationRedis,
         policy: KnowledgeAgentAccessPolicy,
         clock: Clock,
     ) -> None:
@@ -79,32 +71,33 @@ class KnowledgeAgentBearerAuthentication:
             found = session.execute(
                 sa.select(
                     OAuthAccessToken,
-                    KnowledgeAgentGrant,
+                    OAuthGrant,
                     Account.status,
                     TenantAccountJoin.id,
+                    TenantAccountJoin.status,
                     KnowledgeAgentWorkspaceSetting.enabled,
-                    KnowledgeAgentClient.name,
+                    OAuthClient.name,
                 )
-                .join(KnowledgeAgentGrant, KnowledgeAgentGrant.id == OAuthAccessToken.knowledge_agent_grant_id)
-                .outerjoin(Account, Account.id == KnowledgeAgentGrant.account_id)
+                .join(OAuthGrant, OAuthGrant.id == OAuthAccessToken.grant_id)
+                .outerjoin(Account, Account.id == OAuthGrant.account_id)
                 .outerjoin(
                     TenantAccountJoin,
                     sa.and_(
-                        TenantAccountJoin.tenant_id == KnowledgeAgentGrant.tenant_id,
-                        TenantAccountJoin.account_id == KnowledgeAgentGrant.account_id,
+                        TenantAccountJoin.tenant_id == OAuthGrant.tenant_id,
+                        TenantAccountJoin.account_id == OAuthGrant.account_id,
                     ),
                 )
                 .outerjoin(
                     KnowledgeAgentWorkspaceSetting,
-                    KnowledgeAgentWorkspaceSetting.tenant_id == KnowledgeAgentGrant.tenant_id,
+                    KnowledgeAgentWorkspaceSetting.tenant_id == OAuthGrant.tenant_id,
                 )
-                .outerjoin(KnowledgeAgentClient, KnowledgeAgentClient.id == KnowledgeAgentGrant.client_ref)
-                .where(OAuthAccessToken.id == str(context.token_id))
+                .outerjoin(OAuthClient, OAuthClient.id == OAuthGrant.client_ref)
+                .where(OAuthAccessToken.id == str(context.token_id), OAuthGrant.resource == RESOURCE_PATH)
                 .limit(1)
             ).first()
             if found is None:
                 return invalid
-            row, grant, account_status, membership_id, workspace_enabled, registered_name = found
+            row, grant, account_status, membership_id, membership_status, workspace_enabled, registered_name = found
             if (
                 # The bearer cache is keyed by hash and outlives a rotation by up to its lifetime;
                 # the row holds the one bearer that is valid now (none once it is revoked).
@@ -118,6 +111,8 @@ class KnowledgeAgentBearerAuthentication:
                 return invalid
             if not self._policy.deployment_enabled():
                 return KnowledgeAgentAuthFailure(404, "agent_access_unavailable")
+            if membership_status != TenantAccountJoinStatus.ACTIVE:
+                return KnowledgeAgentAuthFailure(403, "workspace_member_disabled")
             # A workspace without a settings row allows agents.
             if workspace_enabled is not None and not workspace_enabled:
                 return KnowledgeAgentAuthFailure(403, "agent_access_disabled")

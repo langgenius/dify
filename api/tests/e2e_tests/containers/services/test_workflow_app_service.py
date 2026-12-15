@@ -613,7 +613,7 @@ class TestWorkflowAppLogQueryService:
         db_session_with_containers.commit()
 
         # Create workflow runs with different timestamps
-        base_time = datetime.now(UTC)
+        base_time = datetime.now(UTC).replace(microsecond=0)
         timestamps = [
             base_time - timedelta(hours=3),  # 3 hours ago
             base_time - timedelta(hours=2),  # 2 hours ago

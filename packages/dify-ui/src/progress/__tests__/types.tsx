@@ -1,6 +1,17 @@
-import type { ProgressCircleProps } from '@langgenius/dify-ui/progress'
+import type {
+  ProgressCircleProps,
+  ProgressIndicatorProps,
+  ProgressProps,
+} from '@langgenius/dify-ui/progress'
 import type * as React from 'react'
-import { ProgressCircle } from '@langgenius/dify-ui/progress'
+import {
+  Progress,
+  ProgressCircle,
+  ProgressIndicator,
+  ProgressLabel,
+  ProgressTrack,
+  ProgressValue,
+} from '@langgenius/dify-ui/progress'
 import { expectTypeOf } from 'vite-plus/test'
 
 export function progressCircleTypeContracts(divRef: React.Ref<HTMLDivElement>) {
@@ -100,4 +111,29 @@ export function progressCircleTypeContracts(divRef: React.Ref<HTMLDivElement>) {
     unnamed,
     withChildren,
   }
+}
+
+export function progressBarTypeContracts(divRef: React.Ref<HTMLDivElement>) {
+  expectTypeOf<ProgressProps['value']>().toEqualTypeOf<number | null>()
+  expectTypeOf<ProgressIndicatorProps>().not.toHaveProperty('tone')
+
+  const composed = (
+    <Progress ref={divRef} value={42} getAriaValueText={(formattedValue) => formattedValue}>
+      <ProgressLabel>Exporting logs</ProgressLabel>
+      <ProgressValue />
+      <ProgressTrack>
+        <ProgressIndicator
+          className={(state) => {
+            expectTypeOf(state.status).toEqualTypeOf<'indeterminate' | 'progressing' | 'complete'>()
+            return undefined
+          }}
+        />
+      </ProgressTrack>
+    </Progress>
+  )
+
+  // @ts-expect-error value must be a number or null.
+  const stringValue = <Progress value="42" />
+
+  return { composed, stringValue }
 }

@@ -220,14 +220,16 @@ it('honors the owner stop/input capabilities while retaining conversation conten
   await expect.element(page.getByText('Conversation archived')).toBeVisible()
 })
 
-it.each([{ readonly: true }, { inputDisabled: true }])(
-  'blocks native input for %j',
-  async (props) => {
-    await renderChat(<Conversation {...props} />)
-    const input = page.getByRole('textbox')
-    if (props.readonly) await expect.element(input).toHaveAttribute('readonly')
-    else await expect.element(input).toBeDisabled()
-    await expect.element(page.getByRole('button', { name: 'Send' })).toBeDisabled()
-    await expect.element(page.getByTestId('question-content')).not.toBeInTheDocument()
-  },
-)
+it('marks native input readonly and disables Send when readonly', async () => {
+  await renderChat(<Conversation readonly />)
+  await expect.element(page.getByRole('textbox')).toHaveAttribute('readonly')
+  await expect.element(page.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await expect.element(page.getByTestId('question-content')).not.toBeInTheDocument()
+})
+
+it('disables native input and Send when inputDisabled', async () => {
+  await renderChat(<Conversation inputDisabled />)
+  await expect.element(page.getByRole('textbox')).toBeDisabled()
+  await expect.element(page.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await expect.element(page.getByTestId('question-content')).not.toBeInTheDocument()
+})

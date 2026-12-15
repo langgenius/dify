@@ -454,6 +454,73 @@ class TestWorkspaceMembersCases:
 
 class TestWorkspaceRepositoryCases:
     @staticmethod
+    def _memberships(sqlite_session_factory: sessionmaker[Session], status: AccountStatus) -> WorkspaceRepository:
+        """Workspaces w-old, w-tie-a, w-tie-b (same creation time), an archived one and another account's one."""
+        now = datetime(2026, 1, 1)
+        with sqlite_session_factory.begin() as session:
+            session.add_all(
+                [
+                    make_account("member", status=status, created_at=now),
+                    make_account("other", status=AccountStatus.ACTIVE, created_at=now),
+                ]
+            )
+            for tenant_id, created, tenant_status in (
+                ("w-tie-b", now, TenantStatus.NORMAL),
+                ("w-old", now - timedelta(days=1), TenantStatus.NORMAL),
+                ("w-tie-a", now, TenantStatus.NORMAL),
+                ("w-archived", now - timedelta(days=2), TenantStatus.ARCHIVE),
+                ("w-other", now - timedelta(days=3), TenantStatus.NORMAL),
+            ):
+                tenant = make_tenant(tenant_id)
+                tenant.created_at, tenant.status = created, tenant_status
+                session.add(tenant)
+            session.add_all(
+                [
+                    TenantAccountJoin(tenant_id=tenant_id, account_id="member", role=role)
+                    for tenant_id, role in (
+                        ("w-tie-b", TenantAccountRole.NORMAL),
+                        ("w-old", TenantAccountRole.EDITOR),
+                        ("w-tie-a", TenantAccountRole.OWNER),
+                        ("w-archived", TenantAccountRole.OWNER),
+                    )
+                ]
+                + [TenantAccountJoin(tenant_id="w-other", account_id="other", role=TenantAccountRole.OWNER)]
+            )
+        return WorkspaceRepository(sqlite_session_factory)
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("status", "expected_role"),
+        [(AccountStatus.ACTIVE, TenantAccountRole.EDITOR), (AccountStatus.BANNED, None)],
+    )
+    def test_active_member_role_requires_active_account_and_open_workspace_membership(
+        sqlite_session_factory: sessionmaker[Session], status: AccountStatus, expected_role: TenantAccountRole | None
+    ) -> None:
+        repository = TestWorkspaceRepositoryCases._memberships(sqlite_session_factory, status)
+
+        assert repository.active_member_role("w-old", "member") == expected_role
+        assert repository.active_member_role("w-archived", "member") is None
+        assert repository.active_member_role("w-other", "member") is None
+
+    @staticmethod
+    def test_member_workspace_ids_are_the_admitted_workspaces_oldest_first(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        repository = TestWorkspaceRepositoryCases._memberships(sqlite_session_factory, AccountStatus.ACTIVE)
+
+        assert repository.member_workspace_ids("member") == ["w-old", "w-tie-a", "w-tie-b"]
+        assert repository.member_workspace_ids("nobody") == []
+
+    @staticmethod
+    @pytest.mark.parametrize("status", [AccountStatus.BANNED, AccountStatus.CLOSED, AccountStatus.PENDING])
+    def test_member_workspace_ids_are_empty_for_an_account_the_membership_check_refuses(
+        sqlite_session_factory: sessionmaker[Session], status: AccountStatus
+    ) -> None:
+        repository = TestWorkspaceRepositoryCases._memberships(sqlite_session_factory, status)
+
+        assert repository.member_workspace_ids("member") == []
+
+    @staticmethod
     @pytest.fixture
     def seeded(sqlite_session_factory: sessionmaker[Session]) -> WorkspaceRepository:
         with sqlite_session_factory() as session:
@@ -944,8 +1011,45 @@ class TestWorkspaceRepositoryCases:
             result = WorkspaceQueryService(workspaces=seeded, plans=plans).list_for_account(context)
             assert result[0].current
             assert result[0].plan == "team"
+            assert result[0].member_status == TenantAccountJoinStatus.ACTIVE
             assert result[1].plan == "sandbox"
+            assert result[1].member_status == TenantAccountJoinStatus.ACTIVE
             assert not checked_out
         finally:
             event.remove(sqlite_engine, "checkout", checkout)
             event.remove(sqlite_engine, "checkin", checkin)
+
+    @staticmethod
+    def test_list_for_account_exposes_disabled_member_status(
+        seeded: WorkspaceRepository, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        with sqlite_session_factory.begin() as session:
+            join = session.scalar(
+                select(TenantAccountJoin).where(
+                    TenantAccountJoin.tenant_id == "w2",
+                    TenantAccountJoin.account_id == "a1",
+                )
+            )
+            assert join is not None
+            join.status = TenantAccountJoinStatus.DISABLED
+
+        records = seeded.list_for_account("a1")
+        assert [(row.id, row.member_status) for row in records] == [
+            ("w1", TenantAccountJoinStatus.ACTIVE),
+            ("w2", TenantAccountJoinStatus.DISABLED),
+        ]
+        memberships = seeded.list_memberships("a1")
+        assert [(row.id, row.member_status) for row in memberships] == [
+            ("w1", TenantAccountJoinStatus.ACTIVE),
+            ("w2", TenantAccountJoinStatus.DISABLED),
+            ("w3", TenantAccountJoinStatus.ACTIVE),
+        ]
+        plans = Mock()
+        plans.resolve_many.return_value = {"w1": "team", "w2": "sandbox"}
+        summaries = WorkspaceQueryService(workspaces=seeded, plans=plans).list_for_account(
+            RequestContext("request", None, "a1", "w1")
+        )
+        assert [(row.id, row.member_status) for row in summaries] == [
+            ("w1", TenantAccountJoinStatus.ACTIVE),
+            ("w2", TenantAccountJoinStatus.DISABLED),
+        ]

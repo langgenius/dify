@@ -9,27 +9,29 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { isDefinedError, ORPCError } from '@orpc/client'
 import { useMutation } from '@tanstack/react-query'
 import { useReducer } from 'react'
 import { useTranslation } from 'react-i18next'
-import { resolvePostLoginRedirect } from '@/app/(auth)/signin/utils/post-login-redirect'
+import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { LICENSE_LINK } from '@/constants/link'
 import { languages } from '@/i18n/language'
-import Link from '@/next/link'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { timezones } from '@/utils/timezone'
 import { basePath } from '@/utils/var'
+import { resolvePostLoginRedirect } from './_utils/post-login-redirect'
 
 type IState = {
   invitation_code: string
@@ -159,10 +161,10 @@ const OneMoreStep = () => {
                 >
                   <div>
                     <div className="font-medium">{t(($) => $.sendUsMail, { ns: 'login' })}</div>
-                    <div className="cursor-pointer text-xs font-medium text-text-accent-secondary">
-                      <a href="mailto:request-invitation@langgenius.ai">
+                    <div className="text-xs font-medium">
+                      <TextLink href="mailto:request-invitation@langgenius.ai">
                         request-invitation@langgenius.ai
-                      </a>
+                      </TextLink>
                     </div>
                   </div>
                 </PopoverContent>
@@ -179,7 +181,10 @@ const OneMoreStep = () => {
             <Select value={selectedLanguage?.value ?? null} onValueChange={handleLanguageChange}>
               <SelectLabel>{t(($) => $.interfaceLanguage, { ns: 'login' })}</SelectLabel>
               <SelectTrigger size="large">
-                {selectedLanguage?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+                <SelectValue>
+                  {selectedLanguage?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+                </SelectValue>
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent>
                 {LANGUAGE_OPTIONS.map((item) => (
@@ -195,7 +200,10 @@ const OneMoreStep = () => {
             <Select value={selectedTimezone?.value ?? null} onValueChange={handleTimezoneChange}>
               <SelectLabel>{t(($) => $.timezone, { ns: 'login' })}</SelectLabel>
               <SelectTrigger size="large">
-                {selectedTimezone?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+                <SelectValue>
+                  {selectedTimezone?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+                </SelectValue>
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent>
                 {TIMEZONE_OPTIONS.map((item) => (
@@ -213,14 +221,9 @@ const OneMoreStep = () => {
           <div className="mt-2 block w-full system-xs-regular text-text-tertiary">
             {t(($) => $['license.tip'], { ns: 'login' })}
             &nbsp;
-            <Link
-              className="system-xs-medium text-text-accent-secondary"
-              target="_blank"
-              rel="noopener noreferrer"
-              href={LICENSE_LINK}
-            >
+            <TextLink className="system-xs-medium" target="_blank" href={LICENSE_LINK}>
               {t(($) => $['license.link'], { ns: 'login' })}
-            </Link>
+            </TextLink>
           </div>
         </Form>
       </div>

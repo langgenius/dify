@@ -6,6 +6,7 @@ from flask import Request as FlaskRequest
 from pydantic import UUID4, BaseModel, Field, ValidationError
 
 from core.db.session_factory import session_factory
+from enums.account import TenantAccountJoinStatus
 from extensions.ext_application_services import application_services
 from extensions.ext_socketio import sio
 from extensions.otel.workflow_collaboration import observe_workflow_event
@@ -14,6 +15,7 @@ from libs.token import extract_access_token
 from repositories.workflow_collaboration_repository import WorkflowCollaborationRepository
 from services.errors.billing import BillingUpstreamError
 from services.workflow_collaboration_service import (
+    WorkflowCollaborationMemberDisabledError,
     WorkflowCollaborationNotEntitledError,
     WorkflowCollaborationService,
     WorkflowPageResume,
@@ -61,6 +63,14 @@ def socket_connect(sid, environ, auth=None):
             if not user:
                 logging.warning("Socket connect rejected: user not found (user_id=%s, sid=%s)", user_id, sid)
                 return False
+            if user.current_tenant_join_status == TenantAccountJoinStatus.DISABLED:
+                logging.warning(
+                    "Socket connect rejected: workspace member disabled (user_id=%s, tenant_id=%s, sid=%s)",
+                    user_id,
+                    user.current_tenant_id,
+                    sid,
+                )
+                return False
             if not user.has_edit_permission:
                 logging.warning("Socket connect rejected: no edit permission (user_id=%s, sid=%s)", user_id, sid)
                 return False
@@ -100,6 +110,8 @@ def handle_user_connect(sid: str, data: object) -> dict[str, object] | tuple[dic
     except BillingUpstreamError:
         logging.exception("Failed to check collaboration entitlement (workflow_id=%s)", workflow_id)
         return {"msg": "collaboration_unavailable"}, 503
+    except WorkflowCollaborationMemberDisabledError:
+        return {"msg": "workspace_member_disabled"}, 403
     except WorkflowCollaborationNotEntitledError:
         return {"msg": "not_entitled"}, 403
     if not result:

@@ -26,7 +26,7 @@ from controllers.console.app.error import (
     UnsupportedAudioTypeError,
 )
 from controllers.console.app.invocation_errors import app_invocation_errors
-from controllers.console.app.wraps import get_app_model
+from controllers.console.app.wraps import get_app_model, with_session
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
@@ -37,7 +37,6 @@ from controllers.console.wraps import (
 )
 from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
@@ -203,12 +202,13 @@ class ChatMessageAudioApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @with_session(write=False)
     @get_app_model(mode=_CONSOLE_AUDIO_TRANSCRIPT_APP_MODES)
-    def post(self, app_model: App):
+    def post(self, session: Session, app_model: App):
         return _transcribe_audio_to_text(
             app_model=app_model,
             file=request.files.get("file"),
-            session=db.session(),
+            session=session,
         )
 
 
@@ -309,14 +309,15 @@ class ChatMessageTextApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @with_session(write=False)
     @get_app_model
     @model_validate(TextToSpeechPayload)
-    def post(self, req_data: TextToSpeechPayload, app_model: App):
+    def post(self, req_data: TextToSpeechPayload, session: Session, app_model: App):
         # response-contract:ignore provider audio bytes
         return _text_to_speech(
             payload=req_data,
             app_model=app_model,
-            session=db.session(),
+            session=session,
             account_id=current_user.id if req_data.message_id else None,
         )
 

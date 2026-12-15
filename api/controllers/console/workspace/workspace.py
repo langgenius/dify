@@ -16,6 +16,7 @@ from controllers.common.errors import (
 from controllers.common.schema import (
     query_params_from_model,
     query_params_from_request,
+    register_enum_models,
     register_response_schema_models,
     register_schema_models,
 )
@@ -26,11 +27,14 @@ from controllers.console.error import (
     NotAllowedCreateWorkspace,
     WorkspacesLimitExceeded,
 )
+from controllers.console.error import (
+    WorkspaceMemberDisabledError as WorkspaceMemberDisabledHttpError,
+)
 from controllers.console.flask_admission import console_account_admission, console_admin_admission
 from controllers.console.workspace.error import CurrentWorkspaceArchivedError
 from controllers.console.wraps import model_validate
 from enums import CloudPlan, DeploymentEdition
-from enums.account import TenantAccountRole
+from enums.account import TenantAccountJoinStatus, TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -39,6 +43,7 @@ from machinery.context import RequestContext
 from services.errors import file as file_errors
 from services.errors.workspace import (
     WorkspaceArchivedError,
+    WorkspaceMemberDisabledError,
     WorkSpaceNotAllowedCreateError,
     WorkspaceNotFoundError,
     WorkspaceNotLinkedError,
@@ -138,6 +143,10 @@ class TenantListItemResponse(ResponseModel):
     created_at: int | None = None
     last_opened_at: int | None = None
     current: bool
+    member_status: TenantAccountJoinStatus = Field(
+        default=TenantAccountJoinStatus.ACTIVE,
+        description="Plan-based seat availability for the current account in this workspace ('active' or 'disabled').",
+    )
 
     @field_validator("status", mode="before")
     @classmethod
@@ -225,6 +234,7 @@ register_schema_models(
     WorkspaceInfoPayload,
     WorkspaceActivationPayload,
 )
+register_enum_models(console_ns, TenantAccountJoinStatus)
 register_response_schema_models(
     console_ns,
     CurrentWorkspaceSummaryResponse,
@@ -270,7 +280,7 @@ class WorkspaceActivationApi(Resource):
 @console_ns.route("/workspaces")
 class TenantListApi(Resource):
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[TenantListResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(allow_disabled_workspace_member=True)
     def get(self, request_context: RequestContext):
         workspaces = application_services().workspaces.queries.list_for_account(request_context)
         return dump_response(TenantListResponse, {"workspaces": workspaces}), HTTPStatus.OK
@@ -308,13 +318,15 @@ class SwitchWorkspaceApi(Resource):
     @error_responses(AccountNotLinkTenantError)
     @console_ns.expect(console_ns.models[SwitchWorkspacePayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SwitchWorkspaceResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(allow_disabled_workspace_member=True)
     def post(self, context: RequestContext):
         args = SwitchWorkspacePayload.model_validate(console_ns.payload or {})
         try:
             tenant = application_services().workspaces.management.switch(context, args.tenant_id)
         except WorkspaceNotLinkedError as exc:
             raise AccountNotLinkTenantError("Account not link tenant") from exc
+        except WorkspaceMemberDisabledError as exc:
+            raise WorkspaceMemberDisabledHttpError() from exc
         except WorkspaceNotFoundError as exc:
             raise NotFound() from exc
         return dump_response(SwitchWorkspaceResponse, {"result": "success", "new_tenant": tenant})

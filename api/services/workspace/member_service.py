@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import Protocol
 
-from enums.account import TenantAccountRole
+from enums.account import TenantAccountJoinStatus, TenantAccountRole
 from machinery.context import RequestContext
 from services.account_email import normalize_email
 from services.account_errors import AccountNotFoundError
@@ -132,6 +132,10 @@ class WorkspaceMemberStore(Protocol):
 
     def member_role(self, workspace_id: str, account_id: str | None) -> TenantAccountRole | None: ...
 
+    def member_access(
+        self, workspace_id: str, account_id: str | None
+    ) -> tuple[TenantAccountRole, TenantAccountJoinStatus] | None: ...
+
     def owner_id(self, workspace_id: str) -> str | None: ...
 
     def upsert_member(
@@ -219,6 +223,17 @@ class WorkspaceMemberService:
 
     def get_role(self, workspace_id: str, account_id: str | None) -> TenantAccountRole | None:
         return self._workspaces.member_role(workspace_id, account_id)
+
+    def get_membership_access(
+        self, workspace_id: str, account_id: str | None
+    ) -> tuple[TenantAccountRole, TenantAccountJoinStatus] | None:
+        """Read the member's role and plan-based seat status in one query.
+
+        Preconditions: ``workspace_id`` identifies the target workspace.
+        Postconditions: returns ``(role, status)`` when the account belongs to ``workspace_id``,
+        or ``None`` when unlinked. Performs no Billing calls or seat recalculation.
+        """
+        return self._workspaces.member_access(workspace_id, account_id)
 
     def check_permission(self, workspace_id: str, operator_id: str, member_id: str | None, action: str) -> None:
         if action not in {"add", "remove", "update"}:

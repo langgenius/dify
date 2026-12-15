@@ -119,7 +119,7 @@ describe('NodeActionsMenu', () => {
       description: 'Node description',
       author: 'Dify',
       helpLinkUri: 'https://docs.example.com/node',
-    } as ReturnType<typeof useNodeMetaData>)
+    })
   })
 
   it('should open the dropdown and trigger single-run actions', async () => {
@@ -201,12 +201,7 @@ describe('NodeActionsMenu', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
-  it.each([
-    { key: 'c', clipboard: ['node-1'], nodeCount: 1 },
-    { key: 'd', clipboard: undefined, nodeCount: 2 },
-    { key: 'Delete', clipboard: undefined, nodeCount: 0 },
-    { key: 'Backspace', clipboard: undefined, nodeCount: 0 },
-  ])('runs $key from the focused portalled node menu', async ({ key, clipboard, nodeCount }) => {
+  async function triggerFocusedMenuShortcut(key: string) {
     const user = userEvent.setup()
     const { container, store } = renderComponent()
     await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
@@ -217,26 +212,48 @@ describe('NodeActionsMenu', () => {
 
     const mod = detectPlatform() === 'mac' ? 'Meta' : 'Control'
     await user.keyboard(key.length === 1 ? `{${mod}>}${key}{/${mod}}` : `{${key}}`)
+    return { store }
+  }
 
-    if (clipboard)
-      expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(clipboard)
-    expect(canvasNodes()!.split(',').filter(Boolean)).toHaveLength(nodeCount)
+  async function clickMoreMenuItem(name: RegExp) {
+    const user = userEvent.setup()
+    const { store } = renderComponent()
+    await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
+    await user.click(screen.getByRole('menuitem', { name }))
+    return { store }
+  }
+
+  it('runs c from the focused portalled node menu', async () => {
+    const { store } = await triggerFocusedMenuShortcut('c')
+
+    expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(['node-1'])
+    expect(canvasNodes().split(',').filter(Boolean)).toHaveLength(1)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
   it.each([
-    { name: /workflow\.common\.copy/, clipboard: ['node-1'], nodeCount: 1 },
-    { name: /workflow\.common\.duplicate/, clipboard: undefined, nodeCount: 2 },
-  ])('runs the $name menu item on click', async ({ name, clipboard, nodeCount }) => {
-    const user = userEvent.setup()
-    const { store } = renderComponent()
-    await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
+    { key: 'd', nodeCount: 2 },
+    { key: 'Delete', nodeCount: 0 },
+    { key: 'Backspace', nodeCount: 0 },
+  ])('runs $key from the focused portalled node menu', async ({ key, nodeCount }) => {
+    await triggerFocusedMenuShortcut(key)
 
-    await user.click(screen.getByRole('menuitem', { name }))
+    expect(canvasNodes().split(',').filter(Boolean)).toHaveLength(nodeCount)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
 
-    if (clipboard)
-      expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(clipboard)
-    expect(canvasNodes()!.split(',').filter(Boolean)).toHaveLength(nodeCount)
+  it('runs the copy menu item on click', async () => {
+    const { store } = await clickMoreMenuItem(/workflow\.common\.copy/)
+
+    expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(['node-1'])
+    expect(canvasNodes().split(',').filter(Boolean)).toHaveLength(1)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('runs the duplicate menu item on click', async () => {
+    await clickMoreMenuItem(/workflow\.common\.duplicate/)
+
+    expect(canvasNodes().split(',').filter(Boolean)).toHaveLength(2)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 

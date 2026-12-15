@@ -40,9 +40,12 @@ from services.agent.errors import (
     InvalidComposerConfigError,
     PlaintextSecretNotAllowedError,
 )
+from services.agent.workflow_composer import WorkflowComposerDatasetsMissingError
 from services.agent.workflow_composer_store import (
     WorkflowComposerAppMissingError,
+    WorkflowComposerBindingChangedError,
     WorkflowComposerCopyRejectedError,
+    WorkflowComposerRosterNameConflictError,
     WorkflowComposerSnippetMissingError,
     WorkflowComposerSourceSnapshotChangedError,
     WorkflowComposerTarget,
@@ -89,13 +92,15 @@ def _workflow_composer_errors() -> Generator[None]:
         raise AppNotFoundError(*exc.args) from exc
     except WorkflowComposerSnippetMissingError as exc:
         raise SnippetNotFoundError from exc
+    except WorkflowComposerRosterNameConflictError as exc:
+        raise AgentNameConflictError from exc
     except AgentComposerAgentMissingError as exc:
         raise AgentNotFoundError from exc
     except AgentComposerSnapshotMissingError as exc:
         raise AgentVersionNotFoundError from exc
-    except WorkflowComposerCopyRejectedError as exc:
+    except (WorkflowComposerCopyRejectedError, WorkflowComposerDatasetsMissingError) as exc:
         raise InvalidComposerConfigError(*exc.args) from exc
-    except WorkflowComposerSourceSnapshotChangedError as exc:
+    except (WorkflowComposerBindingChangedError, WorkflowComposerSourceSnapshotChangedError) as exc:
         raise AgentVersionConflictError from exc
     except NoPermissionError as exc:
         raise Forbidden(str(exc)) from exc
@@ -162,6 +167,7 @@ class WorkflowAgentComposerApi(Resource):
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -172,8 +178,7 @@ class WorkflowAgentComposerApi(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        allowed_roles=_COMPOSER_EDIT_ROLES,
-        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
+        allowed_roles=_COMPOSER_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())]
     )
     @model_validate(ComposerSavePayload)
     def put(
@@ -203,8 +208,7 @@ class WorkflowAgentComposerCopyFromRosterApi(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        allowed_roles=_COMPOSER_EDIT_ROLES,
-        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
+        allowed_roles=_COMPOSER_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())]
     )
     @model_validate(WorkflowComposerCopyFromRosterPayload)
     def post(
@@ -286,6 +290,7 @@ class WorkflowAgentComposerSaveToRosterApi(Resource):
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -341,6 +346,7 @@ class SnippetAgentComposerApi(Resource):
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -456,6 +462,7 @@ class SnippetAgentComposerSaveToRosterApi(Resource):
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,

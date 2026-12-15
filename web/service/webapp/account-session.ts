@@ -1,11 +1,11 @@
-import type { WebAppAddress } from '../webapp-address'
-import { getHttpErrorStatus } from '../http-error'
+import type { WebAppAddress } from '@/service/webapp-address'
+import { getHttpErrorStatus } from '@/service/http-error'
 import {
   captureWebAppAuthSession,
   expireWebAppAccountSession,
   getWebAppAuthSessionSnapshot,
   setWebAppPassport,
-} from '../webapp-auth'
+} from '@/service/webapp-auth'
 import { webAppClient } from './index'
 
 /** Restore an App user session independently of enterprise SSO and anonymous access. */

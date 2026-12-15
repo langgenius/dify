@@ -75,6 +75,7 @@ def test_billing_http_boundary_does_not_hold_a_transaction(
             else {
                 "trigger_event": {"usage": 0, "limit": 10, "reset_date": 0},
                 "api_rate_limit": {"usage": 0, "limit": 10, "reset_date": 0},
+                "app_runs": None,
             }
         )
         return httpx.Response(

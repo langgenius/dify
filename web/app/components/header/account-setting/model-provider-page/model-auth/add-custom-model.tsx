@@ -136,7 +136,6 @@ const AddCustomModel = ({
               >
                 <ModelIcon
                   className="me-1 size-5 shrink-0"
-                  iconClassName="h-5 w-5"
                   provider={provider}
                   modelName={model.model}
                 />

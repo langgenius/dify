@@ -49,6 +49,9 @@ export const freshnessPolicies: ConsolePolicies = {
       searchForWhilteListCandidates: {
         infiniteOptions: { gcTime: 0, staleTime: 0 },
       },
+      isUserAllowedToAccessWebApp: {
+        queryOptions: { staleTime: 0, gcTime: 0 },
+      },
     },
   },
   apps: {
@@ -302,6 +305,12 @@ export const freshnessPolicies: ConsolePolicies = {
       },
     },
     byAgentId: {
+      difyctlPat: {
+        get: {
+          // Status can change outside the editor via /account revocations, membership changes, or runtime last_used_at.
+          queryOptions: { staleTime: 0 },
+        },
+      },
       config: {
         files: {
           byName: {

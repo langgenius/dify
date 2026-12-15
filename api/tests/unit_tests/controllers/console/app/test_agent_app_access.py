@@ -90,10 +90,7 @@ def test_features_parse_full_state_and_drop_soul_fields(app: Flask, services: Se
 
 @pytest.mark.parametrize("role", list(TenantAccountRole))
 def test_feature_admission_enforces_editing_roles(
-    app: Flask,
-    services: Services,
-    monkeypatch: pytest.MonkeyPatch,
-    role: TenantAccountRole,
+    app: Flask, services: Services, monkeypatch: pytest.MonkeyPatch, role: TenantAccountRole
 ) -> None:
     apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
     account = make_account(account_id="actor", name="Editor", email="editor@example.com", role=role)

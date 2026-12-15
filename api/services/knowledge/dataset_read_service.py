@@ -49,6 +49,7 @@ def load_dataset_details(datasets: Sequence[Dataset], *, session: Session) -> li
 
 def _dataset_detail_values(dataset: Dataset, prefetch: DatasetDetailPrefetch) -> DatasetDetailRecord:
     owner = (dataset.id, dataset.tenant_id)
+    retrieval_model = dataset.retrieval_model_dict
     return {
         "id": dataset.id,
         "name": dataset.name,
@@ -69,14 +70,14 @@ def _dataset_detail_values(dataset: Dataset, prefetch: DatasetDetailPrefetch) ->
         "embedding_model": dataset.embedding_model,
         "embedding_model_provider": dataset.embedding_model_provider,
         "embedding_available": vars(dataset).get("embedding_available"),
-        "retrieval_model_dict": dataset.retrieval_model_dict,
+        "retrieval_model_dict": retrieval_model,
         "summary_index_setting": dataset.summary_index_setting,
         "tags": [{"id": tag.id, "name": tag.name, "type": tag.type} for tag in prefetch.tags.get(owner, [])],
         "doc_form": dataset.chunk_structure or prefetch.doc_forms.get(owner),
         "external_knowledge_info": prefetch.external_knowledge_infos.get(owner)
         if dataset.provider == "external"
         else None,
-        "external_retrieval_model": dataset.external_retrieval_model,
+        "external_retrieval_model": {"top_k": retrieval_model["top_k"], **dataset.external_retrieval_model},
         "doc_metadata": dataset.build_doc_metadata(prefetch.doc_metadata.get(dataset.id, [])),
         "built_in_field_enabled": dataset.built_in_field_enabled,
         "pipeline_id": dataset.pipeline_id,

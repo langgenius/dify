@@ -73,7 +73,13 @@ export const ChecklistPluginGroup = memo(({ items }: { items: ChecklistItem[] })
         {items.map((item) => (
           <div key={item.id} className="flex items-center gap-2 rounded-lg px-1">
             <ItemIndicator />
-            <BlockIcon type={item.type as BlockEnum} size="xs" toolIcon={item.toolIcon} />
+            <BlockIcon
+              type={item.type as BlockEnum}
+              size="xs"
+              toolIcon={item.toolIcon}
+              toolIconDark={item.toolIconDark}
+              toolProviderType={item.toolProviderType}
+            />
             <span className="min-w-0 grow truncate text-xs/4 text-text-warning">{item.title}</span>
           </div>
         ))}

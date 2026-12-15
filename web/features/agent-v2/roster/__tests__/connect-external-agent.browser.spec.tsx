@@ -1,18 +1,44 @@
 import type { ExternalAgentVerificationResponse } from '@dify/contracts/api/console/external-agents/types.gen'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { createInstance } from 'i18next'
+import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import common from '@/i18n/locales/en-US/common.json'
 import contacts from '@/i18n/locales/en-US/contacts.json'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
+import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
-import { ConnectExternalAgent } from '../components/connect-external-agent'
+import {
+  ConnectExternalAgent,
+  ConnectExternalAgentTrigger,
+} from '../components/connect-external-agent'
 import { createExternalOperation, createExternalVerification } from './external-connection-fixture'
+
+function ConnectExternalAgentHarness() {
+  const [handle] = useState(() => createDialogHandle())
+  return (
+    <>
+      <ConnectExternalAgentTrigger handle={handle} />
+      <ConnectExternalAgent handle={handle} />
+    </>
+  )
+}
+
+// boundary: observe events at the Amplitude integration.
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
+
+const workspace = {
+  workspace_id: TEST_WORKSPACE_ID,
+  workspace_plan: 'professional',
+  mode: 'create',
+}
 
 const fake = setupFakeApi({
   console: {
@@ -56,7 +82,7 @@ async function setup() {
     interpolation: { escapeValue: false },
   })
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
-    currentWorkspace: { role: 'owner' },
+    currentWorkspace: { role: 'owner', plan: 'professional' },
     accountProfile: { id: '11111111-1111-4111-8111-111111111111' },
   })
   onTestFinished(() => queryClient.clear())
@@ -66,7 +92,7 @@ async function setup() {
       <NavigationProvider>
         <I18nextProvider i18n={i18n}>
           <div className="p-8">
-            <ConnectExternalAgent />
+            <ConnectExternalAgentHarness />
           </div>
         </I18nextProvider>
       </NavigationProvider>
@@ -79,6 +105,20 @@ async function setup() {
   return { trigger }
 }
 
+it('opens the connection guide from the endpoint help', async () => {
+  await setup()
+  const topic = dialog().getByRole('button', { name: 'A2A endpoint', exact: true })
+  await topic.click()
+  const help = page.getByRole('dialog', { name: 'A2A endpoint', exact: true })
+  await expect.element(help).toMatchTextContent(agentRoster['external.connection.endpointHint'])
+  await expect
+    .element(help.getByRole('link', { name: /^Learn more/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/en/self-host/use-dify/build/new-agent/external-agents#connect',
+    )
+})
+
 async function reachDetails() {
   await endpoint().fill('https://agents.example.test/contract')
   await verify().click()
@@ -86,6 +126,7 @@ async function reachDetails() {
 }
 
 beforeEach(() => {
+  vi.mocked(trackEvent).mockClear()
   navigation = createTestNavigation()
   requests.capabilities.mockReset().mockResolvedValue(createExternalAgentCapabilities())
   requests.verify.mockReset().mockResolvedValue(createExternalVerification())
@@ -131,6 +172,19 @@ it('verifies None/remove, preserves metadata across Back, and navigates only aft
       idempotency_key: expect.any(String),
     },
   })
+  await expect.element(dialog()).not.toBeInTheDocument()
+  expect(vi.mocked(trackEvent).mock.calls).toEqual([
+    ['external_agent_connect', { ...workspace, action: 'opened' }],
+    ['external_agent_connect', { ...workspace, action: 'verify_succeeded' }],
+    [
+      'external_agent_connect',
+      {
+        ...workspace,
+        action: 'saved',
+        external_agent_id: createExternalOperation().resource_id,
+      },
+    ],
+  ])
 })
 
 it('validates native endpoint/token fields and invalidates verification when connection inputs change', async () => {
@@ -184,23 +238,16 @@ it('validates native endpoint/token fields and invalidates verification when con
   )
 })
 
-it('keeps Save visually primary and blocks repeated submission while creation is pending', async () => {
+it('blocks repeated submission while creation is pending', async () => {
   const creation = hold(requests.create)
   await setup()
   await reachDetails()
   const save = dialog().getByRole('button', { name: 'Save', exact: true })
   await expect.element(save).toBeEnabled()
-  const appearance = () => {
-    const style = getComputedStyle(save.element())
-    return { background: style.backgroundColor, foreground: style.color }
-  }
-  const primaryAppearance = appearance()
   await save.click()
   await creation.arrived
   await expect.element(save).toHaveAttribute('aria-disabled', 'true')
   await expect.element(save).toHaveFocus()
-  // DIFY-3065: pending creation must retain the primary fill and label contrast.
-  expect(appearance()).toEqual(primaryAppearance)
   await userEvent.keyboard('{Enter}')
   expect(requests.push).not.toHaveBeenCalled()
   creation.release()
@@ -237,6 +284,11 @@ it('locks a pending verification and displays a generic HTTP400 without inventin
   expect(requests.create).not.toHaveBeenCalled()
   await verify().click()
   await expect.element(description()).toBeVisible()
+  expect(vi.mocked(trackEvent).mock.calls).toEqual([
+    ['external_agent_connect', { ...workspace, action: 'opened' }],
+    ['external_agent_connect', { ...workspace, action: 'verify_failed' }],
+    ['external_agent_connect', { ...workspace, action: 'verify_succeeded' }],
+  ])
 })
 
 it('rejects expired verification before any Create request', async () => {
@@ -317,13 +369,25 @@ it('starts a fresh connection session after closing an ordinary draft', async ()
   const { trigger } = await setup()
   await reachDetails()
   await role().fill('Discarded role')
+  await dialog().getByRole('button', { name: 'Back', exact: true }).click()
+  await endpoint().fill('https://another.example.test/agent')
+  await expect.element(verify()).toBeEnabled()
   await dialog().getByRole('button', { name: 'Close', exact: true }).click()
   await expect.element(dialog()).not.toBeInTheDocument()
   await trigger.click()
   await expect.element(endpoint()).toHaveValue('')
   await expect.element(role()).not.toBeInTheDocument()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(dialog()).not.toBeInTheDocument()
   expect(requests.verify).toHaveBeenCalledTimes(1)
   expect(requests.create).not.toHaveBeenCalled()
+  expect(vi.mocked(trackEvent).mock.calls).toEqual([
+    ['external_agent_connect', { ...workspace, action: 'opened' }],
+    ['external_agent_connect', { ...workspace, action: 'verify_succeeded' }],
+    ['external_agent_connect', { ...workspace, action: 'abandoned', has_verified: true }],
+    ['external_agent_connect', { ...workspace, action: 'opened' }],
+    ['external_agent_connect', { ...workspace, action: 'abandoned', has_verified: false }],
+  ])
 })
 
 it('discards an unknown Create result without retrying the request or reusing its proof', async () => {

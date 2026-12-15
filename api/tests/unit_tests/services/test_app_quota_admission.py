@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -19,14 +20,12 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import CheckAppQuota
 from controllers.openapi.auth.subjects import AccountSubject
 from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
+from events.app_event import app_draft_workflow_was_synced
 from libs.oauth_bearer import AuthContext
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.agent import (
     Agent,
-    AgentConfigDraft,
-    AgentConfigDraftType,
-    AgentConfigSnapshot,
     AgentKind,
     AgentScope,
     AgentSource,
@@ -45,11 +44,10 @@ from repositories.app_quota_repository import (
     create_roster_agent_record,
     create_workflow_only_agent_record,
 )
+from repositories.workflow_agent_composer_queries import WorkflowComposerRepository
 from services.agent.agent_app_contracts import AgentAppCopy
-from services.agent.composer_service import AgentComposerService
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
-from services.agent.roster_package_importer import RosterAgentPackageImporter
-from services.agent.roster_service import AgentRosterService
+from services.agent.roster_package import RosterAgentPackageExporter
+from services.agent.workflow_composer_store import WorkflowComposerTarget, WorkflowComposerTargetKind
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway
 from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import AppPackageService
@@ -60,10 +58,10 @@ from services.entities.agent_entities import (
     ComposerSavePayload,
     ComposerSaveStrategy,
     ComposerVariant,
-    RosterAgentCreatePayload,
 )
 from services.entities.app_entities import CreateAppParams
-from services.entities.dsl_entities import ImportMode, ImportStatus, PackagedWorkflowTool
+from services.entities.dsl_entities import PackagedWorkflowTool
+from services.entities.dsl_import_status import ImportMode, ImportStatus
 from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.errors.app import AppQuotaCheckError
 from services.errors.base import NoPermissionError
@@ -71,6 +69,7 @@ from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.recommended_app_package_service import RecommendedAppPackageService
 from services.workflow_service import WorkflowService
+from tests.helpers.unit.agent_model_factories import agent_soul_with_model
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
 
 
@@ -356,11 +355,11 @@ def test_app_lifecycle_gateway_and_workflow_tool_plan_enforce_projected_quota(
         session_factory=sqlite_session_factory,
         dsl_factory=AppDslService,
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
-        agent_importer=RosterAgentPackageImporter(),
+        agent_packages=MagicMock(spec=RosterAgentPackageExporter),
+        agent_importer=MagicMock(),
         recommended_packages=RecommendedAppPackageService(
             sources=_EmptyRecommendedSources(),
-            exporter=RosterAgentPackageExporter(),
+            exporter=MagicMock(spec=RosterAgentPackageExporter),
         ),
     )
     missing_tool = PackagedWorkflowTool(
@@ -435,8 +434,8 @@ def test_dsl_import_overwrite_and_pending_confirm_enforce_quota(
                 yaml_content=_minimal_workflow_dsl("Blocked Root"),
             )
 
-    # Overwrite of an existing App is zero-growth and succeeds even while over limit.
-    with sqlite_session_factory() as session:
+    # Overwrite is zero-growth. Other suites may have registered Webhook handlers that require a full Flask app.
+    with sqlite_session_factory() as session, app_draft_workflow_was_synced.muted():
         overwrite = AppDslService(session).import_app(
             account=account,
             import_mode=ImportMode.YAML_CONTENT,
@@ -650,219 +649,110 @@ def test_agent_app_repository_create_copy_and_hidden_runtime_materialization(
         assert count_app_quota_resources(session, tenant_id=tenant_id) == 3
 
 
-def test_roster_service_and_composer_enforce_quota_and_exempt_non_growth_saves(
+def test_agent_collection_and_workflow_composer_enforce_quota(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
 ) -> None:
-    tenant, account, _context = _seed_workspace(sqlite_session_factory)
+    tenant, account, context = _seed_workspace(sqlite_session_factory)
     tenant_id = tenant.id
     config_overrides(DEPLOYMENT_EDITION="CLOUD")
-
-    workflow_app_id = str(uuid4())
-    workflow_id = str(uuid4())
-    unbacked_agent_app_id = str(uuid4())
-    with sqlite_session_factory.begin() as session:
-        session.add_all(
-            [
-                make_app(app_id=workflow_app_id, tenant_id=tenant_id, name="Composer Host", mode=AppMode.WORKFLOW),
-                make_workflow(
-                    workflow_id=workflow_id,
-                    tenant_id=tenant_id,
-                    app_id=workflow_app_id,
-                    workflow_type=WorkflowType.WORKFLOW,
-                    version=Workflow.VERSION_DRAFT,
-                    graph='{"nodes": [{"id": "node-1", "data": {"type": "agent_v2"}}], "edges": []}',
-                    created_by=account.id,
-                ),
-                make_app(
-                    app_id=unbacked_agent_app_id,
-                    tenant_id=tenant_id,
-                    name="Legacy Agent App",
-                    mode=AppMode.AGENT,
-                ),
-            ]
-        )
-
-    invalidated: list[str] = []
-    monkeypatch.setattr(AppQuotaService, "invalidate_billing_cache", invalidated.append)
-    monkeypatch.setattr("services.agent.roster_service.initialize_agent_rbac_access", lambda **_kwargs: None)
-    monkeypatch.setattr(
-        "services.agent.composer_service.WorkflowAgentRetirementService.retire_unowned",
-        lambda **_kwargs: None,
-    )
     monkeypatch.setattr(AppService, "finalize_created_app", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(AppService, "prepare_agent_soul", lambda *_args, **_kwargs: AgentSoulConfig())
+    repository = AgentAppRepository(
+        session_factory=sqlite_session_factory,
+        stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+    )
+    normal_settings = AppService.prepare_creation(tenant_id, CreateAppParams(name="Agent", mode="agent"))
 
-    # 1. AgentRosterService.create_roster_agent blocked at capacity (usage=1 workflow App, limit=1).
+    # A backed Agent App occupies one slot in the same workspace as the Workflow App.
     _patch_features(monkeypatch, size=0, limit=1)
+    created = repository.create_agent_app(
+        context,
+        CreateAppParams(name="Agent", mode="agent"),
+        normal_settings,
+        default_model=None,
+        quota=AppQuotaService.check_preflight_quota(
+            tenant_id=tenant_id, added_slots=1, session_factory=sqlite_session_factory
+        ),
+    )
+    assert created.bound_agent_id
+    app = make_app(app_id=str(uuid4()), tenant_id=tenant_id, name="Composer Host", mode=AppMode.WORKFLOW)
     with sqlite_session_factory() as session:
-        with pytest.raises(NoPermissionError, match="limit"):
-            AgentRosterService(session).create_roster_agent(
+        assert count_app_quota_resources(session, tenant_id=tenant_id) == 1
+        session.add(app)
+        session.flush()
+        session.add(
+            make_workflow(
                 tenant_id=tenant_id,
-                account_id=account.id,
-                payload=RosterAgentCreatePayload(
-                    name="Blocked Roster",
-                    description="",
-                    agent_soul=AgentSoulConfig(),
-                ),
+                app_id=app.id,
+                workflow_type=WorkflowType.WORKFLOW,
+                version=Workflow.VERSION_DRAFT,
+                graph='{"nodes": [{"id": "node-1", "data": {"type": "agent_v2"}}], "edges": []}',
+                created_by=account.id,
             )
-    assert invalidated == []
+        )
+        session.commit()
 
-    # Allowed at limit=2 -> persists and invalidates cache.
     _patch_features(monkeypatch, size=0, limit=2)
-    with sqlite_session_factory() as session:
-        created_roster = AgentRosterService(session).create_roster_agent(
-            tenant_id=tenant_id,
-            account_id=account.id,
-            payload=RosterAgentCreatePayload(
-                name="Allowed Roster",
-                description="",
-                agent_soul=AgentSoulConfig(),
-            ),
-        )
-        assert created_roster.id
-    assert invalidated == [tenant_id]
-    invalidated.clear()
-
-    # 2. Workflow composer NODE_JOB_ONLY creates an inline WORKFLOW_ONLY Agent while OVER limit (usage=2, limit=1).
-    _patch_features(monkeypatch, size=0, limit=1)
-    with sqlite_session_factory() as session:
-        AgentComposerService.save_workflow_composer(
-            session=session,
-            tenant_id=tenant_id,
-            app_id=workflow_app_id,
-            node_id="node-1",
-            account_id=account.id,
-            payload=ComposerSavePayload.model_validate(
-                {
-                    "variant": ComposerVariant.WORKFLOW.value,
-                    "save_strategy": ComposerSaveStrategy.NODE_JOB_ONLY.value,
-                    "agent_soul": {"prompt": {"system_prompt": "Inline"}},
-                }
-            ),
-        )
-    assert invalidated == []
+    with pytest.raises(NoPermissionError, match="limit"):
+        AppQuotaService.check_workspace_preflight_quota(tenant_id=tenant_id)
     with sqlite_session_factory() as session:
         assert count_app_quota_resources(session, tenant_id=tenant_id) == 2
 
-    # 3. SAVE_AS_NEW_AGENT and SAVE_TO_ROSTER are blocked at capacity (usage=2, limit=2).
-    _patch_features(monkeypatch, size=0, limit=2)
-    for strategy in (ComposerSaveStrategy.SAVE_AS_NEW_AGENT, ComposerSaveStrategy.SAVE_TO_ROSTER):
-        with sqlite_session_factory() as session:
-            with pytest.raises(NoPermissionError, match="limit"):
-                AgentComposerService.save_workflow_composer(
-                    session=session,
-                    tenant_id=tenant_id,
-                    app_id=workflow_app_id,
-                    node_id="node-1",
-                    account_id=account.id,
-                    payload=ComposerSavePayload.model_validate(
-                        {
-                            "variant": ComposerVariant.WORKFLOW.value,
-                            "save_strategy": strategy.value,
-                            "soul_lock": {"locked": False},
-                            "new_agent_name": f"Blocked {strategy.value}",
-                            "agent_soul": {"prompt": {"system_prompt": "Roster"}},
-                        }
-                    ),
-                )
-    assert invalidated == []
-
-    # 4. SAVE_AS_NEW_AGENT succeeds at limit=3 and invalidates Billing cache.
-    _patch_features(monkeypatch, size=0, limit=3)
+    # NODE_JOB_ONLY creates an inline WORKFLOW_ONLY Agent and consumes no Apps quota slot.
+    workflow_store = WorkflowComposerRepository(
+        session_factory=sqlite_session_factory,
+        stage_publication_bindings=lambda *_args, **_kwargs: None,
+    )
+    target = WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, app.id)
+    workflow_store.save_node_job(
+        tenant_id=tenant_id,
+        target=target,
+        node_id="node-1",
+        account_id=account.id,
+        payload=ComposerSavePayload.model_validate(
+            {
+                "variant": ComposerVariant.WORKFLOW.value,
+                "save_strategy": ComposerSaveStrategy.NODE_JOB_ONLY.value,
+                "agent_soul": {"prompt": {"system_prompt": "Inline"}},
+            }
+        ),
+    )
     with sqlite_session_factory() as session:
-        AgentComposerService.save_workflow_composer(
-            session=session,
+        assert count_app_quota_resources(session, tenant_id=tenant_id) == 2
+
+    # Roster promotion remains subject to the shared Apps quota after the draft transaction reopens.
+    payload = ComposerSavePayload.model_validate(
+        {
+            "variant": ComposerVariant.WORKFLOW.value,
+            "save_strategy": ComposerSaveStrategy.SAVE_AS_NEW_AGENT.value,
+            "soul_lock": {"locked": False},
+            "new_agent_name": "Promoted Roster",
+            "agent_soul": agent_soul_with_model(),
+        }
+    )
+    source = workflow_store.roster_save_source(tenant_id=tenant_id, target=target, node_id="node-1", payload=payload)
+    settings = AppService.prepare_creation(tenant_id, source.params)
+
+    def promote(limit: int) -> str:
+        saved = workflow_store.save_roster(
             tenant_id=tenant_id,
-            app_id=workflow_app_id,
+            target=target,
             node_id="node-1",
             account_id=account.id,
-            payload=ComposerSavePayload.model_validate(
-                {
-                    "variant": ComposerVariant.WORKFLOW.value,
-                    "save_strategy": ComposerSaveStrategy.SAVE_AS_NEW_AGENT.value,
-                    "soul_lock": {"locked": False},
-                    "new_agent_name": "Promoted Roster",
-                    "agent_soul": {"prompt": {"system_prompt": "Roster"}},
-                }
-            ),
+            payload=payload,
+            source=source,
+            settings=settings,
+            default_model=None,
+            quota=AppQuotaAllowance(limit=limit),
         )
-    assert invalidated == [tenant_id]
+        return saved.created_app.agent_id
+
+    with pytest.raises(NoPermissionError, match="limit"):
+        promote(limit=2)
+    assert promote(limit=3)
     with sqlite_session_factory() as session:
         assert count_app_quota_resources(session, tenant_id=tenant_id) == 3
-
-    # 5. save_agent_app_composer rejects creating a missing backing Roster Agent at capacity (usage=3, limit=3).
-    with sqlite_session_factory() as session:
-        with pytest.raises(NoPermissionError, match="limit"):
-            AgentComposerService.save_agent_app_composer(
-                session=session,
-                tenant_id=tenant_id,
-                app_id=unbacked_agent_app_id,
-                account_id=account.id,
-                payload=ComposerSavePayload.model_validate(
-                    {
-                        "variant": ComposerVariant.AGENT_APP.value,
-                        "save_strategy": ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION.value,
-                        "new_agent_name": "Missing Backing",
-                        "agent_soul": {"prompt": {"system_prompt": "Draft"}},
-                    }
-                ),
-            )
-
-    # Once a backing Agent exists, draft saves are zero-growth and succeed even while over limit (usage=4, limit=1).
-    with sqlite_session_factory.begin() as session:
-        backing_agent = Agent(
-            id=str(uuid4()),
-            tenant_id=tenant_id,
-            name="Existing Backing",
-            description="",
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.ROSTER,
-            source=AgentSource.AGENT_APP,
-            app_id=unbacked_agent_app_id,
-            backing_app_id=unbacked_agent_app_id,
-            status=AgentStatus.ACTIVE,
-            created_by=account.id,
-            updated_by=account.id,
-        )
-        snapshot = AgentConfigSnapshot(
-            id=str(uuid4()),
-            tenant_id=tenant_id,
-            agent_id=backing_agent.id,
-            version=1,
-            config_snapshot=AgentSoulConfig(),
-            created_by=account.id,
-        )
-        backing_agent.active_config_snapshot_id = snapshot.id
-        session.add_all([backing_agent, snapshot])
-
-    _patch_features(monkeypatch, size=0, limit=1)
-    with sqlite_session_factory() as session:
-        saved = AgentComposerService.save_agent_app_composer(
-            session=session,
-            tenant_id=tenant_id,
-            app_id=unbacked_agent_app_id,
-            account_id=account.id,
-            payload=ComposerSavePayload.model_validate(
-                {
-                    "variant": ComposerVariant.AGENT_APP.value,
-                    "save_strategy": ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION.value,
-                    "agent_soul": {"prompt": {"system_prompt": "Updated Draft"}},
-                }
-            ),
-        )
-        session.commit()
-        assert saved["variant"] == ComposerVariant.AGENT_APP.value
-        assert (
-            session.scalar(
-                select(sa.func.count(AgentConfigDraft.id)).where(
-                    AgentConfigDraft.tenant_id == tenant_id,
-                    AgentConfigDraft.draft_type == AgentConfigDraftType.DRAFT,
-                )
-            )
-            == 1
-        )
 
 
 def test_openapi_check_app_quota_counts_apps_and_roster_agents(

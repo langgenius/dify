@@ -1,6 +1,6 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { MockInstance } from 'vite-plus/test'
-import type { IndexingType } from '@/app/components/datasets/create/step-two'
+import type { IndexingType } from '@/models/datasets'
 import type { DatasetConfigs } from '@/models/debug'
 import type { RetrievalConfig } from '@/types/app'
 import { screen, waitFor } from '@testing-library/react'
@@ -40,7 +40,7 @@ const baseRetrievalConfig: RetrievalConfig = {
   score_threshold: 0,
 }
 
-const defaultIndexingTechnique: IndexingType = 'high_quality' as IndexingType
+const defaultIndexingTechnique: IndexingType = 'high_quality'
 
 const createDataset = (
   overrides: Partial<DatasetDetailWithPartialMembersResponse> = {},

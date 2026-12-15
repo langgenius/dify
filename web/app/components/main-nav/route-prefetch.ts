@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { IntentInfinitePrefetcher, IntentPrefetcher } from '@/hooks/use-prefetch-on-intent'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import {
   appsListInfiniteOptions,
   appsStarredQueryOptions,

@@ -1,4 +1,4 @@
-"""Detached contracts for collecting retired Agent resources."""
+"""Detached contracts for retiring and collecting Agent resources."""
 
 from collections.abc import Iterable
 from contextlib import AbstractContextManager
@@ -25,6 +25,36 @@ class RetiredWorkspaceReferences(NamedTuple):
 
     backend_workspace_ref: str
     bindings: tuple[tuple[str, str], ...]
+
+
+class WorkflowAgentRetirementPlan(NamedTuple):
+    """Complete cleanup candidates after orphan retirement commits."""
+
+    app_ids: tuple[str, ...]
+    workspace_ids: tuple[str, ...]
+    binding_ids: tuple[str, ...]
+    home_snapshot_ids: tuple[str, ...]
+    agent_ids: tuple[str, ...]
+
+
+class WorkflowAgentRetirementStore(Protocol):
+    """Retire unowned Workflow-only Agent aggregates atomically."""
+
+    def retire_unowned_workflow_agents(
+        self, *, tenant_id: str, agent_ids: tuple[str, ...], account_id: str | None
+    ) -> WorkflowAgentRetirementPlan:
+        """Archive orphan Agents and retire their resources before deleting hidden Apps.
+
+        The caller invokes retirement after the Workflow owner transaction commits,
+        with unique, nonempty candidate IDs. Only candidates in the given tenant
+        with no exact persisted Workflow owner
+        are eligible. A None account ID means retirement is not attributed to a user.
+        Return detached cleanup IDs, including already-retired resources and
+        archived Agents, only after the entire retirement transaction commits.
+        Missing hidden App rows remain cleanup candidates on retry. On failure,
+        roll back the transaction and never return a cleanup plan.
+        """
+        ...
 
 
 class AgentResourceCollectionStore(Protocol):

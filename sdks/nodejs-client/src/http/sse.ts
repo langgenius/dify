@@ -1,5 +1,6 @@
 import type { Readable } from 'node:stream'
 import type { BinaryStream, DifyStream, Headers, JsonValue, StreamEvent } from '../types/common'
+import { Buffer } from 'node:buffer'
 import { StringDecoder } from 'node:string_decoder'
 import { APIError } from '../errors/dify-error'
 import { isRecord } from '../internal/type-guards'

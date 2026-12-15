@@ -11,8 +11,8 @@ from core.agent.workflow_references import (
     extract_workflow_node_output_selectors,
     workflow_previous_node_output_refs_from_selectors,
 )
-from core.workflow.graph_topology import WorkflowGraphTopology
-from domain.workflow.agent_node import is_dify_agent_node_data
+from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
+from domain.workflow.agent_node import iter_agent_v2_nodes
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy
 from models.agent import (
     Agent,
@@ -105,7 +105,7 @@ class WorkflowAgentNodeValidator:
         require_agent_model: bool,
         validate_previous_node_topology: bool,
     ) -> None:
-        graph = workflow.graph_dict
+        graph = parse_workflow_graph(workflow.graph_dict)
         topology = _WorkflowGraphTopology.from_graph(graph) if validate_previous_node_topology else None
         cls._validate_external_nodes(
             session=session, workflow=workflow, require_binding=require_binding, topology=topology
@@ -350,18 +350,7 @@ class WorkflowAgentNodeValidator:
 
     @staticmethod
     def iter_agent_v2_nodes(graph_dict: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:
-        nodes = graph_dict.get("nodes")
-        if not isinstance(nodes, list):
-            return
-        for node in nodes:
-            if not isinstance(node, Mapping):
-                continue
-            node_id = node.get("id")
-            node_data = node.get("data")
-            if not isinstance(node_id, str) or not isinstance(node_data, Mapping):
-                continue
-            if is_dify_agent_node_data(node_data):
-                yield node_id, node_data
+        return iter_agent_v2_nodes(graph_dict)
 
     @staticmethod
     def iter_tool_nodes(graph_dict: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:

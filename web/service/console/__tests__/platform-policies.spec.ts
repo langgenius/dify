@@ -319,7 +319,7 @@ describe('policy writes over a read already in flight', () => {
     [
       'member list after a removal',
       () => workspace.members.byMemberId.delete.mutationOptions().onSuccess,
-      workspace.members.get.queryKey({ input: {} } as never),
+      workspace.members.get.queryKey({ input: {} }),
       { accounts: [{ id: 'member-1' }, { id: 'member-2' }] },
       undefined,
       { params: { member_id: 'member-1' } },

@@ -1,14 +1,11 @@
 'use client'
-import type { FC } from 'react'
 import type { WorkflowNodesMap } from '../../types'
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import type { Type } from '@/app/components/workflow/nodes/llm/types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   createDefaultParagraphFormInput,
@@ -37,42 +34,48 @@ type HITLInputComponentUIProps = {
   readonly?: boolean
 }
 
-const HITLInputComponentUI: FC<HITLInputComponentUIProps> = ({
+const EMPTY_STRING_ARRAY: string[] = []
+const EMPTY_WORKFLOW_NODES_MAP: WorkflowNodesMap = {}
+
+const HITLInputComponentUI = ({
   nodeId,
   varName,
   formInput,
-  unavailableVariableNames = [],
+  unavailableVariableNames = EMPTY_STRING_ARRAY,
   onChange,
   onRename,
   onRemove,
-  workflowNodesMap = {},
+  workflowNodesMap = EMPTY_WORKFLOW_NODES_MAP,
   getVarType,
   environmentVariables,
   conversationVariables,
   ragVariables,
   readonly,
-}) => {
+}: HITLInputComponentUIProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'workflow', 'workflowHumanInput'])
   const resolvedFormInput = formInput || createDefaultParagraphFormInput(varName)
   const paragraphDefault = isParagraphFormInput(resolvedFormInput)
     ? resolvedFormInput.default
     : null
-  const [isShowEditModal, { setTrue: showEditModal, setFalse: hideEditModal }] = useBoolean(false)
-
-  useEffect(() => {
-    if (readonly) hideEditModal()
-  }, [hideEditModal, readonly])
+  const [isShowEditModal, setIsShowEditModal] = useState(false)
+  const hideEditModal = useCallback(() => setIsShowEditModal(false), [])
+  const [prevReadonly, setPrevReadonly] = useState(readonly)
+  if (prevReadonly !== readonly) {
+    setPrevReadonly(readonly)
+    if (readonly) setIsShowEditModal(false)
+  }
 
   // Lexical delegate the click make it unable to add click by the method of react
   const editBtnRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const editBtn = editBtnRef.current
-    if (editBtn) editBtn.addEventListener('click', showEditModal)
+    const handleEditClick = () => setIsShowEditModal(true)
+    if (editBtn) editBtn.addEventListener('click', handleEditClick)
 
     return () => {
-      if (editBtn) editBtn.removeEventListener('click', showEditModal)
+      if (editBtn) editBtn.removeEventListener('click', handleEditClick)
     }
-  }, [showEditModal, readonly])
+  }, [readonly])
 
   const removeBtnRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -182,28 +185,26 @@ const HITLInputComponentUI: FC<HITLInputComponentUIProps> = ({
         )}
       </div>
 
-      {isShowEditModal && (
-        <Dialog
-          open
-          disablePointerDismissal
-          onOpenChange={(open) => {
-            if (!open) hideEditModal()
-          }}
-        >
-          <DialogContent className="w-93">
-            <InputField
-              nodeId={nodeId}
-              isEdit
-              payload={formInput}
-              unavailableVariableNames={unavailableVariableNames}
-              onChange={handleChange}
-              onCancel={hideEditModal}
-            />
-          </DialogContent>
-        </Dialog>
-      )}
+      <Dialog
+        open={isShowEditModal}
+        disablePointerDismissal
+        onOpenChange={(open) => {
+          if (!open) hideEditModal()
+        }}
+      >
+        <DialogContent className="w-93">
+          <InputField
+            nodeId={nodeId}
+            isEdit
+            payload={formInput}
+            unavailableVariableNames={unavailableVariableNames}
+            onChange={handleChange}
+            onCancel={hideEditModal}
+          />
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
 
-export default React.memo(HITLInputComponentUI)
+export default memo(HITLInputComponentUI)

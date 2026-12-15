@@ -150,6 +150,14 @@
     "mention": "أشار إليك {commenter_name} في تطبيق {app_name}.",
     "reply": "[link]افتح {application_title}[/link] للرد على التعليق."
   },
+  "log_export_ready": {
+    "subject": "تصدير السجلات جاهز",
+    "logo_alt": "شعار Dify",
+    "ready": "ملف CSV للسجلات جاهز للتنزيل.",
+    "app_ready": "ملف CSV لسجلات «{app_name}» جاهز للتنزيل.",
+    "button": "تنزيل CSV",
+    "expiration": "متاح حتى {expires_at}."
+  },
   "document_clean_notify": {
     "subject": "إشعار بتعطيل مستندات قاعدة المعرفة تلقائيًا في Dify",
     "logo_alt": "شعار Dify",

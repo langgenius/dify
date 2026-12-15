@@ -50,13 +50,10 @@ def find_roster_package_source(
     return (row[0], row[1]) if row is not None else None
 
 
-def get_app_backing_agent(
-    session: Session, *, tenant_id: str, app_id: str, prefer_latest: bool = False
-) -> Agent | None:
+def get_app_backing_agent(session: Session, *, tenant_id: str, app_id: str) -> Agent | None:
     """Read the tenant's non-archived roster Agent backing an App, or return None.
 
-    The legacy App Composer selects the newest created row when several
-    eligible Agents share the App ID. Its callers request that ordering.
+    The caller owns the session; the query does not change either record.
     """
     stmt = select(Agent).where(
         Agent.tenant_id == tenant_id,
@@ -65,9 +62,7 @@ def get_app_backing_agent(
         Agent.source.in_(APP_BACKED_AGENT_SOURCES),
         Agent.status != AgentStatus.ARCHIVED,
     )
-    if prefer_latest:
-        stmt = stmt.order_by(Agent.created_at.desc()).limit(1)
-    return session.scalar(stmt)
+    return session.scalar(stmt.limit(1))
 
 
 def get_roster_agent_app(

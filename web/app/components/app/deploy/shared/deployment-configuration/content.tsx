@@ -5,8 +5,8 @@ import type { DeploymentVersion } from '../../utils/version'
 import type { DeploymentConfigurationQueryState } from './use-deployment-configuration-queries'
 import type { DeploymentConfigurationValuesController } from './use-deployment-configuration-values'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getErrorMessage } from '@/utils/error-message'
 import { CredentialsSection } from './credentials-section'
 import { DeploymentPrecheckAlert } from './deployment-precheck-alert'
@@ -101,7 +101,11 @@ export function DeploymentConfigurationContent({
         aria-busy={isPrechecking || isLoadingDeploymentOptions}
         className="min-h-0 flex-1 overflow-y-auto"
       >
-        {isPrechecking && <LoadingPlaceholder className="py-8" />}
+        {isPrechecking && (
+          <div className="flex w-full items-center justify-center py-8">
+            <Spinner aria-label={tCommon(($) => $.loading)} />
+          </div>
+        )}
         {!isPrechecking && precheckError && (
           <div className={cn('py-4', horizontalPaddingClassName)}>
             <ConfigurationError
@@ -116,7 +120,11 @@ export function DeploymentConfigurationContent({
             <DeploymentPrecheckAlert nodes={unsupportedNodes} />
           </div>
         )}
-        {isLoadingDeploymentOptions && <LoadingPlaceholder className="py-8" />}
+        {isLoadingDeploymentOptions && (
+          <div className="flex w-full items-center justify-center py-8">
+            <Spinner aria-label={tCommon(($) => $.loading)} />
+          </div>
+        )}
         {!isLoadingDeploymentOptions && deploymentOptionsError && (
           <div className={cn('py-4', horizontalPaddingClassName)}>
             <ConfigurationError

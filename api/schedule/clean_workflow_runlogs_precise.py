@@ -4,7 +4,7 @@ import time
 from collections.abc import Sequence
 
 import click
-from sqlalchemy import delete, select
+from sqlalchemy import delete, exists, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import app
@@ -110,7 +110,11 @@ def _delete_batch(
     workflow_runs: Sequence[WorkflowRun],
     attempt_count: int,
 ) -> bool:
-    """Delete a single batch of workflow runs and all related data within a nested transaction."""
+    """Delete a single batch of workflow runs and all related data within a nested transaction.
+
+    A conversation and its variables are deleted only once none of its messages remain.
+    Returns False and rolls back the nested transaction when any deletion fails.
+    """
     try:
         with session.begin_nested():
             workflow_run_ids = [run.id for run in workflow_runs]
@@ -138,11 +142,19 @@ def _delete_batch(
                 session.execute(delete(Message).where(Message.workflow_run_id.in_(workflow_run_ids)))
 
             if conversation_id_list:
-                session.execute(
-                    delete(ConversationVariable).where(ConversationVariable.conversation_id.in_(conversation_id_list))
-                )
-
-                session.execute(delete(Conversation).where(Conversation.id.in_(conversation_id_list)))
+                empty_conversation_ids = session.scalars(
+                    select(Conversation.id).where(
+                        Conversation.id.in_(conversation_id_list),
+                        ~exists().where(Message.conversation_id == Conversation.id),
+                    )
+                ).all()
+                if empty_conversation_ids:
+                    session.execute(
+                        delete(ConversationVariable).where(
+                            ConversationVariable.conversation_id.in_(empty_conversation_ids)
+                        )
+                    )
+                    session.execute(delete(Conversation).where(Conversation.id.in_(empty_conversation_ids)))
 
             def _delete_node_executions(active_session: Session, runs: Sequence[WorkflowRun]) -> tuple[int, int]:
                 run_ids = [run.id for run in runs]

@@ -1,8 +1,9 @@
+import type { ReactElement } from 'react'
 import type { MetaData, PluginCategoryEnum } from '../../types'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { renderWithConfigurationModals as render } from '@/test/configuration-modals'
+import { renderWithConfigurationModals } from '@/test/configuration-modals'
 import { createDeferred } from '@/test/deferred'
 import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
 import Action from '../action'
@@ -38,9 +39,9 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/service/use-plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/use-plugins')>()),
-  useInvalidateInstalledPluginList: () => requests.invalidate,
+vi.mock('@/service/plugin-refresh', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/plugin-refresh')>()),
+  invalidateInstalledPluginList: requests.invalidate,
 }))
 
 type ActionProps = {
@@ -59,7 +60,7 @@ const createActionProps = (overrides: Partial<ActionProps> = {}): ActionProps =>
   author: 'test-author',
   pluginUniqueIdentifier: 'test-author/test-plugin@1.0.0',
   pluginName: 'test-plugin',
-  category: 'tool' as PluginCategoryEnum,
+  category: 'tool',
   isShowFetchNewVersion: false,
   isShowInfo: false,
   isShowDelete: true,
@@ -71,6 +72,9 @@ const createActionProps = (overrides: Partial<ActionProps> = {}): ActionProps =>
   },
   ...overrides,
 })
+
+const render = (ui: ReactElement) =>
+  renderWithConfigurationModals(ui, { features: { plugin_github_install_enabled: true } })
 
 const deleteButton = () => screen.getByRole('button', { name: 'plugin.action.delete' })
 const updateButton = () => screen.getByRole('button', { name: 'plugin.action.checkForUpdates' })
@@ -165,7 +169,7 @@ describe('installed plugin actions', () => {
     expect(requests.invalidate).not.toHaveBeenCalled()
     pending.resolve({ all_installed: true, task_id: '' })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(requests.invalidate).toHaveBeenCalledExactlyOnceWith('tool')
+    expect(requests.invalidate).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'tool')
   })
 
   it('falls back to plugin identity for incomplete repository metadata and reports an up-to-date version', async () => {

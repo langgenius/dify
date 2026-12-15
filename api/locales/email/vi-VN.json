@@ -150,6 +150,14 @@
     "mention": "{commenter_name} đã nhắc đến bạn trong {app_name}.",
     "reply": "[link]Mở {application_title}[/link] để trả lời bình luận."
   },
+  "log_export_ready": {
+    "subject": "Đã xuất nhật ký",
+    "logo_alt": "Biểu trưng Dify",
+    "ready": "Tệp CSV chứa nhật ký đã sẵn sàng để tải xuống.",
+    "app_ready": "Tệp CSV chứa nhật ký của ứng dụng “{app_name}” đã sẵn sàng để tải xuống.",
+    "button": "Tải xuống CSV",
+    "expiration": "Có thể tải xuống đến {expires_at}."
+  },
   "document_clean_notify": {
     "subject": "Thông báo tự động vô hiệu hóa tài liệu trong cơ sở tri thức Dify",
     "logo_alt": "Biểu trưng Dify",

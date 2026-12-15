@@ -22,6 +22,29 @@ from services.agent.agent_app_contracts import AgentReferencingWorkflow
 from services.agent.build_session_store import AgentDraftSummary
 
 
+def unique_roster_name(session: Session, *, tenant_id: str, requested: str) -> str:
+    """Choose the first unused import name within the caller's transaction.
+
+    Only active roster Agents in the target workspace reserve names. The write
+    transaction must still enforce the unique-name constraint at commit.
+    """
+    candidates = [requested]
+    for index in range(1, 100):
+        suffix = " import" if index == 1 else f" import {index}"
+        candidates.append(f"{requested[: 255 - len(suffix)]}{suffix}")
+    existing = set(
+        session.scalars(
+            select(Agent.name).where(
+                Agent.tenant_id == tenant_id,
+                Agent.scope == AgentScope.ROSTER,
+                Agent.status == AgentStatus.ACTIVE,
+                Agent.name.in_(candidates),
+            )
+        ).all()
+    )
+    return next(candidate for candidate in candidates if candidate not in existing)
+
+
 def find_agent_draft(
     session: Session,
     *,

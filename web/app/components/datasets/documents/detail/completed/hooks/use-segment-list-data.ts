@@ -7,7 +7,7 @@ import type { FileEntity } from '@/app/components/datasets/common/image-uploader
 import type { SegmentUpdater } from '@/models/datasets'
 import type { SegmentImportStatus } from '@/types/dataset'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -156,20 +156,20 @@ export const useSegmentListData = (
       refetchType: 'none',
     })
   }, [queryClient, segmentListPrefixKey])
+  const onResetList = useEffectEvent(() => {
+    clearSelection()
+    invalidSegmentList()
+  })
   const prevPathnameRef = useRef(pathname)
   // Reset list on pathname change
   useEffect(() => {
     if (prevPathnameRef.current === pathname) return
     prevPathnameRef.current = pathname
-    clearSelection()
-    invalidSegmentList()
+    onResetList()
   }, [pathname])
   // Reset list on import completion
   useEffect(() => {
-    if (importStatus === segmentImportStatus.completed) {
-      clearSelection()
-      invalidSegmentList()
-    }
+    if (importStatus === segmentImportStatus.completed) onResetList()
   }, [importStatus])
   const resetList = useCallback(() => {
     clearSelection()

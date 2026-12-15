@@ -41,23 +41,18 @@ function api() {
   }
 }
 
-async function setup({
-  waitForHeading = true,
-  ...options
-}: {
-  role?: 'owner' | 'normal'
-  timezone?: string
-  waitForHeading?: boolean
-} = {}) {
+async function setup(
+  options: {
+    role?: 'owner' | 'normal'
+    timezone?: string
+  } = {},
+) {
   const { queryClient, router, unmount } = await renderMonitoring(options)
   onTestFinished(async () => {
     await unmount()
     queryClient.clear()
   })
-  if (waitForHeading)
-    await expect
-      .element(page.getByRole('heading', { name: 'Monitoring', exact: true }))
-      .toBeVisible()
+  await expect.element(page.getByRole('heading', { name: 'Monitoring', exact: true })).toBeVisible()
   return router
 }
 async function openProvider() {

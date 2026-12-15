@@ -4,6 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import { asRecord, stringValue } from '../../model'
@@ -102,14 +103,13 @@ function SignedResultFile({
       <div className="flex items-center gap-2">
         <span aria-hidden className="i-ri-file-line size-5 shrink-0 text-text-tertiary" />
         {available ? (
-          <a
+          <TextLink
             href={url}
             target="_blank"
-            rel="noopener noreferrer"
-            className="min-w-0 flex-1 rounded-sm system-sm-medium wrap-anywhere text-text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-components-input-border-active"
+            className="min-w-0 flex-1 system-sm-medium wrap-anywhere"
           >
             {name}
-          </a>
+          </TextLink>
         ) : (
           <span className="min-w-0 flex-1 system-sm-medium wrap-anywhere">{name}</span>
         )}

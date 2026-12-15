@@ -201,10 +201,7 @@ class AgentTraceRunRetryApi(Resource):
     @console_ns.response(
         200, "Retry state for the same frozen destination", console_ns.models[TraceRunStatusResponse.__name__]
     )
-    @console_account_admission(
-        allowed_roles=_EDIT_ROLES,
-        rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
-    )
+    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())])
     def post(self, context: RequestContext, agent_id: UUID, message_id: UUID):
         return _retry(context, _agent_app_id(context, agent_id), "message", str(message_id))
 
@@ -242,8 +239,7 @@ class AppTraceRunRetryApi(Resource):
         200, "Retry state for the same frozen destination", console_ns.models[TraceRunStatusResponse.__name__]
     )
     @console_account_admission(
-        allowed_roles=_EDIT_ROLES,
-        rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())],
+        allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())]
     )
     def post(self, context: RequestContext, app_id: UUID, source_kind: str, source_id: UUID):
         return _retry(context, str(app_id), _source_kind_adapter.validate_python(source_kind), str(source_id))

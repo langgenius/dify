@@ -1,4 +1,4 @@
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import {
   Menu,
@@ -30,7 +30,7 @@ export default function LocaleMenu({
         render={
           <button
             type="button"
-            className="inline-flex min-w-0 items-center gap-1 rounded-lg p-2 system-sm-medium text-text-tertiary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="inline-flex min-w-0 items-center gap-1 rounded-lg p-2 system-sm-medium text-text-tertiary hover:bg-state-base-hover"
           />
         }
       >

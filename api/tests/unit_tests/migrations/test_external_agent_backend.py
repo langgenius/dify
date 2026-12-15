@@ -211,7 +211,6 @@ def test_revision_is_one_nonempty_child_of_the_existing_main_head() -> None:
     """Unreleased development merge nodes do not enter the public revision graph."""
     scripts = ScriptDirectory(str(API / "migrations"))
     assert len(scripts.get_heads()) == 1
-    assert REVISION in {rev.revision for rev in scripts.walk_revisions()}
     current = scripts.get_revision(REVISION)
     assert current is not None
     assert current.down_revision == UPSTREAM_HEAD

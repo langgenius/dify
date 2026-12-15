@@ -150,6 +150,14 @@
     "mention": "{commenter_name} ने {app_name} में आपका ज़िक्र किया है।",
     "reply": "टिप्पणी का जवाब देने के लिए [link]{application_title} खोलें[/link]।"
   },
+  "log_export_ready": {
+    "subject": "लॉग एक्सपोर्ट तैयार है",
+    "logo_alt": "Dify का लोगो",
+    "ready": "आपके लॉग की CSV फ़ाइल डाउनलोड के लिए तैयार है।",
+    "app_ready": "«{app_name}» के लॉग की CSV फ़ाइल डाउनलोड के लिए तैयार है।",
+    "button": "CSV डाउनलोड करें",
+    "expiration": "फ़ाइल {expires_at} तक उपलब्ध है।"
+  },
   "document_clean_notify": {
     "subject": "Dify ज्ञान आधार के दस्तावेज़ अपने आप निष्क्रिय होने की सूचना",
     "logo_alt": "Dify का लोगो",

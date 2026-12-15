@@ -65,8 +65,8 @@ it('reads native file bytes, uploads them to the public endpoint and accepts the
   const saved = screen.getByRole('status', { name: 'Uploaded image' })
   await expect.element(saved).toBeVisible()
   // Progress reaches 100 once the bytes are sent; the file id arrives with the response.
-  await expect.poll(() => JSON.parse(saved.element().textContent!).fileId).toBe('uploaded-image')
-  const result = JSON.parse(saved.element().textContent!)
+  await expect.poll(() => JSON.parse(saved.element().textContent).fileId).toBe('uploaded-image')
+  const result = JSON.parse(saved.element().textContent)
   expect(result).toMatchObject({
     fileId: 'uploaded-image',
     progress: 100,
@@ -88,7 +88,7 @@ it('reads native file bytes, uploads them to the public endpoint and accepts the
   await expect.element(input).toHaveValue('')
   uploadRoute().mockResolvedValueOnce({ id: 'uploaded-again' })
   await input.upload(file)
-  await expect.poll(() => JSON.parse(saved.element().textContent!).fileId).toBe('uploaded-again')
+  await expect.poll(() => JSON.parse(saved.element().textContent).fileId).toBe('uploaded-again')
   await expect.element(screen.getByLabelText('Image picker')).not.toBeVisible()
   await expect.element(screen.getByRole('button', { name: 'Choose another image' })).toBeVisible()
 })

@@ -1,6 +1,6 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -12,15 +12,15 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useInfiniteScroll } from 'ahooks'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
+import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import FeatureIcon from '@/app/components/header/account-setting/model-provider-page/model-selector/feature-icon'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -37,20 +37,22 @@ type ISelectDataSetProps = {
   onSelect: (dataSet: DatasetDetailWithPartialMembersResponse[]) => void
 }
 
-const SelectDataSet: FC<ISelectDataSetProps> = ({
-  isShow,
-  modal,
-  onClose,
-  selectedIds,
-  onSelect,
-}) => {
+const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelectDataSetProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'dataset'])
   const [selectedIdsInModal, setSelectedIdsInModal] = useState(() => selectedIds)
   const canSelectMulti = true
   const { formatIndexingTechniqueAndMethod } = useKnowledge()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canCreateDataset = hasPermission(workspacePermissionKeys, 'dataset.create_and_management')
-  const { data, isLoading, isFetchingNextPage, fetchNextPage, hasNextPage } = useInfiniteQuery(
+  const {
+    data,
+    isLoading,
+    isFetching,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+    hasNextPage,
+  } = useInfiniteQuery(
     consoleQuery.datasets.get.infiniteOptions({
       input: (page: number) => ({ query: { page } }),
       getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
@@ -72,23 +74,10 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
       (id) => datasetMap.get(id) || ({ id } as DatasetDetailWithPartialMembersResponse),
     )
   }, [datasetMap, selectedIdsInModal])
-  const hasNoData = !isLoading && datasets.length === 0
+  const hasLoadableNextPage = hasNextPage && !isFetchNextPageError
+  const hasNoData = !isLoading && datasets.length === 0 && !hasLoadableNextPage
 
   const listRef = useRef<HTMLDivElement>(null)
-  const isNoMore = hasNextPage === false
-
-  useInfiniteScroll(
-    async () => {
-      if (!hasNextPage || isFetchingNextPage) return { list: [] }
-      await fetchNextPage()
-      return { list: [] }
-    },
-    {
-      target: listRef,
-      isNoMore: () => isNoMore,
-      reloadDeps: [isNoMore, isFetchingNextPage],
-    },
-  )
 
   const toggleSelect = (dataSet: DatasetDetailWithPartialMembersResponse) => {
     setSelectedIdsInModal((prev) => {
@@ -137,14 +126,14 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
                 {t(($) => $['feature.dataSet.noDataSet'], { ns: 'appDebug' })}
               </span>
               {canCreateDataset && (
-                <Link href="/datasets/create" className="font-normal text-text-accent">
+                <TextLink render={<Link href="/datasets/create" />} className="font-normal">
                   {t(($) => $['feature.dataSet.toCreate'], { ns: 'appDebug' })}
-                </Link>
+                </TextLink>
               )}
             </div>
           )}
 
-          {datasets.length > 0 && (
+          {(datasets.length > 0 || hasLoadableNextPage) && (
             <>
               <div ref={listRef} className="max-h-71.5 space-y-1 overflow-y-auto">
                 {datasets.map((item) => (
@@ -153,7 +142,7 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
                     type="button"
                     disabled={!item.embedding_available}
                     className={cn(
-                      'flex h-10 w-full items-center rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg px-2 text-start shadow-xs outline-hidden hover:border-components-panel-border hover:bg-components-panel-on-panel-item-bg-hover hover:shadow-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+                      'flex h-10 w-full items-center rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg px-2 text-start shadow-xs outline-hidden hover:border-components-panel-border hover:bg-components-panel-on-panel-item-bg-hover hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                       selectedIdsInModal.includes(item.id) &&
                         'border-[1.5px] border-components-option-card-option-selected-border bg-state-accent-hover shadow-xs hover:border-components-option-card-option-selected-border hover:bg-state-accent-hover hover:shadow-xs',
                       !item.embedding_available &&
@@ -174,9 +163,9 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
                         {item.name}
                       </div>
                       {!item.embedding_available && (
-                        <span className="ms-1 shrink-0 rounded-md border border-divider-deep px-1 text-xs leading-4.5 font-normal text-text-tertiary">
+                        <Badge size="md" className="ms-1">
                           {t(($) => $.unavailable, { ns: 'dataset' })}
-                        </span>
+                        </Badge>
                       )}
                     </div>
                     {item.is_multimodal && (
@@ -185,23 +174,33 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
                       </div>
                     )}
                     {!!item.indexing_technique && (
-                      <Badge
-                        className="shrink-0"
-                        text={formatIndexingTechniqueAndMethod(
+                      <Badge>
+                        {formatIndexingTechniqueAndMethod(
                           item.indexing_technique,
                           item.retrieval_model_dict?.search_method,
                         )}
-                      />
+                      </Badge>
                     )}
                     {item.provider === 'external' && (
-                      <Badge
-                        className="shrink-0"
-                        text={t(($) => $.externalTag, { ns: 'dataset' })}
-                      />
+                      <Badge>{t(($) => $.externalTag, { ns: 'dataset' })}</Badge>
                     )}
                   </button>
                 ))}
-                {isFetchingNextPage && <LoadingPlaceholder />}
+                {isFetchingNextPage && (
+                  <div className="flex w-full items-center justify-center">
+                    <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
+                  </div>
+                )}
+                {hasLoadableNextPage && (
+                  <InfiniteScrollSentinel
+                    canLoadMore={!isFetching}
+                    onLoadMore={() => {
+                      void fetchNextPage({ cancelRefetch: false })
+                    }}
+                    preloadDistance={100}
+                    scrollContainerRef={listRef}
+                  />
+                )}
               </div>
             </>
           )}
@@ -215,7 +214,7 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
             <Button onClick={handleClose}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </Button>
-            <Button variant="primary" onClick={handleSelect} disabled={hasNoData}>
+            <Button variant="primary" onClick={handleSelect} disabled={datasets.length === 0}>
               {t(($) => $['operation.add'], { ns: 'common' })}
             </Button>
           </DialogFooter>
@@ -224,4 +223,4 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
     </Dialog>
   )
 }
-export default React.memo(SelectDataSet)
+export default memo(SelectDataSet)

@@ -1,5 +1,7 @@
 import contextlib
+import errno
 import logging
+import sys
 import uuid
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -10,6 +12,7 @@ from typing import Annotated, Any
 from celery import Task, shared_task
 from flask import current_app, json
 from pydantic import BaseModel, Discriminator, Field, Tag
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -60,10 +63,9 @@ from services.workflow.tool_credentials import requires_end_user_connections
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_test_execution import require_workflow_test_credentials
+from tasks.workflow_execution_contract import RESUME_APP_EXECUTION_TASK, WORKFLOW_BASED_APP_EXECUTION_QUEUE
 
 logger = logging.getLogger(__name__)
-
-WORKFLOW_BASED_APP_EXECUTION_QUEUE = "workflow_based_app_execution"
 
 
 class _UserType(StrEnum):
@@ -441,6 +443,34 @@ def _get_error_message(event: str | Mapping[str, Any] | BaseModel) -> str | None
     return message if isinstance(message, str) and message else None
 
 
+def _discard_publish_broken_pipe(exc: OSError | RedisConnectionError, previous: BaseException | None) -> bool:
+    """Release tracebacks for a direct EPIPE or one wrapped by plain Redis connection errors.
+
+    Redis can reconnect while handling an old pipe error. A more specific Redis error or
+    a different socket error explains that new failure and must propagate unchanged.
+    A fallback publish runs inside the original failure's handler. Its implicit context
+    must not turn that original failure into evidence of a broken Redis connection.
+    """
+    current: BaseException | None = exc
+    seen: set[int] = set()
+    chain: list[BaseException] = []
+    while current is not None and current is not previous and id(current) not in seen:
+        seen.add(id(current))
+        chain.append(current)
+        if isinstance(current, BrokenPipeError) or (isinstance(current, OSError) and current.errno == errno.EPIPE):
+            for error in chain:
+                error.__traceback__ = None
+            return True
+        if type(current) is not RedisConnectionError:
+            return False
+        current = (
+            current.__cause__
+            if current.__cause__ is not None
+            else (None if current.__suppress_context__ else current.__context__)
+        )
+    return False
+
+
 def _publish_streaming_response(
     response_stream: Iterable[str | Mapping[str, Any] | BaseModel],
     workflow_run_id: str | uuid.UUID,
@@ -455,11 +485,25 @@ def _publish_streaming_response(
     stream with a published message end, no workflow start, and no errors completes through an
     internal transport signal after all output is published. It must not invent a workflow run.
     Other streams require a workflow terminal event; missing terminals produce a failed fallback.
-    Iteration and publish errors also produce a fallback when possible, then propagate.
+    A broken pipe drops only that publication so the generator can still save the message.
+    Iteration and other publish errors produce a fallback when possible, then propagate.
     """
     normalized_workflow_run_id = str(workflow_run_id)
 
+    def _publish(payload: bytes) -> bool:
+        """Publish once, returning False only for a broken pipe. Propagate all other errors."""
+        previous = sys.exception()
+        try:
+            topic.publish(payload)
+        except (OSError, RedisConnectionError) as exc:
+            if not _discard_publish_broken_pipe(exc, previous):
+                raise
+            logger.warning("Broken pipe publishing stream event for workflow run %s", normalized_workflow_run_id)
+            return False
+        return True
+
     def _publish_failed_terminal_event(error_message: str, task_id: str, publish_started: bool) -> None:
+        """Attempt each missing lifecycle event once, even if the fallback start hits a broken pipe."""
         timestamp = to_timestamp(naive_utc_now())
         assert timestamp is not None
 
@@ -475,7 +519,7 @@ def _publish_streaming_response(
                     reason=started_reason,
                 ),
             )
-            topic.publish(
+            _publish(
                 json.dumps(
                     started_payload.model_dump(mode="json", fallback=str),
                     ensure_ascii=False,
@@ -501,7 +545,7 @@ def _publish_streaming_response(
                 files=[],
             ),
         )
-        topic.publish(json.dumps(finished_payload.model_dump(mode="json"), ensure_ascii=False).encode())
+        _publish(json.dumps(finished_payload.model_dump(mode="json"), ensure_ascii=False).encode())
 
     terminal_events = {"workflow_finished", "workflow_paused"}
     unexpected_stream_end_message = "Workflow stream ended without a terminal event"
@@ -509,7 +553,7 @@ def _publish_streaming_response(
     started_published = False
     terminal_published = False
     message_end_published = False
-    stream_failed = False
+    can_complete_direct_reply = app_mode == AppMode.ADVANCED_CHAT
     last_task_id = normalized_workflow_run_id
     stream_error_message: str | None = None
 
@@ -526,30 +570,26 @@ def _publish_streaming_response(
                 else:
                     payload = json.dumps(event, ensure_ascii=False, default=str)
             except (TypeError, ValueError):
-                stream_failed = True
+                can_complete_direct_reply = False
                 logger.exception("error while encoding event")
                 continue
 
-            topic.publish(payload.encode())
+            published = _publish(payload.encode())
 
+            # Even an undelivered workflow event rules out a direct reply.
             if event_name == "workflow_started":
-                started_published = True
+                can_complete_direct_reply = False
+                started_published = started_published or published
             elif event_name in terminal_events:
-                terminal_published = True
+                can_complete_direct_reply = False
+                terminal_published = terminal_published or published
             elif event_name == "message_end":
-                message_end_published = True
+                message_end_published = message_end_published or published
             elif event_name == "error":
-                stream_failed = True
+                can_complete_direct_reply = False
                 stream_error_message = _get_error_message(event) or stream_error_message
 
-        if (
-            app_mode == AppMode.ADVANCED_CHAT
-            and message_end_published
-            and not started_published
-            and not terminal_published
-            and not stream_failed
-        ):
-            topic.publish(STREAM_COMPLETE_SIGNAL)
+        if can_complete_direct_reply and message_end_published and _publish(STREAM_COMPLETE_SIGNAL):
             return
     except Exception as exc:
         if not terminal_published:
@@ -1044,7 +1084,7 @@ def _resume_workflow(
 @shared_task(
     bind=True,
     queue=WORKFLOW_BASED_APP_EXECUTION_QUEUE,
-    name="resume_app_execution",
+    name=RESUME_APP_EXECUTION_TASK,
     autoretry_for=(WorkflowTriggerPublicationError,),
     retry_backoff=True,
     max_retries=None,

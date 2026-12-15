@@ -20,8 +20,7 @@ export default function CreateWorkspaceLayout({ children }: { children: ReactNod
         <Header className="flex-wrap gap-4" />
         <main
           id={MAIN_CONTENT_ID}
-          tabIndex={-1}
-          className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-6 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset"
+          className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-6"
         >
           <div className="w-full max-w-105">{children}</div>
         </main>
