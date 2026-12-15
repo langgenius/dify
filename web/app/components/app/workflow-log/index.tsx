@@ -18,7 +18,7 @@ import {
   resolveLogTimePeriod,
   TIME_PERIOD_MAPPING,
 } from '@/features/logs/filters/log-time-range'
-import PageTitle from '@/features/logs/log-page-title'
+import { LogPageTitle } from '@/features/logs/log-page-title'
 import { LogPagination } from '@/features/logs/log-pagination'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
@@ -114,7 +114,7 @@ const Logs = ({ appDetail }: ILogsProps) => {
 
   return (
     <div className="flex h-full flex-col overflow-y-auto px-3 pt-3 lg:px-6">
-      <PageTitle
+      <LogPageTitle
         title={t(($) => $.title, { ns: 'appLog' })}
         description={t(($) => $.workflowSubtitle, { ns: 'appLog' })}
         learnMoreHref={docLink('/use-dify/monitor/logs')}

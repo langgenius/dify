@@ -26,7 +26,7 @@ import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
 import { isLogTimePeriodRestricted } from '@/features/logs/filters/log-time-range'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
-import PageTitle from '@/features/logs/log-page-title'
+import { LogPageTitle } from '@/features/logs/log-page-title'
 import { LogPagination } from '@/features/logs/log-pagination'
 import { useLogReadReceipts } from '@/features/logs/use-log-read-receipts'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
@@ -138,7 +138,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   return (
     <AgentDetailSectionSurface panelClassName="overflow-y-auto px-3 lg:px-6">
       <header className="shrink-0 pt-3 pb-2">
-        <PageTitle
+        <LogPageTitle
           title={title}
           description={t(($) => $['agentDetail.logs.description'])}
           learnMoreHref={docLink('/use-dify/monitor/logs')}

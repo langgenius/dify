@@ -15,7 +15,7 @@ import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-e
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import { resolveLogTimePeriod } from '@/features/logs/filters/log-time-range'
-import PageTitle from '@/features/logs/log-page-title'
+import { LogPageTitle } from '@/features/logs/log-page-title'
 import { LogPagination } from '@/features/logs/log-pagination'
 import { useLogReadReceipts } from '@/features/logs/use-log-read-receipts'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
@@ -141,7 +141,7 @@ const Logs = ({ appDetail }: ILogsProps) => {
 
   return (
     <div className="flex h-full flex-col overflow-y-auto px-3 pt-3 lg:px-6">
-      <PageTitle
+      <LogPageTitle
         title={t(($) => $.title, { ns: 'appLog' })}
         description={t(($) => $.description, { ns: 'appLog' })}
         learnMoreHref={docLink('/use-dify/monitor/logs')}
