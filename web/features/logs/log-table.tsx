@@ -102,7 +102,8 @@ type LogCellTextProps = {
 
 export function LogCellText({ value, className }: LogCellTextProps) {
   if (value == null || value === '') return <LogCellPlaceholder />
-  if (typeof value === 'number') return value
+  if (typeof value === 'number')
+    return className ? <span className={className}>{value}</span> : value
 
   return (
     <Tooltip onOpenChange={showOnlyWhenTruncated}>
