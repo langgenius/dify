@@ -40,7 +40,7 @@ from services.agent.roster_package_entities import PackageIcon
 from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import PreparedAppPackage
 from services.entities.app_list_entities import AppListMode
-from services.entities.dsl_entities import OLDER_DSL_VERSION_WARNING_CODE, ImportStatus
+from services.entities.dsl_entities import OLDER_DSL_VERSION_WARNING_CODE, DslImportWarning, ImportStatus
 from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.entities.site_dsl import SiteDsl
 from services.errors.app import AppImportListModeMismatchError, DraftChangedError, WorkflowNotFoundError
@@ -2010,3 +2010,35 @@ def test_import_app_explains_an_older_dsl_version(
     assert [warning.details for warning in result.warnings] == [
         {**details, "current_version": CURRENT_APP_DSL_VERSION} for details in expected_details
     ]
+
+
+def test_import_app_keeps_the_version_warning_beside_package_agent_warnings(
+    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+) -> None:
+    service = AppDslService(unbound_session)
+    monkeypatch.setattr(service, "_create_or_update_app", lambda **_kwargs: _app())
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowDraftVariableService.delete_app_workflow_variables",
+        lambda *_args, **_kwargs: None,
+    )
+    package = PreparedAppPackage(
+        archive=BytesIO(),
+        members={},
+        dsl="",
+        agents={},
+        agent_resources={},
+        workflow_tools=[],
+        icons=[PackageIcon(id="i_000001", path="i_000001.png", size=0, sha256="0" * 64)],
+    )
+    agent_warning = DslImportWarning(code="agent_tool_missing", path="agents.a", message="Tool missing.")
+    monkeypatch.setattr(package, "materialize_icons", lambda **_kwargs: None)
+    monkeypatch.setattr(package, "materialize_agents", lambda **_kwargs: ({}, [agent_warning]))
+    document = {"version": "0.1.0", "kind": "app", "app": {"name": "Old", "mode": "chat"}}
+
+    with package:
+        result = service.import_app(
+            account=_account(), import_mode="yaml-content", yaml_content=yaml.safe_dump(document), package=package
+        )
+
+    assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS, result.error
+    assert [warning.code for warning in result.warnings] == [OLDER_DSL_VERSION_WARNING_CODE, "agent_tool_missing"]

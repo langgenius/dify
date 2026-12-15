@@ -887,6 +887,31 @@ class TestWorkflowEntryCases:
             assert variable is not None
             assert variable.value == [3, 1]
 
+        def test_single_step_reports_a_variable_without_a_source_as_missing(self):
+            # A Code node variable with no source picked yet maps to an empty selector.
+            workflow = _single_node_workflow(
+                {
+                    "title": "Code",
+                    "type": "code",
+                    "variables": [{"variable": "arg1", "value_selector": []}],
+                    "code_language": CodeLanguage.PYTHON3,
+                    "code": "def main(arg1):\n    return {}",
+                    "outputs": {},
+                }
+            )
+
+            with pytest.raises(ValueError, match=re.escape("Variable key node.arg1 not found in user inputs.")):
+                WorkflowEntry.single_step_run(
+                    workflow=workflow,
+                    node_id="node",
+                    user_id="user",
+                    user_inputs={},
+                    variable_pool=VariablePool(),
+                    knowledge_retrieval=make_knowledge_retriever(),
+                    execution_driver=None,
+                    reject_unread_inputs=True,
+                )
+
         def test_single_step_rejects_environment_variable_inputs(self):
             with pytest.raises(ValueError, match=re.escape("does not read inputs ['#env.API#']. It reads: []")):
                 WorkflowEntry.single_step_run(
