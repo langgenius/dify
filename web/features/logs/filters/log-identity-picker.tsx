@@ -161,7 +161,9 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
         variant={variant}
         label={label}
         placeholder={variant === 'field' ? t(($) => $['filter.identitiesAll']) : label}
-        icon="i-ri-user-line"
+        leftIcon={
+          <span className="i-ri-user-line size-4 shrink-0 text-text-tertiary" aria-hidden />
+        }
         searchLabel={t(($) => $['operation.search'], { ns: 'common' })}
         searchPlaceholder={t(($) => $['filter.identitySearchPlaceholder'])}
         value={value}

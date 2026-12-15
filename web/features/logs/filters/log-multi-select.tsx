@@ -24,7 +24,7 @@ export function LogMultiSelectContent<Value>({
   variant,
   label,
   placeholder,
-  icon,
+  leftIcon,
   searchLabel,
   searchPlaceholder,
   value,
@@ -36,7 +36,7 @@ export function LogMultiSelectContent<Value>({
   variant: 'toolbar' | 'field'
   label: string
   placeholder: string
-  icon: string
+  leftIcon: ReactNode
   searchLabel: string
   searchPlaceholder: string
   value: Value[]
@@ -118,9 +118,7 @@ export function LogMultiSelectContent<Value>({
                   : 'px-2',
             )}
           >
-            {!isField && (
-              <span className={cn(icon, 'size-4 shrink-0 text-text-tertiary')} aria-hidden />
-            )}
+            {!isField && leftIcon}
             <span title={singleLabel} className="min-w-0 grow truncate">
               {summary}
             </span>

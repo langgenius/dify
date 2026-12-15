@@ -97,7 +97,9 @@ export function AgentLogSourcePicker({
         variant={showLabel ? 'field' : 'toolbar'}
         label={label}
         placeholder={placeholder}
-        icon="i-ri-apps-2-line"
+        leftIcon={
+          <span className="i-ri-apps-2-line size-4 shrink-0 text-text-tertiary" aria-hidden />
+        }
         searchLabel={t(($) => $['agentDetail.logs.filters.source.searchLabel'])}
         searchPlaceholder={t(($) => $['agentDetail.logs.filters.source.searchPlaceholder'])}
         value={value}
