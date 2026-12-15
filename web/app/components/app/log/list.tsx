@@ -186,7 +186,11 @@ const ConversationList = ({
                       value={leftValue}
                       fallbackId={log.id}
                       render={<DialogTrigger onClick={() => handleRowClick(log)} />}
-                      className={'annotated' in log && log.annotated ? 'bg-orange-100' : undefined}
+                      className={
+                        'annotated' in log && log.annotated
+                          ? 'bg-state-warning-hover-alt'
+                          : undefined
+                      }
                     />
                   </td>
                   <td translate="no">
@@ -202,7 +206,7 @@ const ConversationList = ({
                   <td>
                     {annotation ? (
                       <div className="flex items-center gap-1">
-                        <LogCellText value={rightValue} className="bg-orange-100" />
+                        <LogCellText value={rightValue} className="bg-state-warning-hover-alt" />
                         <Infotip>
                           <InfotipTrigger iconVariant="information" aria-label={annotatedLabel} />
                           <InfotipContent aria-label={annotatedLabel}>
