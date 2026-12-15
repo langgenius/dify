@@ -4007,6 +4007,14 @@ Enum representing the deployment edition of the platform.
 | user_code | string |  | Yes |
 | verification_uri | string |  | Yes |
 
+#### DeviceFlowError
+
+Device-flow error codes: the RFC 8628 ones plus Dify's own.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DeviceFlowError | string | Device-flow error codes: the RFC 8628 ones plus Dify's own. |  |
+
 #### DeviceFlowErrorResponse
 
 RFC 8628-style device-flow error. These routes keep the OAuth ``{"error": code}`` shape
@@ -4014,7 +4022,7 @@ instead of ``ErrorBody`` because device clients parse it.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| error | string, <br>**Available values:** "access_denied", "already_resolved", "approval_outcome_unknown", "approval_superseded", "approve_in_progress", "authorization_pending", "expired_or_unknown", "expired_token", "slow_down", "state_lost", "unsupported_client" | *Enum:* `"access_denied"`, `"already_resolved"`, `"approval_outcome_unknown"`, `"approval_superseded"`, `"approve_in_progress"`, `"authorization_pending"`, `"expired_or_unknown"`, `"expired_token"`, `"slow_down"`, `"state_lost"`, `"unsupported_client"` | Yes |
+| error | [DeviceFlowError](#deviceflowerror) |  | Yes |
 
 #### DeviceLookupQuery
 

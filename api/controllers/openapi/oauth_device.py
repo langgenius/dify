@@ -19,6 +19,7 @@ from controllers.openapi import openapi_ns
 from controllers.openapi._models import (
     DeviceCodeRequest,
     DeviceCodeResponse,
+    DeviceFlowError,
     DeviceFlowErrorResponse,
     DeviceLookupQuery,
     DeviceLookupResponse,
@@ -67,30 +68,30 @@ def _validate_query[M: BaseModel](model: type[M]) -> M:
         raise BadRequest(str(error)) from error
 
 
-def _error_response(error: OAuthDeviceError) -> tuple[dict[str, str], int]:
+def _error_response(error: OAuthDeviceError) -> tuple[dict[str, DeviceFlowError], int]:
     match error:
         case UnsupportedClientError():
-            return {"error": "unsupported_client"}, HTTPStatus.BAD_REQUEST
+            return {"error": DeviceFlowError.UNSUPPORTED_CLIENT}, HTTPStatus.BAD_REQUEST
         case PollTooFastError():
-            return {"error": "slow_down"}, HTTPStatus.BAD_REQUEST
+            return {"error": DeviceFlowError.SLOW_DOWN}, HTTPStatus.BAD_REQUEST
         case ExpiredTokenError():
-            return {"error": "expired_token"}, HTTPStatus.BAD_REQUEST
+            return {"error": DeviceFlowError.EXPIRED_TOKEN}, HTTPStatus.BAD_REQUEST
         case AuthorizationPendingError():
-            return {"error": "authorization_pending"}, HTTPStatus.BAD_REQUEST
+            return {"error": DeviceFlowError.AUTHORIZATION_PENDING}, HTTPStatus.BAD_REQUEST
         case AccessDeniedError():
-            return {"error": "access_denied"}, HTTPStatus.BAD_REQUEST
+            return {"error": DeviceFlowError.ACCESS_DENIED}, HTTPStatus.BAD_REQUEST
         case ApprovalSupersededError():
-            return {"error": "approval_superseded"}, HTTPStatus.BAD_REQUEST
+            return {"error": DeviceFlowError.APPROVAL_SUPERSEDED}, HTTPStatus.BAD_REQUEST
         case ExpiredOrUnknownError():
-            return {"error": "expired_or_unknown"}, HTTPStatus.NOT_FOUND
+            return {"error": DeviceFlowError.EXPIRED_OR_UNKNOWN}, HTTPStatus.NOT_FOUND
         case AlreadyResolvedError():
-            return {"error": "already_resolved"}, HTTPStatus.CONFLICT
+            return {"error": DeviceFlowError.ALREADY_RESOLVED}, HTTPStatus.CONFLICT
         case ApprovalInProgressError():
-            return {"error": "approve_in_progress"}, HTTPStatus.CONFLICT
+            return {"error": DeviceFlowError.APPROVE_IN_PROGRESS}, HTTPStatus.CONFLICT
         case ApprovalOutcomeUnknownError():
-            return {"error": "approval_outcome_unknown"}, HTTPStatus.SERVICE_UNAVAILABLE
+            return {"error": DeviceFlowError.APPROVAL_OUTCOME_UNKNOWN}, HTTPStatus.SERVICE_UNAVAILABLE
         case DeviceStateLostError():
-            return {"error": "state_lost"}, HTTPStatus.CONFLICT
+            return {"error": DeviceFlowError.STATE_LOST}, HTTPStatus.CONFLICT
     raise RuntimeError(f"unmapped OAuth device error: {type(error).__name__}")
 
 

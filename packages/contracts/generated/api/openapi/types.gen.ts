@@ -600,19 +600,21 @@ export type DeviceCodeResponse = {
   verification_uri: string
 }
 
+export type DeviceFlowError =
+  | 'access_denied'
+  | 'already_resolved'
+  | 'approval_outcome_unknown'
+  | 'approval_superseded'
+  | 'approve_in_progress'
+  | 'authorization_pending'
+  | 'expired_or_unknown'
+  | 'expired_token'
+  | 'slow_down'
+  | 'state_lost'
+  | 'unsupported_client'
+
 export type DeviceFlowErrorResponse = {
-  error:
-    | 'access_denied'
-    | 'already_resolved'
-    | 'approval_outcome_unknown'
-    | 'approval_superseded'
-    | 'approve_in_progress'
-    | 'authorization_pending'
-    | 'expired_or_unknown'
-    | 'expired_token'
-    | 'slow_down'
-    | 'state_lost'
-    | 'unsupported_client'
+  error: DeviceFlowError
 }
 
 export type DeviceLookupQuery = {
