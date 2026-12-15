@@ -29,6 +29,7 @@ import {
   LogTableRow,
 } from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
+import { logDetailTriggerProps } from '@/features/logs/log-table-utils'
 import useTimestamp from '@/hooks/use-timestamp'
 import DetailPanel from './detail'
 import { getWorkflowLogIdentity } from './log-filters'
@@ -117,7 +118,7 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
                 <LogTableRow key={log.id} selected={currentLog?.id === log.id}>
                   <td className="whitespace-nowrap">
                     <DrawerTrigger
-                      data-log-detail-trigger
+                      {...logDetailTriggerProps}
                       className="w-full rounded-sm text-start"
                       onClick={() => {
                         setCurrentLog(log)

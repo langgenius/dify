@@ -11,6 +11,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useLayoutEffect, useRef } from 'react'
+import { logDetailTriggerProps, logDetailTriggerSelector } from './log-table-utils'
 
 type LogTableProps = {
   label: string
@@ -129,7 +130,7 @@ export function LogTitleButton({ value, fallbackId, render, className }: LogTitl
   return (
     <Tooltip disabled={missing} onOpenChange={showOnlyWhenTruncated}>
       <TooltipTrigger
-        data-log-detail-trigger
+        {...logDetailTriggerProps}
         render={render}
         className={cn(
           'block w-full truncate rounded-sm text-start system-sm-medium text-text-secondary',
@@ -174,7 +175,7 @@ export function LogTableRow({ selected, unreadLabel, children }: LogTableRowProp
         )
           return
         // Let the overlay trigger handle row clicks so it can restore focus on close.
-        currentTarget.querySelector<HTMLButtonElement>('button[data-log-detail-trigger]')?.click()
+        currentTarget.querySelector<HTMLButtonElement>(logDetailTriggerSelector)?.click()
       }}
     >
       <td className="p-0">
