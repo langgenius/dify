@@ -9,17 +9,21 @@ from sqlalchemy.orm import Session, sessionmaker
 from clients.agent_backend.factory import create_home_snapshot_client, create_workspace_client
 from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
 from configs import dify_config
+from core.helper.encrypter import encrypt_token
 from core.tools.signature import get_signed_file_uri_for_plugin
 from core.tools.tool_engine import ToolEngine
 from enums import CloudPlan, DeploymentEdition
 from graphon.model_runtime.entities.model_entities import ModelType
+from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from models.model import AppMode
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_config_repository import AgentConfigRepository
+from repositories.agent.agent_difyctl_pat_repository import AgentDifyctlPatRepository
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
+from repositories.agent.agent_sandbox_usage_repository import AgentSandboxUsageRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.file.tool_file_repository import ToolFileRepository
@@ -45,6 +49,7 @@ from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.config_assets_store import AgentConfigFileReader
 from services.agent.config_service import AgentConfigService
 from services.agent.console_runtime import AgentConsoleRuntime
+from services.agent.difyctl_pat_service import AgentDifyctlPatService, PersonalAccessTokenIssuer
 from services.agent.file_request_service import AgentFileRequestService
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.invite_options_store import AgentInviteOptionsStore
@@ -57,6 +62,7 @@ from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.resource_collection_store import AgentResourceCollectionStore
 from services.agent.retirement_service import WorkflowAgentRetirementService
+from services.agent.runtime_usage_service import SandboxUsageService
 from services.agent.sandbox_file_gateway import AgentSandboxFileGateway, create_sandbox_client
 from services.agent.sandbox_service import AgentAppSandboxService
 from services.agent.tool_inner_service import AgentToolInnerService
@@ -324,6 +330,16 @@ def build_agent_tool_inner_service(
     )
 
 
+def build_agent_sandbox_usage_service(*, database_client: sessionmaker[Session]) -> SandboxUsageService:
+    """Wire the configured metering scope to a store over the application database."""
+    return SandboxUsageService(
+        store=AgentSandboxUsageRepository(session_factory=database_client, now=naive_utc_now),
+        enabled=dify_config.AGENT_SANDBOX_METERING_ENABLED,
+        project_id=dify_config.AGENT_SANDBOX_METERING_PROJECT_ID,
+        start_at=dify_config.AGENT_SANDBOX_METERING_START_AT,
+    )
+
+
 def build_agent_version_service(*, database_client: sessionmaker[Session]) -> AgentVersionService:
     """Wire roster version history with tenant-scoped storage and Cloud plan checks."""
     return AgentVersionService(
@@ -347,3 +363,16 @@ def build_agent_invite_options_service(
 def build_agent_observability(*, database_client: sessionmaker[Session]) -> AgentObservability:
     """Wire Agent runtime observability for both roster and workflow-only Agents."""
     return SQLAlchemyAgentObservabilityRepository(session_factory=database_client)
+
+
+def build_agent_difyctl_pat_service(
+    *,
+    database_client: sessionmaker[Session],
+    personal_access_tokens: PersonalAccessTokenIssuer,
+) -> AgentDifyctlPatService:
+    """Wire managed ``difyctl`` PAT lifecycle to tenant-scoped storage, PAT issuance, and token encryption."""
+    return AgentDifyctlPatService(
+        store=AgentDifyctlPatRepository(session_factory=database_client, now=naive_utc_now),
+        personal_access_tokens=personal_access_tokens,
+        encrypt_token=encrypt_token,
+    )

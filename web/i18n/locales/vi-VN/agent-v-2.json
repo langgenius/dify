@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} lần gọi / lần chạy",
   "toolCallLimit.title": "Giới hạn gọi mỗi lần chạy",
   "toolCallLimit.used_one": "Đã dùng {{used}} / {{limit}} lần gọi",
-  "toolCallLimit.used_other": "Đã dùng {{used}} / {{limit}} lần gọi"
+  "toolCallLimit.used_other": "Đã dùng {{used}} / {{limit}} lần gọi",
+  "toolCalls.cancelled": "Lệnh gọi công cụ đã bị hủy trước khi trả về kết quả.",
+  "toolCalls.cancelledWithUsage_one": "Lệnh gọi công cụ đã bị hủy trước khi trả về kết quả. Đã dùng {{used}}/{{limit}} lệnh gọi trong lần chạy này.",
+  "toolCalls.cancelledWithUsage_other": "Lệnh gọi công cụ đã bị hủy trước khi trả về kết quả. Đã dùng {{used}}/{{limit}} lệnh gọi trong lần chạy này.",
+  "toolCalls.duplicate": "Lệnh gọi công cụ bị trùng lặp. Yêu cầu này không được thực thi.",
+  "toolCalls.notExecutedCount_one": "{{count}} chưa thực thi",
+  "toolCalls.notExecutedCount_other": "{{count}} chưa thực thi",
+  "toolCalls.notSaved": "Quá lớn để lưu.",
+  "toolCalls.partialHistory": "Chỉ một phần lịch sử lệnh gọi công cụ được lưu.",
+  "toolCalls.stopUnconfirmed": "Dừng chưa xác nhận",
+  "toolCalls.title": "Lệnh gọi công cụ",
+  "toolCalls.usedInRun_one": "Đã dùng {{used}}/{{limit}} lệnh gọi trong lần chạy này",
+  "toolCalls.usedInRun_other": "Đã dùng {{used}}/{{limit}} lệnh gọi trong lần chạy này"
 }

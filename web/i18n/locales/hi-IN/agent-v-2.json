@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} कॉल / रन",
   "toolCallLimit.title": "प्रति रन कॉल सीमा",
   "toolCallLimit.used_one": "{{limit}} में से {{used}} कॉल उपयोग हुई",
-  "toolCallLimit.used_other": "{{limit}} में से {{used}} कॉल उपयोग हुईं"
+  "toolCallLimit.used_other": "{{limit}} में से {{used}} कॉल उपयोग हुईं",
+  "toolCalls.cancelled": "परिणाम लौटने से पहले टूल कॉल रद्द कर दी गई।",
+  "toolCalls.cancelledWithUsage_one": "परिणाम लौटने से पहले टूल कॉल रद्द कर दी गई। इस रन में {{limit}} में से {{used}} कॉल उपयोग हुई।",
+  "toolCalls.cancelledWithUsage_other": "परिणाम लौटने से पहले टूल कॉल रद्द कर दी गई। इस रन में {{limit}} में से {{used}} कॉल उपयोग हुईं।",
+  "toolCalls.duplicate": "डुप्लिकेट टूल कॉल। यह अनुरोध निष्पादित नहीं हुआ।",
+  "toolCalls.notExecutedCount_one": "{{count}} निष्पादित नहीं",
+  "toolCalls.notExecutedCount_other": "{{count}} निष्पादित नहीं",
+  "toolCalls.notSaved": "सहेजने के लिए बहुत बड़ा।",
+  "toolCalls.partialHistory": "टूल कॉल इतिहास का केवल एक हिस्सा सहेजा गया।",
+  "toolCalls.stopUnconfirmed": "रोक की पुष्टि नहीं हुई",
+  "toolCalls.title": "टूल कॉल",
+  "toolCalls.usedInRun_one": "इस रन में {{limit}} में से {{used}} कॉल उपयोग हुई",
+  "toolCalls.usedInRun_other": "इस रन में {{limit}} में से {{used}} कॉल उपयोग हुईं"
 }

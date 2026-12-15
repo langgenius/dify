@@ -52,6 +52,7 @@ it('keeps a reopened GitHub update and its automatic fold independent of the bac
   await render(
     <>
       <button
+        type="button"
         onClick={() =>
           handle.openWithPayload({
             category: PluginCategoryEnum.model,

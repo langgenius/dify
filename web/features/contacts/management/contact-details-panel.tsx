@@ -334,7 +334,7 @@ function ImBindingEditor({
                       : t(($) => $['imBinding.select'])}
                   </span>
                 )}
-                <ComboboxIcon className="text-text-quaternary" />
+                <ComboboxIcon />
               </ComboboxTrigger>
               <ComboboxPortal>
                 <ComboboxPositioner>

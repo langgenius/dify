@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} ครั้ง / การรัน",
   "toolCallLimit.title": "ขีดจำกัดการเรียกต่อการรัน",
   "toolCallLimit.used_one": "ใช้แล้ว {{used}} จาก {{limit}} ครั้ง",
-  "toolCallLimit.used_other": "ใช้แล้ว {{used}} จาก {{limit}} ครั้ง"
+  "toolCallLimit.used_other": "ใช้แล้ว {{used}} จาก {{limit}} ครั้ง",
+  "toolCalls.cancelled": "การเรียกใช้เครื่องมือถูกยกเลิกก่อนที่ผลลัพธ์จะกลับมา",
+  "toolCalls.cancelledWithUsage_one": "การเรียกใช้เครื่องมือถูกยกเลิกก่อนที่ผลลัพธ์จะกลับมา ใช้ไป {{used}} จาก {{limit}} ครั้งในการรันนี้",
+  "toolCalls.cancelledWithUsage_other": "การเรียกใช้เครื่องมือถูกยกเลิกก่อนที่ผลลัพธ์จะกลับมา ใช้ไป {{used}} จาก {{limit}} ครั้งในการรันนี้",
+  "toolCalls.duplicate": "การเรียกใช้เครื่องมือซ้ำ คำขอนี้ไม่ได้ดำเนินการ",
+  "toolCalls.notExecutedCount_one": "ไม่ได้ดำเนินการ {{count}} รายการ",
+  "toolCalls.notExecutedCount_other": "ไม่ได้ดำเนินการ {{count}} รายการ",
+  "toolCalls.notSaved": "มีขนาดใหญ่เกินกว่าจะบันทึกได้",
+  "toolCalls.partialHistory": "บันทึกประวัติการเรียกใช้เครื่องมือไว้เพียงบางส่วน",
+  "toolCalls.stopUnconfirmed": "ยังไม่ยืนยันการหยุด",
+  "toolCalls.title": "การเรียกใช้เครื่องมือ",
+  "toolCalls.usedInRun_one": "ใช้ไป {{used}} จาก {{limit}} ครั้งในการรันนี้",
+  "toolCalls.usedInRun_other": "ใช้ไป {{used}} จาก {{limit}} ครั้งในการรันนี้"
 }

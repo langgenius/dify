@@ -3,11 +3,12 @@
 import logging
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from threading import Event, Thread
 from typing import Protocol, Self, TextIO
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -153,6 +154,38 @@ WorkflowLogExportTask = LogExportTask[WorkflowLogExportFilters]
 AgentLogExportTask = LogExportTask[AgentLogExportFilters]
 
 
+@dataclass(frozen=True, slots=True)
+class LogExportResult:
+    """The requester's live, undismissed terminal export, without log data or identity filters."""
+
+    kind: LogExportKind
+    app_id: str
+    task_id: str
+    status: LogExportStatus
+    expires_at: datetime
+    start: datetime | None
+    end: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class LogExportResultPage:
+    """A bounded page of candidate results and an account-scoped active-task indicator."""
+
+    results: tuple[LogExportResult, ...]
+    has_active: bool
+    next_offset: int | None
+
+
+class LogExportResults(Protocol):
+    def list_page(self, *, tenant_id: str, requested_by: str, offset: int) -> LogExportResultPage:
+        """Read only the requester's tasks; callers must authorize each target before disclosure."""
+        ...
+
+    def dismiss(self, *, tenant_id: str, requested_by: str, kind: LogExportKind, app_id: str, task_id: str) -> None:
+        """Idempotently consume a terminal result without changing its download or mail state."""
+        ...
+
+
 def open_ready_log_export_csv[FiltersT](
     task: LogExportTask[FiltersT], *, open_csv: OpenLogExportFile, filename: str
 ) -> LogExportDownload:
@@ -167,8 +200,12 @@ def open_ready_log_export_csv[FiltersT](
 
 
 class LogExportTaskStore[FiltersT](Protocol):
-    def save(self, task: LogExportTask[FiltersT]) -> bool:
-        """Atomically admit a pending task once and return whether it is at the workspace queue head."""
+    def save(self, task: LogExportTask[FiltersT], *, retry_of: str | None = None) -> bool:
+        """Atomically admit a pending task once and return whether it is at the workspace queue head.
+
+        For a retry, require the original failed task to still belong to this requester and
+        consume its result in the same write that admits the new task.
+        """
         ...
 
     def cancel(self, task: LogExportTask[FiltersT]) -> LogExportTask[FiltersT]:
@@ -270,6 +307,26 @@ class LogExportTaskService[FiltersT: ConsoleConversationLogFilters | WorkflowLog
         """Read the admitted requester's latest live task in the target scope, if available."""
         return self._tasks.get_latest(tenant_id=tenant_id, app_id=app_id, requested_by=requested_by)
 
+    def retry_task(self, *, tenant_id: str, app_id: str, requested_by: str, task_id: str) -> LogExportTask[FiltersT]:
+        """Retry the requester's failed task using its original normalized filters.
+
+        The derived ID makes a repeated request (including from another tab) the same
+        submission, even if the new task has already reached a terminal state.
+        """
+        original = self.get_task(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+        if original.requested_by != requested_by or original.status is not LogExportStatus.FAILED:
+            raise LogExportTaskNotFoundError()
+        task = self._task_type.pending(
+            tenant_id=tenant_id,
+            app_id=app_id,
+            requested_by=requested_by,
+            filters=original.filters,
+            identity_labels=original.identity_labels,
+            estimated_rows=original.estimated_rows,
+        ).model_copy(update={"task_id": str(uuid5(UUID(task_id), "log-export-retry"))})
+        save_and_dispatch_log_export_task(task, tasks=self._tasks, dispatch=self._dispatch, retry_of=task_id)
+        return self.get_task(tenant_id=tenant_id, app_id=app_id, task_id=task.task_id)
+
     def cancel_task(self, *, tenant_id: str, app_id: str, requested_by: str, task_id: str) -> LogExportTask[FiltersT]:
         """Cancel the requester's pending task in the admitted scope and wake the workspace queue."""
         task = self.get_task(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
@@ -298,9 +355,10 @@ def save_and_dispatch_log_export_task[FiltersT](
     *,
     tasks: LogExportTaskStore[FiltersT],
     dispatch: Callable[[str], None],
+    retry_of: str | None = None,
 ) -> None:
     """Save the delivery intent; wake the worker immediately when this task is first in line."""
-    if tasks.save(task):
+    if tasks.save(task, retry_of=retry_of):
         dispatch(task.tenant_id)
 
 

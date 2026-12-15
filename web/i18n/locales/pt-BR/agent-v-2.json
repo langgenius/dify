@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} chamadas / execução",
   "toolCallLimit.title": "Limite de chamadas por execução",
   "toolCallLimit.used_one": "{{used}} de {{limit}} chamada utilizada",
-  "toolCallLimit.used_other": "{{used}} de {{limit}} chamadas utilizadas"
+  "toolCallLimit.used_other": "{{used}} de {{limit}} chamadas utilizadas",
+  "toolCalls.cancelled": "A chamada da ferramenta foi cancelada antes de retornar o resultado.",
+  "toolCalls.cancelledWithUsage_one": "A chamada da ferramenta foi cancelada antes de retornar o resultado. {{used}} de {{limit}} chamada usada nesta execução.",
+  "toolCalls.cancelledWithUsage_other": "A chamada da ferramenta foi cancelada antes de retornar o resultado. {{used}} de {{limit}} chamadas usadas nesta execução.",
+  "toolCalls.duplicate": "Chamada de ferramenta duplicada. Esta solicitação não foi executada.",
+  "toolCalls.notExecutedCount_one": "{{count}} não executada",
+  "toolCalls.notExecutedCount_other": "{{count}} não executadas",
+  "toolCalls.notSaved": "Grande demais para ser salvo.",
+  "toolCalls.partialHistory": "Apenas parte do histórico de chamadas de ferramentas foi salva.",
+  "toolCalls.stopUnconfirmed": "Parada não confirmada",
+  "toolCalls.title": "Chamadas de ferramentas",
+  "toolCalls.usedInRun_one": "{{used}} de {{limit}} chamada usada nesta execução",
+  "toolCalls.usedInRun_other": "{{used}} de {{limit}} chamadas usadas nesta execução"
 }

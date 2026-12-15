@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} فراخوانی / اجرا",
   "toolCallLimit.title": "محدودیت فراخوانی در هر اجرا",
   "toolCallLimit.used_one": "{{used}} از {{limit}} فراخوانی استفاده شده",
-  "toolCallLimit.used_other": "{{used}} از {{limit}} فراخوانی استفاده شده"
+  "toolCallLimit.used_other": "{{used}} از {{limit}} فراخوانی استفاده شده",
+  "toolCalls.cancelled": "فراخوانی ابزار پیش از بازگشت نتیجه لغو شد.",
+  "toolCalls.cancelledWithUsage_one": "فراخوانی ابزار پیش از بازگشت نتیجه لغو شد. {{used}} از {{limit}} فراخوانی در این اجرا استفاده شد.",
+  "toolCalls.cancelledWithUsage_other": "فراخوانی ابزار پیش از بازگشت نتیجه لغو شد. {{used}} از {{limit}} فراخوانی در این اجرا استفاده شد.",
+  "toolCalls.duplicate": "فراخوانی تکراری ابزار. این درخواست اجرا نشد.",
+  "toolCalls.notExecutedCount_one": "{{count}} اجرا نشد",
+  "toolCalls.notExecutedCount_other": "{{count}} اجرا نشد",
+  "toolCalls.notSaved": "برای ذخیره بیش از حد بزرگ است.",
+  "toolCalls.partialHistory": "فقط بخشی از تاریخچه فراخوانی ابزار ذخیره شد.",
+  "toolCalls.stopUnconfirmed": "توقف تأیید نشده",
+  "toolCalls.title": "فراخوانی‌های ابزار",
+  "toolCalls.usedInRun_one": "{{used}} از {{limit}} فراخوانی در این اجرا استفاده شد",
+  "toolCalls.usedInRun_other": "{{used}} از {{limit}} فراخوانی در این اجرا استفاده شد"
 }

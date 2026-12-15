@@ -127,7 +127,7 @@ export type GetFilesUploadResponse = GetFilesUploadResponses[keyof GetFilesUploa
 export type PostFilesUploadData = {
   body: {
     file: Blob | File
-    source?: 'datasets'
+    source?: 'datasets' | 'knowledge_pipeline'
   }
   path?: never
   query?: never

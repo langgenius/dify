@@ -33,6 +33,7 @@ import {
   SegmentedControlDivider,
   SegmentedControlItem,
 } from '@langgenius/dify-ui/segmented-control'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import {
   skipToken,
   useInfiniteQuery,
@@ -44,7 +45,6 @@ import { parseAsString, parseAsStringLiteral, useQueryState, useQueryStates } fr
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SearchInput } from '@/app/components/base/search-input'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
@@ -646,7 +646,11 @@ export function ContactsDirectoryPage() {
                   ) : (
                     contactsTable
                   )}
-                  {directoryQuery.isFetchingNextPage && <LoadingPlaceholder className="py-3" />}
+                  {directoryQuery.isFetchingNextPage && (
+                    <div className="flex w-full items-center justify-center py-3">
+                      <Spinner aria-label={tCommon(($) => $.loading)} />
+                    </div>
+                  )}
                   {directoryQuery.hasNextPage && (
                     <>
                       {directoryQuery.isFetchNextPageError && (

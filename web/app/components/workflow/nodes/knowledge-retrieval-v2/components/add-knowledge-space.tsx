@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -216,7 +217,11 @@ const AddKnowledgeSpace = ({ modal, onChange, selectedSpaces }: Props) => {
                       )
                     })}
                   </Fieldset>
-                  {spacesQuery.isFetchingNextPage && <LoadingPlaceholder />}
+                  {spacesQuery.isFetchingNextPage && (
+                    <div className="flex w-full items-center justify-center">
+                      <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
+                    </div>
+                  )}
                   {spacesQuery.isFetchNextPageError && !spacesQuery.isFetchingNextPage && (
                     <div
                       role="alert"

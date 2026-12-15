@@ -51,15 +51,25 @@ from models.agent import AgentScope, WorkflowAgentBindingType, WorkflowAgentNode
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import AppModelConfig, AppModelConfigDict, IconType, load_annotation_reply_config
 from models.workflow import Workflow
-from repositories.agent.agent_package_resources import read_agent_app_yaml_source
+from repositories.agent.agent_package_resources import (
+    SQLAlchemyAgentAppYamlImportStore,
+    read_agent_app_yaml_source,
+)
 from repositories.external_agents.workflow_bindings import _target
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
-from services.agent.dependency_service import extract_agent_soul_dependencies
-from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AgentPackage, make_agent_yaml_dsl
-from services.agent.dsl_service import AgentDslService, is_agent_v2_graph
+from repositories.workflow.agent_package_export import read_workflow_agent_package_source
+from repositories.workflow.agent_package_import import SQLAlchemyWorkflowAgentPackageImportStore
+from services.agent.dependency_service import extract_agent_soul_dependencies, extract_package_dependencies
+from services.agent.dsl_entities import (
+    AGENT_NODE_JOB_DSL_KEY,
+    AgentPackage,
+    make_agent_yaml_dsl,
+    parse_agent_node_graph,
+)
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.package_resource import AgentPackageResourceExporter
 from services.agent.package_store import AgentPackageSourceMissingError, AgentPackageVersionMissingError
+from services.agent.roster_package import import_agent_app_yaml_package
 from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
     merge_workflow_agent_session_policy,
@@ -70,6 +80,7 @@ from services.dsl_dataset_reference import export_dataset_reference, restore_dat
 from services.dsl_version import check_version_compatibility
 from services.enterprise import rbac_service
 from services.enterprise.rbac_service import RBACService
+from services.entities.app_list_entities import AppListMode
 from services.entities.dsl_entities import (
     AppDslExportData,
     AppImportPackage,
@@ -78,12 +89,19 @@ from services.entities.dsl_entities import (
     Import,
     ImportStatus,
     PendingImportOwner,
+    dsl_app_mode,
+    ensure_import_listed,
     make_app_dsl,
     serialize_app_dsl,
 )
 from services.entities.dsl_import_status import ImportMode
 from services.entities.site_dsl import SiteDsl, apply_site_dsl
-from services.errors.app import AppQuotaCheckError, DraftChangedError, WorkflowNotFoundError
+from services.errors.app import (
+    AppImportListModeMismatchError,
+    AppQuotaCheckError,
+    DraftChangedError,
+    WorkflowNotFoundError,
+)
 from services.errors.base import NoPermissionError
 from services.external_agents.contracts import ExternalAssetAccess
 from services.external_agents.workflow_portability import import_graph as import_external_graph
@@ -96,6 +114,12 @@ from services.icon_configuration import (
 )
 from services.knowledge_fs.knowledge_retrieval_v2.validation import missing_control_space_ids
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
+from services.workflow.agent_package_export import export_workflow_agent_packages
+from services.workflow.agent_package_import import (
+    graph_without_package_bindings,
+    import_workflow_agent_packages,
+    is_agent_v2_graph,
+)
 from services.workflow.graph_diff import draft_token
 from services.workflow_draft_variable_service import WorkflowDraftVariableService
 from services.workflow_service import WorkflowService
@@ -269,11 +293,14 @@ class AppDslService:
         package: AppImportPackage | None = None,
         preserve_agent_bindings: bool = False,
         draft_hash: str | None = None,
+        list_mode: AppListMode | None = None,
     ) -> Import:
         """Import an App DSL after validating applicable entitlements and staging archive resources.
 
         With ``draft_hash``, an overwrite saves only while the draft's ``draft_token`` still equals it and
         raises DraftChangedError otherwise; a pending import keeps it for the confirm.
+        With ``list_mode``, an app the list filtered by it does not show raises AppImportListModeMismatchError
+        before any side effect, so a pending import never holds one.
         """
         self._warnings = []
         import_id = str(uuid.uuid4())
@@ -369,6 +396,8 @@ class AppDslService:
                     status=ImportStatus.FAILED,
                     error=missing_app_section_error(original_top_level_keys),
                 )
+
+            ensure_import_listed(list_mode, dsl_app_mode(data))
 
             if not app_id:
                 self._check_app_quota(account)
@@ -506,7 +535,7 @@ class AppDslService:
                 error=f"Invalid YAML format: {str(e)}",
             )
 
-        except (NoPermissionError, DraftChangedError, AppQuotaCheckError):
+        except (NoPermissionError, DraftChangedError, AppQuotaCheckError, AppImportListModeMismatchError):
             raise
 
         except Exception as e:
@@ -923,7 +952,7 @@ class AppDslService:
                     or (preserve_agent_bindings and is_agent_v2_graph(graph))
                     or bool(tuple(iter_external_nodes(graph)))
                 )
-                graph_for_sync = AgentDslService.graph_without_package_bindings(graph) if raw_agent_packages else graph
+                graph_for_sync = graph_without_package_bindings(graph) if raw_agent_packages else graph
                 draft_workflow = workflow_service.sync_draft_workflow(
                     app_model=app,
                     graph=graph_for_sync,
@@ -939,13 +968,18 @@ class AppDslService:
                 if import_agent_bindings:
                     retirement_candidates: set[str] = set()
                     if raw_agent_packages:
-                        _, warnings, retirement_candidates = AgentDslService(self._session).import_workflow_packages(
-                            workflow=draft_workflow,
+                        import_result = import_workflow_agent_packages(
+                            store=SQLAlchemyWorkflowAgentPackageImportStore(
+                                session=self._session,
+                                workflow=draft_workflow,
+                                account_id=account.id,
+                            ),
+                            tenant_id=app.tenant_id,
                             portable_graph=graph,
                             raw_packages=raw_agent_packages,
-                            account=account,
                         )
-                        self._warnings.extend(warnings)
+                        retirement_candidates = import_result.retirement_candidates
+                        self._warnings.extend(import_result.warnings)
                     if preserve_agent_bindings:
                         retirement_candidates.update(
                             self._sync_copied_workflow_bindings(workflow=draft_workflow, account_id=account.id)
@@ -1005,9 +1039,13 @@ class AppDslService:
                 if not isinstance(package_ref, str) or package_ref not in raw_agent_packages:
                     raise ValueError("Agent package_ref is missing or invalid")
                 package = AgentPackage.model_validate(raw_agent_packages[package_ref])
-                imported = AgentDslService(self._session).import_agent_app_package(
-                    app=app,
-                    account=account,
+                imported = import_agent_app_yaml_package(
+                    store=SQLAlchemyAgentAppYamlImportStore(
+                        session=self._session,
+                        app=app,
+                        account_id=account.id,
+                    ),
+                    tenant_id=app.tenant_id,
                     package=package,
                 )
                 self._warnings.extend(imported.warnings)
@@ -1218,11 +1256,13 @@ class AppDslService:
             if reference_nodes
             else graph
         )
-        graph, agent_packages = AgentDslService(session).export_workflow_packages(
+        source = read_workflow_agent_package_source(
+            session,
             workflow=workflow,
-            graph=graph_for_packages,
-            resource_exporter=resource_exporter,
+            graph=parse_agent_node_graph(graph_for_packages),
+            include_assets=resource_exporter is not None,
         )
+        graph, agent_packages = export_workflow_agent_packages(source, resource_exporter=resource_exporter)
         if reference_nodes:
             packaged_nodes = {node["id"]: node for node in graph["nodes"]}
             graph["nodes"] = [
@@ -1265,7 +1305,7 @@ class AppDslService:
 
         export_data["workflow"] = workflow_dict
         dependencies = cls._extract_dependencies_from_workflow(workflow)
-        dependencies.extend(AgentDslService(session).extract_package_dependencies(agent_packages))
+        dependencies.extend(extract_package_dependencies(agent_packages))
         if agent_packages:
             export_data["agent_packages"] = {
                 key: package.model_dump(mode="json") for key, package in agent_packages.items()

@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "Hər icra üçün {{count}} çağırış",
   "toolCallLimit.title": "Hər icra üçün çağırış limiti",
   "toolCallLimit.used_one": "{{limit}} çağırışdan {{used}} istifadə olunub",
-  "toolCallLimit.used_other": "{{limit}} çağırışdan {{used}} istifadə olunub"
+  "toolCallLimit.used_other": "{{limit}} çağırışdan {{used}} istifadə olunub",
+  "toolCalls.cancelled": "Alət çağırışı nəticəsi qayıtmazdan əvvəl ləğv edildi.",
+  "toolCalls.cancelledWithUsage_one": "Alət çağırışı nəticəsi qayıtmazdan əvvəl ləğv edildi. Bu işə salınmada {{limit}} çağırışdan {{used}} istifadə olunub.",
+  "toolCalls.cancelledWithUsage_other": "Alət çağırışı nəticəsi qayıtmazdan əvvəl ləğv edildi. Bu işə salınmada {{limit}} çağırışdan {{used}} istifadə olunub.",
+  "toolCalls.duplicate": "Təkrarlanan alət çağırışı. Bu sorğu icra edilmədi.",
+  "toolCalls.notExecutedCount_one": "{{count}} icra edilmədi",
+  "toolCalls.notExecutedCount_other": "{{count}} icra edilmədi",
+  "toolCalls.notSaved": "Saxlamaq üçün çox böyükdür.",
+  "toolCalls.partialHistory": "Alət çağırışı tarixçəsinin yalnız bir hissəsi saxlanılıb.",
+  "toolCalls.stopUnconfirmed": "Dayandırma təsdiqlənməyib",
+  "toolCalls.title": "Alət çağırışları",
+  "toolCalls.usedInRun_one": "Bu işə salınmada {{limit}} çağırışdan {{used}} istifadə olunub",
+  "toolCalls.usedInRun_other": "Bu işə salınmada {{limit}} çağırışdan {{used}} istifadə olunub"
 }

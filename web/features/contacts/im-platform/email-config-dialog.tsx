@@ -156,7 +156,9 @@ export function ContactEmailConfigContent({
       <Form<EmailConfigValues>
         ref={formRef}
         className="flex min-h-0 flex-1 flex-col"
-        onFormSubmit={handleSave}
+        onFormSubmit={() => {
+          void handleSave()
+        }}
       >
         <DialogBody className="space-y-6">
           <div className="space-y-2">
@@ -340,7 +342,9 @@ export function ContactEmailConfigContent({
               aria-labelledby={testLabelId}
               disabled={saveCredentials.isPending || savedDetailsUnavailable}
               loading={testConnection.isPending}
-              onClick={handleTestConnection}
+              onClick={() => {
+                void handleTestConnection()
+              }}
             >
               <span aria-hidden="true" className="i-ri-send-plane-2-line size-4" />
               <span id={testLabelId}>

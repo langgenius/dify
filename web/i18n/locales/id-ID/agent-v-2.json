@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} panggilan / eksekusi",
   "toolCallLimit.title": "Batas panggilan per eksekusi",
   "toolCallLimit.used_one": "{{used}} dari {{limit}} panggilan digunakan",
-  "toolCallLimit.used_other": "{{used}} dari {{limit}} panggilan digunakan"
+  "toolCallLimit.used_other": "{{used}} dari {{limit}} panggilan digunakan",
+  "toolCalls.cancelled": "Panggilan alat dibatalkan sebelum hasilnya kembali.",
+  "toolCalls.cancelledWithUsage_one": "Panggilan alat dibatalkan sebelum hasilnya kembali. {{used}} dari {{limit}} panggilan digunakan dalam proses ini.",
+  "toolCalls.cancelledWithUsage_other": "Panggilan alat dibatalkan sebelum hasilnya kembali. {{used}} dari {{limit}} panggilan digunakan dalam proses ini.",
+  "toolCalls.duplicate": "Panggilan alat duplikat. Permintaan ini tidak dijalankan.",
+  "toolCalls.notExecutedCount_one": "{{count}} tidak dijalankan",
+  "toolCalls.notExecutedCount_other": "{{count}} tidak dijalankan",
+  "toolCalls.notSaved": "Terlalu besar untuk disimpan.",
+  "toolCalls.partialHistory": "Hanya sebagian riwayat panggilan alat yang disimpan.",
+  "toolCalls.stopUnconfirmed": "Penghentian belum dikonfirmasi",
+  "toolCalls.title": "Panggilan alat",
+  "toolCalls.usedInRun_one": "{{used}} dari {{limit}} panggilan digunakan dalam proses ini",
+  "toolCalls.usedInRun_other": "{{used}} dari {{limit}} panggilan digunakan dalam proses ini"
 }

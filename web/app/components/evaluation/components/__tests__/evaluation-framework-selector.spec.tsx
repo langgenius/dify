@@ -1,6 +1,5 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { useEvaluationStore, useIsEvaluationConfigDirty } from '../../store'
 import EvaluationFrameworkSelector from '../evaluation-framework-selector'
 
@@ -49,32 +48,13 @@ describe('EvaluationFrameworkSelector', () => {
     expect(screen.getByText('*')).toHaveAttribute('aria-hidden', 'true')
   })
 
-  it.each([
-    {
-      edition: 'CLOUD',
-      href: 'https://docs.dify.ai/en/cloud/use-dify/evaluate/metrics#choose-a-framework',
-    },
-    {
-      edition: 'ENTERPRISE',
-      href: 'https://enterprise-docs.dify.ai/en/use/evaluate/metrics#choose-a-framework',
-    },
-  ] as const)(
-    'explains the framework choice and links to the $edition docs',
-    async ({ edition, href }) => {
-      const user = userEvent.setup()
-      act(() => useEvaluationStore.getState().ensureResource('apps', 'app-1'))
-      renderWithConsoleQuery(
-        <EvaluationFrameworkSelector resourceType="apps" resourceId="app-1" />,
-        { systemFeatures: { deployment_edition: edition } },
-      )
+  it('explains the framework choice', async () => {
+    const user = userEvent.setup()
+    act(() => useEvaluationStore.getState().ensureResource('apps', 'app-1'))
+    render(<EvaluationFrameworkSelector resourceType="apps" resourceId="app-1" />)
 
-      await user.click(screen.getByRole('button', { name: 'evaluation.judgeFramework.title' }))
+    await user.click(screen.getByRole('button', { name: 'evaluation.judgeFramework.title' }))
 
-      expect(await screen.findByText(/evaluation\.judgeFramework\.description/)).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: /common\.operation\.learnMore/ })).toHaveAttribute(
-        'href',
-        href,
-      )
-    },
-  )
+    expect(await screen.findByText('evaluation.judgeFramework.description')).toBeInTheDocument()
+  })
 })

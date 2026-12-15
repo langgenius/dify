@@ -41,7 +41,7 @@ export function AutocompleteHeroDemo() {
         <AutocompleteInputGroup>
           <AutocompleteInput placeholder="e.g. customer-support" />
           <AutocompleteClear />
-          <AutocompleteTrigger className="data-popup-open:bg-components-input-bg-hover data-popup-open:text-text-secondary" />
+          <AutocompleteTrigger />
         </AutocompleteInputGroup>
         <AutocompletePortal>
           <AutocompletePositioner>

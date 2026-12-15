@@ -128,7 +128,7 @@ const ResultPanel = ({
       {status === WorkflowRunningStatus.Failed && workflowRunId && renderFailureActions && (
         <div className="flex items-start px-4 pb-3">{renderFailureActions(workflowRunId)}</div>
       )}
-      <div className="px-4">
+      <div className="flex flex-col gap-1 px-4">
         {isIterationNode && handleShowIterationResultList && (
           <IterationLogTrigger
             nodeInfo={nodeInfo}

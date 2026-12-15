@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "실행당 {{count}}회",
   "toolCallLimit.title": "실행당 호출 한도",
   "toolCallLimit.used_one": "{{limit}}회 중 {{used}}회 사용",
-  "toolCallLimit.used_other": "{{limit}}회 중 {{used}}회 사용"
+  "toolCallLimit.used_other": "{{limit}}회 중 {{used}}회 사용",
+  "toolCalls.cancelled": "결과가 반환되기 전에 도구 호출이 취소되었습니다.",
+  "toolCalls.cancelledWithUsage_one": "결과가 반환되기 전에 도구 호출이 취소되었습니다. 이번 실행에서 {{limit}}회 중 {{used}}회 사용.",
+  "toolCalls.cancelledWithUsage_other": "결과가 반환되기 전에 도구 호출이 취소되었습니다. 이번 실행에서 {{limit}}회 중 {{used}}회 사용.",
+  "toolCalls.duplicate": "중복된 도구 호출입니다. 이 요청은 실행되지 않았습니다.",
+  "toolCalls.notExecutedCount_one": "{{count}}건 미실행",
+  "toolCalls.notExecutedCount_other": "{{count}}건 미실행",
+  "toolCalls.notSaved": "너무 커서 저장되지 않았습니다.",
+  "toolCalls.partialHistory": "도구 호출 기록의 일부만 저장되었습니다.",
+  "toolCalls.stopUnconfirmed": "중지 미확인",
+  "toolCalls.title": "도구 호출",
+  "toolCalls.usedInRun_one": "이번 실행에서 {{limit}}회 중 {{used}}회 사용",
+  "toolCalls.usedInRun_other": "이번 실행에서 {{limit}}회 중 {{used}}회 사용"
 }

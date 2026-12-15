@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "Çalıştırma başına {{count}} çağrı",
   "toolCallLimit.title": "Çalıştırma başına çağrı sınırı",
   "toolCallLimit.used_one": "{{limit}} çağrının {{used}} tanesi kullanıldı",
-  "toolCallLimit.used_other": "{{limit}} çağrının {{used}} tanesi kullanıldı"
+  "toolCallLimit.used_other": "{{limit}} çağrının {{used}} tanesi kullanıldı",
+  "toolCalls.cancelled": "Araç çağrısı sonucu dönmeden önce iptal edildi.",
+  "toolCalls.cancelledWithUsage_one": "Araç çağrısı sonucu dönmeden önce iptal edildi. Bu çalıştırmada {{limit}} çağrının {{used}} tanesi kullanıldı.",
+  "toolCalls.cancelledWithUsage_other": "Araç çağrısı sonucu dönmeden önce iptal edildi. Bu çalıştırmada {{limit}} çağrının {{used}} tanesi kullanıldı.",
+  "toolCalls.duplicate": "Yinelenen araç çağrısı. Bu istek yürütülmedi.",
+  "toolCalls.notExecutedCount_one": "{{count}} yürütülmedi",
+  "toolCalls.notExecutedCount_other": "{{count}} yürütülmedi",
+  "toolCalls.notSaved": "Kaydedilemeyecek kadar büyük.",
+  "toolCalls.partialHistory": "Araç çağrısı geçmişinin yalnızca bir kısmı kaydedildi.",
+  "toolCalls.stopUnconfirmed": "Durdurma onaylanmadı",
+  "toolCalls.title": "Araç çağrıları",
+  "toolCalls.usedInRun_one": "Bu çalıştırmada {{limit}} çağrının {{used}} tanesi kullanıldı",
+  "toolCalls.usedInRun_other": "Bu çalıştırmada {{limit}} çağrının {{used}} tanesi kullanıldı"
 }

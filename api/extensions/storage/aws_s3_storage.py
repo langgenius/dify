@@ -21,19 +21,27 @@ class AwsS3Storage(BaseStorage):
     def __init__(self):
         super().__init__()
         self.bucket_name = dify_config.S3_BUCKET_NAME
+        # Share transport settings without overriding the IAM profile's S3 options.
+        config = Config(
+            connect_timeout=dify_config.S3_CONNECT_TIMEOUT,
+            read_timeout=dify_config.S3_READ_TIMEOUT,
+            tcp_keepalive=dify_config.S3_TCP_KEEPALIVE,
+        )
         if dify_config.S3_USE_AWS_MANAGED_IAM:
             logger.info("Using AWS managed IAM role for S3")
 
             session = boto3.Session()
             region_name = dify_config.S3_REGION
-            self.client = session.client(service_name="s3", region_name=region_name)
+            self.client = session.client(service_name="s3", region_name=region_name, config=config)
         else:
             logger.info("Using ak and sk for S3")
 
-            config = Config(
-                s3={"addressing_style": dify_config.S3_ADDRESS_STYLE},
-                request_checksum_calculation="when_required",
-                response_checksum_validation="when_required",
+            config = config.merge(
+                Config(
+                    s3={"addressing_style": dify_config.S3_ADDRESS_STYLE},
+                    request_checksum_calculation="when_required",
+                    response_checksum_validation="when_required",
+                )
             )
 
             self.client = boto3.client(

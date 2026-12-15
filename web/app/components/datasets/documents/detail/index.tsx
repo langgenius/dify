@@ -27,6 +27,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useState } from 'react'
@@ -112,6 +113,8 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
   const hideBatchModal = () => setBatchModalVisible(false)
   const resetImportStatus = () => setImportJob(undefined)
 
+  const pollTimeout = useTimeout()
+  const refreshSegmentsTimeout = useTimeout()
   const { mutateAsync: checkSegmentBatchImportProgress } = useMutation(
     consoleQuery.datasets.batchImportStatus.byJobId.get.mutationOptions({
       meta: { errorToast: false },
@@ -124,8 +127,11 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
         onSuccess: (res) => {
           const status = isSegmentImportStatus(res.job_status) ? res.job_status : undefined
           setImportJob(res)
-          if (status === segmentImportStatus.waiting || status === segmentImportStatus.processing)
-            setTimeout(() => checkProcess(res.job_id), 2500)
+          if (status === segmentImportStatus.waiting || status === segmentImportStatus.processing) {
+            pollTimeout.start(2500, () => {
+              void checkProcess(res.job_id)
+            })
+          }
           if (status === segmentImportStatus.error && !res.result)
             toast.error(`${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}`)
         },
@@ -232,7 +238,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
         detailMutate()
         // If operation is not rename, refresh the chunk list after 5 seconds
         if (operateName) {
-          setTimeout(() => {
+          refreshSegmentsTimeout.start(5000, () => {
             const params = { dataset_id: datasetId, document_id: documentId }
             void invalidateQueryKeys(queryClient, [
               consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
@@ -242,11 +248,19 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
                 { input: { params } },
               ),
             ])
-          }, 5000)
+          })
         }
       }
     },
-    [invalidDocumentList, backToPrev, detailMutate, queryClient, datasetId, documentId],
+    [
+      invalidDocumentList,
+      backToPrev,
+      detailMutate,
+      queryClient,
+      datasetId,
+      documentId,
+      refreshSegmentsTimeout,
+    ],
   )
 
   const parentMode = useMemo(() => {
