@@ -74,10 +74,9 @@ def test_statistics_aggregate_runs_in_postgres_with_account_timezone(db_session_
     context = RequestContext("test", None, account.id, tenant.id)
     repository = SQLAlchemyAgentObservabilityRepository(session_factory=sessionmaker(bind=session.get_bind()))
     with config_overrides_context(DB_TYPE="postgresql"):
-        result = repository.statistics(context, agent.id, AgentStatisticsQuery(source="webapp", start=None, end=None))
-    summary = result["summary"]
-    charts = result["charts"]
-    assert isinstance(summary, dict)
-    assert summary["total_messages"] == 1
-    assert isinstance(charts, dict)
-    assert charts["daily_messages"] == [{"date": "2026-01-02", "message_count": 1}]
+        rows = repository.read_daily_statistics(
+            context, agent.id, AgentStatisticsQuery(source="webapp", start=None, end=None)
+        )
+    row = rows.webapp["2026-01-02"]
+    assert row.message_count == 1
+    assert row.token_count == 7

@@ -63,10 +63,12 @@ from services.agent.observability_contracts import (
     AgentLogExportQuery,
     AgentLogQuery,
     AgentObservabilityNotFoundError,
+    AgentStatisticsQuery,
 )
+from services.agent.statistics_service import AgentStatisticsService
 from services.entities.log_identity import ConsoleLogIdentity, ConsoleLogIdentitySource
 from services.retention.agent.log_export_csv import AgentLogCsvWriter
-from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_end_user, make_message
 
 
@@ -538,15 +540,11 @@ class TestAgentObservabilityQueriesCases:
         assert " AS UNSIGNED)" in mysql_sql
 
     @staticmethod
-    def test_workflow_statistics_include_run_without_message(
-        monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ) -> None:
-        workflow_app = _agent_observability_service_app(
-            app_id="workflow-app-1", name="Workflow App", mode=AppMode.WORKFLOW
-        )
+    @pytest.mark.usefixtures("_statistics_sql")
+    def test_workflow_statistics_include_run_without_message(sqlite_session: Session) -> None:
         sqlite_session.add_all(
             [
-                workflow_app,
+                _agent_observability_service_app(app_id="workflow-app-1", mode=AppMode.WORKFLOW),
                 _agent_observability_service_workflow_run(),
                 _agent_observability_service_node_execution(),
                 _agent_observability_service_workflow_binding(),
@@ -554,76 +552,19 @@ class TestAgentObservabilityQueriesCases:
         )
         sqlite_session.commit()
 
-        apply_config_overrides(monkeypatch, DB_TYPE="mysql")
-        monkeypatch.setattr(observability_repository_module, "convert_datetime_to_date", lambda field: f"DATE({field})")
-        monkeypatch.setattr(
-            AgentObservabilityQueries,
-            "_workflow_execution_metadata_numeric_sql",
-            staticmethod(
-                lambda path, numeric_type: (
-                    f"CAST(json_extract(wne.execution_metadata, '$.{'.'.join(path)}') AS {numeric_type})"
-                )
-            ),
-        )
-        service = AgentObservabilityQueries(sqlite_session)
-
-        payload = service.get_statistics_summary(
+        rows = AgentObservabilityQueries(sqlite_session).load_daily_statistics(
             app=_agent_observability_service_app(app_id="agent-app"),
             agent_id="agent-1",
-            params=observability_repository_module.AgentStatisticsQueryParams(source="workflow:workflow-app-1"),
+            params=AgentStatisticsQueryParams(source="workflow:workflow-app-1"),
         )
-
-        assert payload["summary"]["total_messages"] == 1
-        assert payload["summary"]["total_conversations"] == 1
-        assert payload["summary"]["total_end_users"] == 1
-        assert payload["summary"]["total_tokens"] == 454_064
-        assert Decimal(payload["summary"]["total_price"]) == Decimal("2.323470")
-
-    @staticmethod
-    def test_merge_daily_statistics_combines_webapp_and_workflow_rows() -> None:
-        rows = [
-            {
-                "date": "2026-07-21",
-                "message_count": 2,
-                "conversation_count": 1,
-                "end_user_count": 1,
-                "token_count": 30,
-                "total_price": Decimal("0.003"),
-                "avg_latency": 1.5,
-                "latency_sum": 3,
-                "answer_tokens": 12,
-                "like_count": 1,
-            },
-            {
-                "date": "2026-07-21",
-                "message_count": 1,
-                "conversation_count": 1,
-                "end_user_count": 1,
-                "token_count": 20,
-                "total_price": Decimal("0.002"),
-                "avg_latency": 2,
-                "latency_sum": 2,
-                "answer_tokens": 8,
-                "like_count": 0,
-            },
-        ]
-
-        merged = AgentObservabilityQueries._merge_daily_statistics(rows)
-
-        assert merged == [
-            {
-                "date": "2026-07-21",
-                "message_count": 3,
-                "conversation_count": 2,
-                "end_user_count": 2,
-                "token_count": 50,
-                "total_price": Decimal("0.005"),
-                "avg_latency": pytest.approx(5 / 3),
-                "latency_sum": 5.0,
-                "answer_tokens": 20,
-                "like_count": 1,
-            }
-        ]
+        assert not rows.webapp
+        assert not rows.chatflow
+        day = rows.workflow["2026-07-21"]
+        assert day.message_count == 1
+        assert day.conversation_count == 1
+        assert day.end_user_count == 1
+        assert day.token_count == 454_064
+        assert day.total_price == Decimal("2.323470")
 
     @staticmethod
     def test_apply_status_filter_accepts_multiple_statuses() -> None:
@@ -1680,61 +1621,74 @@ class TestAgentObservabilityQueriesCases:
         assert payload["status"] == "failed"
         assert payload["unread"] is False
 
-    @staticmethod
-    def test_build_charts_and_summary_match_monitoring_metrics() -> None:
-        rows = [
-            {
-                "date": "2026-06-16",
-                "message_count": 2,
-                "conversation_count": 1,
-                "end_user_count": 1,
-                "token_count": 30,
-                "total_price": Decimal("0.003"),
-                "avg_latency": 1.5,
-                "latency_sum": 3,
-                "answer_tokens": 12,
-                "like_count": 1,
-            },
-            {
-                "date": "2026-06-17",
-                "message_count": 1,
-                "conversation_count": 1,
-                "end_user_count": 1,
-                "token_count": 20,
-                "total_price": Decimal("0.002"),
-                "avg_latency": 2,
-                "latency_sum": 2,
-                "answer_tokens": 8,
-                "like_count": 1,
-            },
-        ]
 
-        charts = AgentObservabilityQueries._build_charts(rows)
-        summary = AgentObservabilityQueries._build_summary(rows)
+@pytest.fixture
+def _statistics_sql(sqlite_engine: Engine) -> Generator[None]:
+    """Run the production MySQL queries against SQLite for UTC-only fixtures."""
 
-        assert charts["token_usage"] == [
-            {"date": "2026-06-16", "token_count": 30, "total_price": "0.003", "currency": "USD"},
-            {"date": "2026-06-17", "token_count": 20, "total_price": "0.002", "currency": "USD"},
-        ]
-        assert charts["average_response_time"] == [
-            {"date": "2026-06-16", "latency": 1500.0},
-            {"date": "2026-06-17", "latency": 2000.0},
-        ]
-        assert summary == {
-            "total_messages": 3,
-            "total_conversations": 2,
-            "total_end_users": 2,
-            "total_tokens": 50,
-            "total_price": "0.005",
-            "currency": "USD",
-            "average_session_interactions": 1.5,
-            "average_response_time": 1666.6667,
-            "tokens_per_second": 4.0,
-            "user_satisfaction_rate": 66.67,
-        }
+    def install_functions(connection: Connection, _record: object, _proxy: object) -> None:
+        connection.create_function("CONVERT_TZ", 3, lambda value, _source, _target: value)
+        connection.create_function("JSON_UNQUOTE", 1, lambda value: value)
+
+    event.listen(sqlite_engine, "checkout", install_functions)
+    try:
+        with config_overrides_context(DB_TYPE="mysql"):
+            yield
+    finally:
+        event.remove(sqlite_engine, "checkout", install_functions)
 
 
-"""Real SQL coverage for Agent statistics inside a Workflow Tool invocation."""
+@pytest.fixture
+def statistics_service(_statistics_sql: None, sqlite_session_factory: sessionmaker[Session]) -> AgentStatisticsService:
+    """Use the production store over the isolated UTC database."""
+    return AgentStatisticsService(store=SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory))
+
+
+def test_statistics_combine_sources_by_local_day_before_rendering(
+    sqlite_session_factory: sessionmaker[Session],
+    statistics_service: AgentStatisticsService,
+) -> None:
+    """The two sources contribute separate counts and message-weighted latency to a single day."""
+    context, _, _, _ = _seed_agent_log_pages(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        # Six short WebApp messages plus the 59.93s Workflow execution put
+        # the period average on a rounding boundary when the next day is added.
+        for index in range(6):
+            message = _agent_observability_service_message(
+                message_id=f"same-day-{index}", created_at=datetime(2026, 7, 21, 10, index)
+            )
+            message.provider_response_latency = 0.100003
+            message.total_price = Decimal("0.001")
+            message.from_account_id = None
+            message.from_end_user_id = "end-user-1"
+            message.from_source = ConversationFromSource.API
+            message.invoke_from = InvokeFrom.WEB_APP
+            session.add(message)
+        session.add(_feedback(message_id="same-day-0"))
+
+    report = statistics_service.summary(context, "agent-1", AgentStatisticsQuery(source=None, start=None, end=None))
+
+    assert report.source == "all"
+    assert [date for date, _ in report.daily] == ["2026-07-21", "2026-07-23"]
+    _, first = report.daily[0]
+    assert first.total_messages == 7
+    assert first.total_conversations == 2
+    assert first.total_end_users == 2
+    assert first.total_tokens == 454_106
+    assert first.total_price == "2.32947"
+    assert first.average_session_interactions == 3.5
+    assert first.average_response_time == 8647.1454
+    assert first.tokens_per_second == 35.5196
+    assert first.user_satisfaction_rate == 14.29
+    assert report.summary.total_messages == 8
+    assert report.summary.total_conversations == 3
+    assert report.summary.total_end_users == 2
+    assert report.summary.total_tokens == 454_113
+    assert report.summary.total_price == "2.32957"
+    assert report.summary.average_session_interactions == 2.67
+    assert report.summary.average_response_time == 7722.5023
+    assert report.summary.tokens_per_second == 34.8656
+    assert report.summary.user_satisfaction_rate == 12.5
 
 
 _workflow_tool_agent_statistics_app = _agent_observability_service_app
@@ -1745,8 +1699,20 @@ _workflow_tool_agent_statistics_workflow_binding = _agent_observability_service_
 _workflow_tool_agent_statistics_workflow_run = _agent_observability_service_workflow_run
 
 
-def _seed_nested_agent(sqlite_session: Session, *, workflow_type: WorkflowType) -> App:
-    agent_app = _workflow_tool_agent_statistics_app(app_id="agent-app")
+def _seed_nested_agent(sqlite_session: Session, *, workflow_type: WorkflowType) -> RequestContext:
+    """Persist a roster Agent used by a nested workflow and return its workspace context."""
+    agent_app = _workflow_tool_agent_statistics_app(app_id="agent-app", mode=AppMode.AGENT)
+    sqlite_session.add(
+        Agent(
+            id="agent-1",
+            tenant_id=agent_app.tenant_id,
+            name="Iris",
+            app_id=agent_app.id,
+            created_by="account-1",
+            scope=AgentScope.ROSTER,
+            source=AgentSource.AGENT_APP,
+        )
+    )
     outer_app = _workflow_tool_agent_statistics_app(
         app_id="outer-app", mode=AppMode.ADVANCED_CHAT if workflow_type == WorkflowType.CHAT else AppMode.WORKFLOW
     )
@@ -1815,27 +1781,16 @@ def _seed_nested_agent(sqlite_session: Session, *, workflow_type: WorkflowType) 
         message.from_end_user_id = "end-user-1"
         sqlite_session.add_all([conversation, message])
     sqlite_session.commit()
-    return agent_app
+    return RequestContext("request-1", None, "account-1", "tenant-1")
 
 
 class TestWorkflowToolAgentStatisticsCases:
     @staticmethod
-    @pytest.fixture
-    def statistics_service(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> AgentObservabilityQueries:
-        # Keep the production joins/aggregation; adapt only MySQL functions to SQLite.
-        apply_config_overrides(monkeypatch, DB_TYPE="mysql")
-        monkeypatch.setattr(observability_repository_module, "convert_datetime_to_date", lambda field: f"DATE({field})")
-        connection = sqlite_session.connection().connection.dbapi_connection
-        assert isinstance(connection, Connection)
-        connection.create_function("JSON_UNQUOTE", 1, lambda value: value)
-        return AgentObservabilityQueries(sqlite_session)
-
-    @staticmethod
     @pytest.mark.parametrize("workflow_type", [WorkflowType.WORKFLOW, WorkflowType.CHAT])
     def test_nested_agent_daily_statistics_preserve_source_usage_and_date(
-        sqlite_session: Session, statistics_service: AgentObservabilityQueries, workflow_type: WorkflowType
+        sqlite_session: Session, statistics_service: AgentStatisticsService, workflow_type: WorkflowType
     ) -> None:
-        app = _seed_nested_agent(sqlite_session, workflow_type=workflow_type)
+        context = _seed_nested_agent(sqlite_session, workflow_type=workflow_type)
         # Workflow metrics remain grouped by the outer run's date; Chatflow metrics
         # retain the original message's date and usage. Child nodes executed July 23.
         day = 22 if workflow_type == WorkflowType.CHAT else 21
@@ -1846,38 +1801,32 @@ class TestWorkflowToolAgentStatisticsCases:
         expected_tps = 3.2 if workflow_type == WorkflowType.CHAT else 1.2
 
         for source in ("workflow:source-app", "workflow:source-app:source-workflow:source-v1:agent-node", "workflow"):
-            payload = statistics_service.get_statistics_summary(
-                app=app,
-                agent_id="agent-1",
-                params=AgentStatisticsQueryParams(
-                    source=source,
-                    start=datetime(2026, 7, day),
-                    end=datetime(2026, 7, day + 1),
-                ),
+            report = statistics_service.summary(
+                context,
+                "agent-1",
+                AgentStatisticsQuery(source=source, start=f"{date} 00:00", end=f"2026-07-{day + 1} 00:00"),
             )
-
-            summary = payload["summary"]
-            assert summary["total_messages"] == 1
-            assert summary["total_conversations"] == 1
-            assert summary["total_end_users"] == 1
-            assert summary["total_tokens"] == expected_tokens
-            assert Decimal(summary["total_price"]) == expected_price
-            assert summary["average_response_time"] == expected_latency_ms
-            assert summary["tokens_per_second"] == expected_tps
-            assert payload["charts"]["daily_messages"] == [{"date": date, "message_count": 1}]
-            assert payload["charts"]["average_response_time"] == [{"date": date, "latency": expected_latency_ms}]
+            assert report.source == source
+            assert report.summary.total_messages == 1
+            assert report.summary.total_conversations == 1
+            assert report.summary.total_end_users == 1
+            assert report.summary.total_tokens == expected_tokens
+            assert Decimal(report.summary.total_price) == expected_price
+            assert report.summary.average_response_time == expected_latency_ms
+            assert report.summary.tokens_per_second == expected_tps
+            assert report.daily == ((date, report.summary),)
 
         for unrelated_source in (
             "workflow:outer-app",
             "workflow:source-app:source-workflow:source-v2:agent-node",
             "workflow:source-app:source-workflow:source-v1:other-agent-node",
         ):
-            payload = statistics_service.get_statistics_summary(
-                app=app, agent_id="agent-1", params=AgentStatisticsQueryParams(source=unrelated_source)
+            report = statistics_service.summary(
+                context, "agent-1", AgentStatisticsQuery(source=unrelated_source, start=None, end=None)
             )
-            assert payload["summary"]["total_messages"] == 0
-            assert payload["summary"]["total_tokens"] == 0
-            assert payload["charts"]["daily_messages"] == []
+            assert report.summary.total_messages == 0
+            assert report.summary.total_tokens == 0
+            assert report.daily == ()
 
     @staticmethod
     @pytest.mark.parametrize("workflow_type", [WorkflowType.WORKFLOW, WorkflowType.CHAT])
@@ -1886,11 +1835,11 @@ class TestWorkflowToolAgentStatisticsCases:
     )
     def test_nested_agent_statistics_reject_mismatched_ownership(
         sqlite_session: Session,
-        statistics_service: AgentObservabilityQueries,
+        statistics_service: AgentStatisticsService,
         workflow_type: WorkflowType,
         invalid_owner: str,
     ) -> None:
-        app = _seed_nested_agent(sqlite_session, workflow_type=workflow_type)
+        context = _seed_nested_agent(sqlite_session, workflow_type=workflow_type)
         if invalid_owner == "outer_tenant":
             run = sqlite_session.get(WorkflowRun, "workflow-run-1")
             assert run is not None
@@ -1917,31 +1866,29 @@ class TestWorkflowToolAgentStatisticsCases:
                     )
         sqlite_session.commit()
 
-        payload = statistics_service.get_statistics_summary(
-            app=app, agent_id="agent-1", params=AgentStatisticsQueryParams(source="workflow:source-app")
+        report = statistics_service.summary(
+            context, "agent-1", AgentStatisticsQuery(source="workflow:source-app", start=None, end=None)
         )
-
-        assert payload["summary"]["total_messages"] == 0
-        assert payload["summary"]["total_tokens"] == 0
-        assert payload["charts"]["daily_messages"] == []
+        assert report.summary.total_messages == 0
+        assert report.summary.total_tokens == 0
+        assert report.daily == ()
 
     @staticmethod
     def test_nested_agent_chat_statistics_reject_message_from_another_app(
-        sqlite_session: Session, statistics_service: AgentObservabilityQueries
+        sqlite_session: Session, statistics_service: AgentStatisticsService
     ) -> None:
-        app = _seed_nested_agent(sqlite_session, workflow_type=WorkflowType.CHAT)
+        context = _seed_nested_agent(sqlite_session, workflow_type=WorkflowType.CHAT)
         message = sqlite_session.get(Message, "message-1")
         assert message is not None
         message.app_id = "other-app"
         sqlite_session.commit()
 
-        payload = statistics_service.get_statistics_summary(
-            app=app, agent_id="agent-1", params=AgentStatisticsQueryParams(source="workflow:source-app")
+        report = statistics_service.summary(
+            context, "agent-1", AgentStatisticsQuery(source="workflow:source-app", start=None, end=None)
         )
-
-        assert payload["summary"]["total_messages"] == 0
-        assert payload["summary"]["total_tokens"] == 0
-        assert payload["charts"]["daily_messages"] == []
+        assert report.summary.total_messages == 0
+        assert report.summary.total_tokens == 0
+        assert report.daily == ()
 
     @staticmethod
     def test_serialize_workflow_execution_log_accepts_legacy_end_user_role() -> None:

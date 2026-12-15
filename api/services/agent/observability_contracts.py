@@ -1,8 +1,9 @@
-"""Framework-independent inputs and query port for Agent observability."""
+"""Framework-independent inputs, records and query ports for Agent observability."""
 
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
@@ -126,8 +127,45 @@ class AgentStatisticsQuery:
     end: str | None
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AgentStatisticsAggregate:
+    """Unrounded usage counts, price and latency in seconds for one reporting interval."""
+
+    message_count: int
+    conversation_count: int
+    end_user_count: int
+    token_count: int
+    total_price: Decimal
+    avg_latency: float
+    latency_sum: float
+    answer_tokens: int
+    like_count: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AgentDailyStatistics:
+    """One aggregate per local date for each source, with absent or unrequested sources empty."""
+
+    webapp: Mapping[str, AgentStatisticsAggregate]
+    workflow: Mapping[str, AgentStatisticsAggregate]
+    chatflow: Mapping[str, AgentStatisticsAggregate]
+
+
+class AgentStatisticsStore(Protocol):
+    def read_daily_statistics(
+        self, context: RequestContext, agent_id: str, query: AgentStatisticsQuery
+    ) -> AgentDailyStatistics:
+        """Return detached per-source rows for the admitted Agent after closing the read session.
+
+        Multiple sources may contribute rows for the same local date. Raise
+        AgentObservabilityNotFoundError for an unavailable Agent or runtime App
+        and ValueError for an invalid source or time range.
+        """
+        ...
+
+
 class AgentObservability(Protocol):
-    """Query a tenant-owned Agent's runtime logs and statistics."""
+    """Query a tenant-owned Agent's runtime logs and exports."""
 
     def list_logs(self, context: RequestContext, agent_id: str, query: AgentLogQuery) -> dict[str, object]:
         """Return a detached page of matching conversations."""
@@ -195,8 +233,4 @@ class AgentObservability(Protocol):
         Raise AgentObservabilityNotFoundError if the Agent or backing App is unavailable.
         Return detached rows without holding a database session open between batches.
         """
-        ...
-
-    def statistics(self, context: RequestContext, agent_id: str, query: AgentStatisticsQuery) -> dict[str, object]:
-        """Return the requested summary in the admitted account's timezone."""
         ...

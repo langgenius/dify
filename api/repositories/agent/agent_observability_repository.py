@@ -12,6 +12,7 @@ from enum import Enum
 from functools import partial
 from itertools import batched
 from tempfile import TemporaryFile
+from types import MappingProxyType
 from typing import Any, TextIO
 
 import sqlalchemy as sa
@@ -48,6 +49,7 @@ from repositories.log_identity_queries import search_log_identities
 from repositories.message_projection import snapshot_agent_thought
 from services.agent.observability_contracts import (
     AGENT_LOG_DEBUGGER_SOURCE,
+    AgentDailyStatistics,
     AgentLogExportCounts,
     AgentLogExportFilters,
     AgentLogExportQuery,
@@ -56,6 +58,7 @@ from services.agent.observability_contracts import (
     AgentLogMessagePage,
     AgentLogQuery,
     AgentObservabilityNotFoundError,
+    AgentStatisticsAggregate,
     AgentStatisticsQuery,
     normalize_agent_log_export_source,
 )
@@ -1306,37 +1309,47 @@ class AgentObservabilityQueries:
             "node_id": node_id,
         }
 
-    def get_statistics_summary(self, *, app: App, agent_id: str, params: AgentStatisticsQueryParams) -> dict[str, Any]:
+    def load_daily_statistics(
+        self, *, app: App, agent_id: str, params: AgentStatisticsQueryParams
+    ) -> AgentDailyStatistics:
+        """Read the scoped sources in the caller's session, retaining separate aggregates for each local day."""
         source_filter = self.resolve_source_filter(params.source)
-        rows = self._load_daily_statistics(app=app, agent_id=agent_id, params=params, source_filter=source_filter)
-        charts = self._build_charts(rows)
-        summary = self._build_summary(rows)
-        return {
-            "source": params.source or "all",
-            "summary": summary,
-            "charts": charts,
-        }
-
-    def _load_daily_statistics(
-        self, *, app: App, agent_id: str, params: AgentStatisticsQueryParams, source_filter: AgentSourceFilter
-    ) -> list[dict[str, Any]]:
-        rows: list[dict[str, Any]] = []
+        webapp: dict[str, AgentStatisticsAggregate] = {}
+        workflow: dict[str, AgentStatisticsAggregate] = {}
+        chatflow: dict[str, AgentStatisticsAggregate] = {}
         if source_filter.kind in {"all", "webapp"}:
-            rows.extend(self._load_webapp_daily_statistics(app=app, params=params, source_filter=source_filter))
+            webapp = self._load_webapp_daily_statistics(app=app, params=params, source_filter=source_filter)
         if source_filter.kind in {"all", "workflow"}:
-            rows.extend(
-                self._load_workflow_daily_statistics(
-                    app=app,
-                    agent_id=agent_id,
-                    params=params,
-                    source_filter=source_filter,
-                )
+            workflow = self._load_workflow_daily_statistics(
+                app=app, agent_id=agent_id, params=params, source_filter=source_filter
             )
-        return self._merge_daily_statistics(rows)
+            chatflow = self._load_workflow_chat_daily_context(
+                app=app, agent_id=agent_id, params=params, source_filter=source_filter
+            )
+        return AgentDailyStatistics(
+            webapp=MappingProxyType(webapp), workflow=MappingProxyType(workflow), chatflow=MappingProxyType(chatflow)
+        )
+
+    def _read_statistics_rows(self, sql: str, args: Mapping[str, object]) -> dict[str, AgentStatisticsAggregate]:
+        """Normalize SQL dates and numeric types from a query grouped by local date."""
+        return {
+            str(row.date): AgentStatisticsAggregate(
+                message_count=int(row.message_count),
+                conversation_count=int(row.conversation_count),
+                end_user_count=int(row.end_user_count),
+                token_count=int(row.token_count),
+                total_price=Decimal(str(row.total_price or 0)),
+                avg_latency=float(row.avg_latency),
+                latency_sum=float(row.latency_sum),
+                answer_tokens=int(row.answer_tokens),
+                like_count=int(row.like_count),
+            )
+            for row in self._session.execute(sa.text(sql), args)
+        }
 
     def _load_webapp_daily_statistics(
         self, *, app: App, params: AgentStatisticsQueryParams, source_filter: AgentSourceFilter
-    ) -> list[dict[str, Any]]:
+    ) -> dict[str, AgentStatisticsAggregate]:
         converted_created_at = convert_datetime_to_date("m.created_at")
         message_scope = self._statistics_webapp_message_scope_sql(source_filter)
         sql_query = f"""SELECT
@@ -1369,7 +1382,7 @@ WHERE
             args["end"] = params.end
         sql_query += " GROUP BY date ORDER BY date"
 
-        return [row._asdict() for row in self._session.execute(sa.text(sql_query), args).all()]
+        return self._read_statistics_rows(sql_query, args)
 
     @staticmethod
     def _statistics_webapp_message_scope_sql(source_filter: AgentSourceFilter) -> str:
@@ -1385,7 +1398,7 @@ WHERE
         agent_id: str,
         params: AgentStatisticsQueryParams,
         source_filter: AgentSourceFilter,
-    ) -> list[dict[str, Any]]:
+    ) -> dict[str, AgentStatisticsAggregate]:
         converted_run_created_at = convert_datetime_to_date("aru.created_at")
         total_tokens = self._workflow_execution_metadata_numeric_sql(("total_tokens",), "BIGINT")
         nested_total_tokens = self._workflow_execution_metadata_numeric_sql(
@@ -1461,16 +1474,7 @@ SELECT
 FROM agent_run_usage aru
 GROUP BY date
 ORDER BY date"""
-        rows = [row._asdict() for row in self._session.execute(sa.text(run_query), args).all()]
-        rows.extend(
-            self._load_workflow_chat_daily_context(
-                app=app,
-                agent_id=agent_id,
-                params=params,
-                source_filter=source_filter,
-            )
-        )
-        return self._merge_daily_statistics(rows)
+        return self._read_statistics_rows(run_query, args)
 
     def _load_workflow_chat_daily_context(
         self,
@@ -1479,7 +1483,7 @@ ORDER BY date"""
         agent_id: str,
         params: AgentStatisticsQueryParams,
         source_filter: AgentSourceFilter,
-    ) -> list[dict[str, Any]]:
+    ) -> dict[str, AgentStatisticsAggregate]:
         converted_created_at = convert_datetime_to_date("m.created_at")
         workflow_scope = self._statistics_workflow_message_scope_sql(source_filter)
         sql_query = f"""SELECT
@@ -1520,7 +1524,7 @@ WHERE
             args["end"] = params.end
         sql_query += " GROUP BY date ORDER BY date"
 
-        return [row._asdict() for row in self._session.execute(sa.text(sql_query), args).all()]
+        return self._read_statistics_rows(sql_query, args)
 
     @staticmethod
     def _statistics_workflow_binding_filters_sql(source_filter: AgentSourceFilter) -> str:
@@ -1567,128 +1571,6 @@ WHERE
             value = f"JSON_UNQUOTE(JSON_EXTRACT(wne.execution_metadata, '{json_path}'))"
             return f"CAST(NULLIF(NULLIF({value}, ''), 'null') AS {mysql_numeric_type})"
         raise NotImplementedError(f"Unsupported database type: {dify_config.DB_TYPE}")
-
-    @staticmethod
-    def _merge_daily_statistics(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        merged: dict[Any, dict[str, Any]] = {}
-        weighted_latency: dict[Any, float] = {}
-        for row in rows:
-            date = row["date"]
-            target = merged.setdefault(
-                date,
-                {
-                    "date": date,
-                    "message_count": 0,
-                    "conversation_count": 0,
-                    "end_user_count": 0,
-                    "token_count": 0,
-                    "total_price": Decimal(0),
-                    "avg_latency": 0.0,
-                    "latency_sum": 0.0,
-                    "answer_tokens": 0,
-                    "like_count": 0,
-                },
-            )
-            message_count = int(row.get("message_count") or 0)
-            target["message_count"] += message_count
-            target["conversation_count"] += int(row.get("conversation_count") or 0)
-            target["end_user_count"] += int(row.get("end_user_count") or 0)
-            target["token_count"] += int(row.get("token_count") or 0)
-            target["total_price"] += Decimal(str(row.get("total_price") or 0))
-            target["latency_sum"] += float(row.get("latency_sum") or 0)
-            target["answer_tokens"] += int(row.get("answer_tokens") or 0)
-            target["like_count"] += int(row.get("like_count") or 0)
-            weighted_latency[date] = (
-                weighted_latency.get(date, 0.0) + float(row.get("avg_latency") or 0) * message_count
-            )
-
-        for date, row in merged.items():
-            message_count = int(row["message_count"])
-            row["avg_latency"] = weighted_latency[date] / message_count if message_count else 0.0
-        return sorted(merged.values(), key=lambda row: str(row["date"]))
-
-    @staticmethod
-    def _build_charts(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-        messages = []
-        conversations = []
-        end_users = []
-        token_usage = []
-        average_session_interactions = []
-        average_response_time = []
-        tokens_per_second = []
-        user_satisfaction_rate = []
-
-        for row in rows:
-            date = str(row["date"])
-            message_count = int(row["message_count"] or 0)
-            conversation_count = int(row["conversation_count"] or 0)
-            token_count = int(row["token_count"] or 0)
-            total_price = row["total_price"] or Decimal(0)
-            avg_latency = float(row["avg_latency"] or 0)
-            latency_sum = float(row["latency_sum"] or 0)
-            answer_tokens = int(row["answer_tokens"] or 0)
-            like_count = int(row["like_count"] or 0)
-
-            messages.append({"date": date, "message_count": message_count})
-            conversations.append({"date": date, "conversation_count": conversation_count})
-            end_users.append({"date": date, "terminal_count": int(row["end_user_count"] or 0)})
-            token_usage.append(
-                {
-                    "date": date,
-                    "token_count": token_count,
-                    "total_price": str(total_price),
-                    "currency": "USD",
-                }
-            )
-            average_session_interactions.append(
-                {
-                    "date": date,
-                    "interactions": round(message_count / conversation_count, 2) if conversation_count else 0,
-                }
-            )
-            average_response_time.append({"date": date, "latency": round(avg_latency * 1000, 4)})
-            tokens_per_second.append({"date": date, "tps": round(answer_tokens / latency_sum, 4) if latency_sum else 0})
-            user_satisfaction_rate.append(
-                {"date": date, "rate": round(like_count * 100 / message_count, 2) if message_count else 0}
-            )
-
-        return {
-            "daily_messages": messages,
-            "daily_conversations": conversations,
-            "daily_end_users": end_users,
-            "token_usage": token_usage,
-            "average_session_interactions": average_session_interactions,
-            "average_response_time": average_response_time,
-            "tokens_per_second": tokens_per_second,
-            "user_satisfaction_rate": user_satisfaction_rate,
-        }
-
-    @staticmethod
-    def _build_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
-        total_messages = sum(int(row["message_count"] or 0) for row in rows)
-        total_conversations = sum(int(row["conversation_count"] or 0) for row in rows)
-        total_end_users = sum(int(row["end_user_count"] or 0) for row in rows)
-        total_tokens = sum(int(row["token_count"] or 0) for row in rows)
-        total_price = sum(Decimal(str(row["total_price"] or 0)) for row in rows)
-        total_answer_tokens = sum(int(row["answer_tokens"] or 0) for row in rows)
-        total_latency = sum(float(row["latency_sum"] or 0) for row in rows)
-        weighted_latency = sum(float(row["avg_latency"] or 0) * int(row["message_count"] or 0) for row in rows)
-        total_likes = sum(int(row["like_count"] or 0) for row in rows)
-
-        return {
-            "total_messages": total_messages,
-            "total_conversations": total_conversations,
-            "total_end_users": total_end_users,
-            "total_tokens": total_tokens,
-            "total_price": str(total_price),
-            "currency": "USD",
-            "average_session_interactions": round(total_messages / total_conversations, 2)
-            if total_conversations
-            else 0,
-            "average_response_time": round((weighted_latency / total_messages) * 1000, 4) if total_messages else 0,
-            "tokens_per_second": round(total_answer_tokens / total_latency, 4) if total_latency else 0,
-            "user_satisfaction_rate": round(total_likes * 100 / total_messages, 2) if total_messages else 0,
-        }
 
 
 class SQLAlchemyAgentObservabilityRepository:
@@ -1929,12 +1811,14 @@ class SQLAlchemyAgentObservabilityRepository:
         with self._runtime(context, agent_id) as (session, app):
             return AgentObservabilityQueries(session).list_log_sources(app=app, agent_id=agent_id)
 
-    def statistics(self, context: RequestContext, agent_id: str, query: AgentStatisticsQuery) -> dict[str, object]:
-        """Return the Agent's account-timezone summary after closing its session."""
+    def read_daily_statistics(
+        self, context: RequestContext, agent_id: str, query: AgentStatisticsQuery
+    ) -> AgentDailyStatistics:
+        """Resolve the admitted runtime and local time range, then close the session before returning the rows."""
         with self._runtime(context, agent_id) as (session, app):
             timezone = self._timezone(session, context)
             start, end = parse_time_range(query.start, query.end, timezone)
-            return AgentObservabilityQueries(session).get_statistics_summary(
+            return AgentObservabilityQueries(session).load_daily_statistics(
                 app=app,
                 agent_id=agent_id,
                 params=AgentStatisticsQueryParams(source=query.source, start=start, end=end, timezone=timezone),
