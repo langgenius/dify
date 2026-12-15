@@ -29,27 +29,26 @@ _NEVER_EXPIRES = datetime(2999, 12, 31, tzinfo=UTC)
 
 
 class Connections(ConnectionDirectory):
-    """Reads and ends grants of every registered server."""
+    """Reads and ends grants on one registered server at a time."""
 
     def __init__(self, *, resources: ResourceRegistry, grants: GrantRepository, clock: Clock = utc_now) -> None:
         self._resources = resources
         self._grants = grants
         self._now = clock
 
-    def list_connections(self, *, account_id: str) -> tuple[Connection, ...]:
-        return self._grants.account_connections(
-            account_id=account_id, resources=self._resources.specs(), now=self._now()
-        )
+    def list_connections(self, *, account_id: str, resource_path: str) -> tuple[Connection, ...]:
+        served = self._resources.served(resource_path)
+        return self._grants.account_connections(account_id=account_id, resources=(served.spec,), now=self._now())
 
     def list_workspace_connections(self, *, tenant_id: str, resource_path: str) -> tuple[Connection, ...]:
         served = self._resources.served(resource_path)
         return self._grants.workspace_connections(tenant_id=tenant_id, resources=(served.spec,), now=self._now())
 
-    def revoke_connection(self, *, account_id: str, grant_id: str) -> None:
+    def revoke_connection(self, *, account_id: str, grant_id: str, resource_path: str) -> None:
         revoked = self._grants.revoke_owned(
             account_id=account_id,
             grant_id=grant_id,
-            resources=self._resources.specs(),
+            resources=(self._resources.served(resource_path).spec,),
             reason=RevocationReason.DISCONNECTED,
         )
         if not revoked:

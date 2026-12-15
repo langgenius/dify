@@ -426,10 +426,14 @@ class Connection:
 
 
 class ConnectionDirectory(Protocol):
-    """An account's live connections across every server, and the one way to end one."""
+    """An account's live connections to each server, and the one way to end one.
 
-    def list_connections(self, *, account_id: str) -> tuple[Connection, ...]:
-        """The account's live connections, newest first."""
+    Every read and every revocation names its server, so the server filter runs in the query: a capped
+    listing is capped on that server's grants only, and no server can end another server's connection.
+    """
+
+    def list_connections(self, *, account_id: str, resource_path: str) -> tuple[Connection, ...]:
+        """The account's live connections to one server, newest first."""
         ...
 
     def list_workspace_connections(self, *, tenant_id: str, resource_path: str) -> tuple[Connection, ...]:
@@ -439,10 +443,12 @@ class ConnectionDirectory(Protocol):
         """
         ...
 
-    def revoke_connection(self, *, account_id: str, grant_id: str) -> None:
-        """End a connection of ``account_id`` and every token under it, or raise ``ConnectionNotFoundError``.
+    def revoke_connection(self, *, account_id: str, grant_id: str, resource_path: str) -> None:
+        """End a connection of ``account_id`` to one server and every token under it, or raise
+        ``ConnectionNotFoundError``.
 
-        A connection already revoked, or another account's, is not found; an expired one can still be ended.
+        A connection already revoked, another account's, or another server's is not found; an expired one
+        can still be ended.
         """
         ...
 

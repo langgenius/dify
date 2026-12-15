@@ -228,7 +228,9 @@ find the member it should offer.
 **Test case.** `api/tests/unit_tests/services/knowledge_agent/test_oauth_and_mcp.py` ›
 `test_list_knowledge_bases_looks_its_bases_up_by_id_so_a_large_workspace_hides_none`;
 `api/tests/unit_tests/repositories/workspace/test_workspace_repository.py` ›
-`test_member_pages_scope_search_and_resolve_only_page_roles`.
+`test_member_pages_scope_search_and_resolve_only_page_roles`;
+`api/tests/unit_tests/services/authorization_server/test_connections.py` ›
+`test_newer_sign_ins_on_another_server_never_hide_an_openapi_one`.
 
 ### DIFY-DATA-08 — Page over a total order, and count without sorting
 

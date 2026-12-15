@@ -26,7 +26,7 @@ from tests.helpers.unit.knowledge_agent import (
     exchange,
     register,
 )
-from tests.unit_tests.services.authorization_server.conftest import NOTES_URL, NotesPolicy
+from tests.unit_tests.services.authorization_server.conftest import NOTES, NOTES_URL, NotesPolicy
 
 
 def test_reach_all_stores_no_workspace_and_sits_beside_a_workspace_connection(world: World) -> None:
@@ -114,7 +114,7 @@ def test_a_connection_whose_limits_cannot_be_stored_ends_and_the_earlier_one_sta
 ) -> None:
     client_id = register(world)
     exchange(world, authorize(world, client_id=client_id, resource=NOTES_URL))
-    (earlier,) = world.connections.list_connections(account_id=world.member)
+    (earlier,) = world.connections.list_connections(account_id=world.member, resource_path=NOTES.path)
 
     def refuse(**_: object) -> None:
         raise RuntimeError("the limits store is down")
@@ -122,7 +122,9 @@ def test_a_connection_whose_limits_cannot_be_stored_ends_and_the_earlier_one_sta
     monkeypatch.setattr(notes, "on_grant_created", refuse)
     with pytest.raises(RuntimeError):
         exchange(world, authorize(world, client_id=client_id, resource=NOTES_URL))
-    assert [live.grant_id for live in world.connections.list_connections(account_id=world.member)] == [earlier.grant_id]
+    assert [
+        live.grant_id for live in world.connections.list_connections(account_id=world.member, resource_path=NOTES.path)
+    ] == [earlier.grant_id]
     with world.sessions() as session:
         assert len(session.scalars(select(OAuthGrant.id)).all()) == 2
 

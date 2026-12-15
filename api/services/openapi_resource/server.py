@@ -11,7 +11,6 @@ from services.authorization_server.contracts import (
     ConnectionDirectory,
     ResourcePolicy,
 )
-from services.authorization_server.errors import ConnectionNotFoundError
 from services.openapi_resource.profile import OPENAPI_RESOURCE
 
 
@@ -46,17 +45,13 @@ class OpenApiMcpDirectory:
 
     def connections(self, *, account_id: str) -> OpenApiMcpConnections:
         """The account's live sign-ins on this server, newest first, with how many it may hold."""
-        return OpenApiMcpConnections(connections=self._mine(account_id), limit=MAX_SIGN_INS_PER_SERVER)
+        return OpenApiMcpConnections(
+            connections=self._connections.list_connections(account_id=account_id, resource_path=OPENAPI_RESOURCE.path),
+            limit=MAX_SIGN_INS_PER_SERVER,
+        )
 
     def disconnect(self, *, account_id: str, grant_id: str) -> None:
-        """End one of the account's sign-ins on this server; not-found for any other grant."""
-        if all(connection.grant_id != grant_id for connection in self._mine(account_id)):
-            raise ConnectionNotFoundError()
-        self._connections.revoke_connection(account_id=account_id, grant_id=grant_id)
-
-    def _mine(self, account_id: str) -> tuple[Connection, ...]:
-        return tuple(
-            connection
-            for connection in self._connections.list_connections(account_id=account_id)
-            if connection.resource_path == OPENAPI_RESOURCE.path
+        """End one of the account's sign-ins on this server; ``ConnectionNotFoundError`` for any other grant."""
+        self._connections.revoke_connection(
+            account_id=account_id, grant_id=grant_id, resource_path=OPENAPI_RESOURCE.path
         )

@@ -137,7 +137,9 @@ class KnowledgeAgentConnectionService:
             raise GrantNotFoundError()
         if ownership.account_id != context.account_id and not self._is_admin(context):
             raise ConnectionPermissionDeniedError("Only the owner or a workspace admin can disconnect this")
-        self._directory.revoke_connection(account_id=ownership.account_id, grant_id=grant_id)
+        self._directory.revoke_connection(
+            account_id=ownership.account_id, grant_id=grant_id, resource_path=KNOWLEDGE_RESOURCE.path
+        )
 
     def workspace_settings(self, context: RequestContext) -> WorkspaceConnections:
         """The workspace switch and every member's live connections (workspace admins only)."""
@@ -174,9 +176,10 @@ class KnowledgeAgentConnectionService:
         """The member's live knowledge connections in this workspace, newest first."""
         return tuple(
             connection
-            for connection in self._directory.list_connections(account_id=context.account_id)
-            if connection.resource_path in KNOWLEDGE_RESOURCE.paths
-            and connection.tenant_id == context.active_workspace_id
+            for connection in self._directory.list_connections(
+                account_id=context.account_id, resource_path=KNOWLEDGE_RESOURCE.path
+            )
+            if connection.tenant_id == context.active_workspace_id
         )
 
     def _live_grant(self, context: RequestContext, grant_id: str) -> Grant:
