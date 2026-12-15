@@ -8,7 +8,9 @@ import { LoroDoc } from 'loro-crdt/base64'
 import { Position } from 'reactflow'
 import { CollaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { BlockEnum, EditionType } from '@/app/components/workflow/types'
+import { webSocketClient } from '../websocket-manager'
 import { attachCrdtRuntime } from './test-crdt-runtime'
+import { createSocket } from './test-socket'
 
 const NODE_ID = '1760342909316'
 
@@ -253,6 +255,43 @@ const setupManager = (): {
   internals.crdtTrusted = true
   return { manager, internals }
 }
+
+it('replays rejected prompt edits after rejoining so peers can apply later changes', async () => {
+  const { socket, emit, receive } = createSocket('writer')
+  vi.spyOn(webSocketClient, 'connect').mockReturnValue(socket)
+  vi.spyOn(webSocketClient, 'getSocket').mockReturnValue(socket)
+  vi.spyOn(webSocketClient, 'isConnected').mockReturnValue(true)
+  const manager = new CollaborationManager()
+  attachCrdtRuntime(manager)
+  const peers = [new LoroDoc(), new LoroDoc()]
+  const graph = (text: string) => [createLLMNodeSnapshot([{ id: 'system', role: 'system', text }])]
+  const updates = () => emit.mock.calls.filter(([name]) => name === 'graph_event')
+  const connection = await manager.connect('app')
+  try {
+    receive('status', { isLeader: true })
+    manager.setNodes([], graph('A'))
+    for (const peer of peers) peer.import(updates()[0]![1])
+    manager.setNodes(graph('A'), graph('AB'))
+    const [, rejected, reject] = updates()[1]!
+    reject({ msg: 'unauthorized' }, 401)
+    expect(updates()).toHaveLength(2)
+    const joins = emit.mock.calls.filter(([name]) => name === 'user_connect')
+    expect(joins).toHaveLength(2)
+    joins[1]![2]({ msg: 'connected' })
+    expect(updates()[2]![1]).toEqual(rejected)
+    manager.setNodes(graph('AB'), graph('ABC'))
+    for (const peer of peers) {
+      for (const [, update] of updates().slice(2)) peer.import(update)
+      expect(peer.getMap('nodes').toJSON()).toHaveProperty(
+        [LLM_NODE_ID, 'data', 'prompt_template', 0, 'text'],
+        'ABC',
+      )
+    }
+  } finally {
+    manager.disconnect(connection)
+    vi.restoreAllMocks()
+  }
+})
 
 describe('CollaborationManager syncNodes', () => {
   let manager: CollaborationManager

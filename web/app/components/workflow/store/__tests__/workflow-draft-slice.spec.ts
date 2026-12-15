@@ -93,6 +93,18 @@ describe('Workflow Draft Slice', () => {
       expect(syncFn).toHaveBeenCalledTimes(1)
     })
 
+    it('saves the latest draft every ten seconds during continuous editing', () => {
+      const { debouncedSyncWorkflowDraft } = createStore().getState()
+      const saved = vi.fn()
+      for (let second = 0; second <= 31; second++) {
+        debouncedSyncWorkflowDraft(() => saved(second))
+        vi.advanceTimersByTime(1000)
+      }
+      expect(saved.mock.calls).toEqual([[10], [20], [30]])
+      vi.advanceTimersByTime(4000)
+      expect(saved.mock.calls).toEqual([[10], [20], [30], [31]])
+    })
+
     it('should flush pending sync via flushPendingSync', () => {
       const store = createStore()
       const syncFn = vi.fn()

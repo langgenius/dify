@@ -5,9 +5,8 @@ import type { ReactElement } from 'react'
 import type { WorkflowNodesMap } from '../node'
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
 import { LexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { mergeRegister } from '@lexical/utils'
 import { render } from '@testing-library/react'
-import { $applyNodeReplacement } from 'lexical'
+import { $addUpdateTag, $applyNodeReplacement, SKIP_DOM_SELECTION_TAG } from 'lexical'
 import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { decoratorTransform } from '../../../utils'
@@ -16,7 +15,6 @@ import { WorkflowVariableBlockNode } from '../index'
 import { $createWorkflowVariableBlockNode } from '../node'
 import WorkflowVariableBlockReplacementBlock from '../workflow-variable-block-replacement-block'
 
-vi.mock('@lexical/utils')
 vi.mock('lexical')
 vi.mock('../../../utils')
 vi.mock('../node')
@@ -26,6 +24,7 @@ const mockRegisterNodeTransform = vi.fn()
 
 const mockEditor = {
   hasNodes: mockHasNodes,
+  update: (callback: () => void) => callback(),
   registerNodeTransform: mockRegisterNodeTransform,
 } as unknown as LexicalEditor
 
@@ -83,11 +82,6 @@ describe('WorkflowVariableBlockReplacementBlock', () => {
     vi.clearAllMocks()
     mockHasNodes.mockReturnValue(true)
     mockRegisterNodeTransform.mockReturnValue(vi.fn())
-    vi.mocked(mergeRegister).mockImplementation(
-      (...cleanups) =>
-        () =>
-          cleanups.forEach((cleanup) => cleanup()),
-    )
     vi.mocked($createWorkflowVariableBlockNode).mockReturnValue({
       type: 'workflow-node',
     } as unknown as WorkflowVariableBlockNode)
@@ -103,6 +97,7 @@ describe('WorkflowVariableBlockReplacementBlock', () => {
     )
 
     expect(container.firstChild).toBeNull()
+    expect($addUpdateTag).toHaveBeenCalledWith(SKIP_DOM_SELECTION_TAG)
     expect(mockHasNodes).toHaveBeenCalledWith([WorkflowVariableBlockNode])
     expect(mockRegisterNodeTransform).toHaveBeenCalledWith(CustomTextNode, expect.any(Function))
 

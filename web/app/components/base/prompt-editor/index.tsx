@@ -1,7 +1,7 @@
 'use client'
 
 import type { InitialConfigType } from '@lexical/react/LexicalComposer'
-import type { EditorState } from 'lexical'
+import type { EditorState, LexicalEditor } from 'lexical'
 import type { FC } from 'react'
 import type {
   Hotkey,
@@ -29,7 +29,7 @@ import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { $getRoot, TextNode } from 'lexical'
 import * as React from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { UPDATE_DATASETS_EVENT_EMITTER, UPDATE_HISTORY_EVENT_EMITTER } from './constants'
 import { AgentOutputBlockNode } from './plugins/agent-output-block/node'
@@ -105,6 +105,8 @@ export type PromptEditorProps = PromptEditorAriaProps & {
   style?: React.CSSProperties
   value?: string
   editable?: boolean
+  batchChanges?: boolean
+  registerPromptFlush?: (flush: () => void) => () => void
   onChange?: (text: string) => void
   onBlur?: () => void
   onFocus?: () => void
@@ -146,6 +148,8 @@ const PromptEditor: FC<PromptEditorProps> = ({
   style,
   value,
   editable = true,
+  batchChanges = false,
+  registerPromptFlush,
   onChange,
   onBlur,
   onFocus,
@@ -200,15 +204,69 @@ const PromptEditor: FC<PromptEditorProps> = ({
     },
   }
 
-  const handleEditorChange = (editorState: EditorState) => {
-    const text = editorState.read(() => {
-      return $getRoot()
-        .getChildren()
-        .map((p) => p.getTextContent())
-        .join('\n')
-    })
-    if (onChange) onChange(text)
-  }
+  const changeTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const clearChangeTimeout = useCallback(() => {
+    clearTimeout(changeTimeoutRef.current)
+    changeTimeoutRef.current = undefined
+  }, [])
+  const pendingRef = useRef<{ text: string; value?: string } | undefined>(undefined)
+  const onChangeRef = useRef(onChange)
+  useLayoutEffect(() => {
+    onChangeRef.current = onChange
+    if (!editable || pendingRef.current?.value !== value) {
+      clearChangeTimeout()
+      pendingRef.current = undefined
+    }
+  }, [clearChangeTimeout, editable, onChange, value])
+
+  const flushChange = useCallback(() => {
+    clearChangeTimeout()
+    const pending = pendingRef.current
+    pendingRef.current = undefined
+    if (pending) onChangeRef.current?.(pending.text)
+  }, [clearChangeTimeout])
+
+  useEffect(() => {
+    if (!batchChanges) return
+    const unregister = registerPromptFlush?.(flushChange)
+    return () => {
+      unregister?.()
+      flushChange()
+    }
+  }, [batchChanges, flushChange, registerPromptFlush])
+
+  const handleBlur = useCallback(() => {
+    if (batchChanges) queueMicrotask(flushChange)
+    onBlur?.()
+  }, [batchChanges, flushChange, onBlur])
+
+  const handleEditorChange = useCallback(
+    (editorState: EditorState, editor: LexicalEditor) => {
+      if (editor.isComposing()) return
+
+      const text = editorState.read(() => {
+        return $getRoot()
+          .getChildren()
+          .map((p) => p.getTextContent())
+          .join('\n')
+      })
+      if (!batchChanges) {
+        onChange?.(text)
+        return
+      }
+
+      const overdue = pendingRef.current && changeTimeoutRef.current === undefined
+      pendingRef.current = text === value ? undefined : { text, value }
+      if (!pendingRef.current || changeTimeoutRef.current !== undefined) return
+      if (overdue) flushChange()
+      else
+        changeTimeoutRef.current = setTimeout(() => {
+          changeTimeoutRef.current = undefined
+          if (!editor.isComposing()) flushChange()
+        }, 250)
+    },
+    [batchChanges, flushChange, onChange, value],
+  )
 
   useEffect(() => {
     eventEmitter?.emit({
@@ -263,7 +321,7 @@ const PromptEditor: FC<PromptEditorProps> = ({
           isSupportFileVar={isSupportFileVar}
           disableSlashPicker={disableSlashPicker}
           disableBracePicker={disableBracePicker}
-          onBlur={onBlur}
+          onBlur={handleBlur}
           onFocus={onFocus}
           instanceId={instanceId}
           floatingAnchorElem={floatingAnchorElem}

@@ -17,17 +17,32 @@ vi.mock('../../../_base/components/prompt/editor', () => ({ default: () => null 
 
 vi.mock('../config-prompt-item', () => ({
   default: ({
+    id,
     payload,
-    onPromptChange,
+    canRemove,
+    onChange,
+    onRemove,
   }: {
+    id: string
     payload: PromptItem
-    onPromptChange: (value: string) => void
+    canRemove: boolean
+    onChange: (id: string, change: Partial<PromptItem>, itemWithoutId?: PromptItem) => void
+    onRemove: (id: string) => void
   }) => (
-    <textarea
-      aria-label={payload.role}
-      value={payload.text}
-      onChange={(event) => onPromptChange(event.target.value)}
-    />
+    <>
+      <textarea
+        aria-label={payload.role}
+        value={payload.text}
+        onChange={(event) =>
+          onChange(id, { text: event.target.value }, payload.id ? undefined : payload)
+        }
+      />
+      {canRemove && (
+        <button type="button" onClick={() => onRemove(id)}>
+          Remove {payload.role}
+        </button>
+      )}
+    </>
   ),
 }))
 
@@ -53,7 +68,8 @@ function Fixture({
       isChatModel
       isChatApp={false}
       payload={prompts}
-      onChange={(items) => {
+      onChange={(change) => {
+        const items = typeof change === 'function' ? change(prompts) : change
         onChange(items)
         setPrompts(items as PromptItem[])
       }}
@@ -167,6 +183,8 @@ it('reorders messages without moving past the leading system prompt', async () =
     initialPrompts[1],
   ])
   expect(screen.getAllByRole('button', { pressed: false })[1]).toHaveFocus()
+  await user.click(screen.getByRole('button', { name: 'Remove assistant' }))
+  expect(onChange).toHaveBeenLastCalledWith([initialPrompts[0], initialPrompts[1]])
 })
 
 it('only writes default prompts without IDs after completing a reorder', async () => {

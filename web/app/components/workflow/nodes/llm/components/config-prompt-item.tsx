@@ -30,10 +30,8 @@ type Props = Readonly<{
   isChatModel: boolean
   isChatApp: boolean
   payload: PromptItem
-  handleChatModeMessageRoleChange: (role: PromptRole) => void
-  onPromptChange: (p: string) => void
-  onEditionTypeChange: (editionType: EditionType) => void
-  onRemove: () => void
+  onChange: (id: string, change: Partial<PromptItem>, itemWithoutId?: PromptItem) => void
+  onRemove: (id: string) => void
   isShowContext: boolean
   hasSetBlockStatus: {
     context: boolean
@@ -73,12 +71,10 @@ const ConfigPromptItem: FC<Props> = ({
   id,
   nodeId,
   canRemove,
-  handleChatModeMessageRoleChange,
   isChatModel,
   isChatApp,
   payload,
-  onPromptChange,
-  onEditionTypeChange,
+  onChange,
   onRemove,
   isShowContext,
   hasSetBlockStatus,
@@ -94,13 +90,29 @@ const ConfigPromptItem: FC<Props> = ({
     : undefined
   const workflowStore = useWorkflowStore()
   const { setControlPromptEditorRerenderKey } = workflowStore.getState()
+  const itemWithoutId = payload.id ? undefined : payload
+  const isJinja = payload.edition_type === EditionType.jinja2
+
+  const handleRoleChange = useCallback(
+    (role: PromptRole) => onChange(id, { role }, itemWithoutId),
+    [id, itemWithoutId, onChange],
+  )
+  const handlePromptChange = useCallback(
+    (text: string) => onChange(id, isJinja ? { jinja2_text: text } : { text }, itemWithoutId),
+    [id, isJinja, itemWithoutId, onChange],
+  )
+  const handleEditionTypeChange = useCallback(
+    (edition_type: EditionType) => onChange(id, { edition_type }, itemWithoutId),
+    [id, itemWithoutId, onChange],
+  )
+  const handleRemove = useCallback(() => onRemove(id), [id, onRemove])
 
   const handleGenerated = useCallback(
     (prompt: string) => {
-      onPromptChange(prompt)
+      handlePromptChange(prompt)
       setTimeout(() => setControlPromptEditorRerenderKey(Date.now()))
     },
-    [onPromptChange, setControlPromptEditorRerenderKey],
+    [handlePromptChange, setControlPromptEditorRerenderKey],
   )
 
   return (
@@ -120,7 +132,7 @@ const ConfigPromptItem: FC<Props> = ({
               value={payload.role as string}
               allOptions={roleOptions}
               options={canNotChooseSystemRole ? roleOptionsWithoutSystemRole : roleOptions}
-              onChange={handleChatModeMessageRoleChange}
+              onChange={handleRoleChange}
               triggerClassName="text-xs font-semibold text-text-secondary uppercase"
               itemClassName="text-[13px] font-medium text-text-secondary"
             />
@@ -133,11 +145,11 @@ const ConfigPromptItem: FC<Props> = ({
           )}
         </div>
       }
-      value={payload.edition_type === EditionType.jinja2 ? payload.jinja2_text || '' : payload.text}
-      onChange={onPromptChange}
+      value={isJinja ? payload.jinja2_text || '' : payload.text}
+      onChange={handlePromptChange}
       readOnly={readOnly}
       showRemove={canRemove}
-      onRemove={onRemove}
+      onRemove={handleRemove}
       isChatModel={isChatModel}
       isChatApp={isChatApp}
       isShowContext={isShowContext}
@@ -151,7 +163,7 @@ const ConfigPromptItem: FC<Props> = ({
       modelConfig={modelConfig}
       isSupportJinja
       editionType={payload.edition_type}
-      onEditionTypeChange={onEditionTypeChange}
+      onEditionTypeChange={handleEditionTypeChange}
       varList={varList}
       handleAddVariable={handleAddVariable}
       isSupportFileVar

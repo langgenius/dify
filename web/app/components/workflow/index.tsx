@@ -58,6 +58,7 @@ import {
 import { fetchAllInspectVars } from '@/service/workflow'
 import CandidateNode from './candidate-node'
 import UserCursors from './collaboration/components/user-cursors'
+import { CollaborationEnabledContext } from './collaboration/context'
 import { collaborationManager } from './collaboration/core/collaboration-manager'
 import CommentManager from './comment-manager'
 import { CommentIcon } from './comment/comment-icon'
@@ -375,6 +376,7 @@ export const Workflow: FC<WorkflowProps> = memo(
     }, [])
 
     const syncWorkflowDraftOnUnmount = useEffectEvent(() => {
+      workflowStore.getState().flushPendingPrompts()
       const { debouncedSyncWorkflowDraft, isWorkflowDataLoaded } = workflowStore.getState()
       if (!isWorkflowDataLoaded) return
 
@@ -420,6 +422,7 @@ export const Workflow: FC<WorkflowProps> = memo(
     const { handleRefreshWorkflowDraft } = useWorkflowRefreshDraft()
     const handleSyncWorkflowDraftWhenPageClose = useCallback(() => {
       if (document.visibilityState === 'hidden') {
+        workflowStore.getState().flushPendingPrompts()
         // Update the local guard synchronously. Waiting for the server's leader
         // status would leave a window where this hidden tab saves a stale canvas.
         collaborationManager.emitGraphViewState(false)
@@ -452,10 +455,11 @@ export const Workflow: FC<WorkflowProps> = memo(
 
     // Also add beforeunload handler as additional safety net for tab close
     const handleBeforeUnload = useCallback(() => {
+      workflowStore.getState().flushPendingPrompts()
       if (collaborationManager.canRestoreGraphFromCrdt())
         collaborationManager.refreshGraphSynchronously()
       syncWorkflowDraftWhenPageClose()
-    }, [syncWorkflowDraftWhenPageClose])
+    }, [syncWorkflowDraftWhenPageClose, workflowStore])
 
     // Optimized comment deletion using showConfirm
     const handleCommentDeleteClick = useCallback(
@@ -491,11 +495,11 @@ export const Workflow: FC<WorkflowProps> = memo(
     )
 
     useEffect(() => {
-      document.addEventListener('visibilitychange', handleSyncWorkflowDraftWhenPageClose)
+      document.addEventListener('visibilitychange', handleSyncWorkflowDraftWhenPageClose, true)
       window.addEventListener('beforeunload', handleBeforeUnload)
 
       return () => {
-        document.removeEventListener('visibilitychange', handleSyncWorkflowDraftWhenPageClose)
+        document.removeEventListener('visibilitychange', handleSyncWorkflowDraftWhenPageClose, true)
         window.removeEventListener('beforeunload', handleBeforeUnload)
       }
     }, [handleSyncWorkflowDraftWhenPageClose, handleBeforeUnload])
@@ -842,7 +846,14 @@ export const WorkflowWithInnerContext = memo(
   ({ hooksStore, cursors, myUserId, onlineUsers, ...restProps }: WorkflowWithInnerContextProps) => {
     return (
       <HooksStoreContextProvider {...hooksStore}>
-        <Workflow {...restProps} cursors={cursors} myUserId={myUserId} onlineUsers={onlineUsers} />
+        <CollaborationEnabledContext value={restProps.isCollaborationEnabled ?? false}>
+          <Workflow
+            {...restProps}
+            cursors={cursors}
+            myUserId={myUserId}
+            onlineUsers={onlineUsers}
+          />
+        </CollaborationEnabledContext>
       </HooksStoreContextProvider>
     )
   },

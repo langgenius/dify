@@ -581,13 +581,18 @@ describe('WorkflowMain', () => {
 
     render(<WorkflowMain nodes={[]} edges={[]} viewport={{ x: 0, y: 0, zoom: 1 }} />)
 
-    expect(screen.queryByTestId('collaboration-graph-loading')).not.toBeInTheDocument()
+    const editor = screen.getByRole('button', { name: 'update-workflow-data' })
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(editor.closest('[inert]')).toBeNull()
 
     act(() => collaborationListeners.graphReadyChange?.(false))
     expect(screen.getByRole('status')).toHaveTextContent('workflow.common.syncingData')
+    expect(editor.closest('[inert]')).not.toBeNull()
+    expect(screen.getByRole('status').closest('[inert]')).toBeNull()
 
     act(() => collaborationListeners.graphReadyChange?.(true))
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(editor.closest('[inert]')).toBeNull()
   })
 
   it('disables collaboration for view-only apps', () => {

@@ -225,6 +225,7 @@ export class CollaborationManager {
     const socket = this.getActiveSocket()
     if (!socket) return
 
+    const provider = this.provider
     this.rejoinInProgress = true
     console.warn('Collaboration session expired, attempting to rejoin workflow.')
     emitWithAuthGuard(
@@ -232,10 +233,14 @@ export class CollaborationManager {
       'user_connect',
       { workflow_id: this.currentAppId },
       {
-        onAck: () => {
+        onAck: (body: unknown) => {
+          if (this.provider !== provider) return
           this.rejoinInProgress = false
+          if (body && typeof body === 'object' && 'msg' in body && body.msg === 'connected')
+            provider?.flushRejectedUpdates()
         },
         onUnauthorized: () => {
+          if (this.provider !== provider) return
           this.rejoinInProgress = false
           console.error('Rejoin failed due to authorization error, forcing disconnect.')
           this.forceDisconnect()
@@ -1934,6 +1939,7 @@ export class CollaborationManager {
     })
 
     socket.on('disconnect', (reason) => {
+      this.rejoinInProgress = false
       this.clearInitialSyncRetry()
       this.cursors = {}
       this.onlineUsers = []

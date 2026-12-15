@@ -10,13 +10,14 @@ import { RiDeleteBinLine } from '@remixicon/react'
 import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
 import * as React from 'react'
-import { useCallback, useRef } from 'react'
+import { useCallback, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Copy, CopyCheck } from '@/app/components/base/icons/src/vender/line/files'
 import { Variable02 } from '@/app/components/base/icons/src/vender/solid/development'
 import { Jinja } from '@/app/components/base/icons/src/vender/workflow'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { PROMPT_EDITOR_INSERT_QUICKLY } from '@/app/components/base/prompt-editor/plugins/update-block'
+import { CollaborationEnabledContext } from '@/app/components/workflow/collaboration/context'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor/editor-support-vars'
 import ToggleExpandBtn from '@/app/components/workflow/nodes/_base/components/toggle-expand-btn'
 import useToggleExpend from '@/app/components/workflow/nodes/_base/hooks/use-toggle-expend'
@@ -112,6 +113,8 @@ const Editor: FC<Props> = ({
 }) => {
   const { t } = useTranslation()
   const { eventEmitter } = useEventEmitterContextContext()
+  const titleId = useId()
+  const registerPromptFlush = useStore((s) => s.registerPromptFlush)
   const controlPromptEditorRerenderKey = useStore((s) => s.controlPromptEditorRerenderKey)
 
   const isShowHistory = !isChatModel && isChatApp
@@ -135,6 +138,7 @@ const Editor: FC<Props> = ({
   }
 
   const getVarType = useWorkflowVariableType()
+  const collaborationEnabled = React.use(CollaborationEnabledContext)
   const pipelineId = useStore((s) => s.pipelineId)
   const setShowInputFieldPanel = useStore((s) => s.setShowInputFieldPanel)
 
@@ -163,6 +167,7 @@ const Editor: FC<Props> = ({
           <div className={cn('flex items-center justify-between pt-1 pr-2 pl-3', headerClassName)}>
             <div className="flex gap-2">
               <div
+                id={titleId}
                 className={cn(
                   'text-xs/4 font-semibold text-text-secondary uppercase',
                   titleClassName,
@@ -315,6 +320,7 @@ const Editor: FC<Props> = ({
               >
                 <PromptEditor
                   key={controlPromptEditorRerenderKey}
+                  aria-labelledby={titleId}
                   placeholder={placeholder}
                   placeholderClassName={placeholderClassName}
                   instanceId={instanceId}
@@ -322,6 +328,8 @@ const Editor: FC<Props> = ({
                   className={cn('min-h-14', inputClassName)}
                   style={isExpand ? { height: editorExpandHeight - 5 } : {}}
                   value={value}
+                  batchChanges={collaborationEnabled}
+                  registerPromptFlush={registerPromptFlush}
                   contextBlock={{
                     show: justVar ? false : isShowContext,
                     selectable: !hasSetBlockStatus?.context,
