@@ -40,11 +40,11 @@ export function NumberFieldSizesDemo() {
         </div>
         <NumberField defaultValue={512} min={1} max={4096} step={32} smallStep={32}>
           <NumberFieldGroup size="lg">
-            <NumberFieldInput size="lg" placeholder="e.g. 512" />
-            <NumberFieldUnit size="lg">tokens</NumberFieldUnit>
+            <NumberFieldInput placeholder="e.g. 512" />
+            <NumberFieldUnit>tokens</NumberFieldUnit>
             <NumberFieldControls>
-              <NumberFieldIncrement size="lg" />
-              <NumberFieldDecrement size="lg" />
+              <NumberFieldIncrement />
+              <NumberFieldDecrement />
             </NumberFieldControls>
           </NumberFieldGroup>
         </NumberField>
