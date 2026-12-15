@@ -3564,3 +3564,35 @@ forbidden_modules =
     controllers
     extensions
 allow_indirect_imports = True
+
+[importlinter:contract:api-tool-provider-boundary]
+name = API tool providers build runtimes from loaded configuration
+type = forbidden
+source_modules =
+    services.tools.api.provider
+    services.tools.tool_manager
+    services.tools.provider_transform
+    services.tools.api.contracts
+forbidden_modules =
+    sqlalchemy
+    extensions.ext_database
+    core.db
+    repositories
+    extensions.application_services
+    extensions.ext_application_services
+allow_indirect_imports = True
+
+[importlinter:contract:builtin-tool-credential-boundary]
+name = Builtin tool credential resolution owns no database or composition dependencies
+type = forbidden
+source_modules =
+    services.tools.builtin.credentials
+    services.tools.provider_queries
+forbidden_modules =
+    sqlalchemy
+    extensions.ext_database
+    core.db
+    repositories
+    extensions.application_services
+    extensions.ext_application_services
+allow_indirect_imports = True
