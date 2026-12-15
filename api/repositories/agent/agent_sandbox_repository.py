@@ -18,7 +18,7 @@ from models.model import App, AppMode, Conversation, Message
 from models.workflow import WorkflowNodeExecutionModel
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
-from repositories.app.console_visibility import resolve_console_app
+from repositories.app.console_visibility import read_console_app_projection
 from services.agent.sandbox_contracts import (
     AgentSandboxBinding,
     AgentSandboxBindingNotFoundError,
@@ -45,7 +45,7 @@ class AgentSandboxRepository:
                 caller_id=caller.caller_id,
             )
         with self._session_factory() as session:
-            workflow_app_id = resolve_console_app(
+            workflow_app_id = read_console_app_projection(
                 session,
                 select(App.id).where(App.mode.in_((AppMode.ADVANCED_CHAT, AppMode.WORKFLOW))),
                 workspace_id=context.active_workspace_id,

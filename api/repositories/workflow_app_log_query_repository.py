@@ -20,9 +20,9 @@ from machinery.context import RequestContext
 from models import Account, EndUser, TenantAccountJoin, WorkflowAppLog, WorkflowRun
 from models.enums import WorkflowRunTriggeredFrom
 from models.evaluation import EvaluationRun, EvaluationRunItem, EvaluationRunStatus, EvaluationTargetType
-from models.model import App, AppMode
+from models.model import AppMode
 from models.trigger import WorkflowTriggerLog
-from repositories.app.console_visibility import console_app_is_usable, resolve_console_app
+from repositories.app.console_visibility import console_app_exists, find_console_app
 from repositories.log_export_queries import execute_log_export_count, read_log_export_with_retry
 from repositories.log_identity_queries import search_log_identities
 from services.app.console_service import ConsoleAppNotFoundError
@@ -51,7 +51,7 @@ class WorkflowAppLogQueryRepository(WorkflowAppLogQuery):
     def get_log_scope(self, context: RequestContext, app_id: str) -> WorkflowLogScope:
         """Resolve an accessible Workflow app using the authenticated workspace."""
         with self._session_factory() as session:
-            app = resolve_console_app(session, select(App), workspace_id=context.active_workspace_id, app_id=app_id)
+            app = find_console_app(session, workspace_id=context.active_workspace_id, app_id=app_id)
             if app is None or app.mode != AppMode.WORKFLOW:
                 raise ConsoleAppNotFoundError("Workflow app not found.")
             return WorkflowLogScope(tenant_id=app.tenant_id, app_id=app.id, app_name=app.name)
@@ -308,7 +308,7 @@ class WorkflowAppLogQueryRepository(WorkflowAppLogQuery):
     ) -> WorkflowAppLogPage:
         """Return the requested tenant and app's log page, enriching it with metrics when enabled."""
         with self._session_factory() as session:
-            if not console_app_is_usable(session, workspace_id=tenant_id, app_id=app_id):
+            if not console_app_exists(session, workspace_id=tenant_id, app_id=app_id):
                 return WorkflowAppLogPage(page=page, limit=limit, total=0, has_more=False, data=())
             workflow_run = aliased(WorkflowRun)
             stmt = (

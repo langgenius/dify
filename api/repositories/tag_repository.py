@@ -15,10 +15,10 @@ from models.enums import TagType
 from models.external_agent import ExternalAgentHead
 from models.external_agent_trace import ExternalAgentDataTombstone
 from models.knowledge_fs import KnowledgeFSSpaceTagBinding
-from models.model import App, Tag, TagBinding
+from models.model import Tag, TagBinding
 from models.skill import Skill
 from models.snippet import CustomizedSnippet
-from repositories.app.console_visibility import resolve_console_app
+from repositories.app.console_visibility import console_app_exists
 from repositories.knowledge.dataset_read_repository import lock_dataset_row_for_child_write
 from services.tag_application_service import (
     CreateTagInput,
@@ -470,10 +470,9 @@ class TagRepository(TagStore):
                 raise TagBindingTargetNotFoundError(binding.type)
             return
         elif binding.type == "app":
-            target = resolve_console_app(
-                session, select(App.id), workspace_id=workspace_id, app_id=binding.target_id, include_disabled=True
-            )
-            if target is None:
+            if not console_app_exists(
+                session, workspace_id=workspace_id, app_id=binding.target_id, include_disabled=True
+            ):
                 raise TagBindingTargetNotFoundError(binding.type)
             return
         elif binding.type == "agent":

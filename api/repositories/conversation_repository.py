@@ -23,7 +23,7 @@ from models.enums import ConversationFromSource, CreatorUserRole, FeedbackFromSo
 from models.model import App, AppMode, Conversation, EndUser, InstalledApp, Message, MessageAnnotation, MessageFeedback
 from models.web import PinnedConversation
 from models.workflow import WorkflowRun
-from repositories.app.console_visibility import resolve_console_app
+from repositories.app.console_visibility import find_console_app
 from repositories.conversation.lifecycle import retire_conversation, retire_debug_conversation_workspaces
 from repositories.log_export_queries import execute_log_export_count, read_log_export_with_retry
 from repositories.log_identity_queries import search_log_identities
@@ -206,7 +206,7 @@ class ConversationRepository:
     ) -> ConsoleConversationPage:
         """Return a page and total for the admitted app, with all response fields detached."""
         with self._session_factory() as session:
-            app = resolve_console_app(session, select(App), workspace_id=scope.tenant_id, app_id=scope.app_id)
+            app = find_console_app(session, workspace_id=scope.tenant_id, app_id=scope.app_id)
             if app is None:
                 raise ConsoleAppNotFoundError("App not found.")
             if app.mode != scope.app_mode:
@@ -345,7 +345,7 @@ class ConversationRepository:
         the read transaction on all paths.
         """
         with self._session_factory() as session:
-            app = resolve_console_app(session, select(App), workspace_id=scope.tenant_id, app_id=scope.app_id)
+            app = find_console_app(session, workspace_id=scope.tenant_id, app_id=scope.app_id)
             if app is None or app.mode != scope.app_mode:
                 raise ConsoleAppNotFoundError("App not found.")
             matching, _ = self._filter_console_conversations(
@@ -437,7 +437,7 @@ class ConversationRepository:
         The next cursor advances over the candidate page even when it yields no matches.
         Return None as the cursor when there are no more candidates to scan.
         """
-        app = resolve_console_app(session, select(App), workspace_id=scope.tenant_id, app_id=scope.app_id)
+        app = find_console_app(session, workspace_id=scope.tenant_id, app_id=scope.app_id)
         if app is None or app.mode != scope.app_mode:
             raise ConsoleAppNotFoundError("App not found.")
 
@@ -495,7 +495,7 @@ class ConversationRepository:
         cursor: tuple[datetime, str] | None,
     ) -> list[ConversationLogExportRow]:
         """Read an ordered message page plus one lookahead row for the admitted app's selected conversations."""
-        app = resolve_console_app(session, select(App), workspace_id=scope.tenant_id, app_id=scope.app_id)
+        app = find_console_app(session, workspace_id=scope.tenant_id, app_id=scope.app_id)
         if app is None or app.mode != scope.app_mode:
             raise ConsoleAppNotFoundError("App not found.")
         # Select only one user feedback even if old data has more than one per message.
@@ -830,7 +830,7 @@ class ConversationRepository:
         self, context: RequestContext, app_id: str
     ) -> ConversationAgentWorkspaceRetirement:
         with self._session_factory.begin() as session:
-            app = resolve_console_app(session, select(App), workspace_id=context.active_workspace_id, app_id=app_id)
+            app = find_console_app(session, workspace_id=context.active_workspace_id, app_id=app_id)
             if app is None:
                 raise ConsoleAppNotFoundError("App not found.")
             if app.mode != AppMode.ADVANCED_CHAT:
@@ -933,7 +933,7 @@ class ConversationRepository:
     def _get_console_app(
         *, session: Session, context: RequestContext, app_id: str, allowed_modes: frozenset[AppMode]
     ) -> App:
-        app = resolve_console_app(session, select(App), workspace_id=context.active_workspace_id, app_id=app_id)
+        app = find_console_app(session, workspace_id=context.active_workspace_id, app_id=app_id)
         if app is None:
             raise ConsoleAppNotFoundError("App not found.")
         if app.mode not in allowed_modes:

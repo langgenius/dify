@@ -31,7 +31,7 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig, effective_declared_outputs
 from models.agent_soul_state import agent_soul_has_model
-from models.model import App, AppMode
+from models.model import AppMode
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowDraftVariable
 from repositories.agent.agent_app_composer_queries import (
@@ -52,7 +52,7 @@ from repositories.agent.agent_roster_queries import find_agent_draft
 from repositories.agent.agent_runtime_app import create_workflow_only_agent, get_or_create_agent_build_conversation
 from repositories.agent.agent_skill_bindings import copy_agent_bindings, publish_agent_bindings
 from repositories.agent.workflow_composer_roster import prepare_roster_save, stage_roster_save
-from repositories.app.console_visibility import resolve_console_app
+from repositories.app.console_visibility import find_console_app
 from repositories.file.upload_file_repository import lock_added_upload_file_references
 from services.agent.app_composer_store import AgentComposerAgentMissingError, AgentComposerSnapshotMissingError
 from services.agent.session_policy import (
@@ -869,7 +869,7 @@ def require_workflow_composer_target(session: Session, *, tenant_id: str, target
             raise WorkflowComposerSnippetMissingError
         return snippet_id
 
-    app = resolve_console_app(session, select(App), workspace_id=tenant_id, app_id=target.id)
+    app = find_console_app(session, workspace_id=tenant_id, app_id=target.id)
     if app is None:
         raise WorkflowComposerAppMissingError
     if AppMode.value_of(app.mode) not in (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT):

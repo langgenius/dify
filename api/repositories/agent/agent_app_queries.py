@@ -18,7 +18,7 @@ from models.enums import AppStatus
 from models.model import App, AppMode
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft
-from repositories.agent.console_visibility import resolve_console_agent
+from repositories.agent.console_visibility import read_console_agent_projection
 
 
 def find_roster_package_source(
@@ -77,17 +77,16 @@ def get_roster_agent_app(
         select(App)
         .join(Agent, (Agent.app_id == App.id) & (Agent.tenant_id == App.tenant_id))
         .where(
-            Agent.tenant_id == tenant_id,
-            Agent.id == agent_id,
             Agent.scope == AgentScope.ROSTER,
             Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-            Agent.status != AgentStatus.ARCHIVED,
             App.mode == AppMode.AGENT,
             App.status == AppStatus.NORMAL,
         )
         .limit(1)
     )
-    return session.scalar(stmt) if include_disabled else resolve_console_agent(session, stmt)
+    return read_console_agent_projection(
+        session, stmt, tenant_id=tenant_id, agent_id=agent_id, include_disabled=include_disabled
+    )
 
 
 class AgentRuntimeSnapshotUnavailableError(Exception):

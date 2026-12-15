@@ -19,7 +19,7 @@ from models.base import gen_uuidv7_string
 from models.comment import WorkflowComment, WorkflowCommentMention
 from models.comment import WorkflowCommentReply as WorkflowCommentReplyModel
 from models.model import App
-from repositories.app.console_visibility import resolve_console_app
+from repositories.app.console_visibility import console_app_exists
 from services.app.workflow_comment_errors import WorkflowCommentNotFoundError
 from services.app.workflow_comment_service import (
     MentionContext,
@@ -41,7 +41,7 @@ class WorkflowCommentRepository(WorkflowCommentQueries, WorkflowCommentThreads):
     @override
     def app_exists(self, *, workspace_id: str, app_id: str) -> bool:
         with self._session_factory() as session:
-            return resolve_console_app(session, select(App.id), workspace_id=workspace_id, app_id=app_id) is not None
+            return console_app_exists(session, workspace_id=workspace_id, app_id=app_id)
 
     @override
     def list_comments(self, *, workspace_id: str, app_id: str) -> tuple[WorkflowCommentSummary, ...]:

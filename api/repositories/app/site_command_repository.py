@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
 from models.model import App, IconType, Site
-from repositories.app.console_visibility import resolve_console_app
+from repositories.app.console_visibility import console_app_exists, read_console_app_projection
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.app_site_service import (
     AppSiteAppNotFoundError,
@@ -70,7 +70,7 @@ class AppSiteCommandRepository(AppSiteStore):
 
     @staticmethod
     def _get_site(session: Session, workspace_id: str, app_id: str) -> Site:
-        site = resolve_console_app(
+        site = read_console_app_projection(
             session,
             select(Site).join(App, App.id == Site.app_id).with_for_update(),
             workspace_id=workspace_id,
@@ -78,8 +78,7 @@ class AppSiteCommandRepository(AppSiteStore):
         )
         if site is not None:
             return site
-        app_exists = resolve_console_app(session, select(App.id), workspace_id=workspace_id, app_id=app_id)
-        if app_exists is None:
+        if not console_app_exists(session, workspace_id=workspace_id, app_id=app_id):
             raise AppSiteAppNotFoundError
         raise AppSiteNotFoundError
 

@@ -33,7 +33,7 @@ from repositories.app.console_repository import (
     console_app_actor,
     require_console_app,
 )
-from repositories.app.console_visibility import resolve_console_app
+from repositories.app.console_visibility import find_console_app
 from repositories.app.response import app_record
 from services.agent.agent_app_contracts import AgentAppDetail
 from services.agent.errors import AgentNameConflictError
@@ -99,7 +99,7 @@ _DISCARDED_COPY_STATUSES: Final = frozenset({ImportStatus.FAILED, ImportStatus.P
 
 def load_console_app_model(session: Session | scoped_session, *, workspace_id: str, app_id: str) -> App | None:
     """Keep the ORM row attached for legacy Console operations using a caller-owned session."""
-    return resolve_console_app(session, select(App), workspace_id=workspace_id, app_id=app_id)
+    return find_console_app(session, workspace_id=workspace_id, app_id=app_id)
 
 
 def _editor_node(node_id: str, column: int, data: dict[str, Any]) -> dict[str, Any]:

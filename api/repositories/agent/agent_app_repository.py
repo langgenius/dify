@@ -90,13 +90,13 @@ from repositories.agent.agent_workspace_repository import (
     has_owned_home_snapshot,
     validate_binding_generation,
 )
-from repositories.agent.console_visibility import resolve_console_agent
+from repositories.agent.console_visibility import find_console_agent
 from repositories.app.console_repository import (
     ConsoleAppRepository,
     StageTargetEvaluationCleanup,
     console_app_actor,
 )
-from repositories.app.console_visibility import resolve_console_app
+from repositories.app.console_visibility import find_console_app
 from repositories.app.response import app_record
 from repositories.app_quota_repository import create_app_record
 from repositories.file.upload_file_repository import (
@@ -719,12 +719,7 @@ class AgentAppRepository:
     def refresh_build_conversation(self, *, tenant_id: str, agent_id: str, account_id: str) -> AgentBuildRefresh:
         """Replace the active Agent's account-owned conversation and retire its Build binding in one commit."""
         with self._session_factory.begin() as session:
-            agent = resolve_console_agent(
-                session,
-                select(Agent)
-                .where(Agent.tenant_id == tenant_id, Agent.id == agent_id, Agent.status != AgentStatus.ARCHIVED)
-                .with_for_update(),
-            )
+            agent = find_console_agent(session, tenant_id=tenant_id, agent_id=agent_id, for_update=True)
             if agent is None:
                 raise AgentBuildAgentNotFoundError
             app_id = ensure_workflow_agent_backing_app(
@@ -800,7 +795,7 @@ class AgentAppRepository:
         """Resolve a draft node's Agent without creating a runtime App or editing its active snapshot."""
         tenant_id = context.active_workspace_id
         with self._session_factory() as session:
-            app = resolve_console_app(session, select(App), workspace_id=tenant_id, app_id=app_id)
+            app = find_console_app(session, workspace_id=tenant_id, app_id=app_id)
             if app is None:
                 raise AgentConfigWorkflowMissingError
             if AppMode.value_of(app.mode) not in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}:
@@ -948,8 +943,8 @@ class AgentAppRepository:
     ) -> AgentPublication:
         """Publish only the validated configuration and atomically commit all associated rows."""
         with self._session_factory.begin() as session:
-            agent = resolve_console_agent(
-                session, select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).with_for_update()
+            agent = find_console_agent(
+                session, tenant_id=tenant_id, agent_id=agent_id, include_archived=True, for_update=True
             )
             if agent is None:
                 raise AgentComposerAgentMissingError
@@ -1054,10 +1049,9 @@ class AgentAppRepository:
     @staticmethod
     def _require_build_agent(session: Session, *, tenant_id: str, agent_id: str, for_update: bool) -> Agent:
         """Load the tenant's Agent, optionally taking the parent lock used by draft writers."""
-        stmt = select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
-        if for_update:
-            stmt = stmt.with_for_update()
-        agent = resolve_console_agent(session, stmt)
+        agent = find_console_agent(
+            session, tenant_id=tenant_id, agent_id=agent_id, include_archived=True, for_update=for_update
+        )
         if agent is None:
             raise AgentBuildAgentNotFoundError
         return agent
@@ -1328,11 +1322,7 @@ class AgentAppRepository:
         """Discard only this account's draft. An existing Agent with no such draft is a no-op."""
         with self._session_factory.begin() as session:
             # Preserve the legacy discard behavior for archived Agents.
-            agent = resolve_console_agent(
-                session, select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).with_for_update()
-            )
-            if agent is None:
-                raise AgentBuildAgentNotFoundError
+            agent = self._require_build_agent(session, tenant_id=tenant_id, agent_id=agent_id, for_update=True)
             draft = find_agent_draft(
                 session,
                 tenant_id=tenant_id,

@@ -49,7 +49,7 @@ from models.skill import AgentSkillBinding
 from models.workflow import Workflow
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.availability import available_app
-from repositories.app.console_visibility import resolve_console_app
+from repositories.app.console_visibility import find_console_app
 from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import load_app_parameter_config
 from repositories.app_quota_repository import create_app_record
@@ -124,8 +124,8 @@ class StageTargetEvaluationCleanup(Protocol):
 def require_console_app(
     session: Session, context: RequestContext, app_id: str, *, include_disabled: bool = False
 ) -> App:
-    app = resolve_console_app(
-        session, select(App), workspace_id=context.active_workspace_id, app_id=app_id, include_disabled=include_disabled
+    app = find_console_app(
+        session, workspace_id=context.active_workspace_id, app_id=app_id, include_disabled=include_disabled
     )
     if app is None:
         raise ConsoleAppNotFoundError("App not found")
@@ -134,7 +134,7 @@ def require_console_app(
 
 def _require_app_of_mode(session: Session, *, workspace_id: str, app_id: str, modes: frozenset[AppMode]) -> App:
     """Load a visible app of one of ``modes``; an app of another mode is reported as not found."""
-    app = resolve_console_app(session, select(App), workspace_id=workspace_id, app_id=app_id)
+    app = find_console_app(session, workspace_id=workspace_id, app_id=app_id)
     if app is None:
         raise ConsoleAppNotFoundError("App not found.")
     if app.mode not in modes:
@@ -188,7 +188,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             workspace_id = session.scalar(select(App.tenant_id).where(App.id == app_id))
             if workspace_id is None:
                 raise ConsoleAppNotFoundError("App not found.")
-            app = resolve_console_app(session, select(App), workspace_id=workspace_id, app_id=app_id)
+            app = find_console_app(session, workspace_id=workspace_id, app_id=app_id)
             if app is None:
                 raise ConsoleAppNotFoundError("App not found.")
             agent_id = app.bound_agent_id_with_session(session=session)

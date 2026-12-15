@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, load_only, sessionmaker
 
 from models.model import App, AppMCPServer
-from repositories.app.console_visibility import resolve_console_app
+from repositories.app.console_visibility import read_console_app_projection
 from services.app.mcp_server_service import (
     AppMCPServerAlreadyExistsError,
     AppMCPServerDraft,
@@ -30,7 +30,7 @@ class AppMCPServerRepository(AppMCPServerStore):
     @override
     def find_app(self, *, workspace_id: str, app_id: str) -> PublishedApp | None:
         with self._session_factory() as session:
-            app = resolve_console_app(
+            app = read_console_app_projection(
                 session,
                 select(App).options(load_only(App.name, App.description)),
                 workspace_id=workspace_id,

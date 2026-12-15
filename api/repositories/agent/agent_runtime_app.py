@@ -23,7 +23,7 @@ from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, IconType
 from repositories.agent.agent_debug_conversations import get_or_create_agent_debug_conversation
 from repositories.agent.agent_drafts import create_composer_snapshot
-from repositories.agent.console_visibility import resolve_console_agent
+from repositories.agent.console_visibility import read_console_agent_projection
 from repositories.app_quota_repository import (
     create_hidden_agent_runtime_app_record,
     create_roster_agent_record,
@@ -210,9 +210,6 @@ def find_runtime_resolvable_agent(
     """
 
     stmt = select(Agent).where(
-        Agent.tenant_id == tenant_id,
-        Agent.id == agent_id,
-        Agent.status != AgentStatus.ARCHIVED,
         or_(
             and_(Agent.scope == AgentScope.ROSTER, Agent.source.in_(APP_BACKED_AGENT_SOURCES)),
             and_(
@@ -223,9 +220,9 @@ def find_runtime_resolvable_agent(
             ),
         ),
     )
-    if include_disabled:
-        return session.scalar(stmt.limit(1))
-    return resolve_console_agent(session, stmt)
+    return read_console_agent_projection(
+        session, stmt, tenant_id=tenant_id, agent_id=agent_id, include_disabled=include_disabled
+    )
 
 
 def find_runtime_app(session: Session, *, tenant_id: str, app_id: str) -> App | None:

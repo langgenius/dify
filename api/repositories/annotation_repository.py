@@ -10,8 +10,8 @@ from libs.datetime_utils import naive_utc_now
 from libs.helper import escape_like_pattern
 from libs.pagination import paginate_query
 from models.dataset import DatasetCollectionBinding
-from models.model import App, AppAnnotationHitHistory, AppAnnotationSetting, Message, MessageAnnotation
-from repositories.app.console_visibility import resolve_console_app
+from models.model import AppAnnotationHitHistory, AppAnnotationSetting, Message, MessageAnnotation
+from repositories.app.console_visibility import console_app_exists
 from services.annotation_command_service import (
     AnnotationDeletionResult,
     AnnotationSettingNotFoundError,
@@ -329,5 +329,5 @@ class AnnotationRepository(AnnotationQuery, AnnotationWriteStore, AnnotationAppQ
 
     @staticmethod
     def _require_app(session: Session, *, tenant_id: str, app_id: str) -> None:
-        if resolve_console_app(session, select(App.id), workspace_id=tenant_id, app_id=app_id) is None:
+        if not console_app_exists(session, workspace_id=tenant_id, app_id=app_id):
             raise AnnotationAppNotFoundError(f"App {app_id} is unavailable in workspace {tenant_id}")

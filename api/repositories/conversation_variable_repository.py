@@ -13,7 +13,7 @@ from machinery.context import RequestContext
 from models import App, AppMode, ConversationVariable
 from models.enums import AppStatus, ConversationFromSource
 from models.model import Conversation, EndUser
-from repositories.app.console_visibility import resolve_console_app
+from repositories.app.console_visibility import find_console_app
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.conversation_variable_query import (
     CONVERSATION_VARIABLE_LIMIT,
@@ -33,7 +33,7 @@ class ConversationVariableRepository(ConversationVariableQuery):
     @override
     def require_app(self, context: RequestContext, app_id: str) -> None:
         with self._session_factory() as session:
-            app = resolve_console_app(session, select(App), workspace_id=context.active_workspace_id, app_id=app_id)
+            app = find_console_app(session, workspace_id=context.active_workspace_id, app_id=app_id)
             if app is None:
                 raise ConversationVariableAppNotFoundError("App not found.")
             if AppMode.value_of(app.mode) != AppMode.ADVANCED_CHAT:

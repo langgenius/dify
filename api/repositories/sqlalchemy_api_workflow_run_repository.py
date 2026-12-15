@@ -77,7 +77,7 @@ from repositories.api_workflow_run_repository import (
     RunsWithRelatedCountsDict,
     WorkflowRunCleanupRef,
 )
-from repositories.app.console_visibility import console_app_is_usable
+from repositories.app.console_visibility import console_app_exists
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from repositories.types import (
     AverageInteractionStats,
@@ -233,7 +233,7 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
     @override
     def require_console_app(self, *, tenant_id: str, app_id: str) -> None:
         with self._session_maker() as session:
-            if not console_app_is_usable(session, workspace_id=tenant_id, app_id=app_id):
+            if not console_app_exists(session, workspace_id=tenant_id, app_id=app_id):
                 raise ConsoleAppNotFoundError("App not found")
 
     def get_message_refs(

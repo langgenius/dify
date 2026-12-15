@@ -1,4 +1,4 @@
-"""SQL visibility predicate shared by Console app persistence adapters."""
+"""Tenant-scoped Console App reads for caller-owned sessions."""
 
 from sqlalchemy import ColumnElement, Select, exists, or_, select
 from sqlalchemy.orm import Session, scoped_session
@@ -23,7 +23,32 @@ def console_visible_condition() -> ColumnElement[bool]:
     return or_(App.mode != AppMode.AGENT, ~backs_workflow_only_agent)
 
 
-def resolve_console_app[T](
+def find_console_app(
+    session: Session | scoped_session,
+    *,
+    workspace_id: str,
+    app_id: str,
+    include_disabled: bool = False,
+    for_update: bool = False,
+) -> App | None:
+    """Return a visible App, checking its current quota state in the same read."""
+    statement = select(App)
+    if for_update:
+        statement = statement.with_for_update()
+    return read_console_app_projection(
+        session, statement, workspace_id=workspace_id, app_id=app_id, include_disabled=include_disabled
+    )
+
+
+def console_app_exists(session: Session, *, workspace_id: str, app_id: str, include_disabled: bool = False) -> bool:
+    """Return False for a hidden or missing App. Quota denial is distinct from absence."""
+    identity = read_console_app_projection(
+        session, select(App.id), workspace_id=workspace_id, app_id=app_id, include_disabled=include_disabled
+    )
+    return identity is not None
+
+
+def read_console_app_projection[T](
     session: Session | scoped_session,
     projection: Select[tuple[T]],
     *,
@@ -31,7 +56,7 @@ def resolve_console_app[T](
     app_id: str,
     include_disabled: bool = False,
 ) -> T | None:
-    """Classify availability only for Apps visible to this operation, in the resource read itself."""
+    """Scope a single-value projection that selects from or joins App, preserving its filters and locks."""
     archived_owner = exists().where(
         Agent.tenant_id == App.tenant_id,
         Agent.app_id == App.id,
@@ -55,8 +80,3 @@ def resolve_console_app[T](
     if disabled:
         raise ConsoleResourceQuotaDisabledError()
     return item
-
-
-def console_app_is_usable(session: Session, *, workspace_id: str, app_id: str) -> bool:
-    """A parent-resource precheck for operations whose projection cannot return the App."""
-    return resolve_console_app(session, select(App.id), workspace_id=workspace_id, app_id=app_id) is not None

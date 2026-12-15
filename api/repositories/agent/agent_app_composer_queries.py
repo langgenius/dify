@@ -16,7 +16,7 @@ from models.agent import (
 from models.dataset import Dataset
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft, project_agent_draft_summary
-from repositories.agent.console_visibility import resolve_console_agent
+from repositories.agent.console_visibility import find_console_agent
 from repositories.app.availability import agent_quota_disabled
 from services.agent.app_composer_store import (
     AgentComposerAgentMissingError,
@@ -45,7 +45,7 @@ def read_composer_dataset_labels(
 
 def require_composer_agent(session: Session, *, tenant_id: str, agent_id: str) -> Agent:
     """Find the requested tenant's Agent, including workflow-only and archived Agents."""
-    agent = resolve_console_agent(session, select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id))
+    agent = find_console_agent(session, tenant_id=tenant_id, agent_id=agent_id, include_archived=True)
     if agent is None:
         raise AgentComposerAgentMissingError
     return agent
