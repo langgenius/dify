@@ -18,11 +18,11 @@ import {
   resolveLogTimePeriod,
   TIME_PERIOD_MAPPING,
 } from '@/features/logs/filters/log-time-range'
+import PageTitle from '@/features/logs/log-page-title'
 import { LogPagination } from '@/features/logs/log-pagination'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
-import PageTitle from '../log-annotation/page-title'
 import { ArchivedLogsNotice } from '../log/archived-logs-notice'
 import { shouldShowArchivedLogsNotice } from '../log/archived-logs-notice-utils'
 import { RetentionUpgradeNotice } from '../log/retention-upgrade-notice'
