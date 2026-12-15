@@ -457,24 +457,31 @@ class ToolTransformService:
         :return: list of ToolParameter instances
         """
 
-        def resolve_property_type(prop: dict[str, Any], depth: int = 0) -> str:
+        # JSON schema types Dify can represent as a tool parameter. MCP servers are
+        # third parties, so anything else (e.g. "text", "String", or a non-string
+        # entry in a type list) must not reach ToolParameterType, which would raise
+        # and make the whole provider unloadable; it falls back to "string" below,
+        # matching the existing fallback for null, empty, and over-depth schemas.
+        supported_types = {"string", "number", "integer", "float", "boolean", "array", "object"}
+
+        def resolve_property_type(prop: dict[str, Any], depth: int = 0) -> str | None:
             """
             Resolve a JSON schema property type while guarding against cyclic or deeply nested unions.
+
+            Returns None when the schema declares no supported type, so callers can
+            keep looking at sibling union branches instead of settling for a fallback.
             """
             if depth >= ToolTransformService._MCP_SCHEMA_TYPE_RESOLUTION_MAX_DEPTH:
-                return "string"
+                return None
             prop_type = prop.get("type")
             match prop_type:
                 case list():
-                    non_null_types = [type_name for type_name in prop_type if type_name != "null"]
-                    if non_null_types:
-                        return non_null_types[0]
-                    if prop_type:
-                        return "string"
+                    for type_name in prop_type:
+                        if isinstance(type_name, str) and type_name in supported_types:
+                            return type_name
                 case str():
-                    if prop_type == "null":
-                        return "string"
-                    return prop_type
+                    if prop_type in supported_types:
+                        return prop_type
 
             for union_key in ("anyOf", "oneOf"):
                 union_schemas = prop.get(union_key)
@@ -485,7 +492,7 @@ class ToolTransformService:
                     if not isinstance(union_schema, dict):
                         continue
                     union_type = resolve_property_type(union_schema, depth + 1)
-                    if union_type != "null":
+                    if union_type is not None:
                         return union_type
 
             all_of_schemas = prop.get("allOf")
@@ -494,9 +501,9 @@ class ToolTransformService:
                     if not isinstance(all_of_schema, dict):
                         continue
                     all_of_type = resolve_property_type(all_of_schema, depth + 1)
-                    if all_of_type != "null":
+                    if all_of_type is not None:
                         return all_of_type
-            return "string"
+            return None
 
         def create_parameter(
             name: str, description: str, param_type: str, required: bool, input_schema: dict[str, Any] | None = None
@@ -524,7 +531,7 @@ class ToolTransformService:
             parameters = []
             for name, prop in props.items():
                 current_description = prop.get("description", "")
-                prop_type = resolve_property_type(prop)
+                prop_type = resolve_property_type(prop) or "string"
                 if prop_type in type_mapping:
                     prop_type = type_mapping[prop_type]
                 # Keep the raw schema for multi-type unions so the LLM sees every accepted type, not just prop_type.
