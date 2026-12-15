@@ -301,7 +301,11 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
           if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) return null
 
           const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
-          if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft(true)
+          // Adopting the server hash without its graph would let the next autosave overwrite the
+          // other editor's saved change. Only a connected collaboration session may keep its
+          // canvas, because the CRDT document is authoritative there.
+          if (isDraftNotSync && !notRefreshWhenSyncError)
+            handleRefreshWorkflowDraft(collaborationManager.isConnected())
           // A conflict reloads the draft; a caller that passes `onError` presents other failures.
           if (!isDraftNotSync && !callback?.onError) reportRequestError(error)
           callback?.onError?.(error)
