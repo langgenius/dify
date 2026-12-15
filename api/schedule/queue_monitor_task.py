@@ -7,6 +7,7 @@ from redis import Redis
 
 import app
 from configs import dify_config
+from configs.middleware.cache.redis_config import redis_ssl_cert_verify_mode
 from extensions.ext_database import db
 from libs.email_i18n import EmailType, get_email_i18n_service
 
@@ -18,7 +19,7 @@ celery_redis = Redis(
     db=int(redis_config.get("virtual_host")) if redis_config.get("virtual_host") else 1,
     ssl=dify_config.BROKER_USE_SSL,
     ssl_ca_certs=dify_config.REDIS_SSL_CA_CERTS if dify_config.BROKER_USE_SSL else None,
-    ssl_cert_reqs=getattr(dify_config, "REDIS_SSL_CERT_REQS", None) if dify_config.BROKER_USE_SSL else None,
+    ssl_cert_reqs=redis_ssl_cert_verify_mode(dify_config.REDIS_SSL_CERT_REQS) if dify_config.BROKER_USE_SSL else None,
     ssl_certfile=getattr(dify_config, "REDIS_SSL_CERTFILE", None) if dify_config.BROKER_USE_SSL else None,
     ssl_keyfile=getattr(dify_config, "REDIS_SSL_KEYFILE", None) if dify_config.BROKER_USE_SSL else None,
     # Add conservative socket timeouts and health checks to avoid long-lived half-open sockets
