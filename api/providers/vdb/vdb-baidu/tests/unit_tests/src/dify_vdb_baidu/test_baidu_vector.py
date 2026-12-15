@@ -4,6 +4,7 @@ import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from types import ModuleType, SimpleNamespace
 from typing import override
 
@@ -72,7 +73,7 @@ def _build_fake_pymochow_modules() -> dict[str, FakeModule]:
         JSON = "JSON"
         FLOAT_VECTOR = "FLOAT_VECTOR"
 
-    pymochow.MochowClient = _SimpleObject
+    pymochow.MochowClient = FakeClient
     pymochow_credentials.BceCredentials = _SimpleObject
     pymochow_configuration.Configuration = _SimpleObject
     pymochow_exception.ServerError = ServerError
@@ -186,9 +187,10 @@ class FakeTable:
 class FakeDatabase:
     """A pymochow database holding one table, which records the table-level calls it receives."""
 
-    def __init__(self, table: FakeTable | None = None, *, table_error: Exception | None = None) -> None:
-        self._table = table or FakeTable()
-        self.table_error = table_error
+    def __init__(self, database_name: str) -> None:
+        self.database_name = database_name
+        self.stored_table = FakeTable()
+        self.table_error: Exception | None = None
         self.drop_error: Exception | None = None
         self.opened_tables: list[str] = []
         self.dropped_tables: list[str] = []
@@ -198,7 +200,7 @@ class FakeDatabase:
         self.opened_tables.append(table_name)
         if self.table_error:
             raise self.table_error
-        return self._table
+        return self.stored_table
 
     def drop_table(self, *, table_name: str) -> None:
         self.dropped_tables.append(table_name)
@@ -211,27 +213,27 @@ class FakeDatabase:
         self.created_tables.append(table_name)
 
     def describe_table(self, table_name: str) -> FakeTable:
-        return self._table
+        return self.stored_table
 
 
 class FakeClient:
-    """A MochowClient that knows a fixed set of databases."""
+    """Record the SDK configuration and creation requests against one existing database."""
 
-    def __init__(self, database_names: list[str], *, create_error: Exception | None = None) -> None:
-        self._database_names = database_names
+    def __init__(self, configuration: object, *, create_error: Exception | None = None) -> None:
+        self.configuration = configuration
         self._create_error = create_error
         self.created_databases: list[str] = []
 
     def list_databases(self) -> list[DatabaseInfo]:
-        return [DatabaseInfo(database_name=name) for name in self._database_names]
+        return [DatabaseInfo(database_name="my_db")]
 
     def create_database(self, *, database_name: str) -> None:
         self.created_databases.append(database_name)
         if self._create_error:
             raise self._create_error
 
-    def database(self, database_name: str) -> str:
-        return f"database:{database_name}"
+    def database(self, database_name: str) -> FakeDatabase:
+        return FakeDatabase(database_name)
 
 
 class FakeRedis:
@@ -274,6 +276,18 @@ class UnusedEmbeddings(Embeddings):
         raise NotImplementedError
 
 
+def _vector(baidu_module: ModuleType, *, database: str = "my_db", **config_overrides: object):
+    """Build a vector with the fixture's Mochow client, propagating configuration and database errors."""
+    config = baidu_module.BaiduConfig(
+        endpoint="https://endpoint",
+        account="account",
+        api_key="key",
+        database=database,
+        **config_overrides,
+    )
+    return baidu_module.BaiduVector(collection_name="collection_1", config=config)
+
+
 def test_baidu_config_validation(baidu_module: ModuleType) -> None:
     values = {
         "endpoint": "https://example.com",
@@ -297,7 +311,7 @@ def test_baidu_config_validation(baidu_module: ModuleType) -> None:
 
 
 def test_get_search_result_handles_metadata_and_threshold(baidu_module: ModuleType) -> None:
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
+    vector = _vector(baidu_module)
     response = SimpleNamespace(
         rows=[
             {"row": {"page_content": "doc1", "metadata": '{"document_id":"d1"}'}, "score": 0.9},
@@ -315,11 +329,9 @@ def test_get_search_result_handles_metadata_and_threshold(baidu_module: ModuleTy
 
 
 def test_delete_by_ids_and_delete_by_metadata_field(baidu_module: ModuleType) -> None:
-    table = FakeTable()
-    db = FakeDatabase(table)
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
-    vector._db = db
-    vector._collection_name = "collection_1"
+    vector = _vector(baidu_module)
+    db = vector._db
+    table = db.stored_table
 
     vector.delete_by_ids([])
     assert db.opened_tables == []
@@ -332,10 +344,8 @@ def test_delete_by_ids_and_delete_by_metadata_field(baidu_module: ModuleType) ->
 
 
 def test_delete_handles_table_not_exist_error_and_raises_for_other_codes(baidu_module: ModuleType) -> None:
-    db = FakeDatabase()
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
-    vector._collection_name = "collection_1"
-    vector._db = db
+    vector = _vector(baidu_module)
+    db = vector._db
 
     db.drop_error = baidu_module.ServerError(baidu_module.ServerErrCode.TABLE_NOT_EXIST)
     vector.delete()
@@ -347,28 +357,30 @@ def test_delete_handles_table_not_exist_error_and_raises_for_other_codes(baidu_m
 
 
 def test_init_database_uses_existing_or_creates_when_missing(baidu_module: ModuleType) -> None:
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
-    vector._client_config = SimpleNamespace(database="my_db")
+    existing = _vector(baidu_module)
+    assert existing._db.database_name == "my_db"
+    assert existing._client.created_databases == []
 
-    existing = FakeClient(["my_db"])
-    vector._client = existing
-    assert vector._init_database() == "database:my_db"
-    assert existing.created_databases == []
+    missing = _vector(baidu_module, database="new_db")
+    assert missing._db.database_name == "new_db"
+    assert missing._client.created_databases == ["new_db"]
 
-    missing = FakeClient([])
-    vector._client = missing
-    assert vector._init_database() == "database:my_db"
-    assert missing.created_databases == ["my_db"]
 
-    vector._client = FakeClient([], create_error=baidu_module.ServerError(baidu_module.ServerErrCode.DB_ALREADY_EXIST))
-    assert vector._init_database() == "database:my_db"
+def test_init_database_opens_concurrently_created_database(
+    baidu_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    error = baidu_module.ServerError(baidu_module.ServerErrCode.DB_ALREADY_EXIST)
+    monkeypatch.setattr(baidu_module, "MochowClient", partial(FakeClient, create_error=error))
+
+    vector = _vector(baidu_module, database="new_db")
+
+    assert vector._client.created_databases == ["new_db"]
+    assert vector._db.database_name == "new_db"
 
 
 def test_table_existed_checks_table_access(baidu_module: ModuleType) -> None:
-    db = FakeDatabase()
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
-    vector._collection_name = "collection_1"
-    vector._db = db
+    vector = _vector(baidu_module)
+    db = vector._db
 
     assert vector._table_existed() is True
 
@@ -381,9 +393,7 @@ def test_table_existed_checks_table_access(baidu_module: ModuleType) -> None:
 
 
 def test_search_methods_delegate_to_database_table(baidu_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
-    vector._collection_name = "collection_1"
-    vector._db = FakeDatabase()
+    vector = _vector(baidu_module)
     documents = [Document(page_content="doc", metadata={"doc_id": "1"})]
     parsed: list[tuple[object, float]] = []
 
@@ -436,21 +446,10 @@ def test_factory_initializes_collection_name_and_index_struct(
 def test_init_get_type_to_index_struct_and_create_delegate(
     baidu_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(baidu_module.BaiduVector, "_init_client", lambda _self, _config: "client")
-    monkeypatch.setattr(baidu_module.BaiduVector, "_init_database", lambda _self: "database")
-
-    config = baidu_module.BaiduConfig(
-        endpoint="https://example.com",
-        account="account",
-        api_key="key",
-        database="db",
-    )
-    vector = baidu_module.BaiduVector(collection_name="my_collection", config=config)
+    vector = _vector(baidu_module)
 
     assert vector.get_type() == baidu_module.VectorType.BAIDU
-    assert vector.to_index_struct()["vector_store"]["class_prefix"] == "my_collection"
-    assert vector._client == "client"
-    assert vector._db == "database"
+    assert vector.to_index_struct()["vector_store"]["class_prefix"] == "collection_1"
 
     calls: list[tuple[str, object]] = []
     monkeypatch.setattr(vector, "_create_table", lambda dimension: calls.append(("create_table", dimension)))
@@ -461,10 +460,8 @@ def test_init_get_type_to_index_struct_and_create_delegate(
 
 
 def test_add_texts_batches_rows(baidu_module: ModuleType) -> None:
-    table = FakeTable()
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
-    vector._collection_name = "collection_1"
-    vector._db = FakeDatabase(table)
+    vector = _vector(baidu_module)
+    table = vector._db.stored_table
 
     docs = [
         Document(page_content="doc-1", metadata={"doc_id": "id-1", "document_id": "doc-1"}),
@@ -476,10 +473,8 @@ def test_add_texts_batches_rows(baidu_module: ModuleType) -> None:
 
 
 def test_add_texts_batches_more_than_batch_size(baidu_module: ModuleType) -> None:
-    table = FakeTable()
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
-    vector._collection_name = "collection_1"
-    vector._db = FakeDatabase(table)
+    vector = _vector(baidu_module)
+    table = vector._db.stored_table
 
     docs = [
         Document(page_content=f"doc-{idx}", metadata={"doc_id": f"id-{idx}", "document_id": f"doc-{idx}"})
@@ -493,10 +488,8 @@ def test_add_texts_batches_more_than_batch_size(baidu_module: ModuleType) -> Non
 
 
 def test_text_exists_returns_false_when_query_code_is_not_success(baidu_module: ModuleType) -> None:
-    table = FakeTable()
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
-    vector._collection_name = "collection_1"
-    vector._db = FakeDatabase(table)
+    vector = _vector(baidu_module)
+    table = vector._db.stored_table
 
     table.query_result = SimpleNamespace(code=0)
     assert vector.text_exists("id-1") is True
@@ -509,7 +502,7 @@ def test_text_exists_returns_false_when_query_code_is_not_success(baidu_module: 
 
 
 def test_get_search_result_handles_invalid_metadata_json(baidu_module: ModuleType) -> None:
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
+    vector = _vector(baidu_module)
     response = SimpleNamespace(rows=[{"row": {"page_content": "doc1", "metadata": "{bad json"}, "score": 0.7}])
 
     docs = vector._get_search_res(response, score_threshold=0.1)
@@ -520,51 +513,31 @@ def test_get_search_result_handles_invalid_metadata_json(baidu_module: ModuleTyp
 
 
 def test_init_client_constructs_configuration_and_client(baidu_module: ModuleType) -> None:
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
-    config = SimpleNamespace(
-        account="account",
-        api_key="key",
-        endpoint="https://endpoint",
-        connection_timeout_in_mills=12_345,
-    )
+    vector = _vector(baidu_module, connection_timeout_in_mills=12_345)
 
-    client = vector._init_client(config)
-
-    # The fake SDK classes keep their constructor arguments, so the client exposes the whole chain.
-    (configuration,) = client.args
+    configuration = vector._client.configuration
     assert configuration.credentials.args == ("account", "key")
     assert configuration.endpoint == "https://endpoint"
     assert configuration.connection_timeout_in_mills == 12_345
 
 
-def test_init_database_raises_for_unknown_create_database_error(baidu_module: ModuleType) -> None:
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
-    vector._client = FakeClient([], create_error=baidu_module.ServerError(9999))
-    vector._client_config = SimpleNamespace(database="my_db")
+def test_init_database_raises_for_unknown_create_database_error(
+    baidu_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    error = baidu_module.ServerError(9999)
+    monkeypatch.setattr(baidu_module, "MochowClient", partial(FakeClient, create_error=error))
 
-    with pytest.raises(baidu_module.ServerError):
-        vector._init_database()
+    with pytest.raises(baidu_module.ServerError) as exc:
+        _vector(baidu_module, database="new_db")
+    assert exc.value is error
 
 
 def test_create_table_handles_cache_and_validation_paths(
     baidu_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
-    vector._collection_name = "collection_1"
-    vector._client_config = SimpleNamespace(
-        index_type="HNSW",
-        metric_type="IP",
-        inverted_index_analyzer="DEFAULT_ANALYZER",
-        inverted_index_parser_mode="COARSE_MODE",
-        auto_build_row_count_increment=500,
-        auto_build_row_count_increment_ratio=0.05,
-        rebuild_index_timeout_in_seconds=300,
-        replicas=1,
-        shard=1,
-    )
-    table = FakeTable()
-    db = FakeDatabase(table)
-    vector._db = db
+    vector = _vector(baidu_module)
+    db = vector._db
+    table = db.stored_table
     fake_redis = FakeRedis(cached=1)
     monkeypatch.setattr(baidu_module, "redis_client", fake_redis)
     monkeypatch.setattr(baidu_module.time, "sleep", lambda _s: None)
@@ -590,54 +563,24 @@ def test_create_table_handles_cache_and_validation_paths(
     assert fake_redis.lock_names == ["vector_indexing_lock_collection_1"] * 3
 
 
+@pytest.mark.parametrize("field", ["index_type", "metric_type"])
 def test_create_table_raises_for_invalid_index_or_metric(
-    baidu_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    baidu_module: ModuleType, monkeypatch: pytest.MonkeyPatch, field: str
 ) -> None:
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
-    vector._collection_name = "collection_1"
-    vector._db = FakeDatabase(table_error=baidu_module.ServerError(baidu_module.ServerErrCode.TABLE_NOT_EXIST))
-    vector._client_config = SimpleNamespace(
-        index_type="INVALID",
-        metric_type="IP",
-        inverted_index_analyzer="DEFAULT_ANALYZER",
-        inverted_index_parser_mode="COARSE_MODE",
-        auto_build_row_count_increment=500,
-        auto_build_row_count_increment_ratio=0.05,
-        rebuild_index_timeout_in_seconds=300,
-        replicas=1,
-        shard=1,
-    )
+    vector = _vector(baidu_module, **{field: "INVALID"})
+    vector._db.table_error = baidu_module.ServerError(baidu_module.ServerErrCode.TABLE_NOT_EXIST)
     monkeypatch.setattr(baidu_module, "redis_client", FakeRedis())
 
-    with pytest.raises(ValueError, match="unsupported index_type"):
-        vector._create_table(3)
-
-    vector._client_config.index_type = "HNSW"
-    vector._client_config.metric_type = "INVALID"
-    with pytest.raises(ValueError, match="unsupported metric_type"):
+    with pytest.raises(ValueError, match=f"unsupported {field}"):
         vector._create_table(3)
 
 
 def test_create_table_raises_timeout_if_table_never_becomes_normal(
     baidu_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    vector = baidu_module.BaiduVector.__new__(baidu_module.BaiduVector)
-    vector._collection_name = "collection_1"
-    vector._client_config = SimpleNamespace(
-        index_type="HNSW",
-        metric_type="IP",
-        inverted_index_analyzer="DEFAULT_ANALYZER",
-        inverted_index_parser_mode="COARSE_MODE",
-        auto_build_row_count_increment=500,
-        auto_build_row_count_increment_ratio=0.05,
-        rebuild_index_timeout_in_seconds=300,
-        replicas=1,
-        shard=1,
-    )
-    vector._db = FakeDatabase(
-        FakeTable(state="CREATING"),
-        table_error=baidu_module.ServerError(baidu_module.ServerErrCode.TABLE_NOT_EXIST),
-    )
+    vector = _vector(baidu_module)
+    vector._db.stored_table.state = "CREATING"
+    vector._db.table_error = baidu_module.ServerError(baidu_module.ServerErrCode.TABLE_NOT_EXIST)
     monkeypatch.setattr(baidu_module, "redis_client", FakeRedis())
     monkeypatch.setattr(baidu_module.time, "sleep", lambda _s: None)
     monkeypatch.setattr(baidu_module.time, "time", iter([0, 301]).__next__)
