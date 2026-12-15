@@ -38,6 +38,9 @@ def disable_annotation_reply_task(job_id: str, app_id: str, tenant_id: str):
         annotations_exists = session.scalar(select(exists().where(MessageAnnotation.app_id == app_id)))
         if not app:
             logger.info(click.style(f"App not found: {app_id}", fg="red"))
+            redis_client.setex(f"disable_app_annotation_job_{job_id}", 600, "error")
+            redis_client.expire(annotation_reply_job_owner_key(action="disable", job_id=job_id), 600)
+            redis_client.setex(f"disable_app_annotation_error_{job_id}", 600, f"App not found: {app_id}")
             return
 
         app_annotation_setting = session.scalar(
@@ -46,6 +49,11 @@ def disable_annotation_reply_task(job_id: str, app_id: str, tenant_id: str):
 
         if not app_annotation_setting:
             logger.info(click.style(f"App annotation setting not found: {app_id}", fg="red"))
+            redis_client.setex(f"disable_app_annotation_job_{job_id}", 600, "error")
+            redis_client.expire(annotation_reply_job_owner_key(action="disable", job_id=job_id), 600)
+            redis_client.setex(
+                f"disable_app_annotation_error_{job_id}", 600, f"App annotation setting not found: {app_id}"
+            )
             return
 
         disable_app_annotation_job_key = f"disable_app_annotation_job_{job_id}"
