@@ -17,8 +17,8 @@ export function RadioGroupHeroDemo() {
         <FieldsetLegend>Retrieval method</FieldsetLegend>
         {retrievalMethods.map((method) => (
           <FieldItem key={method.value}>
-            <FieldLabel className="flex items-start gap-2">
-              <Radio value={method.value} className="mt-0.5" />
+            <FieldLabel className="flex items-center gap-2">
+              <Radio value={method.value} />
               {method.label}
             </FieldLabel>
           </FieldItem>

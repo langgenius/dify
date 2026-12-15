@@ -171,6 +171,8 @@
   "results.status.failed": "Не пройдено",
   "results.status.passed": "Пройдено",
   "results.title": "Деталі тесту",
+  "testRunGuidance.action": "Перейти до оцінювання",
+  "testRunGuidance.description": "Тестуйте кілька випадків одночасно та дивіться, які результати відповідають вашим критеріям.",
   "title": "Оцінювання",
   "unpublishedPreview.agents.description": "Оцінювання виконується лише для опублікованих агентів.",
   "unpublishedPreview.agents.title": "Опублікуйте агента перед налаштуванням оцінювання.",

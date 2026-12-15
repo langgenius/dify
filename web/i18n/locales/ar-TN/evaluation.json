@@ -173,6 +173,8 @@
   "results.status.failed": "فشل",
   "results.status.passed": "نجح",
   "results.title": "تفاصيل الاختبار",
+  "testRunGuidance.action": "الانتقال إلى التقييم",
+  "testRunGuidance.description": "اختبر عدة حالات دفعة واحدة واعرف أي المخرجات تستوفي معاييرك.",
   "title": "التقييم",
   "unpublishedPreview.agents.description": "يعمل التقييم على الوكلاء المنشورين فقط.",
   "unpublishedPreview.agents.title": "انشر الوكيل قبل إعداد التقييم.",

@@ -107,11 +107,26 @@ describe('detectTokenStore', () => {
   it('cleans up probe entry after successful probe', async () => {
     const k = memStore('keyring')
     const f = memStore('file')
+    const writeSpy = vi.spyOn(k, 'write')
     await detectTokenStore({
       file,
       factory: { keyring: () => k, file: () => f },
     })
-    expect(await k.read('__difyctl_probe__', '__difyctl_probe__')).toBe('')
+    const [host, email] = writeSpy.mock.calls[0] ?? []
+    expect(await k.read(host ?? '', email ?? '')).toBe('')
+  })
+
+  it('gives each probe its own entry, so concurrent probes cannot remove each other', async () => {
+    const k = memStore('keyring')
+    const f = memStore('file')
+    const writeSpy = vi.spyOn(k, 'write')
+    const opts = { file, factory: { keyring: () => k, file: () => f } }
+    await detectTokenStore(opts)
+    await detectTokenStore(opts)
+    const emails = writeSpy.mock.calls.map(([, email]) => email)
+    expect(emails).toHaveLength(2)
+    expect(new Set(emails).size).toBe(2)
+    expect(emails.every((email) => email.startsWith('__difyctl_probe__'))).toBe(true)
   })
 
   it('removes the probe entry even when the probe read throws', async () => {
@@ -125,7 +140,10 @@ describe('detectTokenStore', () => {
       file,
       factory: { keyring: () => k, file: () => f },
     })
-    expect(removeSpy).toHaveBeenCalledWith('__difyctl_probe__', '__difyctl_probe__')
+    expect(removeSpy).toHaveBeenCalledWith(
+      '__difyctl_probe__',
+      expect.stringMatching(/^__difyctl_probe__/),
+    )
     expect(result.mode).toBe('file')
     expect(result.store).toBe(f)
   })
@@ -140,6 +158,7 @@ describe('getTokenStore', () => {
     }) as TokenStore['write']
     const store = getTokenStore('keychain', {
       file,
+      deviceId: null,
       factory: { keyring: () => k, file: () => f },
     })
     expect(store).toBe(k)
@@ -150,6 +169,7 @@ describe('getTokenStore', () => {
     const f = memStore('file')
     const store = getTokenStore('file', {
       file,
+      deviceId: null,
       factory: { keyring: keyringFactory, file: () => f },
     })
     expect(store).toBe(f)
