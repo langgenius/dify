@@ -27,6 +27,7 @@ from graphon.enums import WorkflowNodeExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from models.agent import Agent, AgentScope, AgentSource, WorkflowAgentBindingType, WorkflowAgentNodeBinding
+from models.agent_call import AgentCall, AgentCallContext
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.enums import (
     ConversationFromSource,
@@ -51,7 +52,6 @@ from repositories.agent import agent_observability_repository as observability_r
 from repositories.agent.agent_observability_repository import (
     AgentLogQueryParams,
     AgentObservabilityQueries,
-    AgentSourceFilter,
     AgentStatisticsQueryParams,
     SQLAlchemyAgentObservabilityRepository,
 )
@@ -334,6 +334,62 @@ def _agent_observability_service_workflow_binding(
         node_job_config=WorkflowNodeJobConfig(),
         created_by="account-1",
     )
+
+
+def test_caller_name_lookup_is_batched_scoped_and_fails_closed(
+    sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine
+) -> None:
+    """Name only visible callers on this page, independently of the caller's own App or Workflow."""
+    context = RequestContext("request", None, "reader", "tenant-1")
+    ids = ("first", "second", "hidden", "other-target", "other-tenant", "foreign-caller", "missing")
+    with sqlite_session_factory.begin() as session:
+        inline = Agent(tenant_id="tenant-1", name="Inline", scope=AgentScope.WORKFLOW_ONLY, source=AgentSource.WORKFLOW)
+        restricted = Agent(tenant_id="tenant-1", name="Private", scope=AgentScope.ROSTER, source=AgentSource.ROSTER)
+        foreign = Agent(tenant_id="tenant-2", name="Private", scope=AgentScope.ROSTER, source=AgentSource.ROSTER)
+        session.add_all((inline, restricted, foreign))
+        session.flush()
+        parent_ids = {"hidden": restricted.id, "foreign-caller": foreign.id, "missing": "removed"}
+        visible = {inline.id, foreign.id}
+        for key in (*ids, "off-page"):
+            session.add(
+                AgentCallContext(
+                    id=key,
+                    tenant_id="tenant-2" if key == "other-tenant" else "tenant-1",
+                    app_id="workflow-app",
+                    parent_agent_id=parent_ids.get(key, inline.id),
+                    principal_kind="account",
+                    principal_id="initiator",
+                    surface="workflow",
+                    target_kind="dify",
+                    target_id="other" if key == "other-target" else "target",
+                )
+            )
+
+    queries: list[str] = []
+
+    def capture(_connection: SQLAlchemyConnection, _cursor: object, sql: str, *_args: object) -> None:
+        if "FROM agent_call_contexts" in sql:
+            queries.append(sql)
+
+    repository = SQLAlchemyAgentObservabilityRepository(
+        session_factory=sqlite_session_factory, visible_agent_ids=lambda _: visible
+    )
+    event.listen(sqlite_engine, "before_cursor_execute", capture)
+    try:
+        assert repository._caller_names(context, "target", ids) == {"first": "Inline", "second": "Inline"}
+        visible.clear()
+        assert repository._caller_names(context, "target", ids) == {}
+        assert len(queries) == 1
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", capture)
+
+    def unavailable(_context: RequestContext) -> set[str]:
+        raise TimeoutError
+
+    denied = SQLAlchemyAgentObservabilityRepository(
+        session_factory=sqlite_session_factory, visible_agent_ids=unavailable
+    )
+    assert denied._caller_names(context, "target", ids) == {}
 
 
 class TestAgentObservabilityQueriesCases:
@@ -708,7 +764,9 @@ class TestAgentObservabilityQueriesCases:
                     account_execution,
                 ]
             )
-        logs = SQLAlchemyAgentObservabilityRepository(session_factory=sqlite_session_factory)
+        logs = SQLAlchemyAgentObservabilityRepository(
+            session_factory=sqlite_session_factory, visible_agent_ids=lambda _: None
+        )
         context = RequestContext(
             request_id="request-1", trace_id=None, account_id="account-1", active_workspace_id="tenant-1"
         )
@@ -926,6 +984,40 @@ class TestAgentObservabilityQueriesCases:
         assert queries.search_log_identities(app=app, agent_id="agent-1", keyword="%") == ()
 
     @staticmethod
+    @pytest.mark.parametrize(
+        "mismatch", ["tenant", "target", "temporary", "external", "context", "message", "app", "deleted", "debugger"]
+    )
+    # spec: agent-v2-conversation-runtime/reject-an-unrelated-delegation
+    def test_unverified_or_hidden_child_message_cannot_enter_default_logs(
+        sqlite_session: Session, mismatch: str
+    ) -> None:
+        """An untrusted association must grant neither a conversation nor access to its messages."""
+        app = _agent_observability_service_app()
+        conversation = _agent_observability_service_conversation()
+        conversation.is_deleted = mismatch == "deleted"
+        message = _agent_observability_service_message(app_id="other-app" if mismatch == "app" else app.id)
+        message.invoke_from = InvokeFrom.DEBUGGER if mismatch == "debugger" else None
+        call = AgentCall(
+            id="other-message" if mismatch == "message" else message.id,
+            tenant_id="other-tenant" if mismatch == "tenant" else app.tenant_id,
+            parent_run_id="parent",
+            root_run_id="root",
+            target_kind=mismatch if mismatch in {"temporary", "external"} else "dify",
+            target_id="other-agent" if mismatch == "target" else "agent-1",
+            context_id="other-context" if mismatch == "context" else conversation.id,
+            idempotency_digest="digest",
+            request_fingerprint="fingerprint",
+            status="succeeded",
+        )
+        sqlite_session.add_all([app, conversation, message, call])
+        sqlite_session.flush()
+        queries = AgentObservabilityQueries(sqlite_session)
+        params = AgentLogQueryParams()
+        assert queries.list_logs(app=app, agent_id="agent-1", params=params)["total"] == 0
+        detail = queries.list_log_messages(app=app, agent_id="agent-1", conversation_id=conversation.id, params=params)
+        assert detail["data"] == []
+
+    @staticmethod
     def test_list_webapp_conversation_logs_includes_feedback_rates(sqlite_session: Session) -> None:
         timestamp = datetime(2026, 7, 23, 7, 0, 19)
         app = _agent_observability_service_app(name="Agent WebApp")
@@ -951,11 +1043,13 @@ class TestAgentObservabilityQueriesCases:
 
         rows = service._list_webapp_conversation_logs(
             app=app,
+            agent_id="agent-1",
             params=AgentLogQueryParams(),
             source_filter=AgentObservabilityQueries.resolve_source_filter("webapp"),
         )
 
         assert rows[0]["user_rate"] == 0.5
+        assert rows[0]["is_sub_agent"] is False
         assert rows[0]["operation_rate"] == 1.0
         assert rows[0]["account_id"] == "account-1"
 
@@ -983,6 +1077,7 @@ class TestAgentObservabilityQueriesCases:
         )
 
         assert rows[0]["id"] == "node-execution-1"
+        assert rows[0]["is_sub_agent"] is False
         assert rows[0]["source"]["app_name"] == "Marketing Department"
         assert rows[0]["account_id"] is None
 
@@ -1800,9 +1895,7 @@ class TestWorkflowToolAgentStatisticsCases:
         end = datetime(2026, 7, 24, 8, 0, tzinfo=UTC)
         params = AgentLogQueryParams(start=start, end=end)
 
-        message_stmt = AgentObservabilityQueries._apply_message_filters(
-            select(Message), params=params, source_filter=AgentSourceFilter(kind="all")
-        )
+        message_stmt = AgentObservabilityQueries._apply_message_filters(select(Message), params=params)
         node_stmt = AgentObservabilityQueries._apply_workflow_node_filters(
             select(WorkflowNodeExecutionModel), params=params, workflow_app=App
         )

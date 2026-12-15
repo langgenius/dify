@@ -1013,7 +1013,7 @@ def build_application_services(
             include_evaluation=dify_config.ENABLE_EVALUATION,
         ),
     )
-    agent_observability = build_agent_observability(database_client=database_client)
+    agent_observability = build_agent_observability(database_client=database_client, rbac_members=rbac.members)
     agent_log_csv = AgentLogCsvWriter(logs=agent_observability)
     workflow_log_csv = WorkflowLogCsvWriter(logs=workflow_app_logs)
     conversation_log_csv = ConversationLogCsvWriter(logs=conversations)

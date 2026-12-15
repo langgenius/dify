@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Generator, Mapping, Sequence
+import logging
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -28,7 +29,8 @@ from libs.datetime_utils import ensure_naive_utc, parse_time_range
 from libs.helper import convert_datetime_to_date, escape_like_pattern, to_timestamp
 from machinery.context import RequestContext
 from models.account import Account
-from models.agent import Agent, WorkflowAgentNodeBinding
+from models.agent import Agent, AgentKind, AgentStatus, WorkflowAgentNodeBinding
+from models.agent_call import AgentCall, AgentCallContext
 from models.enums import FeedbackFromSource, FeedbackRating, MessageStatus
 from models.model import App, Conversation, EndUser, Message, MessageAgentThought, MessageFeedback
 from models.workflow import (
@@ -56,9 +58,11 @@ from services.agent.observability_contracts import (
     AgentStatisticsQuery,
     normalize_agent_log_export_source,
 )
+from services.agent_calls.contracts import TargetKind
 from services.entities.log_identity import ConsoleLogIdentity
 from services.entities.message_entities import MessageAgentThoughtRecord
 
+logger = logging.getLogger(__name__)
 _LOG_EXPORT_BATCH_SIZE = 100
 _WORKFLOW_END_USER_ROLES = (CreatorUserRole.END_USER, "end-user")
 _WORKFLOW_END_USER_ROLE_VALUES = frozenset({CreatorUserRole.END_USER.value, "end-user"})
@@ -174,6 +178,14 @@ class AgentObservabilityQueries:
             filters.append(source_filter)
         return filters
 
+    @classmethod
+    def _log_source_filters(cls, app: App, sources: tuple[str, ...]) -> list[AgentSourceFilter]:
+        """Avoid replacing a broad conversation count with a subset from an overlapping legacy source."""
+        filters = cls.resolve_source_filters(sources)
+        if any(f.kind == "webapp" and f.app_id in (None, app.id) and f.invoke_from is None for f in filters):
+            return [f for f in filters if f.invoke_from in (None, InvokeFrom.DEBUGGER)]
+        return filters
+
     @staticmethod
     def _message_status(message: Message) -> str:
         if message.error or message.status == MessageStatus.ERROR:
@@ -220,11 +232,16 @@ class AgentObservabilityQueries:
         }
 
     def list_logs(self, *, app: App, agent_id: str, params: AgentLogQueryParams) -> dict[str, Any]:
-        source_filters = self.resolve_source_filters(params.sources)
+        """List the admitted Agent's conversations and direct node runs with their incoming delegation flag."""
+        source_filters = self._log_source_filters(app, params.sources)
         rows: list[dict[str, Any]] = []
         for source_filter in source_filters:
             if source_filter.kind in {"all", "webapp"}:
-                rows.extend(self._list_webapp_conversation_logs(app=app, params=params, source_filter=source_filter))
+                rows.extend(
+                    self._list_webapp_conversation_logs(
+                        app=app, agent_id=agent_id, params=params, source_filter=source_filter
+                    )
+                )
             if source_filter.kind in {"all", "workflow"}:
                 rows.extend(
                     self._list_workflow_conversation_logs(
@@ -472,13 +489,14 @@ class AgentObservabilityQueries:
         presence does not change message status, ownership or source filters.
         No thought queries are issued per message, and an empty page adds none.
         """
-        source_filters = self.resolve_source_filters(params.sources)
+        source_filters = self._log_source_filters(app, params.sources)
         rows: list[dict[str, Any]] = []
         webapp_message_ids: set[str] = set()
         for source_filter in source_filters:
             if source_filter.kind in {"all", "webapp"}:
                 messages = self._list_webapp_messages(
                     app=app,
+                    agent_id=agent_id,
                     conversation_id=conversation_id,
                     params=params,
                     source_filter=source_filter,
@@ -572,12 +590,22 @@ class AgentObservabilityQueries:
         }
 
     def _list_webapp_conversation_logs(
-        self, *, app: App, params: AgentLogQueryParams, source_filter: AgentSourceFilter
+        self, *, app: App, agent_id: str, params: AgentLogQueryParams, source_filter: AgentSourceFilter
     ) -> list[dict[str, Any]]:
+        """Count matching messages but classify the conversation independently of search and source filters."""
+        terminal = aliased(Message)
+        delegated = (
+            self._incoming_calls(app, agent_id)
+            .join(terminal, terminal.id == AgentCall.id)
+            .where(terminal.app_id == app.id, terminal.conversation_id == Conversation.id)
+            .correlate(Conversation)
+            .exists()
+        )
         stmt = (
-            self._select_webapp_log_rows(app=app, params=params, source_filter=source_filter)
+            self._select_webapp_log_rows(app=app, agent_id=agent_id, params=params, source_filter=source_filter)
             .add_columns(
                 func.count(Message.id).label("message_count"),
+                delegated.label("is_sub_agent"),
                 func.max(Message.created_at).label("created_at"),
                 func.max(Message.updated_at).label("updated_at"),
                 func.sum(sa.case((Message.status == MessageStatus.PAUSED, 1), else_=0)).label("paused_count"),
@@ -596,6 +624,7 @@ class AgentObservabilityQueries:
             self._serialize_conversation_log(
                 conversation=row[0],
                 message_count=row.message_count,
+                is_sub_agent=row.is_sub_agent,
                 paused_count=row.paused_count,
                 failed_count=row.failed_count,
                 source=self._serialize_webapp_source(app),
@@ -607,16 +636,50 @@ class AgentObservabilityQueries:
             for row in rows
         ]
 
-    def _select_webapp_log_rows(
-        self, *, app: App, params: AgentLogQueryParams, source_filter: AgentSourceFilter
+    @staticmethod
+    def _incoming_calls(app: App, agent_id: str) -> Select[tuple[str]]:
+        """Scope candidate Calls to the admitted target and outer conversation. Readers must match the message ID."""
+        return select(AgentCall.id).where(
+            AgentCall.tenant_id == app.tenant_id,
+            AgentCall.target_kind == TargetKind.DIFY,
+            AgentCall.target_id == agent_id,
+            AgentCall.context_id == Conversation.id,
+            Conversation.is_deleted.is_(False),
+        )
+
+    @classmethod
+    def _select_message_source(
+        cls, *, app: App, agent_id: str | None, source_filter: AgentSourceFilter
     ) -> Select[tuple[Conversation]]:
-        """Select owned WebApp message matches before the caller groups or counts them."""
+        """Scope both target log views to one admitted App and its selected source.
+
+        Native children have no direct invocation source. Only an incoming Call with the
+        exact terminal message ID can admit a sourceless message. Export and identity queries pass no
+        target Agent and retain their original direct-source filtering.
+        """
         statement = (
             select(Conversation)
             .select_from(Conversation)
             .join(Message, Message.conversation_id == Conversation.id)
             .where(Message.app_id == app.id, Conversation.app_id == app.id)
         )
+        if source_filter.app_id is not None and source_filter.app_id != app.id:
+            statement = statement.where(sa.false())
+        if source_filter.invoke_from is not None:
+            return statement.where(Message.invoke_from == source_filter.invoke_from)
+        visible = Message.invoke_from != InvokeFrom.DEBUGGER
+        if agent_id is not None:
+            incoming = (
+                cls._incoming_calls(app, agent_id).where(AgentCall.id == Message.id).correlate(Conversation, Message)
+            )
+            visible = or_(visible, and_(Message.invoke_from.is_(None), incoming.exists()))
+        return statement.where(visible)
+
+    def _select_webapp_log_rows(
+        self, *, app: App, params: AgentLogQueryParams, source_filter: AgentSourceFilter, agent_id: str | None = None
+    ) -> Select[tuple[Conversation]]:
+        """Select owned messages matching identity and search filters before grouping or counting."""
+        statement = self._select_message_source(app=app, agent_id=agent_id, source_filter=source_filter)
         identities = []
         if params.end_user_ids:
             identities.append(Conversation.from_end_user_id.in_(params.end_user_ids))
@@ -624,7 +687,7 @@ class AgentObservabilityQueries:
             identities.append(Conversation.from_account_id.in_(params.account_ids))
         if identities:
             statement = statement.where(or_(*identities))
-        return self._apply_observability_filters(statement, params=params, source_filter=source_filter)
+        return self._apply_observability_filters(statement, params=params)
 
     def _list_workflow_conversation_logs(
         self, *, app: App, agent_id: str, params: AgentLogQueryParams, source_filter: AgentSourceFilter
@@ -714,10 +777,21 @@ class AgentObservabilityQueries:
         return self._apply_workflow_source_filter(statement, source_filter)
 
     def _list_webapp_messages(
-        self, *, app: App, conversation_id: str, params: AgentLogQueryParams, source_filter: AgentSourceFilter
+        self,
+        *,
+        app: App,
+        agent_id: str,
+        conversation_id: str,
+        params: AgentLogQueryParams,
+        source_filter: AgentSourceFilter,
     ) -> list[Message]:
-        stmt = select(Message).where(Message.app_id == app.id, Message.conversation_id == conversation_id)
-        stmt = self._apply_message_filters(stmt, params=params, source_filter=source_filter)
+        """Return messages for one conversation using the same source and delegation checks as the list."""
+        stmt = (
+            self._select_message_source(app=app, agent_id=agent_id, source_filter=source_filter)
+            .with_only_columns(Message)
+            .where(Conversation.id == conversation_id)
+        )
+        stmt = self._apply_message_filters(stmt, params=params)
         return list(self._session.scalars(stmt.order_by(Message.created_at.desc(), Message.id.desc())).all())
 
     def _list_message_feedbacks(self, *, app: App, messages: Sequence[Message]) -> dict[str, list[MessageFeedback]]:
@@ -891,8 +965,9 @@ class AgentObservabilityQueries:
         return list(deduped.values())
 
     @classmethod
-    def _apply_observability_filters(cls, stmt, *, params: AgentLogQueryParams, source_filter: AgentSourceFilter):
-        stmt = cls._apply_message_filters(stmt, params=params, source_filter=source_filter, include_keyword=False)
+    def _apply_observability_filters(cls, stmt, *, params: AgentLogQueryParams):
+        """Apply message filters and conversation title search to a source-scoped list query."""
+        stmt = cls._apply_message_filters(stmt, params=params, include_keyword=False)
         if params.keyword:
             escaped_keyword = escape_like_pattern(params.keyword)
             pattern = f"%{escaped_keyword}%"
@@ -906,10 +981,8 @@ class AgentObservabilityQueries:
         return stmt
 
     @classmethod
-    def _apply_message_filters(
-        cls, stmt, *, params: AgentLogQueryParams, source_filter: AgentSourceFilter, include_keyword: bool = True
-    ):
-        stmt = cls._apply_source_filter(stmt, source_filter.invoke_from)
+    def _apply_message_filters(cls, stmt, *, params: AgentLogQueryParams, include_keyword: bool = True):
+        """Constrain a source-scoped message query by time, optional text and status."""
         if params.start:
             stmt = stmt.where(Message.created_at >= ensure_naive_utc(params.start))
         if params.end:
@@ -995,12 +1068,6 @@ class AgentObservabilityQueries:
             stmt = stmt.where(WorkflowAgentNodeBinding.node_id == source_filter.node_id)
         return stmt
 
-    @classmethod
-    def _apply_source_filter(cls, stmt, source: InvokeFrom | None):
-        if source is None:
-            return stmt.where(Message.invoke_from != InvokeFrom.DEBUGGER)
-        return stmt.where(Message.invoke_from == source)
-
     @staticmethod
     def _apply_status_filter(stmt, statuses: tuple[str, ...]):
         conditions = []
@@ -1024,6 +1091,7 @@ class AgentObservabilityQueries:
         *,
         conversation: Conversation,
         message_count: int,
+        is_sub_agent: bool,
         paused_count: int,
         failed_count: int,
         source: dict[str, Any],
@@ -1040,6 +1108,7 @@ class AgentObservabilityQueries:
             "end_user_id": conversation.from_end_user_id,
             "account_id": conversation.from_account_id,
             "message_count": int(message_count or 0),
+            "is_sub_agent": is_sub_agent,
             "user_rate": user_rate,
             "operation_rate": operation_rate,
             "unread": conversation.read_at is None,
@@ -1067,6 +1136,7 @@ class AgentObservabilityQueries:
         return {
             "id": node_execution_id,
             "conversation_id": node_execution_id,
+            "is_sub_agent": False,
             "title": title,
             "end_user_id": created_by if created_by_role_value in _WORKFLOW_END_USER_ROLE_VALUES else None,
             "account_id": created_by if created_by_role_value == CreatorUserRole.ACCOUNT.value else None,
@@ -1661,8 +1731,14 @@ WHERE
 class SQLAlchemyAgentObservabilityRepository:
     """Return detached observability payloads for Agents in the admitted workspace."""
 
-    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
+    def __init__(
+        self,
+        *,
+        session_factory: sessionmaker[Session],
+        visible_agent_ids: Callable[[RequestContext], set[str] | None],
+    ) -> None:
         self._session_factory = session_factory
+        self._visible_agent_ids = visible_agent_ids
 
     @contextmanager
     def _runtime(self, context: RequestContext, agent_id: str) -> Generator[tuple[Session, App]]:
@@ -1713,11 +1789,53 @@ class SQLAlchemyAgentObservabilityRepository:
         )
 
     def list_logs(self, context: RequestContext, agent_id: str, query: AgentLogQuery) -> dict[str, object]:
-        """Return matching conversation logs after closing their database session."""
+        """Resolve names for the admitted page only, with no session held during the visibility check."""
         with self._runtime(context, agent_id) as (session, app):
-            return AgentObservabilityQueries(session).list_logs(
+            page = AgentObservabilityQueries(session).list_logs(
                 app=app, agent_id=agent_id, params=self._log_params(session, context, query)
             )
+        delegated = {row["conversation_id"]: row for row in page["data"] if row["is_sub_agent"]}
+        if delegated:
+            names = self._caller_names(context, agent_id, tuple(delegated))
+            for conversation_id, row in delegated.items():
+                row["caller_agent_name"] = names.get(conversation_id)
+        return page
+
+    def _caller_names(
+        self, context: RequestContext, agent_id: str, conversation_ids: tuple[str, ...]
+    ) -> dict[str, str]:
+        """Read current names for verified incoming contexts, without granting access to parent logs.
+
+        Each child conversation uses its context ID. The context pins the immediate
+        caller across continuations, even when the root Agent or Workflow differs.
+        """
+        try:
+            visible = self._visible_agent_ids(context)
+        except Exception:
+            logger.warning("Could not establish Agent visibility for delegated conversation labels")
+            return {}
+        if visible is not None and not visible:
+            return {}
+        statement = (
+            select(AgentCallContext.id, Agent.name)
+            .join(
+                Agent,
+                and_(Agent.tenant_id == AgentCallContext.tenant_id, Agent.id == AgentCallContext.parent_agent_id),
+            )
+            .where(
+                AgentCallContext.tenant_id == context.active_workspace_id,
+                AgentCallContext.target_kind == TargetKind.DIFY,
+                AgentCallContext.target_id == agent_id,
+                AgentCallContext.id.in_(conversation_ids),
+                Agent.agent_kind == AgentKind.DIFY_AGENT,
+                Agent.status == AgentStatus.ACTIVE,
+                Agent.archived_at.is_(None),
+            )
+        )
+        if visible is not None:
+            statement = statement.where(Agent.id.in_(visible))
+        with self._session_factory() as session:
+            return dict(session.execute(statement).tuples().all())
 
     def count_export_logs(
         self, context: RequestContext, agent_id: str, query: AgentLogExportQuery
