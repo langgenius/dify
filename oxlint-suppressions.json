@@ -947,11 +947,6 @@
       "count": 2
     }
   },
-  "web/app/components/base/chat/chat/answer/human-input-content/content-item.tsx": {
-    "react/memo-dependencies": {
-      "count": 1
-    }
-  },
   "web/app/components/base/chat/chat/answer/human-input-content/content-wrapper.tsx": {
     "dify/feature-boundary": {
       "count": 2
@@ -1431,9 +1426,6 @@
     }
   },
   "web/app/components/base/image-uploader/image-preview.tsx": {
-    "react/memo-dependencies": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     },
@@ -1744,12 +1736,6 @@
     }
   },
   "web/app/components/base/voice-input/index.tsx": {
-    "react/immutability": {
-      "count": 1
-    },
-    "react/memo-dependencies": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -1916,12 +1902,6 @@
     "eslint-react/use-state": {
       "count": 1
     },
-    "react/immutability": {
-      "count": 1
-    },
-    "react/memo-dependencies": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 5
     },
@@ -1949,12 +1929,6 @@
     "eslint-react/use-state": {
       "count": 1
     },
-    "react/immutability": {
-      "count": 1
-    },
-    "react/memo-dependencies": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 3
     },
@@ -1972,12 +1946,6 @@
   },
   "web/app/components/datasets/create/website/watercrawl/index.tsx": {
     "eslint-react/use-state": {
-      "count": 1
-    },
-    "react/immutability": {
-      "count": 1
-    },
-    "react/memo-dependencies": {
       "count": 1
     },
     "typescript/no-explicit-any": {
