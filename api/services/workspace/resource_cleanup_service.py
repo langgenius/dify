@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.workspace.connection_cleanup import delete_workspace_connections
 from repositories.workspace.resource_cleanup_repository import WorkspaceResourceCleanupRepository
 from services.app_service import AppService
 from services.knowledge.datasets.task_gateway import dispatch_dataset_cleanup
@@ -67,6 +68,12 @@ class WorkspaceResourceCleanupService:
         except Exception:
             logger.exception("Workspace Agent retirement failed: %s", workspace_id)
             failures.append("agents")
+        try:
+            with self._session_factory.begin() as session:
+                delete_workspace_connections(session, workspace_id)
+        except Exception:
+            logger.exception("Workspace connection deletion failed: %s", workspace_id)
+            failures.append("connections")
         if failures:
             raise RuntimeError(f"Workspace resource deletion failed for {workspace_id}: {', '.join(failures)}")
 

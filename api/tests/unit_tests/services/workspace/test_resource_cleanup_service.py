@@ -325,3 +325,136 @@ def test_tenant_home_snapshot_retirement_is_tenant_scoped_and_idempotent(sqlite_
     assert retired.retired_at == retired_at
     assert other is not None
     assert other.status == AgentWorkingResourceStatus.ACTIVE
+
+
+def test_workspace_connection_cleanup_is_tenant_scoped_and_repeatable(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import select
+
+    from models.api_based_extension import APIBasedExtension
+    from models.credential_permission import CredentialPermission, CredentialType
+    from models.dataset import ExternalKnowledgeApis, ExternalKnowledgeBindings
+    from models.oauth import DatasourceOauthParamConfig, DatasourceOauthTenantParamConfig, DatasourceProvider
+    from models.source import DataSourceApiKeyAuthBinding, DataSourceOauthBinding
+    from models.tools import ToolOAuthTenantClient
+
+    for tenant in ("target", "other"):
+        sqlite_session.add(
+            APIBasedExtension(tenant_id=tenant, name="hook", api_endpoint="https://example.org", api_key="key")
+        )
+        sqlite_session.add(DatasourceOauthTenantParamConfig(tenant_id=tenant, plugin_id="plugin", provider="source"))
+        client = ToolOAuthTenantClient(tenant_id=tenant, plugin_id="plugin", provider="tool")
+        client.encrypted_oauth_params = "{}"
+        knowledge_api = ExternalKnowledgeApis(
+            tenant_id=tenant, name="api", description="", settings="{}", created_by="member", updated_by=None
+        )
+        sqlite_session.add_all(
+            [
+                client,
+                knowledge_api,
+                ExternalKnowledgeBindings(
+                    tenant_id=tenant,
+                    external_knowledge_api_id=knowledge_api.id,
+                    dataset_id="dataset",
+                    external_knowledge_id="external",
+                    created_by="member",
+                ),
+                DatasourceProvider(
+                    tenant_id=tenant,
+                    name="credential",
+                    provider="source",
+                    plugin_id="plugin",
+                    auth_type="api-key",
+                    encrypted_credentials={},
+                ),
+                DataSourceApiKeyAuthBinding(tenant_id=tenant, category="crawl", provider="source"),
+                DataSourceOauthBinding(tenant_id=tenant, access_token="token", provider="source", source_info={}),
+            ]
+        )
+        for kind in (CredentialType.BUILTIN_TOOL_PROVIDER, CredentialType.PROVIDER_CREDENTIAL):
+            sqlite_session.add(
+                CredentialPermission(
+                    tenant_id=tenant, credential_id="credential", credential_type=kind, account_id="member"
+                )
+            )
+    sqlite_session.add(DatasourceOauthParamConfig(plugin_id="plugin", provider="source", system_credentials={}))
+    sqlite_session.commit()
+    monkeypatch.setattr(module, "enqueue_agent_resource_collection", Mock())
+    service = _service(sqlite_session_factory)
+    service.cleanup("target")
+    service.cleanup("target")
+    for model in (
+        APIBasedExtension,
+        DatasourceOauthTenantParamConfig,
+        ToolOAuthTenantClient,
+        ExternalKnowledgeApis,
+        ExternalKnowledgeBindings,
+        DatasourceProvider,
+        DataSourceApiKeyAuthBinding,
+        DataSourceOauthBinding,
+    ):
+        assert sqlite_session.scalars(select(model.tenant_id)).all() == ["other"]
+    assert sqlite_session.scalar(select(DatasourceOauthParamConfig.plugin_id)) == "plugin"
+    remaining = set(
+        sqlite_session.execute(select(CredentialPermission.tenant_id, CredentialPermission.credential_type)).tuples()
+    )
+    assert remaining == {
+        ("other", CredentialType.BUILTIN_TOOL_PROVIDER),
+        ("other", CredentialType.PROVIDER_CREDENTIAL),
+        ("target", CredentialType.PROVIDER_CREDENTIAL),
+    }
+
+
+def test_tool_cleanup_retries_after_cache_failure_and_preserves_other_workspace(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import select
+
+    from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolProviderType
+    from models.tools import ApiToolProvider, BuiltinToolProvider, MCPToolProvider, ToolLabelBinding
+    from repositories.workspace import connection_cleanup
+
+    for tenant in ("target", "other"):
+        api_tool = ApiToolProvider(
+            tenant_id=tenant,
+            user_id="owner",
+            name="api",
+            icon="",
+            schema="{}",
+            schema_type_str=ApiProviderSchemaType.OPENAPI,
+            description="",
+            tools_str="[]",
+            credentials_str="{}",
+        )
+        mcp = MCPToolProvider(
+            tenant_id=tenant,
+            user_id="owner",
+            name="mcp",
+            server_identifier="server",
+            server_url="encrypted",
+            server_url_hash="hash",
+            icon=None,
+        )
+        builtin = BuiltinToolProvider(tenant_id=tenant, user_id="owner", name="key", provider="tool")
+        sqlite_session.add_all([api_tool, mcp, builtin])
+        for kind, tool_id in ((ToolProviderType.API, api_tool.id), (ToolProviderType.MCP, mcp.id)):
+            sqlite_session.add(ToolLabelBinding(tool_type=kind, tool_id=tool_id, label_name=tenant))
+    sqlite_session.commit()
+    cache_delete = Mock(side_effect=RuntimeError("cache unavailable"))
+    monkeypatch.setattr(connection_cleanup.ToolProviderCredentialsCache, "delete", cache_delete)
+    api_cache_delete = Mock()
+    monkeypatch.setattr(connection_cleanup.SingletonProviderCredentialsCache, "delete", api_cache_delete)
+    monkeypatch.setattr(module, "enqueue_agent_resource_collection", Mock())
+    service = _service(sqlite_session_factory)
+    with pytest.raises(RuntimeError, match="connections"):
+        service.cleanup("target")
+    assert set(sqlite_session.scalars(select(ApiToolProvider.tenant_id))) == {"target", "other"}
+
+    cache_delete.side_effect = None
+    service.cleanup("target")
+    service.cleanup("target")
+    assert cache_delete.call_count == api_cache_delete.call_count == 2
+    for model in (ApiToolProvider, MCPToolProvider, BuiltinToolProvider):
+        assert sqlite_session.scalars(select(model.tenant_id)).all() == ["other"]
+    assert sqlite_session.scalars(select(ToolLabelBinding.label_name)).all() == ["other", "other"]
