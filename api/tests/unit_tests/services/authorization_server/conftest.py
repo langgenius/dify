@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from typing import override
 
 import pytest
@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from services.authorization_server.contracts import (
     BearerVerifier,
     ConsentForm,
-    ConsentSection,
     Reach,
     ResourcePolicy,
     ResourceSpec,
@@ -32,7 +31,6 @@ NOTES = ResourceSpec(
     aliases=(),
     name="Notes",
     scopes=("notes:read", "notes:write"),
-    default_scope="notes:read",
     consent=ConsentForm(reaches=(Reach.WORKSPACE, Reach.ALL)),
     token_row_client_id="notes",
     audit_grant_created="notes.created",
@@ -48,18 +46,6 @@ class NotesPolicy(ResourcePolicy):
     @override
     def enabled(self) -> bool:
         return self.switch.on
-
-    @override
-    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[ConsentSection, Mapping[str, object]]:
-        return {}
-
-    @override
-    def check_consent(self, *, account_id: str, tenant_id: str, section: ConsentSection, answer: object) -> object:
-        return None
-
-    @override
-    def on_grant_created(self, *, grant_id: str, tenant_id: str | None, limits: object) -> None:
-        return None
 
 
 @pytest.fixture

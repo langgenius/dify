@@ -12,7 +12,6 @@ from services.authorization_server.contracts import (
     Clock,
     Connection,
     ConnectionDirectory,
-    ConsentSection,
     GrantIssuer,
 )
 from services.knowledge_agent.contracts import (
@@ -20,7 +19,6 @@ from services.knowledge_agent.contracts import (
     Grant,
     GrantAccount,
     GrantOwnership,
-    KnowledgeAgentGrantKind,
     KnowledgeConnections,
     MemberRoles,
     MyConnections,
@@ -98,7 +96,7 @@ class KnowledgeAgentConnectionService:
             name=name,
             scopes=[KNOWLEDGE_RESOURCE.default_scope],
             expires_at=None if days is None else self._now() + timedelta(days=days),
-            limits={ConsentSection.KNOWLEDGE_BASES: space_ids},
+            limits=space_ids,
         )
         return PersonalToken(grant=self._live_grant(context, issued.grant_id), token=issued.token)
 
@@ -200,7 +198,7 @@ class KnowledgeAgentConnectionService:
         return tuple(
             Grant(
                 id=connection.grant_id,
-                kind=KnowledgeAgentGrantKind(connection.kind),
+                kind=connection.kind,
                 name=connection.name,
                 client_name=connection.client_name,
                 scopes=connection.scopes,

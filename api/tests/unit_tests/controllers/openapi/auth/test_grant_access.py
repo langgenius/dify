@@ -110,7 +110,7 @@ def app(
 
 
 def test_a_read_only_grant_is_admitted_on_a_head_request(app: Flask) -> None:
-    response = call_route(app, auth=grant_auth(scopes={"openapi:read"}, tenant_ids=None), method="HEAD", path=PROBE)
+    response = call_route(app, auth=grant_auth(scopes={"openapi:read"}, tenant_id=None), method="HEAD", path=PROBE)
     assert response.status_code == 200
 
 
@@ -120,7 +120,7 @@ def test_a_read_only_grant_is_admitted_on_a_head_request(app: Flask) -> None:
 def test_a_grant_never_reaches_a_full_only_route_and_a_device_token_does(app: Flask, scopes: set[str]) -> None:
     """Signing in again with write access would not help, so no grant is asked to."""
     path = f"/openapi/v1/account/sessions/{SESSION_ID}"
-    granted = call_route(app, auth=grant_auth(scopes=scopes, tenant_ids=None), method="DELETE", path=path)
+    granted = call_route(app, auth=grant_auth(scopes=scopes, tenant_id=None), method="DELETE", path=path)
     assert granted.status_code == 403
     assert "WWW-Authenticate" not in granted.headers
     assert call_route(app, auth=make_auth(TokenType.OAUTH_ACCOUNT), method="DELETE", path=path).status_code == 404
@@ -132,7 +132,7 @@ def test_a_grant_that_reaches_every_workspace_reaches_only_the_accounts_own(
 ) -> None:
     """Reaching every workspace means every membership of the account, never a workspace it is not in."""
     persist(sqlite_session, make_membership())
-    auth = grant_auth(scopes={"openapi:read"}, tenant_ids=None)
+    auth = grant_auth(scopes={"openapi:read"}, tenant_id=None)
     listed = call_route(app, auth=auth, method="GET", path="/openapi/v1/workspaces")
     assert [row["id"] for row in listed.get_json()["data"]] == [TENANT_ID]
     foreign = f"/openapi/v1/workspaces/{OTHER_TENANT_ID}/members"
@@ -166,8 +166,8 @@ def member_of_two(
 @pytest.mark.parametrize(
     ("auth", "listed"),
     [
-        (grant_auth(scopes={"openapi:read"}, tenant_ids={TENANT_ID}), {APP_IN_FIRST}),
-        (grant_auth(scopes={"openapi:read"}, tenant_ids=None), {APP_IN_FIRST, APP_IN_SECOND}),
+        (grant_auth(scopes={"openapi:read"}, tenant_id=TENANT_ID), {APP_IN_FIRST}),
+        (grant_auth(scopes={"openapi:read"}, tenant_id=None), {APP_IN_FIRST, APP_IN_SECOND}),
         (make_auth(TokenType.OAUTH_ACCOUNT), {APP_IN_FIRST, APP_IN_SECOND}),
     ],
     ids=["workspace_grant", "reach_all_grant", "device_token"],
@@ -228,7 +228,7 @@ def test_a_read_only_grant_is_refused_a_write_op_that_declares_read(app: Flask) 
         grant_scope=Scope.OPENAPI_READ,
     )
     app.add_url_rule(LOWERED, "lowered", subject_router.guard(spec)(_lowered), methods=["DELETE"])
-    response = call_route(app, auth=grant_auth(scopes={"openapi:read"}, tenant_ids=None), method="DELETE", path=LOWERED)
+    response = call_route(app, auth=grant_auth(scopes={"openapi:read"}, tenant_id=None), method="DELETE", path=LOWERED)
     assert response.status_code == 403
     assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
 
@@ -263,7 +263,7 @@ def test_a_workspace_the_grant_does_not_reach_is_refused_before_the_routes_own_c
 ) -> None:
     """Neither the route's refusal nor a prompt for write access hides that the grant does not reach it."""
     _mount(app, _RouteRefuses())
-    auth = grant_auth(scopes=scopes, tenant_ids={TENANT_ID})
+    auth = grant_auth(scopes=scopes, tenant_id=TENANT_ID)
     response = call_route(app, auth=auth, method="DELETE", path=f"{FENCED}/{OTHER_TENANT_ID}")
     assert response.status_code == 403
     assert "workspace_not_granted" in response.get_data(as_text=True)
@@ -278,7 +278,7 @@ def test_a_write_refused_for_its_grant_spends_no_knowledge_rate_limit(
     monkeypatch.setattr(FeatureService, "has_knowledge_subscription_limits", staticmethod(lambda: True))
     monkeypatch.setattr("controllers.openapi.auth.requirements.enforce_knowledge_rate_limit", spent.append)
     _mount(app, CheckKnowledgeRateLimit())
-    auth = grant_auth(scopes={"openapi:read"}, tenant_ids={TENANT_ID})
+    auth = grant_auth(scopes={"openapi:read"}, tenant_id=TENANT_ID)
 
     response = call_route(app, auth=auth, method="DELETE", path=f"{FENCED}/{TENANT_ID}")
 
@@ -309,7 +309,7 @@ def secret_ops(
 @pytest.mark.parametrize("route", sorted(SECRET_ROUTES))
 # spec: openapi-auth/read-only-sign-in-calls-a-write-operation
 def test_a_read_only_grant_is_asked_to_step_up_before_a_secret_is_revealed(secret_ops: Flask, route: str) -> None:
-    auth = grant_auth(scopes={"openapi:read"}, tenant_ids=None)
+    auth = grant_auth(scopes={"openapi:read"}, tenant_id=None)
     response = call_route(secret_ops, auth=auth, method="GET", path=SECRET_ROUTES[route].path)
     assert response.status_code == 403
     assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
@@ -319,7 +319,7 @@ def test_a_read_only_grant_is_asked_to_step_up_before_a_secret_is_revealed(secre
 @pytest.mark.parametrize("route", sorted(SECRET_ROUTES))
 # spec: openapi-auth/sign-in-with-write-access
 def test_a_read_write_grant_is_admitted(secret_ops: Flask, route: str) -> None:
-    auth = grant_auth(scopes={"openapi:read", "openapi:write"}, tenant_ids=None)
+    auth = grant_auth(scopes={"openapi:read", "openapi:write"}, tenant_id=None)
     response = call_route(secret_ops, auth=auth, method="GET", path=SECRET_ROUTES[route].path)
     assert response.status_code == SECRET_ROUTES[route].answered
     assert "WWW-Authenticate" not in response.headers

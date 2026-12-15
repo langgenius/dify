@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from enums.account import TenantAccountRole
 from models.oauth import OAuthAccessToken
-from services.authorization_server.contracts import AuthorizationRequest, ConsentSection
+from services.authorization_server.contracts import AuthorizationRequest
 from services.authorization_server.errors import (
     AuthorizationServerError,
     ResourceUnavailableError,
@@ -49,7 +49,7 @@ from tests.helpers.unit.knowledge_agent import (
     token_request,
 )
 
-_HANDBOOK = {ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": ["kb-handbook"]}}
+_HANDBOOK = {"knowledge_base_ids": ["kb-handbook"]}
 
 
 @pytest.fixture
@@ -164,7 +164,7 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_are_r
         world.authorization.require_enabled()
     assert type(required.value) is ResourceUnavailableError
     assert _refused_request(world, sign_in_request(client_id)).code == "agent_access_unavailable"
-    answer = consent_answer(world, sections=_HANDBOOK)
+    answer = consent_answer(world, knowledge_bases=_HANDBOOK)
     with pytest.raises(AuthorizationServerError) as decided:
         world.authorization.decide(console(world), sign_in_request(client_id), answer, urls=URLS)
     assert (type(decided.value), decided.value.code) == (ResourceUnavailableError, "agent_access_unavailable")
@@ -218,8 +218,9 @@ def test_the_workspace_switch_stops_new_and_existing_connections_until_it_is_tur
     assert (type(disabled), disabled.code) == (AgentAccessDisabledError, "agent_access_disabled")
     # The consent page still opens, and says the switch is off; approving is what is refused.
     page = world.authorization.describe(console(world), sign_in_request(client_id), urls=URLS)
-    assert page.sections[ConsentSection.KNOWLEDGE_BASES]["agent_access_enabled"] is False
-    answer = consent_answer(world, sections=_HANDBOOK)
+    assert page.resource_field is not None
+    assert page.resource_field["agent_access_enabled"] is False
+    answer = consent_answer(world, knowledge_bases=_HANDBOOK)
     with pytest.raises(AuthorizationServerError) as approved:
         world.authorization.decide(console(world), sign_in_request(client_id), answer, urls=URLS)
     assert (type(approved.value), approved.value.code) == (AgentAccessDisabledError, "agent_access_disabled")

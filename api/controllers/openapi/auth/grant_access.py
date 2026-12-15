@@ -17,9 +17,7 @@ from controllers.openapi.auth.loaders import load_app, load_workspace, route_has
 from controllers.openapi.auth.requirements import Rank, Requirement
 from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import application_services
-from services.authorization_server.contracts import VerifiedBearer
 from services.openapi_resource.grant_policy import (
-    GrantLimits,
     GrantScopeInsufficientError,
     GrantWorkspaceNotReachedError,
     check_grant_scopes,
@@ -55,14 +53,8 @@ def authenticate_oauth_token(token: str) -> AuthContext:
         client_id=verified.client_id,
         token_id=uuid.UUID(verified.token_id),
         expires_at=verified.expires_at,
-        grant=_grant_limits(verified),
+        grant=verified.grant,
     )
-
-
-def _grant_limits(verified: VerifiedBearer) -> GrantLimits | None:
-    if verified.grant_id is None:
-        return None
-    return GrantLimits(grant_id=uuid.UUID(verified.grant_id), scopes=verified.scopes, tenant_ids=verified.tenant_ids)
 
 
 class InsufficientGrantScope(Forbidden):

@@ -310,7 +310,8 @@ def test_a_client_may_list_any_number_of_redirect_uris(world: World) -> None:
     assert described.client.kind is ClientKind.CIMD
 
 
-def test_a_metadata_document_is_reused_for_a_day_then_refreshed_and_survives_an_outage(
+# spec: knowledge-agent-access/metadata-document-changes-after-a-client-signed-in
+def test_a_metadata_document_is_reused_for_a_day_then_refreshed_and_survives_an_outage_but_not_a_bad_document(
     world: World, clock: MovableClock
 ) -> None:
     def name_now() -> ConsentClient:
@@ -341,6 +342,23 @@ def test_a_metadata_document_is_reused_for_a_day_then_refreshed_and_survives_an_
     unknown = _refused_request(world, sign_in_request("https://agent.example/other.json"))
     assert (unknown.code, unknown.message) == ("invalid_client", "The client metadata document could not be fetched")
 
+    # The host answers with a document that fails validation: the stale copy no longer vouches for the client.
+    world.documents[METADATA_URL] = {"client_id": METADATA_URL, "redirect_uris": ["http://evil.example/cb"]}
+    replaced = _refused_request(world, sign_in_request(METADATA_URL, redirect_uri="http://localhost:61000/callback"))
+    assert (replaced.code, replaced.message) == (
+        "invalid_client",
+        "The client metadata document has invalid redirect URIs",
+    )
+
+    # Nor does a document too large to read: it is refused, not taken for an outage.
+    world.documents[METADATA_URL] = {"client_id": METADATA_URL, "redirect_uris": ["http://localhost/callback"]}
+    world.oversized.add(METADATA_URL)
+    too_large = _refused_request(world, sign_in_request(METADATA_URL, redirect_uri="http://localhost:61000/callback"))
+    assert (too_large.code, too_large.message) == (
+        "invalid_client",
+        "The client metadata document is larger than 5 KiB",
+    )
+
 
 @pytest.mark.parametrize(
     "redirect_uris",
@@ -360,7 +378,6 @@ def _boom(_url: str) -> tuple[int, bytes]:
 @pytest.mark.parametrize(
     ("fetcher", "message"),
     [
-        (None, "Client metadata documents are not supported"),
         (_boom, "The client metadata document could not be fetched"),
         (lambda _url: (503, b"{}"), "The client metadata document could not be fetched"),
         (lambda _url: (200, b"<html>not json</html>"), "The client metadata document is not valid JSON"),
@@ -369,10 +386,10 @@ def _boom(_url: str) -> tuple[int, bytes]:
             "The client metadata document names a different client",
         ),
     ],
-    ids=["unsupported", "fetch-raises", "status-503", "not-json", "not-an-object"],
+    ids=["fetch-raises", "status-503", "not-json", "not-an-object"],
 )
 def test_a_metadata_document_that_cannot_be_trusted_is_an_invalid_client_and_is_not_stored(
-    sqlite_session_factory: sessionmaker[Session], fetcher: ClientMetadataFetcher | None, message: str
+    sqlite_session_factory: sessionmaker[Session], fetcher: ClientMetadataFetcher, message: str
 ) -> None:
     registry = client_registry(sqlite_session_factory, fetch_client_metadata=fetcher)
     for _ in range(2):

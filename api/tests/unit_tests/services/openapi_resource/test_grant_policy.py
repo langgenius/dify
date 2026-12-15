@@ -8,13 +8,14 @@ import pytest
 
 from constants.oauth_bearer import Scope
 from machinery.scope import UNRESTRICTED
+from services.authorization_server.contracts import StoredGrant
 from services.openapi_resource.grant_policy import (
-    GrantLimits,
     GrantScopeInsufficientError,
     GrantWorkspaceNotReachedError,
     check_grant_scopes,
     grant_workspaces,
 )
+from services.openapi_resource.profile import OPENAPI_RESOURCE
 
 READ = frozenset({Scope.OPENAPI_READ})
 WRITE = frozenset({Scope.OPENAPI_READ, Scope.OPENAPI_WRITE})
@@ -22,11 +23,9 @@ GRANTED = "workspace-granted"
 OTHER = "workspace-other"
 
 
-def _grant(*scopes: Scope, tenant_ids: set[str] | None = None) -> GrantLimits:
-    return GrantLimits(
-        grant_id=uuid.uuid4(),
-        scopes=frozenset(scopes),
-        tenant_ids=None if tenant_ids is None else frozenset(tenant_ids),
+def _grant(*scopes: Scope, tenant_id: str | None = None) -> StoredGrant:
+    return StoredGrant(
+        grant_id=str(uuid.uuid4()), resource=OPENAPI_RESOURCE.path, scopes=frozenset(scopes), tenant_id=tenant_id
     )
 
 
@@ -61,10 +60,10 @@ def test_a_grant_that_reaches_every_workspace_never_looks_up_the_addressed_one()
 
 @pytest.mark.parametrize("addressed", [GRANTED, None])
 def test_a_grant_that_names_its_workspaces_narrows_the_request_to_them(addressed: str | None) -> None:
-    grant = _grant(Scope.OPENAPI_READ, tenant_ids={GRANTED})
+    grant = _grant(Scope.OPENAPI_READ, tenant_id=GRANTED)
     assert grant_workspaces(grant, addressed_workspace_id=lambda: addressed) == frozenset({GRANTED})
 
 
 def test_a_grant_refuses_a_workspace_it_does_not_reach() -> None:
     with pytest.raises(GrantWorkspaceNotReachedError):
-        grant_workspaces(_grant(Scope.OPENAPI_READ, tenant_ids={GRANTED}), addressed_workspace_id=lambda: OTHER)
+        grant_workspaces(_grant(Scope.OPENAPI_READ, tenant_id=GRANTED), addressed_workspace_id=lambda: OTHER)

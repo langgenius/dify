@@ -13,7 +13,6 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.helper.ssrf_proxy import ResponseTooLargeError
 from libs.hashing import sha256_hex
 from models.oauth import OAuthAccessToken, OAuthRefreshToken
 from repositories.oauth.token_cache import TOKEN_CACHE_KEY_FMT
@@ -298,8 +297,7 @@ def test_an_oversized_client_metadata_document_is_refused_without_being_read_to_
         return httpx.Response(200, stream=body)
 
     monkeypatch.setattr(adapters.ssrf_proxy, "make_request", make_request)
-    with pytest.raises(ResponseTooLargeError):
-        adapters.fetch_client_metadata("https://agent.example/client.json")
+    assert adapters.fetch_client_metadata("https://agent.example/client.json") == (200, None)
     assert body.served <= CLIENT_METADATA_MAX_BYTES // body.size + 1
     assert requests[0]["stream_response"] is True
     assert requests[0]["follow_redirects"] is False

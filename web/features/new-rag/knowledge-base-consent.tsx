@@ -34,7 +34,7 @@ type Props = {
   error: unknown
 }
 
-/** The knowledge server's consent section: the bases an agent may read. No base chosen blocks Allow. */
+/** The knowledge server's consent field: the bases an agent may read. No base chosen blocks Allow. */
 export function KnowledgeBaseConsent({ data, value, onChange, disabled, error }: Props) {
   const { t } = useTranslation(['knowledgeSpace'])
   const knowledgeBases = useKnowledgeBaseOptions(data.agent_access_enabled)
@@ -88,5 +88,5 @@ export function KnowledgeBaseConsent({ data, value, onChange, disabled, error }:
   )
 }
 
-/** Whether this section names the refusal of a decision, so the page adds no generic error. */
+/** Whether this field names the refusal of a decision, so the page adds no generic error. */
 KnowledgeBaseConsent.explains = (error: unknown) => knowledgeBaseErrorCode(error) !== undefined

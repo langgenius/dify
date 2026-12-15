@@ -9,10 +9,10 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from enum import StrEnum
 from typing import Protocol
 
 from enums.account import TenantAccountRole
+from services.authorization_server.contracts import GrantKind
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,13 +28,6 @@ class KnowledgeAgentPrincipal:
     control_space_ids: tuple[str, ...]
 
 
-# No docstring: the console response models publish it, and pydantic would publish a docstring as the
-# schema description.
-class KnowledgeAgentGrantKind(StrEnum):
-    OAUTH = "oauth"
-    PERSONAL = "personal"
-
-
 @dataclass(frozen=True, slots=True)
 class GrantAccount:
     id: str
@@ -47,7 +40,7 @@ class Grant:
     """A connection as the Console shows it; ``account`` names its member in the workspace admin view only."""
 
     id: str
-    kind: KnowledgeAgentGrantKind
+    kind: GrantKind
     name: str
     scopes: tuple[str, ...]
     knowledge_base_ids: tuple[str, ...]

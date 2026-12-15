@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import update
 
-from constants.oauth_bearer import SubjectType, TokenType
+from constants.oauth_bearer import TokenType
 from libs.datetime_utils import utc_now
 from libs.hashing import sha256_hex
 from models.oauth import OAuthAccessToken, OAuthGrant
@@ -40,7 +40,7 @@ def test_a_cache_entry_that_does_not_state_its_grant_is_read_from_the_database(
     )
     with pytest.raises(InvalidToken):
         verifier.verify(token, resource="/openapi/v1/mcp")
-    assert verifier.verify(token, resource="/openapi/v1/mcp/knowledge").grant_id
+    assert verifier.verify(token, resource="/openapi/v1/mcp/knowledge").grant
 
 
 @pytest.mark.parametrize(
@@ -81,13 +81,13 @@ def test_a_token_fails_on_any_other_server(
         verifier.verify(tokens[token_of], resource=resource)
 
 
-def test_a_grant_token_carries_its_grant_and_a_device_token_its_subject(
+def test_a_grant_token_carries_its_grant_and_a_device_token_none(
     tokens: dict[str, str], verifier: BearerVerifier, world: World
 ) -> None:
     granted = verifier.verify(tokens["openapi_dfoa"], resource="/openapi/v1/mcp")
-    assert (granted.scopes, granted.tenant_ids) == (frozenset({"openapi:read"}), frozenset({world.tenant}))
-    device = verifier.verify(tokens["device_dfoa"], resource="/openapi/v1/mcp")
-    assert (device.grant_id, device.tenant_ids, device.scopes) == (None, None, SubjectType.ACCOUNT.scopes)
+    assert granted.grant is not None
+    assert (granted.grant.scopes, granted.grant.tenant_ids) == (frozenset({"openapi:read"}), frozenset({world.tenant}))
+    assert verifier.verify(tokens["device_dfoa"], resource="/openapi/v1/mcp").grant is None
 
 
 @pytest.mark.parametrize("token_type", [TokenType.OAUTH_ACCOUNT, TokenType.OAUTH_EXTERNAL_SSO])
@@ -119,7 +119,7 @@ def test_a_grant_token_stops_while_its_server_is_off_and_a_device_token_does_not
     with pytest.raises(InvalidToken):
         verifier.verify(tokens["openapi_dfoa"], resource="/openapi/v1/mcp")
     assert verifier.verify(tokens["device_dfoa"], resource="/openapi/v1/mcp").token_id
-    assert verifier.verify(tokens["knowledge_dfoa"], resource="/openapi/v1/mcp/knowledge").grant_id
+    assert verifier.verify(tokens["knowledge_dfoa"], resource="/openapi/v1/mcp/knowledge").grant
 
 
 def test_a_grant_on_a_row_with_no_account_is_refused(

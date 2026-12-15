@@ -8,7 +8,7 @@ from typing import override
 from pydantic import TypeAdapter
 
 from constants.oauth_bearer import Scope
-from services.authorization_server.contracts import ConsentForm, ConsentSection, Reach, ResourcePolicy, ResourceSpec
+from services.authorization_server.contracts import ConsentForm, Reach, ResourcePolicy, ResourceSpec
 from services.knowledge_agent.contracts import KnowledgeConnections
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 
@@ -20,14 +20,13 @@ KNOWLEDGE_RESOURCE = ResourceSpec(
     aliases=(KNOWLEDGE_ORIGINAL_PATH,),
     name="Dify Knowledge",
     scopes=(Scope.KNOWLEDGE_READ.value,),
-    default_scope=Scope.KNOWLEDGE_READ.value,
-    consent=ConsentForm(reaches=(Reach.WORKSPACE,), sections=(ConsentSection.KNOWLEDGE_BASES,)),
+    consent=ConsentForm(reaches=(Reach.WORKSPACE,)),
     token_row_client_id="knowledge-agent",
     audit_grant_created="knowledge_agent.grant_created",
     audit_grant_revoked="knowledge_agent.grant_revoked",
 )
 
-_LIMITS: TypeAdapter[dict[ConsentSection, list[str]]] = TypeAdapter(dict[ConsentSection, list[str]])
+_LIMITS: TypeAdapter[list[str]] = TypeAdapter(list[str])
 
 
 class KnowledgeAgentResourcePolicy(ResourcePolicy):
@@ -42,20 +41,18 @@ class KnowledgeAgentResourcePolicy(ResourcePolicy):
         return self._policy.deployment_enabled()
 
     @override
-    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[ConsentSection, Mapping[str, object]]:
+    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[str, object]:
         """The workspace switch, and the blocked bases among those the member can read."""
         return {
-            ConsentSection.KNOWLEDGE_BASES: {
-                "agent_access_enabled": self._policy.workspace_enabled(tenant_id),
-                "blocked_knowledge_base_ids": self._policy.blocked_knowledge_bases(
-                    tenant_id=tenant_id, account_id=account_id
-                ),
-            }
+            "agent_access_enabled": self._policy.workspace_enabled(tenant_id),
+            "blocked_knowledge_base_ids": self._policy.blocked_knowledge_bases(
+                tenant_id=tenant_id, account_id=account_id
+            ),
         }
 
     @override
-    def check_consent(self, *, account_id: str, tenant_id: str, section: ConsentSection, answer: object) -> object:
-        """The ids of the chosen knowledge bases, the form's only section."""
+    def check_consent(self, *, account_id: str, tenant_id: str, answer: object) -> object:
+        """The ids of the chosen knowledge bases."""
         self._policy.require_workspace_enabled(tenant_id)
         chosen = answer.get("knowledge_base_ids") if isinstance(answer, Mapping) else None
         return self._policy.check_knowledge_bases(account_id=account_id, tenant_id=tenant_id, raw=chosen)
@@ -64,5 +61,5 @@ class KnowledgeAgentResourcePolicy(ResourcePolicy):
     def on_grant_created(self, *, grant_id: str, tenant_id: str | None, limits: object) -> None:
         if tenant_id is None:
             raise ValueError("A knowledge connection belongs to one workspace")
-        space_ids = _LIMITS.validate_python(limits)[ConsentSection.KNOWLEDGE_BASES]
+        space_ids = _LIMITS.validate_python(limits)
         self._connections.add_spaces(grant_id=grant_id, tenant_id=tenant_id, space_ids=space_ids)

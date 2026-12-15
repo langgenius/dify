@@ -1,5 +1,4 @@
 import type {
-  ConsentSection,
   GrantScope,
   McpAuthorizationResponse,
   Reach,
@@ -99,32 +98,28 @@ const describedWith = ({
   name = 'Dify',
   reaches,
   scopes,
-  sections,
+  knowledgeField = false,
 }: {
   path: string
   name?: string
   reaches: Reach[]
   scopes: GrantScope[]
-  sections: ConsentSection[]
+  knowledgeField?: boolean
 }): McpAuthorizationResponse => ({
   resource: { path, name, scopes },
-  form: { reaches, sections },
+  form: { reaches },
   client: CLAUDE_CODE,
   scopes: scopes.slice(0, 1),
   workspace: { id: 'tenant-1', name: 'Acme' },
-  sections: Object.fromEntries(
-    sections.map((section) => [
-      section,
-      { agent_access_enabled: true, blocked_knowledge_base_ids: ['kb-board'] },
-    ]),
-  ),
+  knowledge_bases: knowledgeField
+    ? { agent_access_enabled: true, blocked_knowledge_base_ids: ['kb-board'] }
+    : null,
 })
 
 const describedOpenapi = describedWith({
   path: '/openapi/v1/mcp',
   reaches: ['workspace', 'all'],
   scopes: ['openapi:read', 'openapi:write'],
-  sections: [],
 })
 
 const describedKnowledge = (
@@ -136,10 +131,9 @@ const describedKnowledge = (
     name: 'Dify Knowledge',
     reaches: ['workspace'],
     scopes: ['knowledge:read'],
-    sections: ['knowledge_bases'],
   }),
   client,
-  sections: { knowledge_bases: knowledgeBases },
+  knowledge_bases: knowledgeBases,
 })
 
 const REQUEST = {
@@ -204,7 +198,6 @@ describe('McpAuthorizePage', () => {
           workspace_id: 'tenant-1',
           reach: 'all',
           scopes: ['openapi:read', 'openapi:write'],
-          sections: {},
         },
       }),
     )
@@ -214,7 +207,7 @@ describe('McpAuthorizePage', () => {
     {
       reaches: ['workspace'],
       scopes: ['knowledge:read'],
-      sections: [],
+      knowledgeField: false,
       reachChoice: false,
       accessChoice: false,
       picker: false,
@@ -222,7 +215,7 @@ describe('McpAuthorizePage', () => {
     {
       reaches: ['workspace', 'all'],
       scopes: ['knowledge:read'],
-      sections: [],
+      knowledgeField: false,
       reachChoice: true,
       accessChoice: false,
       picker: false,
@@ -230,7 +223,7 @@ describe('McpAuthorizePage', () => {
     {
       reaches: ['workspace'],
       scopes: ['openapi:read', 'openapi:write'],
-      sections: ['knowledge_bases'],
+      knowledgeField: true,
       reachChoice: false,
       accessChoice: true,
       picker: true,
@@ -238,15 +231,15 @@ describe('McpAuthorizePage', () => {
   ] satisfies {
     reaches: Reach[]
     scopes: GrantScope[]
-    sections: ConsentSection[]
+    knowledgeField: boolean
     reachChoice: boolean
     accessChoice: boolean
     picker: boolean
   }[])(
     'builds the page from the form alone: %o',
-    async ({ reaches, scopes, sections, reachChoice, accessChoice, picker }) => {
+    async ({ reaches, scopes, knowledgeField, reachChoice, accessChoice, picker }) => {
       api.describe.mockResolvedValue(
-        describedWith({ path: '/openapi/v1/mcp/any-new-server', reaches, scopes, sections }),
+        describedWith({ path: '/openapi/v1/mcp/any-new-server', reaches, scopes, knowledgeField }),
       )
       renderWithConsoleQuery(<McpAuthorizePage />)
       expect(await screen.findByRole('combobox', { name: /workspace/i })).toBeInTheDocument()
@@ -299,7 +292,7 @@ describe('McpAuthorizePage', () => {
           workspace_id: 'tenant-1',
           reach: 'workspace',
           scopes: ['knowledge:read'],
-          sections: { knowledge_bases: { knowledge_base_ids: ['kb-handbook'] } },
+          knowledge_bases: { knowledge_base_ids: ['kb-handbook'] },
         },
       }),
     )
@@ -537,7 +530,7 @@ describe('McpAuthorizePage', () => {
     )
   })
 
-  it('shows the generic error for a refusal no section explains', async () => {
+  it('shows the generic error for a refusal the knowledge field does not explain', async () => {
     api.describe.mockResolvedValue(describedOpenapi)
     api.decide.mockRejectedValue(
       createHttpError(new Response(null, { status: 422 }), {

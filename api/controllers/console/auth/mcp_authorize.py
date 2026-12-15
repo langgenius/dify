@@ -2,7 +2,7 @@
 
 The agent sends the member's browser to the consent page with its authorization request. The page
 describes the request (GET) and sends back the member's answer (POST), which returns the URL the
-browser goes to next. Each MCP server's own fields on the page are its consent sections.
+browser goes to next. The knowledge server adds its own field: the knowledge bases an agent may read.
 """
 
 from http import HTTPStatus
@@ -26,7 +26,6 @@ from services.authorization_server.contracts import (
     AuthorizationRequest,
     ClientKind,
     ConsentAnswer,
-    ConsentSection,
     Reach,
 )
 
@@ -39,7 +38,6 @@ class McpAuthorizationResourceResponse(ResponseModel):
 
 class McpConsentFormResponse(ResponseModel):
     reaches: list[Reach] = Field(description="The first is the default; one alone is not a choice")
-    sections: list[ConsentSection] = Field(description="The server's own fields, in page order")
 
 
 class McpAuthorizationClientResponse(ResponseModel):
@@ -53,7 +51,7 @@ class McpAuthorizationWorkspaceResponse(ResponseModel):
     name: str
 
 
-# The knowledge server's consent section: what it shows, and the member's answer to it.
+# The knowledge server's own consent field: what it shows, and the member's answer to it.
 class KnowledgeBasesConsentResponse(ResponseModel):
     agent_access_enabled: bool = Field(description="The workspace switch")
     blocked_knowledge_base_ids: list[str] = Field(description="Bases the member can read but agents may not")
@@ -69,8 +67,8 @@ class McpAuthorizationResponse(ResponseModel):
     client: McpAuthorizationClientResponse
     scopes: list[GrantScope] = Field(description="The scopes the agent asked for")
     workspace: McpAuthorizationWorkspaceResponse
-    sections: dict[ConsentSection, KnowledgeBasesConsentResponse] = Field(
-        description="What each section of the form shows, keyed by section"
+    knowledge_bases: KnowledgeBasesConsentResponse | None = Field(
+        validation_alias="resource_field", description="The knowledge server's own field; null for other servers"
     )
 
 
@@ -110,8 +108,8 @@ class McpAuthorizationPayload(McpAuthorizationQuery):
     workspace_id: str = Field(description="The workspace the page showed; refused unless it is still the active one")
     reach: Reach | None = Field(default=None, description="Absent: this workspace")
     scopes: list[str] | None = Field(default=None, max_length=16, description="Absent: the server's least access")
-    sections: dict[ConsentSection, KnowledgeBasesConsentAnswer] = Field(
-        default_factory=dict, description="The answer to each section of the form"
+    knowledge_bases: KnowledgeBasesConsentAnswer | None = Field(
+        default=None, description="Required by the knowledge server, refused by every other"
     )
 
     def consent_answer(self) -> ConsentAnswer:
@@ -120,7 +118,7 @@ class McpAuthorizationPayload(McpAuthorizationQuery):
             workspace_id=self.workspace_id,
             reach=self.reach,
             scopes=None if self.scopes is None else tuple(self.scopes),
-            sections={section: answer.model_dump(mode="json") for section, answer in self.sections.items()},
+            resource_field=None if self.knowledge_bases is None else self.knowledge_bases.model_dump(mode="json"),
         )
 
 

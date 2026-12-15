@@ -12,7 +12,6 @@ import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from enum import StrEnum
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -30,7 +29,6 @@ from services.authorization_server.contracts import (
     ConsentAnswer,
     ConsentClient,
     ConsentPage,
-    ConsentSection,
     ConsentWorkspace,
     GrantKind,
     OAuthTokens,
@@ -152,7 +150,7 @@ class AuthorizationServer:
             workspace=ConsentWorkspace(
                 id=tenant_id, name=self._workspaces.names_by_ids([tenant_id]).get(tenant_id) or ""
             ),
-            sections=valid.entry.policy.describe_consent(account_id=context.account_id, tenant_id=tenant_id),
+            resource_field=valid.entry.policy.describe_consent(account_id=context.account_id, tenant_id=tenant_id),
         )
 
     def decide(
@@ -182,7 +180,7 @@ class AuthorizationServer:
         if kept >= MAX_SIGN_INS_PER_SERVER:
             raise SignInLimitReachedError(MAX_SIGN_INS_PER_SERVER)
         scopes = _chosen_scopes(answer.scopes, entry.spec)
-        limits = _consent_limits(entry, answer.sections, account_id=account_id, tenant_id=tenant_id)
+        limits = entry.policy.check_consent(account_id=account_id, tenant_id=tenant_id, answer=answer.resource_field)
         code = secrets.token_urlsafe(32)
         payload = {
             "client_ref": valid.client.id,
@@ -444,19 +442,12 @@ def _check_redemption(
     return None
 
 
-def _offered[Option: StrEnum](raw: str, options: tuple[Option, ...], *, field: str) -> Option:
-    """The option of the consent form that ``raw`` names; anything else is refused, never widened."""
-    chosen = next((option for option in options if option == raw), None)
-    if chosen is None:
-        raise InvalidAuthorizationRequestError(
-            OAuthErrorCode.INVALID_REQUEST, f"{field} is not one this resource offers"
-        )
-    return chosen
-
-
 def _chosen_reach(raw: Reach | None, spec: ResourceSpec) -> Reach:
-    """The reach the member picked; none picked means this workspace."""
-    return _offered(Reach.WORKSPACE if raw is None else raw, spec.consent.reaches, field="reach")
+    """The reach the member picked, if the form offers it; none picked means this workspace."""
+    chosen = Reach.WORKSPACE if raw is None else raw
+    if chosen not in spec.consent.reaches:
+        raise InvalidAuthorizationRequestError(OAuthErrorCode.INVALID_REQUEST, "reach is not one this resource offers")
+    return chosen
 
 
 def _chosen_scopes(raw: tuple[str, ...] | None, spec: ResourceSpec) -> list[str]:
@@ -468,22 +459,6 @@ def _chosen_scopes(raw: tuple[str, ...] | None, spec: ResourceSpec) -> list[str]
     if any(scope not in spec.scopes for scope in raw):
         raise InvalidAuthorizationRequestError(OAuthErrorCode.INVALID_SCOPE, "scopes must be scopes of this resource")
     return [scope for scope in spec.scopes if scope in raw]
-
-
-def _consent_limits(
-    entry: ProtectedResource, raw: Mapping[ConsentSection, object], *, account_id: str, tenant_id: str
-) -> dict[ConsentSection, object]:
-    """What the resource's policy made of the answer to each section of its consent form."""
-    declared = entry.spec.consent.sections
-    answers = {_offered(key, declared, field="section"): answer for key, answer in raw.items()}
-    if set(answers) != set(declared):
-        raise InvalidAuthorizationRequestError(
-            OAuthErrorCode.INVALID_REQUEST, "sections must answer every section of the consent form"
-        )
-    return {
-        section: entry.policy.check_consent(account_id=account_id, tenant_id=tenant_id, section=section, answer=answer)
-        for section, answer in answers.items()
-    }
 
 
 def _with_query(url: str, params: dict[str, str]) -> str:

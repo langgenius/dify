@@ -27517,14 +27517,6 @@ The connection requirements changed. Refresh and confirm again.
 | ---- | ---- | ----------- | -------- |
 | ConnectionRevisionChangedError |  | The connection requirements changed. Refresh and confirm again. |  |
 
-#### ConsentSection
-
-A server's own field on the consent page; the web shows one component per member.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ConsentSection | string, <br>**Available values:** "knowledge_bases" | A server's own field on the consent page; the web shows one component per member. |  |
-
 #### ConsoleDatasetListQuery
 
 | Name | Type | Description | Required |
@@ -32488,6 +32480,14 @@ Response body for reading the latest IM sync run summary.
 | ---- | ---- | ----------- | -------- |
 | run | [IMSyncRun](#imsyncrun) | Latest sync run summary. | Yes |
 
+#### GrantKind
+
+How a connection was made: an OAuth sign-in, or a personal token minted in the Console.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| GrantKind | string, <br>**Available values:** "oauth", "personal" | How a connection was made: an OAuth sign-in, or a personal token minted in the Console. |  |
+
 #### GrantScope
 
 | Name | Type | Description | Required |
@@ -33677,12 +33677,6 @@ Attributes:
 | id | string |  | Yes |
 | name | string |  | Yes |
 
-#### KnowledgeAgentGrantKind
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| KnowledgeAgentGrantKind | string, <br>**Available values:** "oauth", "personal" |  |  |
-
 #### KnowledgeAgentGrantResponse
 
 | Name | Type | Description | Required |
@@ -33692,7 +33686,7 @@ Attributes:
 | created_at | dateTime |  | Yes |
 | expires_at | string | Absent for a token that never expires | No |
 | id | string |  | Yes |
-| kind | [KnowledgeAgentGrantKind](#knowledgeagentgrantkind) |  | Yes |
+| kind | [GrantKind](#grantkind) |  | Yes |
 | knowledge_base_ids | [ string ] |  | Yes |
 | last_used_at | string |  | No |
 | name | string |  | Yes |
@@ -37835,13 +37829,13 @@ The API key limit has been reached.
 | client_id | string |  | No |
 | code_challenge | string |  | No |
 | code_challenge_method | string |  | No |
+| knowledge_bases | [KnowledgeBasesConsentAnswer](#knowledgebasesconsentanswer) | Required by the knowledge server, refused by every other | No |
 | reach | [Reach](#reach) | Absent: this workspace | No |
 | redirect_uri | string |  | No |
 | resource | string |  | No |
 | response_type | string |  | No |
 | scope | string |  | No |
 | scopes | [ string ] | Absent: the server's least access | No |
-| sections | object | The answer to each section of the form | No |
 | state | string |  | No |
 | workspace_id | string | The workspace the page showed; refused unless it is still the active one | Yes |
 
@@ -37874,9 +37868,9 @@ The OAuth authorization request the agent opened the consent page with.
 | ---- | ---- | ----------- | -------- |
 | client | [McpAuthorizationClientResponse](#mcpauthorizationclientresponse) |  | Yes |
 | form | [McpConsentFormResponse](#mcpconsentformresponse) |  | Yes |
+| knowledge_bases | [KnowledgeBasesConsentResponse](#knowledgebasesconsentresponse) | The knowledge server's own field; null for other servers | Yes |
 | resource | [McpAuthorizationResourceResponse](#mcpauthorizationresourceresponse) | The MCP server the agent asks to connect to | Yes |
 | scopes | [ [GrantScope](#grantscope) ] | The scopes the agent asked for | Yes |
-| sections | object | What each section of the form shows, keyed by section | Yes |
 | workspace | [McpAuthorizationWorkspaceResponse](#mcpauthorizationworkspaceresponse) |  | Yes |
 
 #### McpAuthorizationWorkspaceResponse
@@ -37891,7 +37885,6 @@ The OAuth authorization request the agent opened the consent page with.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | reaches | [ [Reach](#reach) ] | The first is the default; one alone is not a choice | Yes |
-| sections | [ [ConsentSection](#consentsection) ] | The server's own fields, in page order | Yes |
 
 #### MemberActionResponse
 

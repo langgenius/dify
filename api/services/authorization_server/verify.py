@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import replace
 
 from constants.oauth_bearer import TokenType
 from libs.hashing import sha256_hex
@@ -83,19 +82,13 @@ def _issued_as(stored: StoredToken, token_type: TokenType) -> bool:
 
 
 def _verified(stored: StoredToken, token_type: TokenType) -> VerifiedBearer:
-    bearer = VerifiedBearer(
+    return VerifiedBearer(
         token_type=token_type,
         token_id=stored.token_id,
         account_id=stored.account_id,
         subject_email=stored.subject_email,
         subject_issuer=stored.subject_issuer,
         client_id=stored.client_id,
-        grant_id=None,
-        scopes=token_type.subject.scopes,
-        tenant_ids=None,
         expires_at=stored.expires_at,
+        grant=stored.grant,
     )
-    grant = stored.grant
-    if grant is None:
-        return bearer
-    return replace(bearer, grant_id=grant.grant_id, scopes=grant.scopes, tenant_ids=grant.tenant_ids)

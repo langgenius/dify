@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import override
 
 from constants.oauth_bearer import Scope
-from services.authorization_server.contracts import ConsentForm, ConsentSection, Reach, ResourcePolicy, ResourceSpec
+from services.authorization_server.contracts import ConsentForm, Reach, ResourcePolicy, ResourceSpec
 
 OPENAPI_RESOURCE = ResourceSpec(
     path="/openapi/v1/mcp",
     aliases=(),
     name="Dify",
     scopes=(Scope.OPENAPI_READ.value, Scope.OPENAPI_WRITE.value),
-    default_scope=Scope.OPENAPI_READ.value,
     consent=ConsentForm(reaches=(Reach.WORKSPACE, Reach.ALL)),
     token_row_client_id="dify-mcp",
     audit_grant_created="openapi_mcp.grant_created",
@@ -30,15 +29,3 @@ class OpenApiResourcePolicy(ResourcePolicy):
     @override
     def enabled(self) -> bool:
         return self._enabled()
-
-    @override
-    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[ConsentSection, Mapping[str, object]]:
-        return {}
-
-    @override
-    def check_consent(self, *, account_id: str, tenant_id: str, section: ConsentSection, answer: object) -> object:
-        return None
-
-    @override
-    def on_grant_created(self, *, grant_id: str, tenant_id: str | None, limits: object) -> None:
-        return None

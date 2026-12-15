@@ -81,11 +81,18 @@ def test_consent_for_the_openapi_server_works_with_knowledge_off(console: FlaskC
         "name": "Dify",
         "scopes": ["openapi:read", "openapi:write"],
     }
-    assert described["form"] == {"reaches": ["workspace", "all"], "sections": []}
-    assert described["sections"] == {}
+    assert described["form"] == {"reaches": ["workspace", "all"]}
+    assert described["knowledge_bases"] is None
     answer = {"approve": True, "workspace_id": world.tenant, "reach": "all"}
     decided = console.post(AUTHORIZE, json={**query, **answer}).get_json()
     assert "code=" in decided["redirect_to"]
+
+
+def test_a_server_without_a_knowledge_field_refuses_an_answer_to_one(console: FlaskClient, world: World) -> None:
+    query = authorization_query(world, resource=OPENAPI_URL)
+    answer = {"approve": True, "workspace_id": world.tenant, "knowledge_bases": {"knowledge_base_ids": ["kb-finance"]}}
+    refused = console.post(AUTHORIZE, json={**query, **answer})
+    assert (refused.status_code, refused.get_json()["code"]) == (422, "invalid_request")
 
 
 def test_a_disabled_server_is_refused_like_the_authorize_endpoint(console: FlaskClient, world: World) -> None:
@@ -99,14 +106,12 @@ def test_a_disabled_server_is_refused_like_the_authorize_endpoint(console: Flask
 
 
 # spec: knowledge-agent-access/blocked-knowledge-base-in-the-picker
-def test_the_knowledge_section_names_only_blocked_bases_the_member_can_read(console: FlaskClient, world: World) -> None:
+def test_the_knowledge_field_names_only_blocked_bases_the_member_can_read(console: FlaskClient, world: World) -> None:
     world.spaces.blocked_ids.add("kb-secret")
     response = console.get(AUTHORIZE, query_string=authorization_query(world, resource=MCP_URL))
     described = response.get_json()
-    assert described["form"] == {"reaches": ["workspace"], "sections": ["knowledge_bases"]}
-    assert described["sections"] == {
-        "knowledge_bases": {"agent_access_enabled": True, "blocked_knowledge_base_ids": ["kb-board"]}
-    }
+    assert described["form"] == {"reaches": ["workspace"]}
+    assert described["knowledge_bases"] == {"agent_access_enabled": True, "blocked_knowledge_base_ids": ["kb-board"]}
     assert described["client"] == {"kind": "dcr", "name": "Claude Code", "redirect_host": "127.0.0.1:33418"}
     assert described["workspace"] == {"id": world.tenant, "name": "Acme"}
     assert (world.tenant, world.member) in world.spaces.checks
@@ -116,8 +121,7 @@ def test_the_knowledge_section_names_only_blocked_bases_the_member_can_read(cons
 def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(console: FlaskClient, world: World) -> None:
     verifier, challenge = pkce()
     query = authorization_query(world, resource=MCP_URL, code_challenge=challenge)
-    sections = {"knowledge_bases": {"knowledge_base_ids": ["kb-finance"]}}
-    answer = {"approve": True, "workspace_id": world.tenant, "sections": sections}
+    answer = {"approve": True, "workspace_id": world.tenant, "knowledge_bases": {"knowledge_base_ids": ["kb-finance"]}}
     decided = console.post(AUTHORIZE, json={**query, **answer}).get_json()
     assert set(decided) == {"redirect_to"}
     redirect = urlsplit(decided["redirect_to"])
@@ -149,8 +153,8 @@ def test_approving_for_a_workspace_that_is_no_longer_active_is_refused(
     console: FlaskClient, world: World, resource: str
 ) -> None:
     query = authorization_query(world, resource=resource)
-    sections = {} if resource == OPENAPI_URL else {"knowledge_bases": {"knowledge_base_ids": ["kb-finance"]}}
-    shown_before = {"workspace_id": str(uuid4()), "sections": sections}
+    knowledge_bases = None if resource == OPENAPI_URL else {"knowledge_base_ids": ["kb-finance"]}
+    shown_before = {"workspace_id": str(uuid4()), "knowledge_bases": knowledge_bases}
 
     refused = console.post(AUTHORIZE, json={**query, **shown_before, "approve": True})
     assert (refused.status_code, refused.get_json()["code"]) == (409, "workspace_changed")
@@ -166,8 +170,11 @@ def test_a_refused_request_keeps_its_code_and_details(console: FlaskClient, worl
     query = authorization_query(world, resource=MCP_URL)
 
     def decide(knowledge_base_ids: list[str], **changes: object) -> dict[str, object]:
-        sections = {"knowledge_bases": {"knowledge_base_ids": knowledge_base_ids}}
-        answer = {"approve": True, "workspace_id": world.tenant, "sections": sections}
+        answer = {
+            "approve": True,
+            "workspace_id": world.tenant,
+            "knowledge_bases": {"knowledge_base_ids": knowledge_base_ids},
+        }
         response = console.post(AUTHORIZE, json={**query, **answer, **changes})
         return {**response.get_json(), "status": response.status_code}
 

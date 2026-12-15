@@ -35,7 +35,12 @@ from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
 from models.model import AppMode, IconType
 from repositories.oauth.access_token_repository import SQLAlchemyOAuthAccessTokenRepository
-from services.authorization_server.contracts import AuthorizationUrlSettings, BearerVerifier, VerifiedBearer
+from services.authorization_server.contracts import (
+    AuthorizationUrlSettings,
+    BearerVerifier,
+    StoredGrant,
+    VerifiedBearer,
+)
 from services.authorization_server.registry import ResourceRegistry
 from services.authorization_server.verify import TokenVerifier
 from services.enterprise.enterprise_service import WebAppSettings
@@ -45,7 +50,7 @@ from services.entities.feature_entities import (
     SystemFeatureModel,
     WebAppAuthModel,
 )
-from services.openapi_resource.grant_policy import GrantLimits
+from services.openapi_resource.profile import OPENAPI_RESOURCE
 from tests.helpers.unit.knowledge_agent import DeploymentSwitch, FakeRedis, openapi_server
 
 APP_ID = "00000000-0000-0000-0000-000000000001"
@@ -81,14 +86,12 @@ def make_auth(token_type: TokenType, **overrides: object) -> AuthContext:
     return AuthContext(**fields)  # type: ignore[arg-type]
 
 
-def grant_auth(*, scopes: set[str], tenant_ids: set[str] | None) -> AuthContext:
-    """An account token bound to an OAuth grant of ``scopes``; ``tenant_ids`` None reaches every workspace."""
-    limits = GrantLimits(
-        grant_id=uuid.UUID(GRANT_ID),
-        scopes=frozenset(scopes),
-        tenant_ids=None if tenant_ids is None else frozenset(tenant_ids),
+def grant_auth(*, scopes: set[str], tenant_id: str | None) -> AuthContext:
+    """An account token bound to an OAuth grant of ``scopes``; ``tenant_id`` None reaches every workspace."""
+    grant = StoredGrant(
+        grant_id=GRANT_ID, resource=OPENAPI_RESOURCE.path, scopes=frozenset(scopes), tenant_id=tenant_id
     )
-    return make_auth(TokenType.OAUTH_ACCOUNT, grant=limits)
+    return make_auth(TokenType.OAUTH_ACCOUNT, grant=grant)
 
 
 def account_subject(**overrides: object) -> AccountSubject:
@@ -252,15 +255,10 @@ class AdmittingVerifier(BearerVerifier):
             subject_email=auth.subject_email,
             subject_issuer=auth.subject_issuer,
             client_id=auth.client_id,
-            grant_id=None,
-            scopes=auth.token_type.subject.scopes,
-            tenant_ids=None,
             expires_at=auth.expires_at,
+            grant=auth.grant,
         )
-        grant = auth.grant
-        if grant is None:
-            return verified
-        return replace(verified, grant_id=str(grant.grant_id), scopes=grant.scopes, tenant_ids=grant.tenant_ids)
+        return verified
 
 
 PROBE: Final = "/probe"

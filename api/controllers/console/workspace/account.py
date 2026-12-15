@@ -74,6 +74,7 @@ from libs.helper import EmailStr, dump_response, extract_remote_ip, timezone, to
 from machinery.context import AccountRequestContext, RequestContext
 from services import account_errors
 from services.account_education_service import EDUCATION_EDITIONS
+from services.authorization_server.contracts import MAX_SIGN_INS_PER_SERVER
 from services.entities.account_entities import AccountSnapshot
 from services.errors.billing import BillingUpstreamError
 from services.upload_file_delivery_service import UploadFileDeliveryNotFoundError
@@ -338,8 +339,13 @@ class AccountMcpServerApi(Resource):
     @console_account_admission(require_active_workspace=False)
     def get(self, _request_context: RequestContext):
         """Where an agent connects to the openapi MCP server, and whether it is on in this deployment."""
+        services = application_services().authorization_server
         return dump_response(
-            AccountMcpServerResponse, application_services().authorization_server.openapi_mcp.describe(request.host_url)
+            AccountMcpServerResponse,
+            {
+                "mcp_enabled": services.openapi.policy.enabled(),
+                "mcp_url": services.urls.for_request(request.host_url).resource_url(services.openapi.spec.path),
+            },
         )
 
 
@@ -350,8 +356,9 @@ class AccountMcpConnectionsApi(Resource):
     @console_account_admission(require_active_workspace=False)
     def get(self, request_context: RequestContext):
         """The agents signed in to the openapi MCP server as this account, newest first."""
-        found = application_services().authorization_server.openapi_mcp.connections(
-            account_id=request_context.account_id
+        services = application_services().authorization_server
+        found = services.connections.list_connections(
+            account_id=request_context.account_id, resource_path=services.openapi.spec.path
         )
         return dump_response(
             AccountMcpConnectionsResponse,
@@ -366,9 +373,9 @@ class AccountMcpConnectionsApi(Resource):
                         "expires_at": connection.expires_at,
                         "last_used_at": connection.last_used_at,
                     }
-                    for connection in found.connections
+                    for connection in found
                 ],
-                "limit": found.limit,
+                "limit": MAX_SIGN_INS_PER_SERVER,
             },
         )
 
@@ -382,8 +389,9 @@ class AccountMcpConnectionApi(Resource):
     def delete(self, request_context: RequestContext, grant_id: str):
         """Disconnect one of this account's agents; its tokens stop working at once."""
         with relayed_access_errors():
-            application_services().authorization_server.openapi_mcp.disconnect(
-                account_id=request_context.account_id, grant_id=grant_id
+            services = application_services().authorization_server
+            services.connections.revoke_connection(
+                account_id=request_context.account_id, grant_id=grant_id, resource_path=services.openapi.spec.path
             )
         return "", HTTPStatus.NO_CONTENT
 

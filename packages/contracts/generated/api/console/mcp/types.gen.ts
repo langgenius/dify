@@ -7,11 +7,9 @@ export type ClientOptions = {
 export type McpAuthorizationResponse = {
   client: McpAuthorizationClientResponse
   form: McpConsentFormResponse
+  knowledge_bases: KnowledgeBasesConsentResponse | null
   resource: McpAuthorizationResourceResponse
   scopes: Array<GrantScope>
-  sections: {
-    [key in ConsentSection]?: KnowledgeBasesConsentResponse
-  }
   workspace: McpAuthorizationWorkspaceResponse
 }
 
@@ -30,15 +28,13 @@ export type McpAuthorizationPayload = {
   client_id?: string | null
   code_challenge?: string | null
   code_challenge_method?: string | null
+  knowledge_bases?: KnowledgeBasesConsentAnswer | null
   reach?: Reach | null
   redirect_uri?: string | null
   resource?: string | null
   response_type?: string | null
   scope?: string | null
   scopes?: Array<string> | null
-  sections?: {
-    [key in ConsentSection]?: KnowledgeBasesConsentAnswer
-  }
   state?: string | null
   workspace_id: string
 }
@@ -55,7 +51,11 @@ export type McpAuthorizationClientResponse = {
 
 export type McpConsentFormResponse = {
   reaches: Array<Reach>
-  sections: Array<ConsentSection>
+}
+
+export type KnowledgeBasesConsentResponse = {
+  agent_access_enabled: boolean
+  blocked_knowledge_base_ids: Array<string>
 }
 
 export type McpAuthorizationResourceResponse = {
@@ -66,23 +66,16 @@ export type McpAuthorizationResourceResponse = {
 
 export type GrantScope = 'knowledge:read' | 'openapi:read' | 'openapi:write'
 
-export type KnowledgeBasesConsentResponse = {
-  agent_access_enabled: boolean
-  blocked_knowledge_base_ids: Array<string>
-}
-
-export type ConsentSection = 'knowledge_bases'
-
 export type McpAuthorizationWorkspaceResponse = {
   id: string
   name: string
 }
 
-export type Reach = 'all' | 'workspace'
-
 export type KnowledgeBasesConsentAnswer = {
   knowledge_base_ids: Array<string>
 }
+
+export type Reach = 'all' | 'workspace'
 
 export type ClientKind = 'cimd' | 'dcr'
 

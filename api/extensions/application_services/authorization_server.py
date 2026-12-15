@@ -37,7 +37,6 @@ from services.authorization_server.verify import TokenVerifier
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.profile import KNOWLEDGE_ORIGINAL_PATH, KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
 from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
-from services.openapi_resource.server import OpenApiMcpDirectory
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,7 +47,7 @@ class AuthorizationServerServices:
     # Mints the Console's personal tokens for the knowledge server.
     knowledge_tokens: GrantIssuer
     urls: AuthorizationUrlSettings
-    openapi_mcp: OpenApiMcpDirectory
+    openapi: ProtectedResource
 
 
 def authorization_server_settings() -> AuthorizationServerSettings:
@@ -119,5 +118,5 @@ def build_authorization_server_services(
         connections=connections,
         knowledge_tokens=PersonalTokenIssuer(resource=knowledge, grants=grants),
         urls=urls,
-        openapi_mcp=OpenApiMcpDirectory(policy=openapi.policy, urls=urls, connections=connections),
+        openapi=openapi,
     )

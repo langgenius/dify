@@ -13,8 +13,10 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 from constants.oauth_bearer import TokenType
+from services.authorization_server.errors import InvalidAuthorizationRequestError, OAuthErrorCode
 
-ClientMetadataFetcher = Callable[[str], tuple[int, bytes]]
+# The status and body of a client metadata document; body None when it is too large or cannot be measured.
+ClientMetadataFetcher = Callable[[str], tuple[int, bytes | None]]
 Clock = Callable[[], datetime]
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})
@@ -46,12 +48,6 @@ class ClientKind(StrEnum):
     DCR = "dcr"
 
 
-class ConsentSection(StrEnum):
-    """A server's own field on the consent page; the web shows one component per member."""
-
-    KNOWLEDGE_BASES = "knowledge_bases"
-
-
 @dataclass(frozen=True, slots=True)
 class ConsentForm:
     """The consent page as data.
@@ -61,7 +57,6 @@ class ConsentForm:
     """
 
     reaches: tuple[Reach, ...]
-    sections: tuple[ConsentSection, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,14 +64,13 @@ class ResourceSpec:
     """The constants of one protected resource.
 
     ``path`` is what new ``oauth_grants.resource`` rows store; ``aliases`` are older paths that
-    stored grants may still carry. ``scopes`` run from least to most access.
+    stored grants may still carry. ``scopes`` run from least to most access, so the first is the default.
     """
 
     path: str
     aliases: tuple[str, ...]
     name: str
     scopes: tuple[str, ...]
-    default_scope: str
     consent: ConsentForm
     # The `client_id` of the grant's `oauth_access_tokens` row; the row links its grant by `grant_id`.
     token_row_client_id: str
@@ -87,6 +81,10 @@ class ResourceSpec:
     def paths(self) -> tuple[str, ...]:
         return (self.path, *self.aliases)
 
+    @property
+    def default_scope(self) -> str:
+        return self.scopes[0]
+
 
 class ResourcePolicy(Protocol):
     """The resource's say in a connection: whether it is offered, what consent covers, what a grant is limited to."""
@@ -95,27 +93,27 @@ class ResourcePolicy(Protocol):
         """Whether this deployment offers connections to the resource."""
         ...
 
-    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[ConsentSection, Mapping[str, object]]:
-        """What each section of the resource's consent form shows, one entry per section."""
-        ...
+    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[str, object] | None:
+        """What the resource's own field on the consent page shows; by default it has none."""
+        return None
 
-    def check_consent(self, *, account_id: str, tenant_id: str, section: ConsentSection, answer: object) -> object:
-        """The JSON-shaped limits the member approved in ``section``.
+    def check_consent(self, *, account_id: str, tenant_id: str, answer: object) -> object:
+        """The JSON-shaped limits the member approved in the resource's own field; ``answer`` None if none was sent.
 
-        Raises an ``AuthorizationServerError`` subtype for an answer it refuses.
-
-        The limits of every section travel in the authorization code and come back to ``on_grant_created``.
+        Raises an ``AuthorizationServerError`` subtype for an answer it refuses; by default, any answer.
+        The limits travel in the authorization code and come back to ``on_grant_created``.
         """
-        ...
+        if answer is not None:
+            raise InvalidAuthorizationRequestError(OAuthErrorCode.INVALID_REQUEST, "This server has no consent field")
+        return None
 
     def on_grant_created(self, *, grant_id: str, tenant_id: str | None, limits: object) -> None:
-        """Store the approved limits of a new grant, in a transaction of its own.
+        """Store the approved limits of a new grant, in a transaction of its own; by default there are none.
 
-        Called once the grant is committed; ``tenant_id`` None means every workspace. ``limits``
-        maps each section to what ``check_consent`` returned for it. If it raises, the server
-        revokes the grant.
+        Called once the grant is committed; ``tenant_id`` None means every workspace. If it raises,
+        the server revokes the grant.
         """
-        ...
+        return None
 
 
 class RevocationReason(StrEnum):
@@ -257,15 +255,15 @@ class ConsentAnswer:
     """The member's answer on the consent page.
 
     ``workspace_id`` is the workspace the page showed. ``reach`` None means this workspace and
-    ``scopes`` None the resource's least access. ``sections`` holds the JSON-shaped answer to each
-    section of the resource's consent form.
+    ``scopes`` None the resource's least access. ``resource_field`` is the JSON-shaped answer to the
+    resource's own field, None when it has none.
     """
 
     approve: bool
     workspace_id: str
     reach: Reach | None
     scopes: tuple[str, ...] | None
-    sections: Mapping[ConsentSection, object]
+    resource_field: object | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -292,8 +290,8 @@ class ConsentPage:
     # The scopes the agent asked for.
     scopes: tuple[str, ...]
     workspace: ConsentWorkspace
-    # What each section of the resource's consent form shows.
-    sections: Mapping[ConsentSection, Mapping[str, object]]
+    # What the resource's own field shows; None when it has none.
+    resource_field: Mapping[str, object] | None
 
     @property
     def form(self) -> ConsentForm:
@@ -317,13 +315,9 @@ class VerifiedBearer:
     subject_email: str | None
     subject_issuer: str | None
     client_id: str | None
-    # None for a token with no grant: a device token.
-    grant_id: str | None
-    # The grant's scopes; for a token with no grant, its subject's.
-    scopes: frozenset[str]
-    # None means every workspace.
-    tenant_ids: frozenset[str] | None
     expires_at: datetime | None
+    # None for a token with no grant: a device token.
+    grant: StoredGrant | None
 
 
 class BearerVerifier(Protocol):

@@ -34,9 +34,7 @@ from tests.helpers.unit.knowledge_agent import (
 def test_with_registration_off_no_client_registers_or_signs_in_by_registration(
     sqlite_session_factory: sessionmaker[Session], config_overrides: Callable[..., None]
 ) -> None:
-    earlier = client_registry(sqlite_session_factory, fetch_client_metadata=None).register(
-        {"redirect_uris": [CALLBACK]}, ip_address=None
-    )
+    earlier = client_registry(sqlite_session_factory).register({"redirect_uris": [CALLBACK]}, ip_address=None)
     config_overrides(OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED=False)
     settings = authorization_server_settings()
 

@@ -26,6 +26,14 @@ export const zMcpAuthorizationDecisionResponse = z.object({
 })
 
 /**
+ * KnowledgeBasesConsentResponse
+ */
+export const zKnowledgeBasesConsentResponse = z.object({
+  agent_access_enabled: z.boolean(),
+  blocked_knowledge_base_ids: z.array(z.string()),
+})
+
+/**
  * GrantScope
  */
 export const zGrantScope = z.enum(['knowledge:read', 'openapi:read', 'openapi:write'])
@@ -40,41 +48,11 @@ export const zMcpAuthorizationResourceResponse = z.object({
 })
 
 /**
- * KnowledgeBasesConsentResponse
- */
-export const zKnowledgeBasesConsentResponse = z.object({
-  agent_access_enabled: z.boolean(),
-  blocked_knowledge_base_ids: z.array(z.string()),
-})
-
-/**
- * ConsentSection
- *
- * A server's own field on the consent page; the web shows one component per member.
- */
-export const zConsentSection = z.enum(['knowledge_bases'])
-
-/**
  * McpAuthorizationWorkspaceResponse
  */
 export const zMcpAuthorizationWorkspaceResponse = z.object({
   id: z.string(),
   name: z.string(),
-})
-
-/**
- * Reach
- *
- * Which workspaces a connection covers.
- */
-export const zReach = z.enum(['all', 'workspace'])
-
-/**
- * McpConsentFormResponse
- */
-export const zMcpConsentFormResponse = z.object({
-  reaches: z.array(zReach),
-  sections: z.array(zConsentSection),
 })
 
 /**
@@ -85,6 +63,13 @@ export const zKnowledgeBasesConsentAnswer = z.object({
 })
 
 /**
+ * Reach
+ *
+ * Which workspaces a connection covers.
+ */
+export const zReach = z.enum(['all', 'workspace'])
+
+/**
  * McpAuthorizationPayload
  */
 export const zMcpAuthorizationPayload = z.object({
@@ -92,15 +77,22 @@ export const zMcpAuthorizationPayload = z.object({
   client_id: z.string().max(2048).nullish(),
   code_challenge: z.string().max(128).nullish(),
   code_challenge_method: z.string().max(16).nullish(),
+  knowledge_bases: zKnowledgeBasesConsentAnswer.nullish(),
   reach: zReach.nullish(),
   redirect_uri: z.string().max(2048).nullish(),
   resource: z.string().max(2048).nullish(),
   response_type: z.string().nullish(),
   scope: z.string().max(512).nullish(),
   scopes: z.array(z.string()).max(16).nullish(),
-  sections: z.record(z.string(), zKnowledgeBasesConsentAnswer).optional(),
   state: z.string().max(1024).nullish(),
   workspace_id: z.string(),
+})
+
+/**
+ * McpConsentFormResponse
+ */
+export const zMcpConsentFormResponse = z.object({
+  reaches: z.array(zReach),
 })
 
 /**
@@ -123,9 +115,9 @@ export const zMcpAuthorizationClientResponse = z.object({
 export const zMcpAuthorizationResponse = z.object({
   client: zMcpAuthorizationClientResponse,
   form: zMcpConsentFormResponse,
+  knowledge_bases: zKnowledgeBasesConsentResponse.nullable(),
   resource: zMcpAuthorizationResourceResponse,
   scopes: z.array(zGrantScope),
-  sections: z.record(z.string(), zKnowledgeBasesConsentResponse),
   workspace: zMcpAuthorizationWorkspaceResponse,
 })
 

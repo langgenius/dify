@@ -415,6 +415,13 @@ The authorization server SHALL accept public clients only, identified either by 
 - **WHEN** a client on any other host starts an authorization
 - **THEN** it is refused with `invalid_client` and its metadata document is not fetched
 
+#### Scenario: Metadata document changes after a client signed in
+
+- **GIVEN** a client whose metadata document was fetched more than a day ago
+- **WHEN** it starts an authorization and its metadata host cannot be reached
+- **THEN** the copy fetched earlier is used
+- **AND** when the host answers with a document that is not valid, the request is refused with `invalid_client` and the earlier copy is not used
+
 ### Requirement: Accept only safe requests at the MCP endpoint
 
 The MCP endpoint SHALL refuse requests whose `Origin` header is not an allowed origin of the deployment, SHALL accept requests without an `Origin`, as sent by command-line agents, and SHALL refuse oversized bodies. Knowledge-agent tokens SHALL be accepted only by this MCP endpoint, and this endpoint SHALL accept no other kind of token.

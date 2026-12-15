@@ -10,7 +10,8 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 from constants.oauth_bearer import Scope, SubjectType, TokenType
-from services.openapi_resource.grant_policy import GRANT_BOUND_SCOPES, GrantLimits
+from services.authorization_server.contracts import StoredGrant
+from services.openapi_resource.grant_policy import GRANT_BOUND_SCOPES
 
 
 class ExternalIdentity(BaseModel):
@@ -35,7 +36,7 @@ class AuthContext:
     token_id: uuid.UUID
     expires_at: datetime | None
     # None means the token is not bound to a grant: `sk-`, `dpat_` and device tokens.
-    grant: GrantLimits | None = None
+    grant: StoredGrant | None = None
 
     @property
     def subject_type(self) -> SubjectType:

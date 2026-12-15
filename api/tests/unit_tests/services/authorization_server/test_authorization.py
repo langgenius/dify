@@ -8,7 +8,7 @@ from sqlalchemy import select
 from models.account import Account, AccountStatus
 from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
 from services.authorization_server import authorization as authorization_module
-from services.authorization_server.contracts import ConsentSection, Reach
+from services.authorization_server.contracts import Reach
 from services.authorization_server.errors import (
     AuthorizationServerError,
     InvalidAuthorizationRequestError,
@@ -63,7 +63,7 @@ def test_knowledge_offers_one_workspace_only(world: World) -> None:
             answer=consent_answer(
                 world,
                 reach=Reach.ALL,
-                sections={ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": ["kb-handbook"]}},
+                knowledge_bases={"knowledge_base_ids": ["kb-handbook"]},
             ),
         )
     assert refused.value.code == "invalid_request"

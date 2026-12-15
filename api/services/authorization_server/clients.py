@@ -60,7 +60,7 @@ class ClientRegistry:
         settings: AuthorizationServerSettings,
         clients: ClientStore,
         rate_limit: RegistrationRateLimit,
-        fetch_client_metadata: ClientMetadataFetcher | None,
+        fetch_client_metadata: ClientMetadataFetcher,
         clock: Clock,
     ) -> None:
         self._settings = settings
@@ -114,8 +114,8 @@ class ClientRegistry:
         """The client an authorization request names.
 
         Registered ids must exist, and registration must be on. Metadata URLs must be on an allowed
-        host; they are fetched, validated and cached for a day, and a stale copy keeps a known
-        client working while its metadata host is down.
+        host; they are fetched, validated and cached for a day. A stale copy keeps a known client
+        working while its metadata host cannot be reached, but never outlives an invalid document.
         """
         if not raw_client_id:
             raise InvalidAuthorizationRequestError(OAuthErrorCode.INVALID_CLIENT, "client_id is required")
@@ -133,47 +133,44 @@ class ClientRegistry:
         if cached is not None and fetched_at is not None and self._now() - fetched_at < _CLIENT_METADATA_TTL:
             return cached
         try:
-            name, uris = self._fetch_metadata_document(raw_client_id)
-        except InvalidAuthorizationRequestError:
-            # A stale copy keeps known clients working through a metadata host outage.
+            status, body = self._fetch_client_metadata(raw_client_id)
+        except Exception:
+            logger.info("OAuth client metadata fetch failed", exc_info=True)
+            status, body = None, b""
+        if status != 200:
+            # A stale copy keeps a known client working while its metadata host is down.
             if cached is not None:
                 return cached
-            raise
+            raise InvalidAuthorizationRequestError(
+                OAuthErrorCode.INVALID_CLIENT, "The client metadata document could not be fetched"
+            )
+        # A document that answers but fails validation is never replaced by the stale copy.
+        name, uris = _parse_metadata_document(raw_client_id, body)
         return self._clients.save_metadata(
             client_id=raw_client_id, name=name, redirect_uris=uris, fetched_at=self._now()
         )
 
-    def _fetch_metadata_document(self, client_id: str) -> tuple[str, list[str]]:
-        if self._fetch_client_metadata is None:
-            raise InvalidAuthorizationRequestError(
-                OAuthErrorCode.INVALID_CLIENT, "Client metadata documents are not supported"
-            )
-        try:
-            status, body = self._fetch_client_metadata(client_id)
-        except Exception:
-            logger.info("OAuth client metadata fetch failed", exc_info=True)
-            raise InvalidAuthorizationRequestError(
-                OAuthErrorCode.INVALID_CLIENT, "The client metadata document could not be fetched"
-            ) from None
-        if status != 200 or len(body) > CLIENT_METADATA_MAX_BYTES:
-            raise InvalidAuthorizationRequestError(
-                OAuthErrorCode.INVALID_CLIENT, "The client metadata document could not be fetched"
-            )
-        try:
-            document = json.loads(body)
-        except ValueError:
-            raise InvalidAuthorizationRequestError(
-                OAuthErrorCode.INVALID_CLIENT, "The client metadata document is not valid JSON"
-            ) from None
-        if not isinstance(document, dict) or document.get("client_id") != client_id:
-            raise InvalidAuthorizationRequestError(
-                OAuthErrorCode.INVALID_CLIENT, "The client metadata document names a different client"
-            )
-        raw_uris = document.get("redirect_uris")
-        uris = [validate_redirect_uri(uri) for uri in raw_uris] if isinstance(raw_uris, list) else []
-        if not uris or any(uri is None for uri in uris):
-            raise InvalidAuthorizationRequestError(
-                OAuthErrorCode.INVALID_CLIENT, "The client metadata document has invalid redirect URIs"
-            )
-        hostname = urlsplit(client_id).hostname or "MCP client"
-        return client_display_name(document.get("client_name"), hostname), [uri for uri in uris if uri]
+
+def _parse_metadata_document(client_id: str, body: bytes | None) -> tuple[str, list[str]]:
+    if body is None or len(body) > CLIENT_METADATA_MAX_BYTES:
+        raise InvalidAuthorizationRequestError(
+            OAuthErrorCode.INVALID_CLIENT, "The client metadata document is larger than 5 KiB"
+        )
+    try:
+        document = json.loads(body)
+    except ValueError:
+        raise InvalidAuthorizationRequestError(
+            OAuthErrorCode.INVALID_CLIENT, "The client metadata document is not valid JSON"
+        ) from None
+    if not isinstance(document, dict) or document.get("client_id") != client_id:
+        raise InvalidAuthorizationRequestError(
+            OAuthErrorCode.INVALID_CLIENT, "The client metadata document names a different client"
+        )
+    raw_uris = document.get("redirect_uris")
+    uris = [validate_redirect_uri(uri) for uri in raw_uris] if isinstance(raw_uris, list) else []
+    if not uris or any(uri is None for uri in uris):
+        raise InvalidAuthorizationRequestError(
+            OAuthErrorCode.INVALID_CLIENT, "The client metadata document has invalid redirect URIs"
+        )
+    hostname = urlsplit(client_id).hostname or "MCP client"
+    return client_display_name(document.get("client_name"), hostname), [uri for uri in uris if uri]

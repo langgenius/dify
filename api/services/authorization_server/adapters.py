@@ -110,11 +110,11 @@ class RedisRegistrationRateLimit(RegistrationRateLimit):
         return AttemptCount(count=count, retry_after=max(remaining, 1))
 
 
-def fetch_client_metadata(url: str) -> tuple[int, bytes]:
+def fetch_client_metadata(url: str) -> tuple[int, bytes | None]:
     """Client metadata documents come from arbitrary HTTPS URLs: go through the SSRF proxy.
 
     The body is streamed and reading stops at the size cap, so an oversized (or endless) document
-    is refused without being loaded: ``ResponseLimitError`` for the registry to report.
+    is never loaded; its body comes back None, which the registry refuses.
     """
     response = ssrf_proxy.make_request(
         "GET",
@@ -126,5 +126,8 @@ def fetch_client_metadata(url: str) -> tuple[int, bytes]:
         # The cap is on decoded bytes, which only an identity response lets the reader enforce.
         headers={"Accept": "application/json", "Accept-Encoding": "identity"},
     )
-    buffered = ssrf_proxy.buffer_response(response, max_response_bytes=CLIENT_METADATA_MAX_BYTES)
+    try:
+        buffered = ssrf_proxy.buffer_response(response, max_response_bytes=CLIENT_METADATA_MAX_BYTES)
+    except ssrf_proxy.ResponseLimitError:
+        return response.status_code, None
     return buffered.status_code, buffered.content

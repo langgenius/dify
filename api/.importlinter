@@ -3056,8 +3056,8 @@ forbidden_modules =
     sqlalchemy
 allow_indirect_imports = True
 
-[importlinter:contract:authorization-server-application-boundary]
-name = Authorization server use cases, ports and contracts are framework and persistence neutral
+[importlinter:contract:mcp-sign-in-application-boundary]
+name = Authorization server, knowledge agent and OpenAPI resource rules are framework and persistence neutral
 type = forbidden
 source_modules =
     services.authorization_server.authorization
@@ -3069,24 +3069,6 @@ source_modules =
     services.authorization_server.ports
     services.authorization_server.registry
     services.authorization_server.verify
-forbidden_modules =
-    configs
-    controllers
-    core.db
-    extensions
-    flask
-    libs.helper
-    libs.rate_limit
-    models
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-
-[importlinter:contract:knowledge-agent-application-boundary]
-name = Knowledge agent use cases, ports and contracts are framework and persistence neutral
-type = forbidden
-source_modules =
     services.knowledge_agent.authentication
     services.knowledge_agent.connections
     services.knowledge_agent.contracts
@@ -3094,24 +3076,6 @@ source_modules =
     services.knowledge_agent.oauth
     services.knowledge_agent.policy
     services.knowledge_agent.profile
-forbidden_modules =
-    configs
-    controllers
-    core.db
-    extensions
-    flask
-    libs.helper
-    libs.rate_limit
-    models
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-
-[importlinter:contract:openapi-resource-application-boundary]
-name = OpenAPI resource rules and contracts are framework and persistence neutral
-type = forbidden
-source_modules =
     services.openapi_resource
 forbidden_modules =
     configs

@@ -18,7 +18,8 @@ from libs.exception import RelayedHTTPError
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from services.knowledge_agent.contracts import KnowledgeAgentGrantKind, PersonalTokenRequest
+from services.authorization_server.contracts import GrantKind
+from services.knowledge_agent.contracts import PersonalTokenRequest
 from services.knowledge_agent.oauth import PERSONAL_TOKEN_DEFAULT_DAYS, PERSONAL_TOKEN_MAX_DAYS
 
 
@@ -30,7 +31,7 @@ class KnowledgeAgentGrantAccountResponse(ResponseModel):
 
 class KnowledgeAgentGrantResponse(ResponseModel):
     id: str
-    kind: KnowledgeAgentGrantKind
+    kind: GrantKind
     name: str
     client_name: str | None = None
     scopes: list[str]

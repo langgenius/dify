@@ -36,7 +36,7 @@ export type KnowledgeAgentGrantResponse = {
   created_at: string
   expires_at?: string | null
   id: string
-  kind: KnowledgeAgentGrantKind
+  kind: GrantKind
   knowledge_base_ids: Array<string>
   last_used_at?: string | null
   name: string
@@ -1512,7 +1512,7 @@ export type KnowledgeAgentGrantAccountResponse = {
   name: string
 }
 
-export type KnowledgeAgentGrantKind = 'oauth' | 'personal'
+export type GrantKind = 'oauth' | 'personal'
 
 export type KnowledgeFsQueryImageReference = {
   uploadFileId: string

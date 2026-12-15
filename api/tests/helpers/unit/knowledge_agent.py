@@ -61,7 +61,6 @@ from services.authorization_server.contracts import (
     ClientMetadataFetcher,
     Clock,
     ConsentAnswer,
-    ConsentSection,
     OAuthTokens,
     Reach,
 )
@@ -104,7 +103,6 @@ from services.knowledge_fs.tidy.application import TidyService
 from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingPage, TidySummary
 from services.oauth_device_contracts import OAuthDeviceTokenWrite
 from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
-from services.openapi_resource.server import OpenApiMcpDirectory
 from tests.helpers.unit.knowledge_fs_console import RecordingRemote
 from tests.helpers.unit.knowledge_fs_space_access import space_grant
 
@@ -559,11 +557,8 @@ def world_application_services(
         ),
         urls=urls,
         # A world that does not register the openapi server does not offer it.
-        openapi_mcp=OpenApiMcpDirectory(
-            policy=openapi.policy if openapi else OpenApiResourcePolicy(enabled=lambda: False),
-            urls=urls,
-            connections=world.connections,
-        ),
+        openapi=openapi
+        or ProtectedResource(spec=OPENAPI_RESOURCE, policy=OpenApiResourcePolicy(enabled=lambda: False)),
     )
     return KnowledgeAgentApplicationServices(
         authorization_server=authorization_server,
@@ -645,6 +640,8 @@ class World:
     redis: FakeRedis
     spaces: FakeSpaces
     documents: dict[str, dict[str, object]]
+    # Metadata URLs whose document is too large to read.
+    oversized: set[str]
     deployment: DeploymentSwitch
 
 
@@ -653,10 +650,14 @@ def openapi_server(*, switch: DeploymentSwitch) -> ProtectedResource:
     return ProtectedResource(spec=OPENAPI_RESOURCE, policy=OpenApiResourcePolicy(enabled=lambda: switch.on))
 
 
+def _no_metadata_documents(_url: str) -> tuple[int, bytes | None]:
+    return 404, b""
+
+
 def client_registry(
     session_factory: sessionmaker[Session],
     *,
-    fetch_client_metadata: ClientMetadataFetcher | None,
+    fetch_client_metadata: ClientMetadataFetcher = _no_metadata_documents,
     redis: FakeRedis | None = None,
     clock: Clock = utc_now,
     settings: AuthorizationServerSettings = SETTINGS,
@@ -702,9 +703,12 @@ def knowledge_agent_world(
     redis = redis or FakeRedis()
     spaces = FakeSpaces(readable={"kb-handbook", "kb-finance", "kb-board"}, blocked={"kb-board"})
     documents: dict[str, dict[str, object]] = {}
+    oversized: set[str] = set()
     deployment = DeploymentSwitch()
 
-    def fetch_client_metadata(url: str) -> tuple[int, bytes]:
+    def fetch_client_metadata(url: str) -> tuple[int, bytes | None]:
+        if url in oversized:
+            return 200, None
         return (200, json.dumps(documents[url]).encode()) if url in documents else (404, b"")
 
     knowledge_connections = SQLAlchemyKnowledgeAgentConnectionRepository(session_factory=session_factory)
@@ -764,6 +768,7 @@ def knowledge_agent_world(
         redis=redis,
         spaces=spaces,
         documents=documents,
+        oversized=oversized,
         deployment=deployment,
     )
 
@@ -824,7 +829,7 @@ def consent_answer(
     approve: bool = True,
     reach: Reach | None = None,
     scopes: Iterable[str] | None = None,
-    sections: Mapping[ConsentSection, object] | None = None,
+    knowledge_bases: object | None = None,
 ) -> ConsentAnswer:
     """The member's answer as the consent page sends it for the world's workspace; ``None`` leaves that answer out."""
     return ConsentAnswer(
@@ -832,7 +837,7 @@ def consent_answer(
         workspace_id=world.tenant,
         reach=reach,
         scopes=None if scopes is None else tuple(scopes),
-        sections=sections or {},
+        resource_field=knowledge_bases,
     )
 
 
@@ -887,8 +892,8 @@ def authorize(
     ``spaces`` are the knowledge bases chosen on the consent page; ``reach`` and ``scopes`` the
     member's other answers. Each left None is left out of the answer.
     """
-    sections = None if spaces is None else {ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": spaces}}
-    answer = consent_answer(world, reach=reach, scopes=scopes, sections=sections)
+    knowledge_bases = None if spaces is None else {"knowledge_base_ids": spaces}
+    answer = consent_answer(world, reach=reach, scopes=scopes, knowledge_bases=knowledge_bases)
     return decide(world, client_id=client_id, resource=resource, redirect_uri=redirect_uri, scope=scope, answer=answer)
 
 

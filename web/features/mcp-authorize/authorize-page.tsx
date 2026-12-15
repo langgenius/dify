@@ -1,15 +1,13 @@
 'use client'
 
 import type {
-  ConsentSection,
   GrantScope,
-  McpAuthorizationPayload,
+  KnowledgeBasesConsentAnswer,
   McpAuthorizationResponse,
   Reach,
 } from '@dify/contracts/api/console/mcp/types.gen'
-import type { ComponentType } from 'react'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
-import { zConsentSection, zGrantScope, zReach } from '@dify/contracts/api/console/mcp/zod.gen'
+import { zGrantScope, zReach } from '@dify/contracts/api/console/mcp/zod.gen'
 import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldDescription, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
@@ -52,22 +50,6 @@ const WORKSPACE_CHANGED = 'workspace_changed'
 const WRITE_SCOPE = zGrantScope.enum['openapi:write']
 
 type AuthorizationParams = Partial<Record<(typeof MCP_AUTHORIZATION_PARAMS)[number], string>>
-type SectionAnswers = NonNullable<McpAuthorizationPayload['sections']>
-
-type ConsentSectionComponent<S extends ConsentSection> = ComponentType<{
-  data: NonNullable<McpAuthorizationResponse['sections'][S]>
-  value: SectionAnswers[S]
-  onChange: (value: SectionAnswers[S]) => void
-  disabled: boolean
-  error: unknown
-}> & {
-  explains: (error: unknown) => boolean
-}
-
-// A server that declares a new section fails type-check here until the section has a component.
-const CONSENT_SECTIONS = {
-  [zConsentSection.enum.knowledge_bases]: KnowledgeBaseConsent,
-} satisfies { [S in ConsentSection]: ConsentSectionComponent<S> }
 
 const CHOICE_LABELS = {
   [zGrantScope.enum['knowledge:read']]: 'agents.permissionRead',
@@ -180,7 +162,7 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
   const { client, form, resource, workspace } = described
   const [reach, setReach] = useState<Reach | undefined>(form.reaches[0])
   const [access, setAccess] = useState(0)
-  const [answers, setAnswers] = useState<SectionAnswers>({})
+  const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBasesConsentAnswer>()
   const workspaces = useQuery(
     consoleQuery.workspaces.get.queryOptions({ meta: { errorToast: false } }),
   )
@@ -199,7 +181,7 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
   // A decision that succeeded is final: the browser is on its way back to the agent, and the
   // one-time request must not be answered again while this page is still on screen.
   const decided = decide.isPending || decide.isSuccess
-  const answered = form.sections.every((section) => answers[section] !== undefined)
+  const answered = !described.knowledge_bases || knowledgeBases !== undefined
   // The switch ends in a reload; until then this page still shows the previous workspace.
   const switching = switchWorkspace.isPending || switchWorkspace.isSuccess
   const writeNotChosen =
@@ -207,9 +189,7 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
   const limit = signInLimit(decide.error)
   const workspaceChanged = isWorkspaceChanged(decide.error)
   const explained =
-    limit !== undefined ||
-    workspaceChanged ||
-    form.sections.some((section) => CONSENT_SECTIONS[section].explains(decide.error))
+    limit !== undefined || workspaceChanged || KnowledgeBaseConsent.explains(decide.error)
   const workspaceList = workspaces.data?.workspaces ?? []
   const labelValues = { workspace: workspace.name }
 
@@ -343,21 +323,15 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
         ))
       )}
 
-      {form.sections.map((section) => {
-        const Section = CONSENT_SECTIONS[section]
-        const data = described.sections[section]
-        if (!data) return null
-        return (
-          <Section
-            key={section}
-            data={data}
-            value={answers[section]}
-            onChange={(value) => setAnswers((current) => ({ ...current, [section]: value }))}
-            disabled={decided}
-            error={decide.error}
-          />
-        )
-      })}
+      {described.knowledge_bases && (
+        <KnowledgeBaseConsent
+          data={described.knowledge_bases}
+          value={knowledgeBases}
+          onChange={setKnowledgeBases}
+          disabled={decided}
+          error={decide.error}
+        />
+      )}
 
       {limit !== undefined && (
         <Alert type="error">
@@ -403,7 +377,7 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
               workspace_id: workspace.id,
               reach,
               scopes: resource.scopes.slice(0, access + 1),
-              sections: answers,
+              knowledge_bases: knowledgeBases,
             },
           })
         }

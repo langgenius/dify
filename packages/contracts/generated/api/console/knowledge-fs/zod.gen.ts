@@ -387,9 +387,11 @@ export const zKnowledgeAgentGrantAccountResponse = z.object({
 })
 
 /**
- * KnowledgeAgentGrantKind
+ * GrantKind
+ *
+ * How a connection was made: an OAuth sign-in, or a personal token minted in the Console.
  */
-export const zKnowledgeAgentGrantKind = z.enum(['oauth', 'personal'])
+export const zGrantKind = z.enum(['oauth', 'personal'])
 
 /**
  * KnowledgeAgentGrantResponse
@@ -400,7 +402,7 @@ export const zKnowledgeAgentGrantResponse = z.object({
   created_at: z.iso.datetime(),
   expires_at: z.iso.datetime().nullish(),
   id: z.string(),
-  kind: zKnowledgeAgentGrantKind,
+  kind: zGrantKind,
   knowledge_base_ids: z.array(z.string()),
   last_used_at: z.iso.datetime().nullish(),
   name: z.string(),
