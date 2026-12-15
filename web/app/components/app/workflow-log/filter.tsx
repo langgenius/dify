@@ -45,7 +45,7 @@ export default function Filter({
       />
       <Chip
         panelClassName="w-67.5"
-        label={t(($) => $['table.header.status'], { ns: 'appLog' })}
+        placeholder={t(($) => $['table.header.status'], { ns: 'appLog' })}
         showLeftIcon={false}
         emptyValue="all"
         value={queryParams.status ?? 'all'}

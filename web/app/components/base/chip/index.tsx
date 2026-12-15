@@ -27,6 +27,7 @@ type Props<T extends ItemValue> = {
   id?: string
   disabled?: boolean
   label?: string
+  placeholder?: string
   'aria-labelledby'?: string
   className?: string
   panelClassName?: string
@@ -44,6 +45,7 @@ function Chip<T extends ItemValue>({
   id,
   disabled = false,
   label,
+  placeholder,
   'aria-labelledby': ariaLabelledBy,
   className,
   panelClassName,
@@ -59,9 +61,9 @@ function Chip<T extends ItemValue>({
   const { t } = useTranslation(['common'])
   const selectedItem = items.find((item) => Object.is(item.value, value))
   const triggerContent = selectedItem?.triggerName || selectedItem?.name || ''
-  const triggerLabel = [label, triggerContent].filter(Boolean).join(' ')
-  const isEmpty = Object.is(value, emptyValue)
-  const hasValue = selectedItem !== undefined && value !== '' && !isEmpty
+  const fieldLabel = label ?? placeholder
+  const triggerLabel = [fieldLabel, triggerContent].filter(Boolean).join(' ')
+  const hasValue = selectedItem !== undefined && value !== '' && !Object.is(value, emptyValue)
   const showClear = hasValue && onClear !== undefined
   const clearLabel = triggerLabel
     ? `${t(($) => $['operation.clear'], { ns: 'common' })} ${triggerLabel}`
@@ -115,20 +117,20 @@ function Chip<T extends ItemValue>({
             <span
               className={cn(
                 'flex min-w-0 grow items-center gap-0.5 first-line:p-1',
-                label && 'gap-1 px-1',
+                fieldLabel && 'gap-1 px-1',
               )}
             >
-              {label && (emptyValue === undefined || !hasValue) && (
+              {label && (
                 <span className="shrink-0 system-sm-regular text-text-tertiary">{label}</span>
               )}
               <SelectValue
                 className={cn(
                   'system-sm-regular text-text-tertiary',
                   hasValue && 'text-text-secondary',
-                  label && 'system-sm-medium',
+                  fieldLabel && hasValue && 'system-sm-medium',
                 )}
               >
-                {isEmpty && label ? '' : triggerContent}
+                {!hasValue && placeholder ? placeholder : triggerContent}
               </SelectValue>
             </span>
           </span>
