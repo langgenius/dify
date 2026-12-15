@@ -115,13 +115,18 @@ describe('request error codes', () => {
   })
 
   it('translates every plan-limit text the console checks answer with', () => {
-    const wraps = readFileSync(
-      path.resolve(process.cwd(), '../api/controllers/console/wraps.py'),
-      'utf8',
-    )
-    const backendMessages = [...wraps.matchAll(/abort\(\s*403,\s*"([^"]+)"/g)].map(
-      (match) => match[1]!,
-    )
+    const sources = [
+      ['api/controllers/console/wraps.py', /abort\(\s*403,\s*"([^"]+)"/g],
+      // The console forwards this exception's message as a 403.
+      [
+        'api/services/knowledge_rate_limit_service.py',
+        /raise KnowledgeRateLimitExceededError\(\s*"([^"]+)"/g,
+      ],
+    ] as const
+    const backendMessages = sources.flatMap(([file, pattern]) => {
+      const source = readFileSync(path.resolve(process.cwd(), '..', file), 'utf8')
+      return [...source.matchAll(pattern)].map((match) => match[1]!)
+    })
 
     expect(Object.keys(planLimitMessages).sort()).toEqual([...new Set(backendMessages)].sort())
     expect(Object.values(planLimitMessages).sort()).toEqual(

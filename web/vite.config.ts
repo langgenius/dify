@@ -22,6 +22,8 @@ const forceRerunTriggers = [
   '**/web/tsconfig.json',
   '**/packages/tsconfig/**',
   // Specs read these from disk or copy them into a temporary project.
+  '**/api/controllers/console/wraps.py',
+  '**/api/services/knowledge_rate_limit_service.py',
   '**/web/public/embed{,.min}.js',
   '**/web/i18n/locales/*/{skill,deployments}.json',
   '**/web/i18n/lib.{client,server}.ts',
