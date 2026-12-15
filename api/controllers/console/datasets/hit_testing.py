@@ -1,6 +1,7 @@
 from flask_restx import Resource, fields
 
-from controllers.common.schema import register_schema_model
+from controllers.common.schema import register_schema_models
+from core.rag.entities.metadata_entities import Condition, MetadataCondition
 from fields.hit_testing_fields import (
     child_chunk_fields,
     document_fields,
@@ -11,14 +12,24 @@ from fields.hit_testing_fields import (
 from libs.login import login_required
 
 from .. import console_ns
-from ..datasets.hit_testing_base import DatasetsHitTestingBase, HitTestingPayload
+from ..datasets.hit_testing_base import (
+    DatasetsHitTestingBase,
+    HitTestingPayload,
+    HitTestingRetrievalModel,
+)
 from ..wraps import (
     account_initialization_required,
     cloud_edition_billing_rate_limit_check,
     setup_required,
 )
 
-register_schema_model(console_ns, HitTestingPayload)
+register_schema_models(
+    console_ns,
+    HitTestingPayload,
+    HitTestingRetrievalModel,
+    MetadataCondition,
+    Condition,
+)
 
 
 def _get_or_create_model(model_name: str, field_def):

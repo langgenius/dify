@@ -1,9 +1,20 @@
-from controllers.common.schema import register_schema_model
-from controllers.console.datasets.hit_testing_base import DatasetsHitTestingBase, HitTestingPayload
+from controllers.common.schema import register_schema_models
+from controllers.console.datasets.hit_testing_base import (
+    DatasetsHitTestingBase,
+    HitTestingPayload,
+    HitTestingRetrievalModel,
+)
 from controllers.service_api import service_api_ns
 from controllers.service_api.wraps import DatasetApiResource, cloud_edition_billing_rate_limit_check
+from core.rag.entities.metadata_entities import Condition, MetadataCondition
 
-register_schema_model(service_api_ns, HitTestingPayload)
+register_schema_models(
+    service_api_ns,
+    HitTestingPayload,
+    HitTestingRetrievalModel,
+    MetadataCondition,
+    Condition,
+)
 
 
 @service_api_ns.route("/datasets/<uuid:dataset_id>/hit-testing", "/datasets/<uuid:dataset_id>/retrieve")
