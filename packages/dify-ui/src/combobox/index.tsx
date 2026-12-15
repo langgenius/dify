@@ -126,10 +126,9 @@ type ComboboxTriggerProps = BaseCombobox.Trigger.Props
  * or via `render`.
  * Renders a `<button>` element.
  */
-function ComboboxTrigger({ className, type = 'button', ...props }: ComboboxTriggerProps) {
+function ComboboxTrigger({ className, ...props }: ComboboxTriggerProps) {
   return (
     <BaseCombobox.Trigger
-      type={type}
       className={(state) =>
         cn('group/combobox-trigger', focusRingClassName, resolveClassName(className, state))
       }
@@ -260,16 +259,9 @@ type ComboboxClearProps = BaseCombobox.Clear.Props &
   NonNullableVariantProps<typeof comboboxControlVariants>
 
 // Same look as `MenuClear`; change both together.
-function ComboboxClear({
-  className,
-  children,
-  size = 'medium',
-  type = 'button',
-  ...props
-}: ComboboxClearProps) {
+function ComboboxClear({ className, children, size = 'medium', ...props }: ComboboxClearProps) {
   return (
     <BaseCombobox.Clear
-      type={type}
       aria-label={props['aria-label'] ?? (props['aria-labelledby'] ? undefined : 'Clear combobox')}
       className={(state) =>
         cn(
@@ -292,12 +284,10 @@ function ComboboxInputTrigger({
   className,
   children,
   size = 'medium',
-  type = 'button',
   ...props
 }: ComboboxInputTriggerProps) {
   return (
     <BaseCombobox.Trigger
-      type={type}
       aria-label={
         props['aria-label'] ?? (props['aria-labelledby'] ? undefined : 'Open combobox options')
       }
@@ -546,15 +536,9 @@ function ComboboxChip({ className, ...props }: ComboboxChipProps) {
   )
 }
 
-function ComboboxChipRemove({
-  className,
-  children,
-  type = 'button',
-  ...props
-}: ComboboxChipRemoveProps) {
+function ComboboxChipRemove({ className, children, ...props }: ComboboxChipRemoveProps) {
   return (
     <BaseCombobox.ChipRemove
-      type={type}
       aria-label={
         props['aria-label'] ?? (props['aria-labelledby'] ? undefined : 'Remove selected item')
       }
