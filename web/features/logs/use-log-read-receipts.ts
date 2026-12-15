@@ -3,7 +3,7 @@ import type {
   ConversationPagination,
   ConversationWithSummaryPagination,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { QueryCacheNotifyEvent, QueryKey } from '@tanstack/react-query'
+import type { QueryCacheNotifyEvent, QueryClient, QueryKey } from '@tanstack/react-query'
 import { partialMatchKey, useQueryClient } from '@tanstack/react-query'
 import { isPlainObject } from 'es-toolkit/predicate'
 import { useEffect } from 'react'
@@ -11,29 +11,32 @@ import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 type LogKind = 'chat' | 'completion' | 'agent'
-type LogPage = ConversationWithSummaryPagination | ConversationPagination | AgentLogListResponse
-type LogRow = LogPage['data'][number]
+type AppLogPage = ConversationWithSummaryPagination | ConversationPagination
 
-function logQueries(kind: LogKind, id: string) {
+function logQueries(client: QueryClient, kind: LogKind, id: string) {
   if (kind === 'agent') {
     const logs = consoleQuery.agent.byAgentId.logs
     const messages = logs.byConversationId.messages.get
     const input = { params: { agent_id: id } }
+    const list = logs.get.key({ type: 'query', input })
     return {
-      list: logs.get.key({ type: 'query', input }),
       detail: messages.key({ type: 'query', input }),
-      matches(row: LogRow, key: QueryKey) {
-        if (!('unread' in row) || !row.unread || row.source?.type !== 'webapp') return false
-        // A Workflow execution can share the same ID as a WebApp conversation.
-        return partialMatchKey(
-          key,
-          messages.key({
-            input: {
-              params: { conversation_id: row.conversation_id },
-              query: { sources: [row.source.id] },
-            },
-          }),
-        )
+      affectedPages(key: QueryKey) {
+        function matches(row: AgentLogListResponse['data'][number]) {
+          if (!row.unread || row.source?.type !== 'webapp') return false
+          // A Workflow execution can share the same ID as a WebApp conversation.
+          return partialMatchKey(
+            key,
+            messages.key({
+              input: {
+                params: { conversation_id: row.conversation_id },
+                query: { sources: [row.source.id] },
+              },
+            }),
+          )
+        }
+        const pages = client.getQueriesData<AgentLogListResponse>({ queryKey: list })
+        return pages.filter(([, page]) => page?.data.some(matches))
       },
     }
   }
@@ -42,12 +45,17 @@ function logQueries(kind: LogKind, id: string) {
   const logs = kind === 'chat' ? apps.chatConversations : apps.completionConversations
   const detail = logs.byConversationId.get
   const input = { params: { app_id: id } }
+  const list = logs.get.key({ type: 'query', input })
   return {
-    list: logs.get.key({ type: 'query', input }),
     detail: detail.key({ type: 'query', input }),
-    matches(row: LogRow, key: QueryKey) {
-      if ('unread' in row || row.read_at) return false
-      return partialMatchKey(key, detail.key({ input: { params: { conversation_id: row.id } } }))
+    affectedPages(key: QueryKey) {
+      function matches(row: AppLogPage['data'][number]) {
+        if (row.read_at) return false
+        return partialMatchKey(key, detail.key({ input: { params: { conversation_id: row.id } } }))
+      }
+      const pages = client.getQueriesData<AppLogPage>({ queryKey: list })
+      // A conversation deep link can open before the first app list response.
+      return pages.filter(([, page]) => !page || page.data.some(matches))
     },
   }
 }
@@ -72,19 +80,12 @@ function shouldReconcile(event: QueryCacheNotifyEvent, kind: LogKind) {
 export function useLogReadReceipts(kind: LogKind, id: string) {
   const client = useQueryClient()
   useEffect(() => {
-    const logs = logQueries(kind, id)
+    const logs = logQueries(client, kind, id)
     return client.getQueryCache().subscribe((event) => {
       if (!partialMatchKey(event.query.queryKey, logs.detail) || !shouldReconcile(event, kind))
         return
 
-      const affected = client
-        .getQueriesData<LogPage>({ queryKey: logs.list })
-        .filter(([, page]) => {
-          // A conversation deep link can open before the first app list response.
-          if (!page) return kind !== 'agent'
-          return page.data.some((row) => logs.matches(row, event.query.queryKey))
-        })
-        .map(([key]) => key)
+      const affected = logs.affectedPages(event.query.queryKey).map(([key]) => key)
       if (affected.length) void invalidateQueryKeys(client, affected, { exact: true })
     })
   }, [client, kind, id])
