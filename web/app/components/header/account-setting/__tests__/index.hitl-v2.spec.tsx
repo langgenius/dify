@@ -259,15 +259,18 @@ describe('AccountSetting', () => {
   })
 
   describe('Rendering', () => {
-    it('rejects the Channels deep link for a contact manager without channel.manage', () => {
-      mockConsoleState.current = {
-        ...baseConsoleState,
-        workspacePermissionKeys: ['contact.manage'],
-      }
-      renderAccountSetting({ initialTab: ACCOUNT_SETTING_TAB.IM_PLATFORM })
-      expect(screen.queryByRole('button', { name: 'contacts.imPlatform.title' })).toBeNull()
-      expect(screen.queryByRole('heading', { name: 'Channel configuration' })).toBeNull()
-    })
+    it.each([true, false])(
+      'denies the Channels deep link to an owner without channel.manage when RBAC is %s',
+      (rbacEnabled) => {
+        mockConsoleState.current = {
+          ...baseConsoleState,
+          workspacePermissionKeys: ['contact.manage'],
+        }
+        renderAccountSetting({ initialTab: ACCOUNT_SETTING_TAB.IM_PLATFORM, rbacEnabled })
+        expect(screen.queryByRole('button', { name: 'contacts.imPlatform.title' })).toBeNull()
+        expect(screen.queryByRole('heading', { name: 'Channel configuration' })).toBeNull()
+      },
+    )
 
     it.each([true, false])(
       'opens Channels with channel.manage alone when RBAC is %s',

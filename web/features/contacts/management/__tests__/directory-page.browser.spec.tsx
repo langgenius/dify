@@ -1,4 +1,7 @@
-import type { HumanInputContact } from '@dify/contracts/api/console/workspaces/types.gen'
+import type {
+  HumanInputContact,
+  TenantAccountRole,
+} from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Locator } from 'vite-plus/test/browser'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
@@ -7,8 +10,8 @@ import { channelSummary } from '@/features/contacts/im-platform/__tests__/fixtur
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
-import { installFakeApi } from '@/test/fake-api'
+import { createWorkspacePermissionsFixture } from '@/test/console/workspace-permissions'
+import { hold, installFakeApi } from '@/test/fake-api'
 import { createTestQueryClient } from '@/test/query-client'
 import { ContactsManagementRuntimeProvider } from '../composition'
 import { ContactsDirectoryPage } from '../directory-page'
@@ -20,11 +23,21 @@ async function setup(
   contacts: HumanInputContact[] = [alice, bob],
   permissionKeys = ['contact.manage'],
   searchParams = '',
+  {
+    role = 'normal',
+    rbacEnabled = true,
+    deferPermissions = false,
+  }: {
+    role?: TenantAccountRole
+    rbacEnabled?: boolean
+    deferPermissions?: boolean
+  } = {},
 ) {
   const fake = installFakeApi({
     console: {
       workspaces: {
         current: {
+          rbac: { myPermissions: { get: () => createWorkspacePermissionsFixture(permissionKeys) } },
           humanInput: {
             v2: {
               contacts: {
@@ -78,11 +91,13 @@ async function setup(
     },
   })
   onTestFinished(fake)
+  const permissions = deferPermissions
+    ? hold(fake.console.workspaces.current.rbac.myPermissions.get)
+    : undefined
   const queryClient = createTestQueryClient()
-  seedCurrentWorkspaceQuery(queryClient, { role: 'normal' })
+  seedCurrentWorkspaceQuery(queryClient, { role })
   seedFeatures(queryClient, { im_centrally_managed: false })
-  seedSystemFeatures(queryClient, { rbac_enabled: true })
-  seedWorkspacePermissionsQuery(queryClient, permissionKeys)
+  seedSystemFeatures(queryClient, { rbac_enabled: rbacEnabled })
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
       <NuqsTestingAdapter hasMemory searchParams={searchParams}>
@@ -94,7 +109,7 @@ async function setup(
       </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )
-  return { screen, queryClient, api: fake.console.workspaces.current.humanInput.v2 }
+  return { screen, queryClient, permissions, api: fake.console.workspaces.current.humanInput.v2 }
 }
 
 async function assertRowCellsOpenDetails(
@@ -122,6 +137,30 @@ async function assertRowCellsOpenDetails(
   await userEvent.keyboard('{Enter}')
   await expect.element(details).toBeVisible()
 }
+
+it('waits for built-in permissions before loading contacts for an owner with RBAC disabled', async () => {
+  const { screen, queryClient, permissions, api } = await setup(
+    [alice],
+    ['contact.view', 'contact.manage', 'channel.manage'],
+    '',
+    { role: 'owner', rbacEnabled: false, deferPermissions: true },
+  )
+  try {
+    assert.isDefined(permissions)
+    await permissions.arrived
+    await expect
+      .element(screen.getByText('contacts.directory.noAccessTitle'))
+      .not.toBeInTheDocument()
+    expect(api.contacts.get).not.toHaveBeenCalled()
+
+    permissions.release()
+    await expect
+      .element(screen.getByRole('row', { name: /Alice/ }).getByRole('checkbox'))
+      .toBeVisible()
+  } finally {
+    queryClient.clear()
+  }
+})
 
 it('opens details from the full row without consuming selection, with management=true', async () => {
   await page.viewport(1280, 720)

@@ -129,17 +129,24 @@ it('removes members from a self-managed workspace without showing a contact outc
   await confirmRemoval()
 })
 
-it('shows the contact removal outcome without an add option for an owner lacking contact.manage under RBAC', async () => {
-  const { contactImpact, confirmRemoval } = await openRemovalWithoutContactOption(true, true)
-  await expect.element(contactImpact).toBeVisible()
-  await confirmRemoval()
-})
+it.each([true, false])(
+  'hides contact retention for an owner without contact.manage when RBAC is %s',
+  async (rbacEnabled) => {
+    const { contactImpact, confirmRemoval } = await openRemovalWithoutContactOption(
+      true,
+      rbacEnabled,
+    )
+    await expect.element(contactImpact).toBeVisible()
+    await confirmRemoval()
+  },
+)
 
 it('lets a built-in owner retain a contact when RBAC is disabled', async () => {
   flags.contactsEnabled.mockReturnValue(true)
   const { screen, open, fake } = await setup(['Alpha', 'Beta'], {
     centrallyManaged: true,
     rbacEnabled: false,
+    canManageContacts: true,
   })
   await open('Alpha')
   const dialog = screen.getByRole('alertdialog')

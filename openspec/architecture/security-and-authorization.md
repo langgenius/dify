@@ -35,6 +35,8 @@ checked ownership.
   permission to change their sharing settings").
 - `51a8dba933f` fix(api): preserve creator RBAC access across app and RAG pipeline creation
   (#43941).
+- `3c02967bcf` feat(web): gate HITL IM contacts and channels by permission — missing built-in
+  grants hid notification channels from owners and administrators when RBAC was disabled.
 
 **Test case.** `api/tests/unit_tests/controllers/console/datasets/test_datasets_document.py` ›
 `test_document_mutation_routes_require_operation_specific_permissions`;
