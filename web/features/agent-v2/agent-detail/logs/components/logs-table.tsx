@@ -31,7 +31,8 @@ type AgentLogsTableBodyProps = {
   isPlaceholderData: boolean
   selectedLogId?: string
   onOpenLog: (log: AgentLogConversationItemResponse) => void
-  onRetry?: () => void
+  isError?: boolean
+  onRefresh: () => void
 }
 
 export function AgentLogsTable({
@@ -80,7 +81,8 @@ function AgentLogsTableBody({
   isPlaceholderData,
   selectedLogId,
   onOpenLog,
-  onRetry,
+  isError,
+  onRefresh,
 }: AgentLogsTableBodyProps) {
   const logs = response?.data ?? []
   const { t } = useTranslation(['agentV2', 'appLog'])
@@ -95,7 +97,8 @@ function AgentLogsTableBody({
       columns={9}
       isPending={isPending}
       isEmpty={logs.length === 0}
-      onRetry={onRetry}
+      isError={isError}
+      onRetry={onRefresh}
       isPlaceholderData={isPlaceholderData}
       empty={<AgentLogsEmpty agentId={agentId} />}
     >

@@ -112,7 +112,8 @@ const WorkflowAppLogList = ({ logs, appDetail, isError, isPlaceholderData, onRef
           <LogTableBody
             columns={isWorkflow ? 7 : 6}
             isPending={!logs && !isError}
-            onRetry={isError ? onRefresh : undefined}
+            isError={isError}
+            onRetry={onRefresh}
             isEmpty={logs?.total === 0}
             isPlaceholderData={isPlaceholderData}
             empty={<EmptyElement appDetail={appDetail} />}

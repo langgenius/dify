@@ -71,6 +71,7 @@ it('keeps timestamps readable and reveals truncated agent log text without openi
             isPlaceholderData={false}
             sort={{ field: 'created_at', order: 'desc' }}
             onOpenLog={onOpenLog}
+            onRefresh={vi.fn()}
           />
         </Drawer>
       </I18nextProvider>

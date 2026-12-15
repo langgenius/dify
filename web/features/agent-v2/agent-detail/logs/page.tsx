@@ -239,11 +239,8 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
             selectedLogId={selectedLog?.id}
             sort={sort}
             onOpenLog={setSelectedLog}
-            onRetry={
-              logsQuery.isError && !logsQuery.isFetching
-                ? () => void logsQuery.refetch()
-                : undefined
-            }
+            isError={logsQuery.isError && !logsQuery.isFetching}
+            onRefresh={() => void logsQuery.refetch()}
           />
         </div>
 

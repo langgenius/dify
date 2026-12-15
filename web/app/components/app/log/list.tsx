@@ -161,7 +161,8 @@ const ConversationList = ({
           <LogTableBody
             columns={isChatflow ? 9 : 8}
             isPending={!logs && !isError}
-            onRetry={isError ? onRefresh : undefined}
+            isError={isError}
+            onRetry={onRefresh}
             isEmpty={logs?.total === 0}
             isPlaceholderData={isPlaceholderData}
             empty={<EmptyElement appDetail={appDetail} />}

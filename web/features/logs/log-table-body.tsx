@@ -10,7 +10,8 @@ type LogTableBodyProps = {
   isPending: boolean
   isEmpty: boolean
   isPlaceholderData?: boolean
-  onRetry?: () => void
+  isError?: boolean
+  onRetry: () => void
   empty: ReactNode
   children: ReactNode
 }
@@ -19,6 +20,7 @@ export function LogTableBody({
   columns,
   isPending,
   isEmpty,
+  isError,
   isPlaceholderData,
   onRetry,
   empty,
@@ -39,7 +41,7 @@ export function LogTableBody({
       <Suspense fallback={skeleton}>
         {showSkeleton ? (
           skeleton
-        ) : isEmpty && !onRetry ? (
+        ) : isEmpty && !isError ? (
           <tr>
             <td colSpan={columns}>
               <div className="sticky start-0 flex min-h-28 max-w-[100cqi] items-center justify-center py-4 wrap-anywhere text-text-tertiary lg:min-h-80">
@@ -50,7 +52,7 @@ export function LogTableBody({
         ) : (
           children
         )}
-        {onRetry && <LogLoadError columns={columns} onRetry={onRetry} />}
+        {isError && <LogLoadError columns={columns} onRetry={onRetry} />}
       </Suspense>
     </tbody>
   )
