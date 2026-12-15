@@ -212,119 +212,116 @@ it('keeps headers and pagination in place while scrolling a narrow log table', a
   const { queryClient } = createConsoleQueryWrapper({ currentWorkspace: initialWorkspaceSummary })
   const { wrapper: UrlState } = createNuqsTestWrapper()
 
-  try {
-    const screen = await render(
-      <QueryClientTestProvider queryClient={queryClient}>
-        <UrlState>
-          <I18nextProvider i18n={i18n}>
-            <div style={{ width: 224, height: 256 }}>
-              <AgentLogsPage agentId={TEST_AGENT_ID} />
-            </div>
-          </I18nextProvider>
-        </UrlState>
-      </QueryClientTestProvider>,
-    )
+  onTestFinished(() => queryClient.clear())
+  const screen = await render(
+    <QueryClientTestProvider queryClient={queryClient}>
+      <UrlState>
+        <I18nextProvider i18n={i18n}>
+          <div style={{ width: 224, height: 256 }}>
+            <AgentLogsPage agentId={TEST_AGENT_ID} />
+          </div>
+        </I18nextProvider>
+      </UrlState>
+    </QueryClientTestProvider>,
+  )
 
-    const firstLog = screen.getByRole('button', { name: 'Conversation 1' })
-    await expect.element(firstLog).toBeVisible()
-    await expect.element(screen.getByRole('heading', { level: 1, name: 'Logs' })).toBeVisible()
-    await expect
-      .element(screen.getByRole('link', { name: 'Learn more (opens in new tab)' }))
-      .toHaveAttribute('href', 'https://docs.dify.ai/en/self-host/use-dify/monitor/logs')
-    const section = screen.getByRole('region', { name: 'Logs' }).first().element()
-    const panel = section.firstElementChild as HTMLElement
-    const search = screen.getByRole('searchbox', { name: 'Search logs' })
-    const controls = [
-      screen.getByRole('combobox', { name: 'Last 7 days' }),
-      screen.getByRole('combobox', { name: 'Log source' }),
-      screen.getByRole('combobox', { name: 'End user or account' }),
-      search,
-      screen.getByRole('button', { name: /Sort by:/ }),
-    ]
-    const bounds = panel.getBoundingClientRect()
-    const controlBounds = controls.map((control) => control.element().getBoundingClientRect())
+  const firstLog = screen.getByRole('button', { name: 'Conversation 1' })
+  await expect.element(firstLog).toBeVisible()
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Logs' })).toBeVisible()
+  await expect
+    .element(screen.getByRole('link', { name: 'Learn more (opens in new tab)' }))
+    .toHaveAttribute('href', 'https://docs.dify.ai/en/self-host/use-dify/monitor/logs')
+  const section = screen.getByRole('region', { name: 'Logs' }).first().element()
+  const search = screen.getByRole('searchbox', { name: 'Search logs' })
+  const controls = [
+    screen.getByRole('combobox', { name: 'Last 7 days' }),
+    screen.getByRole('combobox', { name: 'Log source' }),
+    screen.getByRole('combobox', { name: 'End user or account' }),
+    search,
+    screen.getByRole('button', { name: /Sort by:/ }),
+  ]
+  const bounds = section.getBoundingClientRect()
+  const controlBounds = controls.map((control) => control.element().getBoundingClientRect())
 
-    for (const rect of controlBounds) {
-      expect(rect.left).toBeGreaterThanOrEqual(bounds.left - 1)
-      expect(rect.right).toBeLessThanOrEqual(bounds.right + 1)
-    }
-    for (let index = 1; index < controlBounds.length; index++) {
-      const previous = controlBounds[index - 1]!
-      const current = controlBounds[index]!
-      expect(current.left >= previous.right || current.top >= previous.bottom).toBe(true)
-    }
-
-    expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight)
-    panel.scrollTop = panel.scrollHeight
-    expect(panel.scrollTop).toBeGreaterThan(0)
-    const pagination = screen.getByRole('navigation', { name: 'Pagination' })
-    const sizes = pagination.getByRole('radiogroup', { name: 'Items per page' })
-    await expect.element(pagination.getByRole('button', { name: /Edit page number/ })).toBeVisible()
-    await expect.element(pagination.getByRole('list', { includeHidden: true })).not.toBeVisible()
-    await expect.element(sizes.getByRole('radio', { name: '10' })).toBeChecked()
-    await expect.element(sizes.getByRole('radio', { name: '50' })).toBeVisible()
-
-    const tableViewport = screen.getByRole('region', { name: 'Logs' }).last().element()
-    const header = screen.getByRole('columnheader', { name: /^title$/i })
-    const cell = screen.getByRole('cell', { name: 'Conversation 3' })
-    await expect.element(header).toBeVisible()
-    await expect.element(cell).toBeVisible()
-    const headerBefore = header.element().getBoundingClientRect()
-    const paginationTop = pagination.element().getBoundingClientRect().top
-    tableViewport.scrollTo(100, 80)
-    expect(tableViewport.scrollTop).toBeGreaterThan(0)
-    const headerAfter = header.element().getBoundingClientRect()
-    expect(headerAfter.top).toBeCloseTo(headerBefore.top)
-    expect(headerAfter.left).toBeLessThan(headerBefore.left)
-    expect(headerAfter.left).toBeCloseTo(cell.element().getBoundingClientRect().left)
-    expect(pagination.element().getBoundingClientRect().top).toBe(paginationTop)
-
-    await pagination.getByRole('button', { name: 'Next page' }).click()
-    const lastLog = screen.getByRole('button', { name: 'Last log' })
-    await expect.element(lastLog).toBeVisible()
-    await expect.element(firstLog).not.toBeInTheDocument()
-    await sizes.getByRole('radio', { name: '25' }).click()
-    await expect.element(firstLog).toBeVisible()
-    await expect.element(lastLog).toBeVisible()
-    await expect.element(sizes.getByRole('radio', { name: '25' })).toBeChecked()
-
-    await search.fill('Conversation')
-    await expect.element(lastLog).not.toBeInTheDocument()
-    await expect.element(firstLog).toBeVisible()
-    await expect.element(pagination).not.toBeInTheDocument()
-    await search.fill('missing')
-    const title = screen.getByText(appLog['table.empty.element.title'])
-    await expect.element(title).toBeVisible()
-    await expect.element(screen.getByText(appLog['table.empty.element.agent'])).toBeVisible()
-    await expect.element(screen.getByText(appLog['table.empty.element.filters'])).toBeVisible()
-    await expect.element(pagination).not.toBeInTheDocument()
-    const emptyBounds = title.element().getBoundingClientRect()
-    const viewportBounds = tableViewport.getBoundingClientRect()
-    expect(emptyBounds.left).toBeGreaterThanOrEqual(viewportBounds.left)
-    expect(emptyBounds.right).toBeLessThanOrEqual(viewportBounds.right)
-
-    const openApp = screen.getByRole('link', { name: /Open Web App/ })
-    const access = screen.getByRole('link', { name: 'View all access methods' })
-    await expect
-      .element(openApp)
-      .toHaveAttribute('href', 'https://apps.example.test/agent/site-token')
-    await expect.element(access).toHaveAttribute('href', `/agents/${TEST_AGENT_ID}/access`)
-    agent.get.mockResolvedValue(
-      createAgentFixture({
-        site: createAppSiteFixture(),
-        permission_keys: [AgentPermission.LogManage],
-      }),
-    )
-    await queryClient.invalidateQueries({
-      queryKey: consoleQuery.agent.byAgentId.get.queryKey({
-        input: { params: { agent_id: TEST_AGENT_ID } },
-      }),
-    })
-    await expect.element(openApp).not.toBeInTheDocument()
-    await expect.element(access).not.toBeInTheDocument()
-    await expect.element(title).toBeVisible()
-  } finally {
-    queryClient.clear()
-    await page.viewport(1280, 720)
+  for (const rect of controlBounds) {
+    expect(rect.left).toBeGreaterThanOrEqual(bounds.left - 1)
+    expect(rect.right).toBeLessThanOrEqual(bounds.right + 1)
   }
+  for (let index = 1; index < controlBounds.length; index++) {
+    const previous = controlBounds[index - 1]!
+    const current = controlBounds[index]!
+    expect(current.left >= previous.right || current.top >= previous.bottom).toBe(true)
+  }
+
+  const pagination = screen.getByRole('navigation', { name: 'Pagination' })
+  await expect.element(pagination).not.toBeInViewport()
+  await userEvent.wheel(screen.getByRole('heading', { level: 1 }), {
+    delta: { y: window.innerHeight * 2 },
+  })
+  await expect.element(pagination).toBeInViewport({ ratio: 1 })
+  const sizes = pagination.getByRole('radiogroup', { name: 'Items per page' })
+  await expect.element(pagination.getByRole('button', { name: /Edit page number/ })).toBeVisible()
+  await expect.element(pagination.getByRole('list', { includeHidden: true })).not.toBeVisible()
+  await expect.element(sizes.getByRole('radio', { name: '10' })).toBeChecked()
+  await expect.element(sizes.getByRole('radio', { name: '50' })).toBeVisible()
+
+  const tableViewport = screen.getByRole('region', { name: 'Logs' }).last().element()
+  const header = screen.getByRole('columnheader', { name: /^title$/i })
+  const cell = screen.getByRole('cell', { name: 'Conversation 3' })
+  await expect.element(header).toBeVisible()
+  await expect.element(cell).toBeVisible()
+  const headerBefore = header.element().getBoundingClientRect()
+  const paginationTop = pagination.element().getBoundingClientRect().top
+  tableViewport.scrollTo(100, 80)
+  expect(tableViewport.scrollTop).toBeGreaterThan(0)
+  const headerAfter = header.element().getBoundingClientRect()
+  expect(headerAfter.top).toBeCloseTo(headerBefore.top)
+  expect(headerAfter.left).toBeLessThan(headerBefore.left)
+  expect(headerAfter.left).toBeCloseTo(cell.element().getBoundingClientRect().left)
+  expect(pagination.element().getBoundingClientRect().top).toBe(paginationTop)
+
+  await pagination.getByRole('button', { name: 'Next page' }).click()
+  const lastLog = screen.getByRole('button', { name: 'Last log' })
+  await expect.element(lastLog).toBeVisible()
+  await expect.element(firstLog).not.toBeInTheDocument()
+  await sizes.getByRole('radio', { name: '25' }).click()
+  await expect.element(firstLog).toBeVisible()
+  await expect.element(lastLog).toBeVisible()
+  await expect.element(sizes.getByRole('radio', { name: '25' })).toBeChecked()
+
+  await search.fill('Conversation')
+  await expect.element(lastLog).not.toBeInTheDocument()
+  await expect.element(firstLog).toBeVisible()
+  await expect.element(pagination).not.toBeInTheDocument()
+  await search.fill('missing')
+  const title = screen.getByText(appLog['table.empty.element.title'])
+  await expect.element(title).toBeVisible()
+  await expect.element(screen.getByText(appLog['table.empty.element.agent'])).toBeVisible()
+  await expect.element(screen.getByText(appLog['table.empty.element.filters'])).toBeVisible()
+  await expect.element(pagination).not.toBeInTheDocument()
+  const emptyBounds = title.element().getBoundingClientRect()
+  const viewportBounds = tableViewport.getBoundingClientRect()
+  expect(emptyBounds.left).toBeGreaterThanOrEqual(viewportBounds.left)
+  expect(emptyBounds.right).toBeLessThanOrEqual(viewportBounds.right)
+
+  const openApp = screen.getByRole('link', { name: /Open Web App/ })
+  const access = screen.getByRole('link', { name: 'View all access methods' })
+  await expect
+    .element(openApp)
+    .toHaveAttribute('href', 'https://apps.example.test/agent/site-token')
+  await expect.element(access).toHaveAttribute('href', `/agents/${TEST_AGENT_ID}/access`)
+  agent.get.mockResolvedValue(
+    createAgentFixture({
+      site: createAppSiteFixture(),
+      permission_keys: [AgentPermission.LogManage],
+    }),
+  )
+  await queryClient.invalidateQueries({
+    queryKey: consoleQuery.agent.byAgentId.get.queryKey({
+      input: { params: { agent_id: TEST_AGENT_ID } },
+    }),
+  })
+  await expect.element(openApp).not.toBeInTheDocument()
+  await expect.element(access).not.toBeInTheDocument()
+  await expect.element(title).toBeVisible()
 })
