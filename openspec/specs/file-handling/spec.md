@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the observable behavior of how files are handled in Dify: workspace-isolated storage, internal versus external file access, active-content delivery hardening, opt-in malware scanning, and the creation, internal/external access, and cleanup lifecycle for each file category. Agent V2 configuration validation, skill validation and precedence, and sandbox inspection are owned by `agent-v2-config-assets`, `agent-v2-skills`, and `agent-v2-sandbox` and are cross-referenced here rather than duplicated.
+Define the observable behavior of how files are handled in Dify: workspace-isolated storage, managed file reference formats and validation, internal versus external file access, active-content delivery hardening, opt-in malware scanning, and the creation, internal/external access, and cleanup lifecycle for each file category. Agent V2 configuration validation, skill validation and precedence, and sandbox inspection are owned by `agent-v2-config-assets`, `agent-v2-skills`, and `agent-v2-sandbox` and are cross-referenced here rather than duplicated.
 
 ## Requirements
 
@@ -37,6 +37,37 @@ The system SHALL use the external file base URL for browser links and the intern
 - **GIVEN** an internal workflow, tool, or model invocation reading a file
 - **WHEN** fetching a valid standard Dify-signed link versus a scoped external-agent link, an invalid/expired Dify link, or a third-party URL, or serializing a file for a multimodal model
 - **THEN** valid standard Dify-signed links load directly from storage without HTTP loopback, scoped external-agent links and invalid/expired Dify links fall through to the SSRF proxy alongside third-party URLs (with request-scoped cookies), and multimodal inputs send files as base64 (default) or external URLs per deployment configuration
+
+### Requirement: Managed file references lifecycle
+
+The system SHALL emit opaque canonical file references (`dify-file-ref:` prefix) across managed upload and tool file producers, validate reference ownership on persistence, resolve references within workspace scope for internal consumers, and expose signed links or scoped tokens rather than raw storage keys to external consumers.
+
+#### Scenario: Reference generation across managed file producers
+
+- **GIVEN** a managed file produced as a workspace upload (user uploads, remote URLs, online datasources, or extracted knowledge segment attachments) or a workspace tool file (tool/plugin outputs, workflow-node binary outputs, signed plugin uploads, inbound webhooks, or agent sandbox exports)
+- **WHEN** a workflow, runtime, or agent-facing file reference is constructed
+- **THEN** the system emits an opaque canonical `dify-file-ref:` reference encoding the record identity (wrapping legacy raw UUIDs into canonical format when constructing agent runtime requests)
+
+#### Scenario: Storage and write-time persistence validation
+
+- **GIVEN** a workflow or application payload persisted for a workspace containing an explicit upload reference, an untyped canonical reference in execution results, or a Markdown/HTML file-preview link in free text
+- **WHEN** the payload is validated and stored
+- **THEN** explicit upload references and canonical references in configs or inputs fail persistence unless they resolve to an upload file owned by the workspace
+- **AND** untyped canonical references in workflow or node execution results succeed if they resolve to either an upload file or a tool file owned by the workspace, while missing or cross-workspace IDs fail persistence
+- **AND** free-text preview links are tolerated when missing or unowned rather than failing the write
+
+#### Scenario: Internal consumption
+
+- **GIVEN** an internal consumer (workflow node, RAG retrieval, plugin, or agent sandbox) resolving a canonical `dify-file-ref:` reference, a malformed `dify-file-ref:` value, or a legacy raw record UUID
+- **WHEN** the reference is resolved for internal execution or download
+- **THEN** canonical-only contracts (such as agent file export and download) accept only valid canonical references and reject raw UUIDs and malformed canonical-prefixed values
+- **AND** backward-compatible internal resolvers accept both valid canonical references and historical raw UUIDs while rejecting malformed canonical-prefixed values, resolving bytes within workspace and end-user scope (via direct storage reads or internal/sandbox signed links)
+
+#### Scenario: External consumption
+
+- **GIVEN** a managed file referenced in a response, message, or download exposed to an external client (browser, WebApp, Service API, OpenAPI, or deployed app)
+- **WHEN** the file is serialized or fetched externally
+- **THEN** external clients receive signed external URLs (re-signed on message serialization) or surface-specific tokens rather than raw storage keys, and external fetches enforce signature, expiration, workspace/end-user authorization, and active-content hardening
 
 ### Requirement: Harden file delivery against active-content attacks
 
@@ -124,11 +155,11 @@ Images extracted from uploaded documents during indexing SHALL be stored per wor
 
 ### Requirement: Tool and online datasource files lifecycle
 
-Files produced by tools, image-generation plugins, online datasources, and inbound webhooks SHALL be stored per workspace, served via internal or external signed links, and cleaned up according to their owning app or conversation lifecycle.
+Files produced by tools, image-generation plugins, workflow nodes returning binary outputs, online datasources, and inbound webhooks SHALL be stored per workspace, served via internal or external signed links, and cleaned up according to their owning app or conversation lifecycle.
 
 #### Scenario: Creation
 
-- **GIVEN** a tool, image-generation plugin, or online datasource returning binary bytes or a URL, or an inbound webhook file payload
+- **GIVEN** a tool, image-generation plugin, workflow node, or online datasource returning binary bytes or a URL, or an inbound webhook file payload
 - **WHEN** the file is ingested
 - **THEN** binary payloads are stored directly and URLs are fetched (resolving standard Dify-signed URLs locally and external URLs through the SSRF proxy)
 
