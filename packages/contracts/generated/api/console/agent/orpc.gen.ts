@@ -1609,7 +1609,7 @@ export const identityOptions = {
 }
 
 /**
- * Return the admitted Agent's messages for a conversation
+ * Render the admitted Agent's messages before recording a Console read
  */
 export const get26 = oc
   .route({
@@ -1617,7 +1617,7 @@ export const get26 = oc
     method: 'GET',
     operationId: 'getAgentByAgentIdLogsByConversationIdMessages',
     path: '/agent/{agent_id}/logs/{conversation_id}/messages',
-    summary: "Return the admitted Agent's messages for a conversation",
+    summary: "Render the admitted Agent's messages before recording a Console read",
     tags: ['console'],
   })
   .input(
