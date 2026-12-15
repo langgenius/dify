@@ -83,12 +83,14 @@ describe('use-credential hooks', () => {
   })
 
   describe('useGetPluginCredentialInfoHook', () => {
-    it('should load the tool credential info with the included credential IDs', () => {
+    it('should load the tool credential info with the included credential IDs', async () => {
       // Queries stay pending; this spec only asserts which cache entries the hook owns.
       mockRequest.mockReturnValue(new Promise<Response>(() => {}))
       const { queryClient } = renderWithClient(() =>
         useGetPluginCredentialInfoHook(toolPayload, true, ['credential-1', '']),
       )
+      // The console contract loads lazily, so let the request reach this test's mock.
+      await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(1))
       expect(
         queryClient.getQueryState(
           credentialInfo.queryKey({
@@ -148,11 +150,12 @@ describe('use-credential hooks', () => {
   describe('useGetPluginCredentialSchemaHook', () => {
     it.each([CredentialTypeEnum.API_KEY, CredentialTypeEnum.OAUTH2])(
       'should load the %s credential schema',
-      (credentialType) => {
+      async (credentialType) => {
         mockRequest.mockReturnValue(new Promise<Response>(() => {}))
         const { queryClient } = renderWithClient(() =>
           useGetPluginCredentialSchemaHook(toolPayload, credentialType),
         )
+        await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(1))
         expect(
           queryClient.getQueryState(
             consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.schema.byCredentialType.get.queryKey(
@@ -169,9 +172,10 @@ describe('use-credential hooks', () => {
   })
 
   describe('useGetPluginOAuthClientSchemaHook', () => {
-    it('should load the OAuth client schema', () => {
+    it('should load the OAuth client schema', async () => {
       mockRequest.mockReturnValue(new Promise<Response>(() => {}))
       const { queryClient } = renderWithClient(() => useGetPluginOAuthClientSchemaHook(toolPayload))
+      await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(1))
       expect(
         queryClient.getQueryState(
           oauthClientSchema.queryKey({ input: { params: { provider: toolPayload.provider } } }),
@@ -207,12 +211,13 @@ describe('use-credential hooks', () => {
             const unrelated = keys('other')
             for (const key of [...affected, ...unrelated])
               queryClient.setQueryData(key, { cached: true })
-            mockRequest.mockReset().mockResolvedValue(Response.json({ result: 'success' }))
+            mockRequest.mockReset().mockResolvedValueOnce(Response.json({ result: 'success' }))
             await act(async () => {
               if (operation === 'default')
                 await result.current.setDefault.mutateAsync('credential-1')
               else await result.current.remove.mutateAsync({ credential_id: 'credential-1' })
             })
+            expect(mockRequest).toHaveBeenCalledTimes(1)
             const [url, , options] = mockRequest.mock.calls[0]!
             expect(new URL(url).pathname).toBe(
               `/console/api${path}/${operation === 'default' ? defaultPath : 'delete'}`,
@@ -311,32 +316,46 @@ describe('use-credential hooks', () => {
           { wrapper },
         )
         try {
-          for (const operation of ['save', 'delete'] as const) {
-            const affected = oauthKeys('owner')
-            const unrelated = oauthKeys('other')
+          const affected = oauthKeys('owner')
+          const unrelated = oauthKeys('other')
+          const resetCaches = () => {
             for (const key of [...affected, ...unrelated])
               queryClient.setQueryData(key, { cached: true })
-            mockRequest.mockReset().mockResolvedValue(Response.json({ result: 'success' }))
-            const body = {
-              client_params: { client_id: 'test-client' },
-              enable_oauth_custom_client: false,
-            }
-            await act(async () => {
-              if (operation === 'save') await result.current.save.mutateAsync(body)
-              else await result.current.remove.mutateAsync()
-            })
-            const [url, , options] = mockRequest.mock.calls[0]!
-            expect(new URL(url).pathname).toBe(
-              `/console/api${path}/${category === AuthCategory.tool ? 'oauth/' : ''}custom-client`,
-            )
-            expect(options?.request?.method).toBe(operation === 'save' ? 'POST' : 'DELETE')
-            if (operation === 'save') expect(await options?.request?.json()).toEqual(body)
-            else expect(await options?.request?.text()).toBe('')
-            for (const key of affected)
-              expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
-            for (const key of unrelated)
-              expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
+            mockRequest.mockReset().mockResolvedValueOnce(Response.json({ result: 'success' }))
           }
+          const customClientPath = `/console/api${path}/${category === AuthCategory.tool ? 'oauth/' : ''}custom-client`
+          const body = {
+            client_params: { client_id: 'test-client' },
+            enable_oauth_custom_client: false,
+          }
+
+          resetCaches()
+          await act(async () => {
+            await result.current.save.mutateAsync(body)
+          })
+          expect(mockRequest).toHaveBeenCalledTimes(1)
+          const [saveUrl, , saveOptions] = mockRequest.mock.calls[0]!
+          expect(new URL(saveUrl).pathname).toBe(customClientPath)
+          expect(saveOptions?.request?.method).toBe('POST')
+          expect(await saveOptions?.request?.json()).toEqual(body)
+          for (const key of affected)
+            expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+          for (const key of unrelated)
+            expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
+
+          resetCaches()
+          await act(async () => {
+            await result.current.remove.mutateAsync()
+          })
+          expect(mockRequest).toHaveBeenCalledTimes(1)
+          const [deleteUrl, , deleteOptions] = mockRequest.mock.calls[0]!
+          expect(new URL(deleteUrl).pathname).toBe(customClientPath)
+          expect(deleteOptions?.request?.method).toBe('DELETE')
+          expect(await deleteOptions?.request?.text()).toBe('')
+          for (const key of affected)
+            expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+          for (const key of unrelated)
+            expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
         } finally {
           unmount()
           queryClient.clear()
@@ -356,47 +375,51 @@ describe('use-credential hooks', () => {
           { wrapper },
         )
         try {
-          for (const operation of ['add', 'update'] as const) {
-            for (const key of [...keys('owner'), ...keys('other')])
-              queryClient.setQueryData(key, { cached: true })
-            mockRequest.mockReset().mockResolvedValue(
-              Response.json(
-                { result: 'success' },
-                {
-                  status:
-                    category === AuthCategory.datasource && operation === 'update' ? 201 : 200,
-                },
-              ),
-            )
-            await act(async () => {
-              if (operation === 'add')
-                await result.current.add.mutateAsync({
+          const operations = [
+            {
+              operation: 'add' as const,
+              run: () =>
+                result.current.add.mutateAsync({
                   type: 'api-key',
                   credentials: { api_key: 'test-key' },
                   name: 'New credential',
                   visibility: 'only_me',
-                })
-              else
-                await result.current.update.mutateAsync({
-                  credential_id: 'credential-1',
-                  name: 'Renamed',
-                })
-            })
-            const [url, , options] = mockRequest.mock.calls[0]!
-            expect(new URL(url).pathname).toBe(
-              `/console/api${path}${operation === 'add' && category === AuthCategory.datasource ? '' : `/${operation}`}`,
-            )
-            const body = await options?.request?.json()
-            if (operation === 'update')
-              expect(body).toEqual({ credential_id: 'credential-1', name: 'Renamed' })
-            else
-              expect(body).toEqual({
+                }),
+              status: 200,
+              expectedBody: {
                 credentials: { api_key: 'test-key' },
                 name: 'New credential',
                 ...(category === AuthCategory.tool
                   ? { type: 'api-key', visibility: 'only_me' }
                   : {}),
-              })
+              },
+            },
+            {
+              operation: 'update' as const,
+              run: () =>
+                result.current.update.mutateAsync({
+                  credential_id: 'credential-1',
+                  name: 'Renamed',
+                }),
+              status: category === AuthCategory.datasource ? 201 : 200,
+              expectedBody: { credential_id: 'credential-1', name: 'Renamed' },
+            },
+          ]
+          for (const { operation, run, status, expectedBody } of operations) {
+            for (const key of [...keys('owner'), ...keys('other')])
+              queryClient.setQueryData(key, { cached: true })
+            mockRequest
+              .mockReset()
+              .mockResolvedValueOnce(Response.json({ result: 'success' }, { status }))
+            await act(async () => {
+              await run()
+            })
+            expect(mockRequest).toHaveBeenCalledTimes(1)
+            const [url, , options] = mockRequest.mock.calls[0]!
+            expect(new URL(url).pathname).toBe(
+              `/console/api${path}${operation === 'add' && category === AuthCategory.datasource ? '' : `/${operation}`}`,
+            )
+            expect(await options?.request?.json()).toEqual(expectedBody)
             for (const key of keys('owner'))
               expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
             for (const key of keys('other'))

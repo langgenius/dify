@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { PluginPageContext } from '../../plugin-page/context'
 import { PluginCategoryEnum, PluginSource } from '../../types'
 import PluginItem from '../index'
@@ -57,16 +58,17 @@ function PluginPageBoundary({ children }: { children: ReactNode }) {
   )
 }
 
-const render = (ui: ReactElement) => {
+const render = createNuqsTestRenderer((ui: ReactElement) => {
   const wrap = (element: ReactElement) => <PluginPageBoundary>{element}</PluginPageBoundary>
   const rendered = renderWithConsoleQuery(wrap(ui), {
+    features: { plugin_github_install_enabled: true },
     accountProfileMeta: {
       currentVersion: mockLangGeniusVersionInfo().current_version,
     },
     systemFeatures: { enable_marketplace: mockEnableMarketplace() },
   })
   return { ...rendered, rerender: (element: ReactElement) => rendered.rerender(wrap(element)) }
-}
+})
 
 const createPluginDeclaration = (
   overrides: Partial<PluginDeclaration> = {},
@@ -131,39 +133,53 @@ beforeEach(() => {
 })
 
 describe('Installed plugin card', () => {
+  const renderPluginForSource = (source: PluginSource, label: string, version: string) => {
+    render(
+      <PluginItem
+        plugin={createPluginDetail({
+          source,
+          version: '2.0.0',
+          meta: { repo: 'owner/repo', version: '1.5.0', package: 'pkg.difypkg' },
+        })}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Test Plugin' })).toBeInTheDocument()
+    expect(screen.getByText('Test plugin description')).toBeInTheDocument()
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.getByText(version)).toBeInTheDocument()
+  }
+
   it.each([
-    { source: PluginSource.github, label: 'GitHub', version: '1.5.0', author: true },
-    { source: PluginSource.marketplace, label: 'marketplace', version: '2.0.0', author: true },
-    { source: PluginSource.local, label: 'Local Plugin', version: '2.0.0', author: false },
-    { source: PluginSource.debugging, label: 'Debugging Plugin', version: '2.0.0', author: false },
+    {
+      source: PluginSource.github,
+      label: 'GitHub',
+      version: '1.5.0',
+      href: 'https://github.com/owner/repo',
+    },
+    {
+      source: PluginSource.marketplace,
+      label: 'marketplace',
+      version: '2.0.0',
+      href: expect.stringContaining('/plugins/test-author/test-plugin'),
+    },
   ])(
-    'shows the source and correct installed version for $source plugins',
-    ({ source, label, version, author }) => {
-      render(
-        <PluginItem
-          plugin={createPluginDetail({
-            source,
-            version: '2.0.0',
-            meta: { repo: 'owner/repo', version: '1.5.0', package: 'pkg.difypkg' },
-          })}
-        />,
-      )
-      expect(screen.getByRole('button', { name: 'Test Plugin' })).toBeInTheDocument()
-      expect(screen.getByText('Test plugin description')).toBeInTheDocument()
-      expect(screen.getByText(label)).toBeInTheDocument()
-      expect(screen.getByText(version)).toBeInTheDocument()
-      expect(!!screen.queryByText('test-author')).toBe(author)
-      if (source === PluginSource.github)
-        expect(screen.getByRole('link', { name: /GitHub/ })).toHaveAttribute(
-          'href',
-          'https://github.com/owner/repo',
-        )
-      else if (source === PluginSource.marketplace)
-        expect(screen.getByRole('link', { name: /marketplace/ })).toHaveAttribute(
-          'href',
-          expect.stringContaining('/plugins/test-author/test-plugin'),
-        )
-      else expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    'shows the source, author, link, and installed version for $source plugins',
+    ({ source, label, version, href }) => {
+      renderPluginForSource(source, label, version)
+      expect(screen.getByText('test-author')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: new RegExp(label) })).toHaveAttribute('href', href)
+    },
+  )
+
+  it.each([
+    { source: PluginSource.local, label: 'Local Plugin' },
+    { source: PluginSource.debugging, label: 'Debugging Plugin' },
+  ])(
+    'shows the source and installed version without author or link for $source plugins',
+    ({ source, label }) => {
+      renderPluginForSource(source, label, '2.0.0')
+      expect(screen.queryByText('test-author')).not.toBeInTheDocument()
+      expect(screen.queryByRole('link')).not.toBeInTheDocument()
     },
   )
 
@@ -216,8 +232,9 @@ describe('Installed plugin card', () => {
         />,
       )
       expect(!!screen.queryByText('plugin.deprecated')).toBe(expected)
-      if (!enabled)
-        expect(screen.queryByRole('link', { name: /marketplace/ })).not.toBeInTheDocument()
+      expect(!!screen.queryByRole('link', { name: /marketplace/ })).toBe(
+        source === PluginSource.marketplace && enabled,
+      )
     },
   )
 
@@ -308,10 +325,7 @@ describe('Installed plugin card', () => {
         })}
       />,
     )
-    expect(screen.getByRole('presentation')).toHaveAttribute(
-      'src',
-      expect.stringContaining(expected),
-    )
+    expect(screen.getByAltText('')).toHaveAttribute('src', expect.stringContaining(expected))
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 })

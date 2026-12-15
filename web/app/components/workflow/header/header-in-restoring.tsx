@@ -1,5 +1,4 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { RiHistoryLine } from '@remixicon/react'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useState } from 'react'
@@ -21,7 +20,7 @@ import {
 } from '@/service/workflow-queries'
 import { useWorkflowRefreshDraft } from '../hooks/use-workflow-refresh-draft'
 import { useWorkflowRun } from '../hooks/use-workflow-run'
-import { useStore, useWorkflowStore } from '../store'
+import { useStore, useWorkflowStore } from '../store/workflow'
 import { WorkflowVersion } from '../types'
 import RestoringTitle from './restoring-title'
 
@@ -191,7 +190,7 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
           className="rounded-lg text-components-button-secondary-accent-text inset-ring-1 inset-ring-transparent dark:bg-white/10 dark:inset-ring-black/5 dark:backdrop-blur-xs"
         >
           <div className="flex items-center gap-x-0.5">
-            <RiHistoryLine className="size-4" />
+            <span aria-hidden="true" className="i-ri-history-line size-4" />
             <span className="px-0.5">{t(($) => $['common.exitVersions'], { ns: 'workflow' })}</span>
           </div>
         </Button>
@@ -200,8 +199,8 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
         <PlanUpgradeModal
           show
           onClose={() => setIsRestorePlanUpgradeModalOpen(false)}
-          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })!}
-          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })!}
+          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
+          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
         />
       )}
     </>

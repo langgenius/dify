@@ -47,9 +47,9 @@ describe('app-chart', () => {
         />,
       )
 
-      expect(screen.getByText('300'))!.toBeInTheDocument()
-      expect(screen.getByText(/\$3\.7500/))!.toBeInTheDocument()
-      expect(screen.getByRole('img', { name: 'Chart' }))!.toBeInTheDocument()
+      expect(screen.getByText('300')).toBeInTheDocument()
+      expect(screen.getByText(/\$3\.7500/)).toBeInTheDocument()
+      expect(screen.getByRole('img', { name: 'Chart' })).toBeInTheDocument()
     })
   })
 })

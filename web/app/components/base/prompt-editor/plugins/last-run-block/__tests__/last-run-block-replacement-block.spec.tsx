@@ -8,8 +8,8 @@ import {
   waitForEditorReady,
 } from '../../__tests__/test-helpers'
 import { CustomTextNode } from '../../custom-text/node'
-import { LastRunBlockNode } from '../index'
 import LastRunReplacementBlock from '../last-run-block-replacement-block'
+import { LastRunBlockNode } from '../node'
 
 const renderReplacementPlugin = (props?: { onInsert?: () => void }) => {
   return renderLexicalEditor({

@@ -10,7 +10,7 @@ import { useCollaborativeWorkflow } from '../hooks/use-collaborative-workflow'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 import { useWorkflowHistory } from '../hooks/use-workflow-history'
 import TipPopup from '../operator/tip-popup'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 
 type ChangeHistoryEntry = {
   label: string

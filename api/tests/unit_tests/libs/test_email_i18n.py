@@ -103,6 +103,10 @@ _EMAIL_CONTEXTS: dict[EmailType, tuple[dict[str, object], tuple[str, ...]]] = {
         },
         ("Sam", "Taylor", "My App", "This &lt;example&gt;", _URL_HTML),
     ),
+    EmailType.LOG_EXPORT_READY: (
+        {"app_name": "My <App>", "download_url": _URL, "expires_at": "2026-12-09 08:00 UTC"},
+        ("My &lt;App&gt;", _URL_HTML, "2026-12-09 08:00 UTC"),
+    ),
     EmailType.EMAIL_REGISTER: ({"to": _RECIPIENT, "code": _CODE}, (_CODE,)),
     EmailType.EMAIL_REGISTER_WHEN_ACCOUNT_EXIST: (
         {"to": _RECIPIENT, "account_name": "Sam <Admin>", "login_url": _URL, "reset_password_url": _URL},

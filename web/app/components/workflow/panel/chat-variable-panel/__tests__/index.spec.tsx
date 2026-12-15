@@ -1,11 +1,11 @@
-import type { ReactElement, ReactNode } from 'react'
+import type { ReactElement, ReactNode, Ref } from 'react'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { CodeNodeType } from '@/app/components/workflow/nodes/code/types'
 import type { ConversationVariable, Node } from '@/app/components/workflow/types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { createRef, useImperativeHandle, useState } from 'react'
 import { useStoreApi } from 'reactflow'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store/store'
@@ -17,15 +17,16 @@ const mockUpdateConversationVariables = vi.fn().mockResolvedValue(undefined)
 
 let mockConversationVariables: ConversationVariable[] = []
 let mockFlowNodes: Node<CodeNodeType>[] = []
-let flowStore: ReturnType<typeof useStoreApi>
+type FlowStore = ReturnType<typeof useStoreApi>
 const appResource: EditorResource = {
   kind: 'app',
   collaborationEnabled: false,
   appId: 'app-1',
   mode: 'advanced-chat',
 }
-function InspectVariables({ children }: { children: ReactNode }) {
-  flowStore = useStoreApi()
+function InspectVariables({ children, flowRef }: { children: ReactNode; flowRef: Ref<FlowStore> }) {
+  const flowStore = useStoreApi()
+  useImperativeHandle(flowRef, () => flowStore, [flowStore])
   const queryClient = useQueryClient()
   const [hooks] = useState(() =>
     createHooksStore({
@@ -43,14 +44,20 @@ function InspectVariables({ children }: { children: ReactNode }) {
     </HooksStoreContext>
   )
 }
-const render = (ui: ReactElement) =>
-  renderWorkflowFlowComponent(<InspectVariables>{ui}</InspectVariables>, {
-    nodes: mockFlowNodes,
-    initialStoreState: {
-      conversationVariables: mockConversationVariables,
-      showChatVariablePanel: true,
+const render = (ui: ReactElement) => {
+  const flowRef = createRef<FlowStore>()
+  const rendered = renderWorkflowFlowComponent(
+    <InspectVariables flowRef={flowRef}>{ui}</InspectVariables>,
+    {
+      nodes: mockFlowNodes,
+      initialStoreState: {
+        conversationVariables: mockConversationVariables,
+        showChatVariablePanel: true,
+      },
     },
-  })
+  )
+  return { ...rendered, flowStore: flowRef.current! }
+}
 
 const createConversationVariable = (
   overrides: Partial<ConversationVariable> = {},
@@ -200,7 +207,7 @@ describe('ChatVariablePanel', () => {
       },
     }
 
-    const { store } = render(<ChatVariablePanel />)
+    const { store, flowStore } = render(<ChatVariablePanel />)
 
     await user.click(screen.getByRole('button', { name: 'edit-conversation_var' }))
     const name = screen.getByPlaceholderText('workflow.chatVariable.modal.namePlaceholder')
@@ -231,7 +238,7 @@ describe('ChatVariablePanel', () => {
       },
     }
 
-    const { store } = render(<ChatVariablePanel />)
+    const { store, flowStore } = render(<ChatVariablePanel />)
 
     await user.click(screen.getByRole('button', { name: 'delete-conversation_var' }))
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()

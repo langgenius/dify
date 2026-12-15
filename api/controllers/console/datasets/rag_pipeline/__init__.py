@@ -1,0 +1,1 @@
+"""Console RAG pipeline endpoints."""

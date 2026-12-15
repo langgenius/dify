@@ -612,7 +612,7 @@ class ProviderModelsApi(Resource):
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         effect=Effect.DESTRUCTIVE,
-        summary="Delete a custom model and its credentials",
+        summary="Delete a custom model, keeping its saved credentials",
         examples=(
             Example(
                 title="Remove a custom model",
@@ -624,11 +624,12 @@ class ProviderModelsApi(Resource):
         returns=(HTTPStatus.OK, SimpleResultResponse, "Model deleted"),
     )
     def delete(self, ctx: Context, workspace_id: str, provider: str, *, query: ModelRefQuery):
-        """Delete a custom model and its credentials.
+        """Delete a custom model, keeping its saved credentials.
 
         `model` and `model_type` are required query parameters. Answers 404
         when the provider's `custom_models` list has no entry with that model
-        and type.
+        and type. To remove the credentials too, delete them with
+        `delete.model.credential`: deleting the last one also removes the model.
         """
         ref = ModelRef(model=query.model, model_type=query.model_type)
         if _custom_model(_provider(ctx.workspace.id, provider), ref) is None:

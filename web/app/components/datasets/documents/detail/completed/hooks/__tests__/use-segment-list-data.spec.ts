@@ -43,29 +43,33 @@ const {
   mockDeleteSegment,
   mockUpdateSegment,
   mockPathname,
-} = vi.hoisted(() => ({
-  mockDocForm: { current: 'text' as ChunkingMode },
-  mockParentMode: { current: 'paragraph' as ParentMode },
-  mockDatasetId: { current: 'test-dataset-id' },
-  mockDocumentId: { current: 'test-document-id' },
-  mockNotify: vi.fn(),
-  mockEventEmitter: { emit: vi.fn(), on: vi.fn(), off: vi.fn() },
-  getSegments: vi.fn(),
-  mockSegmentListData: {
+} = vi.hoisted(() => {
+  const mockParentMode: { current: ParentMode } = { current: 'paragraph' }
+  const mockSegmentListData: { current: ConsoleSegmentListResponse | undefined } = {
     current: {
       data: [] as SegmentResponse[],
       total: 0,
       total_pages: 0,
       limit: 20,
       page: 1,
-    } as ConsoleSegmentListResponse | undefined,
-  },
-  mockEnableSegment: vi.fn(),
-  mockDisableSegment: vi.fn(),
-  mockDeleteSegment: vi.fn(),
-  mockUpdateSegment: vi.fn(),
-  mockPathname: { current: '/datasets/test/documents/test' },
-}))
+    },
+  }
+  return {
+    mockDocForm: { current: 'text' as ChunkingMode },
+    mockParentMode,
+    mockDatasetId: { current: 'test-dataset-id' },
+    mockDocumentId: { current: 'test-document-id' },
+    mockNotify: vi.fn(),
+    mockEventEmitter: { emit: vi.fn(), on: vi.fn(), off: vi.fn() },
+    getSegments: vi.fn(),
+    mockSegmentListData,
+    mockEnableSegment: vi.fn(),
+    mockDisableSegment: vi.fn(),
+    mockDeleteSegment: vi.fn(),
+    mockUpdateSegment: vi.fn(),
+    mockPathname: { current: '/datasets/test/documents/test' },
+  }
+})
 
 vi.mock('@/next/navigation', () => ({
   usePathname: () => mockPathname.current,
@@ -959,7 +963,7 @@ describe('useSegmentListData', () => {
           useSegmentListData({ ...defaultOptions, currentPage, selectedStatus }),
         {
           wrapper,
-          initialProps: { currentPage: 1, selectedStatus: 'all' } as VisitProps,
+          initialProps: { currentPage: 1, selectedStatus: 'all' },
         },
       )
       await waitFor(() =>
@@ -985,7 +989,7 @@ describe('useSegmentListData', () => {
           useSegmentListData({ ...defaultOptions, currentPage, selectedStatus }),
         {
           wrapper,
-          initialProps: { currentPage: 1, selectedStatus: 'all' } as VisitProps,
+          initialProps: { currentPage: 1, selectedStatus: 'all' },
         },
       )
 
@@ -1168,15 +1172,17 @@ describe('useSegmentListData', () => {
       const clearSelection = vi.fn()
       type Props = { currentPage: number; importStatus: SegmentImportStatus | undefined }
 
+      const initialProps: Props = {
+        currentPage: 1,
+        importStatus: segmentImportStatus.processing,
+      }
+
       const { result, rerender } = renderHook(
         ({ currentPage, importStatus }: Props) =>
           useSegmentListData({ ...defaultOptions, currentPage, clearSelection, importStatus }),
         {
           wrapper,
-          initialProps: {
-            currentPage: 1,
-            importStatus: segmentImportStatus.processing,
-          } as Props,
+          initialProps,
         },
       )
       await waitFor(() => expect(result.current.segments.map((s) => s.id)).toEqual(['seg-1']))

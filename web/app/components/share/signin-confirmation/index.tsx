@@ -90,7 +90,7 @@ export default function SignInConfirmation({
               <FieldsetLegend
                 id={`${id}-title`}
                 render={<h1>{t(($) => $['history.title'], { ns: 'login' })}</h1>}
-                className="m-0 p-0 title-4xl-semi-bold text-text-primary"
+                className="title-4xl-semi-bold text-text-primary"
               />
               <p id={`${id}-description`} className="body-md-regular text-text-tertiary">
                 {t(($) => $['history.description'], { ns: 'login', appName: app.title })}
@@ -133,7 +133,7 @@ export default function SignInConfirmation({
                         : `${id}-${option.value}-description`
                     }
                     className={cn(
-                      'flex w-full items-start gap-3 rounded-2xl border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg px-4 py-3.75 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:ring-offset-2 focus-visible:outline-hidden data-checked:ring-1 data-checked:ring-inset',
+                      'flex w-full items-start gap-3 rounded-2xl border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg px-4 py-3.75 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid data-checked:ring-1 data-checked:ring-inset',
                       option.value === 'delete'
                         ? 'data-checked:border-components-button-destructive-primary-bg data-checked:ring-components-button-destructive-primary-bg'
                         : 'data-checked:border-components-button-primary-bg data-checked:ring-components-button-primary-bg',

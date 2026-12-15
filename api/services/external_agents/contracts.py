@@ -8,10 +8,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from machinery.context import RequestContext
+
+EXTERNAL_AGENT_WAIT_TYPE: Final = "dify.external_agent"
 
 
 class ExternalAgentError(Exception):
@@ -148,6 +150,7 @@ class ExternalAgentLimits:
     max_background_queries: int = 300
     workspace_query_concurrency: int = 20
     endpoint_query_concurrency: int = 5
+    query_defer_seconds: int = 2
     unsubmitted_file_seconds: int = 3600
     test_data_seconds: int = 86400
 

@@ -1,17 +1,15 @@
 'use client'
-import type { FC } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useId } from 'react'
+import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileTypeIcon } from '@/app/components/base/file-uploader'
+import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
 import TagInput from '@/app/components/base/tag-input'
 import { SupportUploadFileTypes } from '../../../types'
 
-type Props = Readonly<{
+type Props = {
   type:
     | typeof SupportUploadFileTypes.image
     | typeof SupportUploadFileTypes.document
@@ -24,9 +22,9 @@ type Props = Readonly<{
   customFileTypes?: string[]
   typeErrorId?: string
   customFileTypesErrorId?: string
-}>
+}
 
-const FileTypeItem: FC<Props> = ({
+const FileTypeItem = ({
   type,
   selected,
   onToggle,
@@ -34,7 +32,7 @@ const FileTypeItem: FC<Props> = ({
   onCustomFileTypesChange = noop,
   typeErrorId,
   customFileTypesErrorId,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['appDebug'])
   const checkboxId = useId()
 
@@ -82,7 +80,7 @@ const FileTypeItem: FC<Props> = ({
               onChange={onCustomFileTypesChange}
               placeholder={t(($) => $['variableConfig.file.custom.createPlaceholder'], {
                 ns: 'appDebug',
-              })!}
+              })}
             />
           </div>
         </div>
@@ -116,4 +114,4 @@ const FileTypeItem: FC<Props> = ({
   )
 }
 
-export default React.memo(FileTypeItem)
+export default memo(FileTypeItem)

@@ -109,7 +109,7 @@ describe('TextGenerationResultPanel', () => {
     )
     await act(async () => {
       handlers.onData?.('Hello Alice', true, { messageId: 'message-alice', taskId: 'task-alice' })
-      handlers.onCompleted?.()
+      await handlers.onCompleted?.()
     })
     expect(await screen.findByText('Hello Alice')).toBeVisible()
     expect(screen.queryByText(/share.generation.executions/)).not.toBeInTheDocument()
@@ -132,7 +132,7 @@ describe('TextGenerationResultPanel', () => {
         messageId: `message-${name}`,
         taskId: `task-${name}`,
       })
-      handlers.onCompleted?.()
+      await handlers.onCompleted?.()
     })
     function Batch() {
       const [retry, setRetry] = useState(0)

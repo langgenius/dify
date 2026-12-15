@@ -2,6 +2,7 @@
 
 import type { PluginCategoryEnum, PluginManifestInMarket } from '../types'
 import type { UseInstallFromMarketplaceQueryOptions } from './hooks/use-install-from-marketplace-query'
+import { useState } from 'react'
 import { useInstallFromMarketplaceQuery as useInstallFromMarketplaceQueryHook } from './hooks/use-install-from-marketplace-query'
 import InstallFromMarketplace from './install-from-marketplace'
 
@@ -20,17 +21,30 @@ const InstallFromMarketplaceQuery = ({
     isShowInstallFromMarketplace,
     marketplaceInstall,
   } = useInstallFromMarketplaceQueryHook(options)
+  const isOpen = isShowInstallFromMarketplace && Boolean(marketplaceInstall || bundleInfo)
+  const [retainedTarget, setRetainedTarget] = useState(() =>
+    isOpen ? { marketplaceInstall, bundleInfo, dependencies } : null,
+  )
 
-  if (!isShowInstallFromMarketplace) return null
+  if (
+    isOpen &&
+    (marketplaceInstall?.uniqueIdentifier !==
+      retainedTarget?.marketplaceInstall?.uniqueIdentifier ||
+      bundleInfo !== retainedTarget?.bundleInfo ||
+      dependencies !== retainedTarget?.dependencies)
+  ) {
+    setRetainedTarget({ marketplaceInstall, bundleInfo, dependencies })
+  }
 
-  if (!marketplaceInstall && !bundleInfo) return null
+  if (!retainedTarget) return null
 
   return (
     <InstallFromMarketplace
-      manifest={marketplaceInstall?.manifest as PluginManifestInMarket}
-      uniqueIdentifier={marketplaceInstall?.uniqueIdentifier ?? ''}
-      isBundle={!!bundleInfo}
-      dependencies={dependencies}
+      open={isOpen}
+      manifest={retainedTarget.marketplaceInstall?.manifest as PluginManifestInMarket}
+      uniqueIdentifier={retainedTarget.marketplaceInstall?.uniqueIdentifier ?? ''}
+      isBundle={!!retainedTarget.bundleInfo}
+      dependencies={retainedTarget.dependencies}
       installContextCategory={installContextCategory}
       onClose={hideInstallFromMarketplace}
       onSuccess={hideInstallFromMarketplace}

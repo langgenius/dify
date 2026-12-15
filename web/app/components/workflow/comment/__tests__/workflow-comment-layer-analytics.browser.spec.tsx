@@ -1,5 +1,5 @@
 import { userEvent } from 'vite-plus/test/browser'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { networkError, setupFakeApi } from '@/test/fake-api'
 import { markers, openThread, renderLayer, sendReply, thread } from './comment-layer-browser-env'
@@ -11,8 +11,8 @@ vi.mock('@/app/components/workflow/collaboration/core/collaboration-manager', as
 }))
 
 // boundary: collaboration analytics stop at the telemetry adapter.
-vi.mock('@/app/components/base/amplitude', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/amplitude')>()),
+vi.mock('@/app/components/base/amplitude/utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/app/components/base/amplitude/utils')>()),
   trackEvent: vi.fn(),
 }))
 

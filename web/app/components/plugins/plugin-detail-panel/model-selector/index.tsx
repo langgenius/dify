@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type {
   FormValue,
   ModelFeatureEnum,
@@ -42,7 +41,7 @@ type PluginModelValue = Record<string, unknown> & {
   voice?: string
 }
 
-const ModelParameterModal: FC<ModelParameterModalProps> = ({
+const ModelParameterModal = ({
   popupClassName,
   isAdvancedMode,
   value,
@@ -50,7 +49,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
   readonly,
   isInWorkflow,
   scope = ModelTypeEnum.textGeneration,
-}) => {
+}: ModelParameterModalProps) => {
   const { t } = useTranslation(['common', 'modelProvider'])
   const scopeArray = scope.split('&')
   const scopeFeatures = useMemo((): ModelFeatureEnum[] => {
@@ -185,7 +184,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
       model_type,
       ...(model_type === ModelTypeEnum.textGeneration
         ? {
-            mode: targetModelItem?.model_properties.mode as string,
+            mode: targetModelItem?.model_properties.mode,
             completion_params: nextCompletionParams,
           }
         : {}),

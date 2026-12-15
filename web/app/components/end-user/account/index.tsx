@@ -110,13 +110,12 @@ function AccountSession({ authSession }: { authSession: number }) {
               />
             </div>
           )}
-          {showEmailChange && (
-            <EmailChangeModal
-              email={account.email}
-              authSession={authSession}
-              onClose={() => setShowEmailChange(false)}
-            />
-          )}
+          <EmailChangeModal
+            open={showEmailChange}
+            email={account.email}
+            authSession={authSession}
+            onClose={() => setShowEmailChange(false)}
+          />
         </>
       ) : null}
     </div>

@@ -62,7 +62,7 @@ export default function EndUserAppCard({ app, authSession }: Props) {
           <h2 className="system-md-semibold text-text-secondary">
             <a
               href={getEndUserAppHref(app)}
-              className="text-start wrap-anywhere outline-hidden after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-state-accent-solid"
+              className="text-start wrap-anywhere outline-hidden after:absolute after:inset-0 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:outline-offset-0 focus-visible:after:outline-state-accent-solid focus-visible:after:outline-solid"
             >
               {app.name}
             </a>

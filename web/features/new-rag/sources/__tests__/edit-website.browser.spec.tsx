@@ -64,6 +64,7 @@ describe('Sources: edit-website', () => {
     expect(connectionResponses.refresh).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-sources/crawl-parameters-changed
   it('edits website source parameters from the row menu', async () => {
     pluginResponses.data = [firecrawlDatasourcePlugin]
     serveWebsitePreview([
@@ -146,6 +147,8 @@ describe('Sources: edit-website', () => {
     )
   })
 
+  // spec: knowledge-sources/crawl-parameters-changed
+  // spec: knowledge-sources/name-or-sync-policy-only
   it('requires a new selection only after changing crawl parameters or requesting a preview', async () => {
     pluginResponses.data = [firecrawlDatasourcePlugin]
     serveWebsitePreview()

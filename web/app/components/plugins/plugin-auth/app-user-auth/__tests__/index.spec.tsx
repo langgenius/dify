@@ -332,66 +332,92 @@ describe('AppUserAuth', () => {
     expect(screen.getByText('plugin.auth.appUser.apiKeyDescription')).toBeVisible()
   })
 
-  it.each([
-    { mode: 'API key only', canOAuth: false, canApiKey: true },
-    { mode: 'OAuth only', canOAuth: true, canApiKey: false },
-    { mode: 'unsupported methods', canOAuth: false, canApiKey: false },
-  ])(
-    'saves normalized method flags for $mode on the first edit',
-    async ({ canOAuth, canApiKey }) => {
-      const user = userEvent.setup()
-      const initialDraft = {
-        ...createAppUserAuthDraft(),
-        oauthEnabled: !canOAuth,
-        apiKeyEnabled: !canApiKey,
-      }
-      const onChange = vi.fn<(draft: AppUserAuthDraft) => void>()
-      render(
-        <ControlledHarness
-          initialDraft={initialDraft}
-          onChange={onChange}
-          canOAuth={canOAuth}
-          canApiKey={canApiKey}
-        />,
-      )
+  const renderNormalizedDraftHarness = ({
+    canOAuth,
+    canApiKey,
+  }: {
+    canOAuth: boolean
+    canApiKey: boolean
+  }) => {
+    const user = userEvent.setup()
+    const initialDraft = {
+      ...createAppUserAuthDraft(),
+      oauthEnabled: !canOAuth,
+      apiKeyEnabled: !canApiKey,
+    }
+    const onChange = vi.fn<(draft: AppUserAuthDraft) => void>()
+    render(
+      <ControlledHarness
+        initialDraft={initialDraft}
+        onChange={onChange}
+        canOAuth={canOAuth}
+        canApiKey={canApiKey}
+      />,
+    )
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(onChange).not.toHaveBeenCalled()
+    return { user, onChange }
+  }
 
-      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
-      expect(onChange).not.toHaveBeenCalled()
-      if (canOAuth) {
-        expect(screen.getByRole('heading', { name: 'plugin.auth.oauthClient' })).toBeVisible()
-        expect(screen.getByText('plugin.auth.appUser.oauthClientDescription')).toBeVisible()
-        expect(screen.queryByText('plugin.auth.appUser.setupClient')).not.toBeInTheDocument()
-        expect(
-          screen.getByRole('button', { name: 'plugin.auth.common.configureClient' }),
-        ).not.toHaveAccessibleDescription()
-        await saveCustomClient(user)
-        expect(
-          screen.getByRole('button', { name: 'plugin.auth.appUser.customClient' }),
-        ).toBeVisible()
-      } else if (canApiKey) {
-        expect(
-          screen.getByRole('heading', { name: 'plugin.auth.appUser.userAuthentication' }),
-        ).toBeVisible()
-        expect(screen.getByText('plugin.auth.connection.apiKey')).toBeVisible()
-        expect(screen.getByText('plugin.auth.common.required')).toBeVisible()
-        expect(screen.getByText('plugin.auth.appUser.apiKeyRequiredDescription')).toBeVisible()
-        expect(screen.queryByText('plugin.auth.appUser.setupClient')).not.toBeInTheDocument()
-      }
-      const description = screen.getByRole('textbox', {
-        name: 'plugin.auth.appUser.connectionDescription',
-      })
-      await user.type(description, 'Use your account')
-      expect(description).toHaveValue('Use your account')
-      expect(description).not.toHaveAttribute('aria-invalid', 'true')
-      expect(onChange).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          oauthEnabled: canOAuth,
-          apiKeyEnabled: canApiKey,
-          description: 'Use your account',
-        }),
-      )
-    },
-  )
+  const typeDescription = async (user: ReturnType<typeof userEvent.setup>) => {
+    const description = screen.getByRole('textbox', {
+      name: 'plugin.auth.appUser.connectionDescription',
+    })
+    await user.type(description, 'Use your account')
+    expect(description).toHaveValue('Use your account')
+    expect(description).not.toHaveAttribute('aria-invalid', 'true')
+  }
+
+  it('saves normalized method flags for API key only on the first edit', async () => {
+    const { user, onChange } = renderNormalizedDraftHarness({ canOAuth: false, canApiKey: true })
+    expect(
+      screen.getByRole('heading', { name: 'plugin.auth.appUser.userAuthentication' }),
+    ).toBeVisible()
+    expect(screen.getByText('plugin.auth.connection.apiKey')).toBeVisible()
+    expect(screen.getByText('plugin.auth.common.required')).toBeVisible()
+    expect(screen.getByText('plugin.auth.appUser.apiKeyRequiredDescription')).toBeVisible()
+    expect(screen.queryByText('plugin.auth.appUser.setupClient')).not.toBeInTheDocument()
+    await typeDescription(user)
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        oauthEnabled: false,
+        apiKeyEnabled: true,
+        description: 'Use your account',
+      }),
+    )
+  })
+
+  it('saves normalized method flags for OAuth only on the first edit', async () => {
+    const { user, onChange } = renderNormalizedDraftHarness({ canOAuth: true, canApiKey: false })
+    expect(screen.getByRole('heading', { name: 'plugin.auth.oauthClient' })).toBeVisible()
+    expect(screen.getByText('plugin.auth.appUser.oauthClientDescription')).toBeVisible()
+    expect(screen.queryByText('plugin.auth.appUser.setupClient')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'plugin.auth.common.configureClient' }),
+    ).not.toHaveAccessibleDescription()
+    await saveCustomClient(user)
+    expect(screen.getByRole('button', { name: 'plugin.auth.appUser.customClient' })).toBeVisible()
+    await typeDescription(user)
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        oauthEnabled: true,
+        apiKeyEnabled: false,
+        description: 'Use your account',
+      }),
+    )
+  })
+
+  it('saves normalized method flags for unsupported methods on the first edit', async () => {
+    const { user, onChange } = renderNormalizedDraftHarness({ canOAuth: false, canApiKey: false })
+    await typeDescription(user)
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        oauthEnabled: false,
+        apiKeyEnabled: false,
+        description: 'Use your account',
+      }),
+    )
+  })
 
   it('saves the shared custom client and retains its server configuration while OAuth is disabled', async () => {
     const user = userEvent.setup()

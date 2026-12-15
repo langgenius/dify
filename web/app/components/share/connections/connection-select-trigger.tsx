@@ -2,9 +2,9 @@
 
 import type { ComponentProps } from 'react'
 import type { DistributiveOmit } from '@/types/distributive'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import Badge from '@/app/components/base/badge'
 
 type Props = DistributiveOmit<ComponentProps<typeof Button>, 'children'> & {
   connectionName: string
@@ -49,19 +49,7 @@ export default function ConnectionSelectTrigger({
       >
         {connectionName}
       </span>
-      {methodLabel && (
-        <span id={methodId} className="shrink-0">
-          <Badge
-            as="span"
-            size="xs"
-            variant="dimm"
-            uppercase={false}
-            className="min-w-4.5 px-1.25 py-0.75 text-[10px] leading-3 font-medium"
-          >
-            {methodLabel}
-          </Badge>
-        </span>
-      )}
+      {methodLabel && <Badge id={methodId}>{methodLabel}</Badge>}
       <span
         className="i-ri-arrow-down-s-line size-4 shrink-0 text-text-quaternary"
         aria-hidden="true"

@@ -1,16 +1,17 @@
 import type { HotkeyRegistrationHandle } from '@tanstack/react-hotkeys'
+import type { MouseEvent, WheelEvent } from 'react'
 import { Dialog, DialogBackdrop, DialogPopup, DialogPortal } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { getHotkeyManager } from '@tanstack/react-hotkeys'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { downloadBlob } from '@/utils/download'
 
 type ImagePreviewProps = {
+  open?: boolean
   url: string
   title: string
   onCancel: () => void
@@ -30,6 +31,7 @@ const isBase64 = (str: string): boolean => {
 }
 
 const fetchImageAsPng = async (url: string): Promise<Blob> => {
+  // oxlint-disable-next-line no-restricted-globals -- Read arbitrary preview image URL or data URI bytes into a Blob for PNG clipboard conversion.
   const response = await fetch(url)
   if (!response.ok) throw new Error('Unable to load image')
   const blob = await response.blob()
@@ -84,6 +86,7 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
 
   const downloadImage = async () => {
     try {
+      // oxlint-disable-next-line no-restricted-globals -- Read arbitrary preview image URL or data URI bytes into a Blob for browser download.
       const response = await fetch(isBase64(url) ? `data:image/png;base64,${url}` : url)
       if (!response.ok) throw new Error('Unable to load image')
       const data = await response.blob()
@@ -144,13 +147,13 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
     shareImage()
   }, [t, url])
 
-  const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
+  const handleWheel = useCallback((e: WheelEvent<HTMLDivElement>) => {
     if (e.deltaY < 0) zoomIn()
     else zoomOut()
   }, [])
 
   const handleMouseDown = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+    (e: MouseEvent<HTMLDivElement>) => {
       if (scale > 1) {
         setIsDragging(true)
         dragStartRef.current = { x: e.clientX - position.x, y: e.clientY - position.y }
@@ -160,7 +163,7 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
   )
 
   const handleMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+    (e: MouseEvent<HTMLDivElement>) => {
       if (isDragging && scale > 1) {
         const deltaX = e.clientX - dragStartRef.current.x
         const deltaY = e.clientY - dragStartRef.current.y
@@ -286,6 +289,7 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
         aria-label={title.trim() || t(($) => $['common.preview'], { ns: 'workflow' })}
         className="image-preview-container fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden bg-black/80 p-8"
       >
+        {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Pointer drag-pan canvas intentionally stays out of Tab order while toolbar IconButtons expose keyboard zoom and view controls. */}
         <div
           data-testid="image-preview-container"
           tabIndex={-1}
@@ -350,17 +354,29 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
   )
 }
 
-function ImagePreview(props: ImagePreviewProps) {
+function ImagePreview({ open = true, url, title, onCancel, onPrev, onNext }: ImagePreviewProps) {
+  const [retained, setRetained] = useState({ url, title })
+  if (open && url && (url !== retained.url || title !== retained.title)) setRetained({ url, title })
+
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onCancel()
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onCancel()
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setRetained({ url: '', title: '' })
       }}
       disablePointerDismissal
     >
       <DialogPortal>
-        <ImagePreviewContent {...props} />
+        <ImagePreviewContent
+          url={url || retained.url}
+          title={url ? title : retained.title}
+          onCancel={onCancel}
+          onPrev={onPrev}
+          onNext={onNext}
+        />
       </DialogPortal>
     </Dialog>
   )

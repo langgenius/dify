@@ -10,7 +10,6 @@ import { Fragment, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAppIdFromPathname } from '@/app/components/app/app-detail-route'
-import { getCloudSandboxPlanState } from '@/app/components/app/log/cloud-sandbox-retention'
 import {
   getInitialChatLogListQueryOptions,
   getInitialCompletionLogListQueryOptions,
@@ -22,7 +21,9 @@ import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { APP_PAGE_LIMIT } from '@/config'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { getCloudSandboxPlanState } from '@/features/logs/filters/cloud-sandbox-retention'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { usePathname } from '@/next/navigation'
@@ -132,7 +133,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
   )
   const isEvaluationVisible = workspaceFeatures?.isEvaluationVisible ?? false
   const currentUserId = profileQuery.data?.profile.id
-  const userTimezone = profileQuery.data?.profile.timezone ?? undefined
+  const userTimezone = useDisplayTimezone()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const isRbacEnabled = systemFeatures?.rbac_enabled
   const appDetail = detailQuery.data
@@ -176,8 +177,6 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
               href: `/app/${resolvedAppId}/evaluation`,
               icon: 'i-ri-flask-line',
               selectedIcon: 'i-ri-flask-fill',
-              disabled: !appDetail.workflow,
-              disabledReason: t(($) => $.unavailableUntilPublished, { ns: 'evaluation' }),
             },
           ]
         : []),
@@ -273,7 +272,6 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
       case 'evaluation': {
         if (
           appDetail.mode !== 'workflow' ||
-          !appDetail.workflow ||
           !appACLCapabilities.canViewLayout ||
           !workspaceFeatures?.evaluationEnabled
         )
@@ -289,11 +287,13 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
           }),
         )
         if (isWorkflowApp) {
-          prefetch(
-            consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
-              input: { params: { app_id: resolvedAppId } },
-            }),
-          )
+          if (systemFeatures.deployment_edition === 'ENTERPRISE') {
+            prefetch(
+              consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
+                input: { params: { app_id: resolvedAppId } },
+              }),
+            )
+          }
           const workspaceSummary = queryClient.getQueryData(
             consoleQuery.workspaces.current.summary.get.queryKey(),
           )
@@ -331,7 +331,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
         return
       }
       case 'logs': {
-        if (!appACLCapabilities.canAccessLogAndAnnotation) return
+        if (!appACLCapabilities.canAccessLogAndAnnotation || !userTimezone) return
         if (appDetail.mode === 'workflow') {
           prefetch(
             getInitialWorkflowLogListQueryOptions({
@@ -347,6 +347,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
             getInitialChatLogListQueryOptions({
               appId: resolvedAppId,
               planState,
+              timezone: userTimezone,
             }),
           )
         } else {
@@ -354,6 +355,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
             getInitialCompletionLogListQueryOptions({
               appId: resolvedAppId,
               planState,
+              timezone: userTimezone,
             }),
           )
         }

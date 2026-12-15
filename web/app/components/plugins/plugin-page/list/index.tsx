@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { PluginDetail } from '../../types'
 import { useCallback, useRef } from 'react'
 import PluginItem from '../../plugin-item'
@@ -45,14 +45,14 @@ type IPluginListProps = {
   pluginList: PluginDetail[]
 }
 
-const PluginList: FC<IPluginListProps> = ({
+const PluginList = ({
   canDeletePlugin = true,
   canUpdatePlugin = true,
   children,
   firstPluginTarget,
   onDeletePlugin,
   pluginList,
-}) => {
+}: IPluginListProps) => {
   return (
     <div className="pb-3">
       <div className="grid w-full grid-cols-1 gap-3 lg:grid-cols-2">

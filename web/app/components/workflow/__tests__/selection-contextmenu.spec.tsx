@@ -1,26 +1,23 @@
+import type { Ref } from 'react'
 import type { Edge, Node } from '../types'
 import { ContextMenu } from '@langgenius/dify-ui/context-menu'
 import { detectPlatform } from '@tanstack/react-hotkeys'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useEffect } from 'react'
-import { useEdges, useNodes } from 'reactflow'
+import { createRef, useImperativeHandle } from 'react'
+import { useStoreApi } from 'reactflow'
 import { PipelineInputVarType } from '@/models/pipeline'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
-import { fullWorkflowAccessControl } from '../hooks-store'
+import { fullWorkflowAccessControl } from '../hooks-store/store'
 import { SelectionContextmenu } from '../selection-contextmenu'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import { BlockEnum } from '../types'
-import { useWorkflowHistoryStore } from '../workflow-history-store'
 import { CanvasNodesCatalogProbe } from './canvas-nodes-catalog-probe'
 import { createEdge, createNode } from './fixtures'
 import { renderWorkflowFlowComponent } from './workflow-test-env'
 
-let latestNodes: Node[] = []
-let latestEdges: Edge[] = []
-let latestHistoryEvent: string | undefined
 const mockWorkspacePermissionKeys = vi.hoisted(() => ({
   value: ['snippets.create_and_modify'] as string[],
 }))
@@ -48,27 +45,14 @@ vi.mock('@/app/components/snippets/create-snippet-dialog', () => ({
     ) : null,
 }))
 
-const RuntimeProbe = () => {
-  latestNodes = useNodes() as Node[]
-  latestEdges = useEdges() as Edge[]
-  const { store } = useWorkflowHistoryStore()
-
-  useEffect(() => {
-    latestHistoryEvent = store.getState().workflowHistoryEvent
-    return store.subscribe((state) => {
-      latestHistoryEvent = state.workflowHistoryEvent
-    })
-  }, [store])
-
-  return null
-}
-
 const hooksStoreProps = {
   accessControl: fullWorkflowAccessControl,
   doSyncWorkflowDraft: vi.fn().mockResolvedValue(undefined),
 }
 
-const SelectionMenuHarness = () => {
+const SelectionMenuHarness = ({ flowRef }: { flowRef: Ref<ReturnType<typeof useStoreApi>> }) => {
+  const flow = useStoreApi()
+  useImperativeHandle(flowRef, () => flow, [flow])
   const workflowStore = useWorkflowStore()
 
   return (
@@ -85,10 +69,6 @@ const renderSelectionMenu = (options?: {
   edges?: Edge[]
   initialStoreState?: Record<string, unknown>
 }) => {
-  latestNodes = []
-  latestEdges = []
-  latestHistoryEvent = undefined
-
   const nodes = options?.nodes ?? []
   const edges = options?.edges ?? []
 
@@ -104,11 +84,11 @@ const renderSelectionMenu = (options?: {
     mcpTools: [],
   })
 
-  return renderWorkflowFlowComponent(
+  const flowRef = createRef<ReturnType<typeof useStoreApi>>()
+  const rendered = renderWorkflowFlowComponent(
     <div id="workflow-container" style={{ width: 800, height: 600 }}>
-      <RuntimeProbe />
       <CanvasNodesCatalogProbe />
-      <SelectionMenuHarness />
+      <SelectionMenuHarness flowRef={flowRef} />
     </div>,
     {
       nodes,
@@ -120,13 +100,16 @@ const renderSelectionMenu = (options?: {
       reactFlowProps: { fitView: false },
     },
   )
+  const flow = flowRef.current!
+  return {
+    ...rendered,
+    getNodes: (): Node[] => flow.getState().getNodes(),
+    getEdges: (): Edge[] => flow.getState().edges,
+  }
 }
 
 describe('SelectionContextmenu', () => {
   beforeEach(() => {
-    latestNodes = []
-    latestEdges = []
-    latestHistoryEvent = undefined
     mockWorkspacePermissionKeys.value = ['snippets.create_and_modify']
   })
 
@@ -153,18 +136,20 @@ describe('SelectionContextmenu', () => {
 
   const expectGraphAction = async (
     action: 'copy' | 'duplicate' | 'delete',
-    store: ReturnType<typeof renderSelectionMenu>['store'],
+    { store, getNodes, getEdges }: ReturnType<typeof renderSelectionMenu>,
   ) => {
     if (action === 'copy') {
       expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(['n1', 'n2'])
       expect(store.getState().clipboardEdges.map((edge) => edge.id)).toEqual(['n1-n2'])
-      expect(latestNodes).toHaveLength(2)
-      expect(latestEdges).toHaveLength(1)
+      expect(getNodes()).toHaveLength(2)
+      expect(getEdges()).toHaveLength(1)
       return
     }
 
     if (action === 'duplicate') {
-      await waitFor(() => expect(latestNodes).toHaveLength(4))
+      await waitFor(() => expect(getNodes()).toHaveLength(4))
+      const latestNodes = getNodes()
+      const latestEdges = getEdges()
       expect(latestEdges).toHaveLength(2)
       expect(latestNodes.map((node) => node.id)).toEqual(expect.arrayContaining(['n1', 'n2']))
       expect(latestEdges).toEqual(
@@ -186,8 +171,8 @@ describe('SelectionContextmenu', () => {
       return
     }
 
-    await waitFor(() => expect(latestNodes).toHaveLength(0))
-    expect(latestEdges).toHaveLength(0)
+    await waitFor(() => expect(getNodes()).toHaveLength(0))
+    expect(getEdges()).toHaveLength(0)
   }
 
   it.each([
@@ -197,7 +182,7 @@ describe('SelectionContextmenu', () => {
   ])('runs $key on the selected graph and closes the menu', async ({ key, action }) => {
     const user = userEvent.setup()
     const graph = createSelectedGraph()
-    const { store } = renderSelectionMenu({
+    const menu = renderSelectionMenu({
       ...graph,
       initialStoreState: { contextMenuTarget: { type: 'selection' } },
     })
@@ -207,7 +192,7 @@ describe('SelectionContextmenu', () => {
 
     await user.keyboard(key.length === 1 ? `{${mod}>}${key}{/${mod}}` : `{${key}}`)
 
-    await expectGraphAction(action, store)
+    await expectGraphAction(action, menu)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
@@ -224,15 +209,15 @@ describe('SelectionContextmenu', () => {
   ])('runs the $action menu item on the selected graph', async ({ name, action }) => {
     const user = userEvent.setup()
     const graph = createSelectedGraph()
-    const { store } = renderSelectionMenu({
+    const menu = renderSelectionMenu({
       ...graph,
       initialStoreState: { contextMenuTarget: { type: 'selection' } },
     })
 
     await user.click(await screen.findByRole('menuitem', { name }))
 
-    await expectGraphAction(action, store)
-    expect(store.getState().contextMenuTarget).toBeUndefined()
+    await expectGraphAction(action, menu)
+    expect(menu.store.getState().contextMenuTarget).toBeUndefined()
   })
 
   it('should open create snippet dialog with selected graph from the top menu item', async () => {
@@ -406,7 +391,7 @@ describe('SelectionContextmenu', () => {
       createNode({ id: 'n2', selected: true, position: { x: 140, y: 90 }, width: 60, height: 30 }),
     ]
 
-    const { store } = renderSelectionMenu({
+    const { store, getNodes } = renderSelectionMenu({
       nodes,
       edges: [createEdge({ source: 'n1', target: 'n2' })],
       initialStoreState: {
@@ -421,8 +406,8 @@ describe('SelectionContextmenu', () => {
 
     await user.click(screen.getByRole('menuitem', { name: /operator.alignLeft/ }))
 
-    expect(latestNodes.find((node) => node.id === 'n1')?.position.x).toBe(20)
-    expect(latestNodes.find((node) => node.id === 'n2')?.position.x).toBe(20)
+    expect(getNodes().find((node) => node.id === 'n1')?.position.x).toBe(20)
+    expect(getNodes().find((node) => node.id === 'n2')?.position.x).toBe(20)
     expect(store.getState().contextMenuTarget).toBeUndefined()
     expect(store.getState().helpLineHorizontal).toBeUndefined()
     expect(store.getState().helpLineVertical).toBeUndefined()
@@ -432,7 +417,9 @@ describe('SelectionContextmenu', () => {
     })
 
     expect(hooksStoreProps.doSyncWorkflowDraft).toHaveBeenCalled()
-    await waitFor(() => expect(latestHistoryEvent).toBe('NodeDragStop'))
+    await waitFor(() =>
+      expect(store.getState().workflowHistory.workflowHistoryEvent).toBe('NodeDragStop'),
+    )
   })
 
   it('should distribute selected nodes horizontally', async () => {
@@ -443,7 +430,7 @@ describe('SelectionContextmenu', () => {
       createNode({ id: 'n3', selected: true, position: { x: 300, y: 30 }, width: 20, height: 20 }),
     ]
 
-    const { store } = renderSelectionMenu({
+    const { store, getNodes } = renderSelectionMenu({
       nodes,
     })
 
@@ -453,7 +440,7 @@ describe('SelectionContextmenu', () => {
 
     await user.click(screen.getByRole('menuitem', { name: /operator.distributeHorizontal/ }))
 
-    expect(latestNodes.find((node) => node.id === 'n2')?.position.x).toBe(150)
+    expect(getNodes().find((node) => node.id === 'n2')?.position.x).toBe(150)
   })
 
   it('should ignore child nodes when the selected container is aligned', async () => {
@@ -483,7 +470,7 @@ describe('SelectionContextmenu', () => {
       }),
     ]
 
-    const { store } = renderSelectionMenu({
+    const { store, getNodes } = renderSelectionMenu({
       nodes,
     })
 
@@ -493,9 +480,9 @@ describe('SelectionContextmenu', () => {
 
     await user.click(screen.getByRole('menuitem', { name: /operator.alignLeft/ }))
 
-    expect(latestNodes.find((node) => node.id === 'container')?.position.x).toBe(40)
-    expect(latestNodes.find((node) => node.id === 'other')?.position.x).toBe(40)
-    expect(latestNodes.find((node) => node.id === 'child')?.position.x).toBe(210)
+    expect(getNodes().find((node) => node.id === 'container')?.position.x).toBe(40)
+    expect(getNodes().find((node) => node.id === 'other')?.position.x).toBe(40)
+    expect(getNodes().find((node) => node.id === 'child')?.position.x).toBe(210)
   })
 
   it('should cancel when align bounds cannot be resolved', async () => {
@@ -505,7 +492,7 @@ describe('SelectionContextmenu', () => {
       createNode({ id: 'n2', selected: true, position: { x: 80, y: 20 } }),
     ]
 
-    const { store } = renderSelectionMenu({ nodes })
+    const { store, getNodes } = renderSelectionMenu({ nodes })
 
     act(() => {
       store.setState({ contextMenuTarget: { type: 'selection' } })
@@ -514,7 +501,7 @@ describe('SelectionContextmenu', () => {
     await user.click(screen.getByRole('menuitem', { name: /operator.alignLeft/ }))
 
     expect(store.getState().contextMenuTarget).toBeUndefined()
-    expect(latestNodes.map(({ id, position }) => ({ id, position }))).toEqual(
+    expect(getNodes().map(({ id, position }) => ({ id, position }))).toEqual(
       nodes.map(({ id, position }) => ({ id, position })),
     )
   })
@@ -526,7 +513,10 @@ describe('SelectionContextmenu', () => {
       createNode({ id: 'n2', selected: true, position: { x: 80, y: 20 }, width: 40, height: 20 }),
     ]
 
-    const { store } = renderSelectionMenu({ nodes, initialStoreState: { canvasReadOnly: true } })
+    const { store, getNodes } = renderSelectionMenu({
+      nodes,
+      initialStoreState: { canvasReadOnly: true },
+    })
 
     act(() => {
       store.setState({ contextMenuTarget: { type: 'selection' } })
@@ -535,8 +525,8 @@ describe('SelectionContextmenu', () => {
     await user.click(screen.getByRole('menuitem', { name: /operator.alignLeft/ }))
 
     expect(store.getState().contextMenuTarget).toBeUndefined()
-    expect(latestNodes.find((node) => node.id === 'n1')?.position.x).toBe(0)
-    expect(latestNodes.find((node) => node.id === 'n2')?.position.x).toBe(80)
+    expect(getNodes().find((node) => node.id === 'n1')?.position.x).toBe(0)
+    expect(getNodes().find((node) => node.id === 'n2')?.position.x).toBe(80)
   })
 
   it('should cancel when alignable nodes shrink to one item', async () => {
@@ -558,7 +548,7 @@ describe('SelectionContextmenu', () => {
       }),
     ]
 
-    const { store } = renderSelectionMenu({ nodes })
+    const { store, getNodes } = renderSelectionMenu({ nodes })
 
     act(() => {
       store.setState({ contextMenuTarget: { type: 'selection' } })
@@ -567,7 +557,7 @@ describe('SelectionContextmenu', () => {
     await user.click(screen.getByRole('menuitem', { name: /operator.alignLeft/ }))
 
     expect(store.getState().contextMenuTarget).toBeUndefined()
-    expect(latestNodes.find((node) => node.id === 'container')?.position.x).toBe(0)
-    expect(latestNodes.find((node) => node.id === 'child')?.position.x).toBe(80)
+    expect(getNodes().find((node) => node.id === 'container')?.position.x).toBe(0)
+    expect(getNodes().find((node) => node.id === 'child')?.position.x).toBe(80)
   })
 })

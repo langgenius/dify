@@ -150,6 +150,14 @@
     "mention": "{commenter_name} 님이 {app_name}에서 회원님을 언급했습니다.",
     "reply": "[link]{application_title} 열기[/link]를 눌러 댓글에 답글을 남기세요."
   },
+  "log_export_ready": {
+    "subject": "로그 내보내기가 완료되었습니다",
+    "logo_alt": "Dify 로고",
+    "ready": "로그를 CSV 파일로 다운로드할 수 있습니다.",
+    "app_ready": "‘{app_name}’의 로그를 CSV 파일로 다운로드할 수 있습니다.",
+    "button": "CSV 다운로드",
+    "expiration": "{expires_at}까지 다운로드할 수 있습니다."
+  },
   "document_clean_notify": {
     "subject": "Dify 지식 베이스 문서 자동 비활성화 알림",
     "logo_alt": "Dify 로고",

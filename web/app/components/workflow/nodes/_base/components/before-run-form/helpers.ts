@@ -7,11 +7,17 @@ import { TransferMethod } from '@/types/app'
 
 export type BeforeRunFormTranslator = TFunction<['appDebug', 'workflow']>
 
+function toPrimitiveString(value: unknown): string {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+    return String(value)
+  return ''
+}
+
 export function formatValue(value: unknown, type: InputVarType) {
   if (type === InputVarType.checkbox) return !!value
   if (value === undefined || value === null) return value
-  if (type === InputVarType.number) return Number.parseFloat(String(value))
-  if (type === InputVarType.json) return JSON.parse(String(value))
+  if (type === InputVarType.number) return Number.parseFloat(toPrimitiveString(value))
+  if (type === InputVarType.json) return JSON.parse(toPrimitiveString(value))
   if (type === InputVarType.contexts) return (value as string[]).map((item) => JSON.parse(item))
   if (type === InputVarType.multiFiles) return getProcessedFiles(value as FileEntity[])
 

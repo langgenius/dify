@@ -32,11 +32,11 @@ function createWrapper({
     return createElement(
       QueryClientTestProvider,
       { queryClient: client },
-      createElement(EditorResourceScope, { resource: editorResourceForTest(resource), children }),
+      createElement(EditorResourceScope, { resource: editorResourceForTest(resource) }, children),
     )
   }
   function EditorWrapper({ children }: { children: ReactNode }) {
-    const content = createElement(ResourceFixture, { children })
+    const content = createElement(ResourceFixture, undefined, children)
     return createElement(
       ConsoleWrapper,
       undefined,

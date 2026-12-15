@@ -67,7 +67,7 @@ describe('useAnnotationConfig', () => {
     act(() => result.current.setIsShowAnnotationConfigInit(true))
     expect(result.current.isShowAnnotationConfigInit).toBe(true)
     await act(async () => {
-      await result.current.handleEnableAnnotation(defaultConfig.embedding_model!)
+      await result.current.handleEnableAnnotation(defaultConfig.embedding_model)
     })
     expect(updateAnnotationStatus).toHaveBeenCalledWith({
       params: { app_id: 'test-app', action: 'enable' },
@@ -96,7 +96,7 @@ describe('useAnnotationConfig', () => {
     expect(updatedConfig.enabled).toBe(true)
     expect(updatedConfig.embedding_model.embedding_model_name).toBe('text-embedding-3-small')
     expect(updatedConfig.score_threshold).toBe(0.95)
-    await act(async () => result.current.handleDisableAnnotation(updatedConfig.embedding_model!))
+    await act(async () => result.current.handleDisableAnnotation(updatedConfig.embedding_model))
     expect(result.current.config.enabled).toBe(false)
   })
 

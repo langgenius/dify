@@ -56,6 +56,31 @@ it('names the owning app and filters existing tags without offering a case-only 
     .not.toBeInTheDocument()
 })
 
+it('summarizes Studio App tags that do not fit and reveals the selected tags on open', async () => {
+  const appTags: Tag[] = [...tags, { ...firstTag, id: 'tag-3', name: 'Documentation' }]
+  serverTags = appTags
+  await renderWithTags(
+    <div className="w-50">
+      <TagSelector targetId="target-1" type="app" value={appTags} contextLabel="Test App" />
+    </div>,
+    appTags,
+  )
+
+  const selector = page.getByRole('combobox', {
+    name: 'Frontend, Backend, Documentation: Test App',
+  })
+  await expect.element(selector.getByText('Backend', { exact: true })).toBeVisible()
+  await expect.element(selector.getByText('+1', { exact: true })).toBeVisible()
+  await expect.element(selector.getByText('Documentation', { exact: true })).not.toBeVisible()
+
+  await selector.click()
+  for (const { name } of appTags) {
+    await expect
+      .element(page.getByRole('option', { name, exact: true }))
+      .toHaveAttribute('aria-selected', 'true')
+  }
+})
+
 it.each(['app', 'agent'] as const)(
   'keeps the %s tag options visible while the popup fades out',
   async (type) => {
@@ -197,7 +222,7 @@ it('shows one error toast when a new tag name crosses the length limit', async (
   await trigger().click()
   await search().fill('A'.repeat(51))
   const message = 'common.tag.nameTooLong:{"max":50}'
-  const notifications = page.getByRole('region', { name: 'Notifications' })
+  const notifications = page.getByRole('region', { name: 'common.toast.notifications' })
   await expect.element(notifications.getByRole('dialog', { name: message })).toBeVisible()
   await expect
     .element(page.getByRole('dialog', { name: 'Frontend: Test App' }).getByText(message))
@@ -268,76 +293,97 @@ it('does not offer to create the first tag when the Studio App catalog request f
     .not.toBeInTheDocument()
 })
 
-it.each(['before', 'after'] as const)(
-  'saves a new Agent tag alongside the draft when closing %s creation completes',
-  async (close) => {
-    const agentTag = { id: 'existing', name: 'Existing', type: 'agent' }
-    const newTag = { id: 'created', name: 'Research', type: 'agent' }
-    serverTags = [agentTag]
-    const creation = hold(fake.console.tags.post)
-    const binding = hold(fake.console.tagBindings.post)
-    await renderWithTags(
-      <>
-        <TagFilter type="agent" value={[]} onChange={vi.fn()} />
-        <TagSelector
-          type="agent"
-          targetId="agent-1"
-          value={[]}
-          requiresTargetEditPermission
-          canBindOrUnbindTags
-        />
-      </>,
-      serverTags,
-      ['agent.tag.manage'],
-    )
-    const addTags = page.getByRole('combobox', { name: 'common.tag.addTag' })
-    await addTags.click()
-    await page.getByRole('option', { name: 'Existing' }).click()
-    await search().fill('Research')
-    await page.getByRole('option', { name: /common\.tag\.create/ }).click()
-    await creation.arrived
-    expect(fake.console.tags.post).toHaveBeenCalledExactlyOnceWith({
-      body: { name: 'Research', type: 'agent' },
-    })
-    if (close === 'before') {
-      await userEvent.keyboard('{Escape}')
-      await expect.element(search()).not.toBeInTheDocument()
-      await expect.element(addTags).toHaveFocus()
-      await expect.element(addTags).toHaveAttribute('aria-disabled', 'true')
-      await userEvent.keyboard('{Enter}')
-      await expect.element(search()).not.toBeInTheDocument()
-    }
-    const catalogRefresh = hold(fake.console.tags.get)
-    serverTags = [newTag, agentTag]
-    creation.resolve(newTag)
-    if (close === 'after') {
-      await expect
-        .element(page.getByRole('option', { name: 'Research' }))
-        .toHaveAttribute('aria-selected', 'true')
-      expect(fake.console.tagBindings.post).not.toHaveBeenCalled()
-      await userEvent.keyboard('{Escape}')
-    }
-    await expect
-      .poll(() => fake.console.tagBindings.post.mock.calls)
-      .toEqual([
-        [{ body: { tag_ids: ['existing', 'created'], target_id: 'agent-1', type: 'agent' } }],
-      ])
-    expect(fake.console.tags.get).not.toHaveBeenCalled()
-    await expect.element(addTags).toHaveFocus()
-    await expect.element(addTags).toHaveAttribute('aria-disabled', 'true')
-    await userEvent.keyboard('{Enter}')
-    await expect.element(search()).not.toBeInTheDocument()
-    serverTags = serverTags.map((tag) => ({ ...tag, binding_count: '1' }))
-    binding.release()
-    await catalogRefresh.arrived
-    catalogRefresh.release()
-    await expect.element(addTags).not.toHaveAttribute('aria-disabled')
-    expect(fake.console.tags.get).toHaveBeenCalledExactlyOnceWith({ query: { type: 'agent' } })
-    await expect.element(addTags).toHaveFocus()
-    await userEvent.keyboard('{Enter}')
-    await expect.element(search()).toBeVisible()
-  },
-)
+async function startDraftAgentTagCreation() {
+  const agentTag = { id: 'existing', name: 'Existing', type: 'agent' }
+  const newTag = { id: 'created', name: 'Research', type: 'agent' }
+  serverTags = [agentTag]
+  const creation = hold(fake.console.tags.post)
+  const binding = hold(fake.console.tagBindings.post)
+  await renderWithTags(
+    <>
+      <TagFilter type="agent" value={[]} onChange={vi.fn()} />
+      <TagSelector
+        type="agent"
+        targetId="agent-1"
+        value={[]}
+        requiresTargetEditPermission
+        canBindOrUnbindTags
+      />
+    </>,
+    serverTags,
+    ['agent.tag.manage'],
+  )
+  const addTags = page.getByRole('combobox', { name: 'common.tag.addTag' })
+  await addTags.click()
+  await page.getByRole('option', { name: 'Existing' }).click()
+  await search().fill('Research')
+  await page.getByRole('option', { name: /common\.tag\.create/ }).click()
+  await creation.arrived
+  expect(fake.console.tags.post).toHaveBeenCalledExactlyOnceWith({
+    body: { name: 'Research', type: 'agent' },
+  })
+  return {
+    addTags,
+    binding,
+    resolveCreation: () => {
+      const catalogRefresh = hold(fake.console.tags.get)
+      serverTags = [newTag, agentTag]
+      creation.resolve(newTag)
+      return catalogRefresh
+    },
+  }
+}
+
+async function finishDraftTagCreation(
+  addTags: ReturnType<typeof page.getByRole>,
+  binding: ReturnType<typeof hold>,
+  catalogRefresh: ReturnType<typeof hold>,
+) {
+  await expect
+    .poll(() => fake.console.tagBindings.post.mock.calls)
+    .toEqual([
+      [{ body: { tag_ids: ['existing', 'created'], target_id: 'agent-1', type: 'agent' } }],
+    ])
+  expect(fake.console.tags.get).not.toHaveBeenCalled()
+  await expect.element(addTags).toHaveFocus()
+  await expect.element(addTags).toHaveAttribute('aria-disabled', 'true')
+  await userEvent.keyboard('{Enter}')
+  await expect.element(search()).not.toBeInTheDocument()
+  serverTags = serverTags.map((tag) => ({ ...tag, binding_count: '1' }))
+  binding.release()
+  await catalogRefresh.arrived
+  catalogRefresh.release()
+  await expect.element(addTags).not.toHaveAttribute('aria-disabled')
+  expect(fake.console.tags.get).toHaveBeenCalledExactlyOnceWith({ query: { type: 'agent' } })
+  await expect.element(addTags).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(search()).toBeVisible()
+}
+
+it('saves a new Agent tag alongside the draft when closing before creation completes', async () => {
+  const { addTags, binding, resolveCreation } = await startDraftAgentTagCreation()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(search()).not.toBeInTheDocument()
+  await expect.element(addTags).toHaveFocus()
+  await expect.element(addTags).toHaveAttribute('aria-disabled', 'true')
+  await userEvent.keyboard('{Enter}')
+  await expect.element(search()).not.toBeInTheDocument()
+
+  const catalogRefresh = resolveCreation()
+  await finishDraftTagCreation(addTags, binding, catalogRefresh)
+})
+
+it('saves a new Agent tag alongside the draft when closing after creation completes', async () => {
+  const { addTags, binding, resolveCreation } = await startDraftAgentTagCreation()
+  const catalogRefresh = resolveCreation()
+  await expect
+    .element(page.getByRole('option', { name: 'Research' }))
+    .toHaveAttribute('aria-selected', 'true')
+  expect(fake.console.tagBindings.post).not.toHaveBeenCalled()
+  await userEvent.keyboard('{Escape}')
+
+  await finishDraftTagCreation(addTags, binding, catalogRefresh)
+})
 
 it('refreshes the Agent tag catalog when the new tag is deselected before saving', async () => {
   const newTag = { id: 'created', name: 'Research', type: 'agent' }

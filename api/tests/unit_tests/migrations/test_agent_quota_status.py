@@ -47,9 +47,10 @@ def _load_migration() -> ModuleType:
     return module
 
 
-def test_revision_is_sole_head_after_run_recency_revision() -> None:
+def test_revision_follows_run_recency_and_reaches_single_head() -> None:
     scripts = ScriptDirectory(str(API / "migrations"))
-    assert scripts.get_heads() == [REVISION]
+    assert len(scripts.get_heads()) == 1
+    assert REVISION in {revision.revision for revision in scripts.walk_revisions()}
     current = scripts.get_revision(REVISION)
     assert current is not None
     assert current.down_revision == PARENT_REVISION

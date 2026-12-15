@@ -1,7 +1,7 @@
 import dataclasses
 import json
 import logging
-from collections.abc import Mapping, Sequence, Set
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from enum import StrEnum
@@ -40,10 +40,9 @@ from graphon.variables.segments import (
 )
 from graphon.variables.types import SegmentType
 from graphon.variables.utils import dumps_with_segments
-from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 from models import Account, App, Conversation
-from models.enums import ConversationFromSource, ConversationStatus, DraftVariableType, InvokeFrom
+from models.enums import ConversationFromSource, ConversationStatus, InvokeFrom
 from models.utils.file_input_compat import (
     build_file_from_stored_mapping,
     resolve_upload_file_ids_from_serialized_file_value,
@@ -55,7 +54,6 @@ from models.workflow import (
     is_system_variable_editable,
 )
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
-from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.entities.upload_file import FileUploadActor
 from services.file_reference_parser import trusted_upload_file_ids
 from services.file_service import UploadFileCreator
@@ -65,27 +63,9 @@ logger = logging.getLogger(__name__)
 
 
 @dataclasses.dataclass(frozen=True)
-class WorkflowDraftVariableList:
-    variables: list[WorkflowDraftVariable]
-    total: int | None = None
-
-
-@dataclasses.dataclass(frozen=True)
 class DraftVarFileDeletion:
     draft_var_id: str
     draft_var_file_id: str
-
-
-class WorkflowDraftVariableError(Exception):
-    pass
-
-
-class VariableResetError(WorkflowDraftVariableError):
-    pass
-
-
-class UpdateNotSupportedError(WorkflowDraftVariableError):
-    pass
 
 
 class DraftVarLoader(VariableLoader):
@@ -219,31 +199,11 @@ class WorkflowDraftVariableService:
     _session: Session
 
     def __init__(self, session: Session):
-        """
-        Initialize the WorkflowDraftVariableService with a SQLAlchemy session.
+        """Runtime-side draft variable operations on a session owned by the caller.
 
-        Args:
-            session (Session): The SQLAlchemy session used to execute database queries.
-            The provided session must be bound to an `Engine` object, not a specific `Connection`.
-
-        Raises:
-            AssertionError: If the provided session is not bound to an `Engine` object.
+        The console inspector's use cases live in ``services.workflow.draft_variables``.
         """
         self._session = session
-        engine = session.get_bind()
-        # Ensure the session is bound to a engine.
-        assert isinstance(engine, Engine)
-        session_maker = sessionmaker(bind=engine, expire_on_commit=False)
-        self._api_node_execution_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
-            session_maker
-        )
-
-    def get_variable(self, variable_id: str) -> WorkflowDraftVariable | None:
-        return self._session.scalar(
-            select(WorkflowDraftVariable)
-            .options(orm.selectinload(WorkflowDraftVariable.variable_file))
-            .where(WorkflowDraftVariable.id == variable_id)
-        )
 
     def get_draft_variables_by_selectors(
         self,
@@ -286,75 +246,6 @@ class WorkflowDraftVariableService:
             )
         )
 
-    def list_variables_without_values(
-        self,
-        app_id: str,
-        page: int,
-        limit: int,
-        user_id: str,
-        *,
-        exclude_node_ids: Set[str] | None = None,
-    ) -> WorkflowDraftVariableList:
-        criteria = [
-            WorkflowDraftVariable.app_id == app_id,
-            WorkflowDraftVariable.user_id == user_id,
-        ]
-        if exclude_node_ids:
-            criteria.append(WorkflowDraftVariable.node_id.notin_(list(exclude_node_ids)))
-        total = None
-        base_stmt = select(WorkflowDraftVariable).where(*criteria)
-        if page == 1:
-            from sqlalchemy import func as sa_func
-
-            total = self._session.scalar(select(sa_func.count()).select_from(base_stmt.subquery()))
-        variables = list(
-            self._session.scalars(
-                # Do not load the `value` field
-                base_stmt.options(
-                    orm.defer(WorkflowDraftVariable.value, raiseload=True),
-                )
-                .order_by(WorkflowDraftVariable.created_at.desc())
-                .limit(limit)
-                .offset((page - 1) * limit)
-            )
-        )
-
-        return WorkflowDraftVariableList(variables=variables, total=total)
-
-    def _list_node_variables(self, app_id: str, node_id: str, user_id: str) -> WorkflowDraftVariableList:
-        criteria = [
-            WorkflowDraftVariable.app_id == app_id,
-            WorkflowDraftVariable.node_id == node_id,
-            WorkflowDraftVariable.user_id == user_id,
-        ]
-        variables = list(
-            self._session.scalars(
-                select(WorkflowDraftVariable)
-                .options(orm.selectinload(WorkflowDraftVariable.variable_file))
-                .where(*criteria)
-                .order_by(WorkflowDraftVariable.created_at.desc())
-            )
-        )
-        return WorkflowDraftVariableList(variables=variables)
-
-    def list_node_variables(self, app_id: str, node_id: str, user_id: str) -> WorkflowDraftVariableList:
-        return self._list_node_variables(app_id, node_id, user_id=user_id)
-
-    def list_conversation_variables(self, app_id: str, user_id: str) -> WorkflowDraftVariableList:
-        return self._list_node_variables(app_id, CONVERSATION_VARIABLE_NODE_ID, user_id=user_id)
-
-    def list_system_variables(self, app_id: str, user_id: str) -> WorkflowDraftVariableList:
-        return self._list_node_variables(app_id, SYSTEM_VARIABLE_NODE_ID, user_id=user_id)
-
-    def get_conversation_variable(self, app_id: str, name: str, user_id: str) -> WorkflowDraftVariable | None:
-        return self._get_variable(app_id=app_id, node_id=CONVERSATION_VARIABLE_NODE_ID, name=name, user_id=user_id)
-
-    def get_system_variable(self, app_id: str, name: str, user_id: str) -> WorkflowDraftVariable | None:
-        return self._get_variable(app_id=app_id, node_id=SYSTEM_VARIABLE_NODE_ID, name=name, user_id=user_id)
-
-    def get_node_variable(self, app_id: str, node_id: str, name: str, user_id: str) -> WorkflowDraftVariable | None:
-        return self._get_variable(app_id, node_id, name, user_id=user_id)
-
     def _get_variable(self, app_id: str, node_id: str, name: str, user_id: str) -> WorkflowDraftVariable | None:
         return self._session.scalar(
             select(WorkflowDraftVariable)
@@ -365,230 +256,6 @@ class WorkflowDraftVariableService:
                 WorkflowDraftVariable.name == name,
                 WorkflowDraftVariable.user_id == user_id,
             )
-        )
-
-    def update_variable(
-        self,
-        variable: WorkflowDraftVariable,
-        name: str | None = None,
-        value: Segment | None = None,
-    ) -> WorkflowDraftVariable:
-        variable = self._lock_variable_for_update(variable)
-        previous_value_type = variable.value_type
-        previous_value = variable.value
-        if not variable.editable:
-            raise UpdateNotSupportedError(f"variable not support updating, id={variable.id}")
-        if name is not None:
-            variable.set_name(name)
-        if value is not None:
-            variable.set_value(value)
-        variable.last_edited_at = naive_utc_now()
-        self._session.flush()
-        self._lock_new_variable_upload_files(
-            variable,
-            previous_value_type=previous_value_type,
-            previous_value=previous_value,
-        )
-        return variable
-
-    def _lock_variable_for_update(self, variable: WorkflowDraftVariable) -> WorkflowDraftVariable:
-        locked = self._session.scalar(
-            select(WorkflowDraftVariable)
-            .where(WorkflowDraftVariable.id == variable.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-        if locked is None:
-            raise WorkflowDraftVariableError(f"draft variable not found, id={variable.id}")
-        return locked
-
-    def _lock_new_variable_upload_files(
-        self,
-        variable: WorkflowDraftVariable,
-        *,
-        previous_value_type: object,
-        previous_value: object,
-    ) -> None:
-        previous_ids = set(
-            resolve_upload_file_ids_from_serialized_file_value(
-                value_type=previous_value_type,
-                value=previous_value,
-            )
-        )
-        current_ids = set(
-            resolve_upload_file_ids_from_serialized_file_value(
-                value_type=variable.value_type,
-                value=variable.value,
-            )
-        )
-        introduced_ids = current_ids - previous_ids
-        if not introduced_ids:
-            return
-        app = self._session.get(App, variable.app_id)
-        if app is None:
-            raise WorkflowDraftVariableError(f"draft variable app not found, app_id={variable.app_id}")
-        lock_and_validate_owned_upload_files_in_session(
-            self._session,
-            tenant_id=app.tenant_id,
-            upload_file_ids=tuple(sorted(introduced_ids)),
-        )
-
-    def _reset_conv_var(self, workflow: Workflow, variable: WorkflowDraftVariable) -> WorkflowDraftVariable | None:
-        variable = self._lock_variable_for_update(variable)
-        previous_value_type = variable.value_type
-        previous_value = variable.value
-        conv_var_by_name = {i.name: i for i in workflow.conversation_variables}
-        conv_var = conv_var_by_name.get(variable.name)
-
-        if conv_var is None:
-            self.delete_variable(variable)
-            self._session.flush()
-            logger.warning(
-                "Conversation variable not found for draft variable, id=%s, name=%s", variable.id, variable.name
-            )
-            return None
-
-        variable.set_value(conv_var)
-        variable.last_edited_at = None
-        self._session.add(variable)
-        self._session.flush()
-        self._lock_new_variable_upload_files(
-            variable,
-            previous_value_type=previous_value_type,
-            previous_value=previous_value,
-        )
-        return variable
-
-    def _reset_node_var_or_sys_var(
-        self, workflow: Workflow, variable: WorkflowDraftVariable
-    ) -> WorkflowDraftVariable | None:
-        variable = self._lock_variable_for_update(variable)
-        previous_value_type = variable.value_type
-        previous_value = variable.value
-        # If a variable does not allow updating, it makes no sense to reset it.
-        if not variable.editable:
-            return variable
-        # No execution record for this variable, delete the variable instead.
-        if variable.node_execution_id is None:
-            self.delete_variable(variable)
-            self._session.flush()
-            logger.warning("draft variable has no node_execution_id, id=%s, name=%s", variable.id, variable.name)
-            return None
-
-        node_exec = self._api_node_execution_repo.get_execution_by_id(variable.node_execution_id)
-        if node_exec is None:
-            logger.warning(
-                "Node execution not found for draft variable, id=%s, name=%s, node_execution_id=%s",
-                variable.id,
-                variable.name,
-                variable.node_execution_id,
-            )
-            self.delete_variable(variable)
-            self._session.flush()
-            return None
-
-        outputs_dict = node_exec.load_full_outputs(self._session, storage) or {}
-        # a sentinel value used to check the absent of the output variable key.
-        absent = object()
-
-        if variable.get_variable_type() == DraftVariableType.NODE:
-            # Get node type for proper value extraction
-            node_config = workflow.get_node_config_by_id(variable.node_id)
-            node_type = workflow.get_node_type_from_node_config(node_config)
-
-            # Note: Based on the implementation in `_build_from_variable_assigner_mapping`,
-            # VariableAssignerNode (both v1 and v2) can only create conversation draft variables.
-            # For consistency, we should simply return when processing VARIABLE_ASSIGNER nodes.
-            #
-            # This implementation must remain synchronized with the `_build_from_variable_assigner_mapping`
-            # and `save` methods.
-            if node_type == BuiltinNodeTypes.VARIABLE_ASSIGNER:
-                return variable
-            output_value = outputs_dict.get(variable.name, absent)
-        else:
-            output_value = outputs_dict.get(f"sys.{variable.name}", absent)
-
-        # We cannot use `is None` to check the existence of an output variable here as
-        # the value of the output may be `None`.
-        if output_value is absent:
-            # If variable not found in execution data, delete the variable
-            self.delete_variable(variable)
-            self._session.flush()
-            return None
-        value_seg = WorkflowDraftVariable.build_segment_with_type(variable.value_type, output_value)
-        # Extract variable value using unified logic
-        variable.set_value(value_seg)
-        variable.last_edited_at = None  # Reset to indicate this is a reset operation
-        self._session.flush()
-        self._lock_new_variable_upload_files(
-            variable,
-            previous_value_type=previous_value_type,
-            previous_value=previous_value,
-        )
-        return variable
-
-    def reset_variable(self, workflow: Workflow, variable: WorkflowDraftVariable) -> WorkflowDraftVariable | None:
-        variable_type = variable.get_variable_type()
-        if variable_type == DraftVariableType.SYS and not is_system_variable_editable(variable.name):
-            raise VariableResetError(f"cannot reset system variable, variable_id={variable.id}")
-        if variable_type == DraftVariableType.CONVERSATION:
-            return self._reset_conv_var(workflow, variable)
-        else:
-            return self._reset_node_var_or_sys_var(workflow, variable)
-
-    def delete_variable(self, variable: WorkflowDraftVariable):
-        if not variable.is_truncated():
-            self._session.delete(variable)
-            return
-
-        variable_query = (
-            select(WorkflowDraftVariable)
-            .options(
-                orm.selectinload(WorkflowDraftVariable.variable_file).selectinload(
-                    WorkflowDraftVariableFile.upload_file
-                ),
-            )
-            .where(WorkflowDraftVariable.id == variable.id)
-        )
-        variable_reloaded = self._session.execute(variable_query).scalars().first()
-        if variable_reloaded is None:
-            logger.warning("Associated WorkflowDraftVariable not found, draft_var_id=%s", variable.id)
-            self._session.delete(variable)
-            return
-        variable_file = variable_reloaded.variable_file
-        if variable_file is None:
-            logger.warning(
-                "Associated WorkflowDraftVariableFile not found, draft_var_id=%s, file_id=%s",
-                variable_reloaded.id,
-                variable_reloaded.file_id,
-            )
-            self._session.delete(variable)
-            return
-
-        upload_file = variable_file.upload_file
-        if upload_file is None:
-            logger.warning(
-                "Associated UploadFile not found, draft_var_id=%s, file_id=%s, upload_file_id=%s",
-                variable_reloaded.id,
-                variable_reloaded.file_id,
-                variable_file.upload_file_id,
-            )
-            self._session.delete(variable)
-            self._session.delete(variable_file)
-            return
-
-        storage.delete(upload_file.key)
-        self._session.delete(upload_file)
-        self._session.delete(variable)
-
-    def delete_user_workflow_variables(self, app_id: str, user_id: str):
-        self._session.execute(
-            delete(WorkflowDraftVariable)
-            .where(
-                WorkflowDraftVariable.app_id == app_id,
-                WorkflowDraftVariable.user_id == user_id,
-            )
-            .execution_options(synchronize_session=False)
         )
 
     def delete_app_workflow_variables(self, app_id: str):
@@ -629,20 +296,6 @@ class WorkflowDraftVariableService:
                 storage.delete(upload_file.key)
                 self._session.delete(upload_file)
                 self._session.delete(variable_file)
-
-    def delete_node_variables(self, app_id: str, node_id: str, user_id: str):
-        return self._delete_node_variables(app_id, node_id, user_id=user_id)
-
-    def _delete_node_variables(self, app_id: str, node_id: str, user_id: str):
-        self._session.execute(
-            delete(WorkflowDraftVariable)
-            .where(
-                WorkflowDraftVariable.app_id == app_id,
-                WorkflowDraftVariable.node_id == node_id,
-                WorkflowDraftVariable.user_id == user_id,
-            )
-            .execution_options(synchronize_session=False)
-        )
 
     def _get_conversation_id_from_draft_variable(self, app_id: str, user_id: str) -> str | None:
         draft_var = self._get_variable(

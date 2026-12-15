@@ -1,18 +1,16 @@
 'use client'
 
 import type { RelatedAppResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowRightUpLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import AppIcon from '@/app/components/base/app-icon'
 import Link from '@/next/link'
 
-type ILikedItemProps = Readonly<{
+type ILikedItemProps = {
   appStatus?: boolean
   detail: RelatedAppResponse
   compact: boolean
-}>
+}
 
 const appTypeMap: Partial<Record<RelatedAppResponse['mode'], string>> = {
   chat: 'Chatbot',
@@ -44,17 +42,20 @@ const LikedItem = ({ detail, compact }: ILikedItemProps) => {
       <div className="shrink-0 system-2xs-medium-uppercase text-text-tertiary group-hover/link-item:hidden">
         {appTypeMap[detail.mode]}
       </div>
-      <RiArrowRightUpLine className="hidden size-4 text-text-tertiary group-hover/link-item:block" />
+      <span
+        aria-hidden="true"
+        className="i-ri-arrow-right-up-line hidden size-4 text-text-tertiary group-hover/link-item:block"
+      />
     </Link>
   )
 }
 
-type Props = Readonly<{
+type Props = {
   relatedApps: RelatedAppResponse[]
   compact: boolean
-}>
+}
 
-const LinkedAppsPanel: FC<Props> = ({ relatedApps, compact }) => {
+const LinkedAppsPanel = ({ relatedApps, compact }: Props) => {
   return (
     <div className="w-[320px] rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg backdrop-blur-[5px]">
       {relatedApps.map((item, index) => (
@@ -63,4 +64,4 @@ const LinkedAppsPanel: FC<Props> = ({ relatedApps, compact }) => {
     </div>
   )
 }
-export default React.memo(LinkedAppsPanel)
+export default memo(LinkedAppsPanel)

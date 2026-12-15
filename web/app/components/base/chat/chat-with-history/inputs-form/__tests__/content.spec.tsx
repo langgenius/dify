@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { fileUpload } from '@/app/components/base/file-uploader/utils'
 import { InputVarType } from '@/app/components/workflow/types'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createChatConfigFixture, createChatFileFixture } from '@/test/fixtures/chat'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
@@ -44,7 +45,8 @@ function setup(options: Options = {}, showTip = false) {
     )
     const newInputsRef = useRef(newInputs)
     return (
-      <ChatWithHistoryContext.Provider
+      <ContextSelectorProvider
+        context={ChatWithHistoryContext}
         value={{
           ...defaults,
           ...options,
@@ -73,14 +75,14 @@ function setup(options: Options = {}, showTip = false) {
         <InputsFormContent showTip={showTip} />
         <output aria-label="Current conversation inputs">{JSON.stringify(currentInputs)}</output>
         <output aria-label="New conversation inputs">{JSON.stringify(newInputs)}</output>
-      </ChatWithHistoryContext.Provider>
+      </ContextSelectorProvider>
     )
   }
   return renderWithConsoleQuery(<Caller />)
 }
 const currentInputs = () =>
-  JSON.parse(screen.getByLabelText('Current conversation inputs').textContent!)
-const newInputs = () => JSON.parse(screen.getByLabelText('New conversation inputs').textContent!)
+  JSON.parse(screen.getByLabelText('Current conversation inputs').textContent)
+const newInputs = () => JSON.parse(screen.getByLabelText('New conversation inputs').textContent)
 
 beforeEach(() => {
   vi.mocked(fileUpload)

@@ -12,7 +12,7 @@ import type {
 import { useMemo } from 'react'
 import ReactFlow, { ReactFlowProvider } from 'reactflow'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
-import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store'
+import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store/store'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -44,13 +44,16 @@ const createPickerNode = (): Node<EndNodeType> => ({
   },
 })
 
+const EMPTY_ENVIRONMENT_VARIABLES: EnvironmentVariable[] = []
+const EMPTY_CONVERSATION_VARIABLES: ConversationVariable[] = []
+
 const PublishedGraphVariablePicker = ({
   className,
   resource,
   nodes,
   edges,
-  environmentVariables = [],
-  conversationVariables = [],
+  environmentVariables = EMPTY_ENVIRONMENT_VARIABLES,
+  conversationVariables = EMPTY_CONVERSATION_VARIABLES,
   placeholder,
   value,
   onChange,

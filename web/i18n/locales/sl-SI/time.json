@@ -8,6 +8,7 @@
   "operation.pickDate": "Izberi datum",
   "picker.chooseMonthAndYear": "Izberite mesec in leto",
   "picker.endDate": "Končni datum",
+  "picker.from": "Od",
   "picker.hour": "Ura",
   "picker.minute": "Minuta",
   "picker.month": "Mesec",
@@ -17,6 +18,7 @@
   "picker.required": "Izberite vrednost.",
   "picker.requiredLabel": "Obvezno",
   "picker.startDate": "Začetni datum",
+  "picker.to": "Do",
   "picker.unavailable": "Ta datum ali čas ni na voljo.",
   "picker.year": "Leto",
   "title.pickTime": "Izberi čas"

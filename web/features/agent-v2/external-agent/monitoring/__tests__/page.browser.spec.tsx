@@ -42,26 +42,43 @@ function api() {
   }
 }
 
-async function setup({
-  waitForHeading = true,
-  ...options
-}: {
-  role?: 'owner' | 'normal'
-  timezone?: string
-  seedWorkspace?: boolean
-  waitForHeading?: boolean
-} = {}) {
+async function mountMonitoring(
+  options: {
+    role?: 'owner' | 'normal'
+    timezone?: string
+    seedWorkspace?: boolean
+  } = {},
+) {
   const { queryClient, router, unmount } = await renderMonitoring(options)
   onTestFinished(async () => {
     await unmount()
     queryClient.clear()
   })
-  if (waitForHeading)
-    await expect
-      .element(page.getByRole('heading', { name: 'Monitoring', exact: true }))
-      .toBeVisible()
   return router
 }
+
+async function setup(
+  options: {
+    role?: 'owner' | 'normal'
+    timezone?: string
+    seedWorkspace?: boolean
+  } = {},
+) {
+  const router = await mountMonitoring(options)
+  await expect.element(page.getByRole('heading', { name: 'Monitoring', exact: true })).toBeVisible()
+  return router
+}
+
+it('links directly to External Agent metrics', async () => {
+  await setup()
+  await expect
+    .element(page.getByRole('link', { name: /^Learn more/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/en/self-host/use-dify/monitor/analysis#external-agents',
+    )
+})
+
 function metric(name: RegExp) {
   return page.getByRole('article', { name })
 }
@@ -79,7 +96,7 @@ it('shows a loading indicator until the workspace is ready', async () => {
   fakeApi.use({
     console: { workspaces: { current: { summary: { get: () => workspace.promise } } } },
   })
-  await setup({ seedWorkspace: false, waitForHeading: false })
+  await mountMonitoring({ seedWorkspace: false })
 
   const loadingLabel = agentRoster['external.api.loading']
   const indicator = page.getByRole('progressbar', { name: loadingLabel, exact: true })
@@ -99,7 +116,7 @@ it('shows a loading indicator until the workspace is ready', async () => {
 
 it.each([404, 410])('returns to the external roster when monitoring answers %i', async (status) => {
   api().monitoring.mockRejectedValue(apiError({ status, message: 'Agent unavailable' }))
-  const router = await setup({ waitForHeading: false })
+  const router = await mountMonitoring()
   await expect.poll(() => router.replace.mock.calls).toEqual([['/agents?agent_type=external']])
   await expect
     .element(page.getByRole('heading', { name: 'Monitoring', exact: true }))
@@ -187,6 +204,26 @@ it('keeps Today consistent with the browser calendar while requesting account-ti
       params: { agent_id: agentId },
       query: { ...todayWindow, app_id: appId },
     })
+})
+
+it('filters monitoring by a Chatflow alongside Workflow apps', async () => {
+  const chatflowId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  api().monitoring.mockResolvedValue({
+    ...response(),
+    apps: [
+      { id: appId, name: 'Procurement Contract Review', type: 'workflow' },
+      { id: chatflowId, name: 'Contract Review Assistant', type: 'advanced-chat' },
+    ],
+  })
+  await setup()
+  const apps = page.getByRole('combobox', { name: 'Apps', exact: true })
+  await apps.click()
+  await expect
+    .element(page.getByRole('option', { name: 'Procurement Contract Review', exact: true }))
+    .toBeVisible()
+  await page.getByRole('option', { name: 'Contract Review Assistant', exact: true }).click()
+  await expect.element(apps).toHaveTextContent('Contract Review Assistant')
+  await expect.poll(() => api().monitoring.mock.calls.at(-1)?.[0].query.app_id).toBe(chatflowId)
 })
 
 it('keeps the Apps filter mounted during a new read and clears a removed App', async () => {

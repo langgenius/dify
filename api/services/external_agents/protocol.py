@@ -162,6 +162,7 @@ class GatewayError(ValueError):
         verification_subreason: VerificationFailureSubreason | None = None,
         card_errors: tuple[AgentCardFieldError, ...] = (),
         response_issue: ResponseIssue | None = None,
+        response_received: bool = False,
     ) -> None:
         """Retain safe gateway facts without changing runtime dispatch semantics.
 
@@ -170,6 +171,7 @@ class GatewayError(ValueError):
         failure or an observation after a known receipt.
         Post: omitted diagnostics mean no reliable refinement; runtime codes,
         acceptance uncertainty and retry policy remain independent of them.
+        response_received records HTTP evidence, not acceptance of the operation.
         """
         super().__init__(message)
         self.code = code
@@ -180,6 +182,7 @@ class GatewayError(ValueError):
         self.verification_subreason = verification_subreason
         self.card_errors = card_errors
         self.response_issue = response_issue
+        self.response_received = response_received
 
 
 class GatewayPort(Protocol):

@@ -150,6 +150,14 @@
     "mention": "{commenter_name} mentioned you in {app_name}.",
     "reply": "[link]Open {application_title}[/link] to reply to the comment."
   },
+  "log_export_ready": {
+    "subject": "Your log export is ready",
+    "logo_alt": "Dify Logo",
+    "ready": "Your CSV export is ready to download.",
+    "app_ready": "Your CSV export for {app_name} is ready to download.",
+    "button": "Download CSV",
+    "expiration": "Available until {expires_at}."
+  },
   "document_clean_notify": {
     "subject": "Dify Knowledge base auto disable notification",
     "logo_alt": "Dify Logo",

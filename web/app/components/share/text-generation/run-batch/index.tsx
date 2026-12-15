@@ -1,9 +1,7 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiLoader2Line, RiPlayLargeLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CSVDownload from './csv-download'
 import CSVReader from './csv-reader'
@@ -15,11 +13,11 @@ type IRunBatchProps = {
   isAllFinished: boolean
 }
 
-const RunBatch: FC<IRunBatchProps> = ({ vars, onSend, isAllFinished, disabled = false }) => {
+const RunBatch = ({ vars, onSend, isAllFinished, disabled = false }: IRunBatchProps) => {
   const { t } = useTranslation(['share'])
 
-  const [csvData, setCsvData] = React.useState<string[][]>([])
-  const [isParsed, setIsParsed] = React.useState(false)
+  const [csvData, setCsvData] = useState<string[][]>([])
+  const [isParsed, setIsParsed] = useState(false)
   const handleParsed = (data: string[][]) => {
     setCsvData(data)
     // console.log(data)
@@ -29,7 +27,6 @@ const RunBatch: FC<IRunBatchProps> = ({ vars, onSend, isAllFinished, disabled = 
   const handleSend = () => {
     if (!disabled) onSend(csvData)
   }
-  const Icon = isAllFinished ? RiPlayLargeLine : RiLoader2Line
   return (
     <div className="pt-4">
       <CSVReader onParsed={handleParsed} />
@@ -41,9 +38,14 @@ const RunBatch: FC<IRunBatchProps> = ({ vars, onSend, isAllFinished, disabled = 
           onClick={handleSend}
           disabled={disabled || !isParsed || !isAllFinished}
         >
-          <Icon
-            className={cn(!isAllFinished && 'animate-spin', 'size-4 shrink-0')}
+          <span
             aria-hidden="true"
+            className={cn(
+              'size-4 shrink-0',
+              isAllFinished
+                ? 'i-ri-play-large-line'
+                : 'i-ri-loader-2-line animate-spin motion-reduce:animate-none',
+            )}
           />
           <span className="text-[13px] uppercase">
             {t(($) => $['generation.run'], { ns: 'share' })}
@@ -53,4 +55,4 @@ const RunBatch: FC<IRunBatchProps> = ({ vars, onSend, isAllFinished, disabled = 
     </div>
   )
 }
-export default React.memo(RunBatch)
+export default memo(RunBatch)

@@ -2,18 +2,17 @@
 
 import type { ChangeEmailActions } from '@/app/components/account/change-email-dialog'
 import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
 import ChangeEmailDialog from '@/app/components/account/change-email-dialog'
 import { webAppClient, webAppQuery } from '@/service/webapp'
 
 type Props = {
+  open?: boolean
   email: string
   authSession: number
   onClose: () => void
 }
 
-export default function EmailChangeModal({ email: initialEmail, authSession, onClose }: Props) {
-  const [email] = useState(initialEmail)
+export default function EmailChangeModal({ open = true, email, authSession, onClose }: Props) {
   const context = { authSession }
   const updateEmail = useMutation(
     webAppQuery.account.changeEmail.reset.post.mutationOptions({
@@ -32,5 +31,5 @@ export default function EmailChangeModal({ email: initialEmail, authSession, onC
     },
   }
 
-  return <ChangeEmailDialog email={email} onClose={onClose} actions={actions} />
+  return <ChangeEmailDialog open={open} email={email} onClose={onClose} actions={actions} />
 }

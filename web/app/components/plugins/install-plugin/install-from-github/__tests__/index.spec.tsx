@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
 import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -90,8 +91,10 @@ const releases = [
 const renderInstaller = (props: Partial<ComponentProps<typeof InstallFromGitHub>> = {}) => {
   const onSuccess = vi.fn()
   const onClose = vi.fn()
-  renderWithConsoleQuery(<InstallFromGitHub onSuccess={onSuccess} onClose={onClose} {...props} />)
-  return { onSuccess, onClose }
+  const { queryClient } = renderWithConsoleQuery(
+    <InstallFromGitHub onSuccess={onSuccess} onClose={onClose} {...props} />,
+  )
+  return { onSuccess, onClose, queryClient }
 }
 const nextButton = () => screen.getByRole('button', { name: 'plugin.installModal.next' })
 const versionSelect = () =>
@@ -278,38 +281,50 @@ it.each([
   expect(onClose).toHaveBeenCalledOnce()
 })
 
-it.each([TaskStatus.success, TaskStatus.failed])(
-  'shows the asynchronous install result: %s',
-  async (status) => {
-    const user = userEvent.setup()
-    install.mockResolvedValue({ all_installed: false, task_id: 'github-task' })
-    pollTask.mockResolvedValue({
-      task: {
-        plugins: [
-          {
-            plugin_unique_identifier: 'test/github:1.0.0',
-            status,
-            message: 'Plugin initialization failed',
-          },
-        ],
-      },
-    })
-    const { onSuccess } = renderInstaller()
-    await user.click(await loadPackage(user))
-    await screen.findByRole('dialog', {
-      name:
-        status === TaskStatus.success
-          ? 'plugin.installFromGitHub.installedSuccessfully'
-          : 'plugin.installFromGitHub.installFailed',
-    })
-    expect(pollTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'github-task' } })
-    if (status === TaskStatus.failed) {
-      expect(screen.getByText('Plugin initialization failed')).toBeInTheDocument()
-      expect(onSuccess).not.toHaveBeenCalled()
-    } else expect(onSuccess).toHaveBeenCalledOnce()
-    expect(refresh).not.toHaveBeenCalled()
-  },
-)
+const runAsyncInstall = async (status: TaskStatus, dialogName: string) => {
+  const user = userEvent.setup()
+  install.mockResolvedValue({ all_installed: false, task_id: 'github-task' })
+  pollTask.mockResolvedValue({
+    task: {
+      plugins: [
+        {
+          plugin_unique_identifier: 'test/github:1.0.0',
+          status,
+          message: 'Plugin initialization failed',
+        },
+      ],
+    },
+  })
+  const { onSuccess, queryClient } = renderInstaller()
+  await user.click(await loadPackage(user))
+  await screen.findByRole('dialog', { name: dialogName })
+  expect(pollTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'github-task' } })
+  expect(
+    queryClient.getQueryData(
+      startedTaskIconOptions('github-task', uploadedPackage.unique_identifier).queryKey,
+    ),
+  ).toMatchObject({ category: manifest.category, icon: expect.stringContaining('test-icon.png') })
+  return { onSuccess }
+}
+
+it('shows the asynchronous install success result', async () => {
+  const { onSuccess } = await runAsyncInstall(
+    TaskStatus.success,
+    'plugin.installFromGitHub.installedSuccessfully',
+  )
+  expect(onSuccess).toHaveBeenCalledOnce()
+  expect(refresh).not.toHaveBeenCalled()
+})
+
+it('shows the asynchronous install failure result', async () => {
+  const { onSuccess } = await runAsyncInstall(
+    TaskStatus.failed,
+    'plugin.installFromGitHub.installFailed',
+  )
+  expect(screen.getByText('Plugin initialization failed')).toBeInTheDocument()
+  expect(onSuccess).not.toHaveBeenCalled()
+  expect(refresh).not.toHaveBeenCalled()
+})
 
 it.each([
   [new Error('Connection failed'), 'plugin.installModal.installFailedDesc'],

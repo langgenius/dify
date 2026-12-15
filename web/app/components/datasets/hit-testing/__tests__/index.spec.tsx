@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -101,10 +102,9 @@ function renderWithProviders(ui: ReactElement) {
       recordsData,
     )
   return renderWithConsoleQuery(
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <DatasetDetailContext.Provider value={{ dataset: mockDataset }}>
+    <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset: mockDataset }}>
       {ui}
-    </DatasetDetailContext.Provider>,
+    </ContextSelectorProvider>,
     { queryClient, accountProfile: { id: 'user-1' }, workspacePermissionKeys: [], features: {} },
   )
 }
