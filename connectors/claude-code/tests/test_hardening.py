@@ -229,7 +229,7 @@ class Rules(unittest.TestCase):
         self.assertIn("`logout` skill", (ROOT / "skills/setup/references/codex.md").read_text(encoding="utf-8"))
 
     def test_language_survives_a_refused_command(self):
-        for skill in ("setup", "new-app", "knowledge", "connect-app", "doctor", "logout"):
+        for skill in ("setup", "new-app", "connect-app", "doctor", "logout"):
             text = (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
             self.assertIn("refused or blocked command", text, skill)
 

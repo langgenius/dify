@@ -12,7 +12,6 @@ Connect your Dify workspace (Dify Cloud or self-hosted), describe the app you ne
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `/dify:setup`                 | Installs the tested `difyctl`, checks your server, signs you in with a browser approval, selects a workspace.                                                                                                 | Cloud, self-hosted 1.20+, or 1.19 with `OPENAPI_ENABLED=true`                 |
 | `/dify:new-app <description>` | Description to tested, published app with no trip to the console: spec, build, import, draft tests, then publish, web link and API key on your yes. Without a sign-in, a checked `app.yml` to import by hand. | Same as setup; the `app.yml` works anywhere                                   |
-| `/dify:knowledge`             | Creates a knowledge base from local files through the server's official MCP connection, which you add once in your own terminal with a personal access token.                                                 | Dify 1.21+ with the official MCP                                              |
 | `/dify:connect-app`           | Turns a published Dify app into a tool Claude Code can call, through the app's built-in MCP server.                                                                                                           | Any Dify, including Cloud                                                     |
 | `/dify:logout`                | Signs out of Dify after saying what it affects (the difyctl in your terminal too) and getting your yes.                                                                                                       | Any Dify, including Cloud                                                     |
 | `/dify:doctor`                | One read-only health report: difyctl, server, sign-in, workspace, models, and what to fix.                                                                                                                    | Any Dify, including Cloud                                                     |
@@ -87,7 +86,7 @@ The plugin drives [`difyctl`](https://github.com/langgenius/dify/tree/main/cli),
 - **Sign-in.** You approve a device code in the browser once. Tokens live in your OS keychain, managed by difyctl. For CI or a headless machine, set `DIFY_SERVER` and `DIFY_TOKEN` in your shell instead and no login is needed; on Dify 1.20+ the token is a personal access token from your Dify **Account** page.
 - **Older servers.** If the server has no official API, the plugin says so and how to turn it on or upgrade. It does not sign in to the console behind your back.
 - Working files for each app (`spec.md`, `cases.json`, `app.yml`) are kept in `difyctl/<app-slug>/` (or `dify-apps/<app-slug>/` for an offline `app.yml`) in your current folder.
-- **No API keys.** Since 0.8.0 the plugin saves no app or Knowledge API keys. Testing a published app through the Service API (`/dify:test-app`) and the Knowledge API path were removed; they come back once Dify's official MCP covers them. `/dify:knowledge` now goes through that MCP. A `~/.config/dify-claude-plugin/keys.json` left by an older version is no longer read; `/dify:doctor` points it out and you can delete it.
+- **No API keys.** Since 0.8.0 the plugin saves no app or Knowledge API keys. `/dify:test-app` (Service API testing) and `/dify:knowledge` (knowledge bases from local files) were removed; they come back once Dify's official MCP supports them. A `~/.config/dify-claude-plugin/keys.json` left by an older version is no longer read; `/dify:doctor` points it out and you can delete it.
 - Nothing is published, deleted or opened to the public without your explicit yes.
 
 ## Sign out
@@ -96,7 +95,7 @@ Ask Claude to "sign out of Dify", or run `/dify:logout`. It tells you what is af
 
 ## Privacy
 
-The plugin collects no data of its own. `difyctl` and the plugin's scripts talk only to the Dify server you sign in to or configure (files you upload with `/dify:knowledge` go to that server's knowledge base); that server's privacy policy applies (Dify Cloud: <https://dify.ai/privacy>). difyctl is downloaded from GitHub releases of `langgenius/dify`.
+The plugin collects no data of its own. `difyctl` and the plugin's scripts talk only to the Dify server you sign in to or configure; that server's privacy policy applies (Dify Cloud: <https://dify.ai/privacy>). difyctl is downloaded from GitHub releases of `langgenius/dify`.
 
 ## Development
 
@@ -123,13 +122,12 @@ The plugin ships with Dify community-edition releases: users get this folder as 
 
 Test once on each of Dify Cloud, a local Docker community edition and Enterprise (not the "NAEU Customer Demo" workspace). First run `python3 scripts/dify_server.py detect <server>`: `path` should be `difyctl`. On a community edition, also set `OPENAPI_ENABLED=false` in `docker/.env`, run `docker compose up -d` (a plain restart does not reread the file), and check that `path` is `upgrade` and `/dify:setup` explains how to turn it on. Note for every item whether the Dify console had to be opened, the exact error text and roughly how long it took.
 
-| Command             | Try                                                                                                                | Pass when                                                                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/dify:setup`       | sign in as prompted                                                                                                | difyctl installed at the pinned version; ends with your email and workspace; never asked for a password or token in the chat                                     |
-| `/dify:new-app`     | "A workflow: input customer feedback, output the sentiment (positive / negative / neutral) and a one-line summary" | a spec to confirm first; real models from the workspace; import gives an app id; draft tests per case; asks before publishing; then a web app link               |
-| `/dify:knowledge`   | 2 local Markdown files and 1 PDF, on a 1.21+ server with its MCP connected                                         | without the MCP: the connect steps, no key asked in the chat; with it: lists files, waits for a yes; Markdown indexing ends `completed`; PDF sent to `/datasets` |
-| `/dify:connect-app` | connect the published app                                                                                          | `claude mcp list` shows `dify-<app name>`; calling it returns the app's answer                                                                                   |
-| sign-in expiry      | sign in to the same server from another computer or config folder, then run `/dify:new-app`                        | the agent says the sign-in expired and offers `/dify:setup`, not a network error                                                                                 |
+| Command             | Try                                                                                                                | Pass when                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/dify:setup`       | sign in as prompted                                                                                                | difyctl installed at the pinned version; ends with your email and workspace; never asked for a password or token in the chat                       |
+| `/dify:new-app`     | "A workflow: input customer feedback, output the sentiment (positive / negative / neutral) and a one-line summary" | a spec to confirm first; real models from the workspace; import gives an app id; draft tests per case; asks before publishing; then a web app link |
+| `/dify:connect-app` | connect the published app                                                                                          | `claude mcp list` shows `dify-<app name>`; calling it returns the app's answer                                                                     |
+| sign-in expiry      | sign in to the same server from another computer or config folder, then run `/dify:new-app`                        | the agent says the sign-in expired and offers `/dify:setup`, not a network error                                                                   |
 
 Layout:
 
@@ -140,7 +138,6 @@ Layout:
 .agents/plugins/marketplace.json  Codex marketplace (same source and tag)
 skills/setup/                     /dify:setup
 skills/new-app/                   /dify:new-app
-skills/knowledge/                 /dify:knowledge
 skills/connect-app/               /dify:connect-app
 skills/doctor/                    /dify:doctor
 skills/logout/                    /dify:logout
