@@ -19,7 +19,6 @@ import {
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LogTruncatedText } from '../log-truncated-text'
 
 export function LogMultiSelectContent<Value>({
   variant,
@@ -120,7 +119,8 @@ export function LogMultiSelectContent<Value>({
             )}
           >
             {!isField && leftIcon}
-            <LogTruncatedText value={summary} className="grow" />
+            {/* oxlint-disable-next-line dify/require-title-for-truncated-text -- Opening the picker reveals the full selection in wrapping chips. */}
+            <span className="min-w-0 grow truncate">{summary}</span>
             {!hasSelection && <ComboboxIcon />}
           </ComboboxTrigger>
           {hasSelection && (
@@ -164,7 +164,7 @@ export function LogMultiSelectContent<Value>({
                             className="gap-0.5 rounded-lg pe-1"
                             aria-description={t(($) => $['filter.removeItemHint'])}
                           >
-                            <LogTruncatedText value={name} />
+                            <span className="min-w-0 wrap-anywhere">{name}</span>
                             <ComboboxChipRemove
                               aria-label={t(($) => $['filter.removeItem'], { name })}
                             />

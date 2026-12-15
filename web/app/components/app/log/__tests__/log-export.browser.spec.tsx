@@ -303,6 +303,30 @@ it('selects all visible identities, removes one chip and clears the toolbar filt
   await expect.element(clear).not.toBeInTheDocument()
 })
 
+it('reveals a long selected identity when reopening the picker by keyboard', async () => {
+  const sessionId = `session-${'0123456789abcdef'.repeat(6)}`
+  fake.console.apps.byAppId.chatConversations.get.mockResolvedValue({
+    data: [{ ...sampleConversation, from_end_user_session_id: sessionId }],
+    total: 1,
+    page: 1,
+    limit: 10,
+    has_more: false,
+  })
+  const { screen } = await renderLogs()
+  const label = 'appLog.table.header.endUser'
+  const trigger = screen.getByRole('combobox', { name: label, exact: false })
+  await trigger.click()
+  const picker = page.getByRole('dialog', { name: label })
+  await picker.getByRole('option', { name: sessionId, exact: false }).click()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(trigger).toHaveFocus()
+  await expect.element(trigger).toHaveAccessibleName(`${label} ${sessionId}`)
+  await userEvent.keyboard('{Enter}')
+  const selected = picker.getByText(sessionId, { exact: true }).first()
+  await expect.element(selected).toBeVisible()
+  expect(selected.element().scrollWidth).toBeLessThanOrEqual(selected.element().clientWidth)
+})
+
 it('previews the message count and submits a Completion export with the list identities', async () => {
   const { screen, trigger, dialog } = await renderLogs({ mode: 'completion' })
   const { completionConversations, conversationLogExports } = fake.console.apps.byAppId
