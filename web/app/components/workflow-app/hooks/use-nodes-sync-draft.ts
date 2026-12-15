@@ -4,6 +4,7 @@ import type {
   SyncDraftResult,
 } from '@/app/components/workflow/hooks-store'
 import type { WorkflowDraftFeaturesPayload } from '@/service/workflow'
+import { safe } from '@orpc/client'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useCallback, useEffect, useRef } from 'react'
@@ -25,8 +26,9 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import { API_PREFIX } from '@/config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { isAppDeletingOrDeleted } from '@/service/app-deletion'
+import { consoleClient } from '@/service/console'
 import { postWithKeepalive } from '@/service/fetch'
-import { fetchWorkflowDraft, syncWorkflowDraft } from '@/service/workflow'
+import { syncWorkflowDraft } from '@/service/workflow'
 import { useWorkflowRefreshDraft } from './use-workflow-refresh-draft'
 
 const shouldSkipDraftSync = (appId: string | undefined, isWorkflowDataLoaded: boolean) =>
@@ -79,8 +81,12 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
         .map((node) => node.id),
     )
     const [x, y, zoom] = transform
-    const { appId, conversationVariables, syncWorkflowDraftHash, isWorkflowDataLoaded } =
-      workflowStore.getState()
+    const {
+      appId = '',
+      conversationVariables,
+      syncWorkflowDraftHash,
+      isWorkflowDataLoaded,
+    } = workflowStore.getState()
 
     if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) return null
 
@@ -121,6 +127,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
     }
 
     return {
+      appId,
       url: `/apps/${appId}/workflows/draft`,
       params: {
         graph: {
@@ -194,12 +201,17 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
       if (emptyGraph && isCollaborationEnabled) {
         // CRDT updates do not carry the persisted revision from another collaborator's save.
         const hashBeforeRefresh = workflowStore.getState().syncWorkflowDraftHash
-        const draft = await fetchWorkflowDraft(baseParams.url).catch(() => null)
+        const [error, draft] = await safe(
+          consoleClient.apps.byAppId.workflows.draft.get(
+            { params: { app_id: baseParams.appId } },
+            { context: { silent: true } },
+          ),
+        )
         if (!canSaveEmptyGraph()) {
           callback?.onSettled?.()
           return null
         }
-        if (!Array.isArray(draft?.graph?.nodes) || !Array.isArray(draft.graph.edges)) {
+        if (error || !Array.isArray(draft.graph.nodes) || !Array.isArray(draft.graph.edges)) {
           callback?.onError?.()
           callback?.onSettled?.()
           return null
@@ -252,7 +264,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
         const latestHash = workflowStore.getState().syncWorkflowDraftHash
 
         const postParams = {
-          ...baseParams,
+          url: baseParams.url,
           params: {
             ...baseParams.params,
             hash: latestHash || null,
