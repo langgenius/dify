@@ -44,8 +44,8 @@ from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepo
 from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
+from services.agent.agent_app_contracts import AgentAppAccessNotReadyError
 from services.agent.errors import (
-    AgentAccessNotReadyError,
     InvalidRosterAgentPackageError,
     RosterAgentPackageTooLargeError,
 )
@@ -1133,7 +1133,7 @@ def test_unpublished_agent_cannot_enable_access_through_console_service(sqlite_e
     app_was_updated.connect(updated)
     set_enabled = service.set_site_enabled if surface == "site" else service.set_api_enabled
     try:
-        with pytest.raises(AgentAccessNotReadyError):
+        with pytest.raises(AgentAppAccessNotReadyError):
             set_enabled(context, app.id, True)
         assert signals == []
         with factory() as read:

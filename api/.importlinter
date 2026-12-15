@@ -2540,9 +2540,19 @@ ignore_imports =
     repositories.agent.agent_app_repository -> services.agent.agent_config_contracts
     repositories.agent.agent_app_repository -> services.agent.build_session_store
     repositories.agent.agent_app_repository -> services.agent.app_composer_store
-    repositories.agent.agent_app_repository -> services.agent.errors
     repositories.agent.agent_app_repository -> services.agent.dsl_entities
     repositories.agent.agent_app_repository -> services.agent.package_store
+
+[importlinter:contract:agent-app-http-error-boundary]
+name = Shared App persistence and lifecycle leave Agent HTTP errors to the controllers
+type = forbidden
+source_modules =
+    repositories.app.console_repository
+    services.app.console_gateway
+    services.app_service
+forbidden_modules =
+    services.agent.errors
+allow_indirect_imports = True
 
 [importlinter:contract:agent-config-repository-boundary]
 name = Agent config persistence depends on Agent contracts rather than service implementations
