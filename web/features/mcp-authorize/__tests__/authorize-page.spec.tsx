@@ -479,6 +479,23 @@ describe('McpAuthorizePage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /allow/i })).toBeDisabled())
   })
 
+  it('says so when switching workspace fails, and stays on the workspace shown', async () => {
+    api.describe.mockResolvedValue(describedOpenapi)
+    api.switchWorkspace.mockRejectedValue(new Error('switch failed'))
+    const user = userEvent.setup()
+    renderWithConsoleQuery(<McpAuthorizePage />)
+
+    await user.click(await screen.findByRole('combobox', { name: /workspace/i }))
+    await user.click(await screen.findByRole('option', { name: 'Globex' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      enKnowledgeSpace['agents.errorGeneric'],
+    )
+    expect(screen.getByRole('combobox', { name: /workspace/i })).toHaveTextContent('Acme')
+    expect(screen.getByRole('button', { name: /allow/i })).toBeEnabled()
+    expect(api.reload).not.toHaveBeenCalled()
+  })
+
   // spec: openapi-auth/agent-asks-for-write-access
   it('says the agent asked for write while read-only is chosen, and keeps read-only the default', async () => {
     api.describe.mockResolvedValue({ ...describedOpenapi, scopes: ['openapi:write'] })

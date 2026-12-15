@@ -295,6 +295,11 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
               {workspace.name}
             </p>
           )}
+          {switchWorkspace.isError && (
+            <p role="alert" className="body-xs-regular text-text-destructive">
+              {t(($) => $['agents.errorGeneric'])}
+            </p>
+          )}
         </div>
       )}
 
