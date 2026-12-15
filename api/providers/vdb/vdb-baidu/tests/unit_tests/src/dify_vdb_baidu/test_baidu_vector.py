@@ -74,8 +74,8 @@ def _build_fake_pymochow_modules() -> dict[str, FakeModule]:
         FLOAT_VECTOR = "FLOAT_VECTOR"
 
     pymochow.MochowClient = FakeClient
-    pymochow_credentials.BceCredentials = _SimpleObject
-    pymochow_configuration.Configuration = _SimpleObject
+    pymochow_credentials.BceCredentials = FakeCredentials
+    pymochow_configuration.Configuration = FakeConfiguration
     pymochow_exception.ServerError = ServerError
     pymochow_model_database.Database = _SimpleObject
 
@@ -150,6 +150,23 @@ class DatabaseInfo:
     database_name: str
 
 
+@dataclass(frozen=True)
+class FakeCredentials:
+    """Credentials passed to ``pymochow.auth.bce_credentials.BceCredentials``."""
+
+    account: str
+    api_key: str
+
+
+@dataclass(frozen=True)
+class FakeConfiguration:
+    """Configuration passed to ``pymochow.configuration.Configuration``."""
+
+    credentials: FakeCredentials
+    endpoint: str
+    connection_timeout_in_mills: int
+
+
 class FakeTable:
     """A pymochow table that records what the vector store sends to it."""
 
@@ -188,8 +205,8 @@ class FakeDatabase:
     """A pymochow database holding one table, which records the table-level calls it receives."""
 
     def __init__(self, database_name: str) -> None:
-        self.database_name = database_name
-        self.stored_table = FakeTable()
+        self.database_name: str = database_name
+        self.stored_table: FakeTable = FakeTable()
         self.table_error: Exception | None = None
         self.drop_error: Exception | None = None
         self.opened_tables: list[str] = []
@@ -219,8 +236,8 @@ class FakeDatabase:
 class FakeClient:
     """Record the SDK configuration and creation requests against one existing database."""
 
-    def __init__(self, configuration: object, *, create_error: Exception | None = None) -> None:
-        self.configuration = configuration
+    def __init__(self, configuration: FakeConfiguration, *, create_error: Exception | None = None) -> None:
+        self.configuration: FakeConfiguration = configuration
         self._create_error = create_error
         self.created_databases: list[str] = []
 
@@ -276,14 +293,23 @@ class UnusedEmbeddings(Embeddings):
         raise NotImplementedError
 
 
-def _vector(baidu_module: ModuleType, *, database: str = "my_db", **config_overrides: object):
+def _vector(
+    baidu_module: ModuleType,
+    *,
+    database: str = "my_db",
+    connection_timeout_in_mills: int = 30_000,
+    index_type: str = "HNSW",
+    metric_type: str = "IP",
+):
     """Build a vector with the fixture's Mochow client, propagating configuration and database errors."""
     config = baidu_module.BaiduConfig(
         endpoint="https://endpoint",
         account="account",
         api_key="key",
         database=database,
-        **config_overrides,
+        connection_timeout_in_mills=connection_timeout_in_mills,
+        index_type=index_type,
+        metric_type=metric_type,
     )
     return baidu_module.BaiduVector(collection_name="collection_1", config=config)
 
@@ -516,7 +542,7 @@ def test_init_client_constructs_configuration_and_client(baidu_module: ModuleTyp
     vector = _vector(baidu_module, connection_timeout_in_mills=12_345)
 
     configuration = vector._client.configuration
-    assert configuration.credentials.args == ("account", "key")
+    assert configuration.credentials == FakeCredentials(account="account", api_key="key")
     assert configuration.endpoint == "https://endpoint"
     assert configuration.connection_timeout_in_mills == 12_345
 
@@ -563,15 +589,25 @@ def test_create_table_handles_cache_and_validation_paths(
     assert fake_redis.lock_names == ["vector_indexing_lock_collection_1"] * 3
 
 
-@pytest.mark.parametrize("field", ["index_type", "metric_type"])
+@pytest.mark.parametrize(
+    ("index_type", "metric_type", "expected_error"),
+    [
+        ("INVALID", "IP", "unsupported index_type"),
+        ("HNSW", "INVALID", "unsupported metric_type"),
+    ],
+)
 def test_create_table_raises_for_invalid_index_or_metric(
-    baidu_module: ModuleType, monkeypatch: pytest.MonkeyPatch, field: str
+    baidu_module: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    index_type: str,
+    metric_type: str,
+    expected_error: str,
 ) -> None:
-    vector = _vector(baidu_module, **{field: "INVALID"})
+    vector = _vector(baidu_module, index_type=index_type, metric_type=metric_type)
     vector._db.table_error = baidu_module.ServerError(baidu_module.ServerErrCode.TABLE_NOT_EXIST)
     monkeypatch.setattr(baidu_module, "redis_client", FakeRedis())
 
-    with pytest.raises(ValueError, match=f"unsupported {field}"):
+    with pytest.raises(ValueError, match=expected_error):
         vector._create_table(3)
 
 
