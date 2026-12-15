@@ -259,7 +259,7 @@ register_response_schema_models(
 @console_ns.route("/apps/<uuid:app_id>/workflow-app-logs/<uuid:workflow_run_id>/agent-call-node-executions")
 class WorkflowAppLogAgentCallNodesApi(Resource):
     @console_ns.doc("get_workflow_app_log_agent_call_nodes")
-    @console_ns.doc(description="List Agent node executions with Call logs in the specified Workflow log")
+    @console_ns.doc(description="List Agent node executions with Calls in a Workflow log or published Chatflow turn")
     @console_ns.doc(params={"app_id": "Application ID", "workflow_run_id": "Workflow run ID"})
     @console_ns.response(
         HTTPStatus.OK,
@@ -269,11 +269,10 @@ class WorkflowAppLogAgentCallNodesApi(Resource):
     @console_ns.response(HTTPStatus.NOT_FOUND, "Workflow run not found in this app's Logs")
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),))
     def get(self, request_context: RequestContext, app_id: UUID, workflow_run_id: UUID) -> dict[str, object]:
-        """Expose addresses only from the admitted app's logged Workflow run."""
-        scope = _get_workflow_log_scope(request_context, app_id)
+        """Expose only node addresses in the admitted app's published log."""
         try:
             nodes = application_services().agent_call_log_sources.workflow_call_nodes(
-                tenant_id=scope.tenant_id, app_id=scope.app_id, workflow_run_id=str(workflow_run_id)
+                tenant_id=request_context.active_workspace_id, app_id=str(app_id), workflow_run_id=str(workflow_run_id)
             )
         except CallNotFoundError as exc:
             raise NotFound() from exc

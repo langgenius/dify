@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 from http import HTTPStatus
@@ -21,8 +22,15 @@ from extensions.storage.opendal_storage import OpenDALStorage
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from models.agent import Agent
-from models.agent_call import AgentCall, AgentCallContext, AgentCallExecutionUsage, AgentCallFile, AgentCallParentRun
-from models.enums import ConversationFromSource, WorkflowRunTriggeredFrom
+from models.agent_call import (
+    AgentCall,
+    AgentCallContext,
+    AgentCallExecutionUsage,
+    AgentCallFile,
+    AgentCallMessage,
+    AgentCallParentRun,
+)
+from models.enums import ConversationFromSource, InvokeFrom, WorkflowRunTriggeredFrom
 from models.external_agent import ExternalAgentHead, ExternalAgentInvocation
 from models.external_agent_trace import ExternalAgentTraceRecord, ExternalAgentTraceStep
 from models.model import AppMode, Conversation, Message
@@ -36,12 +44,12 @@ from models.workflow import (
     WorkflowType,
 )
 from repositories.agent_calls.runtime_registration import agent_app_call_root_id
-from services.agent_calls.contracts import CallStatus, ParentSurface, PrincipalKind, TargetKind
+from services.agent_calls.contracts import CallStatus, MessageKind, ParentSurface, PrincipalKind, TargetKind
 from services.enterprise.base import EnterpriseRequest
 from services.external_agents.agent_call_trace import CALL_TRACE_CONTENT_KEY
 from services.external_agents.traceability import TraceState
 from tests.helpers.unit.config_override import config_overrides_context
-from tests.helpers.unit.model_factories import make_app, make_conversation, make_message, make_workflow
+from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user, make_message, make_workflow
 from tests.helpers.unit.rbac_fakes import RBACDomain
 from tests.unit_tests.controllers.console.agent.test_api_access import Harness
 
@@ -682,3 +690,240 @@ def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_
     result = harness.client.get(last_run, headers=harness.headers).get_json()
     assert [item["call_id"] for item in result["page"]["items"]] == [calls[3].id]
     assert harness.client.get(last_run.replace("agent-node", "other-node"), headers=harness.headers).status_code == 404
+
+
+@dataclass(frozen=True)
+class _ChatflowTurn:
+    run: WorkflowRun
+    node: WorkflowNodeExecutionModel
+    message: Message
+    parent: AgentCallParentRun
+
+    @property
+    def base(self) -> str:
+        return f"/console/api/apps/{self.run.app_id}/workflow-app-logs/{self.run.id}"
+
+    @property
+    def discovery(self) -> str:
+        return f"{self.base}/agent-call-node-executions"
+
+    @property
+    def calls(self) -> str:
+        return f"{self.base}/node-executions/{self.node.id}/agent-calls"
+
+
+@dataclass(frozen=True)
+class _ChatflowLog:
+    first: _ChatflowTurn
+    second: _ChatflowTurn
+    empty: _ChatflowTurn
+    failed: AgentCall
+    retry: AgentCall
+    later: AgentCall
+    file: ToolFile
+
+    @property
+    def download(self) -> str:
+        return f"{self.first.base}/agent-calls/{self.failed.id}/files/{self.file.id}"
+
+
+@pytest.fixture
+def chatflow_entry() -> InvokeFrom:
+    return InvokeFrom.EXPLORE
+
+
+@pytest.fixture
+def chatflow_log(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, chatflow_entry: InvokeFrom
+) -> _ChatflowLog:
+    """Every turn reuses the same published Chatflow and node, with no WorkflowAppLog."""
+    app = make_app(app_id=_id(), tenant_id=harness.tenant_id, mode=AppMode.ADVANCED_CHAT, created_by=_id())
+    workflow = make_workflow(
+        workflow_id=_id(),
+        tenant_id=harness.tenant_id,
+        app_id=app.id,
+        workflow_type=WorkflowType.CHAT,
+        version="2026-12-06",
+    )
+    app.workflow_id = workflow.id
+    end_user = (
+        make_end_user(end_user_id=_id(), tenant_id=harness.tenant_id, app_id=app.id)
+        if chatflow_entry in (InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI)
+        else None
+    )
+    actor = end_user.id if end_user else harness.account_id
+    role = CreatorUserRole.END_USER if end_user else CreatorUserRole.ACCOUNT
+    # The message writer uses the Console sender column for OpenAPI subjects.
+    api_sender = chatflow_entry in (InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API)
+    conversation = make_conversation(
+        conversation_id=_id(),
+        app_id=app.id,
+        mode=AppMode.ADVANCED_CHAT,
+        from_source=ConversationFromSource.API if api_sender else ConversationFromSource.CONSOLE,
+        from_account_id=None if api_sender else actor,
+        from_end_user_id=actor if api_sender else None,
+        invoke_from=chatflow_entry,
+    )
+    agent_id = _id()
+
+    def turn(query: str) -> _ChatflowTurn:
+        run = WorkflowRun(
+            id=_id(),
+            tenant_id=harness.tenant_id,
+            app_id=app.id,
+            workflow_id=workflow.id,
+            type=WorkflowType.CHAT,
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            version=workflow.version,
+            graph="{}",
+            inputs="{}",
+            status=WorkflowExecutionStatus.SUCCEEDED,
+            created_by=actor,
+            created_by_role=role,
+        )
+        message = make_message(
+            message_id=_id(),
+            app_id=app.id,
+            conversation_id=conversation.id,
+            query=query,
+            message={},
+            answer="Done",
+            from_source=conversation.from_source,
+            from_account_id=conversation.from_account_id,
+            from_end_user_id=conversation.from_end_user_id,
+            invoke_from=chatflow_entry,
+            workflow_run_id=run.id,
+        )
+        message.app_mode = AppMode.ADVANCED_CHAT
+        node = WorkflowNodeExecutionModel(
+            id=_id(),
+            node_execution_id=_id(),
+            node_id="agent-node",
+            tenant_id=harness.tenant_id,
+            app_id=app.id,
+            workflow_id=workflow.id,
+            workflow_run_id=run.id,
+            triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            index=1,
+            node_type="agent",
+            title="Agent Node",
+            status=WorkflowNodeExecutionStatus.SUCCEEDED,
+            created_by=actor,
+            created_by_role=role,
+        )
+        parent = _parent(
+            harness,
+            parent_id=_id(),
+            root_run_id=run.id,
+            app_id=app.id,
+            agent_id=agent_id,
+            surface=ParentSurface.WORKFLOW,
+            workflow_run_id=run.id,
+            parent_node_execution_id=node.node_execution_id,
+        )
+        parent.principal_kind = PrincipalKind(role.value)
+        parent.principal_id = actor
+        return _ChatflowTurn(run, node, message, parent)
+
+    first, second, empty = turn("First"), turn("Second"), turn("No delegation")
+    target_id, target_app = harness.create_agent(name="Delegate")
+    target = _conversation(harness, target_app)
+    failed = _call(first.parent, target_id=target_id, result="Partial answer", context_id=target.id)
+    failed.terminal_message_sequence = 1
+    failed.execution_ref = _id()
+    progress = AgentCallMessage(
+        id=_id(),
+        tenant_id=harness.tenant_id,
+        call_id=failed.id,
+        sequence=1,
+        message_key=_id(),
+        message_key_digest=_id(),
+        fingerprint=_id(),
+        kind=MessageKind.PROGRESS,
+        payload={"text": "Checking"},
+    )
+    child = _message(harness, target_app, target.id, failed.id)
+    child.message_metadata = json.dumps(
+        {
+            "agent_call": {
+                "call_id": failed.id,
+                "context_id": target.id,
+                "root_run_id": first.run.id,
+                "parent_run_id": first.parent.id,
+                "native_run_id": failed.execution_ref,
+                "snapshot_id": None,
+            }
+        }
+    )
+    retry = _call(first.parent, target_id=target_id, result="Full answer")
+    later = _call(second.parent, target_id=target_id, result="Second answer")
+    file = ToolFile(
+        tenant_id=harness.tenant_id,
+        user_id=actor,
+        conversation_id=None,
+        file_key="proof/first.txt",
+        name="first.txt",
+        mimetype="text/plain",
+        size=5,
+        agent_run_id=_id(),
+    )
+    attachment = AgentCallFile(
+        id=_id(),
+        tenant_id=harness.tenant_id,
+        call_id=failed.id,
+        file_id=file.id,
+        name=file.name,
+        mime_type=file.mimetype,
+        size=file.size,
+    )
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+    storage.save(file.file_key, b"first")
+    with harness.sessions.begin() as session:
+        if end_user:
+            session.add(end_user)
+        session.get_one(Agent, target_id).created_by = _id()
+        session.add_all([app, workflow, conversation, target, child, progress, file, attachment])
+        for item in (first, second, empty):
+            session.add_all([item.run, item.node, item.message, item.parent])
+        for parent, call in ((first.parent, failed), (first.parent, retry), (second.parent, later)):
+            session.add_all([call, _context(parent, call)])
+    return _ChatflowLog(first, second, empty, failed, retry, later, file)
+
+
+@pytest.mark.parametrize(
+    "chatflow_entry", [InvokeFrom.EXPLORE, InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI]
+)
+# spec: agent-v2-conversation-runtime/read-calls-for-one-published-chatflow-turn
+def test_chatflow_agent_calls_stay_in_the_selected_turn(
+    harness: Harness,
+    grant_log_permissions: set[tuple[str, str]],
+    chatflow_log: _ChatflowLog,
+) -> None:
+    log = chatflow_log
+    first, second = log.first, log.second
+    grant_log_permissions.add(("app_log_and_annotation", first.run.app_id))
+    for turn in (first, second):
+        nodes = harness.client.get(turn.discovery, headers=harness.headers)
+        assert nodes.status_code == HTTPStatus.OK
+        assert nodes.get_json() == {
+            "data": [{"node_execution_id": turn.node.id, "node_id": "agent-node", "title": "Agent Node"}]
+        }
+    assert harness.client.get(log.empty.discovery, headers=harness.headers).get_json() == {"data": []}
+    page = harness.client.get(first.calls, query_string={"limit": 1}, headers=harness.headers).get_json()["page"]
+    next_page = harness.client.get(
+        first.calls, query_string={"limit": 1, "after_call_id": page["next_call_id"]}, headers=harness.headers
+    ).get_json()["page"]
+    assert {item["call_id"] for item in page["items"] + next_page["items"]} == {log.failed.id, log.retry.id}
+    later = harness.client.get(second.calls, headers=harness.headers).get_json()["page"]
+    assert [item["call_id"] for item in later["items"]] == [log.later.id]
+
+    detail_path = f"{first.calls}?call_id={log.failed.id}"
+    detail = harness.client.get(detail_path, headers=harness.headers).get_json()["detail"]
+    assert detail["input"] == "Ask the subagent"
+    assert detail["output"] == "Partial answer"
+    assert detail["messages"][0]["payload"] == {"text": "Checking"}
+    assert "target_execution" not in detail
+    grant_log_permissions.add(("agent_log_manage", log.failed.target_id))
+    target = harness.client.get(detail_path, headers=harness.headers).get_json()["detail"]["target_execution"]
+    assert target["message_id"] == log.failed.id
+    assert target["execution_id"] == log.failed.execution_ref

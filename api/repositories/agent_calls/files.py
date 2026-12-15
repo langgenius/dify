@@ -12,7 +12,6 @@ from libs.datetime_utils import naive_utc_now
 from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage, AgentCallParentRun
 from models.model import Conversation, Message, UploadFile
 from models.tools import ToolFile
-from models.workflow import WorkflowAppLog, WorkflowRun
 from services.agent_calls.contracts import (
     DispatchInput,
     MessageKind,
@@ -33,6 +32,7 @@ from .repository import (
     _read_parent_config,
     _scope_from_row,
 )
+from .workflow_logs import find_logged_run
 
 
 @dataclass(frozen=True, slots=True)
@@ -548,33 +548,23 @@ class AgentCallFileRepository:
     def workflow_log_content(
         self, *, tenant_id: str, account_id: str, app_id: str, workflow_run_id: str, call_id: str, file_id: str
     ) -> OwnedFileContent:
-        """Require a retained Workflow app log for the actual delegation root."""
+        """Recheck the published source and, for Chatflow, the turn's exact Agent node attempts."""
         with self._sessions() as session:
-            root = session.scalar(
-                select(WorkflowRun.id)
-                .join(WorkflowAppLog, WorkflowAppLog.workflow_run_id == WorkflowRun.id)
-                .where(
-                    WorkflowRun.id == workflow_run_id,
-                    WorkflowRun.tenant_id == tenant_id,
-                    WorkflowRun.app_id == app_id,
-                    WorkflowAppLog.tenant_id == tenant_id,
-                    WorkflowAppLog.app_id == app_id,
-                )
-                .limit(1)
-            )
-            if root is None:
+            run = find_logged_run(session, tenant_id, app_id, workflow_run_id)
+            if run is None:
                 raise CallFileError("permission_denied")
             return self._log_delivery_content(
                 session,
                 tenant_id,
                 account_id,
-                root,
+                workflow_run_id,
                 call_id,
                 file_id,
                 AgentCallParentRun.app_id == app_id,
                 AgentCallParentRun.workflow_run_id == workflow_run_id,
                 AgentCallParentRun.parent_call_id.is_(None),
                 AgentCallParentRun.surface == ParentSurface.WORKFLOW,
+                *run.delivery_filters(),
             )
 
     def scoped_log_content(
