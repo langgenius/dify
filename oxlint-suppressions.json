@@ -3741,12 +3741,6 @@
     "react/exhaustive-effect-dependencies": {
       "count": 1
     },
-    "react/immutability": {
-      "count": 1
-    },
-    "react/memo-dependencies": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -5873,16 +5867,6 @@
       "count": 1
     }
   },
-  "web/features/dify-builder/session/use-fix-control.ts": {
-    "react/memo-dependencies": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/session/use-session-mutations.ts": {
-    "react/memo-dependencies": {
-      "count": 1
-    }
-  },
   "web/features/dsl-import/warning-description.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -5965,9 +5949,6 @@
     }
   },
   "web/features/new-rag/documents/bulk/use-bulk-actions.ts": {
-    "react/memo-dependencies": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 3
     }
@@ -6027,11 +6008,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/features/new-rag/documents/row-actions/use-document-row-actions.ts": {
-    "react/memo-dependencies": {
-      "count": 5
     }
   },
   "web/features/new-rag/documents/tasks/auxiliary-read-guard.ts": {
