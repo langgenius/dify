@@ -12,6 +12,14 @@ from services.entities.upload_file import UploadFileReferenceCandidate
 CANONICAL_FILE_REFERENCE_PREFIX = "dify-file-ref:"
 _CANONICAL_FILE_REFERENCE_PATTERN = re.compile(r"dify-file-ref:[A-Za-z0-9_-]+={0,2}")
 _UPLOAD_FILE_TRANSFER_METHODS = frozenset(("local_file", "remote_url", "datasource_file"))
+_INPUT_FILE_ID_FIELDS = (
+    "reference",
+    "related_id",
+    "upload_file_id",
+    "tool_file_id",
+    "datasource_file_id",
+    "real_file_id",
+)
 
 # Persisted content is attacker-controlled (chat inputs, model answers, crawled
 # pages), so these patterns must stay linear in the input length: every
@@ -153,6 +161,70 @@ def referenced_candidate_ids(
 
     for payload in payloads:
         visit(payload)
+    return referenced
+
+
+def _legacy_input_file_ids(file: Mapping[str, object], candidates: Sequence[UploadFileReferenceCandidate]) -> set[str]:
+    """Match a file without a record ID by location, limiting unknown formats to this file alone."""
+    locations = [
+        location
+        for field in ("url", "remote_url", "storage_key")
+        if isinstance(location := file.get(field), str) and location
+    ]
+    if not locations:
+        return referenced_candidate_ids((file,), candidates)
+    return {
+        candidate.id
+        for location in locations
+        for candidate in candidates
+        if candidate.id in location or (candidate.key and candidate.key in location)
+    }
+
+
+def referenced_input_file_ids(
+    payloads: Iterable[object],
+    candidates: Sequence[UploadFileReferenceCandidate],
+) -> set[str]:
+    """Match upload and tool candidates in retained conversation and message inputs.
+
+    Read decoded input maps until all candidate IDs match or the stream ends.
+    Only file fields establish ownership. Propagate read failures to the reclaimer.
+    """
+    candidate_ids = {candidate.id for candidate in candidates}
+    if not candidate_ids:
+        return set()
+    referenced: set[str] = set()
+
+    def visit(value: object) -> None:
+        """Collect file IDs from a single input variable or array, ignoring ordinary text."""
+        if isinstance(value, list):
+            for item in value:
+                visit(item)
+        elif isinstance(value, dict):
+            file_ids = {
+                file_id
+                for field in _INPUT_FILE_ID_FIELDS
+                if isinstance(raw := value.get(field), str) and (file_id := resolve_file_record_id(raw))
+            }
+            # A graph File's own file_id need not identify its backing record.
+            record_id = value.get("file_id")
+            if value.get("file_kind") in ("upload_file", "tool_file") and isinstance(record_id, str):
+                file_ids.add(record_id)
+            referenced.update(candidate_ids.intersection(file_ids))
+            if "transfer_method" not in value:
+                # A container may have its own "reference" alongside nested files.
+                for item in value.values():
+                    if isinstance(item, (dict, list)):
+                        visit(item)
+            elif not file_ids:
+                referenced.update(_legacy_input_file_ids(value, candidates))
+
+    for inputs in payloads:
+        if isinstance(inputs, dict):
+            for value in inputs.values():
+                visit(value)
+            if len(referenced) == len(candidate_ids):
+                return referenced
     return referenced
 
 

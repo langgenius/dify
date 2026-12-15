@@ -1148,11 +1148,11 @@ def test_conversation_deletion_preserves_tool_files_reused_without_a_direct_mess
                 file_key=f"tools/{name}.png",
                 mimetype="image/png",
             )
-            for name in ("legacy-url", "remote-url", "input", "canonical", "per-turn", "exclusive")
+            for name in ("legacy-url", "remote-url", "input", "canonical", "per-turn", "old-input", "exclusive")
         ]
         session.add_all(tools)
         blobs.blobs.update(tool.file_key for tool in tools)
-        legacy, remote, structured, canonical, per_turn, exclusive = tools
+        legacy, remote, structured, canonical, per_turn, old_input, exclusive = tools
         survivor = _seed_conversation(
             session,
             created_at=start + timedelta(days=2),
@@ -1160,6 +1160,7 @@ def test_conversation_deletion_preserves_tool_files_reused_without_a_direct_mess
             inputs={
                 "image": {"type": "image", "transfer_method": "tool_file", "tool_file_id": structured.id},
                 "preview": {"transfer_method": "tool_file", "reference": build_file_reference(record_id=canonical.id)},
+                "note": f"Copied ID: {exclusive.id}",
             },
         )
         message = _seed_message(
@@ -1169,7 +1170,12 @@ def test_conversation_deletion_preserves_tool_files_reused_without_a_direct_mess
             from_end_user_id=user.id,
             answer=f"![copied](/files/tools/{exclusive.id}.png)",
         )
-        message.inputs = {"images": [{"transfer_method": "tool_file", "tool_file_id": per_turn.id}]}
+        message.inputs = {
+            "images": [
+                {"transfer_method": "tool_file", "tool_file_id": per_turn.id},
+                {"transfer_method": "tool_file", "related_id": old_input.id, "filename": exclusive.file_key},
+            ]
+        }
         message.message = [{"text": f"Copied ID: {exclusive.id}"}]
         remote_upload = _seed_upload_file(session, blobs, key="upload_files/remote.png")
         session.add(
@@ -1232,6 +1238,7 @@ def test_conversation_deletion_preserves_tool_files_reused_without_a_direct_mess
             structured.id,
             canonical.id,
             per_turn.id,
+            old_input.id,
         }
     assert blobs.deleted == [exclusive.file_key]
 

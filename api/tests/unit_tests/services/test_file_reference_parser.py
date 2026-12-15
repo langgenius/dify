@@ -3,16 +3,71 @@ import time
 import pytest
 
 from core.workflow.file_reference import build_file_reference
+from services.entities.upload_file import UploadFileReferenceCandidate
 from services.file_reference_parser import (
     TextLinkedUploadFileId,
     added_trusted_upload_file_ids,
     extract_upload_file_ids_from_markdown,
+    referenced_input_file_ids,
     trusted_upload_file_ids,
 )
 
 _ID_1 = "11111111-1111-4111-8111-111111111111"
 _ID_2 = "22222222-2222-4222-8222-222222222222"
 _ID_3 = "33333333-3333-4333-8333-333333333333"
+
+
+def test_referenced_input_file_ids_stops_after_all_distinct_candidates_match() -> None:
+    """A stream with duplicate candidates must leave rows after the last match unread."""
+    candidates = [UploadFileReferenceCandidate(id=file_id, key="") for file_id in (_ID_1, _ID_1, _ID_2, _ID_3)]
+    payloads = iter(
+        [
+            {"doc": {"transfer_method": "local_file", "reference": build_file_reference(record_id=_ID_1)}},
+            {
+                "files": [
+                    {"transfer_method": "remote_url", "related_id": _ID_2},
+                    {"transfer_method": "datasource_file", "datasource_file_id": _ID_3},
+                ]
+            },
+            {"unread": True},
+        ]
+    )
+
+    assert referenced_input_file_ids(payloads, []) == set()
+    assert referenced_input_file_ids(payloads, candidates) == {_ID_1, _ID_2, _ID_3}
+    assert next(payloads) == {"unread": True}
+
+
+def test_referenced_input_file_ids_limits_fallback_to_unresolved_files() -> None:
+    """Given mixed inputs, keep URL-only files without matching unrelated text or metadata."""
+    candidates = [UploadFileReferenceCandidate(id=file_id, key="") for file_id in (_ID_1, _ID_2, _ID_3)]
+    inputs = {
+        "doc": {"transfer_method": "local_file", "upload_file_id": _ID_1, "filename": f"{_ID_3}.txt"},
+        "image": {"transfer_method": "remote_url", "file_id": _ID_3, "remote_url": f"/files/tools/{_ID_2}.png"},
+        "note": f"![copied](/files/{_ID_3}/file-preview) {build_file_reference(record_id=_ID_3)}",
+    }
+
+    assert referenced_input_file_ids([inputs], candidates) == {_ID_1, _ID_2}
+
+
+def test_referenced_input_file_ids_keeps_legacy_and_unrecognized_file_shapes() -> None:
+    """Retain files referenced through older field names and unknown file mappings."""
+    candidates = [
+        UploadFileReferenceCandidate(id=file_id, key=f"uploads/{i}.pdf")
+        for i, file_id in enumerate((_ID_1, _ID_2, _ID_3))
+    ]
+    inputs = {
+        "group": {
+            "reference": "customer-order",
+            "files": [
+                {"transfer_method": "local_file", "reference": "dify-file-ref:invalid", "real_file_id": _ID_1},
+                {"file_kind": "tool_file", "file_id": _ID_2},
+                {"transfer_method": "unknown", "path": candidates[2].key},
+            ],
+        }
+    }
+
+    assert referenced_input_file_ids([inputs], candidates) == {_ID_1, _ID_2, _ID_3}
 
 
 def test_extract_upload_file_ids_from_markdown() -> None:

@@ -13,7 +13,11 @@ from repositories.file.reference_queries import (
     payload_reference_predicate,
 )
 from services.entities.upload_file import UploadFileReferenceCandidate
-from services.file_reference_parser import CANONICAL_FILE_REFERENCE_PREFIX, referenced_candidate_ids
+from services.file_reference_parser import (
+    CANONICAL_FILE_REFERENCE_PREFIX,
+    referenced_candidate_ids,
+    referenced_input_file_ids,
+)
 
 # Online deletion holds upload locks. Larger legacy histories are checked by
 # the existing clear-orphaned-file-records maintenance command.
@@ -64,7 +68,7 @@ def get_log_deletion_file_reference_ids(
             .execution_options(yield_per=64)
         )
         with session.execute(input_query) as rows:
-            referenced.update(referenced_candidate_ids(rows.scalars(), remaining))
+            referenced.update(referenced_input_file_ids(rows.scalars(), remaining))
 
     return referenced
 
