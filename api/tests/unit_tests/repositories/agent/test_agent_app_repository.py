@@ -118,7 +118,7 @@ def test_disabled_workflow_cannot_materialize_inline_runtime(sqlite_session_fact
             make_app(app_id="workflow-app", tenant_id="tenant-1", mode=AppMode.WORKFLOW, status=AppStatus.DISABLED)
         )
     with pytest.raises(ConsoleResourceQuotaDisabledError, match="Agent disabled"):
-        resolve_runtime_app(sqlite_session_factory, "repository")
+        resolve_runtime_app(sqlite_session_factory, Resolver.REPOSITORY)
     with sqlite_session_factory() as session:
         assert session.get_one(Agent, "inline-agent").backing_app_id is None
 
