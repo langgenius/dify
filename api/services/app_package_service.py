@@ -47,6 +47,7 @@ from services.agent.roster_package_entities import (
     validate_icon_references,
 )
 from services.agent.roster_package_reader import RosterAgentPackageReader
+from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app_dsl_service import AppDslService
 from services.dsl_content import DSL_MAX_SIZE
 from services.dsl_version import check_version_compatibility
@@ -382,6 +383,7 @@ class AppPackageService(RosterAgentPackageReader):
     def export_app(
         self,
         *,
+        workspace_skills: WorkspaceSkillReader,
         app_model: App,
         include_secret: bool = False,
         workflow_id: str | None = None,
@@ -390,13 +392,18 @@ class AppPackageService(RosterAgentPackageReader):
     ) -> RosterAgentPackageExport:
         """Export an App with the workflows it calls; ``may_bundle`` admits each called workflow's App."""
         prepared, resources = self._prepare_export(
+            workspace_skills=workspace_skills,
             app_model=app_model,
             include_secret=include_secret,
             workflow_id=workflow_id,
             preserve_agent_bindings=preserve_agent_bindings,
         )
         workflow_tools = self._export_workflow_tools(
-            app_model=app_model, data=prepared.data, include_secret=include_secret, may_bundle=may_bundle
+            workspace_skills=workspace_skills,
+            app_model=app_model,
+            data=prepared.data,
+            include_secret=include_secret,
+            may_bundle=may_bundle,
         )
         try:
             return self.export(
@@ -412,7 +419,12 @@ class AppPackageService(RosterAgentPackageReader):
 
     @staticmethod
     def _prepare_export(
-        *, app_model: App, include_secret: bool, workflow_id: str | None, preserve_agent_bindings: bool
+        *,
+        workspace_skills: WorkspaceSkillReader,
+        app_model: App,
+        include_secret: bool,
+        workflow_id: str | None,
+        preserve_agent_bindings: bool,
     ) -> tuple[AppDslExportData, AgentPackageResourceExporter]:
         resources = AgentPackageResourceExporter(storage_backend=storage)
         with session_factory.create_session() as session:
@@ -431,7 +443,7 @@ class AppPackageService(RosterAgentPackageReader):
             icon_files = read_package_upload_files(session, tenant_id=app_model.tenant_id, file_ids=icon_ids)
             for item in metadata:
                 resources.collect_icon(metadata=item, upload_files=icon_files)
-        resources.collect_workspace_skills()
+        resources.collect_workspace_skills(workspace_skills)
         if resources.packages:
             prepared.data["agent_packages"] = {
                 ref: package.model_dump(mode="json") for ref, package in resources.packages.items()
@@ -439,7 +451,13 @@ class AppPackageService(RosterAgentPackageReader):
         return prepared, resources
 
     def _export_workflow_tools(
-        self, *, app_model: App, data: dict[str, Any], include_secret: bool, may_bundle: Callable[[App], bool]
+        self,
+        *,
+        workspace_skills: WorkspaceSkillReader,
+        app_model: App,
+        data: dict[str, Any],
+        include_secret: bool,
+        may_bundle: Callable[[App], bool],
     ) -> list[_WorkflowToolExport]:
         """Package every workflow reachable through Workflow Tools, at the version each tool runs.
 
@@ -464,6 +482,7 @@ class AppPackageService(RosterAgentPackageReader):
                     if len(exports) >= dify_config.APP_PACKAGE_MAX_WORKFLOW_TOOLS:
                         raise RosterAgentPackageTooLargeError("App package calls too many workflow tools")
                     prepared, resources = self._prepare_export(
+                        workspace_skills=workspace_skills,
                         app_model=app,
                         include_secret=include_secret,
                         workflow_id=workflow.id,

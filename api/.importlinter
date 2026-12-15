@@ -1677,7 +1677,28 @@ forbidden_modules =
     flask
     models.agent
     models.model
+    models.skill
+    models.tools
     repositories
+    sqlalchemy
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:agent-workspace-skill-reader]
+name = Agent Workspace Skill reads use detached versions and injected archive access
+type = forbidden
+source_modules =
+    services.agent.workspace_skills
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models.agent
+    models.skill
+    models.tools
+    repositories
+    services.skill_management_service
     sqlalchemy
     werkzeug
 allow_indirect_imports = True
@@ -1691,8 +1712,10 @@ forbidden_modules =
     extensions.ext_database
     models.agent
     models.model
+    models.skill
     models.tools
     repositories
+    services.skill_management_service
     sqlalchemy
 allow_indirect_imports = True
 
@@ -2434,6 +2457,8 @@ forbidden_modules =
     services.agent.roster_package
     services.agent.package_resource
     services.agent.package_soul
+    services.agent.workspace_skills
+    services.skill_management_service
 allow_indirect_imports = True
 
 [importlinter:contract:agent-package-service-boundary]
@@ -2464,6 +2489,7 @@ forbidden_modules =
     sqlalchemy
     services.app_service
     services.app_dsl_service
+    services.skill_management_service
 allow_indirect_imports = True
 
 [importlinter:contract:agent-package-no-model-reexports]
