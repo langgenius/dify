@@ -1,8 +1,10 @@
 import logging
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from threading import BoundedSemaphore, Event
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, patch
@@ -527,11 +529,17 @@ class TestParagraphIndexProcessor:
             id(worker_session) for worker_session in worker_sessions
         }
 
-        with patch.object(processor, "generate_summary", side_effect=RuntimeError("summary failed")):
+        incomplete_preview = [PreviewDetail(content="chunk-1"), PreviewDetail(content="chunk-2")]
+
+        def fail_one_chunk(_tenant_id: str, content: str, *_args: object, **_kwargs: object) -> tuple[str, LLMUsage]:
+            if content == "chunk-2":
+                raise RuntimeError("summary failed")
+            return "summary", LLMUsage.empty_usage()
+
+        with patch.object(processor, "generate_summary", new=fail_one_chunk):
             with pytest.raises(ValueError, match="Failed to generate summaries"):
-                processor.generate_summary_preview(
-                    "tenant-1", [PreviewDetail(content="chunk-1")], {"enable": True}, session=session
-                )
+                processor.generate_summary_preview("tenant-1", incomplete_preview, {"enable": True}, session=session)
+        assert [item.summary for item in incomplete_preview] == [None, None]
 
     def test_generate_summary_preview_fallback_without_flask_context(self, processor: ParagraphIndexProcessor) -> None:
         preview_items = [PreviewDetail(content="chunk-1")]
@@ -547,21 +555,61 @@ class TestParagraphIndexProcessor:
 
         assert result[0].summary == "summary"
 
-    def test_generate_summary_preview_timeout(
-        self, processor: ParagraphIndexProcessor, fake_executor_cls: type
+    @pytest.mark.parametrize("processor_class", [ParagraphIndexProcessor, ParentChildIndexProcessor])
+    def test_summary_preview_times_out_without_publishing_late_results(
+        self, processor_class: type[ParagraphIndexProcessor | ParentChildIndexProcessor]
     ) -> None:
         preview_items = [PreviewDetail(content="chunk-1")]
-        future = Mock()
-        executor = fake_executor_cls(future)
+        started = Event()
+        release = Event()
+        finished = Event()
+        slots = BoundedSemaphore(1)
+
+        def generate_summary(*_args: object, **_kwargs: object) -> tuple[str, LLMUsage]:
+            started.set()
+            try:
+                assert release.wait(timeout=10)
+                return "late summary", LLMUsage.empty_usage()
+            finally:
+                finished.set()
+
+        def expire_budget(
+            futures: list[Future[str]], timeout: float | None = None
+        ) -> tuple[set[Future[str]], set[Future[str]]]:
+            assert timeout is not None
+            assert timeout <= 60
+            assert started.wait(timeout=5)
+            return wait(futures, timeout=0)
 
         with (
-            patch("concurrent.futures.ThreadPoolExecutor", return_value=executor),
-            patch("concurrent.futures.wait", side_effect=[(set(), {future}), (set(), set())]),
+            patch.object(ParagraphIndexProcessor, "generate_summary", new=staticmethod(generate_summary)),
+            patch("core.rag.index_processor.processor.paragraph_index_processor._summary_preview_slots", new=slots),
+            patch("concurrent.futures.wait", new=expire_budget),
+            ThreadPoolExecutor(max_workers=1) as requests,
         ):
-            with pytest.raises(ValueError, match="timeout"):
-                processor.generate_summary_preview("tenant-1", preview_items, {"enable": True}, session=self.session)
+            request = requests.submit(
+                processor_class().generate_summary_preview,
+                "tenant-1",
+                preview_items,
+                {"enable": True},
+                session=self.session,
+            )
+            try:
+                assert started.wait(timeout=5)
+                with pytest.raises(ValueError, match="Summary generation timeout"):
+                    request.result(timeout=2)
+                assert preview_items[0].summary is None
+                with pytest.raises(ValueError, match="Summary preview capacity is busy"):
+                    processor_class().generate_summary_preview(
+                        "tenant-1", preview_items, {"enable": True}, session=self.session
+                    )
+            finally:
+                release.set()
+                assert finished.wait(timeout=5)
 
-        future.cancel.assert_called_once()
+        assert slots.acquire(timeout=5)
+        slots.release()
+        assert preview_items[0].summary is None
 
     def test_generate_summary_validates_input(self) -> None:
         with pytest.raises(ValueError, match="must be enabled"):

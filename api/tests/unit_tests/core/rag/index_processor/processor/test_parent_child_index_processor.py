@@ -31,15 +31,6 @@ class _StaticSplitter:
         return self._documents
 
 
-class _RecordingFuture:
-    def __init__(self) -> None:
-        self.cancel_count = 0
-
-    def cancel(self) -> bool:
-        self.cancel_count += 1
-        return True
-
-
 class TestParentChildIndexProcessor:
     session: Session
     session_factory: sessionmaker[Session]
@@ -558,7 +549,7 @@ class TestParentChildIndexProcessor:
 
         with (
             patch(
-                "core.rag.index_processor.processor.parent_child_index_processor.session_factory.create_session",
+                "core.rag.index_processor.processor.paragraph_index_processor.session_factory.create_session",
                 side_effect=[nullcontext(worker_session) for worker_session in worker_sessions],
             ) as create_session,
             patch(
@@ -606,19 +597,3 @@ class TestParentChildIndexProcessor:
             )
 
         assert result[0].summary == "summary"
-
-    def test_generate_summary_preview_handles_timeout(
-        self, processor: ParentChildIndexProcessor, fake_executor_cls: type
-    ) -> None:
-        preview_texts = [PreviewDetail(content="chunk-1")]
-        future = _RecordingFuture()
-        executor = fake_executor_cls(future)
-
-        with (
-            patch("concurrent.futures.ThreadPoolExecutor", return_value=executor),
-            patch("concurrent.futures.wait", side_effect=[(set(), {future}), (set(), set())]),
-        ):
-            with pytest.raises(ValueError, match="timeout"):
-                processor.generate_summary_preview("tenant-1", preview_texts, {"enable": True}, session=self.session)
-
-        assert future.cancel_count == 1
