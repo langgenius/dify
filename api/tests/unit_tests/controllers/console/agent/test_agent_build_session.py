@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -68,6 +67,11 @@ class BuildState:
         return harness.client.open(
             f"/console/api/agent/{self.agent_id}/{endpoint}", method=method, headers=harness.headers, json=payload
         )
+
+
+@dataclass(frozen=True)
+class _ApplicationServices:
+    agent_resource_collection: AgentResourceCollectionService
 
 
 @pytest.fixture
@@ -403,7 +407,7 @@ def test_build_collection_failure_is_requeued_and_collected(
     ):
         mocked.setattr(
             "extensions.ext_application_services.application_services",
-            lambda: SimpleNamespace(agent_resource_collection=_collection_service(harness.sessions, client)),
+            lambda: _ApplicationServices(_collection_service(harness.sessions, client)),
         )
         repeated = build_state.request(harness, method, endpoint)
         assert repeated.status_code == HTTPStatus.OK
@@ -475,7 +479,7 @@ def test_apply_collection_failure_is_requeued_and_collected(
     with monkeypatch.context() as mocked:
         mocked.setattr(
             "extensions.ext_application_services.application_services",
-            lambda: SimpleNamespace(agent_resource_collection=_collection_service(harness.sessions, client)),
+            lambda: _ApplicationServices(_collection_service(harness.sessions, client)),
         )
         outcome = reconcile_agent_build_collections(retry_interval_seconds=0.0)
         assert outcome == {"published": 1, "failed": 0, "exhausted": 0}

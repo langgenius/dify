@@ -5,7 +5,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from threading import Barrier
-from types import SimpleNamespace
 from typing import override
 from uuid import uuid4
 
@@ -43,6 +42,7 @@ from tasks.collect_agent_resources_task import (
 )
 from tests.unit_tests.controllers.console.agent.test_agent_build_session import (
     BuildState,
+    _ApplicationServices,
     _collection_service,
     _RecordingBackendClient,
     _RecordingCleanupBackend,
@@ -80,7 +80,7 @@ def collection_services(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> No
     service = _collection_service(harness.sessions, _RecordingBackendClient())
     monkeypatch.setattr(
         "extensions.ext_application_services.application_services",
-        lambda: SimpleNamespace(agent_resource_collection=service),
+        lambda: _ApplicationServices(service),
     )
 
 
@@ -450,7 +450,7 @@ def test_aggregate_collection_keeps_an_exhausted_build_binding(
     service = _collection_service(harness.sessions, client)
     monkeypatch.setattr(
         "extensions.ext_application_services.application_services",
-        lambda: SimpleNamespace(agent_resource_collection=service),
+        lambda: _ApplicationServices(service),
     )
 
     with pytest.raises(RuntimeError, match="Failed to collect 1 retired Agent resource"):
