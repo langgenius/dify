@@ -152,7 +152,7 @@ function AgentLogsTableBody({
           const titleButton = (
             <button
               type="button"
-              className="flex w-full items-center gap-1 rounded-sm text-start system-sm-medium text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              className="flex w-full items-center gap-1.5 rounded-sm text-start system-sm-medium text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={(event) => {
                 event.stopPropagation()
                 onOpenLog(log)
@@ -164,7 +164,7 @@ function AgentLogsTableBody({
                 <span
                   role="img"
                   aria-label={delegation}
-                  className="i-ri-node-tree size-4 shrink-0 text-text-tertiary"
+                  className="i-ri-node-tree size-3.5 shrink-0 text-text-quaternary"
                 />
               )}
             </button>
