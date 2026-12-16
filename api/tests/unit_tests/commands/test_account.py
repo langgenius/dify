@@ -73,6 +73,7 @@ def _normalized_emails(session_factory: sessionmaker[Session]) -> dict[str, str 
         return {row.id: row.normalized_email for row in session.execute(select(Account.id, Account.normalized_email))}
 
 
+# spec: account-email-identity/dry-run-reports-without-writing
 def test_backfill_dry_run_reports_changes_without_writing(sqlite_session_factory: sessionmaker[Session]) -> None:
     _seed_backfill_accounts(sqlite_session_factory)
     before = _normalized_emails(sqlite_session_factory)
@@ -84,6 +85,7 @@ def test_backfill_dry_run_reports_changes_without_writing(sqlite_session_factory
     assert _normalized_emails(sqlite_session_factory) == before
 
 
+# spec: account-email-identity/apply-recomputes-every-account-and-is-idempotent
 def test_backfill_apply_recomputes_every_row_and_is_idempotent(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -104,6 +106,7 @@ def test_backfill_apply_recomputes_every_row_and_is_idempotent(
     assert "Scanned 4 account(s). Updated 0. Skipped 0" in second.output
 
 
+# spec: account-email-identity/duplicate-groups-are-reported
 def test_backfill_dry_run_reports_only_stored_duplicate_groups(sqlite_session_factory: sessionmaker[Session]) -> None:
     _seed_backfill_accounts(sqlite_session_factory)
 
@@ -114,6 +117,7 @@ def test_backfill_dry_run_reports_only_stored_duplicate_groups(sqlite_session_fa
     assert "join their groups after --apply" in result.output
 
 
+# spec: account-email-identity/duplicate-groups-are-reported
 def test_backfill_apply_reports_duplicate_groups(sqlite_session_factory: sessionmaker[Session]) -> None:
     ids = _seed_backfill_accounts(sqlite_session_factory)
 
@@ -127,6 +131,7 @@ def test_backfill_apply_reports_duplicate_groups(sqlite_session_factory: session
     assert "alias@example.com:" not in result.output
 
 
+# spec: account-email-identity/account-changed-during-the-run-is-skipped
 def test_backfill_skips_rows_whose_email_changed_after_being_read(
     monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
 ) -> None:

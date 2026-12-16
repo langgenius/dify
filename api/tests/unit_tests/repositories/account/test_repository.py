@@ -354,6 +354,7 @@ def test_account_repository_finds_authentication_snapshot_with_normalized_fallba
         ("ACCOUNT@EXAMPLE.COM", "older"),
     ],
 )
+# spec: account-email-identity/exact-address-wins-then-the-oldest-equivalent-account
 def test_account_repository_prefers_exact_authentication_match_then_oldest_normalized_account(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
@@ -510,6 +511,7 @@ def test_account_repository_finds_mixed_case_sso_email_from_lowercase_input(
     ("email", "expected_name"),
     [("USER@EXAMPLE.COM", "Older"), ("user@example.com", "Newer")],
 )
+# spec: account-email-identity/exact-address-wins-then-the-oldest-equivalent-account
 def test_account_repository_prefers_exact_email_then_oldest_normalized_match(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
@@ -736,6 +738,7 @@ def _persist_other_account(session: Session, email: str, *, normalized: bool = T
         ("L231532@example.com", False, "l231532@example.com"),
     ],
 )
+# spec: account-email-identity/address-equivalent-to-another-account-is-refused
 def test_email_change_rejects_address_held_by_another_account(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
@@ -757,6 +760,7 @@ def test_email_change_rejects_address_held_by_another_account(
     assert persisted.email == "account@example.com"
 
 
+# spec: account-email-identity/own-provider-alias-is-allowed
 def test_email_change_allows_own_provider_alias(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
@@ -774,6 +778,7 @@ def test_email_change_allows_own_provider_alias(
     assert result.status == AccountEmailResetStatus.UPDATED
 
 
+# spec: account-email-identity/current-address-is-refused-and-linked-sign-ins-are-kept
 def test_email_change_rejects_own_current_address_and_keeps_integrations(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
