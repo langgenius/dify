@@ -20,7 +20,7 @@ export function OperationButton({
     <Button
       {...buttonProps}
       variant="ghost"
-      size="small"
+      size="sm"
       className={cn('h-7 px-3 text-text-secondary', className)}
     >
       <span

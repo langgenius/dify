@@ -236,7 +236,7 @@ const ConfigModalFormFields = ({
             <SelectLabel className="block w-full py-0 system-sm-semibold leading-8! text-text-secondary">
               {t(($) => $['variableConfig.defaultValue'], { ns: 'appDebug' })}
             </SelectLabel>
-            <SelectTrigger size="large">
+            <SelectTrigger size="lg">
               <SelectValue
                 placeholder={t(($) => $['variableConfig.selectDefaultValue'], { ns: 'appDebug' })}
               />
@@ -295,7 +295,7 @@ const ConfigModalFormFields = ({
                 <SelectLabel className="block w-full py-0 system-sm-semibold leading-8! text-text-secondary">
                   {t(($) => $['variableConfig.defaultValue'], { ns: 'appDebug' })}
                 </SelectLabel>
-                <SelectTrigger size="large">
+                <SelectTrigger size="lg">
                   <SelectValue
                     placeholder={t(($) => $['variableConfig.selectDefaultValue'], {
                       ns: 'appDebug',

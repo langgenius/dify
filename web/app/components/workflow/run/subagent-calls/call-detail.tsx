@@ -165,7 +165,7 @@ export function SubagentCallDetail({
             <div className="px-3 pb-2">
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 onClick={onLoadMoreMessages}
                 loading={isLoadingMoreMessages}
               >

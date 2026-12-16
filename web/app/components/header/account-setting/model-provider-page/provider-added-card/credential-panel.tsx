@@ -129,7 +129,7 @@ function CredentialStatus({
 
   return (
     <>
-      <StatusDot className="shrink-0" size="small" status={dotColor} />
+      <StatusDot className="shrink-0" size="sm" status={dotColor} />
       <span
         className={`truncate ${isDestructive ? 'text-text-destructive' : 'text-text-secondary'}`}
         title={credentialName}

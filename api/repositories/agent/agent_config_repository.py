@@ -11,6 +11,7 @@ from models.agent import Agent, AgentConfigDraft, AgentConfigDraftType, AgentCon
 from models.agent_config_entities import AgentSoulConfig
 from models.model import UploadFile
 from repositories.agent.agent_drafts import find_agent_snapshot
+from repositories.agent.agent_skill_bindings import read_workspace_skill_sources
 from repositories.agent.composer_candidate_repository import (
     advance_composer_revision,
     agent_composer_scope,
@@ -26,6 +27,8 @@ from services.agent.config_assets_store import (
     AgentConfigTarget,
     AgentConfigTargetError,
     AgentConfigTargetErrorCode,
+    WorkspaceSkillSelection,
+    WorkspaceSkillSource,
 )
 from services.entities.file_grant_entities import FileKind
 from services.file_reference_parser import added_trusted_upload_file_ids
@@ -51,6 +54,11 @@ class AgentConfigRepository:
     def __init__(self, *, session_factory: Callable[[], Session]) -> None:
         """Use the supplied session factory to load and persist one exact version at a time."""
         self._session_factory = session_factory
+
+    def read_workspace_skills(self, selection: WorkspaceSkillSelection) -> tuple[WorkspaceSkillSource, ...]:
+        """Return the scoped bindings and archive keys after releasing the read session."""
+        with self._session_factory() as session:
+            return read_workspace_skill_sources(session, selection)
 
     def get_config_target(self, selection: AgentConfigSelection) -> AgentConfigTarget:
         """Load the exact version and validate its Soul before closing the read session."""

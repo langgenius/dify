@@ -242,11 +242,11 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
           <DialogFooter className="max-sm:flex-col max-sm:items-stretch">
             {needsCycleNotice ? (
               <>
-                <DialogClose render={<Button size="large" />}>
+                <DialogClose render={<Button size="lg" />}>
                   {t(($) => $['pricing.cycleNotice.back'], { ns: 'billing' })}
                 </DialogClose>
                 <Button
-                  size="large"
+                  size="lg"
                   variant="primary"
                   loading={pendingAction === 'plan'}
                   onClick={() => runPlanAction('plan')}
@@ -257,7 +257,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
             ) : (
               <>
                 <Button
-                  size="large"
+                  size="lg"
                   onClick={() => runPlanAction('plan')}
                   disabled={pendingAction === 'education'}
                   loading={pendingAction === 'plan'}
@@ -267,7 +267,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
                 </Button>
                 <Button
                   variant="primary"
-                  size="large"
+                  size="lg"
                   onClick={() => runPlanAction('education')}
                   disabled={pendingAction === 'plan'}
                   loading={pendingAction === 'education'}

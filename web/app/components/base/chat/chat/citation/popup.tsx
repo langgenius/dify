@@ -62,7 +62,7 @@ function LegacyKnowledgeFSOpenAction({ source }: { source: Resources['sources'][
   return (
     <Button
       variant="ghost-accent"
-      size="small"
+      size="sm"
       className={sourceActionClassName}
       loading={isResolving}
       onClick={handleOpen}

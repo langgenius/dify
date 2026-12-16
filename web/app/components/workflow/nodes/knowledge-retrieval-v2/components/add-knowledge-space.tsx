@@ -148,7 +148,7 @@ const AddKnowledgeSpace = ({ modal, onChange, selectedSpaces }: Props) => {
                     {t(($) => $['nodes.knowledgeRetrievalV2.loadSpacesError'], { ns: 'workflow' })}
                   </p>
                   <Button
-                    size="small"
+                    size="sm"
                     loading={spacesQuery.isFetching}
                     onClick={() => void spacesQuery.refetch()}
                   >
@@ -232,7 +232,7 @@ const AddKnowledgeSpace = ({ modal, onChange, selectedSpaces }: Props) => {
                           ns: 'workflow',
                         })}
                       </p>
-                      <Button size="small" onClick={() => void spacesQuery.fetchNextPage()}>
+                      <Button size="sm" onClick={() => void spacesQuery.fetchNextPage()}>
                         {t(($) => $['operation.retry'], { ns: 'common' })}
                       </Button>
                     </div>

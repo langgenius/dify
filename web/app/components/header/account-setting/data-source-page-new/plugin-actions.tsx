@@ -122,18 +122,14 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
             render={
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 disabled={!canChangeVersion}
                 loading={loadingVersions}
                 aria-label={`${t(($) => $['detailPanel.switchVersion'], { ns: 'plugin' })} ${pluginLabel} ${displayVersion}`}
                 className="relative h-5 overflow-visible rounded-[5px] border border-divider-deep px-1.5 system-xs-medium text-text-tertiary"
               >
                 {hasNewVersion && (
-                  <StatusDot
-                    status="error"
-                    size="small"
-                    className="absolute -inset-e-0.5 -top-0.5"
-                  />
+                  <StatusDot status="error" size="sm" className="absolute -inset-e-0.5 -top-0.5" />
                 )}
                 <span>{displayVersion}</span>
                 {canChangeVersion && !loadingVersions && (
@@ -186,7 +182,7 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
             render={
               <Button
                 variant="secondary-accent"
-                size="small"
+                size="sm"
                 className="h-5 rounded-md px-1.5 py-0 system-xs-medium"
                 onClick={handleTriggerLatestUpdate}
               >

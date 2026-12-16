@@ -186,7 +186,7 @@ export function AgentCallAgents({
                 <Button
                   ref={addButtonRef}
                   variant="ghost"
-                  size="small"
+                  size="sm"
                   disabled={pending}
                   focusableWhenDisabled
                   className="shrink-0 px-1.5 text-text-tertiary"
@@ -226,7 +226,7 @@ export function AgentCallAgents({
             <p role="status" className="system-xs-regular text-text-tertiary">
               {t(($) => $['roster.loadingError'], { ns: 'agentRoster' })}
             </p>
-            <Button variant="ghost" size="small" onClick={() => void references.refetch()}>
+            <Button variant="ghost" size="sm" onClick={() => void references.refetch()}>
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           </div>

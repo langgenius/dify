@@ -55,7 +55,7 @@ const EvaluationUnpublishedPreview = ({
               href={targetConfig.href}
               className={buttonVariants({
                 variant: 'primary',
-                size: 'small',
+                size: 'sm',
                 className: 'gap-1',
               })}
             >

@@ -23,6 +23,7 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from typing_extensions import TypedDict
 
 from clients.agent_backend import AgentBackendAgentAppRunInput, AgentBackendModelConfig, AgentBackendRunRequestBuilder
+from extensions.application_services.agent import build_workspace_skill_reader
 from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from extensions.storage.storage_type import StorageType
@@ -139,6 +140,7 @@ def _service_for_sessions(
 ) -> AgentConfigService:
     """Use a preloaded writer session to test locks, or open fresh SQLite sessions by default."""
     return AgentConfigService(
+        workspace_skills=build_workspace_skill_reader(database_client=sessions),
         configs=AgentConfigRepository(
             session_factory=(lambda: write_session) if write_session is not None else sessions
         ),
@@ -1107,7 +1109,22 @@ def test_workspace_skill_assets_use_the_selected_bindings(
     assert isinstance(skills, dict)
     (item,) = skills["items"]
     assert (item["name"], item["file_id"]) == ("workspace-skill", file.id)
-    download = service.request_download(**target, kind="skill", name="workspace-skill")
+    tool_file_reads = 0
+
+    def count_tool_file_reads(state: ORMExecuteState) -> None:
+        nonlocal tool_file_reads
+        if isinstance(state.statement, Select) and state.statement.is_derived_from(ToolFile.__table__):
+            tool_file_reads += 1
+
+    event.listen(sqlite_session_factory, "do_orm_execute", count_tool_file_reads)
+    try:
+        assert service.list_skills(**target)["items"] == []
+        assert tool_file_reads == 0
+        download = service.request_download(**target, kind="skill", name="workspace-skill")
+    finally:
+        event.remove(sqlite_session_factory, "do_orm_execute", count_tool_file_reads)
+    assert tool_file_reads == 1
+    assert (download.size, download.mime_type) == (len(archive), "application/zip")
     assert download.download_uri.startswith(f"/files/tools/{file.id}.zip?")
     assert download.filename == "workspace-skill.zip"
 
@@ -1128,7 +1145,7 @@ def test_workspace_skill_assets_use_the_selected_bindings(
         service.inspect_skill(**target, name="active-only")
 
 
-def test_manifest_uses_items_shape_without_download_urls() -> None:
+def test_manifest_uses_items_shape_without_download_urls(sqlite_session: Session) -> None:
     target = _target(
         kind=AgentConfigVersionKind.DRAFT,
         writable=False,
@@ -1139,9 +1156,7 @@ def test_manifest_uses_items_shape_without_download_urls() -> None:
         ),
     )
 
-    with patch(f"{MODULE}.SkillManagementService") as skill_management_service:
-        skill_management_service.return_value.list_runtime_agent_skills.return_value = []
-        manifest = AgentConfigService._manifest_for_target(target)
+    manifest = _service(sqlite_session)._manifest_for_target(target)
 
     assert manifest == {
         "agent_id": AGENT,
@@ -1182,7 +1197,6 @@ def test_manifest_uses_items_shape_without_download_urls() -> None:
     }
 
 
-@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
 def test_manifest_preserves_missing_config_assets_and_download_rejects_them(sqlite_session: Session) -> None:
     soul = _soul(
         config_skills=[{"name": "alpha", "file_id": "", "is_missing": True}],
@@ -1198,9 +1212,7 @@ def test_manifest_preserves_missing_config_assets_and_download_rejects_them(sqli
         user_id=USER,
     )
 
-    with patch(f"{MODULE}.SkillManagementService") as skill_management_service:
-        skill_management_service.return_value.list_runtime_agent_skills.return_value = []
-        manifest = service._manifest_for_target(target)
+    manifest = service._manifest_for_target(target)
 
     assert manifest["skills"]["items"][0]["is_missing"] is True  # type: ignore[index]
     assert manifest["files"]["items"][0]["is_missing"] is True  # type: ignore[index]
@@ -1250,77 +1262,34 @@ def test_config_asset_refs_require_file_id_unless_marked_missing() -> None:
         )
 
 
-def test_manifest_appends_published_workspace_skills() -> None:
-    target = _target(
-        kind=AgentConfigVersionKind.DRAFT,
-        writable=False,
-        soul=_soul(
-            config_skills=[AgentConfigSkillRefConfig(name="alpha", description="Alpha skill", file_id="tool-file-1")]
-        ),
+# spec: agent-v2-skills/a-workspace-skill-collides-with-an-attached-skill
+def test_manifest_prefers_attached_skills_and_editor_lists_only_attachments(sqlite_session: Session) -> None:
+    """Resolve collisions from real draft bindings without adding workspace Skills to the editable list."""
+    agent = _agent()
+    soul = _soul(
+        config_skills=[AgentConfigSkillRefConfig(name="alpha", description="Alpha skill", file_id="tool-file-1")]
     )
-
-    with patch(f"{MODULE}.SkillManagementService") as skill_management_service:
-        skill_management_service.return_value.list_runtime_agent_skills.return_value = [
-            {
-                "id": "workspace-skill-id",
-                "name": "beta",
-                "file_id": "tool-file-2",
-                "description": "Beta workspace skill",
-                "size": 123,
-                "hash": "sha256:beta",
-                "mime_type": "application/zip",
-            },
-            {
-                "id": "duplicate",
-                "name": "alpha",
-                "file_id": "tool-file-ignored",
-                "description": "Duplicate workspace skill",
-                "size": 456,
-                "hash": "sha256:ignored",
-                "mime_type": "application/zip",
-            },
-        ]
-        manifest = AgentConfigService._manifest_for_target(target)
-
-    assert [item["name"] for item in manifest["skills"]["items"]] == ["alpha", "beta"]
-    assert manifest["skills"]["items"][1]["file_id"] == "tool-file-2"
-
-
-def test_list_skills_excludes_workspace_skill_bindings(sqlite_session: Session) -> None:
-    target = _target(
-        kind=AgentConfigVersionKind.DRAFT,
-        writable=False,
-        soul=_soul(
-            config_skills=[AgentConfigSkillRefConfig(name="alpha", description="Alpha skill", file_id="tool-file-1")]
-        ),
-    )
-
+    sqlite_session.add_all([agent, _draft(soul=soul)])
+    add_bound_workspace_skill(sqlite_session, agent=agent, snapshot_id=None, name="alpha")
+    beta = add_bound_workspace_skill(sqlite_session, agent=agent, snapshot_id=None, name="beta", priority=1)
+    sqlite_session.commit()
     service = _service(sqlite_session)
-    with (
-        patch.object(service, "resolve_target", return_value=target),
-        patch(f"{MODULE}.SkillManagementService") as skill_management_service,
-    ):
-        skill_management_service.return_value.list_runtime_agent_skills.return_value = [
-            {
-                "id": "workspace-skill-id",
-                "name": "beta",
-                "file_id": "tool-file-2",
-                "description": "Beta workspace skill",
-                "size": 123,
-                "hash": "sha256:beta",
-                "mime_type": "application/zip",
-            }
-        ]
-        result = service.list_skills(
-            tenant_id=target.tenant_id,
-            agent_id=target.agent_id,
-            config_version_id=target.version_id,
-            config_version_kind=target.kind,
-            user_id=None,
-        )
+    target: _PromptTarget = {
+        "tenant_id": TENANT,
+        "agent_id": AGENT,
+        "user_id": USER,
+        "config_version_id": DRAFT,
+        "config_version_kind": AgentConfigVersionKind.DRAFT,
+    }
 
+    skills = service.manifest(**target)["skills"]
+    assert isinstance(skills, dict)
+    assert [(item["name"], item["file_id"]) for item in skills["items"]] == [
+        ("alpha", "tool-file-1"),
+        ("beta", beta.id),
+    ]
+    result = service.list_skills(**target)
     assert [item["name"] for item in result["items"]] == ["alpha"]
-    skill_management_service.return_value.list_runtime_agent_skills.assert_not_called()
 
 
 @pytest.mark.parametrize("case", ["tool-file", "upload-file", "foreign-tool-file"])

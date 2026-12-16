@@ -258,7 +258,7 @@ export function SubagentCallsSection({
           {logs.hasNextPage && (
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               loading={logs.isFetchingNextPage}
               onClick={() => void logs.fetchNextPage()}
             >

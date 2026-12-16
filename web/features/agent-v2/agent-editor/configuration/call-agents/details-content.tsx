@@ -97,7 +97,7 @@ export function CallAgentDetailsContent({ details }: { details: CallAgentDetails
         {details.editHref && (
           <Link
             href={details.editHref}
-            className={buttonVariants({ variant: 'secondary', size: 'small' })}
+            className={buttonVariants({ variant: 'secondary', size: 'sm' })}
             target="_blank"
             rel="noopener noreferrer"
           >

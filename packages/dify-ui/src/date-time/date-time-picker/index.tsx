@@ -273,7 +273,7 @@ function Session() {
     <Button
       variant="primary"
       className="min-w-16"
-      size="small"
+      size="sm"
       disabled={unavailable}
       aria-describedby={unavailable ? errorId : undefined}
       onClick={(event) => {
@@ -312,7 +312,7 @@ function Session() {
           footer={
             <React.Fragment>
               <Button
-                size="small"
+                size="sm"
                 variant="secondary-accent"
                 className="gap-1 px-1.5"
                 aria-label={`${labels.pickTime}: ${timeText}`}
@@ -326,7 +326,7 @@ function Session() {
               </Button>
               {!readOnly && (
                 <div className="flex gap-1">
-                  <Button size="small" variant="ghost-accent" onClick={setNow}>
+                  <Button size="sm" variant="ghost-accent" onClick={setNow}>
                     {labels.now}
                   </Button>
                   {apply}
@@ -341,7 +341,7 @@ function Session() {
           footer={
             <React.Fragment>
               <Button
-                size="small"
+                size="sm"
                 variant="secondary-accent"
                 className="gap-1 px-1.5"
                 onClick={() => changeView('date')}
@@ -354,7 +354,7 @@ function Session() {
               </Button>
               {!readOnly && (
                 <div className="flex gap-1">
-                  <Button size="small" variant="ghost-accent" onClick={setNow}>
+                  <Button size="sm" variant="ghost-accent" onClick={setNow}>
                     {labels.now}
                   </Button>
                   {apply}

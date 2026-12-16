@@ -35,7 +35,7 @@ const Item = ({ nodeId, sourceHandle, data }: ItemProps) => {
         <>
           <Button
             className="me-1 shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-            size="small"
+            size="sm"
             onClick={() => handleNodeSelect(nodeId)}
           >
             {t(($) => $['common.jumpToNode'], { ns: 'workflow' })}

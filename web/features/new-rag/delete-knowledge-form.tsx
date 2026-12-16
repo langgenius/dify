@@ -75,7 +75,7 @@ export function DeleteKnowledgeForm({
               <Button
                 type="button"
                 variant="tertiary"
-                size="small"
+                size="sm"
                 disabled={isPending}
                 onClick={() => setConfirmation(name)}
               >

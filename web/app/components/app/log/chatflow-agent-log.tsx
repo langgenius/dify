@@ -39,7 +39,7 @@ function RecordedExchange({ source, call }: RecordedCallProps) {
       {detailPages.hasNextPage && (
         <Button
           variant="ghost"
-          size="small"
+          size="sm"
           loading={detailPages.isFetchingNextPage}
           onClick={() => void detailPages.fetchNextPage()}
         >
@@ -82,7 +82,7 @@ function RecordedCalls({ source }: { source: CallLogSource }) {
       {logs.hasNextPage && (
         <Button
           variant="ghost"
-          size="small"
+          size="sm"
           loading={logs.isFetchingNextPage}
           onClick={() => void logs.fetchNextPage()}
         >

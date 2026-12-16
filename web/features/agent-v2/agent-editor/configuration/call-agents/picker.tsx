@@ -138,7 +138,7 @@ export function CallAgentPicker({
           <div className="border-t border-divider-subtle p-1">
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               disabled={pending}
               className="h-8 w-full justify-start gap-2 rounded-lg ps-3 pe-2 system-xs-medium text-text-secondary"
               onClick={onConnectExternal}
@@ -157,7 +157,7 @@ export function CallAgentPicker({
           <p role="status" className="system-xs-regular text-text-tertiary">
             {t(($) => $['roster.loadingError'])}
           </p>
-          <Button variant="ghost" size="small" onClick={() => void available.refetch()}>
+          <Button variant="ghost" size="sm" onClick={() => void available.refetch()}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         </div>

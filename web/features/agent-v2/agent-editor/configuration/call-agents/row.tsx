@@ -113,7 +113,7 @@ export function CallAgentRow({
               render={
                 <Button
                   variant="ghost"
-                  size="small"
+                  size="sm"
                   className="text-text-tertiary"
                   disabled={disabled}
                 />

@@ -121,7 +121,7 @@ const AdvancedPromptInput = ({
           {t(($) => $['promptMode.contextMissing'], { ns: 'appDebug' })}
         </div>
       </div>
-      <Button size="small" variant="secondary-accent" onClick={onHideContextMissingTip}>
+      <Button size="sm" variant="secondary-accent" onClick={onHideContextMissingTip}>
         {t(($) => $['operation.ok'], { ns: 'common' })}
       </Button>
     </div>

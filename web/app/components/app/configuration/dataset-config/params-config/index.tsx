@@ -105,7 +105,7 @@ const ParamsConfig = ({ disabled, selectedDatasets }: ParamsConfigProps) => {
     <div>
       <Button
         variant="ghost"
-        size="small"
+        size="sm"
         className={cn('h-7', rerankSettingModalOpen && 'bg-components-button-ghost-bg-hover')}
         onClick={() => {
           setRerankSettingModalOpen(true)
