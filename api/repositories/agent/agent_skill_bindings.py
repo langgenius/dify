@@ -3,10 +3,75 @@
 from collections.abc import Sequence
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
-from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
+from models.agent import Agent
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion
+from models.tools import ToolFile
+from services.agent.config_assets_store import SkillIdentity, WorkspaceSkillSelection, WorkspaceSkillSource
 from services.agent.dsl_entities import AgentPackageWorkspaceSkill
+from services.entities.file_grant_entities import FileContentRecord
+
+
+def read_workspace_skill_sources(
+    session: Session, selection: WorkspaceSkillSelection
+) -> tuple[WorkspaceSkillSource, ...]:
+    """Select membership and the latest published content together in the caller's transaction.
+
+    Draft bindings ignore the snapshot. Published bindings use the requested snapshot,
+    falling back to the active one only if no ID was supplied. Skip incomplete owner
+    chains. Return plain metadata in Skill name order without opening any archives.
+    """
+    tenant_id = selection.tenant_id
+    binding = AgentSkillBinding if selection.include_draft else AgentSkillBindingSnapshot
+    statement = (
+        select(Skill, SkillVersion, ToolFile, binding.priority)
+        .options(
+            load_only(Skill.name, Skill.display_name, Skill.description),
+            load_only(SkillVersion.manifest, SkillVersion.archive_size, SkillVersion.hash_code),
+            load_only(ToolFile.name, ToolFile.size, ToolFile.mimetype, ToolFile.file_key),
+        )
+        .select_from(binding)
+        .join(Agent, Agent.id == binding.agent_id)
+        .join(Skill, Skill.id == binding.skill_id)
+        .join(
+            SkillVersion, (SkillVersion.id == Skill.latest_published_version_id) & (SkillVersion.skill_id == Skill.id)
+        )
+        .join(ToolFile, ToolFile.id == SkillVersion.archive_tool_file_id)
+        .where(
+            binding.tenant_id == tenant_id,
+            binding.agent_id == selection.agent_id,
+            Agent.tenant_id == tenant_id,
+            Skill.tenant_id == tenant_id,
+            ToolFile.tenant_id == tenant_id,
+        )
+        .order_by(Skill.name)
+    )
+    if not selection.include_draft:
+        snapshot = selection.config_snapshot_id
+        if snapshot is None:
+            snapshot = Agent.active_config_snapshot_id
+        statement = statement.where(AgentSkillBindingSnapshot.config_snapshot_id == snapshot)
+    return tuple(
+        WorkspaceSkillSource(
+            skill_id=skill.id,
+            version_id=version.id,
+            tool_file_id=file.id,
+            archive=FileContentRecord(
+                name=file.name or "", size=file.size, mime_type=file.mimetype, storage_key=file.file_key
+            ),
+            priority=priority,
+            archive_size=version.archive_size,
+            hash=version.hash_code,
+            published=SkillIdentity.from_manifest(
+                name=version.manifest.name,
+                display_name=version.manifest.display_name,
+                description=version.manifest.description,
+            ),
+            current=SkillIdentity(skill.name, skill.display_name, skill.description),
+        )
+        for skill, version, file, priority in session.execute(statement)
+    )
 
 
 def publish_agent_bindings(session: Session, *, tenant_id: str, agent_id: str, snapshot_id: str, user_id: str) -> None:

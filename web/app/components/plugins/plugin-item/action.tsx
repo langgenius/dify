@@ -50,7 +50,7 @@ function GitHubUpdateAction({ plugin }: { plugin: GitHubPlugin }) {
           onClick={() => checkUpdate(plugin)}
           render={
             requiresUpgrade ? (
-              <Button variant="ghost" size="small" className="h-6 px-1">
+              <Button variant="ghost" size="sm" className="h-6 px-1">
                 {icon}
                 <span className="sr-only">{label}</span>
                 <PluginUpgradeBadge />

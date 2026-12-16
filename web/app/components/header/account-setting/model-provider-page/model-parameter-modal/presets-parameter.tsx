@@ -56,11 +56,7 @@ function PresetsParameter({ onSelect, supportedParameterNames }: PresetsParamete
     <Menu>
       <MenuTrigger
         render={
-          <Button
-            size="small"
-            variant="secondary"
-            className="data-popup-open:bg-state-base-hover"
-          />
+          <Button size="sm" variant="secondary" className="data-popup-open:bg-state-base-hover" />
         }
       >
         {t(($) => $['modelProvider.loadPresets'], { ns: 'modelProvider' })}

@@ -386,7 +386,7 @@ function Form<
             }}
           >
             <SelectLabel className="sr-only">{translatedLabel}</SelectLabel>
-            <SelectTrigger size="medium" className={cn(inputClassName)}>
+            <SelectTrigger size="md" className={cn(inputClassName)}>
               <SelectValue>
                 {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US ?? ''}
               </SelectValue>

@@ -48,6 +48,7 @@ from extensions.application_services.agent import (
     build_agent_tool_inner_service,
     build_agent_version_service,
     build_workflow_composer,
+    build_workspace_skill_reader,
 )
 from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
 from extensions.application_services.app import AppServices, build_app_api_key_service, build_app_services
@@ -735,7 +736,10 @@ def build_application_services(
         trial_enabled=trial_app_enabled,
     )
     agent_roster_repository = SQLAlchemyAgentRosterRepository(session_factory=database_client)
-    agent_package_exporter = RosterAgentPackageExporter(storage_backend=storage, store=agent_roster_repository)
+    workspace_skills = build_workspace_skill_reader(database_client=database_client)
+    agent_package_exporter = RosterAgentPackageExporter(
+        storage_backend=storage, store=agent_roster_repository, workspace_skills=workspace_skills
+    )
     recommended_app_packages = RecommendedAppPackageService(sources=database_catalog, exporter=agent_package_exporter)
     dataset_dependencies = build_dataset_dependencies(
         database_client=database_client,
@@ -772,6 +776,7 @@ def build_application_services(
         oauth=oauth_server,
         recommended_packages=recommended_app_packages,
         agent_packages=agent_package_exporter,
+        workspace_skills=workspace_skills,
         agent_repository=agent_app_repository,
         repository=console_apps,
         rbac_members=rbac.members,
@@ -1229,6 +1234,7 @@ def build_application_services(
             apps=agent_app_repository,
             app_generation=app_generation,
             config_files=file_grant_repository,
+            workspace_skills=workspace_skills,
         ),
         agent_resource_collection=build_agent_resource_collection_service(store=agent_resource_store),
         workflow_agent_retirement=workflow_agent_retirement,

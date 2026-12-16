@@ -690,7 +690,6 @@ function PickerClear({
   disabled,
   ref,
   className,
-  type = 'button',
   ...props
 }: PickerClearProps) {
   const field = usePickerContext()
@@ -700,7 +699,6 @@ function PickerClear({
   return (
     <BaseButton
       {...props}
-      type={type}
       data-dify-picker-clear=""
       onFocus={
         mergeProps<'button'>({ onFocus: (event) => field.focus(event.currentTarget) }, { onFocus })

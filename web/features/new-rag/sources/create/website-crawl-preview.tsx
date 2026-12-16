@@ -1259,7 +1259,7 @@ export function WebsiteCrawlPreview({
               <Button
                 type="button"
                 variant="ghost-accent"
-                size="small"
+                size="sm"
                 className="ms-auto shrink-0"
                 loading={stopping}
                 aria-labelledby={stopButtonLabelId}

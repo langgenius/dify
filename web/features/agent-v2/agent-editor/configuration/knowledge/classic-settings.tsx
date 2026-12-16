@@ -509,7 +509,7 @@ export function ClassicKnowledgeSettings({ item, onChange, errors }: Props) {
                     {name}
                   </span>
                   <Button
-                    size="small"
+                    size="sm"
                     aria-label={`${t(($) => $['operation.remove'])} ${name}`}
                     onClick={() => removeFailedDataset(id)}
                   >

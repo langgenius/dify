@@ -206,7 +206,7 @@ function ExternalAgentTracingConfigurationSession({
         <p role="alert" className="system-xs-regular text-text-destructive">
           {t(($) => $['tracing.inherited.loadFailed'], { ns: 'app' })}
         </p>
-        <Button size="small" loading={overview.isFetching} onClick={() => void overview.refetch()}>
+        <Button size="sm" loading={overview.isFetching} onClick={() => void overview.refetch()}>
           {t(($) => $['operation.retry'], { ns: 'common' })}
         </Button>
       </div>
@@ -261,7 +261,7 @@ function ExternalAgentTracingConfigurationSession({
                   actions={
                     <Button
                       className="relative"
-                      size="small"
+                      size="sm"
                       disabled={isWriting}
                       onClick={() => openEditor(provider)}
                     >

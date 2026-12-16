@@ -131,6 +131,8 @@ and have to find their place again.
 - `07152b0383d` fix: retain model selector focus after clearing defaults (#44399);
   `4fdf900f2a0` fix(web): keep marketplace catalog focus when the header slot hides on resize
   (#47097).
+- `e1c2a42e0d3` introduced batched prompt edits (#48581). A pending edit could move focus
+  from the variable search field to the page while the user was typing.
 
 **Test case.**
 `web/app/components/header/account-setting/resource-access-token-page/__tests__/delete-token.browser.spec.tsx`

@@ -110,7 +110,7 @@ export function Uploader({
                   render={
                     <Button
                       variant="ghost-accent"
-                      size="small"
+                      size="sm"
                       className="ms-1 h-6 px-1 text-sm font-normal hover:bg-transparent hover:not-data-disabled:underline"
                     />
                   }

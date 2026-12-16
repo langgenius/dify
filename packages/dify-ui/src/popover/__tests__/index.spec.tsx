@@ -220,10 +220,10 @@ describe('accessibility', () => {
                 </PopoverDescription>
               </div>
               <div className="flex items-center justify-end gap-2">
-                <PopoverClose render={<Button variant="secondary" size="small" />}>
+                <PopoverClose render={<Button variant="secondary" size="sm" />}>
                   Cancel
                 </PopoverClose>
-                <PopoverClose render={<Button variant="primary" size="small" />}>
+                <PopoverClose render={<Button variant="primary" size="sm" />}>
                   Send invite
                 </PopoverClose>
               </div>

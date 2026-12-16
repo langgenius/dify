@@ -224,7 +224,7 @@ export function SourceProviderSelector({
         <Link
           aria-disabled={disabled || undefined}
           className={cn(
-            buttonVariants({ variant: 'ghost-accent', size: 'small' }),
+            buttonVariants({ variant: 'ghost-accent', size: 'sm' }),
             'gap-1 ps-2.25 pe-1.5 text-[13px] leading-4 font-normal active:bg-state-accent-active',
           )}
           data-disabled={disabled ? '' : undefined}
@@ -318,7 +318,7 @@ export function SourceSyncPolicyField({
   className?: string
   disabled?: boolean
   draft: NewKnowledgeSourceDraft
-  size?: 'large' | 'medium'
+  size?: 'lg' | 'md'
   triggerClassName?: string
   onDraftChange: (draft: NewKnowledgeSourceDraft) => void
 }) {

@@ -94,7 +94,7 @@ export const ChoiceInteraction = ({
         <Button
           type="submit"
           form={formId}
-          size="small"
+          size="sm"
           variant="primary"
           className="h-auto min-h-6 max-w-full py-1 whitespace-normal"
           loading={pending}

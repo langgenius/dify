@@ -104,7 +104,7 @@ export function KnowledgeAgentAuthorizePage() {
         </p>
         <Link
           href={`/signin?redirect_url=${encodeURIComponent(returnUrl)}`}
-          className={cn(buttonVariants({ variant: 'primary', size: 'large' }), 'w-full')}
+          className={cn(buttonVariants({ variant: 'primary', size: 'lg' }), 'w-full')}
         >
           {t(($) => $.login, { ns: 'oauth' })}
         </Link>
@@ -249,7 +249,7 @@ export function KnowledgeAgentAuthorizePage() {
       <div className="flex flex-col gap-2 pt-1">
         <Button
           variant="primary"
-          size="large"
+          size="lg"
           className="w-full"
           loading={decided && decide.variables?.body.approve === true}
           disabled={!described.agent_access_enabled || selected.length === 0 || decided}
@@ -258,7 +258,7 @@ export function KnowledgeAgentAuthorizePage() {
           {t(($) => $['agents.allow'])}
         </Button>
         <Button
-          size="large"
+          size="lg"
           className="w-full"
           loading={decided && decide.variables?.body.approve === false}
           disabled={decided}

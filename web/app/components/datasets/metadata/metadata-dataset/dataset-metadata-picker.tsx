@@ -109,7 +109,7 @@ export function DatasetMetadataPicker({
     <Popover open={open} onOpenChange={setOpen} onOpenChangeComplete={handleOpenChangeComplete}>
       <PopoverTrigger
         render={
-          <Button variant="tertiary" size="small" className="w-full px-2 py-0">
+          <Button variant="tertiary" size="sm" className="w-full px-2 py-0">
             <span className="flex min-w-0 items-center justify-center gap-1">
               <span
                 className="i-ri-add-line size-3.5 shrink-0 text-components-button-tertiary-text"
@@ -224,7 +224,7 @@ function MetadataPickerActions({
     <div className="flex items-center justify-between p-1">
       <Button
         variant="ghost"
-        size="medium"
+        size="md"
         className="min-w-0 justify-start gap-1 px-2 text-start text-text-secondary"
         onClick={onStartMetadataCreation}
       >
@@ -237,7 +237,7 @@ function MetadataPickerActions({
         <div className="mx-1 h-3 w-px bg-divider-regular" />
         <Button
           variant="ghost"
-          size="medium"
+          size="md"
           className="justify-start gap-1 px-2 text-start text-text-secondary"
           onClick={onOpenMetadataManagement}
         >

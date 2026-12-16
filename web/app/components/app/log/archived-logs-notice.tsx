@@ -41,7 +41,7 @@ export function ArchivedLogsNotice() {
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <AlertTitle>{t(($) => $['archives.notice.description'], { ns: 'appLog' })}</AlertTitle>
         <Button
-          size="small"
+          size="sm"
           variant="primary"
           onClick={() => setSettingsDestination('workflow-log-archives')}
         >
