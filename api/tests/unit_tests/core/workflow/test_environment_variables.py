@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from core.workflow.environment_variables import load_environment_variables, secret_environment_variable_names
+from core.workflow.environment_variables import load_environment_variables, non_secret_environment_variable_names
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable, dump_environment_variable
 from graphon.variables import FloatVariable, IntegerVariable, SecretVariable, StringVariable
 from graphon.variables.exc import VariableError
@@ -45,7 +45,7 @@ def test_load_environment_variables_preserves_order_types_and_decrypts_only_secr
     assert variables[1].value == "ciphertext"
 
 
-def test_secret_environment_variable_names_reads_secret_names_without_decrypting() -> None:
+def test_non_secret_environment_variable_names_reads_non_secret_names_without_decrypting() -> None:
     variables = [
         IntegerVariable(name="count", value=0, selector=["env", "count"]),
         SecretVariable(name="token", value="ciphertext", selector=["env", "token"]),
@@ -53,9 +53,9 @@ def test_secret_environment_variable_names_reads_secret_names_without_decrypting
     ]
     serialized = json.dumps({var.name: dump_environment_variable(var, mode="json") for var in variables})
 
-    assert secret_environment_variable_names(serialized) == frozenset({"token"})
-    assert secret_environment_variable_names(None) == frozenset()
-    assert secret_environment_variable_names("invalid JSON") == frozenset()
+    assert non_secret_environment_variable_names(serialized) == frozenset({"count", "text"})
+    assert non_secret_environment_variable_names(None) == frozenset()
+    assert non_secret_environment_variable_names("invalid JSON") == frozenset()
 
 
 def test_load_environment_variables_rejects_invalid_json() -> None:

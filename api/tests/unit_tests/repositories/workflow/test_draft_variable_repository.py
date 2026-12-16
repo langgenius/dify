@@ -654,13 +654,18 @@ def test_legacy_secret_environment_variable_draft_values_are_masked_on_read(data
     region_id = database.add_node_variable(
         StringSegment(value="eu"), name="region", node_id=ENVIRONMENT_VARIABLE_NODE_ID, editable=False
     )
+    removed_id = database.add_node_variable(
+        StringSegment(value="stale-secret"), name="removed", node_id=ENVIRONMENT_VARIABLE_NODE_ID, editable=False
+    )
 
     listed = {item.name: item for item in database.store.list_node(SCOPE, ENVIRONMENT_VARIABLE_NODE_ID)}
     assert listed["api_key"].value == encrypter.full_mask_token()
     assert listed["region"].value == "eu"
+    assert listed["removed"].value == encrypter.full_mask_token()
 
     assert database.store.get(SCOPE, secret_id).value == encrypter.full_mask_token()
     assert database.store.get(SCOPE, region_id).value == "eu"
+    assert database.store.get(SCOPE, removed_id).value == encrypter.full_mask_token()
 
 
 def test_secret_environment_variables_are_masked_without_decrypting_ciphertext(

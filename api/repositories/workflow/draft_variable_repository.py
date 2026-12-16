@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.file_access import FileAccessControllerProtocol
 from core.helper import encrypter
-from core.workflow.environment_variables import load_environment_variables, secret_environment_variable_names
+from core.workflow.environment_variables import load_environment_variables, non_secret_environment_variable_names
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable, environment_variable_value_type
 from core.workflow.variable_prefixes import ENVIRONMENT_VARIABLE_NODE_ID
 from domain.workflow.draft_variables import DraftVariableGroup
@@ -363,8 +363,8 @@ def _environment_value_type(variable: VariableBase, *, stored_number_types: bool
 
 
 def _list_node(session: Session, scope: DraftVariableScope, node_id: str) -> tuple[DraftVariableDetail, ...]:
-    secret_env_names = (
-        _secret_environment_variable_names(session, scope) if node_id == ENVIRONMENT_VARIABLE_NODE_ID else frozenset()
+    visible_env_names = (
+        _visible_environment_variable_names(session, scope) if node_id == ENVIRONMENT_VARIABLE_NODE_ID else frozenset()
     )
     variables = session.scalars(
         select(WorkflowDraftVariable)
@@ -372,11 +372,11 @@ def _list_node(session: Session, scope: DraftVariableScope, node_id: str) -> tup
         .where(*_scope_criteria(scope), WorkflowDraftVariable.node_id == node_id)
         .order_by(WorkflowDraftVariable.created_at.desc())
     ).all()
-    return tuple(_detail(variable, session, secret_env_names=secret_env_names) for variable in variables)
+    return tuple(_detail(variable, session, visible_env_names=visible_env_names) for variable in variables)
 
 
-def _secret_environment_variable_names(session: Session, scope: DraftVariableScope) -> frozenset[str]:
-    """Names of the owner's secret environment variables, read without decrypting them."""
+def _visible_environment_variable_names(session: Session, scope: DraftVariableScope) -> frozenset[str]:
+    """Names of the owner's non-secret environment variables, read without decrypting secrets."""
     serialized = session.scalar(
         select(Workflow._environment_variables)
         .where(
@@ -386,19 +386,19 @@ def _secret_environment_variable_names(session: Session, scope: DraftVariableSco
         )
         .limit(1)
     )
-    return secret_environment_variable_names(serialized)
+    return non_secret_environment_variable_names(serialized)
 
 
 def _detail_for_scope(
     variable: WorkflowDraftVariable, session: Session, scope: DraftVariableScope
 ) -> DraftVariableDetail:
-    """Detail of a scoped variable, masking values of the draft's secret environment variables."""
-    secret_env_names = (
-        _secret_environment_variable_names(session, scope)
+    """Detail of a scoped variable, masking the value of an environment variable not known as non-secret."""
+    visible_env_names = (
+        _visible_environment_variable_names(session, scope)
         if variable.node_id == ENVIRONMENT_VARIABLE_NODE_ID
         else frozenset()
     )
-    return _detail(variable, session, secret_env_names=secret_env_names)
+    return _detail(variable, session, visible_env_names=visible_env_names)
 
 
 def _require(
@@ -496,12 +496,12 @@ def _detail(
     variable: WorkflowDraftVariable,
     session: Session,
     *,
-    secret_env_names: frozenset[str] = frozenset(),
+    visible_env_names: frozenset[str] = frozenset(),
 ) -> DraftVariableDetail:
     summary = _summary(variable)
     value = _decoded_value(variable, session)
     full_content = _offloaded_content(variable)
-    if variable.node_id == ENVIRONMENT_VARIABLE_NODE_ID and variable.name in secret_env_names:
+    if variable.node_id == ENVIRONMENT_VARIABLE_NODE_ID and variable.name not in visible_env_names:
         value = encrypter.full_mask_token()
         full_content = None
     return DraftVariableDetail(

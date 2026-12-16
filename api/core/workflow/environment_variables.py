@@ -20,13 +20,13 @@ class _TokenDecryptor(Protocol):
         ...
 
 
-def secret_environment_variable_names(serialized_variables: str | None) -> frozenset[str]:
-    """Return the names of environment variables stored as secrets without decrypting them.
+def non_secret_environment_variable_names(serialized_variables: str | None) -> frozenset[str]:
+    """Return the names of environment variables stored as non-secret values without decryption.
 
     Preconditions: ``serialized_variables`` is the persisted environment-variable mapping,
     or None for a workflow without variables.
-    Postconditions: returns the stored names whose mapping declares the secret value type;
-    malformed serialized data yields an empty set and no ciphertext is decrypted.
+    Postconditions: returns the stored names whose mapping declares a value type other than
+    secret; malformed serialized data yields an empty set and no ciphertext is decrypted.
     """
     try:
         variables = _environment_variables_adapter.validate_json(serialized_variables or "{}")
@@ -35,7 +35,7 @@ def secret_environment_variable_names(serialized_variables: str | None) -> froze
     names: set[str] = set()
     for key, mapping in variables.items():
         name = mapping.get("name") or key
-        if mapping.get("value_type") == SegmentType.SECRET.value and isinstance(name, str):
+        if isinstance(name, str) and mapping.get("value_type") != SegmentType.SECRET.value:
             names.add(name)
     return frozenset(names)
 
