@@ -234,7 +234,7 @@ export function EnvironmentWebAppCard({
           onRegenerate={() => setShowRegenerate(true)}
         />
         {systemFeatures.webapp_auth.enabled &&
-          (siteQuery.isSuccess ? (
+          (available ? (
             <WebAppAccessControlEntry
               accessConfigured={accessConfigured}
               accessIcon={ACCESS_MODE_ICON_MAP[accessMode]}
