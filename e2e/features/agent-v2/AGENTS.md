@@ -1,6 +1,6 @@
 # Agent V2 E2E
 
-This file scopes Agent v2 conventions under `features/agent-v2/`. Step definition organization lives with the step definitions in [`features/step-definitions/agent-v2/AGENTS.md`](../step-definitions/agent-v2/AGENTS.md). Package-wide runner, locator, assertion, lifecycle, and cleanup rules live in `e2e/AGENTS.md`.
+This file scopes Agent v2 conventions under `features/agent-v2/`. Step definition organization lives with the step definitions in [step definition AGENTS.md]. Package-wide runner, locator, assertion, lifecycle, and cleanup rules live in `e2e/AGENTS.md`.
 
 ## Scope
 
@@ -25,7 +25,7 @@ Use `@external-model` and `@external-tool` only for runtime calls. A scenario th
 
 ## Step organization
 
-Step organization rules live with the step definitions in [`features/step-definitions/agent-v2/AGENTS.md`](../step-definitions/agent-v2/AGENTS.md).
+Step organization rules live with the step definitions in [step definition AGENTS.md].
 
 ## Setup boundary
 
@@ -66,3 +66,5 @@ Build mode covers Configure and Build draft persistence. Preview/Test Run covers
 Import generated Console/Web/Service API types directly from `@dify/contracts/.../types.gen`. Keep local types only for E2E-owned state, fixture registry entries, helper inputs, and intentionally narrowed views. If the generated contract is incomplete, fix the backend schema and regenerate it instead of duplicating the response shape.
 
 Agent detail is the state owner for Agent scenarios. An Agent's backing app identifier may be used to route a shared app command, but it is not a substitute query model and must not become the final assertion source. Derive Agent Web app URLs and persisted Agent state from the generated Agent detail contract, then assert the user-visible Access Point or runtime result in the browser.
+
+[step definition AGENTS.md]: ../step-definitions/agent-v2/AGENTS.md
