@@ -72,6 +72,14 @@ class WorkflowPublishEntitlement:
     workflow_max_tree_depth: int
 
 
+@dataclass(frozen=True)
+class ModelLoadBalancingReadPolicy:
+    """Read-path policy for model load balancing: runtime effectiveness and lazy ``__inherit__`` init."""
+
+    effective: bool
+    allow_inherit_init: bool
+
+
 class FeatureService:
     @staticmethod
     def _validate_workflow_max_tree_depth(limit: int) -> int:
@@ -249,6 +257,25 @@ class FeatureService:
             return False
         billing_info = BillingService.get_info(tenant_id, exclude_vector_space=True)
         return billing_info.model_load_balancing_enabled
+
+    @classmethod
+    def get_model_load_balancing_read_policy(cls, tenant_id: str) -> ModelLoadBalancingReadPolicy:
+        """Return runtime effectiveness and lazy ``__inherit__`` permission for a read request.
+
+        Outside Cloud, runtime effectiveness follows ``MODEL_LB_ENABLED`` while lazy ``__inherit__``
+        initialization stays enabled. On Cloud, both follow the workspace subscription's
+        ``model_load_balancing_enabled`` flag via ``ProviderCatalogBilling`` and degrade to
+        ``False`` if Billing is temporarily unavailable, keeping reads side-effect free.
+        """
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return ModelLoadBalancingReadPolicy(
+                effective=dify_config.MODEL_LB_ENABLED,
+                allow_inherit_init=True,
+            )
+        if not tenant_id:
+            return ModelLoadBalancingReadPolicy(effective=False, allow_inherit_init=False)
+        entitled = bool(ProviderCatalogBilling(tenant_id).load_balancing_enabled)
+        return ModelLoadBalancingReadPolicy(effective=entitled, allow_inherit_init=entitled)
 
     @classmethod
     def get_features(cls, tenant_id: str, exclude_vector_space: bool = False) -> feature_entities.FeatureModel:

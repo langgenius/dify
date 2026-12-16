@@ -727,7 +727,7 @@ def _provider_configuration(workspace_id: str, provider: str) -> ProviderConfigu
 
 def _model_settings(ctx: Context, provider: str, ref: ModelSettingsQuery) -> ModelSettingsResponse:
     configuration = _provider_configuration(ctx.workspace.id, provider)
-    lb_enabled, configs = ModelLoadBalancingService().get_load_balancing_configs(
+    load_balancing_state = ModelLoadBalancingService().get_load_balancing_settings(
         tenant_id=ctx.workspace.id,
         provider=provider,
         model=ref.model,
@@ -742,7 +742,8 @@ def _model_settings(ctx: Context, provider: str, ref: ModelSettingsQuery) -> Mod
         config_from=ref.config_from,
         enabled=setting.enabled if setting else True,
         load_balancing=LoadBalancingSettings(
-            enabled=lb_enabled,
+            enabled=load_balancing_state.enabled,
+            effective_enabled=load_balancing_state.effective_enabled,
             entries=[
                 LoadBalancingEntry(
                     id=config["id"],
@@ -751,7 +752,7 @@ def _model_settings(ctx: Context, provider: str, ref: ModelSettingsQuery) -> Mod
                     enabled=config["enabled"],
                     inherit=config["name"] == "__inherit__",
                 )
-                for config in configs
+                for config in load_balancing_state.configs
             ],
         ),
     )

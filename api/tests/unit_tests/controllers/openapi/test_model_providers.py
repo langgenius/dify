@@ -403,7 +403,11 @@ from controllers.openapi.model_providers import (  # noqa: E402
 )
 from services.entities.model_provider_entities import DefaultModelResponse as ServiceDefaultModelResponse  # noqa: E402
 from services.entities.model_provider_entities import SimpleProviderEntityResponse  # noqa: E402
-from services.model_load_balancing_service import LoadBalancingConfigSummaryDict, ModelLoadBalancingService  # noqa: E402
+from services.model_load_balancing_service import (  # noqa: E402
+    LoadBalancingConfigSummaryDict,
+    ModelLoadBalancingService,
+    ModelLoadBalancingSettingsState,
+)
 
 
 def _ref_query() -> ModelRefQuery:
@@ -687,13 +691,27 @@ _LB_ROWS: list[LoadBalancingConfigSummaryDict] = [
 
 
 def _stub_balancing(
-    monkeypatch: pytest.MonkeyPatch, rows: list[LoadBalancingConfigSummaryDict] | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    rows: list[LoadBalancingConfigSummaryDict] | None = None,
+    *,
+    enabled: bool = True,
+    effective_enabled: bool | None = None,
 ) -> list[dict[str, object]]:
     calls: list[dict[str, object]] = []
+    effective = enabled if effective_enabled is None else effective_enabled
+    monkeypatch.setattr(
+        ModelLoadBalancingService,
+        "get_load_balancing_settings",
+        lambda _self, **_kwargs: ModelLoadBalancingSettingsState(
+            enabled=enabled,
+            effective_enabled=effective,
+            configs=rows if rows is not None else list(_LB_ROWS),
+        ),
+    )
     monkeypatch.setattr(
         ModelLoadBalancingService,
         "get_load_balancing_configs",
-        lambda _self, **_kwargs: (True, rows if rows is not None else list(_LB_ROWS)),
+        lambda _self, **_kwargs: (enabled, rows if rows is not None else list(_LB_ROWS)),
     )
     monkeypatch.setattr(
         ModelLoadBalancingService,
@@ -720,10 +738,28 @@ def test_model_settings_describe_reports_enabled_and_never_credentials(
     assert isinstance(response, ModelSettingsResponse)
     assert response.enabled is False
     assert response.load_balancing.enabled is True
+    assert response.load_balancing.effective_enabled is True
     assert [(e.id, e.inherit) for e in response.load_balancing.entries] == [("inherit-id", True), ("row-2", False)]
     dumped = response.model_dump(mode="json")
     assert "credentials" not in dumped["load_balancing"]["entries"][0]
     assert "s3cr3t" not in str(dumped)
+
+
+def test_model_settings_describe_distinguishes_saved_toggle_from_effective_enabled(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    monkeypatch.setattr(
+        model_providers, "_provider_configuration", lambda *_a: _FakeConfiguration(_FakeSetting(enabled=True))
+    )
+    _stub_balancing(monkeypatch, enabled=True, effective_enabled=False)
+
+    api = ModelSettingsApi()
+    with app.test_request_context(f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/models/settings"):
+        response = _handler(api.get)(api, _context(sqlite_session), "ws", _OPENAI, query=_settings_query())
+
+    assert isinstance(response, ModelSettingsResponse)
+    assert response.load_balancing.enabled is True
+    assert response.load_balancing.effective_enabled is False
 
 
 def test_model_settings_describe_defaults_to_enabled_without_a_setting_row(
@@ -883,6 +919,15 @@ def test_model_settings_put_allows_updating_enabled_without_touching_load_balanc
     monkeypatch.setattr(ModelLoadBalancingService, "ensure_load_balancing_modifiable", _deny)
     monkeypatch.setattr(
         ModelLoadBalancingService,
+        "get_load_balancing_settings",
+        lambda _self, **_kwargs: ModelLoadBalancingSettingsState(
+            enabled=True,
+            effective_enabled=False,
+            configs=list(_LB_ROWS),
+        ),
+    )
+    monkeypatch.setattr(
+        ModelLoadBalancingService,
         "get_load_balancing_configs",
         lambda _self, **_kwargs: (True, list(_LB_ROWS)),
     )
@@ -924,6 +969,7 @@ def test_model_settings_put_allows_updating_enabled_without_touching_load_balanc
     assert isinstance(response, ModelSettingsResponse)
     assert response.enabled is body.enabled
     assert response.load_balancing.enabled is True
+    assert response.load_balancing.effective_enabled is False
     assert [(e.id, e.inherit) for e in response.load_balancing.entries] == [("inherit-id", True), ("row-2", False)]
     assert entitlement_calls == []
     assert update_calls == []

@@ -1578,6 +1578,9 @@ class LoadBalancingEntry(BaseModel):
 
 class LoadBalancingSettings(BaseModel):
     enabled: bool
+    effective_enabled: bool = Field(
+        description="Whether load balancing is currently active under the workspace's plan and saved toggle"
+    )
     entries: list[LoadBalancingEntry]
 
 

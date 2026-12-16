@@ -1251,3 +1251,71 @@ class TestModelProviderModelLoadBalancingPlanGate:
         refreshed_setting = sqlite_session.get(ProviderModelSetting, setting.id)
         assert refreshed_setting is not None
         assert refreshed_setting.load_balancing_enabled is False
+
+    def test_get_credentials_exposes_effective_enabled_without_creating_inherit_when_plan_disallows(
+        self,
+        sqlite_session: Session,
+        lb_fixture: _ModelLoadBalancingFixture,
+    ) -> None:
+        from services.feature_service import ModelLoadBalancingReadPolicy
+
+        lb_fixture.configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={})
+        sqlite_session.add(
+            ProviderModelSetting(
+                tenant_id=lb_fixture.tenant.id,
+                provider_name="openai",
+                model_name="gpt-4",
+                model_type=ModelType.LLM,
+                enabled=True,
+                load_balancing_enabled=True,
+            )
+        )
+        sqlite_session.add(
+            LoadBalancingModelConfig(
+                tenant_id=lb_fixture.tenant.id,
+                provider_name="openai",
+                model_name="gpt-4",
+                model_type=ModelType.LLM,
+                name="backup",
+                encrypted_config=LoadBalancingCredentials({"api_key": "enc-backup"}).model_dump_json(),
+                enabled=True,
+            )
+        )
+        sqlite_session.commit()
+
+        denied_lb_service = ModelLoadBalancingService(
+            provider_manager=lb_fixture.lb_service._provider_manager,
+            token_cipher=lb_fixture.lb_service._token_cipher,
+            read_policy_provider=lambda _tenant_id: ModelLoadBalancingReadPolicy(
+                effective=False, allow_inherit_init=False
+            ),
+        )
+        api = ModelProviderModelCredentialApi(
+            model_provider_service=lb_fixture.provider_service,
+            model_load_balancing_service=denied_lb_service,
+        )
+        method = unwrap(api.get)
+
+        with lb_fixture.app.test_request_context("/"):
+            result = method(
+                api,
+                sqlite_session,
+                ParserGetCredentials(model="gpt-4", model_type=ModelType.LLM),
+                lb_fixture.tenant.id,
+                lb_fixture.account,
+                "openai",
+            )
+
+        response = ModelCredentialResponse.model_validate(result)
+        assert response.load_balancing.enabled is True
+        assert response.load_balancing.effective_enabled is False
+        assert [config.name for config in response.load_balancing.configs] == ["backup"]
+        assert (
+            sqlite_session.scalar(
+                select(LoadBalancingModelConfig).where(
+                    LoadBalancingModelConfig.tenant_id == lb_fixture.tenant.id,
+                    LoadBalancingModelConfig.name == "__inherit__",
+                )
+            )
+            is None
+        )

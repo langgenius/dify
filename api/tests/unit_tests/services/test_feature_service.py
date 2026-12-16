@@ -914,3 +914,49 @@ def test_can_modify_model_load_balancing_propagates_billing_errors_on_cloud(
         pytest.raises(BillingUpstreamUnavailableError),
     ):
         FeatureService.can_modify_model_load_balancing("tenant-1")
+
+
+@pytest.mark.parametrize("model_lb_enabled", [True, False])
+def test_get_model_load_balancing_read_policy_follows_env_outside_cloud(
+    model_lb_enabled: bool,
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, MODEL_LB_ENABLED=model_lb_enabled)
+
+    with patch("services.feature_service.BillingService.get_info") as get_info:
+        policy = FeatureService.get_model_load_balancing_read_policy("tenant-1")
+
+    assert policy.effective is model_lb_enabled
+    assert policy.allow_inherit_init is True
+    get_info.assert_not_called()
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_get_model_load_balancing_read_policy_follows_cloud_entitlement(
+    enabled: bool,
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    info = builders.subscription_info(model_load_balancing_enabled=enabled)
+
+    with patch("services.feature_service.BillingService.get_info", return_value=info) as get_info:
+        policy = FeatureService.get_model_load_balancing_read_policy("tenant-1")
+
+    assert policy.effective is enabled
+    assert policy.allow_inherit_init is enabled
+    get_info.assert_called_once_with("tenant-1", exclude_vector_space=True)
+
+
+def test_get_model_load_balancing_read_policy_degrades_to_read_only_when_billing_unavailable(
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+
+    with patch(
+        "services.feature_service.BillingService.get_info",
+        side_effect=BillingUpstreamUnavailableError("billing down"),
+    ):
+        policy = FeatureService.get_model_load_balancing_read_policy("tenant-1")
+
+    assert policy.effective is False
+    assert policy.allow_inherit_init is False

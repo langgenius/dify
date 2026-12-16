@@ -182,6 +182,7 @@ class ModelLoadBalancingConfigResponse(ResponseModel):
 
 class ModelLoadBalancingResponse(ResponseModel):
     enabled: bool
+    effective_enabled: bool
     configs: list[ModelLoadBalancingConfigResponse]
 
 
@@ -442,7 +443,7 @@ class ModelProviderModelCredentialApi(Resource):
         )
 
         model_load_balancing_service = self._model_load_balancing_service or ModelLoadBalancingService()
-        is_load_balancing_enabled, load_balancing_configs = model_load_balancing_service.get_load_balancing_configs(
+        load_balancing_state = model_load_balancing_service.get_load_balancing_settings(
             tenant_id=tenant_id,
             provider=provider,
             model=req_data.model,
@@ -479,7 +480,11 @@ class ModelProviderModelCredentialApi(Resource):
             current_credential_id=current_credential.get("current_credential_id") if current_credential else None,
             current_credential_name=current_credential.get("current_credential_name") if current_credential else None,
             load_balancing=ModelLoadBalancingResponse.model_validate(
-                {"enabled": is_load_balancing_enabled, "configs": load_balancing_configs}
+                {
+                    "enabled": load_balancing_state.enabled,
+                    "effective_enabled": load_balancing_state.effective_enabled,
+                    "configs": load_balancing_state.configs,
+                }
             ),
             available_credentials=available_credentials,
         ).model_dump(mode="json")
