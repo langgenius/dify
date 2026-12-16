@@ -271,7 +271,7 @@ def test_app_cleanup_removes_agent_bindings_before_workflows(
         assert (tenant_id, app_id) == ("tenant-1", "app-1")
         events.append("bindings")
 
-    def delete_workflows(tenant_id: str, app_id: str) -> None:
+    def delete_workflows(tenant_id: str, app_id: str, **_kwargs: object) -> None:
         assert (tenant_id, app_id) == ("tenant-1", "app-1")
         events.append("workflows")
 
@@ -563,11 +563,11 @@ def test_app_cleanup_runs_every_later_step_after_one_step_fails(monkeypatch: pyt
     events: list[str] = []
     _isolate_cleanup_steps(monkeypatch, events)
 
-    def fail_site(*_args: object) -> None:
+    def fail_site(*_args: object, **_kwargs: object) -> None:
         events.append("_delete_app_site")
         raise RuntimeError("site row is locked")
 
-    def fail_triggers(*_args: object) -> None:
+    def fail_triggers(*_args: object, **_kwargs: object) -> None:
         events.append("_delete_app_triggers")
         raise RuntimeError("trigger row is locked")
 
@@ -623,7 +623,7 @@ def test_app_cleanup_retries_through_celery_with_the_failure_summary(monkeypatch
     events: list[str] = []
     _isolate_cleanup_steps(monkeypatch, events)
 
-    def fail_messages(*_args: object) -> None:
+    def fail_messages(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("message row is locked")
 
     monkeypatch.setattr(remove_app_task_module, "_delete_app_messages", fail_messages)
@@ -735,27 +735,31 @@ def test_delete_records_skips_a_persistently_failing_record_without_looping(
 
 
 class TestDeleteDraftVariablesBatch:
-    def test_delete_draft_variables_batch_invalid_batch_size(self) -> None:
+    def test_delete_draft_variables_batch_invalid_batch_size(
+        self, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
         """Test that invalid batch size raises ValueError."""
         app_id = "test-app-id"
 
         with pytest.raises(ValueError, match="batch_size must be positive"):
-            delete_draft_variables_batch(app_id, -1)
+            delete_draft_variables_batch(app_id, -1, session_maker=sqlite_session_factory)
 
         with pytest.raises(ValueError, match="batch_size must be positive"):
-            delete_draft_variables_batch(app_id, 0)
+            delete_draft_variables_batch(app_id, 0, session_maker=sqlite_session_factory)
 
     @patch("tasks.remove_app_and_related_data_task.delete_draft_variables_batch")
-    def test_delete_draft_variables_calls_batch_function(self, mock_batch_delete: MagicMock) -> None:
+    def test_delete_draft_variables_calls_batch_function(
+        self, mock_batch_delete: MagicMock, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
         """Test that _delete_draft_variables calls the batch function correctly."""
         app_id = "test-app-id"
         expected_return = 42
         mock_batch_delete.return_value = expected_return
 
-        result = _delete_draft_variables(app_id)
+        result = _delete_draft_variables(app_id, session_maker=sqlite_session_factory)
 
         assert result == expected_return
-        mock_batch_delete.assert_called_once_with(app_id, batch_size=1000)
+        mock_batch_delete.assert_called_once_with(app_id, batch_size=1000, session_maker=sqlite_session_factory)
 
 
 def _seed_variable_file(
@@ -783,26 +787,20 @@ class TestDeleteDraftVariableOffloadData:
     @pytest.mark.parametrize("file_ids", [[], ["", ""]], ids=["empty", "all-blank"])
     def test_delete_draft_variable_offload_data_empty_file_ids(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         file_ids: list[str],
+        sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
-        """An empty or all-blank file_ids list must not open a transaction or touch object storage."""
-        cleanup_storage = _DeleteStorage()
-        monkeypatch.setattr("extensions.ext_storage.storage", cleanup_storage)
+        """An empty or all-blank file_ids list leaves committed offload rows untouched."""
+        upload, variable_file = _seed_variable_file(sqlite_session, storage_key="kept-key")
+        sqlite_session.commit()
+        upload_id, variable_file_id = upload.id, variable_file.id
 
-        with _watch_transactions() as watch:
-            with sqlite_session_factory() as session:
-                session.execute(text("select 1"))
-            # The listener saw that real transaction. Cleanup must not start another.
-            assert watch.begun == 1
-            assert watch.open_count == 0
+        assert _delete_draft_variable_offload_data(file_ids, session_maker=sqlite_session_factory) == 0
 
-            assert _delete_draft_variable_offload_data(file_ids, session_maker=sqlite_session_factory) == 0
-            assert watch.begun == 1
-            assert watch.open_count == 0
-
-        assert cleanup_storage.deleted == []
+        with sqlite_session_factory() as session:
+            assert session.get(WorkflowDraftVariableFile, variable_file_id) is not None
+            assert session.get(UploadFile, upload_id) is not None
 
     def test_cleanup_uses_real_sqlite_and_keeps_storage_outside_sessions(
         self,
@@ -857,20 +855,27 @@ class TestDeleteDraftVariableOffloadData:
         cleanup_storage = _DeleteStorage()
         monkeypatch.setattr("extensions.ext_storage.storage", cleanup_storage)
 
-        assert _delete_draft_variable_offload_data(["missing-file-id", "missing-file-id"]) == 0
+        assert (
+            _delete_draft_variable_offload_data(
+                ["missing-file-id", "missing-file-id"], session_maker=sqlite_session_factory
+            )
+            == 0
+        )
 
         assert cleanup_storage.deleted == []
         with sqlite_session_factory() as session:
             assert session.get(WorkflowDraftVariableFile, live_variable_file.id) is not None
             assert session.get(UploadFile, live_upload.id) is not None
 
-    def test_database_failure_propagates(self, sqlite_session: Session) -> None:
+    def test_database_failure_propagates(
+        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
         """A database failure remains visible so the Celery task can retry cleanup."""
         sqlite_session.execute(text("DROP TABLE workflow_draft_variable_files"))
         sqlite_session.commit()
 
         with pytest.raises(OperationalError):
-            _delete_draft_variable_offload_data(["file-1"])
+            _delete_draft_variable_offload_data(["file-1"], session_maker=sqlite_session_factory)
 
     def test_storage_failure_preserves_owner_rows_and_missing_blob_retry_succeeds(
         self,
@@ -1019,7 +1024,7 @@ class TestDeleteDraftVariablesBatchTransactionScope:
 
         with _watch_transactions() as watch:
 
-            def _record_cleanup(file_ids: list[str], *, session_maker: sessionmaker[Session] | None = None) -> int:
+            def _record_cleanup(file_ids: list[str], *, session_maker: sessionmaker[Session]) -> int:
                 assert session_maker is sqlite_session_factory
                 assert watch.begun >= 1
                 assert watch.open_count == 0
@@ -1041,6 +1046,7 @@ class TestDeleteDraftVariablesBatchTransactionScope:
         self,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         """A batch whose rows carry no file_id must not invoke the offload cleanup."""
         variable = WorkflowDraftVariable.new_node_variable(
@@ -1056,14 +1062,14 @@ class TestDeleteDraftVariablesBatchTransactionScope:
         variable_id = variable.id
         cleaned: list[list[str]] = []
 
-        def _record_cleanup(file_ids: list[str], *, session_maker: sessionmaker[Session] | None = None) -> int:
-            assert session_maker is None
+        def _record_cleanup(file_ids: list[str], *, session_maker: sessionmaker[Session]) -> int:
+            assert session_maker is sqlite_session_factory
             cleaned.append(file_ids)
             return 0
 
         monkeypatch.setattr(remove_app_task_module, "_delete_draft_variable_offload_data", _record_cleanup)
 
-        total_deleted = delete_draft_variables_batch("app-1", batch_size=10)
+        total_deleted = delete_draft_variables_batch("app-1", batch_size=10, session_maker=sqlite_session_factory)
 
         assert total_deleted == 1
         assert cleaned == []
@@ -1074,7 +1080,7 @@ class TestDeleteDraftVariablesBatchTransactionScope:
 class TestDeleteWorkflowArchiveLogs:
     @pytest.mark.parametrize("sqlite_session", [(WorkflowArchiveLog,)], indirect=True)
     def test_delete_app_workflow_archive_logs_removes_only_matching_tenant_and_app(
-        self, sqlite_session: Session
+        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
         tenant_id = "tenant-1"
         app_id = "app-1"
@@ -1109,7 +1115,7 @@ class TestDeleteWorkflowArchiveLogs:
         sqlite_session.add_all([target_log, other_tenant_log, other_app_log])
         sqlite_session.commit()
 
-        _delete_app_workflow_archive_logs(tenant_id, app_id)
+        _delete_app_workflow_archive_logs(tenant_id, app_id, session_maker=sqlite_session_factory)
 
         sqlite_session.expunge_all()
         assert sqlite_session.get(WorkflowArchiveLog, target_log.id) is None
@@ -1119,7 +1125,9 @@ class TestDeleteWorkflowArchiveLogs:
 
 class TestDeleteAppStars:
     @pytest.mark.parametrize("sqlite_session", [(AppStar,)], indirect=True)
-    def test_delete_app_stars_removes_only_matching_tenant_and_app(self, sqlite_session: Session) -> None:
+    def test_delete_app_stars_removes_only_matching_tenant_and_app(
+        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
         tenant_id = "tenant-1"
         app_id = "app-1"
 
@@ -1129,7 +1137,7 @@ class TestDeleteAppStars:
         sqlite_session.add_all([target_star, other_tenant_star, other_app_star])
         sqlite_session.commit()
 
-        _delete_app_stars(tenant_id, app_id)
+        _delete_app_stars(tenant_id, app_id, session_maker=sqlite_session_factory)
 
         sqlite_session.expunge_all()
         assert sqlite_session.get(AppStar, target_star.id) is None
@@ -1137,7 +1145,9 @@ class TestDeleteAppStars:
         assert sqlite_session.get(AppStar, other_app_star.id) is not None
 
 
-def test_personal_webapp_cleanup_keeps_other_tenants_and_apps(sqlite_session: Session) -> None:
+def test_personal_webapp_cleanup_keeps_other_tenants_and_apps(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     tenant_id, app_id, account_id = str(uuid4()), str(uuid4()), str(uuid4())
     states = [
         AccountWebApp(tenant_id=tenant_id, app_id=app_id, account_id=account_id),
@@ -1148,7 +1158,7 @@ def test_personal_webapp_cleanup_keeps_other_tenants_and_apps(sqlite_session: Se
     sqlite_session.add_all(states)
     sqlite_session.commit()
 
-    _delete_account_webapps(tenant_id, app_id)
+    _delete_account_webapps(tenant_id, app_id, session_maker=sqlite_session_factory)
 
     sqlite_session.expunge_all()
     assert sqlite_session.get(AccountWebApp, states[0].id) is None

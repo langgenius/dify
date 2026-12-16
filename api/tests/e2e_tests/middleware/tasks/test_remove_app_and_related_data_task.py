@@ -116,7 +116,9 @@ class TestDeleteDraftVariablesIntegration:
         assert app1_vars_before == 5
         assert app2_vars_before == 5
 
-        deleted_count = delete_draft_variables_batch(app1_id, batch_size=10)
+        deleted_count = delete_draft_variables_batch(
+            app1_id, batch_size=10, session_maker=session_factory.get_session_maker()
+        )
         assert deleted_count == 5
 
         with session_factory.create_session() as session:
@@ -133,7 +135,9 @@ class TestDeleteDraftVariablesIntegration:
         data = setup_test_data
         app1_id = data["app1"].id
 
-        deleted_count = delete_draft_variables_batch(app1_id, batch_size=2)
+        deleted_count = delete_draft_variables_batch(
+            app1_id, batch_size=2, session_maker=session_factory.get_session_maker()
+        )
         assert deleted_count == 5
 
         with session_factory.create_session() as session:
@@ -144,7 +148,9 @@ class TestDeleteDraftVariablesIntegration:
 
     def test_delete_draft_variables_batch_nonexistent_app(self, setup_test_data):
         nonexistent_app_id = str(uuid.uuid4())
-        deleted_count = delete_draft_variables_batch(nonexistent_app_id, batch_size=100)
+        deleted_count = delete_draft_variables_batch(
+            nonexistent_app_id, batch_size=100, session_maker=session_factory.get_session_maker()
+        )
         assert deleted_count == 0
 
     def test_delete_draft_variables_wrapper_function(self, setup_test_data):
@@ -157,7 +163,7 @@ class TestDeleteDraftVariablesIntegration:
             )
         assert vars_before == 5
 
-        deleted_count = _delete_draft_variables(app1_id)
+        deleted_count = _delete_draft_variables(app1_id, session_maker=session_factory.get_session_maker())
         assert deleted_count == 5
 
         with session_factory.create_session() as session:
@@ -185,7 +191,9 @@ class TestDeleteDraftVariablesIntegration:
             variable_ids = [v.id for v in variables]
 
         try:
-            deleted_count = delete_draft_variables_batch(app.id, batch_size=8)
+            deleted_count = delete_draft_variables_batch(
+                app.id, batch_size=8, session_maker=session_factory.get_session_maker()
+            )
             assert deleted_count == 25
             with session_factory.create_session() as session:
                 remaining = session.scalar(
@@ -336,7 +344,9 @@ class TestDeleteDraftVariablesWithOffloadIntegration:
         assert var_files_before == 2
         assert upload_files_before == 2
 
-        deleted_count = delete_draft_variables_batch(app_id, batch_size=10)
+        deleted_count = delete_draft_variables_batch(
+            app_id, batch_size=10, session_maker=session_factory.get_session_maker()
+        )
         assert deleted_count == 3
 
         with session_factory.create_session() as session:
@@ -373,7 +383,7 @@ class TestDeleteDraftVariablesWithOffloadIntegration:
         mock_storage.delete.side_effect = Exception("Storage error")
 
         with pytest.raises(Exception, match="Storage error"):
-            delete_draft_variables_batch(app_id, batch_size=10)
+            delete_draft_variables_batch(app_id, batch_size=10, session_maker=session_factory.get_session_maker())
 
         with session_factory.create_session() as session:
             draft_vars_after = session.scalar(
@@ -397,7 +407,9 @@ class TestDeleteDraftVariablesWithOffloadIntegration:
 
         mock_storage.reset_mock()
         mock_storage.delete.side_effect = [FileNotFoundError("test/file1.json"), None]
-        assert delete_draft_variables_batch(app_id, batch_size=10) == 2
+        assert (
+            delete_draft_variables_batch(app_id, batch_size=10, session_maker=session_factory.get_session_maker()) == 2
+        )
 
         assert mock_storage.delete.call_count == 2
 
@@ -431,11 +443,15 @@ class TestDeleteDraftVariablesWithOffloadIntegration:
 
         try:
             mock_storage.delete.return_value = None
-            deleted_count_app2 = delete_draft_variables_batch(app2.id, batch_size=10)
+            deleted_count_app2 = delete_draft_variables_batch(
+                app2.id, batch_size=10, session_maker=session_factory.get_session_maker()
+            )
             assert deleted_count_app2 == 3
             mock_storage.delete.assert_not_called()
 
-            deleted_count_app1 = delete_draft_variables_batch(app_id, batch_size=10)
+            deleted_count_app1 = delete_draft_variables_batch(
+                app_id, batch_size=10, session_maker=session_factory.get_session_maker()
+            )
             assert deleted_count_app1 == 3
             assert mock_storage.delete.call_count == 2
         finally:
@@ -608,7 +624,9 @@ class TestDeleteDraftVariablesSessionCommit:
         # Since session.begin() is used, the transaction is automatically committed
         # when the with block exits successfully. We verify this by checking that
         # data is actually persisted.
-        deleted_count = delete_draft_variables_batch(app_id, batch_size=3)
+        deleted_count = delete_draft_variables_batch(
+            app_id, batch_size=3, session_maker=session_factory.get_session_maker()
+        )
 
         # Verify all data was deleted (proves transaction was committed)
         with session_factory.create_session() as session:
@@ -633,7 +651,9 @@ class TestDeleteDraftVariablesSessionCommit:
         assert initial_count == 10
 
         # Perform deletion with small batch size to force multiple commits
-        deleted_count = delete_draft_variables_batch(app_id, batch_size=3)
+        deleted_count = delete_draft_variables_batch(
+            app_id, batch_size=3, session_maker=session_factory.get_session_maker()
+        )
 
         assert deleted_count == 10
 
@@ -658,7 +678,9 @@ class TestDeleteDraftVariablesSessionCommit:
         nonexistent_app_id = str(uuid.uuid4())
 
         # Should not raise any errors and should return 0
-        deleted_count = delete_draft_variables_batch(nonexistent_app_id, batch_size=10)
+        deleted_count = delete_draft_variables_batch(
+            nonexistent_app_id, batch_size=10, session_maker=session_factory.get_session_maker()
+        )
         assert deleted_count == 0
 
     def test_session_commit_with_single_batch(self, setup_commit_test_data):
@@ -673,7 +695,9 @@ class TestDeleteDraftVariablesSessionCommit:
         assert initial_count == 10
 
         # Delete all in a single batch
-        deleted_count = delete_draft_variables_batch(app_id, batch_size=100)
+        deleted_count = delete_draft_variables_batch(
+            app_id, batch_size=100, session_maker=session_factory.get_session_maker()
+        )
         assert deleted_count == 10
 
         # Verify data is persisted
@@ -689,10 +713,10 @@ class TestDeleteDraftVariablesSessionCommit:
         app_id = data["app"].id
 
         with pytest.raises(ValueError, match="batch_size must be positive"):
-            delete_draft_variables_batch(app_id, batch_size=0)
+            delete_draft_variables_batch(app_id, batch_size=0, session_maker=session_factory.get_session_maker())
 
         with pytest.raises(ValueError, match="batch_size must be positive"):
-            delete_draft_variables_batch(app_id, batch_size=-1)
+            delete_draft_variables_batch(app_id, batch_size=-1, session_maker=session_factory.get_session_maker())
 
     @patch("extensions.ext_storage.storage")
     def test_session_commit_with_offload_data_cleanup(self, mock_storage, setup_offload_test_data):
@@ -720,7 +744,9 @@ class TestDeleteDraftVariablesSessionCommit:
         assert upload_files_before == 2
 
         # Delete variables with offload data
-        deleted_count = delete_draft_variables_batch(app_id, batch_size=10)
+        deleted_count = delete_draft_variables_batch(
+            app_id, batch_size=10, session_maker=session_factory.get_session_maker()
+        )
         assert deleted_count == 3
 
         # Verify all data is persisted (deleted) in new session

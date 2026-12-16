@@ -16,6 +16,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from core.db.session_factory import session_factory
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
@@ -1412,6 +1413,7 @@ def cleanup_orphaned_draft_variables(
 
     total_deleted = 0
     processed_apps = 0
+    session_maker = session_factory.get_session_maker()
 
     while True:
         if max_apps and processed_apps >= max_apps:
@@ -1428,7 +1430,7 @@ def cleanup_orphaned_draft_variables(
                 break
 
             try:
-                deleted_count = delete_draft_variables_batch(app_id, batch_size)
+                deleted_count = delete_draft_variables_batch(app_id, batch_size, session_maker=session_maker)
                 total_deleted += deleted_count
                 processed_apps += 1
 

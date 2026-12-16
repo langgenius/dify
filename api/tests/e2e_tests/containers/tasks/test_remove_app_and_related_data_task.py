@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from core.db.session_factory import session_factory
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from graphon.variables.segments import StringSegment
@@ -191,7 +192,9 @@ class TestDeleteDraftVariablesBatch:
         _create_draft_variables(db_session_with_containers, app_id=app1.id, count=150)
         _create_draft_variables(db_session_with_containers, app_id=app2.id, count=100)
 
-        result = delete_draft_variables_batch(app1.id, batch_size=100)
+        result = delete_draft_variables_batch(
+            app1.id, batch_size=100, session_maker=session_factory.get_session_maker()
+        )
 
         assert result == 150
         app1_remaining_count = db_session_with_containers.scalar(
@@ -205,7 +208,9 @@ class TestDeleteDraftVariablesBatch:
 
     def test_delete_draft_variables_batch_empty_result(self, db_session_with_containers: Session):
         """Test deletion when no draft variables exist for the app."""
-        result = delete_draft_variables_batch(str(uuid.uuid4()), 1000)
+        result = delete_draft_variables_batch(
+            str(uuid.uuid4()), 1000, session_maker=session_factory.get_session_maker()
+        )
 
         assert result == 0
         assert db_session_with_containers.scalar(select(func.count()).select_from(WorkflowDraftVariable)) == 0
@@ -228,7 +233,7 @@ class TestDeleteDraftVariablesBatch:
         mock_offload_cleanup.return_value = len(file_id_by_index)
 
         with caplog.at_level(logging.INFO, logger="tasks.remove_app_and_related_data_task"):
-            result = delete_draft_variables_batch(app.id, 50)
+            result = delete_draft_variables_batch(app.id, 50, session_maker=session_factory.get_session_maker())
 
         assert result == 30
         mock_offload_cleanup.assert_called_once()
@@ -250,7 +255,7 @@ class TestDeleteDraftVariableOffloadData:
         upload_file_keys = [upload_file.key for upload_file in offload_data["upload_files"]]
         upload_file_ids = [upload_file.id for upload_file in offload_data["upload_files"]]
 
-        result = _delete_draft_variable_offload_data(file_ids)
+        result = _delete_draft_variable_offload_data(file_ids, session_maker=session_factory.get_session_maker())
 
         assert result == 3
         expected_storage_calls = [call(storage_key) for storage_key in upload_file_keys]
@@ -281,7 +286,7 @@ class TestDeleteDraftVariableOffloadData:
         mock_storage.delete.side_effect = RuntimeError("Storage error")
 
         with pytest.raises(RuntimeError, match="Storage error"):
-            _delete_draft_variable_offload_data(file_ids)
+            _delete_draft_variable_offload_data(file_ids, session_maker=session_factory.get_session_maker())
 
         # One failing blob must not stop the others from being attempted.
         assert sorted(call.args[0] for call in mock_storage.delete.call_args_list) == sorted(storage_keys)
@@ -299,7 +304,7 @@ class TestDeleteDraftVariableOffloadData:
 
         mock_storage.reset_mock()
         mock_storage.delete.side_effect = [FileNotFoundError(storage_keys[0]), None]
-        assert _delete_draft_variable_offload_data(file_ids) == 2
+        assert _delete_draft_variable_offload_data(file_ids, session_maker=session_factory.get_session_maker()) == 2
 
         db_session_with_containers.expire_all()
         assert (
