@@ -13,9 +13,9 @@ import BlockSelector from '../../../block-selector'
 import { useAvailableBlocks } from '../../../hooks/use-available-blocks'
 import { useNodesInteractions } from '../../../hooks/use-nodes-interactions'
 import { useNodesReadOnly } from '../../../hooks/use-workflow'
-import { useStore, useWorkflowStore } from '../../../store'
+import { useStore, useWorkflowStore } from '../../../store/workflow'
 import { BlockEnum, NodeRunningStatus } from '../../../types'
-import { getNodeCatalogType } from '../../../utils'
+import { getNodeCatalogType } from '../../../utils/node'
 import { ErrorHandleTypeEnum } from './error-handle/types'
 
 type NodeHandleProps = {
@@ -91,7 +91,7 @@ export const NodeTargetHandle = memo(
           className={cn(
             'z-1 size-4! rounded-none! border-none! bg-transparent! outline-hidden!',
             'before:absolute before:-inset-1 before:scale-[var(--workflow-control-scale,1)]',
-            'after:absolute after:top-1 after:left-1.5 after:h-2 after:w-0.5 after:bg-workflow-link-line-handle',
+            'after:absolute after:inset-s-1.5 after:top-1 after:h-2 after:w-0.5 after:bg-workflow-link-line-handle',
             data._runningStatus === NodeRunningStatus.Succeeded &&
               'after:bg-workflow-link-line-success-handle',
             data._runningStatus === NodeRunningStatus.Failed &&
@@ -240,7 +240,7 @@ export const NodeSourceHandle = memo(
           'group/handle z-1 size-4! rounded-none! border-none! bg-transparent! outline-hidden!',
           'before:absolute before:-inset-1',
           !hasMultipleSourceHandles && 'before:scale-[var(--workflow-control-scale,1)]',
-          'after:absolute after:top-1 after:right-1.5 after:h-2 after:w-0.5 after:bg-workflow-link-line-handle',
+          'after:absolute after:inset-e-1.5 after:top-1 after:h-2 after:w-0.5 after:bg-workflow-link-line-handle',
           data._runningStatus === NodeRunningStatus.Succeeded &&
             'after:bg-workflow-link-line-success-handle',
           data._runningStatus === NodeRunningStatus.Failed &&

@@ -3,7 +3,7 @@
 import type { ModelAndParameter } from '../types'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { noop } from 'es-toolkit/function'
-import { createContext, useContext } from 'use-context-selector'
+import { createContext, useContextSelector } from 'use-context-selector'
 
 export type DebugWithMultipleModelContextType = {
   multipleModelConfigs: ModelAndParameter[]
@@ -20,4 +20,5 @@ export const DebugWithMultipleModelContext = createContext<DebugWithMultipleMode
   onDebugWithMultipleModelChange: noop,
 })
 
-export const useDebugWithMultipleModelContext = () => useContext(DebugWithMultipleModelContext)
+export const useDebugWithMultipleModelContext = () =>
+  useContextSelector(DebugWithMultipleModelContext, (v) => v)

@@ -7,9 +7,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import robotAvatar from '../../assets/robot-avatar.svg'
-
-export const EditItemType = { Query: 'query', Answer: 'answer' } as const
-export type EditItemType = (typeof EditItemType)[keyof typeof EditItemType]
+import { EditItemType } from './types'
 
 type EditItemProps = {
   type: EditItemType
@@ -91,7 +89,7 @@ export default function EditItem({
         <div className="flex gap-2">
           <Button
             ref={editButtonRef}
-            size="small"
+            size="sm"
             variant="ghost"
             disabled={isPending}
             aria-expanded={isEdit}
@@ -102,7 +100,7 @@ export default function EditItem({
           </Button>
           {!isEdit && savedContent !== content && (
             <Button
-              size="small"
+              size="sm"
               variant="ghost"
               disabled={isPending}
               onClick={() => onSave(content, finishEditing)}
@@ -138,10 +136,10 @@ export default function EditItem({
             </FieldError>
           </Field>
           <div className="mt-2 flex gap-2">
-            <Button type="submit" size="small" variant="primary" loading={isPending}>
+            <Button type="submit" size="sm" variant="primary" loading={isPending}>
               {t(($) => $['operation.save'], { ns: 'common' })}
             </Button>
-            <Button size="small" disabled={isPending} onClick={finishEditing}>
+            <Button size="sm" disabled={isPending} onClick={finishEditing}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </Button>
           </div>

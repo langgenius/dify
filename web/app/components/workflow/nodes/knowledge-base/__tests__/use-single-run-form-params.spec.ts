@@ -1,7 +1,9 @@
 import type { KnowledgeBaseNodeType } from '../types'
 import { act, renderHook } from '@testing-library/react'
 import { BlockEnum, InputVarType } from '@/app/components/workflow/types'
-import { ChunkStructureEnum, IndexMethodEnum, RetrievalSearchMethodEnum } from '../types'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
+import { ChunkStructureEnum } from '../types'
 import useSingleRunFormParams from '../use-single-run-form-params'
 
 const createPayload = (overrides: Partial<KnowledgeBaseNodeType> = {}): KnowledgeBaseNodeType => ({

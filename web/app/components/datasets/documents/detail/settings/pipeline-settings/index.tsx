@@ -2,7 +2,7 @@ import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datas
 import type { NotionPage } from '@/models/common'
 import type { CrawlResultItem, CustomFile } from '@/models/datasets'
 import type { OnlineDriveFile } from '@/models/pipeline'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -135,17 +135,6 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
     [lastRunData, pipelineId, runPublishedPipeline],
   )
 
-  const queryClient = useQueryClient()
-  const invalidDocumentList = () =>
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.documents.get.key({
-        input: { params: { dataset_id: datasetId } },
-      }),
-    })
-  const invalidDocumentDetail = () =>
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
-    })
   const handleProcess = useCallback(
     async (data: Record<string, any>) => {
       if (!lastRunData) return
@@ -167,23 +156,12 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
         },
         {
           onSuccess: () => {
-            invalidDocumentList()
-            invalidDocumentDetail()
             push(`/datasets/${datasetId}/documents`)
           },
         },
       )
     },
-    [
-      datasetId,
-      documentId,
-      invalidDocumentDetail,
-      invalidDocumentList,
-      lastRunData,
-      pipelineId,
-      push,
-      runPublishedPipeline,
-    ],
+    [datasetId, documentId, lastRunData, pipelineId, push, runPublishedPipeline],
   )
 
   const onClickProcess = useCallback(() => {
@@ -236,7 +214,7 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
       </div>
       {/* Preview */}
       <div className="h-full min-w-0 flex-1">
-        <div className="flex h-full flex-col pt-2 pl-2">
+        <div className="flex h-full flex-col ps-2 pt-2">
           <ChunkPreview
             dataSourceType={lastRunData!.datasource_type}
             localFiles={files}

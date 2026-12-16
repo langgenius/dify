@@ -2,29 +2,27 @@ import type {
   ProviderModelWithStatusEntity,
   ProviderWithModelsResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type { ModelAndParameter } from '../configuration/debug/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { RiArrowDownSLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import ModelIcon from '@/app/components/header/account-setting/model-provider-page/model-icon'
 import { renderI18nObject } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
-import ModelIcon from '../../header/account-setting/model-provider-page/model-icon'
 
 type PublishWithMultipleModelProps = {
   disabled?: boolean
   multipleModelConfigs: ModelAndParameter[]
   onSelect: (v: ModelAndParameter) => void
 }
-const PublishWithMultipleModel: FC<PublishWithMultipleModelProps> = ({
+const PublishWithMultipleModel = ({
   disabled = false,
   multipleModelConfigs,
   onSelect,
-}) => {
+}: PublishWithMultipleModelProps) => {
   const { t } = useTranslation(['appDebug'])
   const language = useLanguage()
   const { data: textGenerationModelList = [] } = useQuery(
@@ -68,7 +66,7 @@ const PublishWithMultipleModel: FC<PublishWithMultipleModelProps> = ({
       >
         <>
           {t(($) => $['operation.applyConfig'], { ns: 'appDebug' })}
-          <RiArrowDownSLine className="size-3" />
+          <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3" />
         </>
       </MenuTrigger>
       <MenuContent className="w-[288px]">
@@ -78,9 +76,9 @@ const PublishWithMultipleModel: FC<PublishWithMultipleModelProps> = ({
         {validModelConfigs.map((item, index) => (
           <MenuItem key={item.id} className="gap-0 px-3" onClick={() => onSelect(item)}>
             <span className="min-w-4.5 italic">#{index + 1}</span>
-            <ModelIcon modelName={item.model} provider={item.providerItem} className="ml-2" />
+            <ModelIcon modelName={item.model} provider={item.providerItem} className="ms-2" />
             <div
-              className="ml-1 truncate text-text-secondary"
+              className="ms-1 truncate text-text-secondary"
               title={renderI18nObject(item.modelItem.label, language)}
             >
               {renderI18nObject(item.modelItem.label, language)}

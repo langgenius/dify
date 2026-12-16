@@ -90,7 +90,7 @@ potentially unused English keys in the application module graph. CI runs the sam
 collects original module sources before transforms and analyzes each final client,
 SSR, and RSC graph with its own source map after all environments finish. A key is
 reported only when it is unused in every environment. Files that
-are not imported by the application, including standalone tests and stories, do
+are not imported by the application, including standalone tests, do
 not count as usage. Type-only dependencies inform analysis but do not count as
 usage themselves.
 
@@ -101,7 +101,7 @@ or restore their application usage. The
 plugin never modifies locale files. The previous whole-project prune CLI has been
 removed so there is only one definition of unused translations.
 
-Development, Storybook, and test startup do not run this check. Next.js builds do
+Development and test startup do not run this check. Next.js builds do
 not load Vite plugins.
 
 ## Automated translation

@@ -1,23 +1,31 @@
 'use client'
 
 import type * as React from 'react'
+import type { AccessibleName } from '../internal/accessible-name'
 import { Progress as BaseProgress } from '@base-ui/react/progress'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
 
-const spinnerVariants = cva('inline-flex shrink-0 text-[#1c64f2]', {
+const spinnerVariants = cva('inline-flex shrink-0 text-text-accent', {
   variants: {
     size: {
-      small: 'size-3',
-      medium: 'size-4',
-      large: 'size-5',
+      sm: 'size-3',
+      md: 'size-4',
+      lg: 'size-5',
     },
   },
-  defaultVariants: { size: 'medium' },
+  defaultVariants: { size: 'md' },
 })
 
 type SpinnerAppearanceProps = {
-  size?: 'small' | 'medium' | 'large'
+  /**
+   * The size of the spinner.
+   * @default 'md'
+   */
+  size?: 'sm' | 'md' | 'lg'
+  /**
+   * CSS class applied to the element.
+   */
   className?: string
 }
 
@@ -25,12 +33,13 @@ type SpinnerIconProps = SpinnerAppearanceProps
 
 type SpinnerProps = SpinnerAppearanceProps &
   Pick<React.ComponentProps<'div'>, 'id' | 'aria-describedby'> &
-  (
-    | { 'aria-label': string; 'aria-labelledby'?: never }
-    | { 'aria-label'?: never; 'aria-labelledby': string }
-  )
+  AccessibleName
 
-function SpinnerIcon({ size = 'medium', className }: SpinnerIconProps) {
+/**
+ * A decorative loading spinner graphic hidden from assistive technology.
+ * Renders an `<svg>` element.
+ */
+function SpinnerIcon({ size = 'md', className }: SpinnerIconProps) {
   return (
     <svg
       aria-hidden="true"
@@ -48,7 +57,13 @@ function SpinnerIcon({ size = 'medium', className }: SpinnerIconProps) {
   )
 }
 
-function Spinner({ size = 'medium', className, ...props }: SpinnerProps) {
+/**
+ * An indeterminate loading indicator; requires `aria-label` or `aria-labelledby`.
+ * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Progress](https://base-ui.com/react/components/progress)
+ */
+function Spinner({ size = 'md', className, ...props }: SpinnerProps) {
   return (
     <BaseProgress.Root
       {...props}

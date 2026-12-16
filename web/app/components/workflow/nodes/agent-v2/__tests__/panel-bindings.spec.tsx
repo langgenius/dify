@@ -10,6 +10,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
+import { TEST_AGENT_ID } from '@/test/console/ids'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createData, createPanelEnvironment } from './panel-test-env'
@@ -24,9 +25,18 @@ const api = vi.hoisted(() => ({
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { createExternalAgentAsset, createExternalAgentCapabilities } =
+    await import('@/test/console/external-agents')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'externalAgents.capabilities.get': () => createExternalAgentCapabilities(),
+      'externalAgents.get': () => ({
+        items: [createExternalAgentAsset()],
+        total: 1,
+        limit: 20,
+        page: 1,
+      }),
       'apps.byAppId.trace.get': async () => ({ enabled: false, tracing_provider: null }),
       'apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get': api.loadComposer,
       'snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.get': api.loadComposer,
@@ -81,7 +91,7 @@ const rosterComposer = zAgentAppComposerResponse.parse({
   variant: 'agent_app',
   active_config_is_published: true,
   save_options: [],
-  agent: { id: 'agent-1', name: 'Nadia', description: '', scope: 'roster', status: 'active' },
+  agent: { id: TEST_AGENT_ID, name: 'Nadia', description: '', scope: 'roster', status: 'active' },
   agent_soul: { schema_version: 1, prompt: { system_prompt: 'Read-only roster instructions' } },
 } satisfies AgentAppComposerResponse)
 const rosterPrefix = 'workflowAgent.nodes.agent.roster'
@@ -90,11 +100,11 @@ const environment = (options: Parameters<typeof createPanelEnvironment>[0] = {})
   const env = createPanelEnvironment(options)
   env.queryClient.setQueryData(
     consoleQuery.agent.byAgentId.composer.get.queryKey({
-      input: { params: { agent_id: 'agent-1' } },
+      input: { params: { agent_id: TEST_AGENT_ID } },
     }),
     rosterComposer,
   )
-  for (const agentId of ['agent-1', 'inline-agent', 'saved-agent']) {
+  for (const agentId of [TEST_AGENT_ID, 'inline-agent', 'saved-agent']) {
     env.queryClient.setQueryData(
       consoleQuery.workspaces.current.agents.byAgentId.skills.get.queryKey({
         input: { params: { agent_id: agentId } },
@@ -169,7 +179,7 @@ describe('Agent panel bindings', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Nadia' }))
     expect(dialog.getByRole('link', { name: `${rosterPrefix}.editInConsole` })).toHaveAttribute(
       'href',
-      '/agents/agent-1/configure',
+      `/agents/${TEST_AGENT_ID}/configure`,
     )
     expect(await dialog.findByText('Read-only roster instructions')).toBeVisible()
     expect(dialog.getByRole('textbox')).toHaveAttribute('contenteditable', 'false')
@@ -185,7 +195,7 @@ describe('Agent panel bindings', () => {
     env.render()
     expect(screen.getByText(/^workflow.errorMsg.fieldRequired/)).toBeVisible()
     await user.click(screen.getByRole('button', { name: `${rosterPrefix}.change` }))
-    await user.click(await screen.findByRole('menuitem', { name: /Mara/ }))
+    await user.click(await screen.findByRole('button', { name: /Mara/ }))
     await waitFor(() =>
       expect(env.getNodeData().agent_binding).toEqual({
         binding_type: 'roster_agent',
@@ -215,7 +225,7 @@ describe('Agent panel bindings', () => {
             resource.kind === 'app'
               ? { app_id: 'app-1', node_id: 'agent-node' }
               : { snippet_id: 'snippet-1', node_id: 'agent-node' },
-          body: { source_agent_id: 'agent-1' },
+          body: { source_agent_id: TEST_AGENT_ID },
         }),
       )
       await waitFor(() => expect(env.getNodeData().agent_binding).toEqual(inlineBinding))
@@ -234,7 +244,7 @@ describe('Agent panel bindings', () => {
     })
     env.render()
     await user.click(screen.getByRole('button', { name: `${rosterPrefix}.change` }))
-    await user.click(await screen.findByRole('menuitem', { name: /startFromScratch/ }))
+    await user.click(await screen.findByRole('button', { name: /startFromScratch/ }))
     await waitFor(() =>
       expect(env.getNodeData().agent_binding).toEqual({ binding_type: 'inline_agent' }),
     )
@@ -258,29 +268,34 @@ describe('Agent panel bindings', () => {
     )
   })
 
-  it.each([false, true])(
-    'waits for its composer before opening an inline panel (requested by graph: %s)',
-    async (openOnLoad) => {
-      const user = userEvent.setup()
-      const loaded = createDeferred<WorkflowAgentComposerResponse>()
-      api.loadComposer.mockReturnValue(loaded.promise)
-      const env = environment({
-        data: createData({ agent_binding: inlineBinding, _openInlineAgentPanel: openOnLoad }),
-      })
-      env.render()
-      expect(
-        screen.queryByRole('button', { name: new RegExp(`${rosterPrefix}.openPanel`) }),
-      ).not.toBeInTheDocument()
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-      await act(async () => loaded.resolve(createComposer()))
-      if (!openOnLoad) {
-        await screen.findByRole('button', { name: new RegExp(`${rosterPrefix}.openPanel`) })
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-        await user.click(trigger())
-      }
-      expect(await screen.findByText('Follow the request')).toBeVisible()
-    },
-  )
+  async function loadInlineComposer(openOnLoad: boolean) {
+    const user = userEvent.setup()
+    const loaded = createDeferred<WorkflowAgentComposerResponse>()
+    api.loadComposer.mockReturnValue(loaded.promise)
+    const env = environment({
+      data: createData({ agent_binding: inlineBinding, _openInlineAgentPanel: openOnLoad }),
+    })
+    env.render()
+    expect(
+      screen.queryByRole('button', { name: new RegExp(`${rosterPrefix}.openPanel`) }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await act(async () => loaded.resolve(createComposer()))
+    return { user }
+  }
+
+  it('waits for its composer and requires clicking the trigger when not requested by graph', async () => {
+    const { user } = await loadInlineComposer(false)
+    await screen.findByRole('button', { name: new RegExp(`${rosterPrefix}.openPanel`) })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await user.click(trigger())
+    expect(await screen.findByText('Follow the request')).toBeVisible()
+  })
+
+  it('waits for its composer before automatically opening an inline panel when requested by graph', async () => {
+    await loadInlineComposer(true)
+    expect(await screen.findByText('Follow the request')).toBeVisible()
+  })
 
   it('retains the ready trigger while refetching an existing inline agent', async () => {
     const user = userEvent.setup()
@@ -337,8 +352,8 @@ describe('Agent panel bindings', () => {
     seedInline(env)
     env.render()
     await user.click(screen.getByRole('button', { name: `${rosterPrefix}.change` }))
-    await screen.findByRole('menuitem', { name: /Mara/ })
-    expect(screen.queryByRole('menuitem', { name: /startFromScratch/ })).not.toBeInTheDocument()
+    await screen.findByRole('button', { name: /Mara/ })
+    expect(screen.queryByRole('button', { name: /startFromScratch/ })).not.toBeInTheDocument()
   })
 
   it('saves an inline agent to the roster through the workspace menu and rebinds the node', async () => {

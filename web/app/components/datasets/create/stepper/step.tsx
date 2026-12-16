@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 
 export type Step = {
@@ -10,7 +9,7 @@ export type StepperStepProps = Step & {
   activeIndex: number
 }
 
-export const StepperStep: FC<StepperStepProps> = (props) => {
+export const StepperStep = (props: StepperStepProps) => {
   const { name, activeIndex, index } = props
   const isActive = index === activeIndex
   const isDisabled = activeIndex < index

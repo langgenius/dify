@@ -14,6 +14,7 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import {
   createDebugConfigurationFixture,
@@ -24,18 +25,33 @@ import { ModelModeType, TransferMethod } from '@/types/app'
 import DebugWithSingleModel from '../index'
 
 const api = vi.hoisted(() => ({
-  stream: vi.fn<typeof import('@/service/base').ssePost>(),
-  upload: vi.fn<typeof import('@/service/base').upload>(),
+  stream: vi.fn<import('@/test/stream-recorder').RecordedStreamCall>(),
+  upload: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
   messages: vi.fn<typeof consoleClient.apps.byAppId.chatMessages.get>(),
   suggestions:
     vi.fn<typeof consoleClient.apps.byAppId.chatMessages.byMessageId.suggestedQuestions.get>(),
   stop: vi.fn<typeof consoleClient.apps.byAppId.chatMessages.byTaskId.stop.post>(),
 }))
 
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  ssePost: api.stream,
-  upload: api.upload,
+const streams = await vi.hoisted(async () => {
+  const { createStreamRecorder } = await import('@/test/stream-recorder')
+  return createStreamRecorder({ post: api.stream, get: vi.fn() })
+})
+vi.mock('@/service/event-stream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/event-stream')>()),
+  streamEvents: streams.streamEvents,
+}))
+vi.mock('@/service/workflow-events', () => ({
+  workflowRunEventsRequest: streams.workflowRunEventsRequest,
+}))
+vi.mock('@/service/console-chat-messages', () => streams.consoleChatMessages)
+vi.mock('@/service/debug', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/debug')>()),
+  appCompletionMessagesSender: streams.appCompletionMessagesSender,
+}))
+vi.mock('@/service/share', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/share')>()),
+  chatMessagesSender: streams.chatMessagesSender,
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -43,6 +59,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'files.upload.post': api.upload,
       'apps.byAppId.chatMessages.get': (input) => api.messages(input),
       'apps.byAppId.chatMessages.byMessageId.suggestedQuestions.get': (input) =>
         api.suggestions(input),
@@ -87,8 +104,7 @@ function setup({
     ...context,
   })
   renderWithConsoleQuery(
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its own Provider rather than React's context shorthand.
-    <ConfigContext.Provider value={config}>
+    <ContextSelectorProvider context={ConfigContext} value={config}>
       <FeaturesProvider features={{ ...createFeaturesStore().getState().features, ...features }}>
         <EventEmitterContextProvider>
           <button type="button" onClick={() => ref.current?.handleRestart()}>
@@ -100,11 +116,11 @@ function setup({
             chatContainerRef={createRef<HTMLDivElement>()}
             checkCanSend={checkCanSend}
           />
-          <AppToaster manager={appConfigurationToastManager} />
+          <AppToaster toastManager={appConfigurationToastManager} />
           <AppToaster />
         </EventEmitterContextProvider>
       </FeaturesProvider>
-    </ConfigContext.Provider>,
+    </ContextSelectorProvider>,
   )
   return userEvent.setup()
 }
@@ -114,7 +130,7 @@ async function send(user: ReturnType<typeof userEvent.setup>, query = 'Test ques
   await user.click(screen.getByRole('button', { name: 'common.operation.send' }))
 }
 async function deliverAnswer(answer = 'Streamed answer') {
-  const callbacks = api.stream.mock.lastCall![2]!
+  const callbacks = api.stream.mock.lastCall![2]
   await act(async () => {
     callbacks.onData?.(answer, true, {
       messageId: 'answer-1',
@@ -133,7 +149,7 @@ beforeEach(() => {
   api.messages.mockResolvedValue({ data: [], has_more: false, limit: 10 })
   api.suggestions.mockResolvedValue({ data: [] })
   api.stop.mockResolvedValue({ result: 'success' })
-  api.upload.mockResolvedValue({ id: 'uploaded-file-1' })
+  api.upload.mockResolvedValue({ id: 'uploaded-file-1', name: 'upload', size: 1 })
 })
 afterEach(() => {
   toast.dismiss()
@@ -178,7 +194,7 @@ it('shows a transport error through the configuration toast host', async () => {
   const user = setup()
   await send(user)
   await act(async () => {
-    api.stream.mock.lastCall![2]!.onNotifyError?.('Base model not found')
+    api.stream.mock.lastCall![2].onNotifyError?.('Base model not found')
   })
   expect(await screen.findByText('Base model not found')).toBeVisible()
 })
@@ -228,25 +244,45 @@ it('disables the composer without test/run permission while keeping configuratio
   expect(api.stream).not.toHaveBeenCalled()
 })
 
-it.each([true, false])(
-  'uses the enabled state of opening features in the chat and request (%s)',
-  async (enabled) => {
-    const user = setup({
-      features: {
-        opening: { enabled, opening_statement: 'Hello!', suggested_questions: ['First question'] },
+it('renders opening statement and sends opening features when enabled', async () => {
+  const user = setup({
+    features: {
+      opening: {
+        enabled: true,
+        opening_statement: 'Hello!',
+        suggested_questions: ['First question'],
       },
-    })
-    if (enabled) expect(await screen.findByText('Hello!')).toBeVisible()
-    else expect(screen.queryByText('Hello!')).not.toBeInTheDocument()
-    await send(user)
-    expect(api.stream.mock.lastCall![1].body).toMatchObject({
-      model_config: {
-        opening_statement: enabled ? 'Hello!' : '',
-        suggested_questions: enabled ? ['First question'] : [],
+    },
+  })
+  expect(await screen.findByText('Hello!')).toBeVisible()
+  await send(user)
+  expect(api.stream.mock.lastCall![1].body).toMatchObject({
+    model_config: {
+      opening_statement: 'Hello!',
+      suggested_questions: ['First question'],
+    },
+  })
+})
+
+it('hides opening statement and omits opening features when disabled', async () => {
+  const user = setup({
+    features: {
+      opening: {
+        enabled: false,
+        opening_statement: 'Hello!',
+        suggested_questions: ['First question'],
       },
-    })
-  },
-)
+    },
+  })
+  expect(screen.queryByText('Hello!')).not.toBeInTheDocument()
+  await send(user)
+  expect(api.stream.mock.lastCall![1].body).toMatchObject({
+    model_config: {
+      opening_statement: '',
+      suggested_questions: [],
+    },
+  })
+})
 
 it('stops the current task through the real stop control', async () => {
   const user = setup()
@@ -297,9 +333,9 @@ it.each([
     },
   })
   const file = new File(['attachment'], name, { type: mime })
-  fireEvent.drop(screen.getByRole('textbox'), { dataTransfer: { files: [file] } })
+  fireEvent.drop(screen.getByRole('textbox'), { dataTransfer: { types: ['Files'], files: [file] } })
   await waitFor(() => expect(api.upload).toHaveBeenCalledTimes(1))
-  expect(api.upload.mock.lastCall![0].data.get('file')).toEqual(file)
+  expect(api.upload.mock.lastCall![0].body.file).toEqual(file)
   await send(user, 'Read the attachment')
   expect(api.stream.mock.lastCall![1].body).toHaveProperty('files', [
     {

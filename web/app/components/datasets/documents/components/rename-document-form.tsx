@@ -10,14 +10,15 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useIsMutating, useMutation } from '@tanstack/react-query'
 import { useImperativeHandle } from 'react'
 import { useTranslation } from 'react-i18next'
+import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { documentRenameFilter } from '@/service/datasets'
 
 export type DocumentToRename = Pick<DocumentWithSegmentsResponse, 'id' | 'name'>
 
@@ -37,7 +38,7 @@ export function RenameDocumentForm({
   const saving = useIsMutating(documentRenameFilter(datasetId, document.id)) > 0
   const rename = useMutation(
     consoleQuery.datasets.byDatasetId.documents.byDocumentId.rename.post.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   return (
@@ -62,7 +63,7 @@ export function RenameDocumentForm({
           )
         }}
       >
-        <fieldset className="contents" disabled={saving}>
+        <Fieldset className="contents" disabled={saving}>
           <DialogBody>
             <Field name="documentName">
               <FieldLabel className="text-sm leading-5.25 font-medium text-text-primary">
@@ -83,7 +84,7 @@ export function RenameDocumentForm({
               {t(($) => $['operation.save'], { ns: 'common' })}
             </Button>
           </DialogFooter>
-        </fieldset>
+        </Fieldset>
       </Form>
     </>
   )

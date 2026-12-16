@@ -76,7 +76,7 @@ const useSingleRunFormParams = ({
       {
         inputs: [
           {
-            label: t(($) => $[`${i18nPrefix}.queryText`], { ns: 'workflowModels' })!,
+            label: t(($) => $[`${i18nPrefix}.queryText`], { ns: 'workflowModels' }),
             variable: 'query',
             type: InputVarType.paragraph,
             required: false,
@@ -94,7 +94,7 @@ const useSingleRunFormParams = ({
       inputFields.push({
         inputs: [
           {
-            label: t(($) => $[`${i18nPrefix}.queryAttachment`], { ns: 'workflowModels' })!,
+            label: t(($) => $[`${i18nPrefix}.queryAttachment`], { ns: 'workflowModels' }),
             variable: 'queryAttachment',
             type: currentVariable?.formType as InputVarType,
             required: false,

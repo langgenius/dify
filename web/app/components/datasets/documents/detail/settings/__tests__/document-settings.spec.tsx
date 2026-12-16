@@ -1,8 +1,9 @@
 import type { DocumentDetailResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { StepTwoProps } from '@/app/components/datasets/create/step-two/types'
 import { act, screen, waitFor } from '@testing-library/react'
-import { IndexingType } from '@/app/components/datasets/create/step-two/hooks/use-indexing-config'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
+import { IndexingType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -49,14 +50,15 @@ function setup() {
   })
   queryClient.setQueryData(listKey, { data: [], total: 0, page: 1, limit: 10, has_more: false })
   render(
-    <DatasetDetailContext.Provider
+    <ContextSelectorProvider
+      context={DatasetDetailContext}
       value={{
         indexingTechnique: IndexingType.QUALIFIED,
         dataset: createDatasetFixture({ id: 'dataset-1', name: 'Dataset 1' }),
       }}
     >
       <DocumentSettings datasetId="dataset-1" documentId="document-1" />
-    </DatasetDetailContext.Provider>,
+    </ContextSelectorProvider>,
     { queryClient },
   )
   return { queryClient, listKey }
@@ -97,13 +99,11 @@ it.each([
   },
 )
 
-it('refreshes cached documents and returns to the owning document after a successful save', async () => {
-  const { queryClient, listKey } = setup()
+// The document save policy refreshes the document list and detail.
+it('returns to the owning document after a successful save', async () => {
+  setup()
   await waitFor(() => expect(renderStepTwo).toHaveBeenCalled())
-  const requestsBeforeSave = getDocument.mock.calls.length
   act(() => formProps().onSave!())
-  expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true)
-  await waitFor(() => expect(getDocument.mock.calls.length).toBeGreaterThan(requestsBeforeSave))
   expect(push).toHaveBeenCalledWith('/datasets/dataset-1/documents/document-1')
 })
 

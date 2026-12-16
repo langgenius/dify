@@ -1,5 +1,8 @@
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
+import type { ComponentProps } from 'react'
+import type { TurnstileApi, TurnstileRenderOptions } from '../../_components/turnstile'
+import type Script from '@/next/script'
 import { noop, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -20,28 +23,20 @@ const serviceBaseMocks = vi.hoisted(() => ({
   request: vi.fn(),
 }))
 
-type ScriptProps = {
-  id: string
-  src: string
-  onReady?: () => void
-  onError?: () => void
-}
-
-type TurnstileOptions = {
-  action: string
-  callback: (token: string) => void
-}
+type ScriptProps = ComponentProps<typeof Script>
 
 const turnstileMocks = vi.hoisted(() => ({
   deploymentEdition: 'COMMUNITY' as DeploymentEdition,
-  remove: vi.fn(),
-  render: vi.fn(),
+  remove: vi.fn<TurnstileApi['remove']>(),
+  render: vi.fn<TurnstileApi['render']>(),
+  reset: vi.fn<TurnstileApi['reset']>(),
   scriptProps: undefined as ScriptProps | undefined,
   siteKey: '',
 }))
 const turnstileWidgets = new Map<string, HTMLElement>()
+let turnstileTokenVersion = 0
 
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
 
@@ -71,17 +66,16 @@ vi.mock('@/service/base', () => serviceBaseMocks)
 
 vi.mock('@/service/console', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
+  const responses = {
+    'emailCodeLogin.validity.post': vi.fn(),
+    'emailCodeLogin.post': vi.fn(),
+  }
   return {
     ...original,
-    consoleClient: {
-      account: original.consoleClient.account,
-      emailCodeLogin: {
-        validity: {
-          post: vi.fn(),
-        },
-        post: vi.fn(),
-      },
-    },
+    consoleClient: withConsoleClientResponses(original.consoleClient, responses),
+    consoleQuery: withConsoleResponses(original.consoleQuery, responses),
   }
 })
 
@@ -117,6 +111,7 @@ function installTurnstileApi() {
     value: {
       remove: turnstileMocks.remove,
       render: turnstileMocks.render,
+      reset: turnstileMocks.reset,
     },
   })
 }
@@ -146,6 +141,7 @@ describe('CheckCode', () => {
       .mockResolvedValue({ result: 'success' })
     vi.mocked(consoleClient.emailCodeLogin.post).mockReset()
     turnstileWidgets.clear()
+    turnstileTokenVersion = 0
     navigationMocks.searchParams = new URLSearchParams({
       email: 'user@example.com',
       redirect_url: '/apps',
@@ -155,20 +151,24 @@ describe('CheckCode', () => {
     turnstileMocks.scriptProps = undefined
     turnstileMocks.siteKey = ''
     turnstileMocks.render.mockImplementation(
-      (container: HTMLElement, options: TurnstileOptions) => {
+      (container: HTMLElement, options: TurnstileRenderOptions) => {
         const widgetId = `widget-${turnstileMocks.render.mock.calls.length}`
+        turnstileTokenVersion += 1
         const verifyButton = document.createElement('button')
         verifyButton.type = 'button'
         verifyButton.dataset.widgetId = widgetId
         verifyButton.textContent = `verify-turnstile-${options.action}`
         verifyButton.addEventListener('click', () =>
-          options.callback(`${options.action}-token-${turnstileMocks.render.mock.calls.length}`),
+          options.callback(`${options.action}-token-${turnstileTokenVersion}`),
         )
         container.appendChild(verifyButton)
         turnstileWidgets.set(widgetId, verifyButton)
         return widgetId
       },
     )
+    turnstileMocks.reset.mockImplementation(() => {
+      turnstileTokenVersion += 1
+    })
     turnstileMocks.remove.mockImplementation((widgetId: string) => {
       turnstileWidgets.get(widgetId)?.remove()
       turnstileWidgets.delete(widgetId)
@@ -225,6 +225,24 @@ describe('CheckCode', () => {
       },
     })
     expect(turnstileMocks.render).not.toHaveBeenCalled()
+  })
+
+  it('carries the invitation token so sign-in can join the inviting workspace', async () => {
+    const user = userEvent.setup()
+    navigationMocks.searchParams.set('invite_token', 'invite-token')
+    vi.mocked(consoleClient.emailCodeLogin.validity.post).mockResolvedValue({ result: 'fail' })
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <CheckCode />
+      </QueryClientProvider>,
+    )
+
+    await user.type(screen.getByLabelText('login.checkCode.verificationCode'), '123456')
+    await user.click(screen.getByRole('button', { name: 'login.checkCode.verify' }))
+
+    expect(consoleClient.emailCodeLogin.validity.post).toHaveBeenCalledWith({
+      body: expect.objectContaining({ invite_token: 'invite-token' }),
+    })
   })
 
   it('does not resend while verification is in progress', async () => {
@@ -337,8 +355,9 @@ describe('CheckCode', () => {
     expect(codeInput).toHaveValue('123456')
     await waitFor(() => {
       expect(verifyButton).toBeDisabled()
-      expect(turnstileMocks.remove).toHaveBeenCalledWith('widget-1')
-      expect(turnstileMocks.render).toHaveBeenCalledTimes(2)
+      expect(turnstileMocks.reset).toHaveBeenCalledWith('widget-1')
+      expect(turnstileMocks.remove).not.toHaveBeenCalled()
+      expect(turnstileMocks.render).toHaveBeenCalledTimes(1)
     })
     expect(turnstileMocks.render).toHaveBeenLastCalledWith(
       expect.any(HTMLElement),
@@ -444,7 +463,7 @@ describe('CheckCode', () => {
     const initialScriptSrc = turnstileMocks.scriptProps?.src
 
     act(() => {
-      turnstileMocks.scriptProps?.onError?.()
+      turnstileMocks.scriptProps?.onError?.(new Event('error'))
     })
 
     expect(screen.getByRole('alert')).toHaveTextContent('login.turnstile.loadError')
@@ -469,6 +488,40 @@ describe('CheckCode', () => {
           turnstile_token: 'signin_code-token-1',
         },
       })
+    })
+  })
+
+  it('ignores duplicate resend Turnstile verifications while a Cloud resend request is in flight', async () => {
+    const user = userEvent.setup()
+    turnstileMocks.deploymentEdition = 'CLOUD'
+    turnstileMocks.siteKey = 'cloud-site-key'
+    const queryClient = createQueryClient()
+    const resendRequest =
+      createDeferred<Awaited<ReturnType<typeof consoleClient.emailCodeLogin.post>>>()
+    vi.mocked(consoleClient.emailCodeLogin.post).mockReturnValue(resendRequest.promise)
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CheckCode />
+      </QueryClientProvider>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'login.checkCode.resend' }))
+    const resendTurnstileButton = await screen.findByRole('button', {
+      name: 'verify-turnstile-signin_code',
+    })
+    await user.click(resendTurnstileButton)
+    await user.click(resendTurnstileButton)
+
+    expect(consoleClient.emailCodeLogin.post).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      resendRequest.resolve({ result: 'success', data: 'new-login-token' })
+    })
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: 'verify-turnstile-signin_code' }),
+      ).not.toBeInTheDocument()
     })
   })
 
@@ -508,6 +561,60 @@ describe('CheckCode', () => {
   })
 
   describe('Post-login profile bootstrap', () => {
+    it('returns to Account sign-in with PKCE context after End User verification without requiring a workspace profile', async () => {
+      const user = userEvent.setup()
+      const replace = vi.fn()
+      vi.stubGlobal('location', {
+        href: window.location.href,
+        origin: window.location.origin,
+        pathname: window.location.pathname,
+        search: window.location.search,
+        hash: window.location.hash,
+        replace,
+      })
+      const target = {
+        is_end_user: '1',
+        app_code: 'my-webapp',
+        code_challenge: 'a'.repeat(43),
+        code_challenge_method: 'S256',
+        redirect_url:
+          'https://agent-app.dify.dev/web-prefix/chat/my-webapp?conversation=current#history',
+      }
+      navigationMocks.searchParams = new URLSearchParams({
+        ...target,
+        email: 'account@example.com',
+        token: 'email-login-token',
+        invite_token: 'unrelated-invite',
+      })
+      const queryClient = createQueryClient()
+      render(
+        <QueryClientProvider client={queryClient}>
+          <CheckCode />
+        </QueryClientProvider>,
+      )
+
+      await user.type(screen.getByLabelText('login.checkCode.verificationCode'), '123456')
+      await user.click(screen.getByRole('button', { name: 'login.checkCode.verify' }))
+
+      await waitFor(() => expect(replace).toHaveBeenCalledOnce())
+      expect(consoleClient.emailCodeLogin.validity.post).toHaveBeenCalledWith({
+        body: {
+          mode: 'end_user',
+          email: 'account@example.com',
+          code: 'MTIzNDU2',
+          token: 'email-login-token',
+          language: expect.any(String),
+          timezone: 'Asia/Singapore',
+        },
+      })
+      expect(serviceBaseMocks.request).not.toHaveBeenCalled()
+      const resume = new URL(replace.mock.calls[0]![0])
+      expect(resume.origin).toBe(window.location.origin)
+      expect(resume.pathname).toBe('/signin')
+      expect(Object.fromEntries(resume.searchParams)).toEqual(target)
+      expect(navigationMocks.replace).not.toHaveBeenCalled()
+    })
+
     it('should resolve an inactive profile query before navigating to the console home', async () => {
       const user = userEvent.setup()
       const queryClient = createQueryClient()
@@ -577,10 +684,13 @@ describe('CheckCode', () => {
         }),
       )
       vi.stubGlobal('location', {
-        ...window.location,
+        href: window.location.href,
+        pathname: window.location.pathname,
+        search: window.location.search,
+        hash: window.location.hash,
         origin: 'https://saas.dify.dev',
         replace: locationReplace,
-      } as unknown as Location)
+      })
 
       render(
         <QueryClientProvider client={queryClient}>

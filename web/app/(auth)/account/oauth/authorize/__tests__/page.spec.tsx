@@ -1,9 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import * as registrationTracking from '@/app/components/base/amplitude/registration-tracking'
+import * as amplitudeUtils from '@/app/components/base/amplitude/utils'
 import { createHttpError } from '@/service/http-error'
 import { seedSystemFeatures } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import OAuthAuthorize from '../page'
 
 const mocks = vi.hoisted(() => ({
@@ -34,7 +37,6 @@ vi.mock('@/service/base', () => ({
     return mocks.request(url, ...args)
   },
   post: vi.fn(),
-  sseGeneratorPost: vi.fn(),
 }))
 
 function renderPage() {
@@ -217,6 +219,101 @@ describe('OAuthAuthorize', () => {
         'https://api.marketplace.example.com/api/v1/auth/callback/dify?code=oauth-code&state=marketplace-state',
       ),
     )
+  })
+
+  it('redirects after a bounded wait when analytics flushing hangs', async () => {
+    mocks.searchParams = new URLSearchParams({
+      client_id: 'marketplace-client',
+      redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
+      response_type: 'code',
+      state: 'marketplace-state',
+    })
+    const authorizeDeferred = createDeferred<Response>()
+    mocks.request.mockImplementation(async (url: string) => {
+      if (url.endsWith('/oauth/provider/authorize')) return authorizeDeferred.promise
+      if (url.endsWith('/oauth/provider')) {
+        return jsonResponse({
+          app_icon: '',
+          app_label: { en_US: 'Test OAuth App' },
+          auto_authorize: true,
+          scope: '',
+        })
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.spyOn(amplitudeUtils, 'flushEvents').mockReturnValue({
+      promise: new Promise(() => {}),
+    })
+
+    renderPage()
+
+    await waitFor(() => expect(findRequest('/oauth/provider/authorize')).toBeDefined())
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => {
+        authorizeDeferred.resolve(jsonResponse({ code: 'oauth-code' }))
+      })
+      expect(globalThis.location.href).toBe('https://dify.test/account/oauth/authorize')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(499)
+      })
+      expect(globalThis.location.href).toBe('https://dify.test/account/oauth/authorize')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      expect(globalThis.location.href).toBe(
+        'https://api.marketplace.example.com/api/v1/auth/callback/dify?code=oauth-code&state=marketplace-state',
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('still redirects to the callback URL when analytics flushing throws or rejects', async () => {
+    mocks.searchParams = new URLSearchParams({
+      client_id: 'marketplace-client',
+      redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
+      response_type: 'code',
+      state: 'marketplace-state',
+    })
+    mockProviderResponses({ autoAuthorize: true })
+    vi.spyOn(registrationTracking, 'flushRegistrationSuccess').mockImplementationOnce(() =>
+      Promise.reject(new Error('registration flush failed')),
+    )
+    vi.spyOn(amplitudeUtils, 'flushEvents').mockImplementationOnce(() => {
+      throw new Error('analytics flush failed')
+    })
+
+    renderPage()
+
+    await waitFor(() =>
+      expect(globalThis.location.href).toBe(
+        'https://api.marketplace.example.com/api/v1/auth/callback/dify?code=oauth-code&state=marketplace-state',
+      ),
+    )
+    expect(screen.queryByRole('button', { name: /continue/i })).not.toBeInTheDocument()
+  })
+
+  it('still redirects when flushEvents returns a rejected promise', async () => {
+    mocks.searchParams = new URLSearchParams({
+      client_id: 'marketplace-client',
+      redirect_uri: 'https://api.marketplace.example.com/api/v1/auth/callback/dify',
+      response_type: 'code',
+      state: 'marketplace-state',
+    })
+    mockProviderResponses({ autoAuthorize: true })
+    vi.spyOn(amplitudeUtils, 'flushEvents').mockImplementationOnce(() => ({
+      promise: Promise.reject(new Error('network error')),
+    }))
+
+    renderPage()
+
+    await waitFor(() =>
+      expect(globalThis.location.href).toBe(
+        'https://api.marketplace.example.com/api/v1/auth/callback/dify?code=oauth-code&state=marketplace-state',
+      ),
+    )
+    expect(screen.queryByRole('button', { name: /continue/i })).not.toBeInTheDocument()
   })
 
   it('sends an anonymous user of an auto_authorize app to signin with the full authorize URL', async () => {

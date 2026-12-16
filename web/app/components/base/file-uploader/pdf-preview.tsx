@@ -1,4 +1,5 @@
 import type { RefObject } from 'react'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { getHotkeyManager } from '@tanstack/react-hotkeys'
 import { noop } from 'es-toolkit/function'
@@ -12,6 +13,9 @@ type PdfPreviewProps = {
   url: string
   popupRef: RefObject<HTMLDivElement | null>
 }
+
+const previewControlButtonClassName =
+  'border border-white/15 bg-black/75 text-text-primary-on-surface backdrop-blur-sm hover:border-white/30 hover:bg-black/90 hover:text-text-primary-on-surface'
 
 export function PdfPreview({ url, popupRef }: PdfPreviewProps) {
   const { t } = useTranslation(['common'])
@@ -106,36 +110,38 @@ export function PdfPreview({ url, popupRef }: PdfPreviewProps) {
           }}
         </PdfLoader>
       </div>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              aria-label={zoomOutLabel}
-              className="absolute top-6 right-24 flex size-8 cursor-pointer items-center justify-center rounded-lg"
-              onClick={zoomOut}
-            >
-              <span aria-hidden className="i-ri-zoom-out-line size-4 text-gray-500" />
-            </button>
-          }
-        />
-        <TooltipContent>{zoomOutLabel}</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              aria-label={zoomInLabel}
-              className="absolute top-6 right-16 flex size-8 cursor-pointer items-center justify-center rounded-lg"
-              onClick={zoomIn}
-            >
-              <span aria-hidden className="i-ri-zoom-in-line size-4 text-gray-500" />
-            </button>
-          }
-        />
-        <TooltipContent>{zoomInLabel}</TooltipContent>
-      </Tooltip>
+      <div className="absolute inset-e-16 top-6 flex items-center gap-1.5">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <IconButton
+                size="lg"
+                aria-label={zoomOutLabel}
+                className={previewControlButtonClassName}
+                onClick={zoomOut}
+              >
+                <span aria-hidden className="i-ri-zoom-out-line size-4" />
+              </IconButton>
+            }
+          />
+          <TooltipContent>{zoomOutLabel}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <IconButton
+                size="lg"
+                aria-label={zoomInLabel}
+                className={previewControlButtonClassName}
+                onClick={zoomIn}
+              >
+                <span aria-hidden className="i-ri-zoom-in-line size-4" />
+              </IconButton>
+            }
+          />
+          <TooltipContent>{zoomInLabel}</TooltipContent>
+        </Tooltip>
+      </div>
     </>
   )
 }

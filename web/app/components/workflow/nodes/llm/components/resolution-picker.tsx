@@ -1,19 +1,17 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import OptionCard from '@/app/components/workflow/nodes/_base/components/option-card'
 import { Resolution } from '@/types/app'
 
 const i18nPrefix = 'nodes.llm'
 
-type Props = Readonly<{
+type Props = {
   value: Resolution
   onChange: (value: Resolution) => void
-}>
+}
 
-const ResolutionPicker: FC<Props> = ({ value, onChange }) => {
+const ResolutionPicker = ({ value, onChange }: Props) => {
   const { t } = useTranslation(['workflowModels'])
 
   const handleOnChange = useCallback(
@@ -26,7 +24,7 @@ const ResolutionPicker: FC<Props> = ({ value, onChange }) => {
   )
   return (
     <div className="flex items-center justify-between">
-      <div className="mr-2 text-xs font-medium text-text-secondary uppercase">
+      <div className="me-2 text-xs font-medium text-text-secondary uppercase">
         {t(($) => $[`${i18nPrefix}.resolution.name`], { ns: 'workflowModels' })}
       </div>
       <div className="flex items-center space-x-1">
@@ -44,4 +42,4 @@ const ResolutionPicker: FC<Props> = ({ value, onChange }) => {
     </div>
   )
 }
-export default React.memo(ResolutionPicker)
+export default memo(ResolutionPicker)

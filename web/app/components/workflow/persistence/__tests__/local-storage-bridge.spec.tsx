@@ -1,6 +1,5 @@
 import { act, render, waitFor } from '@testing-library/react'
-import { WorkflowContext } from '@/app/components/workflow/context'
-import { createWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { ControlMode } from '../../types'
 import { WorkflowLocalStorageBridge } from '../local-storage-bridge'
 

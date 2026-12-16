@@ -1,5 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type NotionConnectorProps = {
@@ -19,7 +19,7 @@ const NotionConnector = ({ onSetting }: NotionConnectorProps) => {
           {t(($) => $['stepOne.notionSyncTitle'], { ns: 'datasetCreation' })}
           <span
             aria-hidden
-            className="relative -top-2.5 -left-1.5 i-custom-vender-line-others-icon-3-dots inline-block size-4 align-middle text-text-secondary"
+            className="relative -inset-s-1.5 -top-2.5 i-custom-vender-line-others-icon-3-dots inline-block size-4 align-middle text-text-secondary"
           />
         </span>
         <div className="system-sm-regular text-text-tertiary">
@@ -33,4 +33,4 @@ const NotionConnector = ({ onSetting }: NotionConnectorProps) => {
   )
 }
 
-export default React.memo(NotionConnector)
+export default memo(NotionConnector)

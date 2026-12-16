@@ -11,7 +11,7 @@ import { renderWorkflowFlowComponent } from '../../__tests__/workflow-test-env'
 import { HooksStoreContextProvider } from '../../hooks-store/provider'
 import useCurrentVars from '../../hooks/use-inspect-vars-crud'
 import { useInspectVarsCrudCommon } from '../../hooks/use-inspect-vars-crud-common'
-import { useStore } from '../../store'
+import { useStore } from '../../store/workflow'
 import { BlockEnum, VarType } from '../../types'
 import Right from '../right'
 const createVariable = (overrides: Partial<VarInInspect> = {}): VarInInspect => ({
@@ -40,10 +40,10 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.triggers.get': async () => [],
       'apps.byAppId.workflows.draft.variables.byVariableId.reset.put': requests.reset,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.triggers.get': async () => [],
       'apps.byAppId.workflows.draft.conversationVariables.get': requests.conversation,
       'apps.byAppId.workflows.draft.systemVariables.get': async () => ({ items: [] }),
       'workspaces.current.tools.builtin.get': async () => [],
@@ -99,7 +99,7 @@ const createCurrentNodeVar = (overrides: Partial<VarInInspect> = {}): currentVar
 
 const renderRight = (
   currentNodeVar: currentVarType,
-  options: { bottomPanelWidth?: number; handleOpenMenu?: () => void } = {},
+  options: { handleOpenMenu?: () => void; nodeData?: Record<string, unknown> } = {},
 ) => {
   const handleOpenMenu = options.handleOpenMenu ?? vi.fn()
   const { queryClient } = createConsoleQueryWrapper()
@@ -120,10 +120,14 @@ const renderRight = (
     <InspectOwner initial={currentNodeVar} handleOpenMenu={handleOpenMenu} />,
     {
       queryClient,
-      nodes: [createNode({ id: 'node-1', data: { type: BlockEnum.Code, title: 'Code' } })],
+      nodes: [
+        createNode({
+          id: 'node-1',
+          data: { type: BlockEnum.Code, title: 'Code', ...options.nodeData },
+        }),
+      ],
       edges: [],
       initialStoreState: {
-        bottomPanelWidth: options.bottomPanelWidth ?? 560,
         nodesWithInspectVars:
           currentNodeVar.var.type === VarInInspectType.conversation
             ? []
@@ -154,7 +158,7 @@ describe('VariableInspect Right', () => {
 
   it('opens the variable menu from the named narrow-panel command', async () => {
     const user = userEvent.setup()
-    const { handleOpenMenu } = renderRight(createCurrentNodeVar(), { bottomPanelWidth: 400 })
+    const { handleOpenMenu } = renderRight(createCurrentNodeVar())
 
     await user.click(
       screen.getByRole('button', { name: 'workflowDebug.debug.variableInspect.title' }),
@@ -241,5 +245,25 @@ describe('VariableInspect Right', () => {
     expect(requests.reset).toHaveBeenCalledExactlyOnceWith({
       params: { app_id: 'app-1', variable_id: 'var-1' },
     })
+  })
+
+  it('handles empty completion-mode and empty array LLM prompts without crashing', () => {
+    renderRight(createCurrentNodeVar(), {
+      nodeData: {
+        type: BlockEnum.LLM,
+        title: 'LLM',
+        prompt_template: { text: '' },
+      },
+    })
+    expect(screen.getByRole('textbox')).toHaveValue('value')
+
+    renderRight(createCurrentNodeVar(), {
+      nodeData: {
+        type: BlockEnum.LLM,
+        title: 'LLM',
+        prompt_template: [],
+      },
+    })
+    expect(screen.getAllByRole('textbox')).toHaveLength(2)
   })
 })

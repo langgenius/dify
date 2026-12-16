@@ -2,14 +2,13 @@ import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { PluginPayload } from '../types'
 import type { FormSchema } from '@/app/components/base/form/types'
 import type { CredentialPermission } from '@/models/permission'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { FormTypeEnum } from '@/app/components/base/form/types'
-import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import { PermissionLevel } from '@/models/permission'
 import {
@@ -60,7 +59,6 @@ const AddOAuthButton = ({
   oAuthData,
 }: AddOAuthButtonProps) => {
   const { t } = useTranslation(['common', 'plugin'])
-  const renderI18nObject = useRenderI18nObject()
   const [isOAuthSettingsOpen, setIsOAuthSettingsOpen] = useState(false)
   const [isOAuthSettingsMounted, setIsOAuthSettingsMounted] = useState(false)
   // Only expose the picker where the OAuth callback persists the selection.
@@ -102,7 +100,7 @@ const AddOAuthButton = ({
       openOAuthPopup(authorization_url, () => onUpdate?.())
       return true
     } catch {
-      // The request layer surfaces the error. Keep the current UI state so the
+      // The mutation cache reports the error. Keep the current UI state so the
       // user can retry without losing their visibility selection.
       return false
     }
@@ -137,51 +135,8 @@ const AddOAuthButton = ({
     if (didOpenOAuthPopup) setIsVisibilityModalOpen(false)
   }, [handleOAuth])
 
-  const renderCustomLabel = useCallback(
-    (item: FormSchema) => {
-      return (
-        <div className="w-full">
-          <div className="mb-4 flex rounded-xl bg-background-section-burn p-4">
-            <div className="mr-3 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-[0.5px] border-components-card-border bg-components-card-bg shadow-lg">
-              <span className="i-ri-information-2-fill size-5 text-text-accent" />
-            </div>
-            <div className="w-0 grow">
-              <div className="mb-1.5 system-sm-regular">
-                {t(($) => $['auth.clientInfo'], { ns: 'plugin' })}
-              </div>
-              {redirect_uri && (
-                <div className="flex w-full py-0.5 system-sm-medium">
-                  <div className="w-0 grow wrap-break-word break-all">{redirect_uri}</div>
-                  <IconButton
-                    aria-label={t(($) => $['operation.copy'], { ns: 'common' })}
-                    className="shrink-0"
-                    onClick={() => {
-                      navigator.clipboard.writeText(redirect_uri || '')
-                    }}
-                  >
-                    <span aria-hidden className="i-ri-clipboard-line size-4" />
-                  </IconButton>
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="flex h-6 items-center system-sm-medium text-text-secondary">
-            {renderI18nObject(item.label as Record<string, string>)}
-            {item.required && <span className="ml-1 text-text-destructive-secondary">*</span>}
-          </div>
-        </div>
-      )
-    },
-    [t, redirect_uri, renderI18nObject],
-  )
   const memorizedSchemas = useMemo(() => {
-    const result: FormSchema[] = schema.map((item, index) => {
-      return {
-        ...item,
-        label: index === 0 ? renderCustomLabel(item) : item.label,
-        labelClassName: index === 0 ? 'h-auto' : undefined,
-      }
-    })
+    const result = schema.map((item) => ({ ...item }))
     if (is_system_oauth_params_exists) {
       result.unshift({
         name: '__oauth_client__',
@@ -199,7 +154,7 @@ const AddOAuthButton = ({
         ],
         required: false,
         default: is_oauth_custom_client_enabled ? 'custom' : 'default',
-      } as FormSchema)
+      })
       result.forEach((item, index) => {
         if (index > 0) {
           item.show_on = [
@@ -214,14 +169,7 @@ const AddOAuthButton = ({
     }
 
     return result
-  }, [
-    schema,
-    renderCustomLabel,
-    t,
-    is_system_oauth_params_exists,
-    is_oauth_custom_client_enabled,
-    client_params,
-  ])
+  }, [schema, t, is_system_oauth_params_exists, is_oauth_custom_client_enabled, client_params])
 
   const __auth_client__ = useMemo(() => {
     if (isConfigured) {
@@ -238,7 +186,7 @@ const AddOAuthButton = ({
       <Button
         variant={buttonVariant}
         className={cn(
-          'h-8 min-w-0 flex-1 rounded-r-none p-0 hover:bg-components-button-primary-bg-hover',
+          'h-8 min-w-0 flex-1 rounded-e-none p-0 hover:bg-components-button-primary-bg-hover',
           buttonLeftClassName,
         )}
         disabled={disabled}
@@ -246,13 +194,7 @@ const AddOAuthButton = ({
       >
         <div className="truncate">{buttonText}</div>
         {is_oauth_custom_client_enabled && (
-          <Badge
-            className={cn(
-              'mr-0.5',
-              buttonVariant === 'primary' &&
-                'border-text-primary-on-surface bg-components-badge-bg-dimm text-text-primary-on-surface',
-            )}
-          >
+          <Badge className="me-0.5" tone={buttonVariant === 'primary' ? 'on-surface' : 'neutral'}>
             {t(($) => $['auth.custom'], { ns: 'plugin' })}
           </Badge>
         )}
@@ -268,7 +210,7 @@ const AddOAuthButton = ({
         aria-label={t(($) => $['auth.oauthClientSettings'], { ns: 'plugin' })}
         size="lg"
         className={cn(
-          'shrink-0 rounded-l-none hover:bg-components-button-primary-bg-hover',
+          'shrink-0 rounded-s-none hover:bg-components-button-primary-bg-hover',
           buttonRightClassName,
         )}
         disabled={disabled}
@@ -284,8 +226,7 @@ const AddOAuthButton = ({
       disabled={disabled}
       className="w-full"
     >
-      <span className="i-ri-equalizer-2-line size-4" />
-      {t(($) => $['auth.setupOAuth'], { ns: 'plugin' })}
+      {t(($) => $['auth.common.configureClient'], { ns: 'plugin' })}
     </Button>
   )
 
@@ -307,6 +248,7 @@ const AddOAuthButton = ({
           onClose={() => setIsOAuthSettingsOpen(false)}
           disabled={disabled || isLoading}
           schemas={memorizedSchemas}
+          redirectUri={redirect_uri}
           onRequestAuthorization={handleAuthorizationRequest}
           editValues={{
             ...client_params,

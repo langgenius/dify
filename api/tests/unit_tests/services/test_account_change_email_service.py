@@ -61,7 +61,7 @@ def service(
     redis, commands = redis_transport
     commands.return_value = 0
     with sqlite_session_factory.begin() as session:
-        session.add(make_account(email="old@example.com"))
+        session.add(make_account(email="old@example.com", interface_language="ja-JP"))
         session.add(
             AccountIntegrate(account_id="account-1", provider="github", open_id="external-id", encrypted_token="")
         )
@@ -90,21 +90,24 @@ def boundaries(service: AccountChangeEmailService, mocker: MockerFixture) -> dic
         "send_completed": mocker.spy(service._notifications, "send_completed"),
         "record": mocker.spy(service._send_limits, "record"),
         "reset_email": mocker.spy(service._accounts, "reset_email"),
-        "email_exists": mocker.spy(service._accounts, "email_exists"),
+        "email_in_use": mocker.spy(service._accounts, "email_in_use"),
         "is_frozen": mocker.spy(service._email_policy, "is_frozen"),
         "reset_verification_failures": mocker.spy(service._security, "reset_verification_failures"),
         "record_verification_failure": mocker.spy(service._security, "record_verification_failure"),
     }
 
 
+@pytest.mark.parametrize(("language", "expected"), [(None, "ja-JP"), ("zh-Hans", "zh-Hans")])
 def test_send_old_email_code_coerces_unexpected_phase_to_initial_state(
     service: AccountChangeEmailService,
     boundaries: dict[str, MagicMock],
+    language: str | None,
+    expected: str,
 ) -> None:
     token = service.send_code(
         _context(),
         requested_email="OLD@example.com",
-        language="en-US",
+        language=language,
         phase="unexpected",
         predecessor_token=None,
         ip_address="127.0.0.1",
@@ -121,7 +124,7 @@ def test_send_old_email_code_coerces_unexpected_phase_to_initial_state(
     boundaries["send_code"].assert_called_once_with(
         email="old@example.com",
         code="123456",
-        language="en-US",
+        language=expected,
         phase=AccountChangeEmailPhase.OLD_EMAIL,
     )
     boundaries["record"].assert_called_once_with("old@example.com")
@@ -285,7 +288,7 @@ def test_reset_updates_account_and_unbinds_integrations_before_external_notifica
     boundaries["revoke"].assert_called_once_with("verified-token")
     boundaries["send_completed"].assert_called_once_with(
         email="new@example.com",
-        language="en-US",
+        language="ja-JP",
     )
 
 
@@ -297,10 +300,10 @@ def test_email_availability_preserves_suspended_domain_policy(
     boundaries["freeze_type"].return_value = "email_domain_suspended"
 
     with pytest.raises(AccountEmailDomainSuspendedError):
-        service.ensure_available("User@Suspended.Example")
+        service.ensure_available("User@Suspended.Example", account_id="account-1")
 
     boundaries["is_frozen"].assert_called_once_with("user@suspended.example")
-    boundaries["email_exists"].assert_not_called()
+    boundaries["email_in_use"].assert_not_called()
 
 
 def test_reset_rejects_existing_email_without_burning_verified_token(

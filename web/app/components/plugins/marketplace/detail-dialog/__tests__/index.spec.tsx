@@ -32,15 +32,12 @@ vi.mock('@/features/marketplace/links', async (importOriginal) => {
 })
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.plugin.install.marketplace.post': mocks.install,
-    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
+      'workspaces.current.plugin.install.marketplace.post': mocks.install,
     }),
   }
 })
@@ -97,9 +94,9 @@ describe('MarketplaceDetailDialog', () => {
       </ThemeProvider>,
     )
 
-    const frame = screen.getByTitle(
+    const frame = screen.getByTitle<HTMLIFrameElement>(
       'Plugin A · plugin.detailPanel.operation.detail',
-    ) as HTMLIFrameElement
+    )
     const postMessage = vi.spyOn(frame.contentWindow!, 'postMessage')
     const installRequest = {
       type: 'dify-marketplace:install-plugin',
@@ -167,9 +164,9 @@ describe('MarketplaceDetailDialog', () => {
       </PluginInstallPermissionProvider>,
     )
 
-    const frame = screen.getByTitle(
+    const frame = screen.getByTitle<HTMLIFrameElement>(
       'Plugin A · plugin.detailPanel.operation.detail',
-    ) as HTMLIFrameElement
+    )
     expect(new URL(frame.getAttribute('src')!).searchParams.get('canInstall')).toBe('false')
     const postMessage = vi.spyOn(frame.contentWindow!, 'postMessage')
     fireEvent(
@@ -214,9 +211,9 @@ describe('MarketplaceDetailDialog', () => {
         </ThemeProvider>,
       )
 
-      const frame = screen.getByTitle(
+      const frame = screen.getByTitle<HTMLIFrameElement>(
         'Plugin A · plugin.detailPanel.operation.detail',
-      ) as HTMLIFrameElement
+      )
       const postMessage = vi.spyOn(frame.contentWindow!, 'postMessage')
       fireEvent(
         window,

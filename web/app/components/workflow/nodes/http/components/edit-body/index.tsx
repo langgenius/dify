@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Body, BodyPayload, KeyValue as KeyValueType } from '../../types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -8,8 +7,7 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { uniqueId } from 'es-toolkit/compat'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputWithVar from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import { VarType } from '@/app/components/workflow/types'
@@ -21,12 +19,12 @@ import { isSupportedHttpBodyVariable } from './supported-body-vars'
 
 const UNIQUE_ID_PREFIX = 'key-value-'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   nodeId: string
   payload: Body
   onChange: (payload: Body) => void
-}>
+}
 
 const allTypes = [
   BodyType.none,
@@ -45,7 +43,7 @@ const bodyTextMap = {
   [BodyType.binary]: 'binary',
 }
 
-const EditBody: FC<Props> = ({ readonly, nodeId, payload, onChange }) => {
+const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
   const { t: translate } = useTranslation(['workflowIntegrations'])
   const keyValueBodyTypes: readonly BodyType[] = [BodyType.formData, BodyType.xWwwFormUrlencoded]
 
@@ -173,7 +171,7 @@ const EditBody: FC<Props> = ({ readonly, nodeId, payload, onChange }) => {
           <div className="flex flex-wrap">
             {allTypes.map((t) => (
               <FieldItem key={t} className="contents">
-                <label className="mr-4 flex h-7 cursor-pointer items-center space-x-2 has-data-disabled:cursor-not-allowed">
+                <label className="me-4 flex h-7 cursor-pointer items-center space-x-2 has-data-disabled:cursor-not-allowed">
                   <Radio value={t} />
                   <div className="text-[13px] leading-4.5 font-normal text-text-secondary">
                     {bodyTextMap[t]}
@@ -237,4 +235,4 @@ const EditBody: FC<Props> = ({ readonly, nodeId, payload, onChange }) => {
     </div>
   )
 }
-export default React.memo(EditBody)
+export default memo(EditBody)

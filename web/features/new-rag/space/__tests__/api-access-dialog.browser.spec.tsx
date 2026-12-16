@@ -3,32 +3,35 @@ import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
+import { apiError, installFakeApi } from '@/test/fake-api'
 import { KnowledgeFsApiAccessDialog } from '../api-access-dialog'
 
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'datasets.apiKeys.get': async () => ({
-        data: [
-          {
-            id: 'workspace-key',
-            token: 'dataset-existing-secret',
-            created_at: 1710000000,
-            last_used_at: null,
-            type: 'dataset',
-            dataset_ids: [],
-            knowledge_space_ids: [],
-          },
-        ],
-      }),
-      'datasets.apiBaseInfo.get': async () => ({ api_base_url: 'https://api.example.com/v1/' }),
-    }),
-  }
-})
+function installApiAccessApi() {
+  const fake = installFakeApi({
+    console: {
+      datasets: {
+        apiKeys: {
+          get: () => ({
+            data: [
+              {
+                id: 'workspace-key',
+                token: 'dataset-existing-secret',
+                created_at: 1710000000,
+                last_used_at: null,
+                type: 'dataset',
+                dataset_ids: [],
+                knowledge_space_ids: [],
+              },
+            ],
+          }),
+        },
+        apiBaseInfo: { get: () => ({ api_base_url: 'https://api.example.com/v1/' }) },
+      },
+    },
+  })
+  onTestFinished(fake)
+  return fake
+}
 
 async function renderDialog(
   props: Omit<ComponentProps<typeof KnowledgeFsApiAccessDialog>, 'onOpenChange' | 'open'>,
@@ -54,9 +57,33 @@ async function renderDialog(
 }
 
 describe('KnowledgeFsApiAccessDialog', () => {
+  let fakeApi: ReturnType<typeof installApiAccessApi>
   beforeEach(async () => {
     await page.viewport(800, 700)
-    onTestFinished(guardUnexpectedFetch())
+    fakeApi = installApiAccessApi()
+  })
+
+  // spec: knowledge-spaces/the-api-base-address-cannot-be-loaded
+  it('shows why the endpoint is missing when the API base URL fails to load', async () => {
+    fakeApi.use({
+      console: {
+        datasets: {
+          apiBaseInfo: {
+            get: () => {
+              throw apiError({ status: 503, message: 'API gateway unavailable' })
+            },
+          },
+        },
+      },
+    })
+    const screen = await renderDialog({ status: 'active', knowledgeSpaceId: 'space-1' })
+
+    await screen.getByRole('button', { name: 'Open API access' }).click()
+
+    const dialog = screen.getByRole('dialog', { name: 'knowledgeSpace.apiAgentAccess' })
+    // A message without a cataloged code gives way to the dialog's own text.
+    await expect.element(dialog.getByText('dataset.unavailable')).toBeVisible()
+    await expect.element(dialog.getByText('appApi.loading')).not.toBeInTheDocument()
   })
 
   it('moves from Service API details to workspace keys and reopens a fresh dialog', async () => {
@@ -94,6 +121,7 @@ describe('KnowledgeFsApiAccessDialog', () => {
       .toBeVisible()
   })
 
+  // spec: knowledge-spaces/api-access-is-turned-off
   it('shows inactive access without exposing workspace key management', async () => {
     const screen = await renderDialog({ status: 'inactive', knowledgeSpaceId: 'space-1' })
     await screen.getByRole('button', { name: 'Open API access' }).click()
@@ -105,6 +133,7 @@ describe('KnowledgeFsApiAccessDialog', () => {
       .not.toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/member-cannot-manage-api-keys
   it('keeps the endpoint visible but makes key management read-only without permission', async () => {
     const screen = await renderDialog({ status: 'active', knowledgeSpaceId: 'space-1' }, [])
     await screen.getByRole('button', { name: 'Open API access' }).click()

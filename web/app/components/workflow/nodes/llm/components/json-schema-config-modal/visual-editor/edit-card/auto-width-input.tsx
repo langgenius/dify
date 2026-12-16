@@ -1,18 +1,17 @@
-import type { FC } from 'react'
+import type { ChangeEvent, InputHTMLAttributes, KeyboardEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 
 type AutoWidthInputProps = {
   value: string
   placeholder: string
-  onChange: (event: React.ChangeEvent<HTMLInputElement>) => void
+  onChange: (event: ChangeEvent<HTMLInputElement>) => void
   onBlur: () => void
   minWidth?: number
   maxWidth?: number
-} & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'onChange'>
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'>
 
-const AutoWidthInput: FC<AutoWidthInputProps> = ({
+const AutoWidthInput = ({
   value,
   placeholder,
   onChange,
@@ -21,9 +20,9 @@ const AutoWidthInput: FC<AutoWidthInputProps> = ({
   maxWidth = 300,
   className,
   ...props
-}) => {
+}: AutoWidthInputProps) => {
   const [width, setWidth] = useState(minWidth)
-  const textRef = React.useRef<HTMLSpanElement>(null)
+  const textRef = useRef<HTMLSpanElement>(null)
 
   useEffect(() => {
     if (textRef.current) {
@@ -35,7 +34,7 @@ const AutoWidthInput: FC<AutoWidthInputProps> = ({
   }, [value, placeholder, minWidth, maxWidth, width])
 
   // Handle Enter key
-  const handleKeyUp = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyUp = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && e.currentTarget.blur) e.currentTarget.blur()
     if (props.onKeyUp) props.onKeyUp(e)
   }
@@ -45,7 +44,7 @@ const AutoWidthInput: FC<AutoWidthInputProps> = ({
       {/* Hidden measurement span */}
       <span
         ref={textRef}
-        className="invisible absolute top-0 left-0 -z-10 px-1 system-sm-semibold whitespace-pre"
+        className="invisible absolute inset-s-0 top-0 -z-10 px-1 system-sm-semibold whitespace-pre"
         aria-hidden="true"
       >
         {value || placeholder}
@@ -76,4 +75,4 @@ const AutoWidthInput: FC<AutoWidthInputProps> = ({
   )
 }
 
-export default React.memo(AutoWidthInput)
+export default memo(AutoWidthInput)

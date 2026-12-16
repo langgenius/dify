@@ -1,14 +1,8 @@
 import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { IndexingType } from '@/app/components/datasets/create/step-two'
 import type { ModelItem } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { CommonNodeType } from '@/app/components/workflow/types'
-import type { RerankingModeEnum, WeightedScoreEnum } from '@/models/datasets'
+import type { IndexingType, RerankingModeEnum, WeightedScoreEnum } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
-
-export { IndexingType as IndexMethodEnum } from '@/app/components/datasets/create/step-two'
-export { WeightedScoreEnum } from '@/models/datasets'
-export { RerankingModeEnum as HybridSearchModeEnum } from '@/models/datasets'
-export { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 
 export const ChunkStructureEnum = {
   general: 'text_model',

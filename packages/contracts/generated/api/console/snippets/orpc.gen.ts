@@ -8,10 +8,12 @@ import {
   zAgentSoulLockedError,
   zAgentVersionConflictError,
   zAgentVersionNotFoundError,
+  zConflictError,
   zDraftWorkflowNotExistError,
   zDraftWorkflowNotSyncError,
   zInvalidComposerConfigError,
   zPlaintextSecretNotAllowedError,
+  zSecretVariableResetUnsupportedError,
 } from './zod.gen.ts'
 import {
   zDeleteSnippetsBySnippetIdWorkflowsByWorkflowIdPath,
@@ -361,12 +363,16 @@ export const loop = {
   nodes: nodes2,
 }
 
+/**
+ * Return candidates for the admitted workflow or snippet node
+ */
 export const get8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerCandidates',
     path: '/snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/candidates',
+    summary: 'Return candidates for the admitted workflow or snippet node',
     tags: ['console'],
   })
   .input(
@@ -380,12 +386,16 @@ export const candidates = {
   get: get8,
 }
 
+/**
+ * Copy the admitted node’s roster Agent into an inline Agent
+ */
 export const post4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerCopyFromRoster',
     path: '/snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/copy-from-roster',
+    summary: 'Copy the admitted node’s roster Agent into an inline Agent',
     tags: ['console'],
   })
   .input(
@@ -406,12 +416,16 @@ export const copyFromRoster = {
   post: post4,
 }
 
+/**
+ * Return the number of workflow nodes using the selected snapshot
+ */
 export const post5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerImpact',
     path: '/snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/impact',
+    summary: 'Return the number of workflow nodes using the selected snapshot',
     tags: ['console'],
   })
   .input(
@@ -426,12 +440,16 @@ export const impact = {
   post: post5,
 }
 
+/**
+ * Save the admitted workflow or snippet node’s configuration
+ */
 export const post6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRoster',
     path: '/snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/save-to-roster',
+    summary: 'Save the admitted workflow or snippet node’s configuration',
     tags: ['console'],
   })
   .input(
@@ -445,6 +463,7 @@ export const post6 = oc
     agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
     agent_not_found_error: { status: 404, data: zAgentNotFoundError },
     agent_soul_locked_error: { status: 400, data: zAgentSoulLockedError },
+    agent_version_conflict_error: { status: 409, data: zAgentVersionConflictError },
     agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
     invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
     plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
@@ -454,12 +473,16 @@ export const saveToRoster = {
   post: post6,
 }
 
+/**
+ * Validate the configuration for the admitted workflow or snippet
+ */
 export const post7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposerValidate',
     path: '/snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/validate',
+    summary: 'Validate the configuration for the admitted workflow or snippet',
     tags: ['console'],
   })
   .input(
@@ -479,12 +502,16 @@ export const validate = {
   post: post7,
 }
 
+/**
+ * Return the Composer state for the admitted workflow or snippet node
+ */
 export const get9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposer',
     path: '/snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer',
+    summary: 'Return the Composer state for the admitted workflow or snippet node',
     tags: ['console'],
   })
   .input(
@@ -499,12 +526,16 @@ export const get9 = oc
     agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
   })
 
+/**
+ * Save the admitted workflow or snippet node’s configuration
+ */
 export const put = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
     operationId: 'putSnippetsBySnippetIdWorkflowsDraftNodesByNodeIdAgentComposer',
     path: '/snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer',
+    summary: 'Save the admitted workflow or snippet node’s configuration',
     tags: ['console'],
   })
   .input(
@@ -518,6 +549,7 @@ export const put = oc
     agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
     agent_not_found_error: { status: 404, data: zAgentNotFoundError },
     agent_soul_locked_error: { status: 400, data: zAgentSoulLockedError },
+    agent_version_conflict_error: { status: 409, data: zAgentVersionConflictError },
     agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
     invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },
     plaintext_secret_not_allowed_error: { status: 400, data: zPlaintextSecretNotAllowedError },
@@ -698,6 +730,9 @@ export const put2 = oc
   })
   .input(z.object({ params: zPutSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResetPath }))
   .output(zPutSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResetResponse)
+  .errors({
+    secret_variable_reset_unsupported: { status: 409, data: zSecretVariableResetUnsupportedError },
+  })
 
 export const reset = {
   put: put2,
@@ -735,6 +770,8 @@ export const get13 = oc
   .output(zGetSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResponse)
 
 /**
+ * Rename a draft variable or replace its value; file values are file descriptions
+ *
  * Update a draft workflow variable (snippet scope)
  */
 export const patch = oc
@@ -744,6 +781,7 @@ export const patch = oc
     method: 'PATCH',
     operationId: 'patchSnippetsBySnippetIdWorkflowsDraftVariablesByVariableId',
     path: '/snippets/{snippet_id}/workflows/draft/variables/{variable_id}',
+    summary: 'Rename a draft variable or replace its value; file values are file descriptions',
     tags: ['console'],
   })
   .input(
@@ -753,6 +791,7 @@ export const patch = oc
     }),
   )
   .output(zPatchSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResponse)
+  .errors({ conflict: { status: 409, data: zConflictError } })
 
 export const byVariableId = {
   delete: delete2,

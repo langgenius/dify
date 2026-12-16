@@ -1,5 +1,4 @@
 import { render } from '@testing-library/react'
-import * as React from 'react'
 import { describe, expect, it } from 'vite-plus/test'
 import VideoBlock from '../video-block'
 

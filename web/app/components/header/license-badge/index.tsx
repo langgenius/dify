@@ -4,8 +4,8 @@ import { zLicenseStatus } from '@dify/contracts/api/console/system-features/zod.
 import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
+import PremiumBadge from '@/app/components/base/premium-badge'
 import { consoleQuery } from '@/service/console'
-import PremiumBadge from '../../base/premium-badge'
 
 function LicenseBadge() {
   const { t } = useTranslation(['common'])
@@ -18,7 +18,7 @@ function LicenseBadge() {
       <PremiumBadge color="orange" className="select-none">
         <span
           className={
-            'i-ri-hourglass-2-fill flex size-3 items-center pl-0.5 text-components-premium-badge-indigo-text-stop-0'
+            'i-ri-hourglass-2-fill flex size-3 items-center ps-0.5 text-components-premium-badge-indigo-text-stop-0'
           }
           aria-hidden="true"
         />

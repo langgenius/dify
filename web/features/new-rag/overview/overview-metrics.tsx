@@ -3,7 +3,7 @@
 import type { MetricChange } from './overview-format'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import ReactECharts from 'echarts-for-react/esm/core'
+import ReactECharts from 'echarts-for-react/lib/core'
 import { useAtomValueRawSync } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -45,7 +45,7 @@ function MetricCard({
         <h2 className="system-xs-medium">{title}</h2>
         {help && (
           <Infotip>
-            <InfotipTrigger aria-label={help} className="size-4" />
+            <InfotipTrigger aria-label={help} />
             <InfotipContent className="max-w-[260px]">{help}</InfotipContent>
           </Infotip>
         )}
@@ -193,7 +193,7 @@ export function QueryOutcomesChart() {
             <Infotip>
               <InfotipTrigger
                 aria-label={t(($) => $['overview.answerRateHelp'], { ns: 'knowledgeOverview' })}
-                className="ms-1 inline-flex size-4 align-middle"
+                className="ms-1 align-middle"
               />
               <InfotipContent className="max-w-[260px]">
                 {t(($) => $['overview.answerRateHelp'], { ns: 'knowledgeOverview' })}
@@ -221,7 +221,7 @@ export function QueryOutcomesChart() {
           <Infotip>
             <InfotipTrigger
               aria-label={t(($) => $['overview.answerRateHelp'], { ns: 'knowledgeOverview' })}
-              className="ms-1 inline-flex size-4 align-middle"
+              className="ms-1 align-middle"
             />
             <InfotipContent className="max-w-[260px]">
               {t(($) => $['overview.answerRateHelp'], { ns: 'knowledgeOverview' })}

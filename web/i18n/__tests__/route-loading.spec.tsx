@@ -13,7 +13,10 @@ import { changeLanguage } from '../client'
 import { useLocale } from '../lib.client'
 
 vi.unmock('react-i18next')
-const mocks = vi.hoisted(() => ({ pathname: '/signin', loadResource: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  pathname: '/signin',
+  loadResource: vi.fn<(locale: string, namespace: string) => Promise<unknown>>(),
+}))
 vi.mock('@/next/headers', () => ({
   headers: async () => new Headers(),
   cookies: async () => ({ get: () => ({ value: 'zh-Hans' }) }),
@@ -47,11 +50,9 @@ describe('on-demand translation loading', () => {
     resources = makeResources()
     mocks.pathname = '/signin'
     mocks.loadResource.mockReset()
-    mocks.loadResource.mockImplementation(
-      async (locale: keyof typeof resources, namespace: string) => ({
-        default: resources[locale]?.[namespace as 'common'] ?? {},
-      }),
-    )
+    mocks.loadResource.mockImplementation(async (locale: string, namespace: string) => ({
+      default: resources[locale as keyof typeof resources]?.[namespace as 'common'] ?? {},
+    }))
   })
 
   it('reads and updates the locale without loading any translation namespace', async () => {
@@ -192,7 +193,7 @@ describe('on-demand translation loading', () => {
     const toast = createToast(manager)
     const content = () => (
       <I18nClientProvider locale="en-US" resource={{ 'en-US': resources['en-US'] }}>
-        <AppToaster manager={manager} timeout={0} />
+        <AppToaster toastManager={manager} timeout={0} />
         <input aria-label="Shared draft" />
         {mocks.pathname === '/signin' ? <Label /> : <Destination />}
       </I18nClientProvider>

@@ -4,10 +4,10 @@ import { act, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import { DSL_EXPORT_CHECK } from '@/app/components/workflow/constants'
 import { renderEditorHook as renderHook } from '@/app/components/workflow/editor-resource/__tests__/render'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
-import { httpErrorFromResponse } from '@/service/http-error'
+import { createHttpError, httpErrorFromResponse } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { useDSLByCanEdit } from '../use-DSL'
@@ -82,8 +82,7 @@ vi.mock('@/utils/download', () => ({
 }))
 
 function EventObserver({ children }: { children: ReactNode }) {
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription(mockEmit)
+  useEventEmitterSubscription(mockEmit)
   return children
 }
 
@@ -159,6 +158,29 @@ describe('useDSLByCanEdit', () => {
     expect(mockDownloadBlob).not.toHaveBeenCalled()
     expect(toastMocks.call).toHaveBeenCalledTimes(1)
     expect(toastMocks.call).toHaveBeenCalledWith({ type: 'error', message: 'app.exportFailed' })
+  })
+
+  it('shows the translated reason when the draft sync before export fails', async () => {
+    mockDoSyncWorkflowDraft.mockImplementation(async (_options, callback) => {
+      callback.onError(
+        createHttpError(
+          { status: 409, statusText: '', headers: new Headers() },
+          { code: 'draft_workflow_not_sync', message: 'Draft is invalid' },
+        ),
+      )
+      return null
+    })
+    const { result } = renderHook(() => useDSLByCanEdit(true), {
+      resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+      wrapper,
+    })
+    await act(async () => {
+      expect(await result.current.handleExportDSL()).toBe(false)
+    })
+    expect(toastMocks.call).toHaveBeenCalledExactlyOnceWith({
+      type: 'error',
+      message: 'requestErrors.code.draft_workflow_not_sync',
+    })
   })
 
   it('allows export when draft synchronization is skipped for read-only access', async () => {

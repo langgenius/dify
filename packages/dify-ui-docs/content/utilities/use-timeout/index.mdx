@@ -1,0 +1,59 @@
+---
+title: useTimeout
+description: A component-scoped setTimeout handle with automatic unmount cleanup.
+---
+
+`useTimeout` returns a stable timeout controller that schedules a callback after a delay, replaces any pending call on restart, and clears automatically when the component unmounts. It is `useTimeout` from `@base-ui/utils`, re-exported through a Dify UI subpath.
+
+```tsx
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+```
+
+## Usage guidelines
+
+- **Use it for component-scoped delays**: resetting transient UI feedback, deferring focus or hover work, or rescheduling an imperative callback after rapid events.
+- **Rely on automatic reschedule and cleanup**: `start(delay, fn)` clears any previously scheduled timeout before starting a new one, and any pending timeout clears when the component unmounts.
+- **Call `clear()` when pending work becomes obsolete**: cancel explicitly on reset, Escape, or view changes so stale callbacks do not run later.
+- **Keep the handle in effects and callbacks**: `useTimeout` returns the same `Timeout` instance for the lifetime of the component, so it stays referentially stable across renders.
+- **Call `start()` from event handlers or effects, not render**: scheduling timers during render introduces side effects and is unsafe under concurrent rendering.
+
+## Handle methods
+
+- **`start(delay, fn)`**: clears any previously scheduled call, then invokes `fn` after `delay` milliseconds.
+- **`clear()`**: cancels the currently scheduled timeout, if any. Bound to the handle, so `timeout.clear` can be passed directly as an effect cleanup function.
+- **`isStarted()`**: returns `true` while a timeout is pending and has neither fired nor been cleared.
+
+`start` and `isStarted` are prototype methods and must be called on the handle (`timeout.start(...)`, `timeout.isStarted()`) rather than destructured; `clear` is bound to the handle.
+
+## Examples
+
+### Reset transient feedback
+
+Clicking repeatedly extends the display window, and unmounting clears any pending reset automatically.
+
+```tsx
+import { Button } from '@langgenius/dify-ui/button'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import * as React from 'react'
+
+function CopyEndpointButton({ onCopy }: { onCopy: () => void }) {
+  const [copied, setCopied] = React.useState(false)
+  const resetTimeout = useTimeout()
+
+  function handleClick() {
+    onCopy()
+    setCopied(true)
+    resetTimeout.start(2000, () => setCopied(false))
+  }
+
+  return (
+    <Button variant="secondary" onClick={handleClick}>
+      {copied ? 'Copied' : 'Copy endpoint'}
+    </Button>
+  )
+}
+```
+
+## API reference
+
+<ApiReference module="use-timeout" />

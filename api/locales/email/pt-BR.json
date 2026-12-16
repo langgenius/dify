@@ -1,0 +1,193 @@
+{
+  "email_code_login": {
+    "subject": "Código de acesso ao {application_title}",
+    "logo_alt": "Logotipo do Dify",
+    "title": "Seu código de acesso ao {application_title}",
+    "description": "Copie e cole este código. Ele só é válido pelos próximos 5 minutos.",
+    "tips": "Se você não solicitou o acesso, pode ignorar este e-mail."
+  },
+  "invite_member": {
+    "subject": "Convite para um espaço de trabalho no {application_title}",
+    "logo_alt": "Logotipo do Dify",
+    "greeting": "Olá, {to}!",
+    "invitation": "{inviter_name} convida você para participar do nosso espaço de trabalho no {application_title}, uma plataforma criada para o desenvolvimento de aplicativos com LLMs. No {application_title}, você pode explorar, criar e colaborar para desenvolver e operar aplicativos de IA.",
+    "instructions": "Clique no botão abaixo para entrar no {application_title} e participar do espaço de trabalho.",
+    "button": "Entrar agora",
+    "fallback": "Se o botão não funcionar, copie e cole este link no navegador:",
+    "signoff": "Atenciosamente,",
+    "team": "Equipe do {application_title}"
+  },
+  "reset_password": {
+    "subject": "Defina sua senha do {application_title}",
+    "logo_alt": "Logotipo do Dify",
+    "title": "Defina sua senha do {application_title}",
+    "description": "Copie e cole este código. Ele só é válido pelos próximos 5 minutos.",
+    "tips": "Se você não fez essa solicitação, pode ignorar este e-mail."
+  },
+  "reset_password_when_account_not_exist": {
+    "subject": "Redefina sua senha do {application_title}",
+    "logo_alt": "Logotipo do Dify",
+    "title": "Este e-mail não está cadastrado",
+    "greeting": "Olá!",
+    "description": "Recebemos uma solicitação de redefinição de senha, mas este endereço de e-mail não está vinculado a nenhuma conta.",
+    "sign_up_prompt": "Cadastre-se aqui:",
+    "sign_up_button": "Criar conta",
+    "tips": "Se você não solicitou essa ação, pode ignorar este e-mail.",
+    "footer": "Este e-mail foi enviado automaticamente. Não responda a esta mensagem."
+  },
+  "reset_password_when_account_not_exist_no_register": {
+    "subject": "Redefina sua senha do {application_title}",
+    "logo_alt": "Logotipo do Dify",
+    "title": "Este e-mail não está cadastrado",
+    "greeting": "Olá!",
+    "description": "Recebemos uma solicitação de redefinição de senha, mas este endereço de e-mail não está vinculado a nenhuma conta.",
+    "tips": "Se você não solicitou essa ação, pode ignorar este e-mail.",
+    "footer": "Este e-mail foi enviado automaticamente. Não responda a esta mensagem."
+  },
+  "email_register": {
+    "subject": "Crie sua conta no {application_title}",
+    "logo_alt": "Logotipo do Dify",
+    "title": "Código de cadastro do {application_title}",
+    "description": "Seu código de cadastro no {application_title}",
+    "branded_description": "Seu código de cadastro",
+    "validity": "Copie e cole este código. Ele só é válido pelos próximos 5 minutos.",
+    "tips": "Se você não solicitou este código, pode ignorar este e-mail.",
+    "branded_tips": "Se você não solicitou este código, pode ignorar este e-mail."
+  },
+  "email_register_when_account_exist": {
+    "subject": "Crie sua conta no {application_title}",
+    "logo_alt": "Logotipo do Dify",
+    "title": "Já existe uma conta com este e-mail",
+    "greeting": "Olá, {account_name}!",
+    "description": "Recebemos uma solicitação de cadastro, mas este endereço de e-mail já está vinculado a uma conta. Entre aqui:",
+    "button": "Entrar",
+    "fallback": "Se o botão não funcionar, copie e cole este link no navegador:",
+    "reset_prompt": "Se você esqueceu sua senha, pode redefini-la aqui:",
+    "reset_button": "Redefinir senha",
+    "tips": "Se você não solicitou essa ação, pode ignorar este e-mail.",
+    "footer": "Este e-mail foi enviado automaticamente. Não responda a esta mensagem."
+  },
+  "change_email_old": {
+    "subject": "Verifique seu endereço de e-mail atual",
+    "logo_alt": "Logotipo do Dify",
+    "title": "Confirme a solicitação de alteração de e-mail",
+    "details": "Recebemos uma solicitação para alterar o e-mail vinculado à sua conta no {application_title}.\nPara confirmar a alteração, use o código de verificação abaixo.",
+    "branded_details": "Recebemos uma solicitação para alterar o e-mail vinculado à sua conta.\nPara confirmar a alteração, use o código de verificação abaixo.",
+    "validity": "Este código só é válido pelos próximos 5 minutos:",
+    "tips": "Se você não fez essa solicitação, ignore este e-mail ou entre em contato com o suporte imediatamente."
+  },
+  "change_email_new": {
+    "subject": "Confirme seu novo endereço de e-mail",
+    "logo_alt": "Logotipo do Dify",
+    "title": "Confirme seu novo endereço de e-mail",
+    "details": "Você está alterando o e-mail vinculado à sua conta no {application_title}.\nPara confirmar a alteração, use o código de verificação abaixo.",
+    "branded_details": "Você está alterando o e-mail vinculado à sua conta.\nPara confirmar a alteração, use o código de verificação abaixo.",
+    "validity": "Este código só é válido pelos próximos 5 minutos:",
+    "tips": "Se você não fez essa solicitação, ignore este e-mail ou entre em contato com o suporte imediatamente."
+  },
+  "change_email_completed": {
+    "subject": "Seu e-mail de acesso foi alterado",
+    "logo_alt": "Logotipo do Dify",
+    "title": "Seu e-mail de acesso foi alterado",
+    "description": "Agora você pode entrar no {application_title} com seu novo endereço de e-mail:",
+    "support_prefix": "Se você não fez essa alteração, escreva para ",
+    "support_suffix": ".",
+    "branded_tips": "Se você não fez essa alteração, ignore este e-mail ou entre em contato com o suporte imediatamente."
+  },
+  "owner_transfer_confirm": {
+    "subject": "Confirme a transferência de propriedade do seu espaço de trabalho",
+    "title": "Confirme a transferência de propriedade do seu espaço de trabalho",
+    "logo_alt": "Logotipo do Dify",
+    "request": "Recebemos uma solicitação de transferência de propriedade do seu espaço de trabalho “{WorkspaceName}”.",
+    "instructions": "Para confirmar essa ação, use o código de verificação abaixo.",
+    "expiration": "Este código só é válido pelos próximos 5 minutos:",
+    "warning": "Atenção:",
+    "immediate": "A transferência terá efeito imediato após a confirmação e não poderá ser desfeita.",
+    "permissions": "Após a transferência, você deixará de ter as permissões de proprietário deste espaço de trabalho. A pessoa que receber a transferência assumirá a propriedade.",
+    "unexpected_request": "Se você não fez essa solicitação, ignore este e-mail ou entre em contato com o suporte imediatamente."
+  },
+  "owner_transfer_old_notify": {
+    "subject": "A propriedade do espaço de trabalho foi transferida",
+    "logo_alt": "Logotipo do Dify",
+    "ownership": "Você transferiu com sucesso a propriedade do espaço de trabalho “{WorkspaceName}” para {NewOwnerEmail}.",
+    "permissions": "Você não tem mais as permissões de proprietário deste espaço de trabalho.",
+    "support": "Se você não iniciou a transferência ou se algo nessa alteração preocupa você, escreva imediatamente para support@dify.ai.",
+    "branded_support": "Se você não iniciou a transferência ou se algo nessa alteração preocupa você, entre em contato com o suporte imediatamente."
+  },
+  "owner_transfer_new_notify": {
+    "subject": "Você assumiu a propriedade de {WorkspaceName}",
+    "logo_alt": "Logotipo do Dify",
+    "ownership": "A propriedade do espaço de trabalho “{WorkspaceName}” foi atribuída a você.",
+    "permissions": "Agora você tem todas as permissões administrativas deste espaço de trabalho.",
+    "support": "Se tiver alguma dúvida, escreva para support@dify.ai.",
+    "branded_support": "Se tiver alguma dúvida, entre em contato com o suporte."
+  },
+  "account_deletion_success": {
+    "subject": "Sua conta do Dify.AI foi excluída",
+    "logo_alt": "Logotipo do Dify",
+    "confirmation": "Confirmamos que sua conta do Dify.AI foi excluída conforme solicitado. Você não tem mais acesso à conta e não pode entrar com suas credenciais anteriores. Se quiser voltar a usar os serviços do Dify.AI, será necessário aguardar 30 dias para criar uma nova conta. Agradecemos pelo tempo que você passou com o Dify.AI e lamentamos a sua saída. Se tiver dúvidas sobre a exclusão da conta, entre em contato com nossa equipe de suporte.",
+    "thanks": "Agradecemos por ter feito parte da comunidade do Dify.AI.",
+    "signoff": "Atenciosamente,",
+    "team": "Equipe do Dify.AI"
+  },
+  "account_deletion_verification": {
+    "subject": "Confirme a exclusão da sua conta do Dify.AI",
+    "logo_alt": "Logotipo do Dify",
+    "instructions": "Recebemos uma solicitação de exclusão da sua conta do Dify. Para proteger sua conta e confirmar a solicitação, use o código de verificação abaixo:",
+    "steps_title": "Para concluir a exclusão da conta:",
+    "step_return": "Volte à página de exclusão da conta no nosso site.",
+    "step_enter": "Digite o código de verificação acima.",
+    "step_confirm": "Clique em “Confirmar exclusão”.",
+    "warning": "Atenção:",
+    "expiration": "Este código é válido por 5 minutos.",
+    "workspaces": "Os espaços de trabalho dos quais você é proprietário entrarão na fila para exclusão permanente.",
+    "user_data": "Todos os seus dados de usuário entrarão na fila para exclusão permanente."
+  },
+  "workflow_comment_mention": {
+    "subject": "Seu nome foi mencionado em um comentário de fluxo de trabalho",
+    "logo_alt": "Logotipo do Dify",
+    "greeting": "Olá, {mentioned_name}!",
+    "mention": "{commenter_name} mencionou você em {app_name}.",
+    "reply": "[link]Abra o {application_title}[/link] para responder ao comentário."
+  },
+  "log_export_ready": {
+    "subject": "Sua exportação de logs está pronta",
+    "logo_alt": "Logotipo do Dify",
+    "ready": "O arquivo CSV com os logs está pronto para baixar.",
+    "app_ready": "O arquivo CSV com os logs de “{app_name}” está pronto para baixar.",
+    "button": "Baixar CSV",
+    "expiration": "Disponível até {expires_at}."
+  },
+  "document_clean_notify": {
+    "subject": "Dify: desativação automática de documentos nas bases de conhecimento",
+    "logo_alt": "Logotipo do Dify",
+    "document_title": "Aviso sobre documentos desativados",
+    "heading": "Alguns documentos da sua base de conhecimento foram desativados",
+    "greeting": "Olá, {userName}!",
+    "reason": "Pedimos desculpas pelo transtorno. Para manter o desempenho, desativamos nas suas bases de conhecimento os documentos que não foram atualizados nem acessados nos últimos 30 dias:",
+    "knowledge_detail": "Base de conhecimento {{dataset_name}}. Número de documentos: {{document_count}}",
+    "reenable_hint": "Você pode reativá-los a qualquer momento.",
+    "button": "Reativar no Dify",
+    "signoff": "Atenciosamente,",
+    "team": "Equipe do Dify"
+  },
+  "queue_monitor_alert": {
+    "subject": "Alerta: a fila de conjuntos de dados ultrapassou o limite de tarefas pendentes",
+    "logo_alt": "Logotipo do Dify",
+    "title": "Alerta de monitoramento de filas",
+    "summary": "O sistema detectou uma anomalia em uma fila que exige a sua atenção:",
+    "alert_title": "Alerta de tarefas na fila",
+    "alert_detail": "Fila “{queue_name}”. Tarefas pendentes: {queue_length} (limite: {threshold})",
+    "steps_title": "Ações recomendadas:",
+    "step_check": "Verifique o status de processamento da fila no painel do sistema.",
+    "step_verify": "Verifique se há gargalos no processamento.",
+    "step_scale": "Se necessário, considere aumentar o número de processos de trabalho.",
+    "additional": "Informações adicionais:",
+    "timestamp": "Horário do alerta: {alert_time}"
+  },
+  "human_input_approval_code": {
+    "subject": "Confirme o envio do formulário de aprovação",
+    "instructions": "Use este código de verificação para enviar o formulário de aprovação:",
+    "expiration": "Este código expira em 10 minutos."
+  }
+}

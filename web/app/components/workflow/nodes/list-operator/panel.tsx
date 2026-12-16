@@ -1,15 +1,14 @@
-import type { FC } from 'react'
 import type { ListFilterNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
-import ExtractInput from '@/app/components/workflow/nodes/list-operator/components/extract-input'
 import OptionCard from '../_base/components/option-card'
 import OutputVars, { VarItem } from '../_base/components/output-vars'
 import Split from '../_base/components/split'
 import VarReferencePicker from '../_base/components/variable/var-reference-picker'
+import ExtractInput from './components/extract-input'
 import FilterCondition from './components/filter-condition'
 import LimitConfig from './components/limit-config'
 import SubVariablePicker from './components/sub-variable-picker'
@@ -18,7 +17,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.listFilter'
 
-const Panel: FC<NodePanelProps<ListFilterNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<ListFilterNodeType>) => {
   const { t } = useTranslation(['workflow', 'workflowLogic'])
 
   const {
@@ -91,7 +90,7 @@ const Panel: FC<NodePanelProps<ListFilterNodeType>> = ({ id, data }) => {
         >
           {inputs.extract_by?.enabled ? (
             <div className="flex items-center justify-between">
-              <div className="mr-2 grow">
+              <div className="me-2 grow">
                 <ExtractInput
                   value={inputs.extract_by.serial as string}
                   onChange={handleExtractsChange}
@@ -119,7 +118,7 @@ const Panel: FC<NodePanelProps<ListFilterNodeType>> = ({ id, data }) => {
           {inputs.order_by?.enabled ? (
             <div className="flex items-center justify-between">
               {hasSubVariable && (
-                <div className="mr-2 grow">
+                <div className="me-2 grow">
                   <SubVariablePicker
                     value={inputs.order_by.key as string}
                     onChange={handleOrderByKeyChange}
@@ -176,4 +175,4 @@ const Panel: FC<NodePanelProps<ListFilterNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

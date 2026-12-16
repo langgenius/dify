@@ -1,7 +1,7 @@
 import type { Node } from '../types'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import { BlockEnum, isTriggerNode } from '../types'
 
 // Entry node (Start/Trigger) wrapper offsets

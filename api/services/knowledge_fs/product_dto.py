@@ -5,8 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
-from typing import Annotated, Literal, Self
-from urllib.parse import urlsplit, urlunsplit
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -21,7 +20,24 @@ from pydantic import (
     model_validator,
 )
 
+from domain.knowledge_fs.source_edit import normalize_source_url as normalize_website_url
+from enums.knowledge_fs import KnowledgeFSScoreThresholdStage
 from fields.base import ResponseModel
+from fields.knowledge_fs.common import KnowledgeFSCursorQuery
+from fields.knowledge_fs.documents import KnowledgeFSDocumentChunkListQuery, KnowledgeFSDocumentReindexPayload
+from fields.knowledge_fs.quality import KnowledgeFSTraceEntriesQuery, KnowledgeFSTraceScoresResponse
+from fields.knowledge_fs.query_image import KnowledgeFSQueryImageResponse
+from fields.knowledge_fs.sources import (
+    KnowledgeFSOnlineDocumentWorkflowImportItemPayload,
+    KnowledgeFSOnlineDriveWorkflowImportItemPayload,
+    KnowledgeFSSourceEditOnlineDocumentSelectionPayload,
+    KnowledgeFSSourceEditOnlineDriveSelectionPayload,
+    KnowledgeFSSourceEditWebsiteSelectionPayload,
+    KnowledgeFSSourceListQuery,
+    KnowledgeFSSourceSyncPolicyPayload,
+    KnowledgeFSSyncPolicyFields,
+)
+from fields.knowledge_fs.space_settings import KnowledgeFSActiveProfileRevisions
 from models.knowledge_fs import (
     KnowledgeFSAppSpaceJoinStatus,
     KnowledgeFSAppSpaceJoinType,
@@ -31,7 +47,7 @@ from models.knowledge_fs import (
     KnowledgeFSUpgradeJobStatus,
     KnowledgeFSUpgradeStage,
 )
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.retrieval_contracts import (
     KnowledgeFSAppBindingPayload,
     KnowledgeFSMetadataFieldListResponse,
@@ -51,6 +67,12 @@ from services.knowledge_fs.retrieval_contracts import (
     KnowledgeFSRetrievalTestMetricsResponse,
     KnowledgeFSRetrievalTestPayload,
     KnowledgeFSRetrievalTestResponse,
+)
+from services.knowledge_fs.spaces.contracts import (
+    KnowledgeFSDefaultRetrievalMode,
+    ModelChoice,
+    RetrievalProfileChoice,
+    SpaceCreation,
 )
 
 KnowledgeFSIconIdentity = Annotated[
@@ -140,30 +162,6 @@ class KnowledgeFSInitialWebsiteCrawlOptionsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-def normalize_knowledge_fs_source_url(source_url: str) -> str:
-    """Normalize URL identity without dropping query parameters that may select content."""
-
-    value = source_url.strip()
-    parsed = urlsplit(value)
-    if parsed.scheme.lower() not in {"http", "https"} or parsed.hostname is None:
-        return value
-    host = parsed.hostname.lower()
-    if ":" in host:
-        host = f"[{host}]"
-    try:
-        port = parsed.port
-    except ValueError:
-        return value
-    default_port = (parsed.scheme.lower() == "http" and port == 80) or (
-        parsed.scheme.lower() == "https" and port == 443
-    )
-    netloc = host if port is None or default_port else f"{host}:{port}"
-    path = parsed.path or "/"
-    if path != "/":
-        path = path.rstrip("/")
-    return urlunsplit((parsed.scheme.lower(), netloc, path, parsed.query, ""))
-
-
 class KnowledgeFSInitialWebsiteSelectionPayload(BaseModel):
     page_id: str | None = Field(default=None, min_length=1, max_length=128, alias="pageId")
     source_url: str = Field(min_length=1, max_length=4_096)
@@ -179,32 +177,9 @@ class KnowledgeFSInitialWebsiteSelectionPayload(BaseModel):
 
     @model_validator(mode="after")
     def populate_canonical_url(self) -> KnowledgeFSInitialWebsiteSelectionPayload:
-        canonical_url = normalize_knowledge_fs_source_url(self.canonical_url or self.source_url)
+        canonical_url = normalize_website_url(self.canonical_url or self.source_url)
         object.__setattr__(self, "canonical_url", canonical_url)
         return self
-
-
-class KnowledgeFSOnlineDocumentWorkflowImportItemPayload(BaseModel):
-    etag: str | None = Field(default=None, max_length=1_024)
-    last_edited_time: str | None = Field(default=None, max_length=128, alias="lastEditedTime")
-    name: str | None = Field(default=None, max_length=500)
-    page_id: str = Field(min_length=1, max_length=1_024, alias="pageId")
-    provider_item_id: str = Field(min_length=1, max_length=1_024, alias="providerItemId")
-    type: str = Field(min_length=1, max_length=128)
-    workspace_id: str = Field(min_length=1, max_length=1_024, alias="workspaceId")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSOnlineDriveWorkflowImportItemPayload(BaseModel):
-    bucket: str | None = Field(default=None, max_length=1_024)
-    etag: str | None = Field(default=None, max_length=1_024)
-    id: str = Field(min_length=1, max_length=1_024)
-    mime_type: str | None = Field(default=None, max_length=255, alias="mimeType")
-    name: str = Field(min_length=1, max_length=500)
-    provider_item_id: str = Field(min_length=1, max_length=1_024, alias="providerItemId")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
 
 class KnowledgeFSInitialSyncPolicyPayload(BaseModel):
@@ -362,17 +337,6 @@ class KnowledgeFSInitialSourcePreviewJobResponse(ResponseModel):
     status: Literal["pending", "running", "completed", "failed", "canceled"]
 
 
-class KnowledgeFSNamespacePreviewCreatePayload(BaseModel):
-    credential_id: str = Field(min_length=1, max_length=255, alias="credentialId")
-    datasource: str = Field(min_length=1, max_length=255)
-    plugin_id: str = Field(min_length=1, max_length=1024, alias="pluginId")
-    provider: str = Field(min_length=1, max_length=255)
-    parameters: dict[str, JsonValue] = Field(default_factory=dict)
-    root_url: str = Field(min_length=1, max_length=4096, alias="rootUrl")
-    configuration_fingerprint: str = Field(min_length=64, max_length=64, alias="configurationFingerprint")
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
 class KnowledgeFSNamespacePreviewConsumePayload(BaseModel):
     preview_job_id: str = Field(min_length=1, max_length=255, alias="previewJobId")
     page_ids: list[str] = Field(min_length=1, max_length=200, alias="pageIds")
@@ -446,6 +410,41 @@ class KnowledgeFSSpaceCreatePayload(BaseModel):
         if len({member.account_id for member in self.members}) != len(self.members):
             raise ValueError("Initial members must be unique")
         return self
+
+
+def space_creation(payload: KnowledgeFSSpaceCreatePayload) -> SpaceCreation:
+    """The knowledge base a validated create request asks for, shared by the console and the dataset upgrade."""
+    return SpaceCreation(
+        name=payload.name,
+        slug=payload.slug,
+        icon=payload.icon,
+        description=payload.description,
+        visibility=payload.visibility,
+        member_account_ids=tuple(member.account_id for member in payload.members),
+        embedding=None if payload.embedding is None else _model_choice(payload.embedding),
+        retrieval=None if payload.retrieval is None else _retrieval_choice(payload.retrieval),
+        idempotency_key=payload.idempotency_key,
+        initial_source=None
+        if payload.initial_source is None
+        else payload.initial_source.model_dump(mode="json", exclude_none=True),
+    )
+
+
+def _model_choice(model: KnowledgeFSModelIntent) -> ModelChoice:
+    return ModelChoice(plugin_id=model.plugin_id, provider=model.provider, model=model.model)
+
+
+def _retrieval_choice(profile: KnowledgeFSRetrievalProfileIntent) -> RetrievalProfileChoice:
+    return RetrievalProfileChoice(
+        default_mode=KnowledgeFSDefaultRetrievalMode(profile.default_mode),
+        reasoning_model=_model_choice(profile.reasoning_model),
+        rerank_enabled=profile.rerank.enabled,
+        rerank_model=None if profile.rerank.model is None else _model_choice(profile.rerank.model),
+        score_threshold_enabled=profile.score_threshold.enabled,
+        score_threshold_stage=KnowledgeFSScoreThresholdStage(profile.score_threshold.stage),
+        score_threshold_value=profile.score_threshold.value,
+        top_k=profile.top_k,
+    )
 
 
 class KnowledgeFSUpgradeJobResponse(ResponseModel):
@@ -612,26 +611,6 @@ class KnowledgeFSSpaceListQuery(BaseModel):
         return normalized or None
 
 
-class KnowledgeFSCursorQuery(BaseModel):
-    limit: int = Field(default=50, ge=1, le=100)
-    cursor: str | None = Field(default=None, min_length=1, max_length=1_000)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-type KnowledgeFSDocumentDisplayStatus = Literal["ready", "queued", "processing", "failed", "disabled"]
-
-
-class KnowledgeFSLogicalDocumentListQuery(KnowledgeFSCursorQuery):
-    query: str | None = Field(default=None, max_length=200)
-    status: KnowledgeFSDocumentDisplayStatus | None = None
-
-    @field_validator("query")
-    @classmethod
-    def normalize_query(cls, value: str | None) -> str | None:
-        return value.strip() or None if value is not None else None
-
-
 # Who produced a retrieval trace: the console retrieval test, a KnowledgeFS workflow node, the
 # service API, an agent, or an MCP client. Mirrors KnowledgeFS `AnswerTraceSourceSchema`.
 type KnowledgeFSTraceSource = Literal["retrieval_test", "workflow", "service_api", "agent", "mcp"]
@@ -639,13 +618,6 @@ type KnowledgeFSTraceSource = Literal["retrieval_test", "workflow", "service_api
 
 class KnowledgeFSTraceListQuery(KnowledgeFSCursorQuery):
     source: KnowledgeFSTraceSource | None = Field(default=None)
-
-
-class KnowledgeFSDocumentReferenceQuery(BaseModel):
-    document_asset_id: str = Field(min_length=1, max_length=255)
-    document_asset_version: int = Field(ge=1)
-
-    model_config = ConfigDict(extra="forbid")
 
 
 type KnowledgeFSConsistencyClass = Literal[
@@ -834,50 +806,6 @@ class KnowledgeFSStatResponse(ResponseModel):
     version: int | None = Field(default=None, ge=1)
 
 
-class KnowledgeFSQualityListQuery(KnowledgeFSCursorQuery):
-    limit: int = Field(default=50, ge=1, le=100)
-
-
-class KnowledgeFSSourceListQuery(KnowledgeFSCursorQuery):
-    limit: int = Field(default=50, ge=1, le=200)
-
-
-class KnowledgeFSBackgroundTaskListQuery(BaseModel):
-    task_ids: str | None = Field(
-        default=None,
-        max_length=3699,
-        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}){0,99}$",
-        description="Comma-separated document or document_bulk task IDs for an exact lookup",
-    )
-    cursor: str | None = Field(default=None, min_length=1, max_length=8_192)
-    limit: int = Field(default=50, ge=1, le=100)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSOverviewWindowQuery(BaseModel):
-    window: Literal["24h", "7d", "30d"] = "24h"
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSIdempotencyHeader(BaseModel):
-    idempotency_key: str = Field(
-        min_length=8,
-        max_length=255,
-        validation_alias=AliasChoices("Idempotency-Key", "idempotency-key", "idempotency_key"),
-    )
-
-    model_config = ConfigDict(extra="forbid")
-
-    @field_validator("idempotency_key")
-    @classmethod
-    def validate_header_value(cls, value: str) -> str:
-        if value != value.strip() or any(ord(character) < 32 or ord(character) > 126 for character in value):
-            raise ValueError("Idempotency-Key must use ASCII without surrounding whitespace or control characters")
-        return value
-
-
 class KnowledgeFSTechnicalSummary(BaseModel):
     knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
     revision: int = Field(ge=0)
@@ -908,336 +836,6 @@ class KnowledgeFSBatchTechnicalSummaryResponse(BaseModel):
     items: list[KnowledgeFSTechnicalSummary] = Field(max_length=100)
 
     model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSOverviewStatsWindowResponse(ResponseModel):
-    answer_rate: float = Field(ge=0, le=1, validation_alias=AliasChoices("answer_rate", "answerRate"))
-    answered_query_count: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("answered_query_count", "answeredQueryCount"),
-    )
-    query_count: int = Field(ge=0, validation_alias=AliasChoices("query_count", "queryCount"))
-    since: datetime
-
-
-class KnowledgeFSOverviewStatsCurrentResponse(ResponseModel):
-    fresh_source_count: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("fresh_source_count", "freshSourceCount"),
-    )
-    knowledge_count: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("knowledge_count", "knowledgeCount"),
-    )
-    latest_source_sync_at: datetime | None = Field(
-        default=None,
-        validation_alias=AliasChoices("latest_source_sync_at", "latestSourceSyncAt"),
-    )
-    linked_app_count: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("linked_app_count", "linkedAppCount"),
-    )
-    source_count: int = Field(ge=0, validation_alias=AliasChoices("source_count", "sourceCount"))
-    stale_source_count: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("stale_source_count", "staleSourceCount"),
-    )
-
-
-class KnowledgeFSOverviewBaseStatsResponse(ResponseModel):
-    current: KnowledgeFSOverviewStatsCurrentResponse
-    generated_at: datetime = Field(validation_alias=AliasChoices("generated_at", "generatedAt"))
-    knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
-    windows: dict[Literal["24h", "7d", "30d"], KnowledgeFSOverviewStatsWindowResponse]
-
-
-class KnowledgeFSOverviewQueryOutcomeCountsResponse(ResponseModel):
-    answer_rate: float = Field(ge=0, le=1, validation_alias=AliasChoices("answer_rate", "answerRate"))
-    answered: int = Field(ge=0)
-    low_confidence: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("low_confidence", "lowConfidence"),
-    )
-    no_evidence: int = Field(ge=0, validation_alias=AliasChoices("no_evidence", "noEvidence"))
-    query_count: int = Field(ge=0, validation_alias=AliasChoices("query_count", "queryCount"))
-
-
-class KnowledgeFSOverviewQueryOutcomeBucketResponse(ResponseModel):
-    answered: int = Field(ge=0)
-    end_at: datetime = Field(validation_alias=AliasChoices("end_at", "endAt"))
-    low_confidence: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("low_confidence", "lowConfidence"),
-    )
-    no_evidence: int = Field(ge=0, validation_alias=AliasChoices("no_evidence", "noEvidence"))
-    query_count: int = Field(ge=0, validation_alias=AliasChoices("query_count", "queryCount"))
-    start_at: datetime = Field(validation_alias=AliasChoices("start_at", "startAt"))
-
-
-class KnowledgeFSOverviewQueryOutcomesResponse(ResponseModel):
-    buckets: list[KnowledgeFSOverviewQueryOutcomeBucketResponse]
-    current: KnowledgeFSOverviewQueryOutcomeCountsResponse
-    generated_at: datetime = Field(validation_alias=AliasChoices("generated_at", "generatedAt"))
-    knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
-    previous: KnowledgeFSOverviewQueryOutcomeCountsResponse
-    previous_since: datetime = Field(validation_alias=AliasChoices("previous_since", "previousSince"))
-    since: datetime
-    window: Literal["24h", "7d", "30d"]
-
-
-class KnowledgeFSOverviewSourceCategoriesResponse(ResponseModel):
-    crawl: int = Field(ge=0)
-    online_documents: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("online_documents", "onlineDocuments"),
-    )
-    online_drives: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("online_drives", "onlineDrives"),
-    )
-    uploads: int = Field(ge=0)
-
-
-class KnowledgeFSOverviewInventoryDeltaResponse(ResponseModel):
-    added_last_7d: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("added_last_7d", "addedLast7d"),
-    )
-    total: int = Field(ge=0)
-
-
-class KnowledgeFSOverviewIndexCoverageResponse(ResponseModel):
-    indexed: int = Field(ge=0)
-    percentage: float = Field(ge=0, le=100)
-    total: int = Field(ge=0)
-
-
-class KnowledgeFSOverviewInventoryResponse(ResponseModel):
-    generated_at: datetime = Field(validation_alias=AliasChoices("generated_at", "generatedAt"))
-    graph_entities: KnowledgeFSOverviewInventoryDeltaResponse = Field(
-        validation_alias=AliasChoices("graph_entities", "graphEntities")
-    )
-    graph_relations: KnowledgeFSOverviewInventoryDeltaResponse = Field(
-        validation_alias=AliasChoices("graph_relations", "graphRelations")
-    )
-    index_coverage: KnowledgeFSOverviewIndexCoverageResponse = Field(
-        validation_alias=AliasChoices("index_coverage", "indexCoverage")
-    )
-    knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
-    source_categories: KnowledgeFSOverviewSourceCategoriesResponse = Field(
-        validation_alias=AliasChoices("source_categories", "sourceCategories")
-    )
-
-
-class KnowledgeFSOverviewHealthComponentResponse(ResponseModel):
-    codes: list[str]
-    state: Literal["healthy", "degraded", "unavailable", "unknown"]
-
-
-class KnowledgeFSOverviewHealthComponentsResponse(ResponseModel):
-    index: KnowledgeFSOverviewHealthComponentResponse
-    ingestion: KnowledgeFSOverviewHealthComponentResponse
-    profile_publication: KnowledgeFSOverviewHealthComponentResponse = Field(
-        validation_alias=AliasChoices("profile_publication", "profilePublication")
-    )
-    query_availability: KnowledgeFSOverviewHealthComponentResponse = Field(
-        validation_alias=AliasChoices("query_availability", "queryAvailability")
-    )
-    source_freshness: KnowledgeFSOverviewHealthComponentResponse = Field(
-        validation_alias=AliasChoices("source_freshness", "sourceFreshness")
-    )
-    worker_readiness: KnowledgeFSOverviewHealthComponentResponse = Field(
-        validation_alias=AliasChoices("worker_readiness", "workerReadiness")
-    )
-
-
-class KnowledgeFSOverviewHealthResponse(ResponseModel):
-    components: KnowledgeFSOverviewHealthComponentsResponse
-    generated_at: datetime = Field(validation_alias=AliasChoices("generated_at", "generatedAt"))
-    knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
-    state: Literal["healthy", "degraded", "unavailable", "unknown"]
-
-
-class KnowledgeFSOverviewAttentionListQuery(BaseModel):
-    include_dismissed: bool = False
-    limit: int = Field(default=50, ge=1, le=100)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSOverviewAttentionActionResponse(ResponseModel):
-    kind: Literal["open-resource", "review-permissions", "review-models"]
-    resource_id: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("resource_id", "resourceId"),
-    )
-    resource_type: Literal["knowledge-space", "document", "source", "failed-query"] = Field(
-        validation_alias=AliasChoices("resource_type", "resourceType")
-    )
-
-
-class KnowledgeFSOverviewAttentionEvidenceResponse(ResponseModel):
-    code: str
-    observed_at: datetime = Field(validation_alias=AliasChoices("observed_at", "observedAt"))
-    value: float | str | None = None
-
-
-class KnowledgeFSOverviewAttentionResourceResponse(ResponseModel):
-    id: str
-    type: Literal["knowledge-space", "document", "source", "failed-query"]
-
-
-class KnowledgeFSOverviewAttentionResponse(ResponseModel):
-    action: KnowledgeFSOverviewAttentionActionResponse
-    dismissed_until: datetime | None = Field(
-        default=None,
-        validation_alias=AliasChoices("dismissed_until", "dismissedUntil"),
-    )
-    evidence: list[KnowledgeFSOverviewAttentionEvidenceResponse]
-    issue_key: str = Field(validation_alias=AliasChoices("issue_key", "issueKey"))
-    knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
-    resource: KnowledgeFSOverviewAttentionResourceResponse
-    revision: int = Field(ge=1)
-    rule_id: Literal[
-        "stale-source",
-        "failed-document",
-        "low-quality-query",
-        "permission-readiness",
-        "model-readiness",
-    ] = Field(validation_alias=AliasChoices("rule_id", "ruleId"))
-    severity: Literal["critical", "warning", "info"]
-    status: Literal["active", "dismissed", "resolved"]
-    title: str
-    updated_at: datetime = Field(validation_alias=AliasChoices("updated_at", "updatedAt"))
-
-
-class KnowledgeFSOverviewAttentionListResponse(ResponseModel):
-    data: list[KnowledgeFSOverviewAttentionResponse] = Field(validation_alias=AliasChoices("data", "items"))
-
-
-class KnowledgeFSOverviewActivityListQuery(BaseModel):
-    action: (
-        Literal[
-            "query.requested",
-            "query.completed",
-            "query.failed",
-            "document.published",
-            "document.failed",
-            "source.synced",
-            "source.failed",
-            "settings.updated",
-            "permission.updated",
-            "profile.published",
-            "worker.failed",
-        ]
-        | None
-    ) = None
-    actor_id: str | None = Field(default=None, min_length=1, max_length=255)
-    actor_type: Literal["member", "system"] | None = None
-    cursor: str | None = Field(default=None, min_length=1, max_length=512)
-    from_at: datetime | None = Field(default=None, validation_alias=AliasChoices("from_at", "from"))
-    limit: int = Field(default=50, ge=1, le=100)
-    resource_type: (
-        Literal[
-            "knowledge-space",
-            "query",
-            "document",
-            "source",
-            "permission",
-            "profile",
-            "publication",
-            "worker",
-        ]
-        | None
-    ) = None
-    result: Literal["pending", "success", "failure", "canceled"] | None = None
-    to_at: datetime | None = Field(default=None, validation_alias=AliasChoices("to_at", "to"))
-
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
-
-    @model_validator(mode="after")
-    def validate_time_range(self) -> KnowledgeFSOverviewActivityListQuery:
-        if self.actor_type == "system" and self.actor_id is not None:
-            raise ValueError("actor_id cannot be combined with the system actor type")
-        if self.from_at is not None and self.to_at is not None and self.from_at > self.to_at:
-            raise ValueError("from must not be after to")
-        return self
-
-
-class KnowledgeFSOverviewActivityActorResponse(ResponseModel):
-    id: str | None = None
-    type: Literal["member", "system"]
-
-
-class KnowledgeFSOverviewActivityResourceResponse(ResponseModel):
-    id: str | None = None
-    type: Literal[
-        "knowledge-space",
-        "query",
-        "document",
-        "source",
-        "permission",
-        "profile",
-        "publication",
-        "worker",
-    ]
-
-
-class KnowledgeFSOverviewActivityResponse(ResponseModel):
-    action: Literal[
-        "query.requested",
-        "query.completed",
-        "query.failed",
-        "document.published",
-        "document.failed",
-        "source.synced",
-        "source.failed",
-        "settings.updated",
-        "permission.updated",
-        "profile.published",
-        "worker.failed",
-    ]
-    actor: KnowledgeFSOverviewActivityActorResponse
-    details: dict[str, bool | float | str]
-    id: str
-    occurred_at: datetime = Field(validation_alias=AliasChoices("occurred_at", "occurredAt"))
-    resource: KnowledgeFSOverviewActivityResourceResponse
-    result: Literal["pending", "success", "failure", "canceled"]
-
-
-class KnowledgeFSOverviewActivityListResponse(ResponseModel):
-    data: list[KnowledgeFSOverviewActivityResponse] = Field(validation_alias=AliasChoices("data", "items"))
-    next_cursor: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("next_cursor", "nextCursor"),
-    )
-
-
-class KnowledgeFSOverviewCountComparisonResponse(ResponseModel):
-    change_rate: float | None
-    previous_value: int = Field(ge=0)
-    value: int = Field(ge=0)
-
-
-class KnowledgeFSOverviewRateComparisonResponse(ResponseModel):
-    change_percentage_points: float
-    previous_value: float = Field(ge=0, le=1)
-    value: float = Field(ge=0, le=1)
-
-
-class KnowledgeFSOverviewStatsResponse(ResponseModel):
-    answer_rate: KnowledgeFSOverviewRateComparisonResponse
-    documents: int = Field(ge=0)
-    fresh_source_count: int = Field(ge=0)
-    freshness_seconds: int | None = Field(default=None, ge=0)
-    generated_at: datetime
-    knowledge_space_id: str
-    latest_source_sync_at: datetime | None = None
-    linked_apps: int = Field(ge=0)
-    queries: KnowledgeFSOverviewCountComparisonResponse
-    source_count: int = Field(ge=0)
-    stale_source_count: int = Field(ge=0)
-    window: Literal["24h", "7d", "30d"]
 
 
 class KnowledgeFSSpaceResponse(ResponseModel):
@@ -1329,6 +927,8 @@ class KnowledgeFSExternalAccessPayload(BaseModel):
     agent_enabled: bool
     workflow_enabled: bool
     mcp_enabled: bool = False
+    # Omitted by older clients: the stored value is kept.
+    personal_agent_enabled: bool | None = None
 
     model_config = ConfigDict(extra="forbid")
 
@@ -1338,6 +938,8 @@ class KnowledgeFSExternalAccessResponse(ResponseModel):
     agent_enabled: bool
     workflow_enabled: bool
     mcp_enabled: bool
+    # Whether members may read this knowledge base from their personal agents (Claude Code, Codex).
+    personal_agent_enabled: bool = True
     revision: int
 
 
@@ -1459,11 +1061,6 @@ class KnowledgeFSReadinessIssue(ResponseModel):
     retryable: bool
 
 
-class KnowledgeFSActiveProfileRevisions(ResponseModel):
-    embedding: int | None = Field(default=None, ge=1)
-    retrieval: int | None = Field(default=None, ge=1)
-
-
 class KnowledgeFSSettingsResponse(ResponseModel):
     revision: int = Field(ge=1)
     configuration_state: Literal["active", "pending-validation", "setup-required", "validation-failed"] = Field(
@@ -1514,14 +1111,6 @@ class KnowledgeFSSettingsUpdateResponse(ResponseModel):
     settings: KnowledgeFSSettingsResponse
 
 
-class KnowledgeFSDocumentCreatePayload(BaseModel):
-    name: str = Field(min_length=1, max_length=255)
-    text: str = Field(min_length=1, max_length=1_000_000)
-    idempotency_key: str = Field(min_length=1, max_length=255)
-
-    model_config = ConfigDict(extra="forbid")
-
-
 class KnowledgeFSDocumentResponse(ResponseModel):
     id: str
     knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
@@ -1540,61 +1129,6 @@ class KnowledgeFSDocumentResponse(ResponseModel):
     updated_at: datetime | None = Field(default=None, validation_alias=AliasChoices("updated_at", "updatedAt"))
 
 
-class KnowledgeFSDocumentUploadCompilationJobResponse(ResponseModel):
-    id: str
-    stage: Literal["queued"]
-
-
-class KnowledgeFSDocumentUploadLogicalDocumentResponse(ResponseModel):
-    id: str
-    revision: int = Field(ge=1)
-
-
-class KnowledgeFSDocumentUploadAcceptedResponse(ResponseModel):
-    asset: KnowledgeFSDocumentResponse
-    asset_status_url: str | None = Field(
-        default=None, validation_alias=AliasChoices("asset_status_url", "assetStatusUrl")
-    )
-    compilation_job: KnowledgeFSDocumentUploadCompilationJobResponse = Field(
-        validation_alias=AliasChoices("compilation_job", "compilationJob")
-    )
-    document_revision: int = Field(ge=1, validation_alias=AliasChoices("document_revision", "documentRevision"))
-    logical_document: KnowledgeFSDocumentUploadLogicalDocumentResponse = Field(
-        validation_alias=AliasChoices("logical_document", "logicalDocument")
-    )
-    logical_document_id: str = Field(validation_alias=AliasChoices("logical_document_id", "logicalDocumentId"))
-    status: Literal["accepted"] | None = None
-    status_url: str = Field(validation_alias=AliasChoices("status_url", "statusUrl"))
-
-
-class KnowledgeFSStagedUploadResponse(ResponseModel):
-    id: str
-    file_name: str = Field(validation_alias=AliasChoices("file_name", "fileName"))
-    content_type: str = Field(validation_alias=AliasChoices("content_type", "contentType"))
-    size_bytes: int = Field(gt=0, validation_alias=AliasChoices("size_bytes", "sizeBytes"))
-    status: Literal["uploaded", "claiming", "claimed", "failed", "aborted", "expired"]
-    expires_at: datetime = Field(validation_alias=AliasChoices("expires_at", "expiresAt"))
-
-
-class KnowledgeFSDocumentStagedUploadPayload(BaseModel):
-    upload_id: str = Field(min_length=1, max_length=255)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSDocumentStagedUploadAcceptedResponse(ResponseModel):
-    status: Literal["accepted"] = "accepted"
-    upload_id: str
-    document_asset_id: str
-    compilation_job_id: str
-
-
-class KnowledgeFSDocumentCreateAcceptedResponse(
-    RootModel[KnowledgeFSDocumentStagedUploadAcceptedResponse | KnowledgeFSDocumentUploadAcceptedResponse]
-):
-    """Accepted staged or legacy multipart upload, preserving both response shapes."""
-
-
 class KnowledgeFSDocumentListResponse(ResponseModel):
     data: list[KnowledgeFSDocumentResponse] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
@@ -1609,22 +1143,6 @@ class KnowledgeFSDocumentDownloadDescriptor(ResponseModel):
     object_key: str
     sha256: str
     size_bytes: int = Field(ge=0)
-
-
-class KnowledgeFSDocumentBatchDownloadPayload(BaseModel):
-    document_ids: list[str] = Field(min_length=1, max_length=100)
-
-    model_config = ConfigDict(extra="forbid")
-
-    @field_validator("document_ids")
-    @classmethod
-    def validate_document_ids(cls, value: list[str]) -> list[str]:
-        normalized = [document_id.strip() for document_id in value]
-        if any(not document_id for document_id in normalized):
-            raise ValueError("document_ids must not contain empty identifiers")
-        if len(set(normalized)) != len(normalized):
-            raise ValueError("document_ids must be unique")
-        return normalized
 
 
 class KnowledgeFSDocumentOutlineNodeResponse(ResponseModel):
@@ -1666,80 +1184,6 @@ class KnowledgeFSDocumentOutlineResponse(ResponseModel):
     parse_artifact_id: str = Field(validation_alias=AliasChoices("parse_artifact_id", "parseArtifactId"))
     updated_at: datetime | None = Field(default=None, validation_alias=AliasChoices("updated_at", "updatedAt"))
     version: int = Field(ge=1)
-
-
-class KnowledgeFSDocumentMultimodalAssetVariant(BaseModel):
-    content_type: str | None = Field(default=None, validation_alias=AliasChoices("content_type", "contentType"))
-    object_key: str | None = Field(default=None, validation_alias=AliasChoices("object_key", "objectKey"))
-    sha256: str | None = None
-
-
-class KnowledgeFSDocumentMultimodalAssetRef(KnowledgeFSDocumentMultimodalAssetVariant):
-    variants: dict[str, KnowledgeFSDocumentMultimodalAssetVariant] = Field(default_factory=dict)
-
-
-class KnowledgeFSDocumentMultimodalItem(BaseModel):
-    asset_ref: KnowledgeFSDocumentMultimodalAssetRef | None = Field(
-        default=None, validation_alias=AliasChoices("asset_ref", "assetRef")
-    )
-    caption: str | None = None
-    end_offset: int | None = Field(default=None, ge=0, validation_alias=AliasChoices("end_offset", "endOffset"))
-    id: str
-    modality: Literal["code", "image", "page", "table"]
-    ocr_text: str | None = Field(default=None, validation_alias=AliasChoices("ocr_text", "ocrText"))
-    page_number: int | None = Field(default=None, ge=1, validation_alias=AliasChoices("page_number", "pageNumber"))
-    parse_element_id: str = Field(
-        min_length=1,
-        max_length=512,
-        validation_alias=AliasChoices("parse_element_id", "parseElementId"),
-    )
-    section_path: list[str] = Field(default_factory=list, validation_alias=AliasChoices("section_path", "sectionPath"))
-    start_offset: int | None = Field(default=None, ge=0, validation_alias=AliasChoices("start_offset", "startOffset"))
-    text_preview: str | None = Field(default=None, validation_alias=AliasChoices("text_preview", "textPreview"))
-    title: str | None = None
-
-
-class KnowledgeFSDocumentMultimodalManifest(BaseModel):
-    artifact_hash: str = Field(validation_alias=AliasChoices("artifact_hash", "artifactHash"))
-    created_at: datetime = Field(validation_alias=AliasChoices("created_at", "createdAt"))
-    document_asset_id: str = Field(validation_alias=AliasChoices("document_asset_id", "documentAssetId"))
-    id: str
-    items: list[KnowledgeFSDocumentMultimodalItem]
-    knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
-    manifest_version: str = Field(validation_alias=AliasChoices("manifest_version", "manifestVersion"))
-    updated_at: datetime | None = Field(default=None, validation_alias=AliasChoices("updated_at", "updatedAt"))
-    version: int = Field(ge=1)
-
-
-class KnowledgeFSDocumentMultimodalItemResponse(ResponseModel):
-    asset_url: str | None = None
-    caption: str | None = None
-    end_offset: int | None = Field(default=None, ge=0)
-    id: str
-    modality: Literal["code", "image", "page", "table"]
-    ocr_text: str | None = None
-    page_number: int | None = Field(default=None, ge=1)
-    parse_element_id: str = Field(min_length=1, max_length=512)
-    section_path: list[str] = Field(default_factory=list)
-    start_offset: int | None = Field(default=None, ge=0)
-    text_preview: str | None = None
-    thumbnail_url: str | None = None
-    title: str | None = None
-
-
-class KnowledgeFSDocumentMultimodalManifestResponse(ResponseModel):
-    artifact_hash: str
-    created_at: datetime
-    document_asset_id: str
-    id: str
-    items: list[KnowledgeFSDocumentMultimodalItemResponse]
-    manifest_version: str
-    updated_at: datetime | None = None
-    version: int = Field(ge=1)
-
-
-class KnowledgeFSDocumentMultimodalAssetQuery(BaseModel):
-    variant: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._=-]+$")
 
 
 class KnowledgeFSDocumentRevisionResponse(ResponseModel):
@@ -1790,37 +1234,6 @@ class KnowledgeFSLogicalDocumentListResponse(ResponseModel):
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
 
 
-class KnowledgeFSDocumentAvailabilityPayload(BaseModel):
-    enabled: bool
-    expected_row_version: int = Field(ge=0, alias="expectedRowVersion")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSBulkDocumentAvailabilityItem(BaseModel):
-    document_id: str = Field(alias="documentId")
-    expected_row_version: int = Field(ge=0, alias="expectedRowVersion")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSBulkDocumentAvailabilityPayload(BaseModel):
-    documents: list[KnowledgeFSBulkDocumentAvailabilityItem] = Field(min_length=1, max_length=100)
-    enabled: bool
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSBulkDocumentAvailabilityFailureResponse(ResponseModel):
-    document_id: str = Field(validation_alias=AliasChoices("document_id", "documentId"))
-    status: Literal["conflict", "not_found"]
-
-
-class KnowledgeFSBulkDocumentAvailabilityResponse(ResponseModel):
-    items: list[KnowledgeFSLogicalDocumentResponse | KnowledgeFSBulkDocumentAvailabilityFailureResponse]
-    total: int = Field(ge=0)
-
-
 class KnowledgeFSDocumentRevisionListResponse(ResponseModel):
     data: list[KnowledgeFSDocumentRevisionResponse] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
@@ -1829,44 +1242,6 @@ class KnowledgeFSDocumentRevisionListResponse(ResponseModel):
 class KnowledgeFSResolvedDocumentReferenceResponse(ResponseModel):
     document_id: str = Field(validation_alias=AliasChoices("document_id", "documentId"))
     revision: int = Field(ge=1)
-
-
-class KnowledgeFSDocumentMetadataPayload(BaseModel):
-    expected_row_version: int = Field(ge=0, alias="expectedRowVersion")
-    patch: dict[str, object]
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSMetadataFieldListQuery(BaseModel):
-    cursor: str | None = Field(default=None, min_length=1, max_length=1_000)
-    limit: int = Field(default=100, ge=1, le=100)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSMetadataFieldCreatePayload(BaseModel):
-    name: str = Field(min_length=1, max_length=255)
-    type: Literal["string", "number", "time"]
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSMetadataFieldUpdatePayload(BaseModel):
-    expected_row_version: int = Field(ge=0, alias="expectedRowVersion")
-    name: str = Field(min_length=1, max_length=255)
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSMetadataFieldDeleteQuery(BaseModel):
-    expected_row_version: int = Field(ge=0, alias="expectedRowVersion")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSMetadataFieldDeleteResponse(ResponseModel):
-    deleted: Literal[True]
 
 
 class KnowledgeFSDocumentChunkResponse(ResponseModel):
@@ -1888,58 +1263,9 @@ class KnowledgeFSDocumentChunkResponse(ResponseModel):
     user_metadata: dict[str, object] = Field(validation_alias=AliasChoices("user_metadata", "userMetadata"))
 
 
-class KnowledgeFSDocumentChunkListQuery(KnowledgeFSCursorQuery):
-    query: str | None = Field(default=None, min_length=1, max_length=512)
-
-
 class KnowledgeFSDocumentChunkListResponse(ResponseModel):
     data: list[KnowledgeFSDocumentChunkResponse] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
-
-
-class KnowledgeFSDocumentDeletePayload(BaseModel):
-    expected_revision: int = Field(ge=1, alias="expectedRevision")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSLogicalDocumentDeletePayload(BaseModel):
-    expected_revision: int = Field(ge=0, alias="expectedRevision")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSBulkLogicalDocumentDeleteItemPayload(KnowledgeFSLogicalDocumentDeletePayload):
-    document_id: str = Field(min_length=1, alias="documentId")
-
-
-class KnowledgeFSBulkLogicalDocumentDeletePayload(BaseModel):
-    documents: list[KnowledgeFSBulkLogicalDocumentDeleteItemPayload] = Field(min_length=1, max_length=100)
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSBulkDocumentDeleteItemPayload(KnowledgeFSDocumentDeletePayload):
-    document_id: str = Field(min_length=1, alias="documentId")
-
-
-class KnowledgeFSBulkDocumentDeletePayload(BaseModel):
-    documents: list[KnowledgeFSBulkDocumentDeleteItemPayload] = Field(min_length=1, max_length=100)
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSDocumentReindexPayload(BaseModel):
-    all: bool | None = None
-    document_ids: list[str] | None = Field(default=None, min_length=1, max_length=100, alias="documentIds")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-    @model_validator(mode="after")
-    def validate_target(self) -> KnowledgeFSDocumentReindexPayload:
-        if bool(self.all) == bool(self.document_ids):
-            raise ValueError("Exactly one of all=true or document_ids is required")
-        return self
 
 
 class KnowledgeFSDurableDeletionErrorResponse(ResponseModel):
@@ -2231,51 +1557,12 @@ class KnowledgeFSSourceListResponse(ResponseModel):
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
 
 
-class KnowledgeFSSourceEditWebsiteSelectionPayload(BaseModel):
-    kind: Literal["website_crawl"]
-    source_urls: list[str] = Field(min_length=1, max_length=200, alias="sourceUrls")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSSourceEditOnlineDocumentSelectionPayload(BaseModel):
-    items: list[KnowledgeFSOnlineDocumentWorkflowImportItemPayload] = Field(min_length=1, max_length=200)
-    kind: Literal["online_document"]
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSSourceEditOnlineDriveSelectionPayload(BaseModel):
-    items: list[KnowledgeFSOnlineDriveWorkflowImportItemPayload] = Field(min_length=1, max_length=200)
-    kind: Literal["online_drive"]
-
-    model_config = ConfigDict(extra="forbid")
-
-
 KnowledgeFSSourceEditSelectionPayload = Annotated[
     KnowledgeFSSourceEditWebsiteSelectionPayload
     | KnowledgeFSSourceEditOnlineDocumentSelectionPayload
     | KnowledgeFSSourceEditOnlineDriveSelectionPayload,
     Field(discriminator="kind"),
 ]
-
-
-class KnowledgeFSSyncPolicyFields(BaseModel):
-    """Sync policy fields and rules shared by every endpoint that accepts a sync policy."""
-
-    custom_interval_seconds: int | None = Field(default=None, ge=3_600, le=2_592_000, alias="customIntervalSeconds")
-    enabled: bool
-    mode: Literal["manual", "interval", "custom"]
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-    @model_validator(mode="after")
-    def validate_custom_interval(self) -> Self:
-        if self.mode == "custom" and self.custom_interval_seconds is None:
-            raise ValueError("customIntervalSeconds is required for a custom sync policy")
-        if self.mode != "custom" and self.custom_interval_seconds is not None:
-            raise ValueError("customIntervalSeconds is only valid for a custom sync policy")
-        return self
 
 
 class KnowledgeFSSourceEditSyncPolicyPayload(KnowledgeFSSyncPolicyFields):
@@ -2332,12 +1619,6 @@ class KnowledgeFSAtomicSourceUpdatePayload(KnowledgeFSSourceUpdatePayload):
     """Internal command carrying policy CAS alongside the source configuration CAS."""
 
     expected_policy_revision: int | None = Field(default=None, ge=0, alias="expectedPolicyRevision")
-
-
-class KnowledgeFSSourceDeletePayload(BaseModel):
-    expected_revision: int = Field(ge=1, alias="expectedRevision")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
 
 class KnowledgeFSSourceDeleteQuery(BaseModel):
@@ -2507,27 +1788,9 @@ class KnowledgeFSSourceConnectionResponse(ResponseModel):
     version: int = Field(ge=1)
 
 
-class KnowledgeFSSourceConnectionListQuery(BaseModel):
-    cursor: str | None = Field(default=None, min_length=1, max_length=4_096)
-    limit: int = Field(default=50, ge=1, le=200)
-
-    model_config = ConfigDict(extra="forbid")
-
-
 class KnowledgeFSSourceConnectionListResponse(ResponseModel):
     data: list[KnowledgeFSSourceConnectionResponse] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
-
-
-class KnowledgeFSSourceConnectionRefreshPayload(BaseModel):
-    expected_version: int = Field(ge=1, alias="expectedVersion")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSSourceSyncPolicyPayload(KnowledgeFSSyncPolicyFields):
-    expected_revision: int = Field(ge=0, alias="expectedRevision")
-    expected_source_version: int = Field(ge=1, alias="expectedSourceVersion")
 
 
 class KnowledgeFSSourceWorkflowCancelPayload(BaseModel):
@@ -2563,52 +1826,6 @@ class KnowledgeFSCrawlPreviewSelectionPayload(BaseModel):
 
 
 class KnowledgeFSDeferredSyncPolicyPayload(KnowledgeFSSyncPolicyFields):
-    pass
-
-
-class KnowledgeFSAsyncCrawlPreviewImportPayload(BaseModel):
-    kind: Literal["crawl-preview-selection"]
-    page_ids: list[str] = Field(min_length=1, max_length=200, alias="pageIds")
-    preview_workflow_id: str = Field(min_length=1, max_length=255, alias="previewWorkflowId")
-    sync_policy: KnowledgeFSDeferredSyncPolicyPayload = Field(alias="syncPolicy")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSAsyncWebsiteCrawlImportPayload(BaseModel):
-    kind: Literal["website-crawl-import"]
-    source_urls: list[str] = Field(min_length=1, max_length=200, alias="sourceUrls")
-    sync_policy: KnowledgeFSDeferredSyncPolicyPayload = Field(alias="syncPolicy")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSAsyncOnlineDocumentImportPayload(BaseModel):
-    items: list[KnowledgeFSOnlineDocumentWorkflowImportItemPayload] = Field(min_length=1, max_length=200)
-    kind: Literal["online-document-import"]
-    sync_policy: KnowledgeFSDeferredSyncPolicyPayload = Field(alias="syncPolicy")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSAsyncOnlineDriveImportPayload(BaseModel):
-    items: list[KnowledgeFSOnlineDriveWorkflowImportItemPayload] = Field(min_length=1, max_length=200)
-    kind: Literal["online-drive-import"]
-    sync_policy: KnowledgeFSDeferredSyncPolicyPayload = Field(alias="syncPolicy")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-KnowledgeFSAsyncSourceImport = Annotated[
-    KnowledgeFSAsyncCrawlPreviewImportPayload
-    | KnowledgeFSAsyncWebsiteCrawlImportPayload
-    | KnowledgeFSAsyncOnlineDocumentImportPayload
-    | KnowledgeFSAsyncOnlineDriveImportPayload,
-    Field(discriminator="kind"),
-]
-
-
-class KnowledgeFSAsyncSourceImportPayload(RootModel[KnowledgeFSAsyncSourceImport]):
     pass
 
 
@@ -2784,20 +2001,6 @@ class KnowledgeFSSourceImportResponse(ResponseModel):
     skipped: list[str]
 
 
-class KnowledgeFSQueryImageResponse(ResponseModel):
-    """One query image a retrieval run was asked with, enriched for console display.
-
-    The gateway persists only the UploadFile reference and static metadata; the console fills in
-    the file name and a short-lived signed preview URL for files the caller still owns.
-    """
-
-    upload_file_id: str = Field(validation_alias=AliasChoices("upload_file_id", "uploadFileId"))
-    byte_size: int | None = Field(default=None, ge=0, validation_alias=AliasChoices("byte_size", "byteSize"))
-    mime_type: str | None = Field(default=None, validation_alias=AliasChoices("mime_type", "mimeType"))
-    name: str | None = None
-    preview_url: str | None = None
-
-
 class _KnowledgeFSQueryModalities(BaseModel):
     query: str | None = Field(default=None, max_length=16_000)
     query_images: list[KnowledgeFSQueryImageReference] = Field(
@@ -2842,13 +2045,6 @@ class KnowledgeFSQueryCreatePayload(_KnowledgeFSQueryModalities):
     )
 
     model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSQueryResponse(ResponseModel):
-    id: str
-    status: str
-    answer: str | None = None
-    trace_id: str | None = None
 
 
 class KnowledgeFSWorkflowFailedRetrievalCapturePayload(BaseModel):
@@ -3003,14 +2199,6 @@ class KnowledgeFSResearchTaskPartialsQuery(KnowledgeFSCursorQuery):
     limit: int = Field(default=25, ge=1, le=100)
 
 
-class KnowledgeFSResearchTaskStreamQuery(BaseModel):
-    knowledge_space_id: str = Field(min_length=1, max_length=255, alias="knowledgeSpaceId")
-    cursor: str | None = Field(default=None, min_length=1, max_length=1_000)
-    limit: int = Field(default=25, ge=1, le=100)
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
 class KnowledgeFSResearchTaskPartialResponse(ResponseModel):
     answer: str | None = Field(default=None, min_length=1, max_length=20_000)
     evidence_bundle: dict[str, object] = Field(validation_alias=AliasChoices("evidence_bundle", "evidenceBundle"))
@@ -3048,10 +2236,6 @@ class KnowledgeFSAnswerTraceResponse(ResponseModel):
     )
     source: KnowledgeFSTraceSource = "retrieval_test"
     steps: list[KnowledgeFSAnswerTraceStepResponse]
-
-
-class KnowledgeFSTraceEntriesQuery(KnowledgeFSCursorQuery):
-    limit: int = Field(default=100, ge=1, le=200)
 
 
 class KnowledgeFSTraceEntryResponse(ResponseModel):
@@ -3097,12 +2281,6 @@ class KnowledgeFSTraceProfileResponse(ResponseModel):
     )
 
 
-class KnowledgeFSTraceScoresResponse(ResponseModel):
-    final: float | None = Field(default=None, ge=0, le=1)
-    rerank: float | None = Field(default=None, ge=0, le=1)
-    retrieval: float | None = Field(default=None, ge=0, le=1)
-
-
 class KnowledgeFSTraceStageResponse(ResponseModel):
     candidate_count: int | None = Field(
         default=None, ge=0, validation_alias=AliasChoices("candidate_count", "candidateCount")
@@ -3145,552 +2323,6 @@ class KnowledgeFSTraceListResponse(ResponseModel):
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
 
 
-class KnowledgeFSGoldenQuestionPayload(BaseModel):
-    annotation: str = Field(default="", max_length=2_000)
-    evidence_text: str = Field(default="", max_length=8_000)
-    expected_evidence_ids: list[str] = Field(default_factory=list, max_length=50)
-    match_policy: Literal["all", "any"] = "all"
-    question: str = Field(min_length=1, max_length=4_000)
-    source_bad_case_id: str | None = Field(default=None, max_length=255)
-    tags: list[str] = Field(default_factory=list, max_length=50)
-
-    model_config = ConfigDict(extra="forbid")
-
-    @field_validator("annotation", "evidence_text", "question", mode="before")
-    @classmethod
-    def strip_text(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
-
-    @field_validator("expected_evidence_ids", "tags")
-    @classmethod
-    def normalize_string_list(cls, value: list[str]) -> list[str]:
-        return list(dict.fromkeys(item.strip() for item in value if item.strip()))
-
-
-class KnowledgeFSGoldenQuestionRemotePayload(BaseModel):
-    expected_evidence_ids: list[str] = Field(
-        default_factory=list,
-        serialization_alias="expectedEvidenceIds",
-    )
-    metadata: dict[str, object]
-    question: str
-    tags: list[str]
-
-    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
-
-
-class KnowledgeFSGoldenQuestionUpdateRemotePayload(BaseModel):
-    expected_evidence_ids: list[str] | None = Field(default=None, serialization_alias="expectedEvidenceIds")
-    metadata: dict[str, object]
-    question: str
-    tags: list[str]
-
-    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
-
-
-class KnowledgeFSGoldenQuestionResponse(ResponseModel):
-    id: str
-    question: str
-    annotation: str
-    evidence_text: str = ""
-    expected_evidence_ids: list[str] = Field(
-        default_factory=list, validation_alias=AliasChoices("expected_evidence_ids", "expectedEvidenceIds")
-    )
-    match_policy: Literal["all", "any"] = "all"
-    status: Literal["active", "draft", "stale", "paused"]
-    status_reason: Literal["source-deleted", "source-disabled"] | None = None
-    tags: list[str]
-    created_at: datetime = Field(validation_alias=AliasChoices("created_at", "createdAt"))
-    updated_at: datetime = Field(validation_alias=AliasChoices("updated_at", "updatedAt"))
-
-    @model_validator(mode="before")
-    @classmethod
-    def read_annotation_metadata(cls, value: object) -> object:
-        if not isinstance(value, dict):
-            return value
-        metadata = value.get("metadata")
-        annotation = metadata.get("annotation") if isinstance(metadata, dict) else None
-        evidence_text = metadata.get("evidenceText") if isinstance(metadata, dict) else None
-        match_policy = metadata.get("matchPolicy") if isinstance(metadata, dict) else None
-        status = metadata.get("lifecycleStatus") if isinstance(metadata, dict) else None
-        expected_evidence_ids = value.get("expectedEvidenceIds", value.get("expected_evidence_ids", []))
-        if status not in {"active", "draft", "stale"}:
-            status = "active" if isinstance(expected_evidence_ids, list) and expected_evidence_ids else "draft"
-        status_reason = None
-        if isinstance(metadata, dict):
-            if status == "stale" and metadata.get("staleReason") == "source-deleted":
-                status_reason = "source-deleted"
-            elif status == "active" and metadata.get("sourceAvailability") == "disabled":
-                status = "paused"
-                status_reason = "source-disabled"
-        return {
-            **value,
-            "annotation": annotation if isinstance(annotation, str) else "",
-            "evidence_text": evidence_text if isinstance(evidence_text, str) else "",
-            "match_policy": match_policy if match_policy in {"all", "any"} else "all",
-            "status": status,
-            "status_reason": status_reason,
-        }
-
-
-class KnowledgeFSGoldenQuestionListResponse(ResponseModel):
-    data: list[KnowledgeFSGoldenQuestionResponse] = Field(validation_alias=AliasChoices("data", "items"))
-    next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
-
-
-class KnowledgeFSGoldenQuestionEvidenceMatchPayload(BaseModel):
-    evidence: str | None = Field(default=None, min_length=1, max_length=8_000)
-    minimum_similarity: float = Field(default=0.7, ge=0, le=1)
-    node_ids: list[str] = Field(default_factory=list, max_length=50)
-    top_k: int = Field(default=5, ge=1, le=10)
-
-    model_config = ConfigDict(extra="forbid")
-
-    @field_validator("evidence", mode="before")
-    @classmethod
-    def strip_evidence(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
-
-    @field_validator("node_ids")
-    @classmethod
-    def normalize_node_ids(cls, value: list[str]) -> list[str]:
-        return list(dict.fromkeys(item.strip() for item in value if item.strip()))
-
-    @model_validator(mode="after")
-    def require_one_lookup(self) -> KnowledgeFSGoldenQuestionEvidenceMatchPayload:
-        if bool(self.evidence) == bool(self.node_ids):
-            raise ValueError("Provide exactly one of evidence or node_ids")
-        return self
-
-
-class KnowledgeFSGoldenQuestionEvidenceMatchRemotePayload(BaseModel):
-    evidence_texts: list[str] | None = Field(default=None, serialization_alias="evidenceTexts")
-    minimum_similarity: float = Field(serialization_alias="minimumSimilarity")
-    node_ids: list[str] | None = Field(default=None, serialization_alias="nodeIds")
-    top_k: int = Field(serialization_alias="topK")
-
-    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
-
-
-class KnowledgeFSGoldenQuestionEvidenceCandidateResponse(ResponseModel):
-    document_asset_id: str = Field(validation_alias=AliasChoices("document_asset_id", "documentAssetId"))
-    node_id: str = Field(validation_alias=AliasChoices("node_id", "nodeId"))
-    page_number: int | None = Field(default=None, validation_alias=AliasChoices("page_number", "pageNumber"))
-    projection_id: str | None = Field(default=None, validation_alias=AliasChoices("projection_id", "projectionId"))
-    score: float | None = Field(default=None, ge=0, le=1)
-    section_path: list[str] = Field(validation_alias=AliasChoices("section_path", "sectionPath"))
-    text: str
-
-
-class KnowledgeFSGoldenQuestionEvidenceMatchResponse(ResponseModel):
-    candidates: list[KnowledgeFSGoldenQuestionEvidenceCandidateResponse]
-    evidence: str
-    matched: bool
-
-
-class KnowledgeFSGoldenQuestionBulkImportRowPayload(BaseModel):
-    evidence: str = Field(min_length=1, max_length=8_000)
-    question: str = Field(min_length=1, max_length=4_000)
-    tags: list[str] = Field(default_factory=list, max_length=50)
-
-    model_config = ConfigDict(extra="forbid")
-
-    @field_validator("evidence", "question", mode="before")
-    @classmethod
-    def strip_required_text(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
-
-    @field_validator("tags")
-    @classmethod
-    def normalize_tags(cls, value: list[str]) -> list[str]:
-        return list(dict.fromkeys(tag.strip() for tag in value if tag.strip()))
-
-
-class KnowledgeFSGoldenQuestionBulkImportPayload(BaseModel):
-    match_policy: Literal["all", "any"] = "all"
-    minimum_similarity: float = Field(default=0.7, ge=0, le=1)
-    rows: list[KnowledgeFSGoldenQuestionBulkImportRowPayload] = Field(min_length=1, max_length=500)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSGoldenQuestionBulkImportRemoteRowPayload(BaseModel):
-    evidence: str
-    metadata: dict[str, object]
-    question: str
-    tags: list[str]
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSGoldenQuestionBulkImportRemotePayload(BaseModel):
-    match_policy: Literal["all", "any"] = Field(serialization_alias="matchPolicy")
-    minimum_similarity: float = Field(serialization_alias="minimumSimilarity")
-    rows: list[KnowledgeFSGoldenQuestionBulkImportRemoteRowPayload]
-
-    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
-
-
-class KnowledgeFSGoldenQuestionBulkImportItemResponse(ResponseModel):
-    expected_evidence_id: str | None = Field(
-        default=None, validation_alias=AliasChoices("expected_evidence_id", "expectedEvidenceId")
-    )
-    question_id: str = Field(validation_alias=AliasChoices("question_id", "questionId"))
-    row_index: int = Field(ge=0, validation_alias=AliasChoices("row_index", "rowIndex"))
-    similarity: float | None = Field(default=None, ge=0, le=1)
-    status: Literal["active", "draft"]
-
-
-class KnowledgeFSGoldenQuestionBulkImportResponse(ResponseModel):
-    active_count: int = Field(ge=0, validation_alias=AliasChoices("active_count", "activeCount"))
-    draft_count: int = Field(ge=0, validation_alias=AliasChoices("draft_count", "draftCount"))
-    items: list[KnowledgeFSGoldenQuestionBulkImportItemResponse]
-
-
-class KnowledgeFSBadCaseUpdatePayload(BaseModel):
-    expected_revision: int = Field(ge=1, serialization_alias="expectedRevision")
-    reason: str | None = Field(default=None, min_length=1, max_length=4_000)
-    replay_run_id: str | None = Field(default=None, serialization_alias="replayRunId")
-    status: Literal["open", "replaying", "fixed", "dismissed"]
-    tags: list[str] | None = Field(default=None, max_length=50)
-
-    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
-
-    @field_validator("reason", mode="before")
-    @classmethod
-    def strip_optional_reason(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
-
-
-class KnowledgeFSBadCaseCreatePayload(BaseModel):
-    reason: str = Field(min_length=1, max_length=4_000)
-    tags: list[str] = Field(default_factory=list, max_length=50)
-    trace_id: str = Field(min_length=1, serialization_alias="traceId")
-
-    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
-
-    @field_validator("reason", mode="before")
-    @classmethod
-    def strip_reason(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
-
-    @field_validator("tags")
-    @classmethod
-    def normalize_tags(cls, value: list[str]) -> list[str]:
-        return list(dict.fromkeys(tag.strip() for tag in value if tag.strip()))
-
-
-class KnowledgeFSBadCaseResponse(ResponseModel):
-    id: str
-    question: str = Field(default="", validation_alias=AliasChoices("question", "query"))
-    reason: str
-    replay_run_id: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("replay_run_id", "replayRunId"),
-    )
-    revision: int = Field(ge=1)
-    status: Literal["open", "replaying", "fixed", "dismissed"]
-    tags: list[str]
-    created_at: datetime = Field(validation_alias=AliasChoices("created_at", "createdAt"))
-    updated_at: datetime = Field(validation_alias=AliasChoices("updated_at", "updatedAt"))
-
-
-class KnowledgeFSBadCaseListResponse(ResponseModel):
-    data: list[KnowledgeFSBadCaseResponse] = Field(validation_alias=AliasChoices("data", "items"))
-    next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
-
-
-class KnowledgeFSBadCaseTraceReferenceResponse(ResponseModel):
-    trace_id: str = Field(validation_alias=AliasChoices("trace_id", "traceId"))
-
-
-class KnowledgeFSQualityReplayPayload(BaseModel):
-    golden_question_ids: list[str] | None = Field(
-        default=None,
-        min_length=1,
-        max_length=1000,
-        serialization_alias="goldenQuestionIds",
-    )
-    mode: Literal["deep", "fast", "research"] | None = None
-    selection: Literal["all-active"] | None = None
-
-    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
-
-    @model_validator(mode="after")
-    def validate_selection(self) -> KnowledgeFSQualityReplayPayload:
-        if (self.golden_question_ids is None) == (self.selection is None):
-            raise ValueError("provide exactly one of golden_question_ids or selection")
-        return self
-
-
-class KnowledgeFSQualityReplayDetailQuery(BaseModel):
-    evidence_item_id: UUID | None = None
-
-
-class KnowledgeFSQualityReplayEvidenceItem(ResponseModel):
-    available: bool
-    document_name: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("document_name", "documentName"),
-    )
-    matched: bool
-    ordinal: int = Field(ge=1)
-    page_number: int | None = Field(
-        default=None,
-        ge=1,
-        validation_alias=AliasChoices("page_number", "pageNumber"),
-    )
-    section_path: list[str] = Field(
-        default_factory=list,
-        validation_alias=AliasChoices("section_path", "sectionPath"),
-    )
-    text: str | None = None
-
-
-class KnowledgeFSQualityReplayEvidenceDiff(ResponseModel):
-    evidence_items: list[KnowledgeFSQualityReplayEvidenceItem] | None = Field(
-        default=None,
-        validation_alias=AliasChoices("evidence_items", "evidenceItems"),
-    )
-    expected_count: int = Field(ge=0, validation_alias=AliasChoices("expected_count", "expectedCount"))
-    matched_count: int = Field(ge=0, validation_alias=AliasChoices("matched_count", "matchedCount"))
-    missing_count: int = Field(ge=0, validation_alias=AliasChoices("missing_count", "missingCount"))
-    retrieved_count: int = Field(ge=0, validation_alias=AliasChoices("retrieved_count", "retrievedCount"))
-
-
-class KnowledgeFSQualityReplayMetrics(ResponseModel):
-    dense_candidates: int | None = Field(
-        default=None, ge=0, validation_alias=AliasChoices("dense_candidates", "denseCandidates")
-    )
-    fts_candidates: int | None = Field(
-        default=None, ge=0, validation_alias=AliasChoices("fts_candidates", "ftsCandidates")
-    )
-    fused_candidates: int | None = Field(
-        default=None, ge=0, validation_alias=AliasChoices("fused_candidates", "fusedCandidates")
-    )
-    graph_expansion_candidates: int | None = Field(
-        default=None, ge=0, validation_alias=AliasChoices("graph_expansion_candidates", "graphExpansionCandidates")
-    )
-    page_index_matched_nodes: int | None = Field(
-        default=None, ge=0, validation_alias=AliasChoices("page_index_matched_nodes", "pageIndexMatchedNodes")
-    )
-    permission_filtered_candidates: int | None = Field(
-        default=None,
-        ge=0,
-        validation_alias=AliasChoices("permission_filtered_candidates", "permissionFilteredCandidates"),
-    )
-    rerank_candidates: int | None = Field(
-        default=None, ge=0, validation_alias=AliasChoices("rerank_candidates", "rerankCandidates")
-    )
-    score_threshold_filtered_candidates: int | None = Field(
-        default=None,
-        ge=0,
-        validation_alias=AliasChoices("score_threshold_filtered_candidates", "scoreThresholdFilteredCandidates"),
-    )
-    summary_candidates: int | None = Field(
-        default=None, ge=0, validation_alias=AliasChoices("summary_candidates", "summaryCandidates")
-    )
-    total_ms: float | None = Field(default=None, ge=0, validation_alias=AliasChoices("total_ms", "totalMs"))
-
-
-class KnowledgeFSQualityReplayItemResult(ResponseModel):
-    evidence_diff: KnowledgeFSQualityReplayEvidenceDiff = Field(
-        validation_alias=AliasChoices("evidence_diff", "evidenceDiff")
-    )
-    metrics: KnowledgeFSQualityReplayMetrics
-    passed: bool
-
-
-class KnowledgeFSQualityReplayItem(ResponseModel):
-    golden_question_id: str = Field(validation_alias=AliasChoices("golden_question_id", "goldenQuestionId"))
-    id: str
-    match_policy: Literal["all", "any"] = Field(validation_alias=AliasChoices("match_policy", "matchPolicy"))
-    ordinal: int = Field(ge=1)
-    question: str
-    result: KnowledgeFSQualityReplayItemResult | None = None
-    state: Literal["queued", "running", "passed", "failed", "canceled"]
-
-
-class KnowledgeFSQualityReplayEmbeddingProvenance(ResponseModel):
-    dimension: int = Field(gt=0)
-    model: str
-    vector_space_id: str = Field(validation_alias=AliasChoices("vector_space_id", "vectorSpaceId"))
-
-
-class KnowledgeFSQualityReplayProjectionProvenance(ResponseModel):
-    projection_version: int = Field(gt=0, validation_alias=AliasChoices("projection_version", "projectionVersion"))
-
-
-class KnowledgeFSQualityReplayRetrievalProvenance(ResponseModel):
-    profile_revision: int = Field(gt=0, validation_alias=AliasChoices("profile_revision", "profileRevision"))
-    reasoning_model: str = Field(validation_alias=AliasChoices("reasoning_model", "reasoningModel"))
-    rerank_model: str | None = Field(default=None, validation_alias=AliasChoices("rerank_model", "rerankModel"))
-
-
-class KnowledgeFSQualityReplayProvenance(ResponseModel):
-    embedding: KnowledgeFSQualityReplayEmbeddingProvenance | None = None
-    projection: KnowledgeFSQualityReplayProjectionProvenance
-    retrieval: KnowledgeFSQualityReplayRetrievalProvenance
-
-
-class KnowledgeFSQualityReplaySummary(ResponseModel):
-    completed: int = Field(ge=0)
-    failed: int = Field(ge=0)
-    hit_rate: float = Field(ge=0, le=1, validation_alias=AliasChoices("hit_rate", "hitRate"))
-    passed: int = Field(ge=0)
-    total: int = Field(ge=0)
-
-
-class KnowledgeFSQualityReplayResponse(ResponseModel):
-    attempt: int = Field(ge=0)
-    created_at: datetime = Field(validation_alias=AliasChoices("created_at", "createdAt"))
-    error: str | None = None
-    id: str
-    items: list[KnowledgeFSQualityReplayItem]
-    knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
-    mode: Literal["deep", "fast", "research"]
-    provenance: KnowledgeFSQualityReplayProvenance
-    revision: int = Field(ge=1)
-    state: Literal["queued", "running", "passed", "failed", "canceled"]
-    summary: KnowledgeFSQualityReplaySummary
-    updated_at: datetime = Field(validation_alias=AliasChoices("updated_at", "updatedAt"))
-
-
-class KnowledgeFSQualityReplayListQuery(BaseModel):
-    cursor: str | None = Field(default=None, max_length=1000)
-    limit: int = Field(default=20, ge=1, le=100)
-    mode: Literal["deep", "fast", "research"] | None = None
-    state: Literal["queued", "running", "passed", "failed", "canceled"] | None = None
-
-
-class KnowledgeFSQualityReplayListResponse(ResponseModel):
-    data: list[KnowledgeFSQualityReplayResponse] = Field(validation_alias=AliasChoices("data", "items"))
-    next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
-
-
-class KnowledgeFSUploadSessionResponse(ResponseModel):
-    compilation_job_id: str | None = Field(
-        default=None, validation_alias=AliasChoices("compilation_job_id", "compilationJobId")
-    )
-    completed_at: int | None = Field(default=None, validation_alias=AliasChoices("completed_at", "completedAt"))
-    document_asset_id: str | None = Field(
-        default=None, validation_alias=AliasChoices("document_asset_id", "documentAssetId")
-    )
-    expected_size_bytes: int = Field(gt=0, validation_alias=AliasChoices("expected_size_bytes", "expectedSizeBytes"))
-    expires_at: int = Field(ge=0, validation_alias=AliasChoices("expires_at", "expiresAt"))
-    id: str = Field(min_length=1, max_length=255)
-    mode: Literal["multipart", "single", "small_fallback"]
-    multipart_part_count: int | None = Field(
-        default=None, ge=1, validation_alias=AliasChoices("multipart_part_count", "multipartPartCount")
-    )
-    multipart_part_size_bytes: int | None = Field(
-        default=None,
-        gt=0,
-        validation_alias=AliasChoices("multipart_part_size_bytes", "multipartPartSizeBytes"),
-    )
-    status: Literal[
-        "creating",
-        "ready",
-        "completing",
-        "completed",
-        "aborting",
-        "aborted",
-        "expired",
-        "failed",
-    ]
-
-
-class KnowledgeFSUploadSessionCreatePayload(BaseModel):
-    checksum_sha256_base64: str = Field(
-        min_length=1,
-        max_length=255,
-        alias="checksumSha256Base64",
-    )
-    content_type: str = Field(min_length=1, max_length=255, alias="contentType")
-    expected_size_bytes: int = Field(gt=0, alias="expectedSizeBytes")
-    file_name: str = Field(min_length=1, max_length=512, alias="fileName")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSUploadSessionCreateRemotePayload(KnowledgeFSUploadSessionCreatePayload):
-    idempotency_key: str = Field(min_length=8, max_length=255, alias="idempotencyKey")
-
-
-class KnowledgeFSPresignedUploadResponse(ResponseModel):
-    expires_at: int = Field(ge=0, validation_alias=AliasChoices("expires_at", "expiresAt"))
-    headers: dict[str, str]
-    method: Literal["PUT"]
-    url: str = Field(min_length=1, max_length=8_192)
-
-
-class KnowledgeFSUploadSessionCreateResponse(ResponseModel):
-    session: KnowledgeFSUploadSessionResponse
-    upload: KnowledgeFSPresignedUploadResponse | None = None
-
-
-class KnowledgeFSUploadPartPresignPayload(BaseModel):
-    checksum_sha256_base64: str = Field(
-        min_length=1,
-        max_length=255,
-        alias="checksumSha256Base64",
-    )
-    content_length: int = Field(gt=0, alias="contentLength")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSUploadSessionPartPayload(BaseModel):
-    checksum_sha256_base64: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=255,
-        alias="checksumSha256Base64",
-    )
-    etag: str = Field(min_length=1, max_length=255)
-    part_number: int = Field(ge=1, le=10_000, alias="partNumber")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSUploadSessionCompletePayload(BaseModel):
-    parts: list[KnowledgeFSUploadSessionPartPayload] | None = Field(default=None, max_length=10_000)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSUploadSessionAbortPayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSUploadSessionMutationResponse(ResponseModel):
-    session: KnowledgeFSUploadSessionResponse
-
-
-class KnowledgeFSSmallFileUploadResponse(ResponseModel):
-    session: KnowledgeFSUploadSessionResponse
-
-
-class KnowledgeFSStreamCapabilityPayload(BaseModel):
-    control_space_id: str = Field(min_length=1, max_length=255)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSStreamCapabilityResponse(ResponseModel):
-    token: str
-    expires_at: datetime
-    operation_id: Literal["streamResearchTask"]
-    url: str
-
-
-class KnowledgeFSQueryStreamCapabilityResponse(ResponseModel):
-    token: str
-    expires_at: datetime
-    operation_id: Literal["createQuery"]
-    url: str
-
-
 class KnowledgeFSAdmittedQueryRequest(KnowledgeFSQueryCreatePayload):
     knowledge_space_id: str = Field(min_length=1, alias="knowledgeSpaceId")
 
@@ -3711,19 +2343,6 @@ class KnowledgeFSQueryAdmissionResponse(ResponseModel):
     url: str
 
 
-class KnowledgeFSJWKResponse(ResponseModel):
-    alg: Literal["RS256"]
-    e: str
-    kid: str
-    kty: Literal["RSA"]
-    n: str
-    use: Literal["sig"]
-
-
-class KnowledgeFSJWKSResponse(ResponseModel):
-    keys: list[KnowledgeFSJWKResponse]
-
-
 __all__ = [
     "KnowledgeFSActiveProfileRevisions",
     "KnowledgeFSAdmittedQueryRequest",
@@ -3731,63 +2350,31 @@ __all__ = [
     "KnowledgeFSAppBindingListResponse",
     "KnowledgeFSAppBindingPayload",
     "KnowledgeFSAppBindingResponse",
-    "KnowledgeFSAsyncCrawlPreviewImportPayload",
-    "KnowledgeFSAsyncOnlineDocumentImportPayload",
-    "KnowledgeFSAsyncOnlineDriveImportPayload",
-    "KnowledgeFSAsyncSourceImport",
-    "KnowledgeFSAsyncSourceImportPayload",
-    "KnowledgeFSAsyncWebsiteCrawlImportPayload",
     "KnowledgeFSBackgroundTaskFailureResponse",
-    "KnowledgeFSBackgroundTaskListQuery",
     "KnowledgeFSBackgroundTaskListResponse",
     "KnowledgeFSBackgroundTaskResponse",
     "KnowledgeFSBulkDeletionAcceptedResponse",
-    "KnowledgeFSBulkDocumentAvailabilityFailureResponse",
-    "KnowledgeFSBulkDocumentAvailabilityItem",
-    "KnowledgeFSBulkDocumentAvailabilityPayload",
-    "KnowledgeFSBulkDocumentAvailabilityResponse",
-    "KnowledgeFSBulkDocumentDeletePayload",
     "KnowledgeFSBulkJobResponse",
-    "KnowledgeFSBulkLogicalDocumentDeletePayload",
     "KnowledgeFSCrawlImportPayload",
     "KnowledgeFSCrawlPreviewPageListQuery",
     "KnowledgeFSCrawlPreviewPageListResponse",
     "KnowledgeFSCrawlPreviewSelectionPayload",
     "KnowledgeFSCursorQuery",
     "KnowledgeFSDeferredSyncPolicyPayload",
-    "KnowledgeFSDocumentAvailabilityPayload",
-    "KnowledgeFSDocumentBatchDownloadPayload",
     "KnowledgeFSDocumentChunkListQuery",
     "KnowledgeFSDocumentChunkListResponse",
     "KnowledgeFSDocumentChunkResponse",
     "KnowledgeFSDocumentCompilationJobResponse",
-    "KnowledgeFSDocumentCreatePayload",
-    "KnowledgeFSDocumentDeletePayload",
     "KnowledgeFSDocumentDownloadDescriptor",
     "KnowledgeFSDocumentListResponse",
-    "KnowledgeFSDocumentMetadataPayload",
-    "KnowledgeFSDocumentMultimodalAssetQuery",
-    "KnowledgeFSDocumentMultimodalAssetRef",
-    "KnowledgeFSDocumentMultimodalAssetVariant",
-    "KnowledgeFSDocumentMultimodalItem",
-    "KnowledgeFSDocumentMultimodalItemResponse",
-    "KnowledgeFSDocumentMultimodalManifest",
-    "KnowledgeFSDocumentMultimodalManifestResponse",
     "KnowledgeFSDocumentOutlineResponse",
-    "KnowledgeFSDocumentReferenceQuery",
     "KnowledgeFSDocumentReindexPayload",
     "KnowledgeFSDocumentReindexResponse",
     "KnowledgeFSDocumentResponse",
     "KnowledgeFSDocumentRevisionListResponse",
-    "KnowledgeFSDocumentStagedUploadAcceptedResponse",
-    "KnowledgeFSDocumentStagedUploadPayload",
-    "KnowledgeFSDocumentUploadAcceptedResponse",
-    "KnowledgeFSDocumentUploadCompilationJobResponse",
-    "KnowledgeFSDocumentUploadLogicalDocumentResponse",
     "KnowledgeFSDurableDeletionAcceptedResponse",
     "KnowledgeFSExternalAccessPayload",
     "KnowledgeFSExternalAccessResponse",
-    "KnowledgeFSIdempotencyHeader",
     "KnowledgeFSInitialDatasourceBindingPayload",
     "KnowledgeFSInitialOnlineDocumentSourcePayload",
     "KnowledgeFSInitialOnlineDriveSourcePayload",
@@ -3803,9 +2390,6 @@ __all__ = [
     "KnowledgeFSInitialWebsiteSelectionPayload",
     "KnowledgeFSInitialWebsiteSourcePayload",
     "KnowledgeFSInitialWebsiteSourcePreviewPayload",
-    "KnowledgeFSJWKResponse",
-    "KnowledgeFSJWKSResponse",
-    "KnowledgeFSLogicalDocumentDeletePayload",
     "KnowledgeFSLogicalDocumentListResponse",
     "KnowledgeFSLogicalDocumentResponse",
     "KnowledgeFSMemberBindingPayload",
@@ -3815,34 +2399,13 @@ __all__ = [
     "KnowledgeFSModelIntent",
     "KnowledgeFSOnlineDocumentWorkflowImportItemPayload",
     "KnowledgeFSOnlineDriveWorkflowImportItemPayload",
-    "KnowledgeFSOverviewBaseStatsResponse",
-    "KnowledgeFSOverviewCountComparisonResponse",
-    "KnowledgeFSOverviewHealthComponentResponse",
-    "KnowledgeFSOverviewHealthComponentsResponse",
-    "KnowledgeFSOverviewHealthResponse",
-    "KnowledgeFSOverviewIndexCoverageResponse",
-    "KnowledgeFSOverviewInventoryDeltaResponse",
-    "KnowledgeFSOverviewInventoryResponse",
-    "KnowledgeFSOverviewQueryOutcomeBucketResponse",
-    "KnowledgeFSOverviewQueryOutcomeCountsResponse",
-    "KnowledgeFSOverviewQueryOutcomesResponse",
-    "KnowledgeFSOverviewRateComparisonResponse",
-    "KnowledgeFSOverviewSourceCategoriesResponse",
-    "KnowledgeFSOverviewStatsCurrentResponse",
-    "KnowledgeFSOverviewStatsResponse",
-    "KnowledgeFSOverviewStatsWindowResponse",
-    "KnowledgeFSOverviewWindowQuery",
     "KnowledgeFSPermissionListResponse",
     "KnowledgeFSPermissionResponse",
-    "KnowledgeFSPresignedUploadResponse",
     "KnowledgeFSPublicErrorCode",
     "KnowledgeFSPublicFailureResponse",
-    "KnowledgeFSQualityListQuery",
     "KnowledgeFSQueryAdmissionResponse",
     "KnowledgeFSQueryCreatePayload",
     "KnowledgeFSQueryImageReference",
-    "KnowledgeFSQueryResponse",
-    "KnowledgeFSQueryStreamCapabilityResponse",
     "KnowledgeFSReadinessCapabilities",
     "KnowledgeFSReadinessIssue",
     "KnowledgeFSRerankIntent",
@@ -3871,16 +2434,12 @@ __all__ = [
     "KnowledgeFSScoreThresholdIntent",
     "KnowledgeFSSettingsPayload",
     "KnowledgeFSSettingsResponse",
-    "KnowledgeFSSmallFileUploadResponse",
     "KnowledgeFSSourceConnectionCreatePayload",
-    "KnowledgeFSSourceConnectionListQuery",
     "KnowledgeFSSourceConnectionListResponse",
-    "KnowledgeFSSourceConnectionRefreshPayload",
     "KnowledgeFSSourceConnectionResponse",
     "KnowledgeFSSourceCrawlResponse",
     "KnowledgeFSSourceCreatePayload",
     "KnowledgeFSSourceCredentialTestResponse",
-    "KnowledgeFSSourceDeletePayload",
     "KnowledgeFSSourceDeleteQuery",
     "KnowledgeFSSourceEditOnlineDocumentSelectionPayload",
     "KnowledgeFSSourceEditOnlineDriveSelectionPayload",
@@ -3911,23 +2470,11 @@ __all__ = [
     "KnowledgeFSSpaceListQuery",
     "KnowledgeFSSpaceListResponse",
     "KnowledgeFSSpaceUpdatePayload",
-    "KnowledgeFSStagedUploadResponse",
-    "KnowledgeFSStreamCapabilityPayload",
-    "KnowledgeFSStreamCapabilityResponse",
     "KnowledgeFSTechnicalSummary",
     "KnowledgeFSTraceEntriesQuery",
     "KnowledgeFSTraceEntryListResponse",
     "KnowledgeFSTraceListResponse",
     "KnowledgeFSTraceResponse",
-    "KnowledgeFSUploadPartPresignPayload",
-    "KnowledgeFSUploadSessionAbortPayload",
-    "KnowledgeFSUploadSessionCompletePayload",
-    "KnowledgeFSUploadSessionCreatePayload",
-    "KnowledgeFSUploadSessionCreateRemotePayload",
-    "KnowledgeFSUploadSessionCreateResponse",
-    "KnowledgeFSUploadSessionMutationResponse",
-    "KnowledgeFSUploadSessionPartPayload",
-    "KnowledgeFSUploadSessionResponse",
     "KnowledgeFSWorkflowFailedRetrievalCapturePayload",
     "KnowledgeFSWorkflowFailedRetrievalCaptureResponse",
 ]

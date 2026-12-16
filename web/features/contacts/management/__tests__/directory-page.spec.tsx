@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { createHttpError } from '@/service/http-error'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createDeferred } from '@/test/deferred'
 import { ContactsManagementProvider } from '../composition'
@@ -112,22 +113,29 @@ it('names the table, exposes contact emails and channel names, and omits a neste
   expect(screen.queryByRole('link', { name: /learnMore/ })).not.toBeInTheDocument()
 })
 
-it.each([false, true])(
-  'moves focus into details and returns to the row when centralized=%s',
-  async (centrallyManaged) => {
-    const user = userEvent.setup()
-    setup({ ...managerContext, imCentrallyManaged: centrallyManaged })
-    const trigger = await screen.findByRole('button', { name: /Alice alice@example.com/ })
-    await user.click(trigger)
-    const heading = await screen.findByRole('heading', { name: 'Alice' })
-    await waitFor(() => expect(heading).toHaveFocus())
-    expect(trigger).toHaveAttribute('aria-expanded', 'true')
-    const panel = screen.getByRole('region', { name: 'Alice' })
-    await user.click(within(panel).getByRole('button', { name: 'contacts.action.close' }))
-    await waitFor(() => expect(trigger).toHaveFocus())
-    if (centrallyManaged) expect(api.channels).not.toHaveBeenCalled()
-  },
-)
+async function verifyFocusRoundtripForDetails(centrallyManaged: boolean) {
+  const user = userEvent.setup()
+  setup({ ...managerContext, imCentrallyManaged: centrallyManaged })
+  const trigger = await screen.findByRole('button', { name: /Alice alice@example.com/ })
+  await user.click(trigger)
+  const heading = await screen.findByRole('heading', { name: 'Alice' })
+  await waitFor(() => expect(heading).toHaveFocus())
+  expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  const panel = screen.getByRole('region', { name: 'Alice' })
+  await user.click(within(panel).getByRole('button', { name: 'contacts.action.close' }))
+  await waitFor(() => expect(trigger).toHaveFocus())
+  return trigger
+}
+
+it('moves focus into details and returns to the row when centralized=false', async () => {
+  const trigger = await verifyFocusRoundtripForDetails(false)
+  expect(trigger).toHaveFocus()
+})
+
+it('moves focus into details and returns to the row without fetching channels when centralized=true', async () => {
+  await verifyFocusRoundtripForDetails(true)
+  expect(api.channels).not.toHaveBeenCalled()
+})
 
 it('returns focus to search when closing a deep-linked contact without an opening row', async () => {
   const user = userEvent.setup()
@@ -214,4 +222,37 @@ it('mounts a separate alert when contact details fail', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   await act(async () => request.reject(new Error('Unavailable')))
   expect(await screen.findByRole('alert')).toHaveTextContent('contacts.details.error')
+})
+
+it('shows the translated reason when removal fails', async () => {
+  const user = userEvent.setup()
+  api.remove.mockRejectedValueOnce(
+    createHttpError(new Response(null, { status: 403 }), {
+      code: 'access_denied',
+      message: 'Server says why',
+    }),
+  )
+  setup()
+  const selection = await screen.findByRole('checkbox', { name: 'contacts.directory.selectAll' })
+  await user.click(selection)
+  await user.click(screen.getByRole('button', { name: 'contacts.directory.removeSelected' }))
+  const dialog = await screen.findByRole('alertdialog')
+  await user.click(
+    within(dialog).getByRole('button', { name: 'contacts.directory.removeSelected' }),
+  )
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+    'requestErrors.code.access_denied',
+  )
+})
+
+it('shows the load failure when the directory fails with an unknown code', async () => {
+  api.list.mockRejectedValue(
+    createHttpError(new Response(null, { status: 503 }), {
+      code: 'service_unavailable',
+      message: 'Server says why',
+    }),
+  )
+  setup()
+  expect(await screen.findByText('contacts.directory.errorDescription')).toBeVisible()
+  expect(screen.getByText('contacts.directory.errorTitle')).toBeVisible()
 })

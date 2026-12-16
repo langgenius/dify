@@ -21,7 +21,10 @@ export type TokenService = {
   readonly write: (login: Login, bearer: string) => Promise<void>
   readonly remove: (login: Login) => Promise<void>
   readonly detect: (opts: DetectOptions) => Promise<StorageMode>
-  readonly store: (mode: StorageMode) => TokenStore
+}
+
+function loginKey(login: Login): string {
+  return JSON.stringify([login.server, login.email, login.deviceId])
 }
 
 export const token = definePlugin({
@@ -36,32 +39,34 @@ export const token = definePlugin({
       (await ctx.get(io)).notice,
     )
 
-    let cached: string | undefined
+    // Another difyctl sharing the config dir can save a new login while this one runs, so the
+    // cached bearer is only reused while it belongs to the saved login.
+    let cached: { login: string; bearer: string } | undefined
 
-    const store = (mode: StorageMode): TokenStore => getTokenStore(mode, { file })
-
-    async function readFromStore(): Promise<string> {
-      const login = await sessionService.require()
-      return store(login.tokenStorage).read(bareHost(login.server), login.email)
-    }
+    const store = (login: Login): TokenStore =>
+      getTokenStore(login.tokenStorage, { file, deviceId: login.deviceId })
 
     return {
       get: async () => {
         if (envToken !== undefined) return envToken
-        if (cached === undefined) cached = await readFromStore()
-        if (cached === '') throw notLoggedIn()
-        return cached
+        const login = await sessionService.require()
+        if (cached?.login !== loginKey(login))
+          cached = {
+            login: loginKey(login),
+            bearer: await store(login).read(bareHost(login.server), login.email),
+          }
+        if (cached.bearer === '') throw notLoggedIn()
+        return cached.bearer
       },
       write: async (login: Login, bearer: string) => {
-        await store(login.tokenStorage).write(bareHost(login.server), login.email, bearer)
-        cached = bearer
+        await store(login).write(bareHost(login.server), login.email, bearer)
+        cached = { login: loginKey(login), bearer }
       },
       remove: async (login: Login) => {
-        await store(login.tokenStorage).remove(bareHost(login.server), login.email)
-        cached = ''
+        await store(login).remove(bareHost(login.server), login.email)
+        cached = { login: loginKey(login), bearer: '' }
       },
       detect: async (opts) => (await detectTokenStore({ ...opts, file })).mode,
-      store,
     }
   },
 })

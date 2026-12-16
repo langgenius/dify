@@ -5,8 +5,7 @@ import type {
 } from '@/app/components/workflow/nodes/loop/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
-import { RiDeleteBinLine } from '@remixicon/react'
-import { useCallback } from 'react'
+import { useCallback, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ValueType, VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
@@ -35,27 +34,36 @@ type ItemProps = {
 const Item = ({ nodeId, item, handleRemoveLoopVariable, handleUpdateLoopVariable }: ItemProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'workflow', 'workflowLogic'])
   const variableNameLabel = t(($) => $['nodes.loop.variableName'], { ns: 'workflowLogic' })
+  const nameInputRef = useRef<HTMLInputElement>(null)
+  const shouldAutoFocusRef = useRef(!item.label)
 
-  const checkVariableName = (value: string) => {
-    const { isValid, errorMessageKey } = checkKeys([value], false)
-    if (!isValid) {
-      toast.error(
-        t(($) => $[`varKeyError.${errorMessageKey}`], {
-          ns: 'appDebug',
-          key: t(($) => $['env.modal.name'], { ns: 'workflow' }),
-        }),
-      )
-      return false
-    }
-    return true
-  }
+  useLayoutEffect(() => {
+    if (shouldAutoFocusRef.current) nameInputRef.current?.focus()
+  }, [])
+
+  const checkVariableName = useCallback(
+    (value: string) => {
+      const { isValid, errorMessageKey } = checkKeys([value], false)
+      if (!isValid) {
+        toast.error(
+          t(($) => $[`varKeyError.${errorMessageKey}`], {
+            ns: 'appDebug',
+            key: t(($) => $['env.modal.name'], { ns: 'workflow' }),
+          }),
+        )
+        return false
+      }
+      return true
+    },
+    [t],
+  )
   const handleUpdateItemLabel = useCallback(
     (e: ChangeEvent<HTMLInputElement>) => {
       replaceSpaceWithUnderscoreInVarNameInput(e.target)
       if (!!e.target.value && !checkVariableName(e.target.value)) return
       handleUpdateLoopVariable(item.id, { label: e.target.value })
     },
-    [item.id, handleUpdateLoopVariable],
+    [item.id, handleUpdateLoopVariable, checkVariableName],
   )
 
   const handleUpdateItemVarType = useCallback(
@@ -90,12 +98,11 @@ const Item = ({ nodeId, item, handleRemoveLoopVariable, handleUpdateLoopVariable
       <div className="w-0 grow">
         <div className="mb-1 grid grid-cols-3 gap-1">
           <Input
+            ref={nameInputRef}
             aria-label={variableNameLabel}
             value={item.label}
             onChange={handleUpdateItemLabel}
             onBlur={(e) => checkVariableName(e.target.value)}
-            // oxlint-disable-next-line jsx-a11y/no-autofocus -- An empty item is mounted after the user adds a loop variable, and its name is the primary editing target.
-            autoFocus={!item.label}
             placeholder={variableNameLabel}
           />
           <VariableTypeSelect value={item.var_type} onChange={handleUpdateItemVarType} />
@@ -111,7 +118,7 @@ const Item = ({ nodeId, item, handleRemoveLoopVariable, handleUpdateLoopVariable
         size="lg"
         onClick={() => handleRemoveLoopVariable(item.id)}
       >
-        <RiDeleteBinLine aria-hidden="true" className="size-4 text-text-tertiary" />
+        <span aria-hidden="true" className="i-ri-delete-bin-line size-4 text-text-tertiary" />
       </IconButton>
     </div>
   )

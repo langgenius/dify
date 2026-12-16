@@ -49,7 +49,7 @@ function PluginTaskList({
           className="max-h-105 overscroll-contain"
           role="region"
         >
-          <ScrollAreaContent style={{ minWidth: 0 }} className="w-full max-w-full pr-3">
+          <ScrollAreaContent style={{ minWidth: 0 }} className="w-full max-w-full pe-3">
             {runningPlugins.length > 0 && (
               <PluginSection
                 title={runningSectionTitle}
@@ -80,7 +80,7 @@ function PluginTaskList({
                   <Button
                     aria-label={`${successSectionTitle} ${t(($) => $['task.clearAll'], { ns: 'plugin' })}`}
                     className="shrink-0"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={onClearAll}
                   >
@@ -100,7 +100,7 @@ function PluginTaskList({
                   <Button
                     aria-label={`${errorSectionTitle} ${t(($) => $['task.clearAll'], { ns: 'plugin' })}`}
                     className="shrink-0"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={onClearErrors}
                   >

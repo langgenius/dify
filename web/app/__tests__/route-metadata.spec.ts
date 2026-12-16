@@ -8,12 +8,12 @@ import { generateMetadata as generateSignInMetadata } from '../(auth)/signin/pag
 import { generateMetadata as generateSignupCheckCodeMetadata } from '../(auth)/signup/check-code/layout'
 import { generateMetadata as generateSignupMetadata } from '../(auth)/signup/layout'
 import { generateMetadata as generateSignupSetPasswordMetadata } from '../(auth)/signup/set-password/layout'
-import { generateMetadata as generateAgentsMetadata } from '../(commonLayout)/agents/page'
-import { generateMetadata as generateAppsMetadata } from '../(commonLayout)/apps/page'
-import { generateMetadata as generateHomeMetadata } from '../(commonLayout)/page'
-import { generateMetadata as generateWebappCheckCodeMetadata } from '../(shareLayout)/webapp-reset-password/check-code/layout'
-import { generateMetadata as generateWebappResetPasswordMetadata } from '../(shareLayout)/webapp-reset-password/layout'
-import { generateMetadata as generateWebappSetPasswordMetadata } from '../(shareLayout)/webapp-reset-password/set-password/layout'
+import { generateMetadata as generateAgentsMetadata } from '../(console)/agents/page'
+import { generateMetadata as generateAppsMetadata } from '../(console)/apps/page'
+import { generateMetadata as generateHomeMetadata } from '../(console)/page'
+import { generateMetadata as generateWebappCheckCodeMetadata } from '../(webapp)/webapp-reset-password/check-code/layout'
+import { generateMetadata as generateWebappResetPasswordMetadata } from '../(webapp)/webapp-reset-password/layout'
+import { generateMetadata as generateWebappSetPasswordMetadata } from '../(webapp)/webapp-reset-password/set-password/layout'
 import { generateMetadata as generateOAuthCallbackMetadata } from '../oauth-callback/layout'
 
 vi.mock('server-only', () => ({}))

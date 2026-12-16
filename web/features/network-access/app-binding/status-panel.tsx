@@ -2,8 +2,8 @@
 
 import type { AccessControlDraft, AccessControlPolicy } from './draft'
 import type { AccessControlAppIcon } from './index'
-import type { AccessPoint } from '@/app/components/app/deploy/utils/access-point'
 import type { AccessControlAnalyticsContext } from '@/features/network-access/analytics'
+import type { AccessPoint } from '@/models/app-access-point'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -91,7 +91,7 @@ export function AccessControlStatusPanel({
             : t(($) => $['studio.accessControl.entryLabel'], { ns: 'deployments' })}
         </PopoverTitle>
         {!readOnly && (
-          <Button type="button" variant="ghost" size="small" disabled={updating} onClick={onEdit}>
+          <Button type="button" variant="ghost" size="sm" disabled={updating} onClick={onEdit}>
             {t(($) => $['operation.edit'], { ns: 'common' })}
           </Button>
         )}
@@ -182,7 +182,11 @@ export function AccessControlStatusPanel({
                     size="tiny"
                     decorative
                     icon={appIcon}
-                    className="rounded-sm bg-util-colors-orange-orange-100"
+                    fallback={{
+                      content: '🤖',
+                      background: 'var(--color-util-colors-orange-orange-100)',
+                    }}
+                    className="rounded-sm"
                   />
                 ) : (
                   <span
@@ -206,7 +210,7 @@ export function AccessControlStatusPanel({
                   {label}
                 </span>
                 {excluded && (
-                  <span className="min-w-0 flex-1 text-right system-xs-regular text-text-quaternary">
+                  <span className="min-w-0 flex-1 text-end system-xs-regular text-text-quaternary">
                     {t(($) => $['studio.accessControl.notEnabled'], { ns: 'deployments' })}
                   </span>
                 )}

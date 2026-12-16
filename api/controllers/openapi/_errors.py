@@ -25,15 +25,28 @@ promote them to ``libs`` if a second surface adopts ``ErrorBody``.
 
 import contextlib
 import logging
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from typing import Any
+from typing import Any, Final, NoReturn
 from uuid import UUID
 
+from flask_restx import abort
 from pydantic import BaseModel
 from werkzeug.exceptions import HTTPException
 
 from controllers.openapi._models import Hint
 from libs.external_api import http_status_message
+
+REQUEST_VALIDATION_FAILED: Final = "Request validation failed"
+
+
+def refuse_invalid_request(errors: Sequence[Mapping[str, Any]]) -> NoReturn:
+    """Answer a request whose input did not validate.
+
+    Precondition: errors are pydantic error details without input values, URLs or context.
+    Postcondition: raises the 422 every request validation answers, with errors as its details.
+    """
+    abort(422, message=REQUEST_VALIDATION_FAILED, errors=list(errors))
 
 
 class OpenApiErrorCode(StrEnum):
@@ -83,6 +96,8 @@ class OpenApiErrorCode(StrEnum):
     TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE = "trigger_workflow_service_mode_unavailable"
     RUN_NOT_FOUND = "run_not_found"
     RUN_NOT_STOPPABLE = "run_not_stoppable"
+    JOB_NOT_FOUND = "job_not_found"
+    JOB_NOT_SUPPORTED = "job_not_supported"
     VERSION_NOT_FOUND = "version_not_found"
     VERSION_NOT_RESTORABLE = "version_not_restorable"
     DRAFT_NOT_FOUND = "draft_not_found"
@@ -103,11 +118,16 @@ class OpenApiErrorCode(StrEnum):
     CREDENTIAL_INVALID = "credential_invalid"
     CREDENTIAL_OAUTH_ONLY = "credential_oauth_only"
     CREDENTIAL_NOT_FOUND = "credential_not_found"
+    MODEL_NOT_FOUND = "model_not_found"
     PLUGIN_SERVICE_UNAVAILABLE = "plugin_service_unavailable"
     DSL_INVALID = "dsl_invalid"
     DRAFT_CHANGED = "draft_changed"
     APP_MODE_MISMATCH = "app_mode_mismatch"
     SERVICE_API_DISABLED = "service_api_disabled"
+    TEST_CREDENTIALS_NOT_READY = "test_credentials_not_ready"
+    END_USER_AUTH_IN_TRIGGER_WORKFLOW = "end_user_auth_in_trigger_workflow"
+    END_USER_AUTH_IN_WORKFLOW_TOOL = "end_user_auth_in_workflow_tool"
+    PRIVATE_APP_ACCESS_DENIED = "private_app_access_denied"
     SKILLS_DISABLED = "skills_disabled"
     SKILL_NOT_FOUND = "skill_not_found"
     SKILL_VERSION_NOT_FOUND = "skill_version_not_found"
@@ -115,6 +135,20 @@ class OpenApiErrorCode(StrEnum):
     SKILL_NAME_MISMATCH = "skill_name_mismatch"
     SKILL_PACKAGE_INVALID = "skill_package_invalid"
     SKILL_REQUEST_REJECTED = "skill_request_rejected"
+    MAX_KEYS_EXCEEDED = "max_keys_exceeded"
+    UPLOAD_NOT_FOUND = "upload_not_found"
+    UPLOAD_NOT_RECEIVED = "upload_not_received"
+    UPLOAD_LINK_EXPIRED = "upload_link_expired"
+    DOWNLOAD_LINK_EXPIRED = "download_link_expired"
+    UPLOAD_ALREADY_RECEIVED = "upload_already_received"
+    UPLOAD_TOO_LARGE = "upload_too_large"
+    UPLOAD_NOT_A_ZIP = "upload_not_a_zip"
+    UPLOAD_IS_A_FOLDER = "upload_is_a_folder"
+    UPLOAD_IS_ONE_FILE = "upload_is_one_file"
+    UPLOAD_FIELD_TOO_LONG = "upload_field_too_long"
+    UPLOAD_ARCHIVE_INVALID = "upload_archive_invalid"
+    TRANSFERS_BUSY = "transfers_busy"
+    FILE_TRANSFERS_DISABLED = "file_transfers_disabled"
 
 
 class ErrorDetail(BaseModel):
@@ -382,6 +416,21 @@ class RunNotFound(OpenApiError):  # noqa: N818
     description = "No run with this id exists for this app."
 
 
+class JobNotFound(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.JOB_NOT_FOUND
+    description = "No job with this id exists for this app, or it has expired."
+
+
+class JobNotSupported(OpenApiError):  # noqa: N818
+    """422: a chat, agent-chat or completion app's runs execute in the API process, so they cannot run as jobs yet."""
+
+    code = 422
+    error_code = OpenApiErrorCode.JOB_NOT_SUPPORTED
+    description = "Chat, agent and completion apps cannot run as a job."
+    hint = "Call it without the job header to stream it."
+
+
 class RunNotStoppable(OpenApiError):  # noqa: N818
     code = 409
     error_code = OpenApiErrorCode.RUN_NOT_STOPPABLE
@@ -519,6 +568,13 @@ class CredentialNotFound(OpenApiError):  # noqa: N818
     hint = "List them with the describe op of the provider."
 
 
+class ModelNotFound(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.MODEL_NOT_FOUND
+    description = "No custom model with this name and type for this provider."
+    hint = "Custom models are listed under custom_models of describe.model_provider."
+
+
 class PluginServiceUnavailable(OpenApiError):  # noqa: N818
     code = 503
     error_code = OpenApiErrorCode.PLUGIN_SERVICE_UNAVAILABLE
@@ -549,6 +605,36 @@ class ServiceApiDisabled(OpenApiError):  # noqa: N818
     error_code = OpenApiErrorCode.SERVICE_API_DISABLED
     description = "This app's Service API is turned off."
     hint = "A workspace admin can turn it on; hints holds the op."
+
+
+class TestCredentialsNotReady(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.TEST_CREDENTIALS_NOT_READY
+    description = "Every EndUser tool node needs a ready test credential before a draft test can run."
+    hint = "Choose a test credential for each listed node in the Dify console draft, then retest."
+
+
+class EndUserAuthInTriggerWorkflow(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.END_USER_AUTH_IN_TRIGGER_WORKFLOW
+    description = "EndUser tool credentials cannot be published in a workflow started by a trigger."
+    hint = "Switch those tool nodes to workspace credentials, or drop the trigger before publishing."
+
+
+class EndUserAuthInWorkflowTool(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.END_USER_AUTH_IN_WORKFLOW_TOOL
+    description = "EndUser tool credentials cannot be published while this app is registered as a workflow tool."
+    hint = "Switch those tool nodes to workspace credentials, or stop exposing this app as a workflow tool."
+
+
+class PrivateAppAccessDenied(OpenApiError):  # noqa: N818
+    """The hint names the operations that change web access; it carries no hints entry, as choosing one would tell
+    a refused caller the app's mode."""
+
+    code = 403
+    error_code = OpenApiErrorCode.PRIVATE_APP_ACCESS_DENIED
+    description = "This app's web access is private, and this login is not on its list."
 
 
 class SkillsDisabled(OpenApiError):  # noqa: N818
@@ -605,6 +691,122 @@ class SkillRequestRejected(OpenApiError):  # noqa: N818
     ) -> None:
         super().__init__(message, details=details)
         self.code = status_code
+
+
+class ApiKeyLimitExceeded(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.MAX_KEYS_EXCEEDED
+    description = "The API key limit has been reached."
+
+
+class AppApiKeyNotReady(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.AGENT_NOT_PUBLISHED
+    description = "Publish the Agent before enabling Web App or API access."
+
+
+class UploadNotFound(OpenApiError):  # noqa: N818
+    """404 on the transfer byte route; 400 when the id sits in a request body."""
+
+    error_code = OpenApiErrorCode.UPLOAD_NOT_FOUND
+    description = "No upload for this login. It is unknown, expired, or was dropped to make room."
+
+    def __init__(self, message: str, *, status_code: int) -> None:
+        super().__init__(message)
+        self.code = status_code
+
+
+class UploadNotReceived(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.UPLOAD_NOT_RECEIVED
+    description = "The upload was prepared but no file reached this server."
+
+
+class UploadLinkExpired(OpenApiError):  # noqa: N818
+    code = 410
+    error_code = OpenApiErrorCode.UPLOAD_LINK_EXPIRED
+    description = "The upload link has expired. Prepare again."
+
+
+class DownloadLinkExpired(OpenApiError):  # noqa: N818
+    code = 410
+    error_code = OpenApiErrorCode.DOWNLOAD_LINK_EXPIRED
+    description = (
+        "The download link has expired. Pass the id to an operation, or run the operation again for a new link."
+    )
+
+
+class UploadAlreadyReceived(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.UPLOAD_ALREADY_RECEIVED
+    description = "This upload already holds a different file. Prepare again to send another."
+
+
+class UploadTooLarge(OpenApiError):  # noqa: N818
+    code = 413
+    error_code = OpenApiErrorCode.UPLOAD_TOO_LARGE
+    description = "The file is larger than this server allows."
+
+
+class UploadFieldTooLong(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.UPLOAD_FIELD_TOO_LONG
+    description = "The file's name or type is longer than this server stores."
+
+
+class UploadNotAZip(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.UPLOAD_NOT_A_ZIP
+    description = "Send a zip of the folder's contents."
+
+
+class UploadIsAFolder(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.UPLOAD_IS_A_FOLDER
+    description = (
+        'This upload is a folder, and this field takes one file. Call prepare.upload without "folder" and send '
+        "one file."
+    )
+
+
+class UploadIsOneFile(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.UPLOAD_IS_ONE_FILE
+    description = (
+        'This upload is one file, and this field takes a folder. Call prepare.upload with "folder": true and send '
+        'the folder, or name each file: {"<name>": "<id>"}.'
+    )
+
+
+class UploadArchiveInvalid(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.UPLOAD_ARCHIVE_INVALID
+    description = "The folder's zip cannot be unpacked."
+
+
+class UploadNotOneFile(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.BAD_REQUEST
+    description = "Send exactly one file part."
+
+
+class TransfersBusy(OpenApiError):  # noqa: N818
+    """429 with ``Retry-After``: every slot for transfer bytes in this process is taken."""
+
+    code = 429
+    error_code = OpenApiErrorCode.TRANSFERS_BUSY
+    description = "This server is moving as many files as it allows."
+
+    def __init__(self, *, retry_after_seconds: int) -> None:
+        super().__init__(f"{self.description} Retry after {retry_after_seconds} seconds.")
+        self.headers = {"Retry-After": str(retry_after_seconds)}
+
+
+class FileTransfersDisabled(OpenApiError):  # noqa: N818
+    code = 503
+    error_code = OpenApiErrorCode.FILE_TRANSFERS_DISABLED
+    description = "File transfers are turned off on this server."
+    hint = "Ask an admin to turn on OPENAPI_MCP_ENABLED."
 
 
 def require_uuid(value: str, *, not_found: type[OpenApiError]) -> str:

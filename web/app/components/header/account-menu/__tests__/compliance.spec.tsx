@@ -26,7 +26,6 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 vi.mock('@/service/base', () => ({
   request: vi.fn(() => new Promise(() => {})),
-  sseGeneratorPost: vi.fn(),
 }))
 
 vi.mock('@/utils/download', () => ({
@@ -202,7 +201,7 @@ describe('Compliance', () => {
       expect(menuItem).not.toBeNull()
 
       // First click starts download
-      fireEvent.click(menuItem!)
+      fireEvent.click(menuItem)
 
       // Wait for mutation to start and React to re-render (isPending=true)
       await waitFor(
@@ -214,7 +213,7 @@ describe('Compliance', () => {
       )
 
       // Second click while pending - should be guarded by isPending check
-      fireEvent.click(menuItem!)
+      fireEvent.click(menuItem)
 
       resolveDownload!({ url: 'http://example.com/doc.pdf' })
       await waitFor(

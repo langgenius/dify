@@ -1,6 +1,6 @@
 'use client'
 
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { Item as SelectItem } from './type-select'
 import type { ConfigModalValidationError } from './utils'
 import type { InputVar, MoreInfo } from '@/app/components/workflow/types'
@@ -13,12 +13,10 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import { toast } from '@/app/components/app/configuration/toast'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import {
@@ -50,7 +48,7 @@ type IConfigModalProps = {
   showHiddenField?: boolean
 }
 
-const ConfigModal: FC<IConfigModalProps> = ({
+const ConfigModal = ({
   isCreate,
   payload,
   isShow,
@@ -58,8 +56,8 @@ const ConfigModal: FC<IConfigModalProps> = ({
   onConfirm,
   showHiddenField,
   supportFile,
-}) => {
-  const { modelConfig } = useContext(ConfigContext)
+}: IConfigModalProps) => {
+  const { modelConfig } = useDebugConfigurationContext()
   const { t } = useTranslation(['appDebug', 'workflow'])
   const [tempPayload, setTempPayload] = useState<InputVar>(() =>
     normalizeSelectDefaultValue(payload || getNewVarInWorkflow('')),
@@ -205,6 +203,7 @@ const ConfigModal: FC<IConfigModalProps> = ({
   return (
     <Dialog
       open={isShow}
+      disablePointerDismissal
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
@@ -270,4 +269,4 @@ const ConfigModal: FC<IConfigModalProps> = ({
     </Dialog>
   )
 }
-export default React.memo(ConfigModal)
+export default memo(ConfigModal)

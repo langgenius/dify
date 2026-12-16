@@ -1,26 +1,27 @@
 'use client'
 
-import type { FC, ReactNode } from 'react'
+import type { JSX, ReactNode } from 'react'
 import type { ModelConfig, Node, NodeOutPutVar, Variable } from '../../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiDeleteBinLine } from '@remixicon/react'
-import { useBoolean } from 'ahooks'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useRef } from 'react'
+import { memo, useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { PROMPT_EDITOR_INSERT_QUICKLY } from '@/app/components/base/prompt-editor/plugins/update-block'
-import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
+import { TextLink } from '@/app/components/base/text-link'
+import {
+  editorCollaborationEnabledAtom,
+  editorResourceKindAtom,
+} from '@/app/components/workflow/editor-resource/state'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor/editor-support-vars'
 import ToggleExpandBtn from '@/app/components/workflow/nodes/_base/components/toggle-expand-btn'
 import useToggleExpend from '@/app/components/workflow/nodes/_base/hooks/use-toggle-expend'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { useWorkflowVariableType } from '../../../../hooks/use-workflow-variables'
 import { BlockEnum, EditionType } from '../../../../types'
@@ -28,13 +29,13 @@ import { CodeLanguage } from '../../../code/types'
 import PromptGeneratorBtn from '../../../llm/components/prompt-generator-btn'
 import Wrap from '../editor/wrap'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   headerClassName?: string
   instanceId?: string
   nodeId?: string
   editorId?: string
-  title: string | React.JSX.Element
+  title: string | JSX.Element
   value: string
   onChange: (value: string) => void
   readOnly?: boolean
@@ -70,9 +71,9 @@ type Props = Readonly<{
   placeholderClassName?: string
   titleClassName?: string
   required?: boolean
-}>
+}
 
-const Editor: FC<Props> = ({
+const Editor = ({
   className,
   headerClassName,
   instanceId,
@@ -109,9 +110,11 @@ const Editor: FC<Props> = ({
   titleClassName,
   editorContainerClassName,
   required,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const { eventEmitter } = useEventEmitterContextContext()
+  const titleId = useId()
+  const registerPromptFlush = useStore((s) => s.registerPromptFlush)
   const controlPromptEditorRerenderKey = useStore((s) => s.controlPromptEditorRerenderKey)
 
   const isShowHistory = !isChatModel && isChatApp
@@ -121,13 +124,15 @@ const Editor: FC<Props> = ({
     ref,
     isInNode: true,
   })
-  const [isCopied, setIsCopied] = React.useState(false)
+  const [isCopied, setIsCopied] = useState(false)
   const handleCopy = useCallback(() => {
     copy(value)
     setIsCopied(true)
   }, [value])
 
-  const [isFocus, { setTrue: setFocus, setFalse: setBlur }] = useBoolean(false)
+  const [isFocus, setIsFocus] = useState(false)
+  const setFocus = useCallback(() => setIsFocus(true), [])
+  const setBlur = useCallback(() => setIsFocus(false), [])
 
   const handleInsertVariable = () => {
     setFocus()
@@ -136,6 +141,7 @@ const Editor: FC<Props> = ({
 
   const getVarType = useWorkflowVariableType()
   const resourceKind = useAtomValue(editorResourceKindAtom)
+  const collaborationEnabled = useAtomValue(editorCollaborationEnabledAtom)
   const setShowInputFieldPanel = useStore((s) => s.setShowInputFieldPanel)
 
   return (
@@ -160,9 +166,10 @@ const Editor: FC<Props> = ({
             containerClassName,
           )}
         >
-          <div className={cn('flex items-center justify-between pt-1 pr-2 pl-3', headerClassName)}>
+          <div className={cn('flex items-center justify-between ps-3 pe-2 pt-1', headerClassName)}>
             <div className="flex gap-2">
               <div
+                id={titleId}
                 className={cn(
                   'text-xs/4 font-semibold text-text-secondary uppercase',
                   titleClassName,
@@ -207,7 +214,7 @@ const Editor: FC<Props> = ({
                 <PromptGeneratorBtn
                   nodeId={nodeId!}
                   editorId={editorId}
-                  className="ml-1.25"
+                  className="ms-1.25"
                   onGenerated={onGenerated}
                   modelConfig={modelConfig}
                   currentPrompt={value}
@@ -244,14 +251,12 @@ const Editor: FC<Props> = ({
                       <PopoverContent className="px-3 py-2 system-xs-regular text-text-tertiary">
                         <div>
                           <div>{t(($) => $['common.enableJinja'], { ns: 'workflow' })}</div>
-                          <a
-                            className="text-text-accent hover:underline"
+                          <TextLink
                             target="_blank"
-                            rel="noopener noreferrer"
                             href="https://jinja.palletsprojects.com/en/2.10.x/"
                           >
                             {t(($) => $['common.learnMore'], { ns: 'workflow' })}
-                          </a>
+                          </TextLink>
                         </div>
                       </PopoverContent>
                     </Popover>
@@ -289,7 +294,7 @@ const Editor: FC<Props> = ({
                     aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
                     onClick={onRemove}
                   >
-                    <RiDeleteBinLine aria-hidden="true" className="size-4" />
+                    <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                   </IconButton>
                 )}
                 {!isCopied ? (
@@ -324,6 +329,7 @@ const Editor: FC<Props> = ({
               >
                 <PromptEditor
                   key={controlPromptEditorRerenderKey}
+                  aria-labelledby={titleId}
                   placeholder={placeholder}
                   placeholderClassName={placeholderClassName}
                   instanceId={instanceId}
@@ -331,6 +337,8 @@ const Editor: FC<Props> = ({
                   className={cn('min-h-14', inputClassName)}
                   style={isExpand ? { height: editorExpandHeight - 5 } : {}}
                   value={value}
+                  batchChanges={collaborationEnabled}
+                  registerPromptFlush={registerPromptFlush}
                   contextBlock={{
                     show: justVar ? false : isShowContext,
                     selectable: !hasSetBlockStatus?.context,
@@ -412,4 +420,4 @@ const Editor: FC<Props> = ({
     </Wrap>
   )
 }
-export default React.memo(Editor)
+export default memo(Editor)

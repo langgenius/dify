@@ -68,18 +68,30 @@ it('submits only the visible form using its token and action', async () => {
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith('token', { inputs: {}, action: 'approve' })
 })
 
+function renderGuidance(node?: Node<HumanInputNodeType>) {
+  render(
+    <HumanInputFormList
+      humanInputFormDataList={[createForm()]}
+      getHumanInputNodeData={() => node}
+    />,
+  )
+}
+
 it.each([
-  { name: 'missing node', node: undefined, email: false, emailDebug: false, debug: false },
-  {
-    name: 'no delivery methods',
-    node: createNode([]),
-    email: false,
-    emailDebug: false,
-    debug: false,
-  },
-  {
-    name: 'web and debug email',
-    node: createNode([
+  { name: 'missing node', node: undefined },
+  { name: 'no delivery methods', node: createNode([]) },
+])('shows no delivery guidance for $name', ({ node }) => {
+  renderGuidance(node)
+  expect(screen.queryByText('workflow.common.humanInputEmailTip')).not.toBeInTheDocument()
+  expect(
+    screen.queryByText(/workflow.common.humanInputEmailTipInDebugMode/),
+  ).not.toBeInTheDocument()
+  expect(screen.queryByText('workflow.common.humanInputWebappTip')).not.toBeInTheDocument()
+})
+
+it('shows debug email guidance for web and debug email delivery', () => {
+  renderGuidance(
+    createNode([
       { id: 'web', type: DeliveryMethodType.WebApp, enabled: true },
       {
         id: 'mail',
@@ -93,34 +105,22 @@ it.each([
         },
       },
     ]),
-    email: true,
-    emailDebug: true,
-    debug: false,
-  },
-  {
-    name: 'disabled delivery',
-    node: createNode([
+  )
+  expect(screen.queryByText('workflow.common.humanInputEmailTip')).not.toBeInTheDocument()
+  expect(screen.getByText(/workflow.common.humanInputEmailTipInDebugMode/)).toBeInTheDocument()
+  expect(screen.queryByText('workflow.common.humanInputWebappTip')).not.toBeInTheDocument()
+})
+
+it('shows webapp guidance when all delivery methods are disabled', () => {
+  renderGuidance(
+    createNode([
       { id: 'web', type: DeliveryMethodType.WebApp, enabled: false },
       { id: 'mail', type: DeliveryMethodType.Email, enabled: false },
     ]),
-    email: false,
-    emailDebug: false,
-    debug: true,
-  },
-])('derives form guidance for $name', ({ node, email, emailDebug, debug }) => {
-  render(
-    <HumanInputFormList
-      humanInputFormDataList={[createForm()]}
-      getHumanInputNodeData={() => node}
-    />,
   )
-  const emailTip = screen.queryByText('workflow.common.humanInputEmailTip')
-  const emailDebugTip = screen.queryByText(/workflow.common.humanInputEmailTipInDebugMode/)
-  const webappTip = screen.queryByText('workflow.common.humanInputWebappTip')
-  if (email && !emailDebug) expect(emailTip).toBeInTheDocument()
-  else expect(emailTip).not.toBeInTheDocument()
-  if (email && emailDebug) expect(emailDebugTip).toBeInTheDocument()
-  else expect(emailDebugTip).not.toBeInTheDocument()
-  if (debug) expect(webappTip).toBeInTheDocument()
-  else expect(webappTip).not.toBeInTheDocument()
+  expect(screen.queryByText('workflow.common.humanInputEmailTip')).not.toBeInTheDocument()
+  expect(
+    screen.queryByText(/workflow.common.humanInputEmailTipInDebugMode/),
+  ).not.toBeInTheDocument()
+  expect(screen.getByText('workflow.common.humanInputWebappTip')).toBeInTheDocument()
 })
