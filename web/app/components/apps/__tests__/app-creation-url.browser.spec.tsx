@@ -387,7 +387,7 @@ it('honors the Cloud app quota inside the original form', async () => {
   })
   const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
   await blank.getByRole('textbox', { name: 'App name' }).fill('Quota test')
-  await expect.element(blank.getByRole('meter', { name: 'Build Apps' })).toBeVisible()
+  await expect.element(blank.getByRole('meter', { name: 'Apps' })).toBeVisible()
   await expect.element(blank.getByRole('button', { name: /^Create\b/ })).toBeDisabled()
   expect(api.create).not.toHaveBeenCalled()
 })

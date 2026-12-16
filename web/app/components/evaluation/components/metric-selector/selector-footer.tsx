@@ -67,7 +67,7 @@ const SelectorFooter = ({
             prefetch={false}
             className={buttonVariants({
               variant: 'secondary-accent',
-              size: 'small',
+              size: 'sm',
               className: 'ms-auto shrink-0',
             })}
           >

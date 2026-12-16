@@ -396,7 +396,7 @@ const MessageTemplateSession = ({
               {configured.isError && (
                 <div role="alert" className="mt-1 system-xs-regular text-text-destructive">
                   {t(($) => $['imPlatform.loadError.title'], { ns: 'contacts' })}
-                  <Button size="small" onClick={() => void configured.refetch()}>
+                  <Button size="sm" onClick={() => void configured.refetch()}>
                     {t(($) => $['operation.retry'], { ns: 'common' })}
                   </Button>
                 </div>

@@ -1,8 +1,8 @@
 from collections.abc import Callable, Iterator
 from types import SimpleNamespace
-from typing import TypedDict, Unpack
 
 import httpx
+from pydantic import JsonValue
 from pytest_mock import MockerFixture
 
 from core.datasource.entities.datasource_entities import (
@@ -12,13 +12,14 @@ from core.datasource.entities.datasource_entities import (
     OnlineDriveDownloadFileRequest,
     OnlineDriveDownloadMessage,
 )
-from core.plugin.entities.plugin_daemon import PluginDatasourceProviderEntity
-from core.plugin.impl import base as plugin_client_module
-from core.plugin.impl.datasource import (
-    PluginDatasourceListPayload,
-    PluginDatasourceManager,
-    PluginDatasourceSinglePayload,
+from core.plugin.entities.plugin_daemon import (
+    PluginDaemonRawResponse,
+    PluginDatasourceProviderEntity,
+    as_plugin_daemon_json_array,
+    as_plugin_daemon_json_object,
 )
+from core.plugin.impl import base as plugin_client_module
+from core.plugin.impl.datasource import PluginDatasourceManager
 from core.schemas.resolver import SchemaType
 from tests.helpers.unit.core.datasource.factories import (
     datasource_entity,
@@ -27,49 +28,39 @@ from tests.helpers.unit.core.datasource.factories import (
     provider_entity as datasource_provider_entity,
 )
 
-
-class PluginDatasourceListRequestKwargs(TypedDict):
-    """Keyword arguments accepted by a mocked list request helper."""
-
-    transformer: Callable[[dict[str, object]], PluginDatasourceListPayload]
-
-
-class PluginDatasourceSingleRequestKwargs(TypedDict):
-    """Keyword arguments accepted by a mocked single-provider request helper."""
-
-    transformer: Callable[[dict[str, object]], PluginDatasourceSinglePayload]
+_Transformer = Callable[[PluginDaemonRawResponse], PluginDaemonRawResponse]
 
 
 class _DatasourceProviderListRequesterFake:
-    """Apply the production response transformer to a canned daemon payload."""
+    """Apply the production response transformer to a canned daemon envelope."""
 
-    def __init__(self, response: dict[str, object]) -> None:
-        """Inputs: ``response`` is daemon JSON accepted by the list transformer.
-        Preconditions: The test supplies a supported payload shape.
-        Result/effects: Stores the response and empty call records; no entities are fabricated.
+    def __init__(self, response: PluginDaemonRawResponse) -> None:
+        """Inputs: ``response`` is daemon envelope accepted by the list transformer.
+        Preconditions: The test supplies a validated ``PluginDaemonRawResponse``.
+        Result/effects: Stores the envelope and call records; no entities are fabricated.
         Failure: Transformer/Pydantic errors propagate when the fake is called.
         """
         self.response = response
         self.tenant_ids: list[str] = []
-        self.transformed_payloads: list[PluginDatasourceListPayload] = []
+        self.transformed_payloads: list[PluginDaemonRawResponse] = []
 
     def request(
         self,
         *,
         tenant_id: str,
-        transformer: Callable[[dict[str, object]], PluginDatasourceListPayload],
+        transformer: _Transformer,
     ) -> list[PluginDatasourceProviderEntity]:
-        """Inputs: Tenant scope and the raw-response transformer.
-        Preconditions: Transformer accepts the stored JSON and yields complete records.
-        Result/effects: Records calls/payloads; sparse records are never fabricated as entities.
+        """Inputs: Tenant scope and the raw-envelope transformer.
+        Preconditions: Transformer accepts the stored envelope and yields complete records.
+        Result/effects: Records calls/envelopes; sparse records are never fabricated as entities.
         Failure: Transformer and entity-validation errors propagate.
         """
         self.tenant_ids.append(tenant_id)
-        transformed = transformer(self.response)
+        transformed = transformer(self.response.model_copy(deep=True))
         self.transformed_payloads.append(transformed)
         return [
-            PluginDatasourceProviderEntity.model_validate(provider.model_dump(mode="json"))
-            for provider in transformed.data or []
+            PluginDatasourceProviderEntity.model_validate(provider)
+            for provider in as_plugin_daemon_json_array(transformed.data)
         ]
 
 
@@ -99,6 +90,10 @@ def _plugin_icon_url(tenant_id: str, filename: str) -> str:
     return f"https://icons.example/{tenant_id}/{filename}"
 
 
+def _raw_response(data: JsonValue) -> PluginDaemonRawResponse:
+    return PluginDaemonRawResponse(code=0, message="", data=data)
+
+
 def _datasource_provider(name: str = "provider") -> SimpleNamespace:
     return SimpleNamespace(
         plugin_id="org/plugin",
@@ -116,27 +111,27 @@ class TestPluginDatasourceManager:
         mocker.patch("core.plugin.impl.datasource.resolve_dify_schema_refs", return_value={"resolved": True})
 
         def fake_request(
-            method: str, path: str, type_: object, **kwargs: Unpack[PluginDatasourceListRequestKwargs]
+            method: str, path: str, type_: object, *, transformer: _Transformer, **kwargs: object
         ) -> list[PluginDatasourceProviderEntity]:
-            transformer = kwargs["transformer"]
-            transformed = transformer(
-                {
-                    "data": [
-                        {
-                            "declaration": {
-                                "identity": {"name": "remote"},
-                                "datasources": [{"identity": {"provider": "old"}, "output_schema": {"$ref": "#/doc"}}],
-                            }
+            payload = _raw_response(
+                [
+                    {
+                        "declaration": {
+                            "identity": {"name": "remote"},
+                            "datasources": [{"identity": {"provider": "old"}, "output_schema": {"$ref": "#/doc"}}],
                         }
-                    ]
-                }
+                    }
+                ]
             )
-            assert transformed.data is not None
-            declaration = transformed.data[0].declaration
-            assert declaration is not None
-            datasources = declaration.datasources
-            assert datasources is not None
-            assert datasources[0].output_schema == {"resolved": True}
+            transformed = transformer(payload)
+            assert transformed.data == [
+                {
+                    "declaration": {
+                        "identity": {"name": "remote"},
+                        "datasources": [{"identity": {"provider": "remote"}, "output_schema": {"resolved": True}}],
+                    }
+                }
+            ]
             return [provider]
 
         request_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response", side_effect=fake_request)
@@ -156,21 +151,27 @@ class TestPluginDatasourceManager:
         mocker.patch("core.plugin.impl.datasource.resolve_dify_schema_refs", return_value={"resolved": True})
 
         def fake_request(
-            method: str, path: str, type_: object, **kwargs: Unpack[PluginDatasourceListRequestKwargs]
+            method: str, path: str, type_: object, *, transformer: _Transformer, **kwargs: object
         ) -> list[PluginDatasourceProviderEntity]:
-            transformer = kwargs["transformer"]
-            transformer(
-                {
-                    "data": [
-                        {
-                            "declaration": {
-                                "identity": {"name": "remote"},
-                                "datasources": [{"identity": {"provider": "old"}, "output_schema": {"$ref": "#/doc"}}],
-                            }
+            payload = _raw_response(
+                [
+                    {
+                        "declaration": {
+                            "identity": {"name": "remote"},
+                            "datasources": [{"identity": {"provider": "old"}, "output_schema": {"$ref": "#/doc"}}],
                         }
-                    ]
-                }
+                    }
+                ]
             )
+            transformed = transformer(payload)
+            assert transformed.data == [
+                {
+                    "declaration": {
+                        "identity": {"name": "remote"},
+                        "datasources": [{"identity": {"provider": "remote"}, "output_schema": {"resolved": True}}],
+                    }
+                }
+            ]
             return [provider]
 
         request_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response", side_effect=fake_request)
@@ -244,7 +245,7 @@ class TestPluginDatasourceManager:
 
         provider = _plugin_datasource_provider("remote")
         provider.declaration.datasources[0].output_schema = {"$ref": "#/x"}
-        response: dict[str, object] = {"data": [provider.model_dump(mode="json")]}
+        response = _raw_response([provider.model_dump(mode="json")])
         requester = _DatasourceProviderListRequesterFake(response)
         manager = PluginDatasourceManager(
             get_plugin_icon_url=get_plugin_icon_url,
@@ -269,12 +270,12 @@ class TestPluginDatasourceManager:
 
     def test_list_payload_transformer_normalizes_sparse_optional_fields(self) -> None:
         """Inputs: Daemon list entries omit declarations, identities, and output schemas.
-        Preconditions: The response matches the permissive payload model.
+        Preconditions: The response matches ``PluginDaemonRawResponse``.
         Result/effects: Asserts normalized ``.data`` directly; no entity or network call occurs.
-        Failure: Pydantic validation and schema-resolution errors fail the test.
+        Failure: Validation and schema-resolution errors fail the test.
         """
-        response: dict[str, object] = {
-            "data": [
+        response = _raw_response(
+            [
                 {},
                 {"declaration": {}},
                 {"declaration": {"identity": {}, "datasources": [{"identity": {"provider": "old"}}]}},
@@ -285,28 +286,22 @@ class TestPluginDatasourceManager:
                     }
                 },
             ]
-        }
+        )
         manager = PluginDatasourceManager()
 
         normalized = manager._transform_datasource_provider_list_response(response)
 
-        providers = normalized.data
-        assert providers is not None
-        assert providers[0].declaration is None
-        missing_identity = providers[1].declaration
-        assert missing_identity is not None
-        assert missing_identity.identity is None
-        assert missing_identity.datasources is None
-        unnamed = providers[2].declaration
-        assert unnamed is not None
-        assert unnamed.datasources is not None
-        assert unnamed.datasources[0].identity.provider is None
-        assert "output_schema" not in unnamed.datasources[0].model_fields_set
-        named = providers[3].declaration
-        assert named is not None
-        assert named.datasources is not None
-        assert named.datasources[0].identity.provider == "remote"
-        assert "output_schema" not in named.datasources[0].model_fields_set
+        assert normalized.data == [
+            {},
+            {"declaration": {}},
+            {"declaration": {"identity": {}, "datasources": [{"identity": {"provider": None}}]}},
+            {
+                "declaration": {
+                    "identity": {"name": "remote"},
+                    "datasources": [{"identity": {"provider": "remote"}}],
+                }
+            },
+        ]
 
     def test_default_schema_ref_resolver_resolves_builtin_schema(self) -> None:
         """Inputs: Daemon payload with a truthy Q&A ``$ref``.
@@ -315,8 +310,8 @@ class TestPluginDatasourceManager:
         Failure: Validation and resolver errors fail the test.
         """
         manager = PluginDatasourceManager()
-        response: dict[str, object] = {
-            "data": [
+        response = _raw_response(
+            [
                 {
                     "declaration": {
                         "identity": {"name": "remote"},
@@ -329,22 +324,18 @@ class TestPluginDatasourceManager:
                     }
                 }
             ]
-        }
+        )
 
         normalized = manager._transform_datasource_provider_list_response(response)
 
-        providers = normalized.data
-        assert providers is not None
-        declaration = providers[0].declaration
-        assert declaration is not None
-        assert declaration.datasources is not None
-        output_schema = declaration.datasources[0].output_schema
-        assert isinstance(output_schema, dict)
+        providers = as_plugin_daemon_json_array(normalized.data)
+        declaration = as_plugin_daemon_json_object(as_plugin_daemon_json_object(providers[0]).get("declaration"))
+        datasources = as_plugin_daemon_json_array(declaration.get("datasources"))
+        output_schema = as_plugin_daemon_json_object(as_plugin_daemon_json_object(datasources[0]).get("output_schema"))
         assert "$ref" not in output_schema
         assert output_schema["type"] == "object"
         assert output_schema["title"] == "Q&A Structure"
-        properties = output_schema["properties"]
-        assert isinstance(properties, dict)
+        properties = as_plugin_daemon_json_object(output_schema.get("properties"))
         assert "qa_chunks" in properties
 
     def test_list_and_installed_provider_paths_use_custom_icon_resolver(self, mocker: MockerFixture) -> None:
@@ -395,15 +386,16 @@ class TestPluginDatasourceManager:
         manager = PluginDatasourceManager()
         resolver = mocker.patch("core.plugin.impl.datasource.resolve_dify_schema_refs")
         remote = _datasource_provider("provider")
-        seen: list[PluginDatasourceSinglePayload] = []
+        seen: list[PluginDaemonRawResponse] = []
 
         def fake_request(
-            method: str, path: str, type_: object, **kwargs: Unpack[PluginDatasourceSingleRequestKwargs]
+            method: str, path: str, type_: object, *, transformer: _Transformer, **kwargs: object
         ) -> SimpleNamespace:
-            transformer = kwargs["transformer"]
-            seen.append(transformer({}))
-            seen.append(transformer({"data": {}}))
-            seen.append(transformer({"data": {"declaration": {"datasources": [{"identity": {"provider": "old"}}]}}}))
+            seen.append(transformer(_raw_response(None)))
+            seen.append(transformer(_raw_response({})))
+            seen.append(
+                transformer(_raw_response({"declaration": {"datasources": [{"identity": {"provider": "old"}}]}}))
+            )
             return remote
 
         mocker.patch.object(manager, "_request_with_plugin_daemon_response", side_effect=fake_request)
@@ -411,14 +403,8 @@ class TestPluginDatasourceManager:
         manager.fetch_datasource_provider("tenant-1", "org/plugin/provider")
 
         assert seen[0].data is None
-        assert seen[1].data is not None
-        assert seen[1].data.declaration is None
-        populated = seen[2].data
-        assert populated is not None
-        declaration = populated.declaration
-        assert declaration is not None
-        assert declaration.datasources is not None
-        assert declaration.datasources[0].identity.provider == "provider"
+        assert seen[1].data == {}
+        assert seen[2].data == {"declaration": {"datasources": [{"identity": {"provider": "provider"}}]}}
         resolver.assert_not_called()
 
     def test_get_website_crawl_streaming(self, mocker: MockerFixture) -> None:

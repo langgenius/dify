@@ -216,7 +216,7 @@ function TestAgentSession({
                 <Button
                   key={example.id}
                   type="button"
-                  size="small"
+                  size="sm"
                   variant="secondary"
                   className="h-auto min-h-6 max-w-full py-1 whitespace-normal"
                   onClick={() => {
@@ -230,7 +230,7 @@ function TestAgentSession({
               {remaining > 0 && (
                 <Button
                   type="button"
-                  size="small"
+                  size="sm"
                   variant="ghost"
                   className="text-text-tertiary"
                   aria-expanded={showAllExamples}
@@ -277,7 +277,7 @@ function TestAgentSession({
                 form={formId}
                 type={isInProgress ? 'button' : 'submit'}
                 variant={isInProgress ? 'secondary' : 'primary'}
-                size={isInProgress ? 'medium' : 'large'}
+                size={isInProgress ? 'md' : 'lg'}
                 className={cn('w-full shrink-0 rounded-lg', isStopping && 'h-9 flex-row-reverse')}
                 loading={isStopping || testRun.isSubmitting}
                 disabled={isRunning ? !run.currentInvocationId : !isInProgress && !canRun}
@@ -327,7 +327,7 @@ function TestAgentSession({
             <Button
               type="button"
               variant="secondary"
-              size="small"
+              size="sm"
               onClick={() => {
                 resetRun()
                 taskRef.current?.focus()

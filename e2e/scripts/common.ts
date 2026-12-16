@@ -94,7 +94,7 @@ export const runCommand = async ({
 
   return await new Promise<RunCommandResult>((resolve, reject) => {
     childProcess.once('error', reject)
-    childProcess.once('exit', (code) => {
+    childProcess.once('close', (code) => {
       resolve({
         exitCode: code ?? 1,
         stdout,

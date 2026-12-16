@@ -44,6 +44,56 @@ function unlockAsync(path: string): Promise<void> {
   })
 }
 
+export type LockTiming = Readonly<{ staleMs: number; waitMs: number }>
+
+const FILE_LOCK_TIMING: LockTiming = { staleMs: LOCK_STALE_MS, waitMs: LOCK_WAIT_MS }
+
+async function acquireLock(filePath: string, lockPath: string, timing: LockTiming): Promise<void> {
+  await fsp.mkdir(dirname(filePath), { recursive: true, mode: DIR_PERM })
+  const platform = resolvePlatform()
+  const deadline = Date.now() + timing.waitMs
+  for (;;) {
+    try {
+      await lockAsync(lockPath, {
+        stale: timing.staleMs,
+        wait: Math.max(0, deadline - Date.now()),
+      })
+      return
+    } catch (err) {
+      const error = err as NodeJS.ErrnoException
+      if (error.code === 'EEXIST') throw new ConcurrentAccessError(filePath)
+      const remaining = deadline - Date.now()
+      // Windows can deny open while a deleted lock still has open handles.
+      // lockfile only waits on EEXIST; poll this specific case within the
+      // same acquisition budget, preserving permanent permission errors.
+      if (
+        platform.id() !== 'win32' ||
+        error.code !== 'EPERM' ||
+        error.syscall !== 'open' ||
+        error.path !== lockPath ||
+        remaining <= 0
+      )
+        throw err
+      await new Promise((resolve) => setTimeout(resolve, Math.min(LOCK_POLL_MS, remaining)))
+    }
+  }
+}
+
+/** Runs `body` while holding `${filePath}.lock`, shared with every difyctl process on this disk. */
+export async function withFileLock<R>(
+  filePath: string,
+  body: () => Promise<R>,
+  timing: LockTiming = FILE_LOCK_TIMING,
+): Promise<R> {
+  const lockPath = `${filePath}.lock`
+  await acquireLock(filePath, lockPath, timing)
+  try {
+    return await body()
+  } finally {
+    await unlockAsync(lockPath)
+  }
+}
+
 export const STORAGE_MODES = ['keychain', 'file'] as const
 export type StorageMode = (typeof STORAGE_MODES)[number]
 
@@ -63,7 +113,7 @@ export class YamlStore {
   }
 
   async read(): Promise<string | undefined> {
-    return this.withLock(() => this.load())
+    return withFileLock(this.filePath, () => this.load())
   }
 
   /**
@@ -72,7 +122,7 @@ export class YamlStore {
    * lock past LOCK_STALE_MS, and another process would then take it.
    */
   async update<T>(change: (content: string | undefined) => Change<T>): Promise<void> {
-    await this.withLock(async () => {
+    await withFileLock(this.filePath, async () => {
       const content = await this.load()
       const next = change(content)
       if (next === undefined) return
@@ -80,46 +130,6 @@ export class YamlStore {
       const dumped = dump(next, { lineWidth: -1, noRefs: true })
       if (dumped !== content) await this.replace(dumped)
     })
-  }
-
-  private async withLock<R>(body: () => Promise<R>): Promise<R> {
-    await this.lock()
-    try {
-      return await body()
-    } finally {
-      await unlockAsync(`${this.filePath}.lock`)
-    }
-  }
-
-  private async lock(): Promise<void> {
-    await fsp.mkdir(dirname(this.filePath), { recursive: true, mode: DIR_PERM })
-    const lockPath = `${this.filePath}.lock`
-    const deadline = Date.now() + LOCK_WAIT_MS
-    for (;;) {
-      try {
-        await lockAsync(lockPath, {
-          stale: LOCK_STALE_MS,
-          wait: Math.max(0, deadline - Date.now()),
-        })
-        return
-      } catch (err) {
-        const error = err as NodeJS.ErrnoException
-        if (error.code === 'EEXIST') throw new ConcurrentAccessError(this.filePath)
-        const remaining = deadline - Date.now()
-        // Windows can deny open while a deleted lock still has open handles.
-        // lockfile only waits on EEXIST; poll this specific case within the
-        // same acquisition budget, preserving permanent permission errors.
-        if (
-          this.platform.id() !== 'win32' ||
-          error.code !== 'EPERM' ||
-          error.syscall !== 'open' ||
-          error.path !== lockPath ||
-          remaining <= 0
-        )
-          throw err
-        await new Promise((resolve) => setTimeout(resolve, Math.min(LOCK_POLL_MS, remaining)))
-      }
-    }
   }
 
   private async load(): Promise<string | undefined> {

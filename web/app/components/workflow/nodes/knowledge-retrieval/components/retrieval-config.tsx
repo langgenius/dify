@@ -125,7 +125,7 @@ const RetrievalConfig = ({
         render={
           <Button
             variant="ghost"
-            size="small"
+            size="sm"
             disabled={readonly}
             className="data-popup-open:bg-components-button-ghost-bg-hover"
           >
