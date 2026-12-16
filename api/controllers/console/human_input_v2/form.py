@@ -62,7 +62,7 @@ class ConsoleHumanInputV2FormApi(Resource):
     @with_current_user
     @console_ns.doc(
         "get_console_human_input_v2_form",
-        description="Read a frozen v2 form using the current Account's Contact authorization.",
+        description="Read a frozen v2 form using a Contact or authorized workspace backstage grant.",
         responses={401: "Login required", 404: "Form not found", 409: "Already submitted", 410: "Expired"},
     )
     @console_ns.response(200, "Form retrieved", console_ns.models[ConsoleHumanInputV2FormDefinitionResponse.__name__])
@@ -71,6 +71,7 @@ class ConsoleHumanInputV2FormApi(Resource):
         try:
             form = service.get_console_form(
                 account_id=AccountId(current_user.id),
+                active_tenant_id=current_user.current_tenant_id,
                 form_token=form_token,
                 ip_address=extract_remote_ip(request) or None,
             )
@@ -102,6 +103,7 @@ class ConsoleHumanInputV2FormApi(Resource):
         try:
             service.submit_console_form(
                 account_id=AccountId(current_user.id),
+                active_tenant_id=current_user.current_tenant_id,
                 form_token=form_token,
                 action=payload.action,
                 inputs=payload.inputs,

@@ -59,6 +59,7 @@ from repositories.human_input_v2.email_channel.ports import EmailProviderOperati
 from repositories.human_input_v2.form_repository import Form
 from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus
 from repositories.human_input_v2.recipient_repository import (
+    BackstageRecipientSubject,
     ContactRecipientSubject,
     EmailRecipientSubject,
     EndUserRecipientSubject,
@@ -365,6 +366,9 @@ class HumanInputDeliveryService:
         targets: list[_DeliveryTarget] = []
         auth_type = SubmissionAuthType.EMAIL_OTP
         match recipient.subject:
+            case BackstageRecipientSubject():
+                # Console discovery is local; never send a notification for this grant.
+                return None
             case ContactRecipientSubject(contact_id):
                 contact = contacts.get(contact_id)
                 if contact is None:

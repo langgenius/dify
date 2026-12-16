@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from repositories.human_input_v2.form_repository import Form
 from services.enterprise.base import EnterpriseRequest
 from services.errors.enterprise import EnterpriseAPINotFoundError
+from services.human_input_v2.run_gateway import HumanInputRunStoppedError
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,8 @@ class EnterpriseHumanInputRunGateway:
             state = PauseState.model_validate(EnterpriseRequest.send_request("GET", self._path(form) + "/pause-state"))
         except EnterpriseAPINotFoundError:
             return False
+        if state.state == "stopped":
+            raise HumanInputRunStoppedError
         return state.state == "paused" and state.has_checkpoint
 
     def request_resume(self, form: Form) -> None:

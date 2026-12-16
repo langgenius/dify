@@ -24,14 +24,16 @@ from core.db.session_factory import session_factory
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
-from factories.human_input_v2_form_presentation import build_form_presentation
+from factories.human_input_v2_form_presentation import build_form_presentation, build_service_api_form_presentation
 from fields.base import ResponseModel
+from fields.human_input_v2 import build_service_api_form_definition
 from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from services.enterprise.human_input_service import (
     AppDeployHumanInputService,
     PreparePayload,
+    load_replay_deliveries,
     project_prepared,
     resolve_service_api_end_user_id,
 )
@@ -142,38 +144,52 @@ class PrepareHumanInputForm(Resource):
 class ListHumanInputForms(Resource):
     @enterprise_inner_api_only
     def get(self, app_id: str, workflow_run_id: str):
-        """Replay persisted form events with only the original initiator grant."""
+        """Replay Enterprise forms; v1 visibility survives submission, never the grant."""
         _require_enterprise()
         tenant_id = _tenant_id(app_id)
         with session_factory.create_session() as session:
-            forms = SQLAlchemyFormRepository(session, tenant_id, app_id).get_run_forms(workflow_run_id)
+            forms = [
+                form
+                for form in SQLAlchemyFormRepository(session, tenant_id, app_id).get_run_forms(workflow_run_id)
+                if form.run_gateway == "enterprise"
+            ]
+        by_form = load_replay_deliveries(tenant_id, forms)
         data = []
         for form in forms:
-            if form.run_gateway == "enterprise":
-                # Existing-form reentry reads only; node_data and variables are
-                # not required to recover the frozen form's initiator token.
-                prepared = recover_initiator_prepared_form(form=form, session_factory=session_factory.create_session)
-                projection = project_prepared(prepared)
-                node_id = form.owner_ref["node_id"] if form.owner_ref else ""
-                content = _restore_v2_content(prepared, workflow_run_id=workflow_run_id, node_id=node_id)
-                assert content.form_definition is not None
-                content = content.model_copy(
-                    update={
-                        "form_definition": content.form_definition.model_copy(
-                            update={"form_version": form.form_version}
-                        )
-                    }
-                )
-                data.append(
-                    {
-                        "form_id": form.id,
-                        "node_id": form.owner_ref["node_id"] if form.owner_ref else "",
-                        "status": form.status.value,
-                        "form_version": form.form_version,
-                        "event": projection["event"],
-                        "extra_content": content.model_dump(mode="json"),
-                    }
-                )
+            deliveries = by_form.get(form.id, [])
+            prepared = recover_initiator_prepared_form(form=form, deliveries=deliveries)
+            projection = project_prepared(prepared, deliveries=deliveries)
+            node_id = form.owner_ref["node_id"] if form.owner_ref else ""
+            content = _restore_v2_content(prepared, workflow_run_id=workflow_run_id, node_id=node_id)
+            assert content.form_definition is not None
+            defaults = content.form_definition.resolved_default_values
+            visible = content.form_definition.display_in_ui
+            if form.form_version == "1":
+                defaults = build_service_api_form_presentation(form.resolved_form).resolved_default_values
+                if form.status == HumanInputFormStatus.SUBMITTED:
+                    # Only initiator deliveries are loaded for submitted forms.
+                    visible = content.form_definition.display_in_ui or bool(deliveries)
+            content = content.model_copy(
+                update={
+                    "form_definition": content.form_definition.model_copy(
+                        update={
+                            "form_version": form.form_version,
+                            "resolved_default_values": defaults,
+                            "display_in_ui": visible,
+                        }
+                    )
+                }
+            )
+            data.append(
+                {
+                    "form_id": form.id,
+                    "node_id": node_id,
+                    "status": form.status.value,
+                    "form_version": form.form_version,
+                    "event": projection["event"],
+                    "extra_content": content.model_dump(mode="json"),
+                }
+            )
         return {"data": data}
 
 
@@ -231,7 +247,7 @@ class GetHumanInputForm(Resource):
     @enterprise_inner_api_only
     @error_responses(FormSubmittedError, FormExpiredError, HumanInputV2AlreadySubmittedError, HumanInputV2ExpiredError)
     def get(self, app_id: str, form_token: str):
-        """Read the caller-specific public definition plus its original version."""
+        """Return an authorized public definition; only Web App needs the version discriminator."""
         _require_enterprise()
         try:
             query = FormQuery.model_validate(request.args.to_dict())
@@ -241,7 +257,9 @@ class GetHumanInputForm(Resource):
             _, _, form = _form_service(app_id, form_token, query)
         except HumanInputFormError as error:
             _raise_form_error(error, query, "2", app_id)
-        if form.form_version == "2" and query.caller == "web_app":
+        if query.caller == "service_api":
+            return build_service_api_form_definition(form).model_dump(mode="json")
+        if form.form_version == "2":
             return {
                 "form_version": "2",
                 "resolved_form": form.resolved_form.model_dump(mode="json"),

@@ -821,6 +821,15 @@ def test_initiator_delivery_lookup_is_scoped_to_form_and_tenant(delivery_engine:
         assert repo.get_initiator_delivery(tenant_id=_TENANT, form_id=_FORM) == delivery
         assert repo.get_initiator_delivery(tenant_id=TenantId(str(uuid4())), form_id=_FORM) is None
         assert repo.get_initiator_delivery(tenant_id=_TENANT, form_id=str(uuid4())) is None
+        assert repo.list_replay_deliveries(tenant_id=_TENANT, all_targets=[], initiator_only=[_FORM]) == {
+            _FORM: [delivery]
+        }
+        assert repo.list_replay_deliveries(tenant_id=_TENANT, all_targets=[_FORM], initiator_only=[]) == {
+            _FORM: list(repo.list_deliveries(tenant_id=_TENANT, form_id=_FORM))
+        }
+        foreign = TenantId(str(uuid4()))
+        assert repo.list_replay_deliveries(tenant_id=foreign, all_targets=[_FORM], initiator_only=[]) == {}
+        assert repo.list_replay_deliveries(tenant_id=foreign, all_targets=[], initiator_only=[_FORM]) == {}
 
 
 @pytest.mark.parametrize("same_recipient", [False, True])
@@ -849,3 +858,7 @@ def test_initiator_delivery_lookup_rejects_multiple_entries_for_the_form(
             )
     with Session(delivery_engine) as session, pytest.raises(MultipleResultsFound):
         SQLAlchemyDeliveryRepository(session).get_initiator_delivery(tenant_id=_TENANT, form_id=_FORM)
+    with Session(delivery_engine) as session, pytest.raises(MultipleResultsFound):
+        SQLAlchemyDeliveryRepository(session).list_replay_deliveries(
+            tenant_id=_TENANT, all_targets=[_FORM], initiator_only=[]
+        )

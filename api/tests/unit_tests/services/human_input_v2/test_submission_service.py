@@ -33,6 +33,7 @@ from services.human_input_v2.email_otp_service import EmailOtpError
 from services.human_input_v2.form_service import AccountInitiator
 from services.human_input_v2.submission_service import (
     HumanInputFormError,
+    HumanInputFormErrorCode,
     HumanInputSubmissionService,
     IMFormActor,
     ServiceAPIFormActor,
@@ -231,6 +232,27 @@ def _assert_delivery_attribution(
             assert (
                 SQLAlchemyFormRepository(session, original.tenant_id, stored.app_id).get_form_by_id(form_id) == accepted
             )
+
+
+def test_console_form_disappears_after_app_lookup(
+    context: Context,
+    console_approval: tuple[str, str],
+    submission_service: HumanInputSubmissionService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A valid delivery whose form disappears between reads must yield an opaque rejection."""
+    form_id, token = console_approval
+    initiator = context.execution.initiator
+    assert isinstance(initiator, AccountInitiator)
+
+    def missing_form(_repository: SQLAlchemyFormRepository, requested_id: str) -> None:
+        assert requested_id == form_id
+
+    monkeypatch.setattr(SQLAlchemyFormRepository, "get_form_by_id", missing_form)
+    with pytest.raises(HumanInputFormError) as exc:
+        submission_service.get_console_form(account_id=initiator.account_id, form_token=token)
+    assert exc.value.code == HumanInputFormErrorCode.NOT_FOUND
+    assert exc.value.form_id is None
 
 
 def test_console_submission_records_authenticated_delivery(
