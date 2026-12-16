@@ -176,6 +176,7 @@ export const webReactOverrides = [
       '**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     ],
     rules: {
+      'dify/no-focus-outline-transition': 'error',
       'dify/no-focus-ring': 'error',
       'dify/prefer-react-component': 'error',
     },

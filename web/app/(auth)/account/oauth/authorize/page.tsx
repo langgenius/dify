@@ -149,7 +149,7 @@ export default function OAuthAuthorize() {
         {isOAuthError && (
           <Button
             variant="secondary"
-            size="large"
+            size="lg"
             onClick={() => void refetchOAuthApp()}
             loading={isOAuthFetching}
           >
@@ -207,7 +207,7 @@ export default function OAuthAuthorize() {
               <div className="system-xs-regular text-text-tertiary">{userProfile.email}</div>
             </div>
           </div>
-          <Button variant="tertiary" size="small" onClick={onLoginSwitchClick}>
+          <Button variant="tertiary" size="sm" onClick={onLoginSwitchClick}>
             {t(($) => $.switchAccount, { ns: 'oauth' })}
           </Button>
         </div>
@@ -242,7 +242,7 @@ export default function OAuthAuthorize() {
             href={`/signin?redirect_url=${encodeURIComponent(
               buildReturnUrl('/account/oauth/authorize', `?${searchParams.toString()}`),
             )}`}
-            className={cn(buttonVariants({ variant: 'primary', size: 'large' }), 'w-full')}
+            className={cn(buttonVariants({ variant: 'primary', size: 'lg' }), 'w-full')}
           >
             {t(($) => $.login, { ns: 'oauth' })}
           </Link>
@@ -250,7 +250,7 @@ export default function OAuthAuthorize() {
           <>
             <Button
               variant="primary"
-              size="large"
+              size="lg"
               className="w-full"
               onClick={onAuthorize}
               disabled={!clientId || !redirectUri || isOAuthError}
@@ -258,7 +258,7 @@ export default function OAuthAuthorize() {
             >
               {t(($) => $.continue, { ns: 'oauth' })}
             </Button>
-            <Link href="/apps" className={cn(buttonVariants({ size: 'large' }), 'w-full')}>
+            <Link href="/apps" className={cn(buttonVariants({ size: 'lg' }), 'w-full')}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </Link>
           </>

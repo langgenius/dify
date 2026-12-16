@@ -54,12 +54,12 @@ export const DifyBuilderModelStatus = ({
       {!isLoading && (
         <div className="flex gap-2">
           {(isError || rejected) && (
-            <Button size="small" onClick={() => void retry()}>
+            <Button size="sm" onClick={() => void retry()}>
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           )}
           {!isError && canConfigure && (!hasAvailableModels || rejected) && (
-            <Button size="small" onClick={() => void setSettings('provider')}>
+            <Button size="sm" onClick={() => void setSettings('provider')}>
               {t(($) => $.configureModel, { ns: 'difyBuilder' })}
             </Button>
           )}

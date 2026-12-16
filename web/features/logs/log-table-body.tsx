@@ -65,7 +65,7 @@ function LogLoadError({ columns, onRetry }: { columns: number; onRetry: () => vo
       <td colSpan={columns}>
         <div className="sticky start-0 flex max-w-[100cqi] items-center justify-center gap-2 px-3 text-text-tertiary">
           <span role="alert">{t(($) => $.loadFailed)}</span>
-          <Button variant="secondary" size="small" onClick={onRetry}>
+          <Button variant="secondary" size="sm" onClick={onRetry}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         </div>

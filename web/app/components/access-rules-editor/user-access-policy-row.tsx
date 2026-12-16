@@ -124,7 +124,7 @@ function UserAccessPolicyRow({
               ns: 'permission',
               name: accountName,
             })}
-            size="small"
+            size="sm"
             disabled={isPolicySelectDisabled}
             className="max-w-50"
           >

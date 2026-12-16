@@ -4,10 +4,13 @@ import type { WorkflowRunInfo } from './workflow-tool-tracing-context'
 import type { NodeTracing } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { noop, useQuery } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { use, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
 import { consoleQuery } from '@/service/console'
+import { AgentInputTruncationContext } from './agent-input-truncation-context'
+
+const resolveUnknownNodeTitle = () => undefined
 
 export default function WorkflowToolTracing({
   node,
@@ -21,6 +24,7 @@ export default function WorkflowToolTracing({
   renderTracingPanel: (props: TracingPanelProps) => ReactNode
 }) {
   const { t } = useTranslation(['workflow', 'common'])
+  const resolveParentNodeTitle = use(AgentInputTruncationContext)
   const isActive = workflowRun.status === 'running' || workflowRun.status === 'paused'
   const { data, isPending, isError, refetch } = useQuery(
     consoleQuery.apps.byAppId.workflowRuns.byRunId.nodeExecutions.byNodeExecutionId.children.get.queryOptions(
@@ -70,8 +74,13 @@ export default function WorkflowToolTracing({
       {data && !data.data.length && (
         <div className="px-4 py-2 text-text-tertiary">{t(($) => $.noData, { ns: 'common' })}</div>
       )}
-      {/* The legacy renderer also types optional live-event fields as required. */}
-      {data && renderTracingPanel({ list: data.data as unknown as NodeTracing[] })}
+      {/* Child executions belong to a separate workflow graph with its own node IDs. */}
+      <AgentInputTruncationContext
+        value={resolveParentNodeTitle ? resolveUnknownNodeTitle : undefined}
+      >
+        {/* The legacy renderer also types optional live-event fields as required. */}
+        {data && renderTracingPanel({ list: data.data as unknown as NodeTracing[] })}
+      </AgentInputTruncationContext>
     </div>
   )
 }

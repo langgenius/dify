@@ -40,7 +40,7 @@ export function PopoverHeroDemo() {
           >
             API reference
           </a>
-          <PopoverClose render={<Button size="small" />}>Done</PopoverClose>
+          <PopoverClose render={<Button size="sm" />}>Done</PopoverClose>
         </div>
       </PopoverContent>
     </Popover>

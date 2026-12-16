@@ -150,12 +150,7 @@ export default function ResourceSelector({
 
     return (
       <div className="flex justify-center border-b border-divider-subtle p-2">
-        <Button
-          size="small"
-          variant="tertiary"
-          disabled={isFetchingNextPage}
-          onClick={fetchNextPage}
-        >
+        <Button size="sm" variant="tertiary" disabled={isFetchingNextPage} onClick={fetchNextPage}>
           {t(($) => $['resourceAccessToken.loadMore'], { ns: 'accountSettings' })}
         </Button>
       </div>

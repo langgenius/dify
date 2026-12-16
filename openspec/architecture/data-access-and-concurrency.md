@@ -391,12 +391,17 @@ against a deleted target fill the queue and the logs and block whatever waits be
 - `d8ec14027ed` fix(api): mark async workflow trigger log FAILED when dispatch raises (#42148)
   (#43009).
 - `a30dd002ee8` fix(agent): finalize run as failed when run_started cannot be appended (#43959).
+- `b33e8f0ddb1` fix: improve error handling for workflow execution (#37919) — a broken pipe
+  while publishing an intermediate event could stop consumption before a successful run saved
+  its answer and metadata (#41712).
 - `ccbc3786845` fix(knowledge-fs): settle revokes after deleted Spaces (#45692) — revokes queued
   before a delete were retried without end; they are now settled on local proof or on the typed
   remote code only.
 
 **Test case.** `api/tests/unit_tests/services/test_async_workflow_service.py` ›
 `test_serialization_failure_records_failed_log_and_refunds_quota`;
+`api/tests/unit_tests/tasks/app_generate/test_workflow_execute_task.py` ›
+`test_chatflow_saves_message_after_stream_publish_broken_pipe`;
 `api/tests/unit_tests/services/knowledge_fs/test_lifecycle_saga.py` ›
 `test_revoke_is_acknowledged_after_matching_space_deletion_without_remote_call`,
 `test_only_typed_remote_deletion_settles_revoke_while_local_delete_is_pending`.
