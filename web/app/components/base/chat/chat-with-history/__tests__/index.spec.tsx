@@ -2,11 +2,12 @@ import type { RefObject } from 'react'
 import type { ChatConfig } from '../../types'
 import type { InstalledApp } from '@/models/explore'
 import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import useBreakpoints, { MediaType } from '@/hooks/use-breakpoints'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useChatWithHistory } from '../hooks'
 import ChatWithHistory from '../index'
+import { renderChat as render } from './render-chat'
 
 // --- Mocks ---
 vi.mock('../hooks', () => ({
@@ -69,7 +70,7 @@ const defaultHookReturn: HookReturn = {
   appPinnedConversationData: { data: [] as ConversationItem[], has_more: false, limit: 20 } as AppConversationData,
   appConversationData: { data: [] as ConversationItem[], has_more: false, limit: 20 } as AppConversationData,
   appConversationDataLoading: false,
-  appChatListData: { data: [] as ConversationItem[], has_more: false, limit: 20 } as AppConversationData,
+  appChatListData: { tree: [] },
   appChatListDataLoading: false,
   appPrevChatTree: [],
   pinnedConversationList: [],
