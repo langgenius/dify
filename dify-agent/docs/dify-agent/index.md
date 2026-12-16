@@ -126,6 +126,15 @@ the runtime allows up to three seconds for the previous Call to finish.
 It reuses the original continuation key only after a definite refusal.
 Expired input requests are informational and cannot accept a supplement.
 
+Dify and temporary children can use `request_parent_input` with a question,
+`completed_work` and any partial artifacts. Use `deliver_agent_call_file` for
+actual file delivery. A reply to this question resumes the same Call. A
+timeout (30 seconds by default, 60 maximum) or an explicit refusal ends the
+child with the known work, missing input, artifacts and reason. It does not
+run a model to infer an answer. Declared output formats still apply.
+When the child has committed to this outcome, the Parent allows up to five
+seconds for the terminal result to arrive before closing the remaining work.
+
 When a Parent has delegated work, it checks for unseen questions before
 publishing a final answer. While it decides, prospective answer text and
 structured output stay private. Ordinary tool activity continues to stream.

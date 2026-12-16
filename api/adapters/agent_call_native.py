@@ -31,7 +31,7 @@ from adapters.agent_call_native_observability import (
 )
 from clients.agent_backend.client import AgentBackendRunClient
 from clients.agent_backend.errors import AgentBackendRequestBuildError
-from core.agent.workspace import AgentWorkspaceError, WorkspaceOwnerScope
+from core.agent.workspace import AgentWorkspaceError, AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from core.app.apps.agent_app.runtime_request_builder import (
     AgentAppRuntimeBuildContext,
     AgentAppRuntimeRequestBuilder,
@@ -48,6 +48,9 @@ from models.agent import (
     AgentKind,
     AgentScope,
     AgentStatus,
+    AgentWorkingResourceStatus,
+    AgentWorkspace,
+    AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
 )
 from models.agent_call import AgentCall, AgentCallContext, AgentCallParentRun
@@ -57,12 +60,14 @@ from models.model import App, AppMode, Conversation, Message
 from repositories.agent.agent_runtime_app import create_hidden_backing_app
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
+from repositories.agent_calls.repository import _root_parent
 from services.agent.workspace_service import AgentWorkspaceService
 from services.agent_call_targets.contracts import TargetState
 from services.agent_calls.contracts import (
     AgentCallError,
     DispatchInput,
     ParentNotActiveError,
+    ParentSurface,
     PrincipalKind,
     QueuedCall,
     TargetKind,
@@ -87,6 +92,47 @@ def _time(value: datetime) -> datetime:
 def _task(value: JsonValue) -> str:
     """Render only the explicit business input; no Parent memory, messages or implicit variables."""
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+
+def _retired_workflow_binding(session: Session, attempt: DispatchInput, conversation: Conversation) -> bool:
+    """Only a closed Workflow tree can discard a late snapshot from its own retired child workspace."""
+    if attempt.parent_closed_at is None:
+        return False
+    root = _root_parent(session, attempt.scope)
+    if (
+        root is None
+        or root.surface != ParentSurface.WORKFLOW
+        or root.closed_at is None
+        or root.workflow_run_id != attempt.scope.root_run_id
+        or root.parent_node_execution_id is None
+    ):
+        return False
+    owner = WorkspaceOwnerScope(
+        attempt.scope.tenant_id, conversation.app_id, AgentWorkspaceOwnerType.CONVERSATION, conversation.id
+    )
+    return (
+        session.scalar(
+            select(AgentWorkspaceBinding.id)
+            .join(AgentWorkspace, AgentWorkspace.id == AgentWorkspaceBinding.workspace_id)
+            .where(
+                AgentWorkspaceBinding.id == conversation.agent_workspace_binding_id,
+                AgentWorkspaceBinding.tenant_id == owner.tenant_id,
+                AgentWorkspaceBinding.app_id == owner.app_id,
+                AgentWorkspaceBinding.agent_id == attempt.permit.target.id,
+                AgentWorkspaceBinding.agent_config_version_id == attempt.permit.snapshot_id,
+                AgentWorkspaceBinding.agent_config_version_kind == AgentConfigVersionKind.SNAPSHOT,
+                AgentWorkspaceBinding.status == AgentWorkingResourceStatus.RETIRED,
+                AgentWorkspace.tenant_id == owner.tenant_id,
+                AgentWorkspace.app_id == owner.app_id,
+                AgentWorkspace.owner_type == owner.owner_type,
+                AgentWorkspace.owner_id == owner.owner_id,
+                AgentWorkspace.owner_scope_key == owner.owner_scope_key,
+                AgentWorkspace.status == AgentWorkingResourceStatus.RETIRED,
+            )
+            .with_for_update()
+        )
+        is not None
+    )
 
 
 @dataclass(frozen=True)
@@ -521,6 +567,11 @@ class NativeAgentCallAdapter:
                             binding_id=conversation.agent_workspace_binding_id,
                             session_snapshot=snapshot.model_dump_json(),
                         )
+                    except AgentWorkspaceNotFoundError as exc:
+                        # The active-binding lookup returned no row. Workflow cleanup may already
+                        # have retired this exact one-run workspace before the terminal was observed.
+                        if not _retired_workflow_binding(session, current, conversation):
+                            raise NativeObservationUnavailableError() from exc
                     except AgentWorkspaceError as exc:
                         raise NativeObservationUnavailableError() from exc
                 message = Message(

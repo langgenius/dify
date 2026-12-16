@@ -18,6 +18,7 @@ def upgrade() -> None:
     timestamp = sa.DateTime().with_variant(mysql.DATETIME(fsp=6), "mysql")
     op.add_column("agent_call_parent_runs", sa.Column("output_sealed_at", timestamp, nullable=True))
     op.add_column("agent_calls", sa.Column("input_closed_sequence", sa.Integer(), nullable=True))
+    op.add_column("agent_calls", sa.Column("input_closed_at", timestamp, nullable=True))
     op.add_column("agent_call_messages", sa.Column("question_seen_at", timestamp, nullable=True))
     op.add_column("agent_call_messages", sa.Column("question_sequence", sa.Integer(), nullable=True))
     op.add_column(
@@ -29,5 +30,6 @@ def downgrade() -> None:
     op.drop_column("agent_call_messages", "unavailable")
     op.drop_column("agent_call_messages", "question_sequence")
     op.drop_column("agent_call_messages", "question_seen_at")
+    op.drop_column("agent_calls", "input_closed_at")
     op.drop_column("agent_calls", "input_closed_sequence")
     op.drop_column("agent_call_parent_runs", "output_sealed_at")

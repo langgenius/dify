@@ -143,7 +143,10 @@ def _record_question(calls: AgentCallService, scope: ParentScope, args: NativeCh
     if args.completed_work:
         payload["completed_work"] = args.completed_work
     message = calls.append_child_message(scope, call_id, token, args.message_key, MessageKind.NEEDS_INPUT, payload)
-    if calls.read_supplements(scope, call_id, token, after_sequence=message.sequence).closed:
+    # An immediate "unavailable" reply closes input but must still reach the original waiting child.
+    if calls.read_supplements(
+        scope, call_id, token, after_sequence=message.sequence, question_sequence=message.sequence
+    ).closed:
         return {"kind": "closed"}
     result: dict[str, object] = {"kind": "accepted", "sequence": message.sequence}
     if output_format := calls.get_call(scope, call_id).output_format:

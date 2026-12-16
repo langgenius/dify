@@ -503,6 +503,7 @@ async def test_nested_child_gap_ends_without_reopening_its_own_parent_review():
         )
         result = await agent.run("work", deps=deps)
     assert json.loads(result.output)["reason"] == "parent_input_timeout"
+    assert json.loads(result.output)["completed_work"] == "No completed work was reported."
     assert [item["action"] for item in outer.requests] == ["pending"]
     assert child.requests[-1]["action"] == "expire_input" and child.requests[-1]["after_sequence"] == 6
 

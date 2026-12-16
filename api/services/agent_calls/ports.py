@@ -118,7 +118,15 @@ class AgentCallRepository(Protocol):
     def list_messages(self, scope: ParentScope, call_id: str) -> tuple[CallMessage, ...]: ...
     def read_events(self, scope: ParentScope, call_id: str, after_sequence: int, limit: int) -> CallEventPage: ...
     def read_supplements(
-        self, scope: ParentScope, call_id: str, dispatch_token: str, after_sequence: int, limit: int, now: datetime
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        after_sequence: int,
+        limit: int,
+        now: datetime,
+        *,
+        question_sequence: int | None = None,
     ) -> CallEventPage: ...
     def peek_delivery(self, scope: ParentScope, call_id: str, after_sequence: int, now: datetime) -> CallDelivery: ...
     def parent_delivery(

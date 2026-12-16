@@ -23,6 +23,7 @@ from services.agent_calls.contracts import (
     DeliveryKind,
     DispatchPermit,
     IdempotencyConflictError,
+    InvalidAgentCallError,
     InvalidCallStateError,
     MessageKind,
     OutputFormat,
@@ -498,13 +499,37 @@ def test_gap_during_final_request_requires_a_review_without_stale_answer(deliver
     payload = pending.questions[0].message.payload
     assert isinstance(payload, dict)
     assert payload["reply_available"] is False
-    assert calls.parent_delivery(scope, finalize=True).state == ParentDeliveryState.REVIEW
+    assert calls.parent_delivery(scope, finalize=True).state == ParentDeliveryState.SETTLING
     calls.finish_call(scope, cid, token, TerminalResult("missing", CallStatus.SUCCEEDED, "Missing batch"))
     assert calls.parent_delivery(scope, finalize=True).state == ParentDeliveryState.REVIEW
     gap = calls.parent_delivery(scope)
     assert not gap.questions
     assert gap.offers[0].result.output_data == "Missing batch"
     assert calls.parent_delivery(scope, finalize=True).state == ParentDeliveryState.SEALED
+
+
+@pytest.mark.parametrize("unavailable", [True, False])
+def test_child_with_no_answer_gets_one_bounded_settlement_window(delivery: _Delivery, unavailable: bool) -> None:
+    scope, calls = delivery.scope, delivery.service
+    child = delivery.running()
+    cid, token = child.receipt.call_id, child.permit.dispatch_token
+    delivery.question(child)
+    with pytest.raises(InvalidAgentCallError, match="empty_supplement"):
+        calls.append_supplement(scope, cid, "empty", "   ", question_sequence=1)
+    if unavailable:
+        calls.append_supplement(scope, cid, "refusal", "Only the user knows", question_sequence=1, unavailable=True)
+    else:
+        calls.expire_child_input(scope, cid, token, question_sequence=1, after_sequence=0)
+    seen = ((cid, 1),)
+    assert calls.parent_delivery(scope, seen_questions=seen, finalize=True).state == ParentDeliveryState.SETTLING
+    delivery.clock.now += timedelta(seconds=3)
+    if unavailable:
+        calls.append_supplement(scope, cid, "refusal", "Only the user knows", question_sequence=1, unavailable=True)
+    else:
+        calls.expire_child_input(scope, cid, token, question_sequence=1, after_sequence=0)
+    assert calls.parent_delivery(scope, seen_questions=seen, finalize=True).state == ParentDeliveryState.SETTLING
+    delivery.clock.now += timedelta(seconds=3)
+    assert calls.parent_delivery(scope, seen_questions=seen, finalize=True).state == ParentDeliveryState.SEALED
 
 
 def test_unseen_questions_paginate_and_foreign_receipts_never_confirm_them(delivery: _Delivery) -> None:

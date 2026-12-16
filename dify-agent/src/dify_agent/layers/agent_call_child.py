@@ -406,7 +406,7 @@ class Capability(AbstractCapability[Deps]):
         """Finish through the native output pipeline. The tool return also preserves the gap in session history."""
         self._closed = True
         output: dict[str, JsonValue] = {
-            "completed_work": question.completed_work.strip(),
+            "completed_work": question.completed_work.strip() or "No completed work was reported.",
             "missing_input": question.question.strip(),
             "artifacts": question.artifacts,
             "reason": reason,

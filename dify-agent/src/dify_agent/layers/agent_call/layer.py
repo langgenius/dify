@@ -43,6 +43,7 @@ from dify_agent.runtime.context import Deps
 _DELIVERY_PREFIX = "Agent Call update:\n"
 _MAX_OUTPUT_REVIEWS = 8
 _CONTINUE_GRACE_SECONDS = 3.0
+_FINALIZE_TIMEOUT_SECONDS = 7.0
 _DeliveryKey = tuple[str, str | int]
 
 
@@ -219,6 +220,7 @@ class Capability(AbstractCapability[Deps]):
         self._sequences: dict[str, int] = {}
         self._questions: set[tuple[str, int]] = set()
         self._seen_questions: set[tuple[str, int]] = set()
+        self._unanswered: set[tuple[str, int]] = set()
         self._unreported: set[tuple[str, int]] = set()
         self._expired: set[str] = set()
         self._reviews = 0
@@ -365,7 +367,9 @@ class Capability(AbstractCapability[Deps]):
                         if expected is not None and _delivery_key(part.content) == expected:
                             included.add(expected)
         questions = {(call_id, key) for call_id, key in included if isinstance(key, int)}
-        self._unreported.update(questions - self._seen_questions)
+        newly_seen = questions - self._seen_questions
+        self._unreported.update(newly_seen)
+        self._unanswered.update(newly_seen)
         self._seen_questions.update(questions)
         # A part dropped by another capability never reached the provider.
         self._questions.intersection_update(self._seen_questions)
@@ -412,7 +416,7 @@ class Capability(AbstractCapability[Deps]):
             if self._tool_deliveries:
                 reply = {"kind": "review"}
             else:
-                reply = await self._client(ctx.deps).request(AgentCallAction.TRY_FINALIZE, self._receipts())
+                reply = await self._finalize(ctx.deps)
                 self._unreported.clear()
             match reply.get("kind"):
                 case "sealed":
@@ -432,6 +436,24 @@ class Capability(AbstractCapability[Deps]):
         finally:
             if not sealed:
                 self.candidate.discard(ctx.messages, result.data.tool_name)
+
+    async def _finalize(self, deps: Deps) -> dict[str, JsonValue]:
+        """Let a child whose input just closed report its gap before closing the Parent.
+
+        Only an explicit settling response allows another check. Keep the same
+        receipts until the API decides and let cancellation or the run deadline win.
+        """
+        client = self._client(deps)
+        receipts = self._receipts()
+        try:
+            async with asyncio.timeout(_FINALIZE_TIMEOUT_SECONDS):
+                while True:
+                    reply = await client.request(AgentCallAction.TRY_FINALIZE, receipts)
+                    if reply.get("kind") != "settling":
+                        return reply
+                    await asyncio.sleep(0.25)
+        except TimeoutError as exc:
+            raise AgentCallClientError("agent_call_finalize_timeout", uncertain=True) from exc
 
     @override
     async def wrap_run(self, ctx: RunContext[Deps], *, handler: WrapRunHandler) -> AgentRunResult:
@@ -489,12 +511,16 @@ class Capability(AbstractCapability[Deps]):
         elif isinstance(arguments, _Supplement):
             if arguments.call_id in self._expired:
                 return {"kind": "input_expired", "call_id": arguments.call_id, "reply_available": False}
-            if (
-                arguments.question_sequence is None
-                and not arguments.unavailable
-                and not any(call_id == arguments.call_id for call_id, _ in self._seen_questions)
-            ):
-                body["proactive"] = True
+            if arguments.question_sequence is None:
+                # Pin implicit answers to the question the model actually saw.
+                # A new question may have arrived while it was generating these arguments.
+                unanswered = [sequence for call_id, sequence in self._unanswered if call_id == arguments.call_id]
+                if len(unanswered) == 1:
+                    body["question_sequence"] = unanswered[0]
+                elif unanswered or arguments.unavailable:
+                    return {"kind": "rejected", "reason": "question_sequence_required"}
+                else:
+                    body["proactive"] = True
         if action in {AgentCallAction.START, AgentCallAction.CONTINUE, AgentCallAction.SUPPLEMENT}:
             body["idempotency_key"] = _request_key(ctx, action)
         try:
@@ -508,6 +534,10 @@ class Capability(AbstractCapability[Deps]):
             raise
         if action in {AgentCallAction.START, AgentCallAction.CONTINUE} and reply.get("call_id"):
             self.candidate.has_calls = True
+        if isinstance(arguments, _Supplement) and reply.get("kind") == "accepted":
+            sequence = body.get("question_sequence")
+            if isinstance(sequence, int):
+                self._unanswered.discard((arguments.call_id, sequence))
         return cast(dict[str, JsonValue], _model_view(reply))
 
     async def _await_previous(

@@ -604,6 +604,16 @@ def test_native_question_expiry_returns_the_winning_decision(
         assert reply["question_sequence"] == 1
         assert reply.get("unavailable", False) == (outcome == "unavailable")
         assert reply["payload"] == ("A" if outcome == "answered" else "Unknown")
+    if outcome == "unavailable":
+        # The original response may have raced ahead of the child's acceptance receipt.
+        assert child("request_input", **question).get_json()["sequence"] == 1
+    if outcome != "answered":
+        for _ in range(2):
+            late = child("request_input", message_key="late", question="Should I guess?")
+            assert late.get_json() == {"kind": "closed"}
+        history = calls.list_messages(parent, call_id)
+        assert [item.message_key for item in history].count("late") == 1
+        assert all(item.sequence == 1 for item in calls.parent_delivery(parent).questions)
 
 
 def test_scoped_file_handoff_survives_retirement_and_borrowed_tickets_are_revoked(

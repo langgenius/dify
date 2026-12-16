@@ -38,6 +38,7 @@ from dify_agent.layers.dify_plugin import llm_layer
 from dify_agent.agent_stub.protocol import file_reference
 from dify_agent.protocol.schemas import (
     CreateRunRequest,
+    PydanticAIStreamRunEvent,
     RunComposition,
     RunFailedEvent,
     RunFailedEventData,
@@ -614,7 +615,10 @@ async def test_child_question_rejects_a_streamed_draft_and_revises_without_repla
     assert events[-1].data.output == ({"answer": "reviewed"} if structured else "reviewed")
     assert "discarded-draft" not in "".join(e.model_dump_json() for e in events)
     if not structured:
-        assert "".join(getattr(e, "agent_message_delta", "") or "" for e in events) == "reviewed"
+        assert (
+            "".join(e.agent_message_delta or "" for e in events if isinstance(e, PydanticAIStreamRunEvent))
+            == "reviewed"
+        )
 
 
 @pytest.mark.anyio

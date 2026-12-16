@@ -77,6 +77,7 @@ _KNOWN_TERMINAL = frozenset({CallStatus.SUCCEEDED, CallStatus.FAILED, CallStatus
 _ACTIVE = frozenset({CallStatus.QUEUED, CallStatus.DISPATCHING, CallStatus.RUNNING})
 _TEMPORARY_DATA = TypeAdapter(dict[str, JsonValue])
 _PARTIAL_EVENT_LIMIT = 20
+_GAP_SETTLE_WINDOW = timedelta(seconds=5)
 _EXTERNAL_TERMINAL = frozenset({"completed", "failed", "canceled", "rejected"})
 _EXTERNAL_REMOTE_STATES = _EXTERNAL_TERMINAL | {"submitted", "working", "input-required", "auth-required"}
 _EXTERNAL_BLOCKED_ACTIONS = ("authorization_required", "input_unavailable")
@@ -911,7 +912,27 @@ def _question_page(
         AgentCallMessage.tenant_id == scope.tenant_id,
         AgentCallMessage.kind == MessageKind.NEEDS_INPUT,
     )
-    base = select(AgentCallMessage, AgentCall).join(AgentCall, AgentCall.id == AgentCallMessage.call_id).where(*owned)
+    progress = aliased(AgentCallMessage)
+    partial = (
+        select(progress.payload)
+        .where(
+            progress.tenant_id == scope.tenant_id,
+            progress.call_id == AgentCallMessage.call_id,
+            progress.sequence < AgentCallMessage.sequence,
+            progress.kind == MessageKind.PROGRESS,
+            progress.message_key.startswith("external-progress:"),
+            AgentCall.target_kind == TargetKind.EXTERNAL,
+        )
+        .correlate(AgentCallMessage, AgentCall)
+        .order_by(progress.sequence.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    base = (
+        select(AgentCallMessage, AgentCall.input_closed_sequence, partial)
+        .join(AgentCall, AgentCall.id == AgentCallMessage.call_id)
+        .where(*owned)
+    )
     if cursor is not None:
         anchor = session.execute(
             base.with_only_columns(AgentCallMessage.call_id, AgentCallMessage.sequence)
@@ -944,6 +965,7 @@ def _question_page(
     live = and_(
         AgentCall.terminal_at.is_(None),
         AgentCall.stop_requested_at.is_(None),
+        or_(AgentCall.input_closed_sequence.is_(None), AgentCall.input_closed_sequence == AgentCallMessage.sequence),
         or_(AgentCall.deadline_at.is_(None), AgentCall.deadline_at > _time(now)),
         or_(
             AgentCall.status.in_(_ACTIVE),
@@ -971,7 +993,7 @@ def _question_page(
     )
     result: list[CallDelivery] = []
     last_id = None
-    for row, call in session.execute(query):
+    for row, closed_sequence, progress_payload in session.execute(query.execution_options(yield_per=limit + 1)):
         payload = row.payload
         if not isinstance(payload, dict):
             continue
@@ -980,10 +1002,12 @@ def _question_page(
             continue
         if len(result) == limit:
             return tuple(result), last_id
-        message = _actionable_message(session, call, _message(row))
-        if call.input_closed_sequence is not None:
+        message = _message(row)
+        if progress_payload is not None:
+            message = replace(message, payload={**payload, "partial_output": deepcopy(progress_payload)})
+        if closed_sequence is not None:
             message = replace(message, payload={**payload, "kind": "input_expired", "reply_available": False})
-        result.append(CallDelivery(DeliveryKind.ACTIONABLE, call.id, row.sequence, message=message))
+        result.append(CallDelivery(DeliveryKind.ACTIONABLE, row.call_id, row.sequence, message=message))
         last_id = row.id
     return tuple(result), None
 
@@ -1803,7 +1827,8 @@ class SqlAlchemyAgentCallRepository:
             parent, call, context = _call(session, scope, call_id, lock=False)
             now = self._now(self._clock())
             closed = (
-                not _parent_is_active(parent, now)
+                not _workflow_root_is_active(session, scope, lock=False)
+                or not _parent_is_active(parent, now)
                 or call.input_closed_sequence is not None
                 or now >= _effective_call_deadline(parent, call)
                 or not _is_feedable(call, context)
@@ -1811,15 +1836,26 @@ class SqlAlchemyAgentCallRepository:
             return _event_page(session, call, after_sequence, limit, closed=closed)
 
     def read_supplements(
-        self, scope: ParentScope, call_id: str, dispatch_token: str, after_sequence: int, limit: int, now: datetime
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        after_sequence: int,
+        limit: int,
+        now: datetime,
+        *,
+        question_sequence: int | None = None,
     ) -> CallEventPage:
         """Give material to the original live dispatch only; a winning terminal retains history without delivery."""
         with self._sessions.begin() as session:
+            workflow_active = _workflow_root_is_active(session, scope, lock=True)
             parent, call, context = _call(session, scope, call_id, lock=True)
             _require_dispatch(call, dispatch_token)
             now = self._now(now)
             if (
-                not _parent_is_active(parent, now)
+                not workflow_active
+                or not _parent_is_active(parent, now)
+                or (question_sequence is not None and call.input_closed_sequence not in (None, question_sequence))
                 or now >= _effective_call_deadline(parent, call)
                 or not _is_feedable(call, context)
             ):
@@ -1838,13 +1874,15 @@ class SqlAlchemyAgentCallRepository:
     ) -> tuple[bool, CallEventPage]:
         """Resolve the last-read race without releasing the context before the child's terminal."""
         with self._sessions.begin() as session:
+            workflow_active = _workflow_root_is_active(session, scope, lock=True)
             parent, call, context = _call(session, scope, call_id, lock=True)
             _require_dispatch(call, dispatch_token)
             if call.target_kind == TargetKind.EXTERNAL:
                 raise InvalidAgentCallError("native_execution_unavailable")
             now = self._now(now)
             if (
-                not _parent_is_active(parent, now)
+                not workflow_active
+                or not _parent_is_active(parent, now)
                 or now >= _effective_call_deadline(parent, call)
                 or not _is_feedable(call, context)
             ):
@@ -1863,15 +1901,17 @@ class SqlAlchemyAgentCallRepository:
                 raise InvalidCallStateError("question_unavailable")
             if not answered:
                 call.input_closed_sequence = question_sequence
+                call.input_closed_at = call.input_closed_at or now
                 return True, CallEventPage(call.id, (), after_sequence, False)
             return False, _event_page(session, call, after_sequence, 100, closed=False, supplements_only=True)
 
     def peek_delivery(self, scope: ParentScope, call_id: str, after_sequence: int, now: datetime) -> CallDelivery:
         """Poll exactly one Call under its Parent mutex; closure/terminal suppresses stale action events."""
         with self._sessions.begin() as session:
+            workflow_active = _workflow_root_is_active(session, scope, lock=True)
             parent, call, context = _call(session, scope, call_id, lock=True)
             now = self._now(now)
-            if not _parent_is_active(parent, now):
+            if not workflow_active or not _parent_is_active(parent, now):
                 return CallDelivery(DeliveryKind.CLOSED, call.id, after_sequence)
             blocker = _external_blocker(session, call, after_sequence)
             if blocker is not None:
@@ -1911,24 +1951,26 @@ class SqlAlchemyAgentCallRepository:
             if call.input_closed_sequence is not None or not _is_feedable(call, context):
                 return CallDelivery(DeliveryKind.PENDING, call.id, after_sequence)
             page = _event_page(session, call, after_sequence, 100, closed=False)
+            answered = (
+                set(
+                    session.scalars(
+                        select(AgentCallMessage.question_sequence).where(
+                            AgentCallMessage.tenant_id == scope.tenant_id,
+                            AgentCallMessage.call_id == call.id,
+                            AgentCallMessage.kind == MessageKind.SUPPLEMENT,
+                            AgentCallMessage.question_sequence > after_sequence,
+                            AgentCallMessage.question_sequence <= page.next_sequence,
+                        )
+                    )
+                )
+                if any(m.kind == MessageKind.NEEDS_INPUT for m in page.items)
+                else set()
+            )
             for message in page.items:
                 payload = message.payload
                 if message.kind == MessageKind.NEEDS_INPUT and not message.question_seen and isinstance(payload, dict):
                     question = payload.get("question")
-                    if (
-                        isinstance(question, str)
-                        and question.strip()
-                        and not session.scalar(
-                            select(AgentCallMessage.id)
-                            .where(
-                                AgentCallMessage.tenant_id == scope.tenant_id,
-                                AgentCallMessage.call_id == call.id,
-                                AgentCallMessage.kind == MessageKind.SUPPLEMENT,
-                                AgentCallMessage.question_sequence == message.sequence,
-                            )
-                            .limit(1)
-                        )
-                    ):
+                    if isinstance(question, str) and question.strip() and message.sequence not in answered:
                         return CallDelivery(
                             DeliveryKind.ACTIONABLE,
                             call.id,
@@ -1969,6 +2011,16 @@ class SqlAlchemyAgentCallRepository:
                 AgentCall.root_run_id == scope.root_run_id,
             )
             if finalize:
+                # A native child has committed to a gap. Allow its terminal to arrive
+                # before Parent close would stop it. Each poll releases the Parent lock.
+                settling = owned.where(
+                    AgentCall.input_closed_at > now - _GAP_SETTLE_WINDOW,
+                    AgentCall.terminal_at.is_(None),
+                    AgentCall.stop_requested_at.is_(None),
+                    or_(AgentCall.deadline_at.is_(None), AgentCall.deadline_at > now),
+                )
+                if session.scalar(settling.limit(1).with_for_update()) is not None:
+                    return ParentDelivery(ParentDeliveryState.SETTLING)
                 # If the child finished with a gap while the Parent was producing its
                 # answer, deliver the terminal instead of requesting a stale supplement.
                 unoffered_gap = owned.where(
@@ -2051,6 +2103,7 @@ class SqlAlchemyAgentCallRepository:
         append. A racing finish cannot leave accepted input on a successor Call.
         """
         with self._sessions.begin() as session:
+            workflow_active = _workflow_root_is_active(session, scope, lock=True)
             parent, call, context = _call(session, scope, call_id, lock=True)
             replay = _message_replay(
                 session,
@@ -2063,7 +2116,11 @@ class SqlAlchemyAgentCallRepository:
                 unavailable=unavailable,
             )
             if replay is not None:
+                if proactive and replay.question_sequence is not None:
+                    raise IdempotencyConflictError("message_changed")
                 return replay
+            if not workflow_active:
+                raise ParentNotActiveError("parent_not_active")
             now = self._now(now)
             _require_active(parent, now)
             if (
@@ -2076,6 +2133,7 @@ class SqlAlchemyAgentCallRepository:
             target = None if proactive else _reply_target(session, call, question_sequence, unavailable)
             if unavailable:
                 call.input_closed_sequence = target
+                call.input_closed_at = now
             return _append_message(
                 session,
                 call,
@@ -2229,11 +2287,13 @@ class SqlAlchemyAgentCallRepository:
     ) -> CallMessage | None:
         """Consume the next answer to the matching active Task before any unsafely replayable network operation."""
         with self._sessions.begin() as session:
+            workflow_active = _workflow_root_is_active(session, scope, lock=True)
             parent, call, context = _call(session, scope, call_id, lock=True)
             _require_dispatch(call, dispatch_token)
             sampled = self._now(now)
             if (
-                not _parent_is_active(parent, sampled)
+                not workflow_active
+                or not _parent_is_active(parent, sampled)
                 or sampled >= _effective_call_deadline(parent, call)
                 or not _is_feedable(call, context)
             ):
@@ -2272,6 +2332,10 @@ class SqlAlchemyAgentCallRepository:
                     *owned,
                     AgentCallMessage.kind == MessageKind.SUPPLEMENT.value,
                     AgentCallMessage.sequence > cutoff,
+                    or_(
+                        AgentCallMessage.question_sequence.is_(None),
+                        AgentCallMessage.question_sequence == question.sequence,
+                    ),
                 )
                 .order_by(AgentCallMessage.sequence)
                 .limit(1)

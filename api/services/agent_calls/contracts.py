@@ -355,6 +355,7 @@ class CallDelivery:
 
 class ParentDeliveryState(StrEnum):
     READY = "ready"
+    SETTLING = "settling"
     REVIEW = "review"
     SEALED = "sealed"
     CLOSED = "closed"

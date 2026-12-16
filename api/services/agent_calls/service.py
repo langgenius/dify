@@ -197,13 +197,24 @@ class AgentCallService:
         return self._repository.read_events(scope, call_id, after_sequence, limit)
 
     def read_supplements(
-        self, scope: ParentScope, call_id: str, dispatch_token: str, after_sequence: int = 0, limit: int = 100
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        after_sequence: int = 0,
+        limit: int = 100,
+        *,
+        question_sequence: int | None = None,
     ) -> CallEventPage:
         """Expose ordered Parent material only to the original active dispatch; terminal history stays retained."""
         _validate_id(call_id)
         _validate_id(dispatch_token)
         _validate_cursor(after_sequence, limit)
-        return self._repository.read_supplements(scope, call_id, dispatch_token, after_sequence, limit, self._now())
+        if question_sequence is not None:
+            _validate_question(question_sequence)
+        return self._repository.read_supplements(
+            scope, call_id, dispatch_token, after_sequence, limit, self._now(), question_sequence=question_sequence
+        )
 
     def peek_delivery(self, scope: ParentScope, call_id: str, after_sequence: int = 0) -> CallDelivery:
         """Poll one exact Call, selecting an actionable request or reserving/replaying its saved terminal."""
@@ -286,6 +297,12 @@ class AgentCallService:
             _validate_question(question_sequence)
         if proactive and (question_sequence is not None or unavailable):
             raise InvalidAgentCallError("invalid_supplement")
+        if (
+            not unavailable
+            and not material_ids
+            and (payload is None or (isinstance(payload, str) and not payload.strip()))
+        ):
+            raise InvalidAgentCallError("empty_supplement")
         if unavailable and material_ids:
             raise InvalidAgentCallError("unexpected_supplement_material")
         if len(material_ids) > 100:
