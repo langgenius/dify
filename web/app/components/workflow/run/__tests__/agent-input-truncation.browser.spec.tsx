@@ -160,8 +160,7 @@ it.each([true, false])(
     const largeDataNotice = screen.getByText(
       'workflowDebug.debug.variableInspect.largeDataNoExport',
     )
-    if (inputsTruncated) await expect.element(largeDataNotice).toBeVisible()
-    else await expect.element(largeDataNotice).not.toBeInTheDocument()
+    await expect.poll(() => largeDataNotice.elements().length).toBe(inputsTruncated ? 1 : 0)
     await screen.getByRole('button', { name: 'common.operation.copy' }).click()
     expect(JSON.parse(vi.mocked(copy).mock.calls[0]![0])).toEqual(inputs)
   },

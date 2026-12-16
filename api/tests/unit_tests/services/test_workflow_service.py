@@ -49,6 +49,7 @@ from graphon.engine_events import (
     NodeRunStartedEvent,
     NodeRunSucceededEvent,
 )
+from graphon.entities import WorkflowNodeExecution
 from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import (
     BuiltinNodeTypes,
@@ -3237,7 +3238,15 @@ class TestWorkflowServiceCases:
                 error="Agent failed after accepting the request",
                 metadata={WorkflowNodeExecutionMetadataKey.AGENT_LOG: {"input_text_truncations": [note]}},
             )
-            execution = MagicMock()
+            execution = WorkflowNodeExecution(
+                id="execution",
+                workflow_id="workflow",
+                index=1,
+                node_id="agent",
+                node_type=BuiltinNodeTypes.AGENT,
+                title="Agent",
+                created_at=naive_utc_now(),
+            )
 
             service._populate_execution_result(execution, result, False, result.error)
 

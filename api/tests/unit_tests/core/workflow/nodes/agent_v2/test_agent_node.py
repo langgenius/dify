@@ -1424,12 +1424,17 @@ def test_agent_node_records_truncations_only_for_accepted_debugger_requests(
     )
     client = FakeAgentBackendRunClient(scenario=FakeAgentBackendScenario.FAILED)
     if not accepted:
-        reject = MagicMock(side_effect=AgentBackendValidationError("request rejected", detail={}))
+
+        def reject(_request):
+            raise AgentBackendValidationError("request rejected", detail={})
+
         monkeypatch.setattr(client, "create_run", reject)
 
     events = list(_node(agent_backend_client=client, binding_resolver=resolver, invoke_from=invoke_from)._run())
 
-    result = cast(StreamCompletedEvent, events[-1]).node_run_result
+    terminal = events[-1]
+    assert isinstance(terminal, StreamCompletedEvent)
+    result = terminal.node_run_result
     assert result.status == WorkflowNodeExecutionStatus.FAILED
     agent_log = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]
     if expect_diagnostic:
