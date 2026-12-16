@@ -19,7 +19,7 @@ import { DifyBuilderModelStatus } from '../model/status'
 import { useDifyBuilderModel } from '../model/use-model'
 import {
   difyBuilderMaterialControlAtom,
-  difyBuilderSessionErrorCodeAtom,
+  difyBuilderModelErrorAtom,
   difyBuilderSessionViewAtom,
   difyBuilderTaskControlAtom,
 } from '../session/state'
@@ -32,6 +32,7 @@ import {
   difyBuilderControlTaskAtom,
   difyBuilderDraftAtom,
   difyBuilderInteractionBusyAtom,
+  difyBuilderModelReadonlyAtom,
   difyBuilderRunActiveAtom,
   difyBuilderRuntimeAtom,
   difyBuilderSendDraftAtom,
@@ -251,9 +252,12 @@ const DifyBuilderComposerContent = ({
   const modelState = useDifyBuilderModel()
   const { model } = modelState
   const hasModel = model !== null
-  const rejected = useAtomValue(difyBuilderSessionErrorCodeAtom) === 'model_unavailable'
+  const modelError = useAtomValue(difyBuilderModelErrorAtom)
+  const modelReadonly = useAtomValue(difyBuilderModelReadonlyAtom)
+  const canSwitch = modelError && !modelReadonly && modelState.hasAvailableModels
   const statusId = useId()
-  const showStatus = showAttachments && (!hasModel || rejected)
+  const formId = useId()
+  const showStatus = !!modelError || (showAttachments && !hasModel)
   const control = useAtomValue(difyBuilderTaskControlAtom)
   const operation = useAtomValue(difyBuilderTaskControlOperationAtom)
   const runActive = useAtomValue(difyBuilderRunActiveAtom)
@@ -293,11 +297,19 @@ const DifyBuilderComposerContent = ({
       .filter(Boolean)
       .join(' ') || undefined
 
-  if (!showAttachments && !showAction) return null
+  const status = showStatus && (
+    <DifyBuilderModelStatus
+      {...modelState}
+      id={statusId}
+      code={modelError?.code}
+      retryFormId={hasModel && !attachmentsOnly && !files.length ? formId : undefined}
+    />
+  )
+  if (!showAttachments && !showAction && !canSwitch) return status
 
   return (
     <>
-      {showStatus && <DifyBuilderModelStatus {...modelState} id={statusId} rejected={rejected} />}
+      {status}
       {controlStatus && (
         <p id={controlStatusId} aria-live="polite" className="sr-only">
           {controlStatus}
@@ -313,6 +325,7 @@ const DifyBuilderComposerContent = ({
         </p>
       )}
       <form
+        id={formId}
         aria-label={t(($) => $.messagePlaceholder, { ns: 'difyBuilder' })}
         className={cn(
           'mx-4',
@@ -361,7 +374,12 @@ const DifyBuilderComposerContent = ({
           )}
           <div className="flex h-8 w-full shrink-0 items-center justify-between gap-2 ps-1">
             <div className="flex min-w-0 items-center">
-              {!attachmentsOnly && <DifyBuilderModelSelector {...modelState} />}
+              {(!attachmentsOnly || canSwitch) && (
+                <DifyBuilderModelSelector
+                  {...modelState}
+                  switchLabel={canSwitch ? t(($) => $.switchModel) : undefined}
+                />
+              )}
             </div>
             <div className="flex items-center gap-3">
               {showAttachments && (

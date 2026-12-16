@@ -25,7 +25,7 @@ class BusyError(Exception):
 class BadRequestError(Exception):
     """A client-supplied value is invalid (e.g. an unresolvable model_config).
 
-    Maps to HTTP 400 in services.dify_builder.wiring.dify_builder_error_response.
+    The Console transport maps this to HTTP 400.
     """
 
 

@@ -1,6 +1,6 @@
 """HTTP-facing wiring for the Dify Builder: assemble the usecase with real
 dependencies (SQL repo + cross-process lock + Celery enqueue) and the pure
-serialize / error-map helpers the console controller uses. Kept out of the
+serialization helpers the console controller uses. Kept out of the
 controller module so it is unit-testable without the Flask request stack.
 """
 
@@ -19,13 +19,7 @@ from sqlalchemy.orm import sessionmaker
 from werkzeug.exceptions import Forbidden
 
 from configs import dify_config
-from core.dify_builder.errors import (
-    BadRequestError,
-    BusyError,
-    ConflictError,
-    ModelUnavailableError,
-    NotFoundError,
-)
+from core.dify_builder.errors import NotFoundError
 from core.dify_builder.models import Action, Actor, ConversationItem
 from core.rbac import RBACPermission
 from extensions.application_services.dify_builder_cognition_policy import select_cognition_config
@@ -37,7 +31,6 @@ from libs.broadcast_channel.exc import SubscriptionClosedError
 from models import App, TenantAccountJoin, TenantAccountRole
 from runtime_contracts.builder.execution import BuilderExecutionPolicyError
 from services.dify_builder import app_naming, progress_bus, session_lock
-from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError
 from services.dify_builder.attachment_extraction import AttachmentExtractionStatus
 from services.dify_builder.dify_port import WorkflowServiceDifyPort
 from services.dify_builder.execution_policy_service import check_app_permissions
@@ -49,7 +42,6 @@ from tasks.dify_builder_advance_task import advance_session
 
 __all__ = [
     "build_service",
-    "dify_builder_error_response",
     "session_view_to_dict",
     "stream_advance_frames",
 ]
@@ -289,49 +281,6 @@ def _public_session_view(view: dict[str, Any], *, include_last_command_id: bool)
 def session_view_to_dict(view: SessionView) -> dict[str, object]:
     """Serialize only the session fields consumed by the browser."""
     return _public_session_view(dataclasses.asdict(view), include_last_command_id=True)
-
-
-def dify_builder_error_response(exc: Exception) -> tuple[dict, int] | None:
-    if isinstance(exc, CognitionPolicyDeniedError):
-        return {
-            "code": "model_unavailable",
-            "message": "Workspace Builder configuration requires administrator attention",
-            "reason_code": exc.reason,
-            "recoverable": True,
-        }, 400
-    if isinstance(exc, BuilderExecutionPolicyError):
-        reason = exc.reason_code
-        if reason in {"native_owner_mismatch", "execution_owner_mismatch"}:
-            return {"code": "not_found"}, 404
-        if reason == "execution_permission_denied":
-            return {"code": "bad_request", "message": "Test permission denied", "reason_code": reason}, 403
-        unavailable = reason in {
-            "native_runtime_unavailable",
-            "native_profile_unavailable",
-            "native_binding_unavailable",
-            "native_disclosure_unavailable",
-        }
-        return {
-            "code": "feature_unavailable" if unavailable else "conflict",
-            "message": "Test capability unavailable"
-            if unavailable
-            else "Test state changed; refresh before continuing",
-            "reason_code": reason,
-            "recoverable": True,
-        }, 503 if unavailable else 409
-    if isinstance(exc, ModelUnavailableError):
-        return {"code": "model_unavailable", "message": "Builder model is unavailable", "recoverable": True}, 400
-    if isinstance(exc, BadRequestError):
-        return {"code": "bad_request"}, 400
-    # NotFoundError ALWAYS maps to a generic 404 regardless of message text
-    # (owner-mismatch must be indistinguishable from a missing session).
-    if isinstance(exc, NotFoundError):
-        return {"code": "not_found"}, 404
-    if isinstance(exc, ConflictError):
-        return {"code": "conflict"}, 409
-    if isinstance(exc, BusyError):
-        return {"code": "session_busy"}, 409
-    return None
 
 
 # Public refusal category of each consent/dispatch reason code. Only these

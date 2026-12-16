@@ -9,7 +9,7 @@ import {
   difyBuilderLocalInteractionResponseAtom,
   difyBuilderTaskControlOperationAtom,
 } from '../state'
-import { requestErrorMessage, requestErrorStatus, UNEXPECTED_EOF_ERROR } from './errors'
+import { requestErrorStatus, sessionRequestError, UNEXPECTED_EOF_ERROR } from './errors'
 import { isActiveView } from './projection'
 import {
   difyBuilderActiveCommandAtom,
@@ -322,7 +322,7 @@ export function useDifyBuilderTaskControl({
       } catch (error) {
         if (controller.signal.aborted) return false
         const status = requestErrorStatus(error)
-        const message = await requestErrorMessage(error)
+        const message = await sessionRequestError(error)
         if (controller.signal.aborted) return false
         setLastError(status === 409 ? t(($) => $['taskControl.conflict']) : message)
         if (status !== undefined && status >= 400 && status < 500) {

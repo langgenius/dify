@@ -8773,7 +8773,7 @@ Delete an API key for a dataset
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Dify Builder session created | **application/json**: [DifyBuilderCreatedSessionResponse](#difybuildercreatedsessionresponse)<br> |
-| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[BuilderModelAvailabilityUnknownError](#buildermodelavailabilityunknownerror)<br>[BuilderModelInvocationFailedError](#buildermodelinvocationfailederror)<br>[BuilderModelNotAllowedError](#buildermodelnotallowederror)<br>[BuilderModelUnavailableError](#buildermodelunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /dify-builder/sessions/{session_id}
@@ -8829,7 +8829,7 @@ Delete an API key for a dataset
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Dify Builder action submitted | **application/json**: [DifyBuilderCommandSubmissionResponse](#difybuildercommandsubmissionresponse)<br> |
-| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[BuilderModelAvailabilityUnknownError](#buildermodelavailabilityunknownerror)<br>[BuilderModelInvocationFailedError](#buildermodelinvocationfailederror)<br>[BuilderModelNotAllowedError](#buildermodelnotallowederror)<br>[BuilderModelUnavailableError](#buildermodelunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Session not found | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Session conflict | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -8913,6 +8913,7 @@ Delete an API key for a dataset
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Validated Fix intent | **application/json**: [DifyBuilderFixIntentResponse](#difybuilderfixintentresponse)<br> |
+| 400 | Bad Request | **application/json**: [BuilderModelAvailabilityUnknownError](#buildermodelavailabilityunknownerror)<br>[BuilderModelInvocationFailedError](#buildermodelinvocationfailederror)<br>[BuilderModelNotAllowedError](#buildermodelnotallowederror)<br>[BuilderModelUnavailableError](#buildermodelunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /dify-builder/sessions/{session_id}/messages
@@ -8933,7 +8934,7 @@ Delete an API key for a dataset
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Dify Builder message submitted | **application/json**: [DifyBuilderCommandSubmissionResponse](#difybuildercommandsubmissionresponse)<br> |
-| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[BuilderModelAvailabilityUnknownError](#buildermodelavailabilityunknownerror)<br>[BuilderModelInvocationFailedError](#buildermodelinvocationfailederror)<br>[BuilderModelNotAllowedError](#buildermodelnotallowederror)<br>[BuilderModelUnavailableError](#buildermodelunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Session not found | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Session conflict | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -26700,6 +26701,38 @@ Stable HTTP error codes returned by the Builder console routes.
 | data | [ [BuilderKnowledgeChoice](#builderknowledgechoice) ] |  | Yes |
 | has_more | boolean |  | Yes |
 | page | integer |  | Yes |
+
+#### BuilderModelAvailabilityUnknownError
+
+Builder could not check model availability.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| BuilderModelAvailabilityUnknownError |  | Builder could not check model availability. |  |
+
+#### BuilderModelInvocationFailedError
+
+Builder model invocation failed.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| BuilderModelInvocationFailedError |  | Builder model invocation failed. |  |
+
+#### BuilderModelNotAllowedError
+
+This workspace does not allow the selected Builder model.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| BuilderModelNotAllowedError |  | This workspace does not allow the selected Builder model. |  |
+
+#### BuilderModelUnavailableError
+
+The selected Builder model is unavailable.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| BuilderModelUnavailableError |  | The selected Builder model is unavailable. |  |
 
 #### BuilderPolicyConflictError
 

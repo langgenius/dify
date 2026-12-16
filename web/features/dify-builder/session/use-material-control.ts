@@ -5,7 +5,7 @@ import type { SessionControllerContext } from './controller-types'
 import { useSetAtom, useStore } from 'jotai'
 import { useCallback } from 'react'
 import { v4 as uuid4 } from 'uuid'
-import { requestErrorMessage, requestErrorStatus, UNEXPECTED_EOF_ERROR } from './errors'
+import { requestErrorStatus, sessionRequestError, UNEXPECTED_EOF_ERROR } from './errors'
 import {
   difyBuilderActiveCommandAtom,
   difyBuilderActiveSessionIdAtom,
@@ -98,7 +98,7 @@ export function useDifyBuilderMaterialControl({
       } catch (error) {
         if (controller.signal.aborted) return false
         const status = requestErrorStatus(error)
-        setLastError(await requestErrorMessage(error))
+        setLastError(await sessionRequestError(error))
         store.set(
           difyBuilderMaterialControlAtom,
           status && status >= 400 && status < 500 ? null : { ...material, phase: 'unknown' },

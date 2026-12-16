@@ -4,7 +4,7 @@ import type { SessionControllerContext } from './controller-types'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSetAtom, useStore } from 'jotai'
 import { useCallback } from 'react'
-import { requestErrorMessage, requestErrorStatus } from './errors'
+import { requestErrorStatus, sessionRequestError } from './errors'
 import { fetchQueryWithSignal, sessionFixControlQueryOptions } from './queries'
 import {
   difyBuilderLifecycleControlAtom,
@@ -70,7 +70,7 @@ export function useDifyBuilderLifecycleRecovery({
       controller: AbortController,
     ) => {
       const status = requestErrorStatus(error)
-      const message = await requestErrorMessage(error)
+      const message = await sessionRequestError(error)
       if (controller.signal.aborted || lifecycleAbortRef.current !== controller) return
       const rejected = status !== undefined && status >= 400 && status < 500
       const control = store.get(difyBuilderLifecycleControlAtom)

@@ -6,6 +6,7 @@ import type {
   RunStatus,
 } from '@dify/contracts/api/console/dify-builder/types.gen'
 import type { CanvasEventData, ConversationItem, SessionView } from '../types'
+import type { SessionError } from './errors'
 
 export type SessionRunEvents = {
   onAttachmentsAccepted?: (attachments: DifyBuilderAttachmentPayload[], text?: string) => void
@@ -42,7 +43,7 @@ export type SessionCommandOptions = (
 
 export type SessionStreamOutcome = {
   terminalEvent: 'command_finished' | 'error'
-  terminalError?: string
+  terminalError?: SessionError
   terminalErrorCode?: string
   terminalInterrupted?: boolean
   terminalRunStatus?: RunStatus

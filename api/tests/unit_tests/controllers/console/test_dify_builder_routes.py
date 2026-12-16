@@ -53,6 +53,7 @@ from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.base import Base, TypeBase
 from models.model import App, AppMode, DifySetup
 from services.dify_builder import wiring
+from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.service import CommandSubmission, DifyBuilderService, SessionView
 from services.enterprise.rbac_service import RBACService
@@ -313,23 +314,6 @@ def test_create_rejects_malformed_or_legacy_payload_before_service(
             service.submit_message_command,
             service.submit_action_command,
         )
-    )
-
-
-def test_create_returns_recoverable_model_error(
-    mocker: pytest_mock.MockerFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    service = _route_service()
-    mocker.patch.object(service, "prepare_build_session")
-    _installed_spy_12 = installed_mock(service.prepare_build_session)
-    _installed_spy_12.side_effect = ModelUnavailableError("provider credential detail")
-    monkeypatch.setattr(mod, "build_service", lambda: service)
-
-    result = mod._create({"scenario": "build", "app_id": "a1", "goal_text": "Build it"}, _actor())
-
-    assert result == (
-        {"code": "model_unavailable", "message": "Builder model is unavailable", "recoverable": True},
-        400,
     )
 
 
@@ -1117,6 +1101,46 @@ def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
         witness.close()
         registry.remove()
         engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_code"),
+    [
+        (CognitionPolicyDeniedError("model_invocation_failed"), "builder_model_invocation_failed"),
+        (CognitionPolicyDeniedError("model_not_allowed"), "builder_model_not_allowed"),
+        (CognitionPolicyDeniedError("model_unavailable"), "builder_model_unavailable"),
+        (CognitionPolicyDeniedError("model_availability_unknown"), "builder_model_availability_unknown"),
+        (ModelUnavailableError("private provider diagnostics"), "builder_model_unavailable"),
+    ],
+)
+def test_create_returns_standard_model_error(
+    request_sql_world: _RequestSqlWorld,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception,
+    expected_code: str,
+) -> None:
+    def deny(_actor: Actor, _requested: dict | None) -> NoReturn:
+        raise failure
+
+    service = DifyBuilderService(
+        repo=SqlDifyBuilderRepository(session_factory_module.get_session_maker()),
+        session_lock=_HeldLease(),
+        enqueue_fn=lambda *_: pytest.fail("a rejected model must not dispatch"),
+        authorize_app_fn=wiring._authorize_app,
+        cognition_policy_fn=deny,
+    )
+    monkeypatch.setattr(mod, "build_service", lambda: service)
+    response = request_sql_world.client.post(
+        "/console/api/dify-builder/sessions",
+        json={"scenario": "build", "app_id": "app-1", "goal_text": "Build it"},
+    )
+    assert response.status_code == 400
+    body = response.get_json()
+    assert set(body) == {"code", "message", "status"}
+    assert body["code"] == expected_code
+    assert body["status"] == 400
+    assert body["message"]
+    assert "private provider diagnostics" not in body["message"]
 
 
 @pytest.fixture

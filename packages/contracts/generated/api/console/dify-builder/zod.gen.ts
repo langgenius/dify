@@ -19,6 +19,54 @@ export const zErrorResponse = z.object({
 })
 
 /**
+ * BuilderModelAvailabilityUnknownError
+ *
+ * Builder could not check model availability.
+ */
+export const zBuilderModelAvailabilityUnknownError = zErrorResponse.and(
+  z.object({
+    code: z.literal('builder_model_availability_unknown'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * BuilderModelInvocationFailedError
+ *
+ * Builder model invocation failed.
+ */
+export const zBuilderModelInvocationFailedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('builder_model_invocation_failed'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * BuilderModelNotAllowedError
+ *
+ * This workspace does not allow the selected Builder model.
+ */
+export const zBuilderModelNotAllowedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('builder_model_not_allowed'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * BuilderModelUnavailableError
+ *
+ * The selected Builder model is unavailable.
+ */
+export const zBuilderModelUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('builder_model_unavailable'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * DifyBuilderConversationLifecyclePayload
  *
  * Lifecycle control uses Session CAS, never a graph revision.

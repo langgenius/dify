@@ -36,10 +36,9 @@ import {
   difyBuilderLocalInteractionResponseAtom,
 } from '../state'
 import {
-  requestErrorCode,
-  requestErrorMessage,
   requestErrorStatus,
-  streamErrorMessage,
+  sessionRequestError,
+  sessionStreamError,
   UNEXPECTED_EOF_ERROR,
 } from './errors'
 import { hasConversationRange, mergeConversationPage, projectSessionView } from './projection'
@@ -55,7 +54,6 @@ import {
   difyBuilderMaterialControlAtom,
   difyBuilderRetryableMessageAtom,
   difyBuilderSessionBusyAtom,
-  difyBuilderSessionErrorCodeAtom,
   difyBuilderSessionLastErrorAtom,
   difyBuilderSessionViewAtom,
   difyBuilderTaskControlAtom,
@@ -640,7 +638,7 @@ export function useDifyBuilderSessionController(
         return {
           outcome: {
             terminalEvent: 'error' as const,
-            terminalError: streamErrorMessage(event.data),
+            terminalError: sessionStreamError(event.data),
             terminalErrorCode: event.data.code ?? undefined,
             finishedCommandId: commandId ?? undefined,
             stateApplied: false,
@@ -741,7 +739,6 @@ export function useDifyBuilderSessionController(
       setIsBusy(true)
       runEvents?.onCommandStarted?.(Boolean(preparation))
       setLastError('')
-      store.set(difyBuilderSessionErrorCodeAtom, null)
       let submitted = false
 
       try {
@@ -865,7 +862,7 @@ export function useDifyBuilderSessionController(
             !reconciled.terminalInterrupted
           )
             return true
-          setLastError(outcome.terminalError || UNEXPECTED_EOF_ERROR)
+          if (!signal.aborted) setLastError(outcome.terminalError || UNEXPECTED_EOF_ERROR)
           return false
         }
         const succeeded = outcome.terminalRunStatus !== 'failed' && !outcome.terminalInterrupted
@@ -873,10 +870,8 @@ export function useDifyBuilderSessionController(
         return succeeded
       } catch (error) {
         if (signal.aborted) return false
-        const message = await requestErrorMessage(error)
-        const code = await requestErrorCode(error)
+        const message = await sessionRequestError(error)
         if (signal.aborted) return false
-        store.set(difyBuilderSessionErrorCodeAtom, code)
         if (submitted && sessionId && !signal.aborted) {
           try {
             const snapshot = await fetchSessionSnapshot(sessionId, signal)
@@ -1037,7 +1032,6 @@ export function useDifyBuilderSessionController(
       setIsBusy(true)
       runEvents?.onCommandStarted?.()
       setLastError('')
-      store.set(difyBuilderSessionErrorCodeAtom, null)
       try {
         await preparation
         if (controller.signal.aborted) return false
@@ -1068,7 +1062,7 @@ export function useDifyBuilderSessionController(
         if (controller.signal.reason === CONVERSATION_CLEARED) return true
         if (!controller.signal.aborted) {
           if ([404, 410].includes(requestErrorStatus(error) ?? 0)) clearSession(normalizedSessionId)
-          const message = await requestErrorMessage(error)
+          const message = await sessionRequestError(error)
           if (controller.signal.aborted) return false
           setLastError(message)
         }
@@ -1403,7 +1397,6 @@ export function useDifyBuilderSessionController(
     setConversationLoading(false)
     setView(null)
     setLastError('')
-    store.set(difyBuilderSessionErrorCodeAtom, null)
     setIsBusy(false)
     runEvents?.reset()
     canvasCursorRef.current = undefined

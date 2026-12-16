@@ -12,9 +12,13 @@ import { difyBuilderModelReadonlyAtom, difyBuilderSelectModelAtom } from '../sta
 type DifyBuilderModelSelectorProps = Pick<
   ReturnType<typeof useDifyBuilderModel>,
   'modelList' | 'selection'
->
+> & { switchLabel?: string }
 
-const DifyBuilderModelSelector = ({ selection, modelList }: DifyBuilderModelSelectorProps) => {
+const DifyBuilderModelSelector = ({
+  selection,
+  modelList,
+  switchLabel,
+}: DifyBuilderModelSelectorProps) => {
   const locale = useDifyBuilderLocale()
   const { t: accountT } = useTranslation(['modelProvider'], { useSuspense: false })
   const { t: localeT, ready } = useTranslation(['modelProvider'], {
@@ -51,6 +55,7 @@ const DifyBuilderModelSelector = ({ selection, modelList }: DifyBuilderModelSele
       focusableWhenDisabled={!suspended}
       className="h-auto min-w-0 gap-0.5 p-1 system-xs-regular text-text-tertiary hover:bg-state-base-hover"
     >
+      {switchLabel && <span className="shrink-0 text-text-accent">{switchLabel}</span>}
       <span className="max-w-36 truncate">
         {selection?.name || t(($) => $['modelProvider.model'], { ns: 'modelProvider' })}
       </span>

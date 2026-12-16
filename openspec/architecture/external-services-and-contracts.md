@@ -94,6 +94,9 @@ in a localised UI. Free text can be neither translated nor tested.
   `d91182a2748` refactor(web): resolve account, member and contact request errors by code (#47336).
 - `7cfaaa7da79` fix(rag): surface Notion database HTTP errors (#44893) — an upstream failure that
   was swallowed.
+- `eab9a8b4515` feat(builder): introduce Dify App Builder (#47022) — a single model error hid
+  whether the invocation failed, a workspace disallowed the model, or availability was unknown.
+  Console errors and worker events now carry the same specific `code` for each failure.
 - `web/docs/toasts.md` › Errors ("Add a `requestErrors` entry when the backend documents a new
   code").
 
