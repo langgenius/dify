@@ -18,8 +18,10 @@ from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfig
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
 from core.app.file_access import DatabaseFileAccessController
 from core.entities import PluginCredentialType
+from core.helper import encrypter
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_provider_manager
 from core.repositories.human_input_repository import FormCreateParams, HumanInputFormRepositoryImpl
+from core.workflow.environment_variables import load_environment_variables
 from core.workflow.human_input_adapter import (
     DeliveryChannelConfig,
     adapt_human_input_node_data_for_graph,
@@ -58,6 +60,7 @@ from core.workflow.system_variables import (
     system_variable_selector,
 )
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
+from core.workflow.variable_prefixes import ENVIRONMENT_VARIABLE_NODE_ID
 from core.workflow.workflow_entry import WorkflowEntry
 from domain.workflow.agent_node import is_dify_agent_node_data
 from enterprise.telemetry.draft_trace import enqueue_draft_node_execution_trace
@@ -94,7 +97,7 @@ from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.start.entities import StartNodeData
 from graphon.runtime import VariablePool
 from graphon.variable_loader import load_into_variable_pool
-from graphon.variables import SecretSegment, VariableBase
+from graphon.variables import SecretSegment, SecretVariable, VariableBase
 from graphon.variables.input_entities import VariableEntityType
 from graphon.variables.variables import Variable
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
@@ -1686,6 +1689,18 @@ class WorkflowService:
             node_execution.node_execution_id = started_event.id
             node_execution.created_at = started_event.start_at
             node_execution.predecessor_node_id = started_event.predecessor_node_id
+
+        secret_env_names = (
+            _secret_environment_variable_names(draft_workflow) if is_start_node_type(node_type) else frozenset()
+        )
+        if secret_env_names and node_execution.outputs:
+            sanitized_outputs = dict(node_execution.outputs)
+            for secret_name in secret_env_names:
+                secret_key = f"{ENVIRONMENT_VARIABLE_NODE_ID}.{secret_name}"
+                if secret_key in sanitized_outputs:
+                    sanitized_outputs[secret_key] = encrypter.full_mask_token()
+            node_execution.outputs = sanitized_outputs
+
         repository.save_synchronously(node_execution)
         # LogStore needs its terminal append in addition to the synchronous SQL caller row.
         if not (is_external_preview and node_execution.status == WorkflowNodeExecutionStatus.PAUSED):
@@ -1705,6 +1720,9 @@ class WorkflowService:
         for name, value in (node_execution.outputs or {}).items():
             if isinstance(value, SecretSegment):
                 draft_outputs[name] = value
+        if secret_env_names:
+            for secret_name in secret_env_names:
+                draft_outputs.pop(f"{ENVIRONMENT_VARIABLE_NODE_ID}.{secret_name}", None)
 
         with draft_variable_sessions.begin() as session:
             draft_var_saver = DraftVariableSaver(
@@ -2394,6 +2412,25 @@ class WorkflowService:
 
     update_workflow = staticmethod(update_workflow)
     delete_workflow = staticmethod(delete_workflow)
+
+
+def _mask_secret_token_noop(*, tenant_id: str, token: str) -> str:
+    del tenant_id, token
+    return ""
+
+
+def _secret_environment_variable_names(workflow: Workflow) -> frozenset[str]:
+    """Return names of secret environment variables on ``workflow`` without decrypting ciphertexts."""
+    raw = getattr(workflow, "_environment_variables", None)
+    if isinstance(raw, str):
+        variables: Sequence[VariableBase] = load_environment_variables(
+            tenant_id=workflow.tenant_id,
+            serialized_variables=raw,
+            decrypt_token=_mask_secret_token_noop,
+        )
+    else:
+        variables = getattr(workflow, "environment_variables", ()) or ()
+    return frozenset(variable.name for variable in variables if isinstance(variable, SecretVariable))
 
 
 def _setup_variable_pool(

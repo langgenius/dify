@@ -673,6 +673,65 @@ def test_secret_environment_variables_are_masked_without_decrypting_ciphertext(
     )
 
 
+def test_legacy_persisted_env_secret_rows_are_masked_on_read_without_decryption(
+    database: _Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def forbid_decrypt(*, tenant_id: str, token: str) -> str:
+        raise AssertionError(f"unexpected secret decryption for {tenant_id}: {token}")
+
+    monkeypatch.setattr(encrypter, "decrypt_token", forbid_decrypt)
+    workflow = make_workflow(tenant_id=SCOPE.workspace_id, app_id=SCOPE.owner_id, graph=_GRAPH)
+    workflow.set_environment_variables(
+        [
+            variable_factory.build_environment_variable_from_mapping(
+                {"id": "environment-1", "name": "api_key", "value_type": "secret", "value": "hunter2"}
+            ),
+            variable_factory.build_environment_variable_from_mapping(
+                {"id": "environment-2", "name": "region", "value_type": "string", "value": "eu"}
+            ),
+        ],
+        encrypt_secret=lambda token: f"ciphertext:{token}",
+    )
+    with database.session_factory.begin() as session:
+        session.add(workflow)
+        session.flush()
+
+    offloaded_file_id = database.add_offloaded_value()
+    secret_row_id = database.add_node_variable(
+        StringSegment(value="hunter2"),
+        name="api_key",
+        node_id="env",
+        editable=False,
+        file_id=offloaded_file_id,
+    )
+    orphan_row_id = database.add_node_variable(
+        StringSegment(value="deleted-secret"),
+        name="removed_secret",
+        node_id="env",
+        editable=False,
+    )
+    plain_row_id = database.add_node_variable(
+        StringSegment(value="eu"),
+        name="region",
+        node_id="env",
+        editable=False,
+    )
+
+    listed = {item.name: item for item in database.store.list_node(SCOPE, "env")}
+    assert listed["api_key"].value == encrypter.full_mask_token()
+    assert listed["api_key"].is_truncated is False
+    assert listed["api_key"].full_content is None
+    assert listed["removed_secret"].value == encrypter.full_mask_token()
+    assert listed["region"].value == "eu"
+
+    secret_detail = database.store.get(SCOPE, secret_row_id)
+    assert secret_detail.value == encrypter.full_mask_token()
+    assert secret_detail.is_truncated is False
+    assert secret_detail.full_content is None
+    assert database.store.get(SCOPE, orphan_row_id).value == encrypter.full_mask_token()
+    assert database.store.get(SCOPE, plain_row_id).value == "eu"
+
+
 def test_numeric_environment_variables_report_number_unless_stored_types_are_asked_for(database: _Database) -> None:
     workflow = make_workflow(
         tenant_id=SCOPE.workspace_id,
