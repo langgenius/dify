@@ -1,31 +1,28 @@
-<p align="center">
-  <a href="https://dify.ai">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="../../web/public/logo/logo-site-dark.png">
-      <img src="../../web/public/logo/logo-site.png" alt="Dify" width="128">
-    </picture>
-  </a>
-</p>
+[![體驗 Dify Cloud](../../images/GitHub_README_if.png)](https://cloud.dify.ai)
 
 <h1 align="center">用 Dify 打造 AI 應用程式</h1>
 
 <p align="center">Dify 是用來開發與執行 AI 應用程式的開源平台。你可以在視覺化畫布上串接模型、自己的資料和工具，再將成果發布為網頁應用程式，或透過程式碼呼叫。</p>
 
 <p align="center">
-  <strong><a href="https://cloud.dify.ai">Dify Cloud</a></strong> ·
+  <strong><a href="https://cloud.dify.ai">體驗 Dify Cloud</a></strong> ·
   <strong><a href="#使用-docker-compose-自行部署">自行部署</a></strong> ·
   <a href="https://docs.dify.ai/zh/home">使用文件</a> ·
   <a href="https://marketplace.dify.ai">Marketplace</a> ·
-  <a href="https://discord.gg/FngNHpbcY7">Discord</a>
+  <a href="https://dify.ai">Dify.ai</a>
 </p>
 
 <p align="center">
   <a href="https://www.star-history.com/langgenius/dify">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank&amp;theme=dark">
-      <img src="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank" alt="Star History Rank" width="162">
+      <img src="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank" alt="Star History Rank" width="162" align="middle">
     </picture>
   </a>
+  <a href="https://discord.gg/FngNHpbcY7"><img src="https://img.shields.io/discord/1082486657678311454?logo=discord&amp;labelColor=%20%235462eb&amp;logoColor=%20%23f5f5f5&amp;color=%20%235462eb" alt="Discord" height="20" align="middle"></a>
+  <a href="https://reddit.com/r/difyai"><img src="https://img.shields.io/reddit/subreddit-subscribers/difyai?style=plastic&amp;logo=reddit&amp;label=r%2Fdifyai&amp;labelColor=white" alt="Reddit" height="20" align="middle"></a>
+  <a href="https://x.com/dify_ai"><img src="https://img.shields.io/twitter/follow/dify_ai?logo=X&amp;color=%20%23f5f5f5" alt="X" height="20" align="middle"></a>
+  <a href="https://www.linkedin.com/company/langgenius/"><img src="https://custom-icon-badges.demolab.com/badge/LinkedIn-0A66C2?logo=linkedin-white&amp;logoColor=fff" alt="LinkedIn" height="20" align="middle"></a>
 </p>
 
 <p align="center">

@@ -1,31 +1,28 @@
-<p align="center">
-  <a href="https://dify.ai">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="../../web/public/logo/logo-site-dark.png">
-      <img src="../../web/public/logo/logo-site.png" alt="Dify" width="128">
-    </picture>
-  </a>
-</p>
+[![Dify Cloud आज़माएँ](../../images/GitHub_README_if.png)](https://cloud.dify.ai)
 
 <h1 align="center">Dify के साथ एआई ऐप बनाएँ</h1>
 
 <p align="center">Dify एआई ऐप बनाने और चलाने के लिए एक ओपन सोर्स प्लेटफ़ॉर्म है। विज़ुअल कैनवस पर मॉडल, अपना डेटा और टूल जोड़ें। फिर ऐप को वेब पर प्रकाशित करें या अपने कोड से चलाएँ।</p>
 
 <p align="center">
-  <strong><a href="https://cloud.dify.ai">Dify Cloud</a></strong> ·
+  <strong><a href="https://cloud.dify.ai">Dify Cloud आज़माएँ</a></strong> ·
   <strong><a href="#docker-compose-से-अपने-सर्वर-पर-होस्ट-करें">अपने सर्वर पर होस्ट करें</a></strong> ·
   <a href="https://docs.dify.ai/en/home">दस्तावेज़</a> ·
   <a href="https://marketplace.dify.ai">Marketplace</a> ·
-  <a href="https://discord.gg/FngNHpbcY7">Discord</a>
+  <a href="https://dify.ai">Dify.ai</a>
 </p>
 
 <p align="center">
   <a href="https://www.star-history.com/langgenius/dify">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank&amp;theme=dark">
-      <img src="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank" alt="Star History Rank" width="162">
+      <img src="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank" alt="Star History Rank" width="162" align="middle">
     </picture>
   </a>
+  <a href="https://discord.gg/FngNHpbcY7"><img src="https://img.shields.io/discord/1082486657678311454?logo=discord&amp;labelColor=%20%235462eb&amp;logoColor=%20%23f5f5f5&amp;color=%20%235462eb" alt="Discord" height="20" align="middle"></a>
+  <a href="https://reddit.com/r/difyai"><img src="https://img.shields.io/reddit/subreddit-subscribers/difyai?style=plastic&amp;logo=reddit&amp;label=r%2Fdifyai&amp;labelColor=white" alt="Reddit" height="20" align="middle"></a>
+  <a href="https://x.com/dify_ai"><img src="https://img.shields.io/twitter/follow/dify_ai?logo=X&amp;color=%20%23f5f5f5" alt="X" height="20" align="middle"></a>
+  <a href="https://www.linkedin.com/company/langgenius/"><img src="https://custom-icon-badges.demolab.com/badge/LinkedIn-0A66C2?logo=linkedin-white&amp;logoColor=fff" alt="LinkedIn" height="20" align="middle"></a>
 </p>
 
 <p align="center">
