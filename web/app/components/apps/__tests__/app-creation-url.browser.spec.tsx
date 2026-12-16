@@ -6,6 +6,7 @@ import { NuqsAdapter } from 'nuqs/adapters/react'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { resetAutoAvatarGeneratorCache } from '@/app/components/base/auto-avatar/runtime'
 import appMessages from '@/i18n/locales/en-US/app.json'
 import billing from '@/i18n/locales/en-US/billing.json'
 import common from '@/i18n/locales/en-US/common.json'
@@ -13,6 +14,7 @@ import difyBuilder from '@/i18n/locales/en-US/dify-builder.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
 import { consoleQuery } from '@/service/console'
+import { autoAvatarLibraryRoutes } from '@/test/auto-avatar'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -54,8 +56,10 @@ async function setup(
       createAppDetailFixture({ id: 'created-app', mode: body.mode, maintainer: 'user-1' }),
     )
   api.features.mockReset().mockResolvedValue(createFeaturesFixture(features ?? undefined))
+  resetAutoAvatarGeneratorCache()
   onTestFinished(
     installFakeApi({
+      routes: autoAvatarLibraryRoutes(),
       console: {
         apps: {
           get: () => noApps,
@@ -65,6 +69,15 @@ async function setup(
         },
         explore: { apps: { get: () => ({ recommended_apps: [], categories: [] }) } },
         features: { get: () => api.features() },
+        files: {
+          upload: {
+            post: ({ body }) => ({
+              id: '00000000-0000-4000-8000-00000000c1c2',
+              name: body.file instanceof File ? body.file.name : 'app-icon.png',
+              size: body.file.size,
+            }),
+          },
+        },
         tags: { get: () => [] },
         workspaces: {
           current: {
@@ -267,7 +280,12 @@ it('uses the Builder blank form on a direct link when Builder is enabled', async
 
   await expect.poll(() => router.push.mock.lastCall).toEqual(['/app/created-app/configuration'])
   expect(api.create).toHaveBeenCalledExactlyOnceWith({
-    body: expect.objectContaining({ mode: 'chat', name: 'Linked workflow' }),
+    body: expect.objectContaining({
+      mode: 'chat',
+      name: 'Linked workflow',
+      icon_type: 'image',
+      icon: '00000000-0000-4000-8000-00000000c1c2',
+    }),
   })
   await expect.element(blank).toBeVisible()
 })
