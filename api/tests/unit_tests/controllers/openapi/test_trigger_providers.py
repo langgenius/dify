@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import BadRequest
+from werkzeug.exceptions import BadRequest, Forbidden
 
 from constants.oauth_bearer import TokenType
 from controllers.common.fields import SimpleResultResponse
@@ -22,7 +22,11 @@ from controllers.openapi._errors import (
 )
 from controllers.openapi._models import (
     PageQuery,
+    TriggerProviderDetailResponse,
+    TriggerProviderListResponse,
     TriggerSubscriptionCreatePayload,
+    TriggerSubscriptionListResponse,
+    TriggerSubscriptionRow,
     TriggerSubscriptionUpdatePayload,
 )
 from controllers.openapi.auth.context import Context
@@ -34,10 +38,20 @@ from controllers.openapi.trigger_providers import (
     TriggerProviderSubscriptionsApi,
     _subscription_errors,
 )
-from core.plugin.entities.plugin_daemon import CredentialType
+from core.entities.provider_entities import ProviderConfig, ProviderConfigType
+from core.plugin.entities.parameters import PluginParameterOption
+from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError
 from core.tools.entities.common_entities import I18nObject
+from core.trigger.entities.entities import (
+    EventIdentity,
+    EventParameter,
+    EventParameterType,
+    SubscriptionConstructor,
+)
 from libs.oauth_bearer import AuthContext
+from models.account import TenantAccountRole
 from services.trigger.api_entities import (
+    EventApiEntity,
     SubscriptionBuilderApiEntity,
     TriggerProviderApiEntity,
     TriggerProviderSubscriptionApiEntity,
@@ -56,7 +70,12 @@ from tests.helpers.unit.model_factories import make_account, make_tenant
 _PROVIDER = "langgenius/lark_trigger/lark_trigger"
 
 
-def _ctx() -> Context:
+def _ctx(
+    session: Session,
+    *,
+    role: TenantAccountRole = TenantAccountRole.OWNER,
+    language: str = "en-US",
+) -> Context:
     subject = AccountSubject(
         AuthContext(
             subject_email="caller@example.com",
@@ -68,9 +87,10 @@ def _ctx() -> Context:
             expires_at=None,
         )
     )
-    ctx = Context(subject, MagicMock(spec=Session), {"workspace_id": "ws"})
+    ctx = Context(subject, session, {"workspace_id": "ws"})
     ctx._workspace = make_tenant(tenant_id="ws")
-    ctx._caller = make_account(interface_language="en-US")
+    ctx._workspace_role = role
+    ctx._caller = make_account(interface_language=language)
     return ctx
 
 
@@ -98,18 +118,75 @@ def _sub_entity(
     )
 
 
-def _provider_entity() -> TriggerProviderApiEntity:
+def _provider_entity(
+    *,
+    methods: list[TriggerCreationMethod] | None = None,
+    with_forms_and_events: bool = False,
+    empty_descriptions: bool = False,
+) -> TriggerProviderApiEntity:
+    desc = I18nObject(en_US="") if empty_descriptions else I18nObject(en_US="Lark trigger provider")
+    subscription_schema: list[ProviderConfig] = []
+    constructor: SubscriptionConstructor | None = None
+    events: list[EventApiEntity] = []
+
+    if with_forms_and_events:
+        subscription_schema = [
+            ProviderConfig(
+                name="lark_app_id",
+                type=ProviderConfigType.TEXT_INPUT,
+                required=True,
+                label=I18nObject(en_US="App ID"),
+                placeholder=I18nObject(en_US="cli_xxx"),
+            )
+        ]
+        constructor = SubscriptionConstructor(
+            credentials_schema=[
+                ProviderConfig(
+                    name="api_key",
+                    type=ProviderConfigType.SECRET_INPUT,
+                    required=True,
+                    label=I18nObject(en_US="API Key"),
+                )
+            ],
+            parameters=[
+                EventParameter(
+                    name="events_filter",
+                    label=I18nObject(en_US="Events Filter"),
+                    type=EventParameterType.SELECT,
+                    required=True,
+                    description=I18nObject(en_US="Choose event category"),
+                    options=[
+                        PluginParameterOption(value="message", label=I18nObject(en_US="Message")),
+                        PluginParameterOption(value="approval", label=I18nObject(en_US="Approval")),
+                    ],
+                )
+            ],
+        )
+        events = [
+            EventApiEntity(
+                name="im_message_receive_v1",
+                identity=EventIdentity(
+                    author="langgenius",
+                    name="im_message_receive_v1",
+                    label=I18nObject(en_US="Message Received"),
+                ),
+                description=I18nObject(en_US="") if empty_descriptions else I18nObject(en_US="Fires on IM messages"),
+                parameters=[],
+                output_schema=None,
+            )
+        ]
+
     return TriggerProviderApiEntity(
         author="langgenius",
         name=_PROVIDER,
         label=I18nObject(en_US="Lark Triggers"),
-        description=I18nObject(en_US="Lark trigger provider"),
+        description=desc,
         plugin_id="langgenius/lark_trigger",
         plugin_unique_identifier="langgenius/lark_trigger:0.1.2@abc",
-        supported_creation_methods=[TriggerCreationMethod.MANUAL],
-        subscription_constructor=None,
-        subscription_schema=[],
-        events=[],
+        supported_creation_methods=methods if methods is not None else [TriggerCreationMethod.MANUAL],
+        subscription_constructor=constructor,
+        subscription_schema=subscription_schema,
+        events=events,
     )
 
 
@@ -128,29 +205,88 @@ def _mock_triggers(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     return triggers
 
 
-def test_list_and_describe_trigger_providers(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_list_and_describe_trigger_providers_with_forms_and_events(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
     triggers = _mock_triggers(monkeypatch)
-    provider = _provider_entity()
+    provider = _provider_entity(
+        methods=[TriggerCreationMethod.MANUAL, TriggerCreationMethod.APIKEY],
+        with_forms_and_events=True,
+        empty_descriptions=True,
+    )
     sub = _sub_entity()
     triggers.providers.list.return_value = [provider]
     triggers.providers.get.return_value = provider
     triggers.subscriptions.list.return_value = [sub]
 
-    ctx = _ctx()
+    ctx = _ctx(sqlite_session, language="fr-FR")
     listed = _handler(TriggerProvidersApi.get)(TriggerProvidersApi(), ctx, ctx.workspace.id, query=PageQuery())
+    assert isinstance(listed, TriggerProviderListResponse)
     assert len(listed.data) == 1
     assert listed.data[0].provider == _PROVIDER
     assert listed.data[0].label == "Lark Triggers"
+    assert listed.data[0].description == ""
+    assert listed.data[0].event_count == 1
 
     detail = _handler(TriggerProviderApi.get)(TriggerProviderApi(), ctx, ctx.workspace.id, _PROVIDER)
+    assert isinstance(detail, TriggerProviderDetailResponse)
     assert detail.provider == _PROVIDER
+    assert detail.description == ""
+    assert [f.name for f in detail.subscription_form] == ["lark_app_id"]
+    assert [f.name for f in detail.credential_form] == ["api_key"]
+    assert [f.name for f in detail.parameter_form] == ["events_filter"]
+    assert detail.parameter_form[0].placeholder == "Choose event category"
+    assert detail.parameter_form[0].options == ["message", "approval"]
+    assert len(detail.events) == 1
+    assert detail.events[0].name == "im_message_receive_v1"
+    assert detail.events[0].description == ""
     assert len(detail.subscriptions) == 1
     assert detail.subscriptions[0].id == "sub-1"
     assert detail.subscriptions[0].endpoint == sub.endpoint
+    assert len(detail.hints) == 1
 
 
-def test_create_manual_trigger_subscription(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_describe_trigger_provider_gates_subscriptions_by_role_and_rbac(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    config_overrides: Callable[..., None],
+) -> None:
     triggers = _mock_triggers(monkeypatch)
+    provider = _provider_entity()
+    triggers.providers.get.return_value = provider
+    triggers.subscriptions.list.return_value = [_sub_entity()]
+
+    config_overrides(RBAC_ENABLED=False)
+    normal_ctx = _ctx(sqlite_session, role=TenantAccountRole.NORMAL)
+    detail_low = _handler(TriggerProviderApi.get)(TriggerProviderApi(), normal_ctx, normal_ctx.workspace.id, _PROVIDER)
+    assert isinstance(detail_low, TriggerProviderDetailResponse)
+    assert detail_low.subscriptions == []
+    assert detail_low.hints == []
+    triggers.subscriptions.list.assert_not_called()
+
+    config_overrides(RBAC_ENABLED=True)
+    monkeypatch.setattr(trigger_providers, "enforce_rbac_checks", MagicMock(side_effect=Forbidden()))
+    owner_ctx = _ctx(sqlite_session, role=TenantAccountRole.OWNER)
+    detail_rbac_denied = _handler(TriggerProviderApi.get)(
+        TriggerProviderApi(), owner_ctx, owner_ctx.workspace.id, _PROVIDER
+    )
+    assert isinstance(detail_rbac_denied, TriggerProviderDetailResponse)
+    assert detail_rbac_denied.subscriptions == []
+    assert detail_rbac_denied.hints == []
+    triggers.subscriptions.list.assert_not_called()
+
+    monkeypatch.setattr(trigger_providers, "enforce_rbac_checks", lambda **_kwargs: None)
+    detail_rbac_allowed = _handler(TriggerProviderApi.get)(
+        TriggerProviderApi(), owner_ctx, owner_ctx.workspace.id, _PROVIDER
+    )
+    assert isinstance(detail_rbac_allowed, TriggerProviderDetailResponse)
+    assert len(detail_rbac_allowed.subscriptions) == 1
+    assert len(detail_rbac_allowed.hints) == 1
+
+
+def test_create_manual_trigger_subscription(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    triggers = _mock_triggers(monkeypatch)
+    triggers.providers.get.return_value = _provider_entity(methods=[TriggerCreationMethod.MANUAL])
     sub = _sub_entity(sub_id="sub-new", name="Lark Bot")
     triggers.builders.create_trigger_subscription_builder.return_value = SubscriptionBuilderApiEntity(
         id="sub-new",
@@ -164,15 +300,18 @@ def test_create_manual_trigger_subscription(monkeypatch: pytest.MonkeyPatch) -> 
     )
     triggers.subscriptions.list.return_value = [sub]
 
-    ctx = _ctx()
+    ctx = _ctx(sqlite_session)
     payload = TriggerSubscriptionCreatePayload(
         name="Lark Bot",
         credential_type="unauthorized",
         properties={"lark_app_id": "cli_xxx", "lark_app_secret": "sec", "lark_verification_token": "tok"},
     )
-    row, status = _handler(TriggerProviderSubscriptionsApi.post)(
+    created = _handler(TriggerProviderSubscriptionsApi.post)(
         TriggerProviderSubscriptionsApi(), ctx, ctx.workspace.id, _PROVIDER, body=payload
     )
+    assert isinstance(created, tuple)
+    row, status = created
+    assert isinstance(row, TriggerSubscriptionRow)
 
     assert status == HTTPStatus.CREATED
     assert row.id == "sub-new"
@@ -181,8 +320,13 @@ def test_create_manual_trigger_subscription(monkeypatch: pytest.MonkeyPatch) -> 
     triggers.builders.update_and_build_builder.assert_called_once()
 
 
-def test_create_api_key_subscription_verifies_before_build(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_create_api_key_subscription_verifies_even_when_credentials_empty(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
     triggers = _mock_triggers(monkeypatch)
+    triggers.providers.get.return_value = _provider_entity(
+        methods=[TriggerCreationMethod.MANUAL, TriggerCreationMethod.APIKEY]
+    )
     sub = _sub_entity(sub_id="sub-ak", name="GitHub", credential_type=CredentialType.API_KEY)
     triggers.builders.create_trigger_subscription_builder.return_value = SubscriptionBuilderApiEntity(
         id="sub-ak",
@@ -196,16 +340,20 @@ def test_create_api_key_subscription_verifies_before_build(monkeypatch: pytest.M
     )
     triggers.subscriptions.list.return_value = [sub]
 
-    ctx = _ctx()
+    ctx = _ctx(sqlite_session)
     payload = TriggerSubscriptionCreatePayload(
         name="GitHub",
         credential_type="api-key",
-        credentials={"api_key": "secret-key"},
+        credentials={},
         parameters={"repo": "langgenius/dify"},
+        verify=True,
     )
-    row, status = _handler(TriggerProviderSubscriptionsApi.post)(
+    created = _handler(TriggerProviderSubscriptionsApi.post)(
         TriggerProviderSubscriptionsApi(), ctx, ctx.workspace.id, _PROVIDER, body=payload
     )
+    assert isinstance(created, tuple)
+    row, status = created
+    assert isinstance(row, TriggerSubscriptionRow)
 
     assert status == HTTPStatus.CREATED
     assert row.id == "sub-ak"
@@ -213,26 +361,61 @@ def test_create_api_key_subscription_verifies_before_build(monkeypatch: pytest.M
     triggers.builders.update_and_build_builder.assert_called_once()
 
 
-def test_create_oauth2_subscription_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    _mock_triggers(monkeypatch)
-    ctx = _ctx()
-    payload = TriggerSubscriptionCreatePayload(name="OAuth", credential_type="oauth2")
+def test_create_subscription_validation_errors(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    triggers = _mock_triggers(monkeypatch)
+    ctx = _ctx(sqlite_session)
+
+    with pytest.raises(BadRequest, match="Invalid credential_type"):
+        _handler(TriggerProviderSubscriptionsApi.post)(
+            TriggerProviderSubscriptionsApi(),
+            ctx,
+            ctx.workspace.id,
+            _PROVIDER,
+            body=TriggerSubscriptionCreatePayload(name="Bad", credential_type="unknown-type"),
+        )
+
     with pytest.raises(CredentialOAuthOnly):
         _handler(TriggerProviderSubscriptionsApi.post)(
-            TriggerProviderSubscriptionsApi(), ctx, ctx.workspace.id, _PROVIDER, body=payload
+            TriggerProviderSubscriptionsApi(),
+            ctx,
+            ctx.workspace.id,
+            _PROVIDER,
+            body=TriggerSubscriptionCreatePayload(name="OAuth", credential_type="oauth2"),
+        )
+
+    triggers.providers.get.return_value = _provider_entity(methods=[TriggerCreationMethod.MANUAL])
+    with pytest.raises(BadRequest, match="does not support api-key"):
+        _handler(TriggerProviderSubscriptionsApi.post)(
+            TriggerProviderSubscriptionsApi(),
+            ctx,
+            ctx.workspace.id,
+            _PROVIDER,
+            body=TriggerSubscriptionCreatePayload(
+                name="API Key on Manual Provider",
+                credential_type="api-key",
+                credentials={"api_key": "k"},
+            ),
         )
 
 
-def test_get_update_delete_subscription(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_get_update_delete_subscription(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
     triggers = _mock_triggers(monkeypatch)
+    triggers.providers.get.return_value = _provider_entity()
     sub = _sub_entity(sub_id="sub-1", name="Original")
     updated_sub = _sub_entity(sub_id="sub-1", name="Renamed")
-    triggers.subscriptions.list.side_effect = [[sub], [sub], [updated_sub], [updated_sub]]
+    triggers.subscriptions.list.side_effect = [[sub], [sub], [sub], [updated_sub], [updated_sub]]
 
-    ctx = _ctx()
+    ctx = _ctx(sqlite_session)
+    sub_page = _handler(TriggerProviderSubscriptionsApi.get)(
+        TriggerProviderSubscriptionsApi(), ctx, ctx.workspace.id, _PROVIDER, query=PageQuery()
+    )
+    assert isinstance(sub_page, TriggerSubscriptionListResponse)
+    assert len(sub_page.data) == 1
+
     fetched = _handler(TriggerProviderSubscriptionApi.get)(
         TriggerProviderSubscriptionApi(), ctx, ctx.workspace.id, _PROVIDER, "sub-1"
     )
+    assert isinstance(fetched, TriggerSubscriptionRow)
     assert fetched.name == "Original"
 
     patched = _handler(TriggerProviderSubscriptionApi.patch)(
@@ -243,6 +426,7 @@ def test_get_update_delete_subscription(monkeypatch: pytest.MonkeyPatch) -> None
         "sub-1",
         body=TriggerSubscriptionUpdatePayload(name="Renamed", properties={"lark_verification_token": "new"}),
     )
+    assert isinstance(patched, TriggerSubscriptionRow)
     assert patched.name == "Renamed"
     triggers.subscription_management.update.assert_called_once()
 
@@ -256,23 +440,65 @@ def test_get_update_delete_subscription(monkeypatch: pytest.MonkeyPatch) -> None
     )
 
 
-def test_missing_subscription_raises_404(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_patch_rejects_credentials_on_oauth2_subscription(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
     triggers = _mock_triggers(monkeypatch)
+    triggers.providers.get.return_value = _provider_entity()
+    oauth_sub = _sub_entity(sub_id="sub-oauth", name="OAuth Sub", credential_type=CredentialType.OAUTH2)
+    triggers.subscriptions.list.return_value = [oauth_sub]
+
+    ctx = _ctx(sqlite_session)
+    with pytest.raises(CredentialOAuthOnly):
+        _handler(TriggerProviderSubscriptionApi.patch)(
+            TriggerProviderSubscriptionApi(),
+            ctx,
+            ctx.workspace.id,
+            _PROVIDER,
+            "sub-oauth",
+            body=TriggerSubscriptionUpdatePayload(credentials={"access_token": "new"}),
+        )
+    triggers.subscription_management.update.assert_not_called()
+
+
+def test_missing_subscription_raises_404(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    triggers = _mock_triggers(monkeypatch)
+    triggers.providers.get.return_value = _provider_entity()
     triggers.subscriptions.list.return_value = []
-    ctx = _ctx()
+    ctx = _ctx(sqlite_session)
     with pytest.raises(TriggerSubscriptionNotFound):
         _handler(TriggerProviderSubscriptionApi.get)(
             TriggerProviderSubscriptionApi(), ctx, ctx.workspace.id, _PROVIDER, "missing"
         )
 
 
-def test_invalid_provider_raises_404(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_nonexistent_or_malformed_provider_raises_404_across_endpoints(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
     triggers = _mock_triggers(monkeypatch)
-    triggers.subscriptions.list.side_effect = ValueError("Trigger provider not found")
-    ctx = _ctx()
+    triggers.providers.get.side_effect = ValueError("Trigger provider not found")
+    # Real TriggerSubscriptionQueryService.list returns [] when no DB rows exist.
+    triggers.subscriptions.list.return_value = []
+    ctx = _ctx(sqlite_session)
+
+    with pytest.raises(ProviderNotFound):
+        _handler(TriggerProviderApi.get)(TriggerProviderApi(), ctx, ctx.workspace.id, "bad-provider-id")
+
+    with pytest.raises(ProviderNotFound):
+        _handler(TriggerProviderApi.get)(TriggerProviderApi(), ctx, ctx.workspace.id, "missing/provider/id")
+
     with pytest.raises(ProviderNotFound):
         _handler(TriggerProviderSubscriptionsApi.get)(
             TriggerProviderSubscriptionsApi(), ctx, ctx.workspace.id, "missing/provider/id", query=PageQuery()
+        )
+
+    with pytest.raises(ProviderNotFound):
+        _handler(TriggerProviderSubscriptionsApi.post)(
+            TriggerProviderSubscriptionsApi(),
+            ctx,
+            ctx.workspace.id,
+            "missing/provider/id",
+            body=TriggerSubscriptionCreatePayload(name="Test"),
         )
 
 
@@ -290,9 +516,16 @@ def test_update_payload_requires_at_least_one_field() -> None:
         (TriggerSubscriptionLimitError("max"), TriggerSubscriptionLimitExceeded),
         (TriggerSubscriptionInvalidError("bad"), BadRequest),
         (TriggerSubscriptionProviderError("upstream"), TriggerSubscriptionProviderFailed),
+        (ValueError("invalid builder input"), BadRequest),
     ],
 )
 def test_subscription_error_mapping(exc: Exception, expected: type[Exception]) -> None:
-    with pytest.raises(expected):
-        with _subscription_errors():
-            raise exc
+    with pytest.raises(expected), _subscription_errors():
+        raise exc
+
+
+def test_plugin_daemon_inner_error_does_not_leak_internal_details() -> None:
+    with pytest.raises(TriggerSubscriptionProviderFailed) as exc_info, _subscription_errors():
+        raise PluginDaemonInnerError(code=-500, message="internal stacktrace / secret path")
+    assert "internal stacktrace" not in (exc_info.value.description or "")
+    assert exc_info.value.description == TriggerSubscriptionProviderFailed.description

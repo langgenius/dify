@@ -2080,13 +2080,16 @@ class TriggerEventRow(BaseModel):
     description: str
 
 
-class TriggerProviderRow(BaseModel):
+class _TriggerProviderBase(BaseModel):
     provider: str
     label: str
     description: str
     plugin_id: str | None = None
     plugin_unique_identifier: str | None = None
     supported_creation_methods: list[str] = Field(default_factory=list)
+
+
+class TriggerProviderRow(_TriggerProviderBase):
     event_count: int = 0
 
 
@@ -2106,19 +2109,12 @@ class TriggerSubscriptionRow(BaseModel):
     workflows_in_use: int = 0
 
 
-class TriggerProviderDetailResponse(BaseModel):
-    provider: str
-    label: str
-    description: str
-    plugin_id: str | None = None
-    plugin_unique_identifier: str | None = None
-    supported_creation_methods: list[str] = Field(default_factory=list)
+class TriggerProviderDetailResponse(_TriggerProviderBase, Hinted):
     subscription_form: list[CredentialFormField] = Field(default_factory=list)
     credential_form: list[CredentialFormField] = Field(default_factory=list)
     parameter_form: list[CredentialFormField] = Field(default_factory=list)
     events: list[TriggerEventRow] = Field(default_factory=list)
     subscriptions: list[TriggerSubscriptionRow] = Field(default_factory=list)
-    hints: list[Hint] = Field(default_factory=list)
 
 
 class TriggerSubscriptionListResponse(PaginationEnvelope[TriggerSubscriptionRow]):
