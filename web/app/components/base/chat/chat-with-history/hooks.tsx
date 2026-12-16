@@ -1,9 +1,10 @@
 import type { InstalledAppResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { ExtraContent } from '../chat/type'
-import type { Callback, ChatConfig, ChatItem, OnFeedback } from '../types'
+import type { Callback, ChatConfig, ChatItem, ChatItemInTree, OnFeedback } from '../types'
 import type { AppData, ConversationItem } from '@/models/share'
 import type { HumanInputFilledFormData, HumanInputFormData } from '@/types/workflow'
 import { toast } from '@langgenius/dify-ui/toast'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -27,8 +28,8 @@ import {
 } from '@/service/share'
 import {
   EnvironmentConversationNotFoundError,
+  shareChatListQuery,
   useInvalidateShareConversations,
-  useShareChatList,
   useShareConversationName,
   useShareConversations,
 } from '@/service/use-share'
@@ -130,6 +131,30 @@ function getFormattedChatList(messages: any[]) {
   })
   return newChatList
 }
+
+type ChatHistory = {
+  tree: ChatItemInTree[]
+  inputs?: Record<string, unknown>
+}
+
+export function chatHistoryQueryOptions(params: Parameters<typeof shareChatListQuery>[0]) {
+  const query = shareChatListQuery(params, {
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+  return queryOptions({
+    ...query,
+    queryKey: [...query.queryKey, 'history'] as const,
+    queryFn: async (): Promise<ChatHistory> => {
+      const { data } = await query.queryFn()
+      return {
+        tree: buildChatItemTree(getFormattedChatList(data)),
+        inputs: data.at(-1)?.inputs,
+      }
+    },
+  })
+}
+
 export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
   const isInstalledApp = useMemo(() => !!installedAppInfo, [installedAppInfo])
   const appSourceType = isInstalledApp ? AppSourceType.installedApp : AppSourceType.webApp
@@ -228,17 +253,8 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
     data: appChatListData,
     error: appChatListError,
     isLoading: appChatListDataLoading,
-  } = useShareChatList(
-    {
-      conversationId: chatShouldReloadKey,
-      appSourceType,
-      appId,
-    },
-    {
-      enabled: !!chatShouldReloadKey,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-    },
+  } = useQuery(
+    chatHistoryQueryOptions({ conversationId: chatShouldReloadKey, appSourceType, appId }),
   )
   const invalidateShareConversations = useInvalidateShareConversations()
   const [clearChatList, setClearChatList] = useState(false)
@@ -252,13 +268,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
     // oxlint-disable-next-line eslint-react/set-state-in-effect -- A missing Environment conversation must clear the rendered chat.
     setClearChatList(true)
   }, [appChatListError, handleConversationIdInfoChange])
-  const appPrevChatTree = useMemo(
-    () =>
-      currentConversationId && appChatListData?.data.length
-        ? buildChatItemTree(getFormattedChatList(appChatListData.data))
-        : [],
-    [appChatListData, currentConversationId],
-  )
+  const appPrevChatTree = useMemo(() => appChatListData?.tree ?? [], [appChatListData])
   const [showNewConversationItemInList, setShowNewConversationItemInList] = useState(false)
   const pinnedConversationList = useMemo(() => {
     return appPinnedConversationData?.data || []
@@ -408,9 +418,9 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
     return conversationItem
   }, [conversationList, currentConversationId, pinnedConversationList])
   const currentConversationLatestInputs = useMemo(() => {
-    if (!currentConversationId || !appChatListData?.data.length)
+    if (!currentConversationId || !appChatListData?.tree.length)
       return newConversationInputsRef.current || {}
-    return appChatListData.data.slice().pop().inputs || {}
+    return appChatListData.inputs ?? {}
   }, [appChatListData, currentConversationId])
   const [currentConversationInputs, setCurrentConversationInputs] = useState<Record<string, any>>(
     currentConversationLatestInputs || {},

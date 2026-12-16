@@ -787,7 +787,7 @@
   },
   "web/app/components/base/chat/chat-with-history/chat-wrapper.tsx": {
     "typescript/no-explicit-any": {
-      "count": 7
+      "count": 5
     }
   },
   "web/app/components/base/chat/chat-with-history/context.ts": {
@@ -872,7 +872,7 @@
   },
   "web/app/components/base/chat/chat/hooks.ts": {
     "eslint-react/set-state-in-effect": {
-      "count": 2
+      "count": 1
     },
     "no-restricted-imports": {
       "count": 2
@@ -5643,7 +5643,7 @@
   },
   "web/service/use-share.ts": {
     "@tanstack/query/prefer-query-options": {
-      "count": 8
+      "count": 7
     }
   },
   "web/service/use-snippet-workflows.ts": {

@@ -78,11 +78,7 @@ const defaultHookReturn: HookReturn = {
     limit: 20,
   } as AppConversationData,
   appConversationDataLoading: false,
-  appChatListData: {
-    data: [] as ConversationItem[],
-    has_more: false,
-    limit: 20,
-  } as AppConversationData,
+  appChatListData: { tree: [] },
   appChatListDataLoading: false,
   appPrevChatTree: [],
   pinnedConversationList: [],

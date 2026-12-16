@@ -204,6 +204,7 @@ const createContextValue = (
 
 const createUseChatReturn = (overrides: Partial<UseChatReturn> = {}): UseChatReturn => ({
   chatList: [],
+  isFollowingHistory: true,
   setTargetMessageId: vi.fn() as UseChatReturn['setTargetMessageId'],
   handleSend: vi.fn(),
   handleResume: vi.fn(),
