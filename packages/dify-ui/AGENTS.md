@@ -10,7 +10,8 @@ examples and component contracts.
   routing, i18n, application state, schemas, data fetching, or business APIs.
 - Keep package contracts and contributor guidance self-contained in this package and its
   documentation site (`packages/dify-ui-docs/content/`). Application docs and agent skills may
-  reference these guides; these guides must not require Web docs or skills to define package behavior.
+  reference these guides; these guides must not require Web docs or skills to define package
+  behavior. The documentation site enforces the same boundary in [`packages/dify-ui-docs/AGENTS.md`](../dify-ui-docs/AGENTS.md).
 - Prefer `@base-ui/react` when it owns the required headless behavior. Style primitives with `cva`,
   `cn`, and Dify design tokens. Keep one primitive per `src/<name>/` folder with colocated tests.
   A cohesive family may use `src/<family>/<primitive>/` public entrypoints,

@@ -45,7 +45,7 @@ Core CI runs add `--download-web-build` before the Cucumber `--` separator. The 
 - `scripts/seed-runner.ts` owns fixture creation and verification against an already-running runtime; it never starts services.
 - `support/web-server.ts` owns frontend reuse, readiness, and shutdown.
 - `features/support/hooks.ts` owns shared auth bootstrap, scenario lifecycle, and diagnostics.
-- `features/support/world.ts` owns `DifyWorld`, the per-scenario behavior `BrowserContext`, and its authenticated setup and cleanup client. Browser and API identities remain separate so unauthenticated and logout journeys cannot invalidate fixture ownership.
+- `features/support/world.ts` owns `DifyWorld`, the per-scenario behavior `BrowserContext`, and its authenticated setup and cleanup client. Browser and API identities remain separate so unauthenticated and logout journeys cannot invalidate fixture ownership. Agent v2 state belongs under `world.agentBuilder`: `fixtures` stores resolved models and seeded resources, and `accessPoint`, `configure`, `speechToText`, and `workflow` store per-scenario state. Do not add Agent v2 fields to the top level of `DifyWorld`; store created Agent IDs, config assets, and tool credentials in the existing typed cleanup fields.
 - Cross-actor scenarios keep each actor in a separate `BrowserContext` and typed `DifyWorld` state so diagnostics and cleanup cover every actor.
 - `features/step-definitions/` contains capability-oriented glue; `common/` is reserved for genuinely cross-capability steps.
 - Step definitions that access World state use `async function (this: DifyWorld, ...)`; arrow functions cannot receive Cucumber's bound World instance.

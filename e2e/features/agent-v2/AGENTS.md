@@ -1,6 +1,6 @@
 # Agent V2 E2E
 
-This file scopes Agent v2 conventions under `features/agent-v2/` and its step definitions. Package-wide runner, locator, assertion, lifecycle, and cleanup rules live in `e2e/AGENTS.md`.
+This file scopes Agent v2 conventions under `features/agent-v2/`. Step definition organization lives with the step definitions in [`features/step-definitions/agent-v2/AGENTS.md`](../step-definitions/agent-v2/AGENTS.md). Package-wide runner, locator, assertion, lifecycle, and cleanup rules live in `e2e/AGENTS.md`.
 
 ## Scope
 
@@ -25,18 +25,7 @@ Use `@external-model` and `@external-tool` only for runtime calls. A scenario th
 
 ## Step organization
 
-Keep steps grouped by Agent product capability, such as configuration, Build draft, resource configuration, lifecycle, Access Point, and runtime behavior. Group by the domain action that owns the wording instead of mechanically pairing a step file with each feature file. Fixture-resolution steps should remain separate from behavior steps because they validate environment readiness rather than perform a user journey.
-
-Cucumber step definitions are globally registered. Do not duplicate step text across files.
-
-## World state
-
-Agent v2 state belongs under `world.agentBuilder`:
-
-- `fixtures` stores resolved models and seeded resources.
-- `accessPoint`, `configure`, `speechToText`, and `workflow` store per-scenario state.
-
-Do not add Agent v2 fields to the top level of `DifyWorld`. Store created Agent IDs, config assets, and tool credentials in the existing typed cleanup fields.
+Step organization rules live with the step definitions in [`features/step-definitions/agent-v2/AGENTS.md`](../step-definitions/agent-v2/AGENTS.md).
 
 ## Setup boundary
 
