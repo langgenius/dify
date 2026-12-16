@@ -262,9 +262,25 @@ def _headers(body: bytes, *, secret: str = _SIGNING_SECRET, age: int = 0) -> dic
     }
 
 
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK, IMProvider.SLACK])
-def test_url_verification_returns_provider_response_without_persisting_or_publishing_an_event(
-    context: Context, approval: tuple[str, IMChannelId], callback_app: tuple[DifyApp, list[str]], provider: IMProvider
+@pytest.mark.parametrize(
+    ("provider", "verification_token", "expected_status"),
+    [
+        (IMProvider.FEISHU, "test-verification-token", 200),
+        (IMProvider.LARK, "test-verification-token", 200),
+        (IMProvider.FEISHU, None, 200),
+        (IMProvider.LARK, None, 200),
+        (IMProvider.FEISHU, "   ", 401),
+        (IMProvider.LARK, "   ", 401),
+        (IMProvider.SLACK, None, 200),
+    ],
+)
+def test_url_verification_authenticates_without_persisting_or_publishing_an_event(
+    context: Context,
+    approval: tuple[str, IMChannelId],
+    callback_app: tuple[DifyApp, list[str]],
+    provider: IMProvider,
+    verification_token: str | None,
+    expected_status: int,
 ) -> None:
     from core.human_input_v2.im_integration.adapters.credentials import IMProviderCredentialsAdapter
 
@@ -272,7 +288,12 @@ def test_url_verification_returns_provider_response_without_persisting_or_publis
     app, published = callback_app
     if provider in (IMProvider.FEISHU, IMProvider.LARK):
         credentials = IMProviderCredentialsAdapter.validate_python(
-            {"provider": provider, "app_id": "cli_test_app", "app_secret": "test-app-secret"}
+            {
+                "provider": provider,
+                "app_id": "cli_test_app",
+                "app_secret": "test-app-secret",
+                "verification_token": verification_token,
+            }
         )
         with context.sessions.begin() as session:
             channel = session.get_one(HumanInputIMChannel, channel_id)
@@ -288,9 +309,59 @@ def test_url_verification_returns_provider_response_without_persisting_or_publis
 
     response = app.test_client().post(_PATH, data=body, headers=headers)
 
-    assert response.status_code == 200
+    assert response.status_code == expected_status
     assert response.content_type == "application/json"
-    assert response.get_json() == {"challenge": "url-verification-challenge"}
+    assert response.get_json() == (
+        {"challenge": "url-verification-challenge"} if expected_status == 200 else {"code": 1}
+    )
+    assert published == []
+    with context.sessions() as session:
+        assert session.scalar(sa.select(sa.func.count()).select_from(IMMessageEvent)) == 0
+
+
+@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
+def test_blank_configured_feishu_lark_business_event_is_rejected_at_http_ingress(
+    context: Context,
+    approval: tuple[str, IMChannelId],
+    callback_app: tuple[DifyApp, list[str]],
+    provider: IMProvider,
+) -> None:
+    from core.human_input_v2.im_integration.adapters.credentials import IMProviderCredentialsAdapter
+
+    _, channel_id = approval
+    app, published = callback_app
+    credentials = IMProviderCredentialsAdapter.validate_python(
+        {
+            "provider": provider,
+            "app_id": "cli_test_app",
+            "app_secret": "test-app-secret",
+            "verification_token": "   ",
+        }
+    )
+    with context.sessions.begin() as session:
+        channel = session.get_one(HumanInputIMChannel, channel_id)
+        cipher = TenantBoundCredentialCipher(KeyProviderManager().provider, str(context.execution.tenant_id))
+        channel.provider = provider
+        channel.encrypted_credentials = IMCredentialCodec(cipher).seal(credentials)
+
+    body = json.dumps(
+        {
+            "schema": "2.0",
+            "header": {
+                "event_id": "evt_blank_config",
+                "event_type": "card.action.trigger",
+                "create_time": "1785981600000",
+                "tenant_key": "tenant_test",
+                "token": "   ",
+            },
+            "event": {"action": {"name": "approve", "value": {}}},
+        }
+    ).encode()
+
+    response = app.test_client().post(_PATH, data=body, headers={"Content-Type": "application/json"})
+
+    assert response.status_code == 401
+    assert response.get_json() == {"code": 1}
     assert published == []
     with context.sessions() as session:
         assert session.scalar(sa.select(sa.func.count()).select_from(IMMessageEvent)) == 0

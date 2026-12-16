@@ -43,7 +43,7 @@ _CREDENTIALS = {
     "provider": "feishu",
     "app_id": "app-1",
     "app_secret": "secret-must-never-escape",
-    "verification_token": None,
+    "verification_token": "test-verification-token",
     "encrypt_key": None,
 }
 _UNCHANGED = {
@@ -122,6 +122,73 @@ def _create(client: FlaskClient) -> dict[str, object]:
     summary = response.get_json()["summary"]
     assert isinstance(summary, dict)
     return summary
+
+
+def test_channel_webhook_authentication_is_required_for_mutations_and_connection_tests(
+    api_context: _ApiContext,
+) -> None:
+    client, _, dispatched = api_context
+    no_auth = {**_CREDENTIALS, "verification_token": None}
+    candidate = {"credentials": no_auth}
+    created = client.post(f"{_BASE}/channels", headers=_HEADERS, json=candidate)
+    assert created.status_code == 400
+    assert created.get_json()["code"] == "bad_request"
+    assert "Verification Token or Encrypt Key" in created.get_json()["message"]
+    assert "secret-must-never-escape" not in created.text
+    assert client.get(f"{_BASE}/channels", headers=_HEADERS).get_json() == {"channels": []}
+
+    blank_secret = client.post(
+        f"{_BASE}/channels",
+        headers=_HEADERS,
+        json={"credentials": {**_CREDENTIALS, "verification_token": "   ", "encrypt_key": "valid-key"}},
+    )
+    assert blank_secret.status_code == 400
+    assert "secret-must-never-escape" not in blank_secret.text
+
+    tested = client.post(f"{_BASE}/channels:test", headers=_HEADERS, json=candidate)
+    assert tested.status_code == 200
+    assert tested.get_json()["status"] == "invalid_credentials"
+    assert "Verification Token or Encrypt Key" in tested.get_json()["status_description"]
+    assert "secret-must-never-escape" not in tested.text
+
+    current = _create(client)
+    address = f"{_BASE}/channels/{current['id']}"
+    version = {"expected_config_version": current["config_version"]}
+    clear_token = {**_UNCHANGED, "verification_token": None}
+    edit = {**version, "credentials": clear_token}
+    updated = client.patch(address, headers=_HEADERS, json=edit)
+    assert updated.status_code == 400
+    assert updated.get_json()["code"] == "bad_request"
+    assert "Verification Token or Encrypt Key" in updated.get_json()["message"]
+    replaced = client.post(f"{address}:replace", headers=_HEADERS, json={**version, **candidate})
+    assert replaced.status_code == 400
+    assert replaced.get_json()["code"] == "bad_request"
+    assert "Verification Token or Encrypt Key" in replaced.get_json()["message"]
+
+    tested_saved = client.post(f"{address}:test", headers=_HEADERS, json=edit)
+    assert tested_saved.status_code == 200
+    assert tested_saved.get_json() == tested.get_json()
+    assert client.get(address, headers=_HEADERS).get_json()["summary"] == current
+    assert dispatched == []
+
+
+def test_stream_mode_allows_feishu_without_webhook_authentication(
+    api_context: _ApiContext,
+    deployment_cipher: BoundCredentialCipher,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, sessions, _ = api_context
+    stream_service = DeploymentIMChannelService(sessions, deployment_cipher, IMEventTransportMode.STREAM)
+    monkeypatch.setattr(im_channel, "build_deployment_im_channel_service", lambda: stream_service)
+    no_auth: dict[str, object] = {**_CREDENTIALS, "verification_token": None, "encrypt_key": None}
+
+    tested = client.post(f"{_BASE}/channels:test", headers=_HEADERS, json={"credentials": no_auth})
+    assert tested.status_code == 200
+    assert tested.get_json()["status"] == "connected"
+
+    created = client.post(f"{_BASE}/channels", headers=_HEADERS, json={"credentials": no_auth})
+    assert created.status_code == 200
+    assert created.get_json()["summary"]["webhook_url"] is None
 
 
 def test_channel_http_lifecycle_and_cas(api_context: _ApiContext) -> None:
@@ -474,6 +541,14 @@ def test_uninitialized_deployment_key_rejects_save_before_provider_io(
     service = DeploymentIMChannelService(sessions, UnavailableCipher(), IMEventTransportMode.WEBHOOK)
     monkeypatch.setattr(im_channel, "build_deployment_im_channel_service", lambda: service)
     monkeypatch.setattr(channel_service, "build_im_provider_adapter", unexpected_provider)
+    missing_auth = client.post(
+        f"{_BASE}/channels",
+        headers=_HEADERS,
+        json={"credentials": {**_CREDENTIALS, "verification_token": None, "encrypt_key": None}},
+    )
+    assert missing_auth.status_code == 400
+    assert missing_auth.get_json()["code"] == "bad_request"
+    assert "Verification Token or Encrypt Key" in missing_auth.get_json()["message"]
     saved = client.post(f"{_BASE}/channels", headers=_HEADERS, json={"credentials": _CREDENTIALS})
     assert saved.status_code == 503
 

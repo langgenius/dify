@@ -43,11 +43,18 @@ from repositories.human_input_v2.im_channel_repository import (
     StaleIMChannelWriteError,
     WebhookId,
 )
-from services.human_input_v2.credential_update import FeishuCredentialsUpdate, SlackCredentialsUpdate, Unchanged
+from services.human_input_v2.credential_update import (
+    FeishuCredentialsUpdate,
+    LarkCredentialsUpdate,
+    SlackCredentialsUpdate,
+    Unchanged,
+)
 from services.human_input_v2.errors import (
     ChannelAlreadyConfiguredError,
     ChannelNotFoundError,
+    InvalidWebhookAuthenticationError,
     ProviderConfigurationUpdatedError,
+    ProviderFailureKind,
     ReplacementRequiredError,
 )
 from services.human_input_v2.im_channel_service import (
@@ -80,7 +87,7 @@ _CASES = (
             provider=IMProvider.LARK,
             app_id="lark-app",
             app_secret="lark-secret",
-            verification_token=None,
+            verification_token="lark-verification",
             encrypt_key=None,
         ),
         "lark-app",
@@ -376,6 +383,63 @@ def test_candidate_test_uses_no_session_reader_writer_or_cipher(monkeypatch: pyt
     assert service.session_factory.calls == 0
     assert state.events == ["build_adapter", "test_credentials", "adapter_close"]
     assert service.cipher.plaintexts == []
+
+
+@pytest.mark.parametrize("case", _CASES[:2], ids=lambda case: case.credentials.provider.value)
+@pytest.mark.parametrize(
+    ("verification_token", "encrypt_key"),
+    [(None, None), (" ", None), (None, "\t"), (" ", "key"), ("token", " ")],
+)
+def test_webhook_configuration_rejects_missing_or_blank_authentication_before_provider_io(
+    monkeypatch: pytest.MonkeyPatch, case: _CredentialCase, verification_token: str | None, encrypt_key: str | None
+) -> None:
+    state = _State()
+    service = _TestService(state)
+    _install_adapter(monkeypatch, state, provider=case.credentials.provider)
+    assert isinstance(case.credentials, (FeishuCredentials, LarkCredentials))
+    credentials = case.credentials.model_copy(
+        update={"verification_token": verification_token, "encrypt_key": encrypt_key}
+    )
+
+    with pytest.raises(InvalidWebhookAuthenticationError, match="Verification Token or Encrypt Key") as captured:
+        service.test(credentials)
+
+    assert captured.value.kind is ProviderFailureKind.INVALID_CREDENTIALS
+    assert state.events == []
+
+
+@pytest.mark.parametrize("case", _CASES[:2], ids=lambda case: case.credentials.provider.value)
+@pytest.mark.parametrize(
+    ("verification_token", "encrypt_key"),
+    [("token-only", None), (None, "key-only"), ("both-token", "both-key")],
+    ids=("token-only", "key-only", "both"),
+)
+def test_webhook_configuration_accepts_valid_authentication_combinations(
+    monkeypatch: pytest.MonkeyPatch, case: _CredentialCase, verification_token: str | None, encrypt_key: str | None
+) -> None:
+    state = _State()
+    service = _TestService(state)
+    _install_adapter(monkeypatch, state, provider=case.credentials.provider)
+    assert isinstance(case.credentials, (FeishuCredentials, LarkCredentials))
+    credentials = case.credentials.model_copy(
+        update={"verification_token": verification_token, "encrypt_key": encrypt_key}
+    )
+
+    assert service.test(credentials) is None
+    assert state.events == ["build_adapter", "test_credentials", "adapter_close"]
+
+
+@pytest.mark.parametrize("case", _CASES[:2], ids=lambda case: case.credentials.provider.value)
+def test_stream_configuration_does_not_require_webhook_authentication(
+    monkeypatch: pytest.MonkeyPatch, case: _CredentialCase
+) -> None:
+    state = _State()
+    service = _TestService(state, mode=IMEventTransportMode.STREAM)
+    _install_adapter(monkeypatch, state, provider=case.credentials.provider)
+    credentials = case.credentials.model_copy(update={"verification_token": None, "encrypt_key": None})
+
+    assert service.test(credentials) is None
+    assert state.events == ["build_adapter", "test_credentials", "adapter_close"]
 
 
 @pytest.mark.parametrize("failure_kind", list(CredentialTestFailureKind))
@@ -965,7 +1029,7 @@ def test_all_retained_credentials_round_trip_through_one_encrypted_document(
         assert masked["app_token"] == {"type": "redacted"}
     if isinstance(credentials, LarkCredentials):
         assert masked["encrypt_key"] is None
-        assert masked["verification_token"] is None
+        assert masked["verification_token"] == {"type": "redacted"}
     elif isinstance(credentials, FeishuCredentials):
         assert masked["encrypt_key"] == {"type": "redacted"}
         assert masked["verification_token"] == {"type": "redacted"}
@@ -990,7 +1054,7 @@ def test_all_retained_credentials_round_trip_through_one_encrypted_document(
                 "provider": "lark",
                 "app_id": "lark-app",
                 "app_secret": {"type": "redacted"},
-                "verification_token": None,
+                "verification_token": {"type": "redacted"},
                 "encrypt_key": None,
             },
         ),
@@ -1070,3 +1134,110 @@ def test_saved_connection_test_rejects_another_provider_before_using_saved_crede
 
     assert state.current == current
     assert state.last_written is None
+
+
+def test_legacy_unauthenticated_feishu_channel_rejects_retained_blank_and_allows_repair(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    legacy = FeishuCredentials(
+        provider=IMProvider.FEISHU,
+        app_id="feishu-app",
+        app_secret="feishu-secret",
+        verification_token="   ",
+        encrypt_key=None,
+    )
+    state = _State()
+    service = _TestService(state)
+    current = replace(
+        _channel(provider=IMProvider.FEISHU, provider_tenant_id="tenant-feishu"),
+        encrypted_credentials=IMCredentialCodec(service.cipher).seal(legacy),
+    )
+    state.current = current
+    service.cipher.stored_plaintext = legacy.model_dump_json()
+    _install_adapter(
+        monkeypatch,
+        state,
+        provider=IMProvider.FEISHU,
+        result=CredentialTestSuccess(IMProvider.FEISHU, "tenant-feishu"),
+    )
+
+    retain_all = FeishuCredentialsUpdate(Unchanged.VALUE, Unchanged.VALUE, Unchanged.VALUE, Unchanged.VALUE)
+    with pytest.raises(InvalidWebhookAuthenticationError):
+        service.test_saved(current.id, current.config_version, retain_all)
+    with pytest.raises(InvalidWebhookAuthenticationError):
+        service.update(current.id, current.config_version, retain_all)
+
+    retain_blank_with_key = FeishuCredentialsUpdate(Unchanged.VALUE, Unchanged.VALUE, Unchanged.VALUE, "valid-key")
+    with pytest.raises(InvalidWebhookAuthenticationError):
+        service.update(current.id, current.config_version, retain_blank_with_key)
+    assert "build_adapter" not in state.events
+    assert "test_credentials" not in state.events
+    assert state.last_written is None
+
+    state.events.clear()
+    repair = FeishuCredentialsUpdate(Unchanged.VALUE, Unchanged.VALUE, None, "valid-key")
+    repaired = service.update(current.id, current.config_version, repair)
+    assert repaired.config_version == current.config_version + 1
+    assert "build_adapter" in state.events
+    assert "test_credentials" in state.events
+    assert state.last_written is not None
+
+
+@pytest.mark.parametrize("case", _CASES[:2], ids=lambda case: case.credentials.provider.value)
+def test_legacy_dual_empty_webhook_channel_allows_maintenance_but_blocks_replace_and_downgrade(
+    monkeypatch: pytest.MonkeyPatch,
+    case: _CredentialCase,
+) -> None:
+    assert isinstance(case.credentials, (FeishuCredentials, LarkCredentials))
+    legacy = case.credentials.model_copy(update={"verification_token": None, "encrypt_key": None})
+    state = _State()
+    service = _TestService(state)
+    current = replace(
+        _channel(provider=legacy.provider, provider_tenant_id=f"tenant-{legacy.provider.value}"),
+        encrypted_credentials=IMCredentialCodec(service.cipher).seal(legacy),
+    )
+    state.current = current
+    service.cipher.stored_plaintext = legacy.model_dump_json()
+    _install_adapter(
+        monkeypatch,
+        state,
+        provider=legacy.provider,
+        result=CredentialTestSuccess(legacy.provider, current.provider_tenant_id),
+    )
+
+    update_cls = FeishuCredentialsUpdate if isinstance(legacy, FeishuCredentials) else LarkCredentialsUpdate
+    # Existing dual-empty channel can still be tested and updated (e.g., secret rotation).
+    rotate_secret = update_cls(Unchanged.VALUE, "rotated-secret", Unchanged.VALUE, Unchanged.VALUE)
+    assert service.test_saved(current.id, current.config_version, rotate_secret) is None
+    updated = service.update(current.id, current.config_version, rotate_secret)
+    assert updated.config_version == current.config_version + 1
+
+    # Complete-credentials update also preserves legacy dual-empty compatibility.
+    assert state.last_written is not None
+    service.cipher.stored_plaintext = legacy.model_copy(update={"app_secret": "rotated-secret"}).model_dump_json()
+    updated_again = service.update(
+        updated.id,
+        updated.config_version,
+        legacy.model_copy(update={"app_secret": "rotated-secret-2"}),
+    )
+    assert updated_again.config_version == updated.config_version + 1
+
+    # Replacing a legacy channel starts a new connection and must require Webhook auth.
+    with pytest.raises(InvalidWebhookAuthenticationError):
+        service.replace(updated_again.id, updated_again.config_version, legacy)
+
+    # Once valid auth is configured, clearing back to dual-empty is rejected.
+    upgrade = update_cls(Unchanged.VALUE, Unchanged.VALUE, "new-token", Unchanged.VALUE)
+    upgraded = service.update(updated_again.id, updated_again.config_version, upgrade)
+    assert upgraded.config_version == updated_again.config_version + 1
+    service.cipher.stored_plaintext = legacy.model_copy(
+        update={"app_secret": "rotated-secret-2", "verification_token": "new-token"}
+    ).model_dump_json()
+
+    downgrade = update_cls(Unchanged.VALUE, Unchanged.VALUE, None, Unchanged.VALUE)
+    with pytest.raises(InvalidWebhookAuthenticationError):
+        service.test_saved(upgraded.id, upgraded.config_version, downgrade)
+    with pytest.raises(InvalidWebhookAuthenticationError):
+        service.update(upgraded.id, upgraded.config_version, downgrade)
+    with pytest.raises(InvalidWebhookAuthenticationError):
+        service.update(upgraded.id, upgraded.config_version, legacy)

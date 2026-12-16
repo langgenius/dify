@@ -97,19 +97,21 @@ def _adapter(
 
 def _event_body(
     *,
-    token: str = _VERIFICATION_TOKEN,
+    token: str | None = _VERIFICATION_TOKEN,
     create_time: str = "1785981600000",
 ) -> bytes:
+    header: dict[str, object] = {
+        "event_id": "evt_sanitized_event",
+        "event_type": "card.action.trigger",
+        "create_time": create_time,
+        "tenant_key": "tenant_sanitized",
+    }
+    if token is not None:
+        header["token"] = token
     return json.dumps(
         {
             "schema": "2.0",
-            "header": {
-                "event_id": "evt_sanitized_event",
-                "event_type": "card.action.trigger",
-                "create_time": create_time,
-                "tenant_key": "tenant_sanitized",
-                "token": token,
-            },
+            "header": header,
             "event": {
                 "action": {
                     "name": "approve",
@@ -137,11 +139,12 @@ def _encrypt(plaintext: bytes, *, encrypt_key: str = _ENCRYPT_KEY) -> str:
 def _signed_request(
     body: bytes,
     *,
+    encrypt_key: str = _ENCRYPT_KEY,
     timestamp: str = _TIMESTAMP,
     nonce: str = "sanitized-nonce",
     signature: str | None = None,
 ) -> WebhookRequest:
-    calculated = hashlib.sha256(timestamp.encode() + nonce.encode() + _ENCRYPT_KEY.encode() + body).hexdigest()
+    calculated = hashlib.sha256(timestamp.encode() + nonce.encode() + encrypt_key.encode() + body).hexdigest()
     return WebhookRequest(
         method="POST",
         headers=(
@@ -219,11 +222,9 @@ def test_authenticated_webhook_event_maps_confirmed_timestamp_units_safely(
 
 
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-@pytest.mark.parametrize("include_token", [False, True], ids=("missing-token", "unconfigured-token"))
-def test_plaintext_business_event_without_optional_authentication_is_accepted(
+def test_legacy_unauthenticated_webhook_configuration_remains_compatible(
     monkeypatch: pytest.MonkeyPatch,
     provider: IMProvider,
-    include_token: bool,
 ) -> None:
     gateway = _Gateway(["tenant_sanitized"])
     consumer = _Consumer()
@@ -234,31 +235,142 @@ def test_plaintext_business_event_without_optional_authentication_is_accepted(
         verification_token=None,
         encrypt_key=None,
     ).create_webhook_handler(consumer)
-    payload = json.loads(_event_body(token="unconfigured-token"))
-    if not include_token:
-        del payload["header"]["token"]
-    body = json.dumps(payload).encode()
 
-    response = handler.handle(WebhookRequest("POST", (), body, _RECEIVED_AT))
+    response = handler.handle(WebhookRequest("POST", (), _event_body(token=None), _RECEIVED_AT))
 
     assert response.status_code == 200
-    assert json.loads(response.body) == {"code": 0}
     assert len(consumer.events) == 1
-    event = consumer.events[0]
-    assert event.provider is provider
-    assert event.provider_tenant_id == "tenant_sanitized"
-    assert event.event_id == "evt_sanitized_event"
-    assert event.payload == body.decode()
+    assert gateway.calls == ["query_tenant"]
 
 
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_encrypted_event_authenticates_exact_envelope_and_exposes_only_plaintext(
+@pytest.mark.parametrize(
+    ("verification_token", "encrypt_key"),
+    [
+        (" ", None),
+        (None, "\t"),
+        (" ", _ENCRYPT_KEY),
+        (_VERIFICATION_TOKEN, " "),
+    ],
+    ids=("blank-token-only", "blank-key-only", "blank-token-with-key", "token-with-blank-key"),
+)
+def test_webhook_rejects_requests_with_blank_configured_authentication(
+    monkeypatch: pytest.MonkeyPatch,
+    provider: IMProvider,
+    verification_token: str | None,
+    encrypt_key: str | None,
+) -> None:
+    gateway = _Gateway([])
+    consumer = _Consumer()
+    handler = _adapter(
+        monkeypatch,
+        provider,
+        gateway,
+        verification_token=verification_token,
+        encrypt_key=encrypt_key,
+    ).create_webhook_handler(consumer)
+    # Build a request that would satisfy decryption, signature, and token checks if the
+    # handler did not reject blank configured secrets up front.
+    plaintext = _event_body(token=verification_token if verification_token is not None else _VERIFICATION_TOKEN)
+    if encrypt_key is not None:
+        body = json.dumps({"encrypt": _encrypt(plaintext, encrypt_key=encrypt_key)}, separators=(",", ":")).encode()
+        request = _signed_request(body, encrypt_key=encrypt_key)
+    else:
+        request = WebhookRequest("POST", (), plaintext, _RECEIVED_AT)
+
+    response = handler.handle(request)
+
+    assert response.status_code == 401
+    assert consumer.events == []
+    assert gateway.calls == []
+
+
+@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
+def test_key_only_encrypted_event_without_header_token_is_accepted(
     provider: IMProvider,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     gateway = _Gateway(["tenant_sanitized"])
     consumer = _Consumer()
+    handler = _adapter(monkeypatch, provider, gateway, verification_token=None).create_webhook_handler(consumer)
+    plaintext = _event_body(token=None)
+    body = json.dumps({"encrypt": _encrypt(plaintext)}, separators=(",", ":")).encode()
+
+    response = handler.handle(_signed_request(body))
+
+    assert response.status_code == 200
+    assert len(consumer.events) == 1
+    assert json.loads(consumer.events[0].payload) == json.loads(plaintext)
+
+
+@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
+def test_forged_signature_is_rejected_before_decryption_for_events_and_challenges(
+    provider: IMProvider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gateway = _Gateway([])
+    consumer = _Consumer()
     handler = _adapter(monkeypatch, provider, gateway).create_webhook_handler(consumer)
+    challenge_body = json.dumps(
+        {
+            "encrypt": _encrypt(
+                json.dumps(
+                    {"type": "url_verification", "token": _VERIFICATION_TOKEN, "challenge": "sanitized-challenge"},
+                    separators=(",", ":"),
+                ).encode()
+            )
+        },
+        separators=(",", ":"),
+    ).encode()
+    event_body = json.dumps({"encrypt": _encrypt(_event_body())}, separators=(",", ":")).encode()
+
+    def unexpected_decrypt(*_args: object, **_kwargs: object) -> bytes:
+        raise AssertionError("decryption must not run when signature verification fails")
+
+    monkeypatch.setattr(adapter_module, "_decrypt_webhook_payload", unexpected_decrypt)
+
+    for body in (event_body, challenge_body):
+        response = handler.handle(_signed_request(body, signature="0" * 64))
+        assert response.status_code == 401
+    assert consumer.events == []
+    assert gateway.calls == []
+
+
+@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
+def test_non_ascii_token_and_signature_return_401_without_type_error(
+    provider: IMProvider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gateway = _Gateway([])
+    consumer = _Consumer()
+    token_handler = _adapter(monkeypatch, provider, gateway, encrypt_key=None).create_webhook_handler(consumer)
+    non_ascii_token_response = token_handler.handle(
+        WebhookRequest("POST", (), _event_body(token="非法令牌"), _RECEIVED_AT)
+    )
+    assert non_ascii_token_response.status_code == 401
+
+    encrypted_handler = _adapter(monkeypatch, provider, gateway, verification_token=None).create_webhook_handler(
+        consumer
+    )
+    body = json.dumps({"encrypt": _encrypt(_event_body(token=None))}, separators=(",", ":")).encode()
+    non_ascii_sig_response = encrypted_handler.handle(_signed_request(body, signature="非ASCII签名"))
+    assert non_ascii_sig_response.status_code == 401
+    assert consumer.events == []
+    assert gateway.calls == []
+
+
+@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
+@pytest.mark.parametrize("verification_token", [None, _VERIFICATION_TOKEN], ids=("key-only", "both"))
+def test_encrypted_event_authenticates_exact_envelope_and_exposes_only_plaintext(
+    provider: IMProvider,
+    monkeypatch: pytest.MonkeyPatch,
+    verification_token: str | None,
+) -> None:
+    gateway = _Gateway(["tenant_sanitized"])
+    consumer = _Consumer()
+    handler = _adapter(monkeypatch, provider, gateway, verification_token=verification_token).create_webhook_handler(
+        consumer
+    )
     plaintext = json.dumps(json.loads(_event_body()), ensure_ascii=False, indent=2).encode()
     assert b"\n" in plaintext
     body = json.dumps({"encrypt": _encrypt(plaintext)}, separators=(",", ":")).encode()
@@ -271,6 +383,34 @@ def test_encrypted_event_authenticates_exact_envelope_and_exposes_only_plaintext
     assert event.ingress_kind is IMEventIngressKind.WEBHOOK
     assert json.loads(event.payload) == json.loads(plaintext)
     assert "encrypt" not in json.loads(event.payload)
+
+
+@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
+@pytest.mark.parametrize("verification_token", [None, _VERIFICATION_TOKEN], ids=("key-only", "both"))
+@pytest.mark.parametrize("signed", [False, True], ids=("unsigned", "signed"))
+def test_plaintext_business_event_is_rejected_when_encrypt_key_is_configured(
+    monkeypatch: pytest.MonkeyPatch,
+    provider: IMProvider,
+    verification_token: str | None,
+    signed: bool,
+) -> None:
+    gateway = _Gateway([])
+    consumer = _Consumer()
+    handler = _adapter(
+        monkeypatch,
+        provider,
+        gateway,
+        verification_token=verification_token,
+        encrypt_key=_ENCRYPT_KEY,
+    ).create_webhook_handler(consumer)
+    body = _event_body()
+    request = _signed_request(body) if signed else WebhookRequest("POST", (), body, _RECEIVED_AT)
+
+    response = handler.handle(request)
+
+    assert response.status_code == 401
+    assert consumer.events == []
+    assert gateway.calls == []
 
 
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
@@ -313,18 +453,22 @@ def test_signed_event_preserves_official_sdk_empty_signature_material_semantics(
 
 
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
+@pytest.mark.parametrize("verification_token", [None, _VERIFICATION_TOKEN], ids=("key-only", "both"))
 def test_tampered_signature_never_reaches_consumer(
     provider: IMProvider,
     monkeypatch: pytest.MonkeyPatch,
+    verification_token: str | None,
 ) -> None:
     gateway = _Gateway([])
     consumer = _Consumer()
-    handler = _adapter(monkeypatch, provider, gateway).create_webhook_handler(consumer)
+    handler = _adapter(monkeypatch, provider, gateway, verification_token=verification_token).create_webhook_handler(
+        consumer
+    )
     body = json.dumps({"encrypt": _encrypt(_event_body())}, separators=(",", ":")).encode()
 
     response = handler.handle(_signed_request(body, signature="0" * 64))
 
-    assert response.status_code != 200
+    assert response.status_code == 401
     assert consumer.events == []
     assert gateway.calls == []
 
@@ -369,14 +513,18 @@ def test_signature_is_bound_to_exact_request_body(monkeypatch: pytest.MonkeyPatc
     ["X-Lark-Request-Timestamp", "X-Lark-Request-Nonce", "X-Lark-Signature"],
 )
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
+@pytest.mark.parametrize("verification_token", [None, _VERIFICATION_TOKEN], ids=("key-only", "both"))
 def test_signed_event_requires_exactly_one_signature_tuple_header(
     provider: IMProvider,
     monkeypatch: pytest.MonkeyPatch,
     header_name: str,
+    verification_token: str | None,
 ) -> None:
     gateway = _Gateway([])
     consumer = _Consumer()
-    handler = _adapter(monkeypatch, provider, gateway).create_webhook_handler(consumer)
+    handler = _adapter(monkeypatch, provider, gateway, verification_token=verification_token).create_webhook_handler(
+        consumer
+    )
     body = json.dumps({"encrypt": _encrypt(_event_body())}, separators=(",", ":")).encode()
     signed = _signed_request(body)
     header = next(header for header in signed.headers if header[0] == header_name)
@@ -393,8 +541,8 @@ def test_signed_event_requires_exactly_one_signature_tuple_header(
         signed.received_at,
     )
 
-    assert handler.handle(missing).status_code != 200
-    assert handler.handle(duplicate).status_code != 200
+    assert handler.handle(missing).status_code == 401
+    assert handler.handle(duplicate).status_code == 401
     assert consumer.events == []
     assert gateway.calls == []
 
@@ -438,14 +586,24 @@ def test_wrong_encryption_material_never_reaches_consumer(
 
 
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_wrong_verification_token_never_reaches_consumer(monkeypatch: pytest.MonkeyPatch, provider: IMProvider) -> None:
+@pytest.mark.parametrize("encrypt_key", [None, _ENCRYPT_KEY], ids=("token-only", "both"))
+@pytest.mark.parametrize("token", ["wrong-token", None], ids=("wrong-token", "missing-token"))
+def test_wrong_verification_token_never_reaches_consumer(
+    monkeypatch: pytest.MonkeyPatch, provider: IMProvider, encrypt_key: str | None, token: str | None
+) -> None:
     gateway = _Gateway([])
     consumer = _Consumer()
-    handler = _adapter(monkeypatch, provider, gateway, encrypt_key=None).create_webhook_handler(consumer)
+    handler = _adapter(monkeypatch, provider, gateway, encrypt_key=encrypt_key).create_webhook_handler(consumer)
+    plaintext = _event_body(token=token)
+    if encrypt_key is not None:
+        body = json.dumps({"encrypt": _encrypt(plaintext, encrypt_key=encrypt_key)}, separators=(",", ":")).encode()
+        request = _signed_request(body)
+    else:
+        request = WebhookRequest("POST", (), plaintext, _RECEIVED_AT)
 
-    response = handler.handle(WebhookRequest("POST", (), _event_body(token="wrong-token"), _RECEIVED_AT))
+    response = handler.handle(request)
 
-    assert response.status_code != 200
+    assert response.status_code == 401
     assert consumer.events == []
     assert gateway.calls == []
 
@@ -492,10 +650,11 @@ def test_url_challenge_does_not_require_business_event_signature(
     gateway = _Gateway([])
     consumer = _Consumer()
     handler = _adapter(monkeypatch, provider, gateway).create_webhook_handler(consumer)
-    body = json.dumps(
+    plaintext = json.dumps(
         {"type": "url_verification", "token": _VERIFICATION_TOKEN, "challenge": "sanitized-challenge"},
         separators=(",", ":"),
     ).encode()
+    body = json.dumps({"encrypt": _encrypt(plaintext)}, separators=(",", ":")).encode()
 
     response = handler.handle(WebhookRequest("POST", (), body, _RECEIVED_AT))
 

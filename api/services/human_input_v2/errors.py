@@ -58,6 +58,17 @@ class ChannelProviderError(ChannelManagementError):
         self.provider_request_id = provider_request_id
 
 
+class InvalidWebhookAuthenticationError(ChannelProviderError):
+    """A Feishu/Lark Webhook Channel has missing or blank callback authentication."""
+
+    def __init__(self) -> None:
+        """Provide credential-free guidance for configuration callers."""
+        super().__init__(
+            ProviderFailureKind.INVALID_CREDENTIALS,
+            "Feishu/Lark Webhook requires a Verification Token or Encrypt Key. Configured values must not be blank.",
+        )
+
+
 class UnexpectedChannelProviderError(ChannelManagementError):
     """Detail-free boundary for unclassified provider or credential failures."""
 
@@ -70,6 +81,7 @@ __all__ = [
     "ChannelManagementError",
     "ChannelNotFoundError",
     "ChannelProviderError",
+    "InvalidWebhookAuthenticationError",
     "ProviderConfigurationUpdatedError",
     "ProviderFailureKind",
     "ReplacementRequiredError",
