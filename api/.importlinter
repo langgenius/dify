@@ -1474,6 +1474,7 @@ allow_indirect_imports = True
 name = Billing application services and ports are framework and infrastructure neutral
 type = forbidden
 source_modules =
+    services.app_retention_adjustment_service
     services.billing_portal_service
     services.compliance_download_service
 forbidden_modules =

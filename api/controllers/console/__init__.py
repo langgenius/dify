@@ -244,7 +244,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     )
 
     # Import billing controllers
-    from .billing import billing, compliance
+    from .billing import app_retention_adjustment, billing, compliance
 
     # Import datasets controllers
     from .datasets import (
@@ -376,6 +376,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         login,
         oauth,
         oauth_server,
+        app_retention_adjustment,
         billing,
         compliance,
         data_source,
@@ -495,6 +496,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     login,
     oauth,
     oauth_server,
+    app_retention_adjustment,
     billing,
     compliance,
     data_source,
@@ -567,6 +569,7 @@ __all__ = [
     "api",
     "apikey",
     "app",
+    "app_retention_adjustment",
     "audio",
     "banner",
     "billing",

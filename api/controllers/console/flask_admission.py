@@ -104,6 +104,7 @@ def console_email_registration_admission[T, **P, R](
 def console_account_admission[T, **P, R](
     *,
     editions: frozenset[DeploymentEdition] | None = None,
+    require_feature: Callable[[], bool] | None = None,
     require_change_email_enabled: bool = False,
     require_initialized: bool = True,
     require_valid_enterprise_license: bool = False,
@@ -183,6 +184,8 @@ def console_account_admission[T, **P, R](
             admitted = bearer_feature_required(admitted)
         if require_valid_enterprise_license:
             admitted = enterprise_license_required(admitted)
+        if require_feature is not None:
+            admitted = enforce_feature(admitted)
         if editions is not None:
             admitted = enforce_edition(admitted)
         if require_initialized and require_active_workspace:
@@ -196,6 +199,17 @@ def console_account_admission[T, **P, R](
             setattr(admitted, ACCOUNT_ONLY_ADMISSION_ATTR, True)
 
         return admitted
+
+    def enforce_feature(
+        admitted: Callable[Concatenate[T, P], R | Response],
+    ) -> Callable[Concatenate[T, P], R | Response]:
+        @wraps(admitted)
+        def checked(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R | Response:
+            if require_feature is not None and not require_feature():
+                abort(HTTPStatus.NOT_FOUND)
+            return admitted(self, *args, **kwargs)
+
+        return checked
 
     def enforce_edition(
         admitted: Callable[Concatenate[T, P], R | Response],

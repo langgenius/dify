@@ -378,3 +378,36 @@ class BillingService:
             notification_id=notification_id,
             body=saas.DismissNotificationReq(notification_id=notification_id, account_id=account_id),
         )
+
+    @classmethod
+    def get_app_retention_adjustment(
+        cls,
+        tenant_id: str,
+        account_id: str,
+    ) -> billing.AppRetentionAdjustmentReply:
+        """Fetch owner-only workspace App & Roster Agent retention adjustment state and preset-ordered candidates."""
+        return billing.app_retention_adjustment_get_app_retention_adjustment(
+            tenant_id=tenant_id,
+            account_id=account_id,
+        )
+
+    @classmethod
+    def confirm_app_retention_adjustment(
+        cls,
+        *,
+        tenant_id: str,
+        account_id: str,
+        adjustment_id: str,
+        app_ids: list[str],
+        agent_ids: list[str],
+    ) -> billing.AppRetentionAdjustmentReply:
+        """Confirm the owner's one-time workspace App & Roster Agent retention selection in Billing."""
+        return billing.app_retention_adjustment_confirm_app_retention_adjustment(
+            body=billing.ConfirmAppRetentionAdjustmentReq(
+                tenant_id=tenant_id,
+                account_id=account_id,
+                adjustment_id=adjustment_id,
+                app_ids=app_ids,
+                agent_ids=agent_ids,
+            )
+        )
