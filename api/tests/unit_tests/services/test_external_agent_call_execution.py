@@ -19,6 +19,7 @@ from services.agent_calls.contracts import (
     CallStatus,
     DeliveryKind,
     DispatchInput,
+    MessageKind,
     ParentRegistration,
     ParentScope,
     ParentSurface,
@@ -247,6 +248,8 @@ def test_matching_wait_delivers_input_before_terminal_and_answers_original_task(
     assert calls.peek_delivery(scope, second).kind == DeliveryKind.TERMINAL
     task = execution.provider.snapshots[first].task_id
 
+    assert calls.parent_delivery(scope).questions == (action,)
+
     reply = calls.append_supplement(scope, first, "answer", "Shanghai")
     assert execution.tick(first)
     assert execution.provider.supplements == [(first, task, reply.sequence, "Shanghai")]
@@ -254,7 +257,9 @@ def test_matching_wait_delivers_input_before_terminal_and_answers_original_task(
     execution.provider.input_progress = {"text": "Later progress"}
     assert execution.tick(first)
     assert len(execution.provider.supplements) == 1
-    assert calls.peek_delivery(scope, first).message == action.message
+    assert calls.peek_delivery(scope, first).kind == DeliveryKind.PENDING
+    assert not calls.parent_delivery(scope).questions
+    assert any(event.kind == MessageKind.NEEDS_INPUT for event in calls.read_events(scope, first).items)
     assert [event.payload for event in calls.read_events(scope, first).items][-1] == {"text": "Later progress"}
 
     execution.provider.next_state = ExternalCallState.SUCCEEDED

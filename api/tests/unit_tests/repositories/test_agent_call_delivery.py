@@ -23,9 +23,12 @@ from services.agent_calls.contracts import (
     DeliveryKind,
     DispatchPermit,
     IdempotencyConflictError,
+    InvalidAgentCallError,
     InvalidCallStateError,
     MessageKind,
     OutputFormat,
+    ParentDeliveryState,
+    ParentNotActiveError,
     ParentRegistration,
     ParentScope,
     ParentSurface,
@@ -409,3 +412,154 @@ def test_terminal_partial_history_is_bounded_and_late_progress_does_not_change_t
     assert offered[failed_id] == read.offer
     assert offered[succeeded.receipt.call_id].partial_events == ()
     assert service.list_messages(scope, failed_id)[-1].payload == "late"
+
+
+@pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.EXTERNAL])
+# spec: agent-v2-conversation-runtime/deliver-a-question-on-the-next-model-request
+def test_pending_questions_share_wait_identity_and_leave_the_terminal_independent(
+    delivery: _Delivery, kind: TargetKind
+) -> None:
+    scope, calls = delivery.scope, delivery.service
+    x = delivery.running(kind)
+    cid = x.receipt.call_id
+    delivery.question(x)
+    first = calls.parent_delivery(scope)
+    assert first.has_calls
+    assert first.state == ParentDeliveryState.READY
+    assert first.questions == (calls.peek_delivery(scope, cid),)
+    assert first.questions[0].kind == DeliveryKind.ACTIONABLE
+    assert calls.parent_delivery(scope) == first
+    assert calls.parent_delivery(scope, finalize=True).state == ParentDeliveryState.REVIEW
+    # A different tool can supply material before the Parent's model has seen this question.
+    material = calls.append_supplement(scope, cid, "material", "Stock on hand", proactive=True)
+    assert material.question_sequence is None
+    assert calls.parent_delivery(scope) == first
+    seen = ((cid, 1),)
+    assert not calls.parent_delivery(scope, seen_questions=seen).questions
+    assert calls.peek_delivery(scope, cid).kind == DeliveryKind.PENDING
+    restarted = AgentCallService(
+        SqlAlchemyAgentCallRepository(delivery.sessions, clock=delivery.clock), _Policy(), clock=delivery.clock
+    )
+    assert not restarted.parent_delivery(scope).questions
+    answer = calls.append_supplement(scope, cid, "answer", "B-120", question_sequence=1)
+    assert answer.question_sequence == 1
+    assert calls.append_supplement(scope, cid, "answer", "B-120", question_sequence=1) == answer
+    with pytest.raises(InvalidCallStateError, match="question_unavailable"):
+        calls.append_supplement(scope, cid, "other-answer", "A-100", question_sequence=1)
+    delivery.question(x, "followup")
+    assert calls.parent_delivery(scope, seen_questions=seen).questions[0].sequence == 4
+    assert calls.parent_delivery(scope, finalize=True, seen_questions=seen).state == ParentDeliveryState.REVIEW
+    calls.finish_call(scope, cid, x.permit.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED, "Final"))
+    terminal = calls.parent_delivery(scope)
+    assert not terminal.questions
+    assert len(terminal.offers) == 1
+    assert calls.parent_delivery(scope, finalize=True).state == ParentDeliveryState.SEALED
+    calls.ack_result(scope, cid, terminal.offers[0].delivery_token, "checkpoint")
+    assert calls.get_call(scope, cid).delivery_consumed_at is not None
+    assert calls.parent_delivery(scope).state == ParentDeliveryState.CLOSED
+
+
+# spec: agent-v2-conversation-runtime/keep-late-questions-in-history
+def test_seal_and_question_are_ordered_by_parent_ownership(delivery: _Delivery) -> None:
+    scope, calls = delivery.scope, delivery.service
+    child = delivery.running()
+    other = delivery.running()
+    delivery.question(child)
+    seen = ((child.receipt.call_id, 1),)
+    with pytest.raises(CallNotFoundError):
+        calls.parent_delivery(scope, finalize=True, seen_questions=(*seen, (other.receipt.call_id, 1)))
+    assert calls.parent_delivery(scope, finalize=True).state == ParentDeliveryState.REVIEW
+    assert calls.parent_delivery(scope, finalize=True, seen_questions=seen).state == ParentDeliveryState.SEALED
+    # Simulate loss of the initial seal response and a racing second child request before checkpoint.
+    delivery.question(other)
+    assert calls.parent_delivery(scope, finalize=True, seen_questions=seen).state == ParentDeliveryState.SEALED
+    assert calls.parent_delivery(scope).state == ParentDeliveryState.CLOSED
+    assert calls.peek_delivery(scope, other.receipt.call_id).kind == DeliveryKind.CLOSED
+    assert calls.read_events(scope, other.receipt.call_id).items[0].kind == MessageKind.NEEDS_INPUT
+    with pytest.raises(ParentNotActiveError):
+        calls.append_supplement(scope, other.receipt.call_id, "late", "B-120")
+    with pytest.raises(ParentNotActiveError):
+        delivery.running()
+    calls.close_parent(scope)
+    assert calls.get_call(scope, other.receipt.call_id).stop_requested_at is not None
+
+
+# spec: agent-v2-conversation-runtime/review-unseen-questions-before-submitting
+def test_gap_during_final_request_requires_a_review_without_stale_answer(delivery: _Delivery) -> None:
+    scope, calls = delivery.scope, delivery.service
+    child = delivery.running()
+    cid, token = child.receipt.call_id, child.permit.dispatch_token
+    delivery.question(child)
+    expired, page = calls.expire_child_input(scope, cid, token, question_sequence=1, after_sequence=0)
+    assert expired
+    assert not page.items
+    assert calls.peek_delivery(scope, cid).kind == DeliveryKind.PENDING
+    pending = calls.parent_delivery(scope)
+    assert pending.questions[0].message is not None
+    payload = pending.questions[0].message.payload
+    assert isinstance(payload, dict)
+    assert payload["reply_available"] is False
+    assert calls.parent_delivery(scope, finalize=True).state == ParentDeliveryState.SETTLING
+    calls.finish_call(scope, cid, token, TerminalResult("missing", CallStatus.SUCCEEDED, "Missing batch"))
+    assert calls.parent_delivery(scope, finalize=True).state == ParentDeliveryState.REVIEW
+    gap = calls.parent_delivery(scope)
+    assert not gap.questions
+    assert gap.offers[0].result.output_data == "Missing batch"
+    # Losing the pending response must leave the gap recoverable with its original receipt.
+    assert calls.parent_delivery(scope, finalize=True).state == ParentDeliveryState.REVIEW
+    assert calls.parent_delivery(scope, finalize=True, seen_results=((cid, _id()),)).state == ParentDeliveryState.REVIEW
+    assert calls.parent_delivery(scope).offers == gap.offers
+    receipt = ((cid, gap.offers[0].delivery_token),)
+    assert calls.parent_delivery(scope, finalize=True, seen_results=receipt).state == ParentDeliveryState.SEALED
+    assert calls.get_call(scope, cid).delivery_consumed_at is None
+
+
+@pytest.mark.parametrize("unavailable", [True, False])
+def test_child_with_no_answer_gets_one_bounded_settlement_window(delivery: _Delivery, unavailable: bool) -> None:
+    scope, calls = delivery.scope, delivery.service
+    child = delivery.running()
+    cid, token = child.receipt.call_id, child.permit.dispatch_token
+    delivery.question(child)
+    with pytest.raises(InvalidAgentCallError, match="empty_supplement"):
+        calls.append_supplement(scope, cid, "empty", "   ", question_sequence=1)
+    if unavailable:
+        calls.append_supplement(scope, cid, "refusal", "Only the user knows", question_sequence=1, unavailable=True)
+    else:
+        calls.expire_child_input(scope, cid, token, question_sequence=1, after_sequence=0)
+    seen = ((cid, 1),)
+    assert calls.parent_delivery(scope, seen_questions=seen, finalize=True).state == ParentDeliveryState.SETTLING
+    delivery.clock.now += timedelta(seconds=3)
+    if unavailable:
+        calls.append_supplement(scope, cid, "refusal", "Only the user knows", question_sequence=1, unavailable=True)
+    else:
+        calls.expire_child_input(scope, cid, token, question_sequence=1, after_sequence=0)
+    assert calls.parent_delivery(scope, seen_questions=seen, finalize=True).state == ParentDeliveryState.SETTLING
+    delivery.clock.now += timedelta(seconds=3)
+    assert calls.parent_delivery(scope, seen_questions=seen, finalize=True).state == ParentDeliveryState.SEALED
+
+
+def test_unseen_questions_paginate_and_foreign_receipts_never_confirm_them(delivery: _Delivery) -> None:
+    scope, calls = delivery.scope, delivery.service
+    child = delivery.running()
+    for i in range(102):
+        delivery.question(child, f"question-{i}")
+    head = calls.parent_delivery(scope)
+    assert len(head.questions) == 100
+    assert head.next_question_id
+    assert [event.sequence for event in head.questions] == list(range(1, 101))
+    tail = calls.parent_delivery(scope, after_question_id=head.next_question_id)
+    assert [event.sequence for event in tail.questions] == [101, 102]
+    assert tail.next_question_id is None
+    other = replace(scope, parent_run_id=_id(), root_run_id=_id())
+    calls.register_parent(ParentRegistration(other, delivery.deadline))
+    with pytest.raises(CallNotFoundError):
+        calls.parent_delivery(other, after_question_id=head.next_question_id)
+    with pytest.raises(CallNotFoundError):
+        calls.parent_delivery(other, seen_questions=((child.receipt.call_id, 1),))
+    assert calls.parent_delivery(scope).questions == head.questions
+    with pytest.raises(InvalidCallStateError, match="question_sequence_required"):
+        calls.append_supplement(scope, child.receipt.call_id, "reply", "ambiguous")
+    calls.append_supplement(scope, child.receipt.call_id, "reply", "targeted", question_sequence=101)
+    assert [
+        event.sequence for event in calls.parent_delivery(scope, after_question_id=head.next_question_id).questions
+    ] == [102]

@@ -1,5 +1,6 @@
 """Verify the consolidated Agent Call schema and its published predecessor."""
 
+from datetime import datetime
 from io import StringIO
 from pathlib import Path
 from types import ModuleType
@@ -24,6 +25,9 @@ from models.types import StringUUID
 
 _MIGRATIONS = Path(__file__).resolve().parents[3] / "migrations"
 _AGENT_CALL_REVISION = "a3093tr1207"
+_TASK_NAME_REVISION = "c7d3137e1214"
+_FILE_SLOTS_REVISION = "d3142f1214"
+_QUESTION_REVISION = "d3151c1216"
 _FEATURE_TABLES = tuple(
     model.metadata.tables[model.__tablename__]
     for model in (
@@ -45,8 +49,8 @@ _ADDED_FIELDS = {
 }
 
 
-def _migration() -> ModuleType:
-    revision = ScriptDirectory(str(_MIGRATIONS)).get_revision(_AGENT_CALL_REVISION)
+def _migration(revision_id: str) -> ModuleType:
+    revision = ScriptDirectory(str(_MIGRATIONS)).get_revision(revision_id)
     assert revision is not None
     return revision.module
 
@@ -55,10 +59,19 @@ def _migration() -> ModuleType:
 def test_agent_call_migration_compiles_upgrade_and_downgrade(dialect: str) -> None:
     output = StringIO()
     context = MigrationContext.configure(dialect_name=dialect, opts={"as_sql": True, "output_buffer": output})
-    migration = _migration()
+    migration = _migration(_AGENT_CALL_REVISION)
+    task_names = _migration(_TASK_NAME_REVISION)
+    file_slots = _migration(_FILE_SLOTS_REVISION)
+    questions = _migration(_QUESTION_REVISION)
 
     with Operations.context(context):
         migration.upgrade()
+        task_names.upgrade()
+        file_slots.upgrade()
+        questions.upgrade()
+        questions.downgrade()
+        file_slots.downgrade()
+        task_names.downgrade()
         migration.downgrade()
 
     statements = output.getvalue()
@@ -75,6 +88,24 @@ def test_agent_call_migration_compiles_upgrade_and_downgrade(dialect: str) -> No
     result_revision_type = "UUID" if dialect == "postgresql" else "CHAR(36)"
     assert f"result_revision {result_revision_type} NOT NULL" in statements
     assert migration.down_revision == "3cf8b601ae72"
+    assert task_names.down_revision == _AGENT_CALL_REVISION
+    assert file_slots.down_revision == _TASK_NAME_REVISION
+    assert questions.down_revision == _FILE_SLOTS_REVISION
+    for owner, field in (
+        ("agent_call_parent_runs", "output_sealed_at"),
+        ("agent_calls", "input_closed_sequence"),
+        ("agent_calls", "input_closed_at"),
+        ("agent_call_messages", "question_seen_at"),
+        ("agent_call_messages", "question_sequence"),
+        ("agent_call_messages", "unavailable"),
+    ):
+        assert f"ALTER TABLE {owner} ADD COLUMN {field} " in statements
+        assert f"ALTER TABLE {owner} DROP COLUMN {field}" in statements
+    json_type = "JSONB" if dialect == "postgresql" else "JSON"
+    assert f"ALTER TABLE agent_calls ADD COLUMN output_file_slots {json_type}" in statements
+    assert "ALTER TABLE agent_calls DROP COLUMN output_file_slots" in statements
+    assert "ALTER TABLE agent_calls ADD COLUMN task_name VARCHAR(64)" in statements
+    assert "ALTER TABLE agent_calls DROP COLUMN task_name" in statements
 
 
 def _index_signature(index: sa.Index) -> tuple[str | None, tuple[str, ...], bool]:
@@ -93,7 +124,10 @@ def test_schema_round_trip_preserves_existing_runtime_records() -> None:
         for name in _ADDED_FIELDS
     }
     sample = {"id": str(uuid4()), "tenant_id": str(uuid4())}
-    migration = _migration()
+    migration = _migration(_AGENT_CALL_REVISION)
+    task_names = _migration(_TASK_NAME_REVISION)
+    file_slots = _migration(_FILE_SLOTS_REVISION)
+    questions = _migration(_QUESTION_REVISION)
     engine = sa.create_engine("sqlite://")
     try:
         with engine.begin() as connection:
@@ -103,6 +137,39 @@ def test_schema_round_trip_preserves_existing_runtime_records() -> None:
             with Operations.context(MigrationContext.configure(connection)):
                 migration.upgrade()
 
+            old_calls = sa.Table("agent_calls", sa.MetaData(), autoload_with=connection)
+            assert "task_name" not in old_calls.c
+            connection.execute(
+                old_calls.insert().values(
+                    **sample,
+                    parent_run_id=str(uuid4()),
+                    root_run_id=str(uuid4()),
+                    target_kind="temporary",
+                    target_id=str(uuid4()),
+                    idempotency_digest="legacy",
+                    request_fingerprint="prior-request",
+                    status="succeeded",
+                    material_ids=[],
+                    created_at=datetime(2026, 12, 7),
+                )
+            )
+            existing = connection.execute(sa.select(old_calls)).mappings().one()
+            with Operations.context(MigrationContext.configure(connection)):
+                task_names.upgrade()
+            new_calls = sa.Table("agent_calls", sa.MetaData(), autoload_with=connection)
+            assert connection.execute(sa.select(new_calls)).mappings().one() == {**existing, "task_name": None}
+            connection.execute(new_calls.update().values(task_name="Quote comparison"))
+            assert connection.scalar(sa.select(new_calls.c.task_name)) == "Quote comparison"
+            with Operations.context(MigrationContext.configure(connection)):
+                file_slots.upgrade()
+            grouped = sa.Table("agent_calls", sa.MetaData(), autoload_with=connection)
+            assert connection.scalar(sa.select(grouped.c.output_file_slots)) is None
+            slots = [{"variable_name": "evidence", "variable_type": "array[file]", "variable_index": 0, "file_id": "a"}]
+            connection.execute(grouped.update().values(output_file_slots=slots))
+            assert connection.scalar(sa.select(grouped.c.output_file_slots)) == slots
+
+            with Operations.context(MigrationContext.configure(connection)):
+                questions.upgrade()
             inspector = sa.inspect(connection)
             assert set(inspector.get_table_names()) == set(predecessor_tables) | {
                 table.name for table in _FEATURE_TABLES
@@ -110,7 +177,9 @@ def test_schema_round_trip_preserves_existing_runtime_records() -> None:
             for table in _FEATURE_TABLES:
                 columns = inspector.get_columns(table.name)
                 assert {c["name"]: c["nullable"] for c in columns} == {c.name: c.nullable for c in table.columns}
-                assert all(column["default"] is None for column in columns)
+                assert {column["name"] for column in columns if column["default"] is not None} == {
+                    column.name for column in table.columns if column.server_default is not None
+                }
                 assert inspector.get_pk_constraint(table.name)["constrained_columns"] == list(
                     table.primary_key.columns.keys()
                 )
@@ -132,6 +201,15 @@ def test_schema_round_trip_preserves_existing_runtime_records() -> None:
                 row = connection.execute(sa.select(upgraded)).mappings().one()
                 assert row == {**sample, **dict.fromkeys(added_fields)}
 
+            with Operations.context(MigrationContext.configure(connection)):
+                questions.downgrade()
+                file_slots.downgrade()
+            assert "output_file_slots" not in {c["name"] for c in sa.inspect(connection).get_columns("agent_calls")}
+            assert connection.scalar(sa.select(new_calls.c.task_name)) == "Quote comparison"
+            with Operations.context(MigrationContext.configure(connection)):
+                task_names.downgrade()
+            assert "task_name" not in {column["name"] for column in sa.inspect(connection).get_columns("agent_calls")}
+            assert connection.execute(sa.select(old_calls)).mappings().one() == existing
             with Operations.context(MigrationContext.configure(connection)):
                 migration.downgrade()
             assert set(sa.inspect(connection).get_table_names()) == set(predecessor_tables)

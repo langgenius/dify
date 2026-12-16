@@ -46,6 +46,8 @@ class AgentCallParentRun(TypeBase, kw_only=True):
     parent_node_execution_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
     parent_call_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
     closed_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
+    # The model may submit its output before the API checkpoints the run and closes descendants.
+    output_sealed_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
     config: Mapped[dict[str, JsonValue] | None] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
     native_run_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
     app_task_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
@@ -108,6 +110,8 @@ class AgentCall(TypeBase, kw_only=True):
     idempotency_digest: Mapped[str] = mapped_column(sa.String(64))
     request_fingerprint: Mapped[str] = mapped_column(sa.String(64))
     status: Mapped[str] = mapped_column(sa.String(32))
+    # Only named temporary Calls carry a label. Legacy and unnamed Calls retain NULL.
+    task_name: Mapped[str | None] = mapped_column(sa.String(64), default=None, repr=False)
     context_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
     context_generation: Mapped[int | None] = mapped_column(sa.Integer, default=None)
     previous_call_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
@@ -115,6 +119,10 @@ class AgentCall(TypeBase, kw_only=True):
     input_data: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
     log_input: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
     output_format: Mapped[str | None] = mapped_column(sa.String(32), default=None)
+    # Ordered output positions only. AgentCallFile remains the authority for file delivery.
+    output_file_slots: Mapped[list[dict[str, JsonValue]] | None] = mapped_column(
+        AdjustedJSON(), nullable=True, default=None, repr=False
+    )
     material_ids: Mapped[list[str]] = mapped_column(AdjustedJSON(), default_factory=list, repr=False)
     dispatch_token: Mapped[str | None] = mapped_column(StringUUID, default=None)
     execution_ref: Mapped[str | None] = mapped_column(sa.String(255), default=None)
@@ -132,6 +140,9 @@ class AgentCall(TypeBase, kw_only=True):
     poll_token: Mapped[str | None] = mapped_column(StringUUID, default=None)
     event_cursor: Mapped[str | None] = mapped_column(sa.String(255), default=None)
     external_supplement_sequence: Mapped[int | None] = mapped_column(sa.Integer, default=None)
+    # A native child completing with a gap cannot accept a late answer while its terminal is in flight.
+    input_closed_sequence: Mapped[int | None] = mapped_column(sa.Integer, default=None)
+    input_closed_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
     cancel_dispatched_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
     terminal_key: Mapped[str | None] = mapped_column(sa.String(255), default=None)
     terminal_message_sequence: Mapped[int | None] = mapped_column(sa.Integer, default=None)
@@ -167,6 +178,9 @@ class AgentCallMessage(TypeBase, kw_only=True):
     payload: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
     log_payload: Mapped[JsonValue] = mapped_column(AdjustedJSON(), nullable=True, default=None, repr=False)
     material_ids: Mapped[list[str] | None] = mapped_column(AdjustedJSON(), default=None, repr=False)
+    question_seen_at: Mapped[datetime | None] = mapped_column(_CALL_DATETIME, default=None)
+    question_sequence: Mapped[int | None] = mapped_column(sa.Integer, default=None)
+    unavailable: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
     created_at: Mapped[datetime] = mapped_column(_CALL_DATETIME, default_factory=naive_utc_now)
 
 

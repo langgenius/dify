@@ -14,6 +14,7 @@ from .contracts import (
     DispatchPermit,
     MessageKind,
     ParentCallConfig,
+    ParentDelivery,
     ParentRegistration,
     ParentScope,
     PolicyDecision,
@@ -114,9 +115,38 @@ class AgentCallRepository(Protocol):
     def list_messages(self, scope: ParentScope, call_id: str) -> tuple[CallMessage, ...]: ...
     def read_events(self, scope: ParentScope, call_id: str, after_sequence: int, limit: int) -> CallEventPage: ...
     def read_supplements(
-        self, scope: ParentScope, call_id: str, dispatch_token: str, after_sequence: int, limit: int, now: datetime
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        after_sequence: int,
+        limit: int,
+        now: datetime,
+        *,
+        question_sequence: int | None = None,
     ) -> CallEventPage: ...
     def peek_delivery(self, scope: ParentScope, call_id: str, after_sequence: int, now: datetime) -> CallDelivery: ...
+    def parent_delivery(
+        self,
+        scope: ParentScope,
+        now: datetime,
+        *,
+        seen_questions: tuple[tuple[str, int], ...],
+        seen_results: tuple[tuple[str, str], ...],
+        after_question_id: str | None,
+        after_call_id: str | None,
+        finalize: bool,
+    ) -> ParentDelivery: ...
+    def expire_child_input(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        now: datetime,
+        *,
+        question_sequence: int,
+        after_sequence: int,
+    ) -> tuple[bool, CallEventPage]: ...
     def pending_result_offers(
         self, scope: ParentScope, limit: int, now: datetime, *, after_call_id: str | None = None
     ) -> tuple[ResultOffer, ...]: ...
@@ -129,6 +159,9 @@ class AgentCallRepository(Protocol):
         now: datetime,
         *,
         material_ids: tuple[str, ...] = (),
+        question_sequence: int | None = None,
+        unavailable: bool = False,
+        proactive: bool = False,
     ) -> CallMessage: ...
     def append_child_message(
         self,
