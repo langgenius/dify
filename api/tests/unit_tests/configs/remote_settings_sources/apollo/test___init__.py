@@ -12,9 +12,24 @@ def _make_source(
     remote_configs: dict[str, str],
 ) -> NacosSettingsSource | ApolloSettingsSource:
     if source_cls is ApolloSettingsSource:
+
+        def create_client(
+            *, app_id: str, cluster: str, config_url: str, start_hot_update: bool, _notification_map: dict[str, int]
+        ) -> FakeApolloClient:
+            """Check the connection options before returning the in-memory client."""
+            assert (app_id, cluster, config_url) == ("dify", "default", "https://apollo.test")
+            assert start_hot_update is False
+            assert _notification_map == {"settings": -1}
+            return FakeApolloClient({"settings": remote_configs})
+
         return ApolloSettingsSource(
-            {"APOLLO_NAMESPACE": "application"},
-            client=FakeApolloClient({"application": remote_configs}),
+            {
+                "APOLLO_APP_ID": "dify",
+                "APOLLO_CLUSTER": "default",
+                "APOLLO_CONFIG_URL": "https://apollo.test",
+                "APOLLO_NAMESPACE": "settings",
+            },
+            client_factory=create_client,
         )
 
     properties = "\n".join(f"{key}={value}" for key, value in remote_configs.items())
