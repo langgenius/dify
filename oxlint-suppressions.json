@@ -4741,15 +4741,7 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/llm/components/json-schema-config-modal/visual-editor/edit-card/index.tsx": {
-    "react/hooks": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/nodes/llm/components/json-schema-config-modal/visual-editor/hooks.ts": {
-    "react/hooks": {
-      "count": 9
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }
@@ -6200,14 +6192,6 @@
     }
   },
   "web/hooks/use-metadata.ts": {
-    "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/hooks/use-mitt.ts": {
-    "react/hooks": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }

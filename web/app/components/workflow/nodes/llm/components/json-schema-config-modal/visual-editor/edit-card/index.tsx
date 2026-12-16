@@ -7,6 +7,7 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
+import { useSubscribe } from '@/hooks/use-mitt'
 import { ArrayType, Type } from '../../../../types'
 import { useMittContext } from '../mitt-context'
 import { useVisualEditorStore } from '../store'
@@ -63,7 +64,8 @@ const EditCard = ({ fields, depth, path, parentPath }: EditCardProps) => {
   const setIsAddingNewField = useVisualEditorStore((state) => state.setIsAddingNewField)
   const advancedEditing = useVisualEditorStore((state) => state.advancedEditing)
   const setAdvancedEditing = useVisualEditorStore((state) => state.setAdvancedEditing)
-  const { emit, useSubscribe } = useMittContext()
+  const mitt = useMittContext()
+  const { emit } = mitt
   const blurWithActions = useRef(false)
   const editorRef = useRef<HTMLDivElement>(null)
 
@@ -82,11 +84,11 @@ const EditCard = ({ fields, depth, path, parentPath }: EditCardProps) => {
     return { enum: enumValue }
   }, [currentFields.type, currentFields.enum])
 
-  useSubscribe('restorePropertyName', () => {
+  useSubscribe(mitt, 'restorePropertyName', () => {
     setCurrentFields((prev) => ({ ...prev, name: fields.name }))
   })
 
-  useSubscribe('fieldChangeSuccess', () => {
+  useSubscribe(mitt, 'fieldChangeSuccess', () => {
     if (isAddingNewField) setIsAddingNewField(false)
     if (advancedEditing) setAdvancedEditing(false)
   })

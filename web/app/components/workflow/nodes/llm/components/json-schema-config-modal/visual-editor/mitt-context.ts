@@ -4,7 +4,7 @@ import { createContext, use } from 'react'
 
 export const MittContext = createContext<ReturnType<typeof useMitt>>({
   emit: noop,
-  useSubscribe: noop,
+  subscribe: () => noop,
 })
 
 export const useMittContext = () => {

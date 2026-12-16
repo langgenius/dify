@@ -1,7 +1,7 @@
 import type { Emitter } from 'mitt'
 import { act, renderHook } from '@testing-library/react'
 import create from 'mitt'
-import { useMitt } from './use-mitt'
+import { useMitt, useSubscribe } from './use-mitt'
 
 type Events = {
   [key: string]: unknown
@@ -14,7 +14,7 @@ function renderMittHook(initialEmitter?: Emitter<Events>) {
   const hook = renderHook(
     ({ emitter }: { emitter?: Emitter<Events> }) => {
       const mitt = useMitt<Events>(emitter)
-      mitt.useSubscribe('message', handler)
+      useSubscribe(mitt, 'message', handler)
       return mitt
     },
     { initialProps: { emitter: initialEmitter } },
