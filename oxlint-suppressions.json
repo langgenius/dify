@@ -838,7 +838,7 @@
       "count": 1
     },
     "typescript/no-explicit-any": {
-      "count": 6
+      "count": 4
     },
     "typescript/no-misused-promises": {
       "count": 2
