@@ -145,7 +145,7 @@ export function radioGroupInvalidTypeContract(mode: PromptMode) {
     <RadioGroup<PromptMode>
       value={mode}
       // @ts-expect-error Callback parameter cannot narrow PromptMode to a single member.
-      onValueChange={(next: 'default') => void next}
+      onValueChange={(_next: 'default') => {}}
     />
   )
 
@@ -153,7 +153,7 @@ export function radioGroupInvalidTypeContract(mode: PromptMode) {
     <RadioGroup<boolean>
       value
       // @ts-expect-error Boolean RadioGroup callback cannot expect string values.
-      onValueChange={(next: string) => void next}
+      onValueChange={(_next: string) => {}}
     />
   )
 
@@ -161,7 +161,7 @@ export function radioGroupInvalidTypeContract(mode: PromptMode) {
     <RadioGroup<PromptMode>
       value={mode}
       // @ts-expect-error Event details reason is 'none', not an arbitrary string literal.
-      onValueChange={(_next, details: { reason: 'click' }) => void details}
+      onValueChange={(_next, _details: { reason: 'click' }) => {}}
     />
   )
 

@@ -1,5 +1,5 @@
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
-import PremiumBadge from '../../base/premium-badge'
+import PremiumBadge from '@/app/components/base/premium-badge'
 
 export function PlanBadge({ plan }: { plan: CloudPlan }) {
   switch (plan) {

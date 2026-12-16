@@ -1,5 +1,5 @@
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
-import type { PlanInfo } from '@/app/components/billing/type'
+import type { PlanInfo } from './type'
 
 export const contactSalesUrl = 'https://vikgc6bnu1s.typeform.com/dify-business'
 export const ALL_PLANS = {

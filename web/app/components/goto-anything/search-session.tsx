@@ -2,10 +2,10 @@
 
 import type { AutocompleteChangeEventDetails } from '@langgenius/dify-ui/autocomplete'
 import type { KeyboardEvent, ReactNode, RefObject } from 'react'
-import type { Plugin } from '../plugins/types'
 import type { ActionItem, SearchResult } from './actions/types'
 import type { GotoAnythingOption, ScopeSelection, SearchScope } from './command-options'
 import type { EmptyStateProps } from './components/empty-state'
+import type { Plugin } from '@/app/components/plugins/types'
 import {
   Autocomplete,
   AutocompleteClear,
@@ -570,7 +570,7 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
               <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-divider-deep" />
             )}
             <AutocompleteInputGroup
-              size="medium"
+              size="md"
               className={cn(
                 // oxlint-disable-next-line shadcn/no-restyle -- The palette's search field is its header and keeps the ring off while the active descendant shows navigation.
                 'has-[input:focus]:outline-none',
@@ -588,7 +588,7 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
               )}
               <AutocompleteInput
                 ref={inputRef}
-                size="medium"
+                size="md"
                 aria-label={pageOption?.title ?? scopeOption?.title ?? searchTitle}
                 aria-describedby={searchHintId}
                 placeholder={placeholder}

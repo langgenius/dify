@@ -17,8 +17,6 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import List from '@/app/components/base/chat/chat-with-history/sidebar/list'
-import RenameModal from '@/app/components/base/chat/chat-with-history/sidebar/rename-modal'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import BuildAppLink from '@/app/components/share/build-app-link'
 import UnofficialAppWarning from '@/app/components/share/connections/unofficial-app-warning'
@@ -29,6 +27,8 @@ import TextGenerationMenu from '@/app/components/share/text-generation/text-gene
 import { useWebAppEntry } from '@/app/components/share/webapp-entry'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useChatWithHistoryContext } from '../context'
+import List from './list'
+import RenameModal from './rename-modal'
 
 type Props = {
   toggleButtonRef?: Ref<HTMLButtonElement>
@@ -178,7 +178,7 @@ const Sidebar = ({ isPanel, toggleButtonRef }: Props) => {
       </div>
       {showBuildAppLink && (
         <div className="shrink-0 px-3 pt-2">
-          <BuildAppLink />
+          <BuildAppLink entryPoint="web_app" />
         </div>
       )}
       {!isInstalledApp && <UnofficialAppWarning className="mt-2 px-3" />}

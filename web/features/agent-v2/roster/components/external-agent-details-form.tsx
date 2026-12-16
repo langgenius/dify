@@ -4,7 +4,6 @@ import type {
 } from '@dify/contracts/api/console/external-agents/types.gen'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { DialogBody, DialogFooter } from '@langgenius/dify-ui/dialog'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
@@ -147,7 +146,7 @@ export function ExternalAgentDetailsForm({
                 <Button
                   type="button"
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   disabled={pending}
                   onClick={onDiscard}
                 >
@@ -181,12 +180,7 @@ export function ExternalAgentDetailsForm({
           variant="primary"
           loading={pending}
           disabled={!canSave}
-          className={cn(
-            'min-w-18',
-            // Loading and unavailability share data-disabled; only an active save keeps primary colors.
-            pending &&
-              'data-disabled:bg-components-button-primary-bg data-disabled:text-components-button-primary-text data-disabled:inset-ring-components-button-primary-border',
-          )}
+          className="min-w-18"
         >
           {locked && !pending
             ? t(($) => $['external.api.retrySave'])

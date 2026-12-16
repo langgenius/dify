@@ -263,7 +263,7 @@ export function EvaluationReport({
                     {diff ? (
                       <Button
                         variant="ghost"
-                        size="small"
+                        size="sm"
                         className="-ms-2 w-fit px-2 text-text-accent"
                         aria-label={t(($) => $['qualityPage.evaluation.openEvidenceDetails'], {
                           ns: 'knowledgeQuality',
@@ -757,7 +757,7 @@ export function QualityEvaluationPanel({
                       {new Intl.NumberFormat(i18n.language).format(run.summary.total)}
                     </td>
                     <td className="text-end">
-                      <Button variant="secondary" size="small" onClick={() => openReport(run)}>
+                      <Button variant="secondary" size="sm" onClick={() => openReport(run)}>
                         {t(($) => $['qualityPage.evaluation.viewReport'], {
                           ns: 'knowledgeQuality',
                         })}

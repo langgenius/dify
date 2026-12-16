@@ -1,3 +1,4 @@
+import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
 import type { MessageEnd, MessageReplace, ThoughtItem } from '@/app/components/base/chat/chat/type'
 import type { VisionFile } from '@/types/app'
 import type {
@@ -62,6 +63,12 @@ export type StreamCallbacks = {
   onData?: IOnData
   onReasoning?: (reasoningChunk: ReasoningChunkResponse) => void
   onThought?: (thought: ThoughtItem) => void
+  onAgentCall?: (event: {
+    conversation_id: string
+    message_id: string
+    task_id: string
+    data: ConsoleCallLogDetail
+  }) => void
   onFile?: (file: VisionFile) => void
   onMessageEnd?: (messageEnd: MessageEnd) => void
   onMessageReplace?: IOnMessageReplace
@@ -111,6 +118,7 @@ type PayloadCallbackKey = {
 /** Frames whose whole payload is handed to one callback. */
 const payloadEvents = {
   agent_thought: 'onThought',
+  agent_call: 'onAgentCall',
   message_file: 'onFile',
   message_end: 'onMessageEnd',
   message_replace: 'onMessageReplace',

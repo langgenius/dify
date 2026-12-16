@@ -1154,9 +1154,12 @@ describe('consoleQuery app mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.apps.starred.get.key(),
     })
-    // Recent apps and the quota refresh through the fallback, which is never awaited.
+    // Recent apps, quota, and log export results refresh through the fallback, which is never awaited.
     expect(invalidateQueries).toHaveBeenCalledTimes(2)
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['features'])
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual([
+      'features',
+      'workspaces.current.logExports',
+    ])
 
     invalidationResolvers.forEach((resolve) => resolve())
     await synchronization
@@ -1868,7 +1871,72 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(queryClient.getQueryData(composerQueryKey)).toEqual(savedComposerState)
   })
 
-  it('should clear deleted agent queries and declare tag catalogs for the fallback', async () => {
+  it.each([
+    { scenario: 'an added candidate', changed: true },
+    { scenario: 'a prompt-only edit', changed: false },
+  ])(
+    'refreshes exact Call agent references only if the candidate list changed ($scenario)',
+    async ({ changed }) => {
+      const consoleQuery = await loadConsoleQuery()
+      const queryClient = createQueryClient()
+      const params = { agent_id: 'agent-1' }
+      const composer = consoleQuery.agent.byAgentId.composer
+      const composerKey = composer.get.queryKey({ input: { params } })
+      const references = composer.callAgents.references.get
+      const referencesKey = references.queryKey({ input: { params } })
+      const otherReferencesKey = references.queryKey({ input: { params: { agent_id: 'agent-3' } } })
+      const existing = { kind: 'dify', agent_id: 'agent-2' } as const
+      const added = { kind: 'external', agent_id: 'agent-4' } as const
+      const initialReferences = {
+        items: [
+          { target: { kind: existing.kind, id: existing.agent_id }, state: 'available' as const },
+        ],
+      }
+      const refreshedReferences = {
+        items: [
+          ...initialReferences.items,
+          { target: { kind: added.kind, id: added.agent_id }, state: 'available' as const },
+        ],
+      }
+      const loadReferences = vi.fn(async () => refreshedReferences)
+      queryClient.setQueryData(referencesKey, initialReferences)
+      queryClient.setQueryData(otherReferencesKey, { items: [] })
+      const originalSoul = { ...createComposerState().agent_soul, call_agents: [existing] }
+      queryClient.setQueryData(composerKey, createComposerState({ agent_soul: originalSoul }))
+      const observer = new QueryObserver(queryClient, {
+        ...references.queryOptions({ input: { params } }),
+        staleTime: Infinity,
+        queryFn: loadReferences,
+      })
+      onTestFinished(observer.subscribe(() => {}))
+
+      const saved = createComposerState({
+        agent_soul: {
+          ...originalSoul,
+          prompt: { system_prompt: 'New prompt' },
+          call_agents: changed ? [existing, added] : [{ ...existing }],
+        },
+      })
+      await composer.put.mutationOptions().onSuccess!(
+        saved,
+        {
+          params,
+          body: { variant: 'agent_app', save_strategy: 'save_to_current_version', agent_soul: {} },
+        },
+        undefined,
+        createMutationContext(queryClient),
+      )
+
+      expect(queryClient.getQueryData(composerKey)).toEqual(saved)
+      expect(queryClient.getQueryState(otherReferencesKey)?.isInvalidated).toBe(false)
+      await expect
+        .poll(() => queryClient.getQueryData(referencesKey))
+        .toEqual(changed ? refreshedReferences : initialReferences)
+      expect(loadReferences).toHaveBeenCalledTimes(changed ? 1 : 0)
+    },
+  )
+
+  it('should clear deleted agent queries and declare tag catalogs and log export results for the fallback', async () => {
     const consoleQuery = await loadConsoleQuery()
     const queryClient = createQueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
@@ -1915,7 +1983,7 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.inviteOptions.get.key(),
     })
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['tags'])
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['tags', 'workspaces.current.logExports'])
     expect(queryClient.getQueryData(deletedAgentDetailQueryKey)).toBeUndefined()
     expect(queryClient.getQueryData(deletedAgentComposerQueryKey)).toBeUndefined()
     expect(queryClient.getQueryData(otherAgentDetailQueryKey)).toEqual(otherAgent)

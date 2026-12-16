@@ -10,7 +10,13 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Infotip, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
-import { Select, SelectLabel, SelectTrigger, SelectValue } from '@langgenius/dify-ui/select'
+import {
+  Select,
+  SelectIcon,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 import { useTimeline } from '@/app/components/base/timeline/use-timeline'
 import { ExternalAgentDetailsForm } from '../components/external-agent-details-form'
@@ -223,6 +229,7 @@ function ConnectionForm() {
               <SelectLabel>{t(($) => $['external.connection.authentication'])}</SelectLabel>
               <SelectTrigger>
                 <SelectValue />
+                <SelectIcon />
               </SelectTrigger>
             </div>
           </Select>

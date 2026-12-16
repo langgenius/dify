@@ -150,7 +150,7 @@ export function DocumentUploadFileList({
                     canPreviewLocalFile(item.file) && (
                       <Button
                         className="shrink-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none"
-                        size="small"
+                        size="sm"
                         type="button"
                         onClick={() => {
                           setPreviewFile(item.file)
@@ -201,7 +201,7 @@ export function DocumentUploadFileList({
                       })}
                       className="shrink-0"
                       disabled={disabled}
-                      size="small"
+                      size="sm"
                       type="button"
                       onClick={() => onRetry(item)}
                     >

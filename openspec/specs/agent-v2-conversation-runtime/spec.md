@@ -51,6 +51,114 @@ Console Preview SHALL be available on Cloud and Enterprise and SHALL use the sha
 - **WHEN** a caller requests Console Preview generation on Community Edition
 - **THEN** the API responds with `403 agent_preview_unavailable` before creating a Preview conversation
 
+### Requirement: Identify delegated conversations in Agent logs
+
+An authorized reader SHALL be able to distinguish conversations delegated to the selected Dify Agent from direct runs. A delegated conversation SHALL show the current display name of its immediate caller when that Agent is visible to the reader. The distinction SHALL be local to the target conversation and SHALL NOT grant access to the delegating Agent's logs.
+
+#### Scenario: Distinguish direct runs from incoming delegations
+
+- **GIVEN** the same Agent runs directly and as a child of another Agent
+- **WHEN** a reader opens the target Agent's logs
+- **THEN** only the delegated conversation is marked as a sub-agent conversation
+- **AND** a direct Workflow node execution is not marked as a delegation
+- **AND** direct runs have no caller name
+
+#### Scenario: Show the immediate caller in a nested delegation
+
+- **GIVEN** a coordinator delegates to a reviewer who delegates to a researcher
+- **WHEN** an authorized reader opens the researcher's logs
+- **THEN** the delegated conversation identifies the reviewer as the caller
+- **AND** continuing the conversation or filtering its messages preserves that attribution
+
+#### Scenario: Hide an unavailable caller name
+
+- **WHEN** a delegated conversation's caller is missing, archived or outside the reader's visibility
+- **THEN** the conversation remains marked as delegated without disclosing a caller name or identifier
+
+#### Scenario: Read a continued delegation
+
+- **GIVEN** a Parent delegates to a Dify Agent and later continues the same assignment
+- **WHEN** a reader opens the target conversation in the default log view
+- **THEN** the conversation is marked as delegated and both messages are readable
+- **AND** explicit source filters still apply
+
+#### Scenario: Reject an unrelated delegation
+
+- **WHEN** a message lacks a source and cannot be linked to a delegation to the selected Agent in the current workspace and conversation
+- **THEN** neither the log list nor message history admits it as a delegated message
+
+### Requirement: Read Agent Calls from published Chatflow conversations
+
+An authorized application log reader SHALL be able to inspect the direct Agent Calls of one published Chatflow turn using the workflow run recorded on its message. The reader SHALL receive the same node addresses, paginated exchanges, failure details and file states as in Workflow logs. Access to the target Agent's execution SHALL be checked independently.
+
+#### Scenario: Read calls for one published Chatflow turn
+
+- **GIVEN** several messages in a live conversation run the same Agent node
+- **WHEN** a reader selects one message and opens its Thinking details
+- **THEN** only that turn's Agent node executions with Calls are listed in execution order
+- **AND** a turn with no Calls returns an empty list
+- **AND** the selected node exposes only its own tasks, messages, outputs and errors
+- **AND** a reader lacking the target log permission receives no link to its execution
+
+#### Scenario: Reject unrelated Chatflow calls
+
+- **WHEN** a reader requests a Call from another workspace, application, turn or node, a deleted conversation, a detached message, a draft or a debugger run
+- **THEN** the requested Call and its attachments are unavailable through the published log
+- **AND** a Workflow log entry cannot replace the required Chatflow message
+- **AND** changing the sender or conversation owner cannot move a Call to an unrelated user
+- **AND** a Web guest's earlier messages remain readable after a valid transfer to a signed-in account
+
+#### Scenario: Recheck Chatflow attachment access
+
+- **GIVEN** an authorized reader inspects the output files of an Agent Call in a published Chatflow turn
+- **WHEN** the reader follows a download link
+- **THEN** the file must still belong to that Call and the reader must still have access to the turn and file
+- **AND** a deleted file and a restricted file retain their distinct availability states without disclosing the existence of restricted content
+
+### Requirement: Show delegated output files in their original groups
+
+Agent Call details SHALL preserve declared file variables and the positions of delivered files in each array. Each file's current availability SHALL be evaluated for the reader of the selected Call. Log access alone SHALL NOT grant file access.
+
+#### Scenario: Read grouped file deliveries
+
+- **GIVEN** a child publishes a single file and an ordered array of files
+- **WHEN** an authorized reader opens the Call details from an Agent, Workflow, draft node or nested execution
+- **THEN** the files retain their declared variable names and types, even for a one-element array
+- **AND** repeated references at different positions remain distinct while a retried delivery at the same position appears once
+- **AND** files with no declared variable remain readable without a fabricated group
+
+#### Scenario: Check each output file for the current viewer
+
+- **GIVEN** the reader can open a Call with available, restricted and deleted files
+- **WHEN** the reader inspects the delivered files
+- **THEN** only readable files have a download link
+- **AND** restricted files do not disclose whether their content still exists
+- **AND** losing a file or losing access leaves the rest of the details readable
+- **AND** following a previously issued link checks the current permissions and availability again
+
+### Requirement: Explain a failed Agent Call without exposing provider diagnostics
+
+An authorized reader SHALL receive a safe explanation of a known failure on the selected Call, alongside its machine-readable reason. The explanation SHALL NOT include provider response bodies, exception text, credentials or stack traces. If a safe explanation cannot be determined, it SHALL be omitted.
+
+#### Scenario: Show only the selected Call failure
+
+- **GIVEN** a model request timed out in one delegated execution
+- **WHEN** a reader opens that Call from an Agent App, Workflow log, draft test or nested execution
+- **THEN** its details identify the model request timeout
+- **AND** other Calls and a successful continuation do not inherit the error
+
+#### Scenario: Keep partial results visible on failure
+
+- **GIVEN** a child has produced visible text, messages or files before failing
+- **WHEN** an authorized reader inspects that failed Call
+- **THEN** retained business output, messages and file access states remain available alongside the failure
+- **AND** a provider's error text is not used as business output
+
+#### Scenario: Distinguish a wait ending from execution failure
+
+- **WHEN** the Parent stops waiting or the child is cancelled without a confirmed failure
+- **THEN** the Call does not show a failure explanation
+
 ## Verification References
 
 - [Agent app generator tests](../../../api/tests/unit_tests/core/app/apps/agent_app/test_app_generator.py) cover published snapshot selection and rejection of an unavailable or mismatched existing conversation binding.

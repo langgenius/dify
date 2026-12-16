@@ -29,15 +29,15 @@ const numberFieldGroupVariants = cva(
       /**
        * The corner radius of the group.
        * Pass the same size to the parts inside it.
-       * @default 'medium'
+       * @default 'md'
        */
       size: {
-        medium: 'rounded-lg',
-        large: 'rounded-[10px]',
+        md: 'rounded-lg',
+        lg: 'rounded-[10px]',
       },
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
@@ -46,7 +46,7 @@ type NumberFieldSize = NonNullable<NonNullableVariantProps<typeof numberFieldGro
 type NumberFieldGroupProps = BaseNumberField.Group.Props &
   NonNullableVariantProps<typeof numberFieldGroupVariants>
 
-function NumberFieldGroup({ className, size = 'medium', ...props }: NumberFieldGroupProps) {
+function NumberFieldGroup({ className, size = 'md', ...props }: NumberFieldGroupProps) {
   return (
     <BaseNumberField.Group
       className={(state) =>
@@ -69,15 +69,15 @@ const numberFieldInputVariants = cva(
       /**
        * The padding and type scale of the input.
        * Match the size of the surrounding group.
-       * @default 'medium'
+       * @default 'md'
        */
       size: {
-        medium: 'px-3 py-1.75 system-sm-regular',
-        large: 'px-4 py-1.75 system-md-regular',
+        md: 'px-3 py-1.75 system-sm-regular',
+        lg: 'px-4 py-1.75 system-md-regular',
       },
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
@@ -85,7 +85,7 @@ const numberFieldInputVariants = cva(
 type NumberFieldInputProps = Omit<BaseNumberField.Input.Props, 'size'> &
   NonNullableVariantProps<typeof numberFieldInputVariants>
 
-function NumberFieldInput({ className, size = 'medium', ...props }: NumberFieldInputProps) {
+function NumberFieldInput({ className, size = 'md', ...props }: NumberFieldInputProps) {
   return (
     <BaseNumberField.Input
       className={(state) =>
@@ -103,15 +103,15 @@ const numberFieldUnitVariants = cva(
       /**
        * The end padding of the unit.
        * Match the size of the surrounding group.
-       * @default 'medium'
+       * @default 'md'
        */
       size: {
-        medium: 'pe-2',
-        large: 'pe-2.5',
+        md: 'pe-2',
+        lg: 'pe-2.5',
       },
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
@@ -123,7 +123,7 @@ type NumberFieldUnitProps = React.ComponentProps<'span'> &
  * A unit label, such as `px` or `%`, shown after the input inside the group.
  * Renders a `<span>` element.
  */
-function NumberFieldUnit({ className, size = 'medium', ...props }: NumberFieldUnitProps) {
+function NumberFieldUnit({ className, size = 'md', ...props }: NumberFieldUnitProps) {
   return <span className={cn(numberFieldUnitVariants({ size }), className)} {...props} />
 }
 
@@ -155,11 +155,11 @@ const numberFieldControlButtonVariants = cva(
       /**
        * The size of the button.
        * Match the size of the surrounding group.
-       * @default 'medium'
+       * @default 'md'
        */
       size: {
-        medium: '',
-        large: '',
+        md: '',
+        lg: '',
       },
       direction: {
         increment: '',
@@ -168,28 +168,28 @@ const numberFieldControlButtonVariants = cva(
     },
     compoundVariants: [
       {
-        size: 'medium',
+        size: 'md',
         direction: 'increment',
         className: 'pt-0.75',
       },
       {
-        size: 'medium',
+        size: 'md',
         direction: 'decrement',
         className: 'pb-0.75',
       },
       {
-        size: 'large',
+        size: 'lg',
         direction: 'increment',
         className: 'pt-1.25',
       },
       {
-        size: 'large',
+        size: 'lg',
         direction: 'decrement',
         className: 'pb-1.25',
       },
     ],
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
       direction: 'increment',
     },
   },
@@ -209,7 +209,7 @@ const decrementAriaLabel = 'Decrement value'
 function NumberFieldIncrement({
   className,
   children,
-  size = 'medium',
+  size = 'md',
   ...props
 }: NumberFieldIncrementProps) {
   return (
@@ -233,7 +233,7 @@ function NumberFieldIncrement({
 function NumberFieldDecrement({
   className,
   children,
-  size = 'medium',
+  size = 'md',
   ...props
 }: NumberFieldDecrementProps) {
   return (

@@ -3,6 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -49,6 +50,7 @@ export function MonitoringAppsFilter({
     >
       <SelectTrigger aria-label={t(($) => $['external.monitoring.apps'])} className="w-35">
         <SelectValue />
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent className="w-65">
         {items.map((item) => (

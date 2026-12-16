@@ -58,7 +58,7 @@ const DetailPanel = ({ appId, runID, onClose, canReplay = false }: ILogDetail) =
         )}
       </div>
       <WorkflowContextProvider>
-        <Run appId={appId} runOwner={{ kind: 'app', appId }} runId={runID} />
+        <Run appId={appId} runOwner={{ kind: 'app', appId }} runId={runID} showSubagentCalls />
       </WorkflowContextProvider>
     </div>
   )

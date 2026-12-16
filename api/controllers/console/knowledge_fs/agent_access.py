@@ -21,9 +21,9 @@ from libs.external_api import error_responses
 from libs.helper import dump_response
 from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
-from services.knowledge_agent import KnowledgeAgentAccessError, knowledge_agent_urls
+from services.authorization_server.contracts import AccessError, AuthorizationUrls
+from services.knowledge_agent import knowledge_agent_urls
 from services.knowledge_fs.agent_access.contracts import (
-    AgentUrls,
     AuthorizationAnswer,
     AuthorizationRequest,
     KnowledgeAgentClientKind,
@@ -159,7 +159,7 @@ def _agent_errors() -> Generator[None]:
     """Agent connections keep the status and code their own refusals carry."""
     try:
         yield
-    except KnowledgeAgentAccessError as error:
+    except AccessError as error:
         raise RelayedHTTPError(
             status=error.status, error_code=error.code, message=error.message, details=error.details or None
         ) from error
@@ -170,7 +170,7 @@ def _role() -> TenantAccountRole | None:
     return current_account_with_tenant().account.current_role or None
 
 
-def _urls() -> AgentUrls:
+def _urls() -> AuthorizationUrls:
     return knowledge_agent_urls(request.host_url)
 
 

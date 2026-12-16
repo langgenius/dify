@@ -579,10 +579,10 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
       expect(root).not.toBeNull()
       await user.hover(root as HTMLElement)
       await user.click(await screen.findByText('blocked'))
-      expect(filterVar).toHaveBeenLastCalledWith(variable, [
-        ...expectedSelector.slice(0, -1),
-        'blocked',
-      ])
+      expect(filterVar).toHaveBeenLastCalledWith(
+        expect.objectContaining({ variable: 'blocked', type: VarType.number }),
+        [...expectedSelector.slice(0, -1), 'blocked'],
+      )
       expect(readEditorText(editor)).toBe('/')
       expect(dispatchSpy).not.toHaveBeenCalledWith(
         INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,
@@ -590,7 +590,10 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
       )
 
       await user.click(screen.getByText('name'))
-      expect(filterVar).toHaveBeenLastCalledWith(variable, expectedSelector)
+      expect(filterVar).toHaveBeenLastCalledWith(
+        expect.objectContaining({ variable: 'name', type: VarType.string }),
+        expectedSelector,
+      )
       expect(dispatchSpy).toHaveBeenCalledWith(
         INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,
         expectedSelector,

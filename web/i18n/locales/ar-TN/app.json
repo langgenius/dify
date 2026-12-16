@@ -240,6 +240,8 @@
   "newApp.foundResult": "{{count}} نتيجة",
   "newApp.foundResults": "{{count}} نتائج",
   "newApp.import": "استيراد",
+  "newApp.importBelongsInAgents": "هذا الملف وكيل. قم باستيراده من الوكلاء بدلاً من ذلك.",
+  "newApp.importBelongsInStudio": "هذا التطبيق ينتمي إلى الاستوديو. قم باستيراده من الاستوديو بدلاً من ذلك.",
   "newApp.menu.agentDescription": "محادثة يختار فيها النموذج الأدوات، للبحث أو الاستعلام عن البيانات أو المهام متعددة الخطوات.",
   "newApp.menu.chatbotDescription": "تطبيق محادثة تنشئه بتوجيه دون لوحة، لدعم العملاء أو المساعدة في الكتابة أو تقمّص الأدوار.",
   "newApp.menu.chatflowDescription": "يواصل المحادثة، لروبوت الدعم أو الأسئلة حول المستندات أو مساعد التهيئة.",

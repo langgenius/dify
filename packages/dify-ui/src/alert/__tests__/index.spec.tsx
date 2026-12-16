@@ -61,6 +61,30 @@ describe('Alert', () => {
     await expect.element(screen.getByRole('status')).not.toBeInTheDocument()
   })
 
+  it('mirrors the background halo gradient direction in RTL', async () => {
+    const screen = await render(
+      <div>
+        <div dir="ltr">
+          <Alert type="info">
+            <AlertTitle>LTR alert</AlertTitle>
+          </Alert>
+        </div>
+        <div dir="rtl">
+          <Alert type="info">
+            <AlertTitle>RTL alert</AlertTitle>
+          </Alert>
+        </div>
+      </div>,
+    )
+
+    const [ltrAlert, rtlAlert] = screen.getByRole('status').elements()
+    const ltrHalo = ltrAlert!.querySelector<HTMLElement>('[aria-hidden="true"]')!
+    const rtlHalo = rtlAlert!.querySelector<HTMLElement>('[aria-hidden="true"]')!
+
+    expect(getComputedStyle(ltrHalo).backgroundImage).toContain('108deg')
+    expect(getComputedStyle(rtlHalo).backgroundImage).toContain('252deg')
+  })
+
   describe('accessibility', () => {
     it('has no axe violations across all alert types, descriptions, actions, and close button in light and dark themes', async () => {
       await expectA11yThemes(() => (
@@ -76,10 +100,10 @@ describe('Alert', () => {
             <AlertTitle>Current draft will be overwritten.</AlertTitle>
             <AlertDescription>Export the workflow as a backup before importing.</AlertDescription>
             <AlertActions>
-              <Button size="small" variant="primary">
+              <Button size="sm" variant="primary">
                 Backup current draft
               </Button>
-              <Button size="small">Import anyway</Button>
+              <Button size="sm">Import anyway</Button>
             </AlertActions>
           </Alert>
           <Alert type="error">

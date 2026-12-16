@@ -1,11 +1,11 @@
 import type { MessageDetailResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { ChatItemInTree } from '../../base/chat/types'
 import type {
   CitationItem,
   FeedbackType,
   IChatItem,
   ThoughtItem,
 } from '@/app/components/base/chat/chat/type'
+import type { ChatItemInTree } from '@/app/components/base/chat/types'
 import type { Annotation } from '@/models/log'
 import type { VisionFile } from '@/types/app'
 import type { FileResponse } from '@/types/workflow'
@@ -101,6 +101,8 @@ const toThoughtItems = (message: MessageDetailResponse): ThoughtItem[] =>
   message.agent_thoughts.map((thought) => ({
     id: thought.id,
     tool: thought.tool ?? '',
+    tool_activity: thought.tool_activity,
+    created_at: thought.created_at,
     thought: thought.thought ?? '',
     answer: thought.answer ?? undefined,
     tool_input: thought.tool_input ?? '',

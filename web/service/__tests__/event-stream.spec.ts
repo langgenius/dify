@@ -1,13 +1,13 @@
-import type { StreamCallbacks, StreamRequest, StreamRequestOptions } from '../event-stream'
+import type { StreamCallbacks, StreamRequest, StreamRequestOptions } from '@/service/event-stream'
 import { ORPCError } from '@orpc/client'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
-import { consoleClient } from '../console'
-import { sendCompletionMessage } from '../debug'
-import { streamEvents, streamGeneratorEvents } from '../event-stream'
-import { webAppClient } from '../webapp'
-import { setWebAppAccessToken, setWebAppPassport } from '../webapp-auth'
-import { generateWorkflowStream } from '../workflow-generator'
+import { consoleClient } from '@/service/console'
+import { sendCompletionMessage } from '@/service/debug'
+import { streamEvents, streamGeneratorEvents } from '@/service/event-stream'
+import { webAppClient } from '@/service/webapp'
+import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
+import { generateWorkflowStream } from '@/service/workflow-generator'
 
 const refreshAccessTokenOrReLoginMock = vi.hoisted(() => vi.fn())
 
@@ -83,6 +83,22 @@ describe('streamEvents', () => {
   it('dispatches frames to their callbacks in order and completes', async () => {
     const calls: string[] = []
     const onData = vi.fn(() => calls.push('data'))
+    const onAgentCall = vi.fn(() => calls.push('agent_call'))
+    const agentCall = {
+      event: 'agent_call',
+      task_id: 't-1',
+      message_id: 'm-1',
+      conversation_id: 'c-1',
+      data: {
+        call_id: 'call-1',
+        target_id: 'agent-1',
+        target_kind: 'dify',
+        created_at: '2026-12-10T00:00:00Z',
+        status: 'running',
+        reply_state: 'pending',
+        status_details: { lifecycle_status: 'running' },
+      },
+    }
     const onCompleted = run(
       () =>
         Promise.resolve(
@@ -95,6 +111,7 @@ describe('streamEvents', () => {
               conversation_id: 'c-1',
               task_id: 't-1',
             },
+            agentCall,
             {
               event: 'agent_message',
               answer: '!',
@@ -110,6 +127,7 @@ describe('streamEvents', () => {
         ),
       {
         onData,
+        onAgentCall,
         onWorkflowStarted: () => calls.push('workflow_started'),
         onNodeFinished: () => calls.push('node_finished'),
         onTTSChunk: (...args) => calls.push(`tts:${args.join(',')}`),
@@ -126,6 +144,7 @@ describe('streamEvents', () => {
     expect(calls).toEqual([
       'workflow_started',
       'data',
+      'agent_call',
       'data',
       'node_finished',
       'tts:m-1,abc,audio/mpeg',
@@ -145,6 +164,7 @@ describe('streamEvents', () => {
       false,
       expect.objectContaining({ event: 'agent_message' }),
     )
+    expect(onAgentCall).toHaveBeenCalledExactlyOnceWith(agentCall)
     expect(onCompleted).toHaveBeenCalledWith()
   })
 

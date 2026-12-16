@@ -222,7 +222,7 @@ it('shows one error toast when a new tag name crosses the length limit', async (
   await trigger().click()
   await search().fill('A'.repeat(51))
   const message = 'common.tag.nameTooLong:{"max":50}'
-  const notifications = page.getByRole('region', { name: 'Notifications' })
+  const notifications = page.getByRole('region', { name: 'common.toast.notifications' })
   await expect.element(notifications.getByRole('dialog', { name: message })).toBeVisible()
   await expect
     .element(page.getByRole('dialog', { name: 'Frontend: Test App' }).getByText(message))

@@ -49,14 +49,16 @@ from clients.agent_backend import (
     AgentBackendOutputConfig,
     AgentBackendRunRequestBuilder,
     AgentBackendWorkflowNodeRunInput,
-    redact_for_agent_backend_log,
+    redact_run_request_for_log,
 )
 from configs import dify_config
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
 from core.app.file_access.scope import get_current_file_access_scope
 from core.app.llm import model_access
+from core.helper.encrypter import decrypt_token
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.entities.common_entities import I18nObjectDict
+from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.system_variables import SystemVariableKey, get_system_text, get_system_value
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
@@ -160,14 +162,19 @@ class WorkflowAgentRuntimeBuildContext:
 @dataclass(frozen=True, slots=True)
 class WorkflowAgentRuntimeRequest:
     request: CreateRunRequest = field(repr=False)
-    redacted_request: dict[str, Any]
     agent_soul: AgentSoulConfig
     node_job: WorkflowNodeJobConfig
     metadata: dict[str, Any]
     available_tools: tuple[AgentRuntimeToolDefinition, ...] = ()
-    # Display labels belong to the prepared API run, never the native request.
+    # Display labels and icons belong to the prepared API run, never the native request.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    tool_icons: Mapping[str, str | EmojiIconDict] = field(default_factory=dict)
     delegation: AgentCallLaunch | None = None
+
+    @property
+    def redacted_request(self) -> dict[str, Any]:
+        """Serialize and redact the full request on every read. Only the first attempt needs this copy."""
+        return redact_run_request_for_log(self.request)
 
 
 class WorkflowAgentRuntimeRequestBuilder:
@@ -241,6 +248,7 @@ class WorkflowAgentRuntimeRequestBuilder:
         runtime_config_skills = load_runtime_agent_skill_configs(
             tenant_id=context.dify_context.tenant_id,
             agent_id=context.agent.id,
+            config_snapshot_id=context.snapshot.id,
         )
         config_layer_config, config_warnings = build_config_layer_config(
             agent_soul,
@@ -267,7 +275,11 @@ class WorkflowAgentRuntimeRequestBuilder:
             ModelProviderID(agent_soul.model.model_provider),
             agent_soul.model.plugin_id,
         )
-        shell_config = build_shell_layer_config(agent_soul)
+        shell_config = build_shell_layer_config(
+            agent_soul,
+            tenant_id=context.dify_context.tenant_id,
+            difyctl_pat_encrypted=context.agent.difyctl_pat_encrypted,
+        )
 
         file_scope = get_current_file_access_scope()
         upload_grants = (
@@ -382,12 +394,10 @@ class WorkflowAgentRuntimeRequestBuilder:
                 metadata=metadata,
             )
         )
-        redacted = cast(dict[str, Any], redact_for_agent_backend_log(request))
         if delegation is not None:
             request.composition.layers.append(delegation.layer)
         return WorkflowAgentRuntimeRequest(
             request=request,
-            redacted_request=redacted,
             agent_soul=agent_soul,
             node_job=node_job,
             metadata=metadata,
@@ -401,6 +411,9 @@ class WorkflowAgentRuntimeRequestBuilder:
                 else ()
             ),
             tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},
+            tool_icons={
+                name: icon if isinstance(icon, str) else icon.copy() for name, icon in tool_layers.tool_icons.items()
+            },
         )
 
     @staticmethod
@@ -922,8 +935,22 @@ class WorkflowAgentRuntimeRequestBuilder:
             schema["required"] = required
 
 
-def build_shell_layer_config(agent_soul: AgentSoulConfig) -> DifyShellLayerConfig:
-    """Map Agent Soul shell-adjacent fields into the Agent backend shell config."""
+def build_shell_layer_config(
+    agent_soul: AgentSoulConfig,
+    *,
+    tenant_id: str | None = None,
+    difyctl_pat_encrypted: str | None = None,
+) -> DifyShellLayerConfig:
+    """Map Agent Soul shell-adjacent fields into the Agent backend shell config.
+
+    Also serves as the centralized decryption point for an Agent's optional
+    ``difyctl_pat_encrypted`` across both Agent App and Workflow Agent run paths,
+    keeping plaintext PATs in memory on the wire request rather than in
+    ``AgentSoulConfig``, shell ``env``, or ``secret_refs``.
+    """
+    difyctl_token: str | None = None
+    if tenant_id and difyctl_pat_encrypted:
+        difyctl_token = decrypt_token(tenant_id, difyctl_pat_encrypted)
     return DifyShellLayerConfig(
         cli_tools=[
             tool
@@ -934,6 +961,7 @@ def build_shell_layer_config(agent_soul: AgentSoulConfig) -> DifyShellLayerConfi
         secret_refs=[
             secret for secret in (_shell_secret_ref(item) for item in agent_soul.env.secret_refs) if secret is not None
         ],
+        difyctl_token=difyctl_token,
     )
 
 
@@ -1113,12 +1141,19 @@ def build_config_aware_soul_mention_resolver(
     return _resolve
 
 
-def load_runtime_agent_skill_configs(*, tenant_id: str, agent_id: str) -> list[DifyConfigSkillConfig]:
-    """Return workspace-bound Skills as prompt-safe runtime config skills."""
+def load_runtime_agent_skill_configs(
+    *, tenant_id: str, agent_id: str, config_snapshot_id: str | None
+) -> list[DifyConfigSkillConfig]:
+    """Describe Skills for the selected snapshot. Pass None for shared and personal Build Draft runs."""
     from services.skill_management_service import SkillManagementService
 
     try:
-        runtime_skills = SkillManagementService().list_runtime_agent_skills(tenant_id=tenant_id, agent_id=agent_id)
+        runtime_skills = SkillManagementService().list_runtime_agent_skills(
+            tenant_id=tenant_id,
+            agent_id=agent_id,
+            include_draft=config_snapshot_id is None,
+            config_snapshot_id=config_snapshot_id,
+        )
     except OperationalError as exc:
         if "no such table: agent_skill_bindings" not in str(exc.orig):
             raise

@@ -12,7 +12,7 @@ export function beginGitHubPluginIntent(client: QueryClient) {
   return () => latestIntents.get(client) === intent
 }
 
-type GitHubPlugin = Pick<PluginDetail, 'meta' | 'plugin_unique_identifier'> & {
+export type GitHubPlugin = Pick<PluginDetail, 'meta' | 'plugin_unique_identifier'> & {
   declaration: Pick<PluginDeclaration, 'author' | 'category' | 'name'>
 }
 

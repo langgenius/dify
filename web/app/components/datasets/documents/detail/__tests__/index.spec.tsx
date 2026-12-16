@@ -513,43 +513,70 @@ describe('DocumentDetail', () => {
       expect(mocks.batchImport).not.toHaveBeenCalled()
     })
 
-    it('should poll the import job until it finishes', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-      mocks.batchImport.mockResolvedValue({ job_id: 'job-1', job_status: 'waiting' })
-      mocks.checkProgress
-        .mockResolvedValueOnce({ job_id: 'job-1', job_status: 'processing' })
-        .mockResolvedValueOnce({ job_id: 'job-1', job_status: 'completed' })
-      render(<DocumentDetail datasetId="ds-1" documentId="doc-1" />)
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-      await user.click(
-        screen.getByRole('button', { name: 'datasetDocuments.list.action.batchAdd' }),
-      )
-      await user.click(
-        screen.getByRole('menuitem', { name: 'datasetDocuments.list.action.batchAdd' }),
-      )
+    it.each([
+      { status: 'completed', success: 1, row: 3, reason: 'Content is empty' },
+      { status: 'error', success: 0, row: 2, reason: 'Invalid UTF-8. Save the CSV as UTF-8.' },
+    ])(
+      'shows counts and row errors from a $status import until acknowledged',
+      async ({ status, success, row, reason }) => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        mocks.batchImport.mockResolvedValue({ job_id: 'job-1', job_status: 'waiting' })
+        mocks.checkProgress
+          .mockResolvedValueOnce({ job_id: 'job-1', job_status: 'processing' })
+          .mockResolvedValueOnce({
+            job_id: 'job-1',
+            job_status: status,
+            result: {
+              success_count: success,
+              failed_count: 1,
+              errors: [{ row, message: reason }],
+            },
+          })
+        render(<DocumentDetail datasetId="ds-1" documentId="doc-1" />)
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+        await user.click(
+          screen.getByRole('button', { name: 'datasetDocuments.list.action.batchAdd' }),
+        )
+        await user.click(
+          screen.getByRole('menuitem', { name: 'datasetDocuments.list.action.batchAdd' }),
+        )
 
-      // The native file-picker input is intentionally hidden.
-      await user.upload(
-        document.querySelector<HTMLInputElement>('input[type="file"]')!,
-        new File(['content\nFirst chunk'], 'chunks.csv', { type: 'text/csv' }),
-      )
-      const run = screen.getByRole('button', { name: 'datasetDocuments.list.batchModal.run' })
-      await waitFor(() => expect(run).toBeEnabled())
-      await user.click(run)
-      await act(async () => {
-        vi.advanceTimersByTime(2500)
-      })
-      await act(async () => {
-        vi.advanceTimersByTime(2500)
-      })
+        // The native file-picker input is intentionally hidden.
+        await user.upload(
+          document.querySelector<HTMLInputElement>('input[type="file"]')!,
+          new File(['content\nFirst chunk'], 'chunks.csv', { type: 'text/csv' }),
+        )
+        const run = screen.getByRole('button', { name: 'datasetDocuments.list.batchModal.run' })
+        await waitFor(() => expect(run).toBeEnabled())
+        await user.click(run)
+        await act(async () => {
+          vi.advanceTimersByTime(2500)
+        })
+        await act(async () => {
+          vi.advanceTimersByTime(2500)
+        })
 
-      expect(mocks.batchImport).toHaveBeenCalledWith({
-        params: { dataset_id: 'ds-1', document_id: 'doc-1' },
-        body: { upload_file_id: 'file-1' },
-      })
-      expect(mocks.checkProgress).toHaveBeenCalledTimes(2)
-      expect(mocks.checkProgress).toHaveBeenCalledWith({ params: { job_id: 'job-1' } })
-    })
+        expect(mocks.batchImport).toHaveBeenCalledWith({
+          params: { dataset_id: 'ds-1', document_id: 'doc-1' },
+          body: { upload_file_id: 'file-1' },
+        })
+        expect(mocks.checkProgress).toHaveBeenCalledTimes(2)
+        expect(mocks.checkProgress).toHaveBeenCalledWith({ params: { job_id: 'job-1' } })
+        expect(
+          screen.getByText(
+            `datasetDocuments.list.batchModal.summary:{"success":${success},"failed":1}`,
+          ),
+        ).toBeInTheDocument()
+        expect(
+          screen.getByText(`datasetDocuments.list.batchModal.line:{"row":${row}}`),
+        ).toBeInTheDocument()
+        expect(screen.getByText(reason)).toBeInTheDocument()
+        await user.click(
+          screen.getByRole('button', { name: 'datasetDocuments.list.batchModal.ok' }),
+        )
+        expect(screen.queryByText(reason)).not.toBeInTheDocument()
+      },
+    )
 
     it('should stop polling when the job reports an unknown status', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true })

@@ -436,7 +436,7 @@ describe('app site policies and the agents backed by the app', () => {
 })
 
 describe('web app access policy', () => {
-  it('waits for the app detail along with the access data and agent detail', async () => {
+  it('waits for the app detail, the access data, the access check and the agent detail', async () => {
     const { consoleQuery, invalidateQueries, invalidatedKeys, success } = await setup()
 
     await expectAwaitedRefresh(invalidateQueries, () =>
@@ -450,6 +450,7 @@ describe('web app access policy', () => {
     expect(invalidatedKeys()).toEqual([
       consoleQuery.enterprise.webAppAuth.getWebAppAccessMode.key(),
       consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.key(),
+      consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.key(),
       consoleQuery.apps.byAppId.get.key(),
       consoleQuery.agent.byAgentId.get.key(),
     ])
@@ -583,10 +584,10 @@ describe('policy writes and reads started before them', () => {
       options: (query) => query.agent.byAgentId.composer.put.mutationOptions(),
       key: (query) =>
         query.agent.byAgentId.composer.get.queryKey({ input: { params: { agent_id: 'a-1' } } }),
-      cached: { draft: 'before' },
-      data: { draft: 'autosaved' },
+      cached: { draft: 'before', agent_soul: {} },
+      data: { draft: 'autosaved', agent_soul: {} },
       variables: { params: { agent_id: 'a-1' }, body: { save_strategy: 'draft' } },
-      written: { draft: 'autosaved' },
+      written: { draft: 'autosaved', agent_soul: {} },
     },
     {
       // The shared helper cancels the list read before adding the created key.

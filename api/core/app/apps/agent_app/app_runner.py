@@ -922,6 +922,7 @@ class AgentAppRunner:
         image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
         session_scope_snapshot_id: str | None | _DefaultSessionScopeSnapshotId = _DEFAULT_SESSION_SCOPE_SNAPSHOT_ID,
         build_draft_id: str | None = None,
+        difyctl_pat_encrypted: str | None = None,
     ) -> None:
         scope = self._build_session_scope(
             dify_context=dify_context,
@@ -950,6 +951,7 @@ class AgentAppRunner:
             idempotency_key=message_id,
             stored=stored,
             app_task_id=app_task_id,
+            difyctl_pat_encrypted=difyctl_pat_encrypted,
         )
 
         delegation_closed = False
@@ -1111,6 +1113,7 @@ class AgentAppRunner:
         idempotency_key: str,
         stored: StoredAgentAppSession,
         app_task_id: str | None,
+        difyctl_pat_encrypted: str | None = None,
     ) -> AgentAppRuntimeRequest:
         session_snapshot = stored.session_snapshot
         return self._request_builder.build(
@@ -1130,6 +1133,7 @@ class AgentAppRunner:
                 backend_binding_ref=backend_binding_ref,
                 session_snapshot=session_snapshot,
                 app_task_id=app_task_id,
+                difyctl_pat_encrypted=difyctl_pat_encrypted,
             )
         )
 

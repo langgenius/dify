@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { CLIENT_STREAM_ERROR_CODES, isServerReportedStreamError } from '../stream-error'
+import { CLIENT_STREAM_ERROR_CODES, isServerReportedStreamError } from '@/service/stream-error'
 
 describe('isServerReportedStreamError', () => {
   it('accepts codes written by the server', () => {

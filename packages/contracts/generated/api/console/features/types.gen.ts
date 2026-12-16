@@ -31,6 +31,7 @@ export type ConsoleFeatureResponse = {
   plugin_github_install_enabled: boolean
   plugin_local_package_install_enabled: boolean
   trigger_event: Quota
+  webapp_account_login_enabled: boolean
   webapp_copyright_enabled: boolean
   workflow_collaboration_enabled: boolean
   workflow_collaboration_upgrade_available: boolean

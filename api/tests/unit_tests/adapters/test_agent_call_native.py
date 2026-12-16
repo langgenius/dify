@@ -176,7 +176,6 @@ class _CaptureBuilder(AgentAppRuntimeRequestBuilder):
         )
         prepared = AgentAppRuntimeRequest(
             request=request,
-            redacted_request=request.model_dump(mode="json"),
             metadata={},
             binding_id=context.binding_id,
             delegation=launch,

@@ -338,6 +338,8 @@
   "theme.label": "Görünüş",
   "theme.light": "Açıq",
   "theme.system": "Sistem",
+  "toast.close": "Bildirişi bağla",
+  "toast.notifications": "Bildirişlər",
   "triggerPage.description": "Üçüncü tərəf hadisələrini tətbiqlərinizin tanıyıb emal edə biləcəyi girişlərə çevirin, iş axınlarını əl ilə işə salmadan avtomatlaşdırın.",
   "unit.char": "simvol",
   "userProfile.about": "Haqqında",

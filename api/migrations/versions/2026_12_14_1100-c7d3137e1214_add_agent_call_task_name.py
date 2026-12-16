@@ -1,14 +1,14 @@
 """Add an optional display name to temporary Agent Calls.
 
 Revision ID: c7d3137e1214
-Revises: a3093tr1207
+Revises: f41f02359a7d
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 revision = "c7d3137e1214"
-down_revision = "a3093tr1207"
+down_revision = "f41f02359a7d"
 branch_labels = None
 depends_on = None
 

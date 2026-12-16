@@ -1,0 +1,247 @@
+import type {
+  CallLogSummary,
+  ConsoleCallLogDetail,
+} from '@dify/contracts/api/console/apps/types.gen'
+import type { Namespace } from '@/i18n/resources'
+import { createInstance } from 'i18next'
+import resourcesToBackend from 'i18next-resources-to-backend'
+import { Suspense } from 'react'
+import { I18nextProvider } from 'react-i18next'
+import { page } from 'vite-plus/test/browser'
+import Chat from '@/app/components/base/chat/chat'
+import {
+  chatItem,
+  renderChatOwner,
+} from '@/app/components/base/chat/chat/__tests__/chat-owner-preset'
+import { loadI18nResource } from '@/i18n/load-resource'
+import { getInitOptions } from '@/i18n/settings'
+import { TEST_AGENT_ID, TEST_APP_ID } from '@/test/console/ids'
+import { createDeferred } from '@/test/deferred'
+import { apiError, setupFakeApi } from '@/test/fake-api'
+import { createAgentFixture } from '@/test/fixtures/agent'
+import { createChatThoughtFixture } from '@/test/fixtures/chat'
+import { ChatflowAgentLog } from '../chatflow-agent-log'
+
+vi.unmock('react-i18next')
+
+const workflowRunId = '019a0000-0000-7000-8000-000000000002'
+const otherRunId = '019a0000-0000-7000-8000-000000000003'
+const executionId = '019a0000-0000-7000-8000-000000000004'
+const analyst = createAgentFixture({
+  id: TEST_AGENT_ID,
+  name: 'Delivery analyst',
+  icon: '📦',
+  icon_type: 'emoji',
+})
+const call = {
+  call_id: '019a0000-0000-7000-8000-000000000005',
+  target_id: analyst.id,
+  target_kind: 'dify',
+  created_at: '2026-12-14T02:00:00Z',
+  reply_state: 'received',
+  status: 'succeeded',
+  status_details: { lifecycle_status: 'succeeded' },
+} satisfies CallLogSummary
+const task = 'Check whether the remaining units can ship within six weeks.'
+const result = 'The supplier has scheduled casting for week 7.'
+const exchange = {
+  ...call,
+  input: { task },
+  output: { text: result },
+  messages: [
+    {
+      created_at: call.created_at,
+      role: 'subagent',
+      type: 'progress',
+      sequence: 1,
+      payload: { text: result },
+    },
+  ],
+} satisfies ConsoleCallLogDetail
+const target = {
+  agent_id: analyst.id,
+  conversation_id: '019a0000-0000-7000-8000-000000000006',
+  execution_id: '019a0000-0000-7000-8000-000000000007',
+  message_id: call.call_id,
+  status: call.status,
+}
+const answer = chatItem({
+  workflow_run_id: workflowRunId,
+  content: 'Six-week delivery is not supported.',
+  more: { time: '10:00', latency: '18.00', tokens: 80 },
+})
+const lookup = {
+  message_id: 'run:lookup',
+  label: 'Inventory lookup',
+  status: 'succeeded',
+  metadata: { agent_node_version: '2', kind: 'tool' },
+  data: {
+    tool_call_id: 'lookup',
+    tool_name: 'inventory_lookup',
+    tool_input: 'PO-2048',
+    tool_output: '380 units in stock.',
+  },
+}
+const planner = {
+  id: executionId,
+  node_id: 'planner',
+  node_type: 'agent',
+  title: 'Planner',
+  execution_metadata: { agent_log: { agent_backend: {}, action_logs: [lookup] } },
+}
+
+const fake = setupFakeApi({
+  console: {
+    agent: { byAgentId: { get: () => analyst } },
+    apps: {
+      byAppId: {
+        workflowRuns: {
+          byRunId: {
+            nodeExecutions: {
+              get: ({ params }) => ({
+                data: params.run_id === workflowRunId ? [planner] : [],
+              }),
+            },
+          },
+        },
+        workflowAppLogs: {
+          byWorkflowRunId: {
+            agentCallNodeExecutions: {
+              get: ({ params }) => ({
+                data:
+                  params.workflow_run_id === workflowRunId
+                    ? [{ node_execution_id: executionId, node_id: 'planner', title: 'Planner' }]
+                    : [],
+              }),
+            },
+            nodeExecutions: {
+              byNodeExecutionId: {
+                agentCalls: {
+                  get: ({ query }) =>
+                    query?.call_id
+                      ? { detail: { ...exchange, target_execution: target } }
+                      : { page: { items: [call] } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+})
+const getRunLog = () => fake.console.apps.byAppId.workflowAppLogs.byWorkflowRunId
+
+function conversation(item: typeof answer) {
+  return (
+    <Chat
+      chatList={[item]}
+      noChatInput
+      renderWorkflowAnswer={(message) => <ChatflowAgentLog appId={TEST_APP_ID} item={message} />}
+    />
+  )
+}
+
+async function renderAnswer(item = answer) {
+  const screen = await renderChatOwner(conversation(item))
+  return {
+    screen,
+    thinking: page.getByRole('button', { name: 'Thinking · 18s' }),
+    agent: page.getByRole('button', { name: /Delivery analyst/ }),
+    link: page.getByRole('link', { name: 'Open agent logs' }),
+  }
+}
+
+it('keeps the answer and Thinking trigger visible while activity translations load on first open', async () => {
+  const roster = createDeferred()
+  const i18n = createInstance()
+  await i18n
+    .use(
+      resourcesToBackend(async (locale: string, namespace: Namespace) => {
+        if (namespace === 'agentRoster') await roster.promise
+        return loadI18nResource(locale, namespace)
+      }),
+    )
+    .init({ ...getInitOptions([]), lng: 'en-US' })
+  await renderChatOwner(
+    <I18nextProvider i18n={i18n}>
+      <Suspense fallback={<span role="status">Loading conversation</span>}>
+        {conversation(answer)}
+      </Suspense>
+    </I18nextProvider>,
+  )
+  const thinking = page.getByRole('button', { name: 'Thinking · 18s' })
+  await thinking.click()
+  try {
+    await expect.element(page.getByRole('status')).toBeVisible()
+    await expect.element(page.getByText('Loading conversation')).not.toBeInTheDocument()
+    await expect.element(thinking).toHaveAttribute('aria-expanded', 'true')
+    await expect.element(page.getByText(answer.content)).toBeVisible()
+  } finally {
+    roster.resolve()
+  }
+  await expect.element(page.getByRole('button', { name: /Delivery analyst/ })).toBeVisible()
+  await expect.element(page.getByText(answer.content)).toBeVisible()
+})
+
+// spec: agent-v2-workflow-execution/inspect-a-chatflow-answer-with-a-delegated-call
+it('expands the recorded tool and delegated task while keeping the final Chatflow answer visible', async () => {
+  const calls = getRunLog().nodeExecutions.byNodeExecutionId.agentCalls.get
+  const thought = 'I will check stock before answering.'
+  const item = { ...answer, agent_thoughts: [createChatThoughtFixture({ thought })] }
+  const { thinking, agent, link } = await renderAnswer(item)
+  await expect.element(page.getByText(answer.content)).toBeVisible()
+  await expect.element(thinking).toHaveAttribute('aria-expanded', 'false')
+  await thinking.click()
+  await expect.element(page.getByText(thought)).toBeVisible()
+  await page.getByRole('button', { name: 'Inventory lookup' }).click()
+  await expect.element(page.getByText(lookup.data.tool_output)).toBeVisible()
+  await expect.element(agent).toHaveAttribute('aria-expanded', 'false')
+  expect(calls).toHaveBeenCalledTimes(1)
+  await agent.click()
+  await expect.element(page.getByText('Task')).toBeVisible()
+  await expect.element(page.getByText(task)).toBeVisible()
+  await expect.element(page.getByText(result)).toBeVisible()
+  await expect.element(link).toHaveAttribute('href', `/agents/${analyst.id}/logs`)
+  expect(calls).toHaveBeenLastCalledWith({
+    params: { app_id: TEST_APP_ID, workflow_run_id: workflowRunId, node_execution_id: executionId },
+    query: expect.objectContaining({ call_id: call.call_id }),
+  })
+  await thinking.click()
+  await expect.element(link).not.toBeInTheDocument()
+  await expect.element(page.getByText(answer.content)).toBeVisible()
+})
+
+// spec: agent-v2-workflow-execution/keep-chatflow-answers-readable-without-call-access
+it('shows a recorded handoff without linking to an unauthorized target log', async () => {
+  fake.console.apps.byAppId.workflowRuns.byRunId.nodeExecutions.get.mockImplementation(() => {
+    throw apiError({ status: 403, message: 'Run details unavailable' })
+  })
+  const calls = getRunLog().nodeExecutions.byNodeExecutionId.agentCalls.get
+  calls.mockImplementation(({ query }) =>
+    query?.call_id ? { detail: exchange } : { page: { items: [call] } },
+  )
+  const { thinking, agent, link } = await renderAnswer()
+  await thinking.click()
+  await agent.click()
+  await expect.element(page.getByText(result)).toBeVisible()
+  await expect.element(link).not.toBeInTheDocument()
+  await expect.element(page.getByText(answer.content)).toBeVisible()
+})
+
+// spec: agent-v2-workflow-execution/keep-chatflow-answers-readable-without-call-access
+it('keeps a later answer without recorded activity free of the previous run’s logs', async () => {
+  const { screen, thinking, agent } = await renderAnswer()
+  await thinking.click()
+  await expect.element(agent).toBeVisible()
+  const other = chatItem({ id: 'answer-2', workflow_run_id: otherRunId, content: 'No changes.' })
+  await screen.rerender(conversation(other))
+  await expect.element(page.getByText(other.content)).toBeVisible()
+  await expect
+    .poll(() => getRunLog().agentCallNodeExecutions.get)
+    .toHaveBeenCalledWith({
+      params: { app_id: TEST_APP_ID, workflow_run_id: otherRunId },
+    })
+  await expect.element(page.getByRole('button', { name: /Thinking/ })).not.toBeInTheDocument()
+  await expect.element(agent).not.toBeInTheDocument()
+})

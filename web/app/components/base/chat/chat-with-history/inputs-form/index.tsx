@@ -2,8 +2,8 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from 'react-i18next'
-import InputsFormContent from '@/app/components/base/chat/chat-with-history/inputs-form/content'
 import { useChatWithHistoryContext } from '../context'
+import InputsFormContent from './content'
 
 type Props = {
   collapsed: boolean
@@ -39,7 +39,7 @@ const InputsFormNode = ({ collapsed, setCollapsed }: Props) => {
           {collapsed && (
             <Button
               className="text-text-tertiary uppercase"
-              size="small"
+              size="sm"
               variant="ghost"
               onClick={() => setCollapsed(false)}
             >
@@ -49,7 +49,7 @@ const InputsFormNode = ({ collapsed, setCollapsed }: Props) => {
           {!collapsed && currentConversationId && (
             <Button
               className="text-text-tertiary uppercase"
-              size="small"
+              size="sm"
               variant="ghost"
               onClick={() => setCollapsed(true)}
             >

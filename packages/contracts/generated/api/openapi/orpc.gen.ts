@@ -3456,21 +3456,22 @@ export const settings = {
 }
 
 /**
- * Delete a custom model and its credentials
+ * Delete a custom model, keeping its saved credentials
  *
  * `model` and `model_type` are required query parameters. Answers 404
  * when the provider's `custom_models` list has no entry with that model
- * and type.
+ * and type. To remove the credentials too, delete them with
+ * `delete.model.credential`: deleting the last one also removes the model.
  */
 export const delete13 = oc
   .route({
     description:
-      "`model` and `model_type` are required query parameters. Answers 404\nwhen the provider's `custom_models` list has no entry with that model\nand type.",
+      "`model` and `model_type` are required query parameters. Answers 404\nwhen the provider's `custom_models` list has no entry with that model\nand type. To remove the credentials too, delete them with\n`delete.model.credential`: deleting the last one also removes the model.",
     inputStructure: 'detailed',
     method: 'DELETE',
     operationId: 'deleteWorkspacesByWorkspaceIdModelProvidersByProviderModels',
     path: '/workspaces/{workspace_id}/model-providers/{provider}/models',
-    summary: 'Delete a custom model and its credentials',
+    summary: 'Delete a custom model, keeping its saved credentials',
     tags: ['openapi'],
   })
   .input(

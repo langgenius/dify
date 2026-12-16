@@ -1,8 +1,13 @@
+import type {
+  CallLogMessage,
+  ConsoleCallLogDetail,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { AgentLogResponse, AgentLogStreamData } from '@/types/workflow'
 import { act } from '@testing-library/react'
 import { createNodeTracing } from '../../../__tests__/fixtures'
 import { baseRunningData, renderWorkflowHook } from '../../../__tests__/workflow-test-env'
-import { useWorkflowAgentLog } from '../use-workflow-agent-log'
+import { finishNodeTrace } from '../../../run/utils/update-tracing'
+import { recordAgentTraceLog, useWorkflowAgentLog } from '../use-workflow-agent-log'
 
 const event = (id: string, overrides: Partial<AgentLogStreamData> = {}): AgentLogResponse => ({
   task_id: 'task-1',
@@ -17,6 +22,24 @@ const event = (id: string, overrides: Partial<AgentLogStreamData> = {}): AgentLo
     ...overrides,
   },
 })
+
+const callMessage = (sequence: number): CallLogMessage => ({
+  sequence,
+  created_at: '2026-12-14T01:00:00Z',
+  type: 'progress',
+  role: 'subagent',
+  payload: { text: `Message ${sequence}` },
+})
+
+const runningCall: ConsoleCallLogDetail = {
+  call_id: 'call-1',
+  target_kind: 'dify',
+  target_id: 'agent-1',
+  status: 'running',
+  status_details: { lifecycle_status: 'running' },
+  reply_state: 'pending',
+  created_at: '2026-12-14T01:00:00Z',
+}
 
 it.each([undefined, { total_tokens: 0, total_price: 0, currency: 'USD' }])(
   'initializes logs without dropping execution metadata (%j)',
@@ -85,22 +108,134 @@ it('merges log updates into their execution when another round ran the same node
   expect(traces[0]).toEqual(other)
 })
 
-it('skips Agent v2 tool snapshots so they never enter node tracing', () => {
+it('records Agent V2 tool snapshots in node tracing with their kind and icon', () => {
   const tracing = createNodeTracing({ id: 'execution-1', node_id: 'n1' })
   const { result, store } = renderWorkflowHook(useWorkflowAgentLog, {
     initialStoreState: {
       workflowRunningData: baseRunningData({ tracing: [tracing] }),
     },
   })
+  const icon = { content: '🔎', background: '#fff' }
   act(() =>
     result.current.handleWorkflowAgentLog(
       event('tool-1', {
-        metadata: { agent_node_version: '2', kind: 'tool' },
-        data: { tool_name: 'shell_run', tool_call_id: 'call-1' },
+        metadata: { agent_node_version: '2', kind: 'tool', icon },
+        data: { tool_name: 'search', tool_call_id: 'call-1' },
       }),
     ),
   )
-  const traces = store.getState().workflowRunningData!.tracing!
-  expect(traces).toHaveLength(1)
-  expect(traces[0]!.execution_metadata?.agent_log).toBeUndefined()
+  const agentLog = store.getState().workflowRunningData!.tracing![0]!.execution_metadata?.agent_log
+  expect(agentLog).toEqual([
+    expect.objectContaining({
+      message_id: 'tool-1',
+      metadata: { agent_node_version: '2', kind: 'tool', icon },
+    }),
+  ])
+})
+
+it('does not overwrite saved Agent V2 metadata with a late legacy event', () => {
+  const agent_log = { agent_backend: {}, action_logs: [] }
+  const tracing = createNodeTracing({
+    id: 'execution-1',
+    node_id: 'n1',
+    execution_metadata: { total_tokens: 0, total_price: 0, currency: 'USD', agent_log },
+  })
+  const { result, store } = renderWorkflowHook(useWorkflowAgentLog, {
+    initialStoreState: {
+      workflowRunningData: baseRunningData({ tracing: [tracing] }),
+    },
+  })
+
+  act(() => result.current.handleWorkflowAgentLog(event('legacy')))
+  expect(store.getState().workflowRunningData!.tracing![0]!.execution_metadata?.agent_log).toEqual(
+    agent_log,
+  )
+})
+
+it('retains ordered subagent exchanges for the exact attempt after its node finishes', () => {
+  const otherAttempt = createNodeTracing({
+    id: 'execution-1',
+    node_execution_id: 'execution-0',
+    node_id: 'n1',
+  })
+  const currentAttempt = createNodeTracing({
+    id: 'recorded-1',
+    node_execution_id: 'execution-1',
+    node_id: 'n1',
+  })
+  const tracing = [otherAttempt, currentAttempt]
+  const terminalCall: ConsoleCallLogDetail = {
+    ...runningCall,
+    status: 'succeeded',
+    status_details: { lifecycle_status: 'succeeded' },
+    reply_state: 'received',
+    output: 'Done',
+  }
+  for (const snapshot of [
+    { ...runningCall, messages: [callMessage(1), callMessage(2)] },
+    {
+      ...terminalCall,
+      messages: [callMessage(3), callMessage(2)],
+      files: [{ reference: 'file-1', name: 'quote.txt', mime_type: 'text/plain', size: 24 }],
+    },
+  ]) {
+    recordAgentTraceLog(
+      tracing,
+      event(snapshot.call_id, {
+        metadata: { type: 'agent_call' },
+        status: snapshot.status,
+        data: snapshot,
+      }).data,
+    )
+  }
+
+  finishNodeTrace(
+    tracing,
+    createNodeTracing({ id: 'execution-1', node_id: 'n1', status: 'succeeded' }),
+  )
+
+  expect(tracing[0]?.subagentCalls).toBeUndefined()
+  expect(tracing[1]?.subagentCalls?.[0]?.files).toBeUndefined()
+  expect(tracing[1]?.execution_metadata?.agent_log).toBeUndefined()
+  expect(tracing[1]?.subagentCalls).toEqual([
+    expect.objectContaining({
+      ...terminalCall,
+      messages: [callMessage(1), callMessage(2), callMessage(3)],
+    }),
+  ])
+})
+
+it('keeps viewer-scoped files and the failure message on a live call', () => {
+  const trace = createNodeTracing({ id: 'execution-1', node_id: 'n1' })
+  const call: ConsoleCallLogDetail = {
+    ...runningCall,
+    status: 'failed',
+    status_details: { lifecycle_status: 'failed' },
+    error_message: 'Request timed out.',
+    files: [
+      {
+        reference: 'file-1',
+        name: 'quote.txt',
+        mime_type: 'text/plain',
+        size: 24,
+        availability: 'deleted',
+      },
+    ],
+  }
+  recordAgentTraceLog(
+    [trace],
+    event(call.call_id, { metadata: { type: 'agent_call' }, data: call }).data,
+  )
+
+  expect(trace.subagentCalls?.[0]).toMatchObject(call)
+})
+
+it('does not treat a malformed subagent call frame as tool activity', () => {
+  const trace = createNodeTracing({ id: 'execution-1', node_id: 'n1' })
+  const incoming = event('malformed', { metadata: { type: 'agent_call' } })
+
+  recordAgentTraceLog([trace], incoming.data)
+
+  expect(trace.subagentCalls).toBeUndefined()
+  expect(trace.execution_metadata?.agent_log).toBeUndefined()
 })

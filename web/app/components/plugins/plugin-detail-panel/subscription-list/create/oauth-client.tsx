@@ -117,7 +117,7 @@ export const OAuthClientSettingsModal = ({
                 <div className="my-1.5 system-sm-medium leading-4 break-all">
                   {oauthConfig?.redirect_uri}
                 </div>
-                <Button variant="secondary" size="small" onClick={handleCopyRedirectUri}>
+                <Button variant="secondary" size="sm" onClick={handleCopyRedirectUri}>
                   <span aria-hidden="true" className="i-ri-clipboard-line h-3.5 w-3.5" />
                   {t(($) => $['operation.copy'], { ns: 'common' })}
                 </Button>

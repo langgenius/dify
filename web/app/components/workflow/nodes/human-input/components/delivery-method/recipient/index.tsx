@@ -55,13 +55,17 @@ const Recipient = ({ data, onChange }: Props) => {
     )
   }
 
-  const handleDelete = (recipient: RecipientItem) => {
+  const handleDelete = (recipients: RecipientItem[]) => {
     onChange(
       produce(data, (draft) => {
-        if (recipient.type === 'member')
-          draft.items = draft.items.filter((item) => item.user_id !== recipient.user_id)
-        else if (recipient.type === 'external')
-          draft.items = draft.items.filter((item) => item.email !== recipient.email)
+        draft.items = draft.items.filter(
+          (item) =>
+            !recipients.some((recipient) =>
+              recipient.type === 'member'
+                ? item.user_id === recipient.user_id
+                : item.email === recipient.email,
+            ),
+        )
       }),
     )
   }

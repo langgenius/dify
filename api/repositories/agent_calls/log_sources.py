@@ -81,8 +81,11 @@ class AgentCallLogSources:
     ) -> tuple[ParentScope, ...]:
         """A real, undeleted Agent App message can have an empty Call history."""
         with self._sessions() as session:
-            app = find_existing_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
-            if app is None or not session.scalar(
+            target = find_existing_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
+            if target is None:
+                raise CallNotFoundError("call_log_unavailable")
+            _, app = target
+            if not session.scalar(
                 select(Message.id)
                 .join(Conversation, Conversation.id == Message.conversation_id)
                 .where(
@@ -228,9 +231,10 @@ class AgentCallLogSources:
     def native_target(self, *, tenant_id: str, agent_id: str, call_id: str) -> NativeLogTarget:
         """Only a recorded native asset execution is reachable from its target logs."""
         with self._sessions() as session:
-            app = find_existing_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
-            if app is None:
+            target = find_existing_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
+            if target is None:
                 raise CallNotFoundError("call_log_unavailable")
+            _, app = target
             row = session.execute(
                 select(AgentCall, Message.message_metadata)
                 .join(Message, Message.id == AgentCall.id)

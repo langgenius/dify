@@ -1,4 +1,4 @@
-import { submitHumanInputForm } from '../share'
+import { submitHumanInputForm } from '@/service/share'
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn<typeof globalThis.fetch>(),

@@ -7,9 +7,10 @@ import type { SpeechToTextTarget } from '@/app/components/base/voice-input/types
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop } from '@langgenius/dify-ui/file-drop'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { noop } from 'es-toolkit/function'
 import { decode } from 'html-entities'
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Textarea from 'react-textarea-autosize'
 import FeatureBar from '@/app/components/base/features/new-feature-panel/feature-bar'
@@ -118,12 +119,8 @@ const ChatInputArea = ({
   const historyRef = useRef([''])
   const [currentIndex, setCurrentIndex] = useState(-1)
   const isComposingRef = useRef(false)
-  const compositionEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const clearCompositionEndTimer = useCallback(() => {
-    if (compositionEndTimerRef.current !== null) clearTimeout(compositionEndTimerRef.current)
-    compositionEndTimerRef.current = null
-  }, [])
-  useEffect(() => clearCompositionEndTimer, [clearCompositionEndTimer])
+  const compositionEndTimeout = useTimeout()
+  const textareaResizeTimeout = useTimeout()
   const queryRef = useRef('')
   const voiceInputReturnFocusRef = useRef<HTMLElement | null>(null)
   const voiceInputCompletedRef = useRef(false)
@@ -131,9 +128,9 @@ const ChatInputArea = ({
     (value: string) => {
       queryRef.current = value
       setQuery(value)
-      setTimeout(handleTextareaResize, 0)
+      textareaResizeTimeout.start(0, handleTextareaResize)
     },
-    [handleTextareaResize],
+    [handleTextareaResize, textareaResizeTimeout],
   )
   const resetAcceptedMessage = useCallback(
     (acceptedQuery: string, acceptedFiles: ReturnType<typeof filesStore.getState>['files']) => {
@@ -174,17 +171,15 @@ const ChatInputArea = ({
     }
   }
   const handleCompositionStart = () => {
-    clearCompositionEndTimer()
+    compositionEndTimeout.clear()
     isComposingRef.current = true
   }
   const handleCompositionEnd = () => {
     // safari or some browsers will trigger compositionend before keydown.
     // delay 50ms for safari.
-    clearCompositionEndTimer()
-    compositionEndTimerRef.current = setTimeout(() => {
+    compositionEndTimeout.start(50, () => {
       isComposingRef.current = false
-      compositionEndTimerRef.current = null
-    }, 50)
+    })
   }
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (disabled) return

@@ -1,4 +1,5 @@
-import type { FileEntity } from '../types'
+import type { ReactNode } from 'react'
+import type { FileAppearanceType, FileEntity } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { ProgressCircle } from '@langgenius/dify-ui/progress'
@@ -15,6 +16,9 @@ import { fileIsUploaded, getFileAppearanceType, getFileExtension } from '../util
 
 type FileInAttachmentItemProps = {
   file: FileEntity
+  actions?: ReactNode
+  unavailableReason?: string
+  appearanceType?: FileAppearanceType
   showDeleteAction?: boolean
   showDownloadAction?: boolean
   onRemove?: (fileId: string) => void
@@ -24,6 +28,9 @@ type FileInAttachmentItemProps = {
 }
 const FileInAttachmentItem = ({
   file,
+  actions,
+  unavailableReason,
+  appearanceType,
   showDeleteAction,
   showDownloadAction = true,
   onRemove,
@@ -34,27 +41,32 @@ const FileInAttachmentItem = ({
   const { t } = useTranslation(['common', 'custom'])
   const { id, name, type, progress, supportFileType, base64Url, url, isRemote } = file
   const ext = getFileExtension(name, type, isRemote)
-  const isImageFile = supportFileType === SupportUploadFileTypes.image
   const fileUrl = url || base64Url
+  const isImageFile = supportFileType === SupportUploadFileTypes.image
+  const imageUrl = isImageFile && (base64Url || url)
   const [imagePreviewUrl, setImagePreviewUrl] = useState('')
   const canOpenNewPage = Boolean(canPreview && previewMode === PreviewMode.NewPage && fileUrl)
   const fileInfoContent = (
     <>
       <span className="flex size-12 shrink-0 items-center justify-center">
-        {isImageFile && <FileImageRender className="size-8" imageUrl={base64Url || url || ''} />}
-        {!isImageFile && <FileTypeIcon type={getFileAppearanceType(name, type)} size="xl" />}
+        {imageUrl ? (
+          <FileImageRender className="size-8" imageUrl={imageUrl} />
+        ) : (
+          <FileTypeIcon type={appearanceType ?? getFileAppearanceType(name, type)} size="xl" />
+        )}
       </span>
       <span className="me-1 w-0 grow">
-        <span
-          className="mb-0.5 flex items-center truncate system-xs-medium text-text-secondary"
-          title={file.name}
-        >
-          <span className="truncate">{name}</span>
+        <span className="mb-0.5 block truncate system-xs-medium text-text-secondary" title={name}>
+          {name}
         </span>
         <span className="flex items-center system-2xs-medium-uppercase text-text-tertiary">
           {ext && <span>{ext.toLowerCase()}</span>}
           {ext && <span className="mx-1 system-2xs-medium">•</span>}
-          {!!file.size && <span>{formatFileSize(file.size)}</span>}
+          {unavailableReason ? (
+            <span className="normal-case">{unavailableReason}</span>
+          ) : (
+            !!file.size && <span>{formatFileSize(file.size)}</span>
+          )}
         </span>
       </span>
     </>
@@ -112,6 +124,7 @@ const FileInAttachmentItem = ({
               <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
             </IconButton>
           )}
+          {actions}
           {canPreview && isImageFile && (
             <IconButton
               aria-label={`${t(($) => $['operation.view'], { ns: 'common' })} ${name}`}

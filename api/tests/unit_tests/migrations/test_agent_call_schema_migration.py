@@ -25,6 +25,7 @@ from models.types import StringUUID
 
 _MIGRATIONS = Path(__file__).resolve().parents[3] / "migrations"
 _AGENT_CALL_REVISION = "a3093tr1207"
+_MULTI_AGENT_CHECKPOINT = "f41f02359a7d"
 _TASK_NAME_REVISION = "c7d3137e1214"
 _FILE_SLOTS_REVISION = "d3142f1214"
 _QUESTION_REVISION = "d3151c1216"
@@ -87,8 +88,9 @@ def test_agent_call_migration_compiles_upgrade_and_downgrade(dialect: str) -> No
     assert "CREATE INDEX tool_file_agent_run_idx" in statements
     result_revision_type = "UUID" if dialect == "postgresql" else "CHAR(36)"
     assert f"result_revision {result_revision_type} NOT NULL" in statements
-    assert migration.down_revision == "3cf8b601ae72"
-    assert task_names.down_revision == _AGENT_CALL_REVISION
+    assert migration.down_revision == "b7e4c9a21f58"
+    assert _migration(_MULTI_AGENT_CHECKPOINT).down_revision == _AGENT_CALL_REVISION
+    assert task_names.down_revision == _MULTI_AGENT_CHECKPOINT
     assert file_slots.down_revision == _TASK_NAME_REVISION
     assert questions.down_revision == _FILE_SLOTS_REVISION
     for owner, field in (
@@ -220,3 +222,9 @@ def test_schema_round_trip_preserves_existing_runtime_records() -> None:
                 assert connection.execute(sa.select(table)).mappings().one() == sample
     finally:
         engine.dispose()
+
+
+def test_existing_multi_agent_checkpoint_only_needs_task_name_upgrade() -> None:
+    scripts = ScriptDirectory(str(_MIGRATIONS))
+    revisions = scripts.iterate_revisions(_TASK_NAME_REVISION, _MULTI_AGENT_CHECKPOINT)
+    assert [revision.revision for revision in revisions] == [_TASK_NAME_REVISION]

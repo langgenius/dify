@@ -10,6 +10,7 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
 import { LogSourceCell } from './source-cell'
@@ -131,7 +132,7 @@ function AgentLogsTableBody({
         <LogsStateRow>
           <div className="flex items-center justify-start gap-2 lg:justify-center">
             <span>{t(($) => $['agentDetail.logs.loadFailed'])}</span>
-            <Button variant="secondary" size="small" onClick={onRetry}>
+            <Button variant="secondary" size="sm" onClick={onRetry}>
               {tCommon(($) => $['operation.retry'])}
             </Button>
           </div>
@@ -143,6 +144,31 @@ function AgentLogsTableBody({
       {isSuccess &&
         logs.map((log) => {
           const isSelected = selectedLogId === log.id
+          const delegation = log.is_sub_agent
+            ? log.caller_agent_name
+              ? t(($) => $['agentDetail.logs.table.calledBy'], { name: log.caller_agent_name })
+              : t(($) => $['agentDetail.logs.table.subagent'])
+            : undefined
+          const titleButton = (
+            <button
+              type="button"
+              className="flex w-full items-center gap-1.5 rounded-sm text-start system-sm-medium text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              onClick={(event) => {
+                event.stopPropagation()
+                onOpenLog(log)
+              }}
+            >
+              <span className="truncate">{log.title || notAvailable}</span>
+              {!log.title && <span className="sr-only"> {log.conversation_id}</span>}
+              {delegation && (
+                <span
+                  role="img"
+                  aria-label={delegation}
+                  className="i-ri-node-tree size-3.5 shrink-0 text-text-quaternary"
+                />
+              )}
+            </button>
+          )
 
           return (
             <tr
@@ -166,17 +192,14 @@ function AgentLogsTableBody({
                 )}
               </td>
               <TableCell>
-                <button
-                  type="button"
-                  className="block w-full truncate rounded-sm text-start system-sm-medium text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    onOpenLog(log)
-                  }}
-                >
-                  {log.title || notAvailable}
-                  {!log.title && <span className="sr-only"> {log.conversation_id}</span>}
-                </button>
+                {delegation ? (
+                  <Tooltip>
+                    <TooltipTrigger render={titleButton} />
+                    <TooltipContent>{delegation}</TooltipContent>
+                  </Tooltip>
+                ) : (
+                  titleButton
+                )}
               </TableCell>
               <td className="px-3">
                 <LogSourceCell source={log.source} />

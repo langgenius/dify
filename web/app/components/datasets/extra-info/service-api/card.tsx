@@ -61,7 +61,7 @@ export function ServiceApiCard({ apiBaseUrl, apiReferenceUrl, canManageApiKey }:
               render={
                 <Button
                   variant="ghost"
-                  size="small"
+                  size="sm"
                   className="text-text-tertiary"
                   disabled={!canManageApiKey}
                 />
@@ -78,7 +78,7 @@ export function ServiceApiCard({ apiBaseUrl, apiReferenceUrl, canManageApiKey }:
           href={referenceUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className={cn(buttonVariants({ variant: 'ghost', size: 'small' }), 'text-text-tertiary')}
+          className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-text-tertiary')}
         >
           <span aria-hidden className="i-ri-book-open-line size-3.5 shrink-0" />
           <span className="system-xs-medium">

@@ -236,6 +236,8 @@
   "newApp.foundResult": "{{count}} Result",
   "newApp.foundResults": "{{count}} Results",
   "newApp.import": "Import",
+  "newApp.importBelongsInAgents": "This file is an Agent. Import it from Agents instead.",
+  "newApp.importBelongsInStudio": "This app belongs in Studio. Import it from Studio instead.",
   "newApp.menu.agentDescription": "Chat where the model decides which tools to call, for research assistants, data lookups, or multi-step tasks.",
   "newApp.menu.chatbotDescription": "A chat app you write as a prompt, with no canvas, for customer support, writing help, or role-play.",
   "newApp.menu.chatflowDescription": "Holds a conversation, for a support bot, doc Q&A, or an onboarding assistant.",

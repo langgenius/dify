@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { ExtraProps } from 'streamdown'
-import type { SimplePluginInfo } from '../markdown/streamdown-wrapper'
+import type { SimplePluginInfo } from '@/app/components/base/markdown/streamdown-wrapper'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import ImageGallery from '@/app/components/base/image-gallery'

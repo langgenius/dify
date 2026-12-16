@@ -12,6 +12,8 @@ import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
   expectedAutoLogExportDownload,
+  logExportAccountId,
+  logExportResultDismissHandlers,
 } from '@/features/log-export/__tests__/test-helpers'
 import agentV2 from '@/i18n/locales/en-US/agent-v-2.json'
 import appLog from '@/i18n/locales/en-US/app-log.json'
@@ -25,6 +27,7 @@ import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { AgentLogsTable } from '../components/logs-table'
 import { AgentLogsPage } from '../page'
 
 vi.unmock('react-i18next')
@@ -53,7 +56,12 @@ const fake = setupFakeApi({
   console: {
     features: { get: () => createFeaturesFixture() },
     systemFeatures: { get: () => createSystemFeaturesFixture() },
-    workspaces: { current: { summary: { get: () => initialWorkspaceSummary } } },
+    workspaces: {
+      current: {
+        summary: { get: () => initialWorkspaceSummary },
+        logExports: logExportResultDismissHandlers,
+      },
+    },
     agent: {
       byAgentId: {
         get: () => createAgentFixture({ name: 'Agent log export test' }),
@@ -92,6 +100,66 @@ async function createLogsI18n() {
   })
   return i18n
 }
+
+// spec: agent-v2-conversation-runtime/distinguish-direct-runs-from-incoming-delegations
+// spec: agent-v2-conversation-runtime/show-the-immediate-caller-in-a-nested-delegation
+// spec: agent-v2-conversation-runtime/hide-an-unavailable-caller-name
+it('marks delegated titles and shows the immediate caller only when available', async () => {
+  const direct: AgentLogListResponse['data'][number] = {
+    id: 'direct',
+    conversation_id: 'direct',
+    title: 'Agent Call context',
+    is_sub_agent: false,
+    message_count: 1,
+    unread: false,
+    status: 'success',
+  }
+  const delegated = {
+    ...direct,
+    id: 'delegated',
+    conversation_id: 'delegated',
+    title: 'Review the delivery schedule for all outstanding orders',
+    is_sub_agent: true,
+    caller_agent_name: 'Reviewer',
+  }
+  const hidden = {
+    ...delegated,
+    id: 'hidden',
+    conversation_id: 'hidden',
+    title: 'Check inventory',
+    caller_agent_name: null,
+  }
+  const onOpenLog = vi.fn()
+  const i18n = await createLogsI18n()
+  const { wrapper } = createConsoleQueryWrapper()
+  await render(
+    <I18nextProvider i18n={i18n}>
+      <AgentLogsTable
+        logs={[direct, delegated, hidden]}
+        isPending={false}
+        isError={false}
+        isSuccess
+        sort={{ field: 'created_at', order: 'desc' }}
+        onOpenLog={onOpenLog}
+        onRetry={vi.fn()}
+      />
+    </I18nextProvider>,
+    { wrapper },
+  )
+  const directTitle = page.getByRole('button', { name: 'Agent Call context', exact: true })
+  await expect.element(directTitle).toBeVisible()
+  await expect.element(directTitle.getByRole('img')).not.toBeInTheDocument()
+  const delegatedTitle = page.getByRole('button', { name: /Review the delivery/ })
+  const marker = delegatedTitle.getByRole('img', { name: 'Called by Reviewer' })
+  await expect.element(marker).toBeVisible()
+  await marker.hover()
+  await expect.element(page.getByText('Called by Reviewer', { exact: true })).toBeVisible()
+  await delegatedTitle.click()
+  expect(onOpenLog).toHaveBeenCalledExactlyOnceWith(delegated)
+  await userEvent.tab()
+  await expect.element(page.getByText('Subagent conversation', { exact: true })).toBeVisible()
+  await expect.element(page.getByRole('img', { name: 'Subagent conversation' })).toBeVisible()
+})
 
 it('keeps log filters and pagination reachable at a 320 by 256 viewport', async () => {
   await page.viewport(320, 256)
@@ -204,7 +272,7 @@ it('keeps identities selectable after narrowing the list and exports both select
   fake.console.workspaces.current.summary.get.mockResolvedValue(workspace)
   const i18n = await createLogsI18n()
   const { queryClient } = createConsoleQueryWrapper({
-    accountProfile: { timezone: 'UTC' },
+    accountProfile: { id: logExportAccountId, timezone: 'UTC' },
     systemFeatures: { deployment_edition: 'COMMUNITY' },
     currentWorkspace: workspace,
   })
@@ -260,7 +328,8 @@ it('keeps identities selectable after narrowing the list and exports both select
     const timeRange = dialog.getByRole('combobox', { name: 'Time range' })
     await expect.element(timeRange).toHaveTextContent('All time')
 
-    await dialog.getByRole('button', { name: 'Clear Time range' }).click()
+    await timeRange.click()
+    await page.getByRole('option', { name: 'Last 7 days' }).click()
     await expect.element(timeRange).toHaveTextContent('Last 7 days')
     await expect.poll(previewQuery).toMatchObject({
       ...identities,

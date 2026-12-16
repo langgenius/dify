@@ -13,7 +13,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine, Table, delete, func, select, update
+from sqlalchemy import Engine, Table, delete, event, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import QueuePool
@@ -21,7 +21,6 @@ from sqlalchemy.pool import QueuePool
 from core.credit_usage import CreditUsageCreatedBy
 from core.db.session_factory import session_factory
 from core.tools.tool_file_manager import ToolFileManager
-from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from models.account import Account
 from models.agent import (
@@ -55,6 +54,9 @@ from models.skill import (
     SkillVersionManifest,
 )
 from models.tools import ToolFile
+from repositories.agent.agent_config_repository import AgentConfigRepository
+from services.agent.config_assets_store import SkillIdentity, WorkspaceSkillSelection
+from services.agent.workspace_skills import WorkspaceSkillReader, WorkspaceSkillUnavailableError, validate_skill_name
 from services.skill_management_service import (
     SkillAssistAttachmentPayload,
     SkillAssistDraftOperationPayload,
@@ -78,8 +80,8 @@ from services.skill_management_service import (
     SkillVersionUpdatePayload,
     normalize_skill_file_path,
     validate_skill_description,
-    validate_skill_name,
 )
+from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill
 from tests.helpers.unit.config_override import apply_config_overrides
 
 TENANT = "11111111-1111-1111-1111-111111111111"
@@ -3763,11 +3765,9 @@ def test_runtime_agent_skill_pull_normalizes_archive_identity_to_published_metad
         archive.writestr("SKILL.md", _skill_md(name="draft-name", description="Draft description"))
         archive.writestr("references/example.md", "Example")
 
-    normalized = SkillManagementService._normalize_published_archive_identity(
+    normalized = SkillManagementService.normalize_published_archive(
         archive_buffer.getvalue(),
-        name="published-name",
-        display_name="Published Name",
-        description="Published description",
+        SkillIdentity(name="published-name", display_name="Published Name", description="Published description"),
     )
 
     with zipfile.ZipFile(io.BytesIO(normalized)) as archive:
@@ -3781,15 +3781,17 @@ def test_runtime_agent_skill_pull_normalizes_archive_identity_to_published_metad
 def test_runtime_agent_skill_list_and_pull_read_legacy_archive_after_releasing_database(
     sqlite_engine: Engine, tmp_path: Path
 ) -> None:
-    """Read legacy identity and archive from disk after all database reads have ended."""
+    """Read legacy metadata outside the query session and skip it after an earlier match."""
     pool = sqlite_engine.pool
     assert isinstance(pool, QueuePool)
+    reads: list[str] = []
 
     class CheckedStorage(OpenDALStorage):
         @override
         def load_once(self, filename: str) -> bytes:
             """Read real archive bytes only after checking that the pool is idle."""
             assert pool.checkedout() == 0
+            reads.append(filename)
             return super().load_once(filename)
 
     archive_key = "tools/legacy-skill.zip"
@@ -3808,7 +3810,9 @@ def test_runtime_agent_skill_list_and_pull_read_legacy_archive_after_releasing_d
     )
     tool_file_id = tool_file.id
     with session_factory.create_session() as session:
-        session.get_one(Agent, AGENT).active_config_snapshot_id = snapshot_id
+        agent = session.get_one(Agent, AGENT)
+        agent.active_config_snapshot_id = snapshot_id
+        first = add_bound_workspace_skill(session, agent=agent, snapshot_id=snapshot_id, name="alpha")
         session.add_all(
             [
                 Skill(
@@ -3829,34 +3833,59 @@ def test_runtime_agent_skill_list_and_pull_read_legacy_archive_after_releasing_d
                     manifest=SkillVersionManifest(files=[]),
                 ),
                 AgentSkillBindingSnapshot(
-                    tenant_id=TENANT, agent_id=AGENT, config_snapshot_id=snapshot_id, skill_id=skill_id, priority=0
+                    tenant_id=TENANT, agent_id=AGENT, config_snapshot_id=snapshot_id, skill_id=skill_id, priority=1
                 ),
                 tool_file,
             ]
         )
         session.commit()
 
-    previous_storage = vars(storage).copy()
-    try:
-        storage.storage_runner = local_storage
-        service = SkillManagementService()
-        archives = service.list_runtime_agent_skill_archives(tenant_id=TENANT, agent_id=AGENT)
-        result = service.pull_runtime_agent_skill(tenant_id=TENANT, agent_id=AGENT, name="published-name")
-    finally:
-        vars(storage).clear()
-        vars(storage).update(previous_storage)
-
-    (published,) = archives
-    assert (published.name, published.tool_file_id, published.storage_key) == (
-        "published-name",
-        tool_file_id,
-        archive_key,
+    local_storage.save(first.file_key, _zip_payload({"SKILL.md": _skill_md(name="alpha")}))
+    reader = WorkspaceSkillReader(
+        store=AgentConfigRepository(session_factory=session_factory.create_session),
+        load_archive=local_storage.load_once,
+        codec=SkillManagementService,
     )
-    assert result.filename == "published-name.zip"
-    assert result.mime_type == "application/zip"
-    with zipfile.ZipFile(io.BytesIO(result.payload)) as archive:
+    selection = WorkspaceSkillSelection(tenant_id=TENANT, agent_id=AGENT, include_draft=False, config_snapshot_id=None)
+    archives = list(reader.list_skills(selection))
+    assert [item.identity.name for item in archives] == ["alpha", "published-name"]
+    assert reads == [archive_key]
+    _, published = archives
+    assert (published.source.tool_file_id, published.source.archive.storage_key) == (tool_file_id, archive_key)
+
+    reads.clear()
+    reader.pull(selection, name="alpha")
+    assert reads == [first.file_key]
+    reads.clear()
+    statements: list[str] = []
+
+    def record_query(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        statements.append(statement)
+
+    event.listen(sqlite_engine, "before_cursor_execute", record_query)
+    try:
+        selected, payload = reader.pull(selection, name="published-name")
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", record_query)
+
+    assert selected == published
+    assert reads == [archive_key]
+    assert len(statements) == 1
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         assert b"name: published-name" in archive.read("SKILL.md")
         assert archive.read("references/example.md") == b"Example"
+
+    local_storage.delete(archive_key)
+    reads.clear()
+    with pytest.raises(WorkspaceSkillUnavailableError):
+        reader.pull(selection, name="draft-name")
+    assert reads == [archive_key]
+
+    local_storage.delete(first.file_key)
+    reads.clear()
+    with pytest.raises(WorkspaceSkillUnavailableError):
+        reader.pull(selection, name="alpha")
+    assert reads == [first.file_key]
 
 
 def test_archive_limits_accept_high_compression_ratio_within_size_budget(monkeypatch: pytest.MonkeyPatch) -> None:

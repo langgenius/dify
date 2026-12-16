@@ -11,6 +11,7 @@ from unittest.mock import Mock, create_autospec, patch
 import pytest
 from sqlalchemy import Engine, delete
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm.attributes import set_committed_value
 
 from core.workflow.file_reference import build_file_reference
 from core.workflow.system_variables import SystemVariableKey
@@ -204,6 +205,8 @@ class TestDraftVarLoaderSimpleCases:
                 length=0,
                 value_type=SegmentType.FILE,
             )
+            set_committed_value(variable_file, "upload_file", None)
+
             draft_var = WorkflowDraftVariable.new_node_variable(
                 app_id="app-id",
                 user_id="user-id",
@@ -227,7 +230,7 @@ class TestDraftVarLoaderSimpleCases:
             self,
             draft_var_loader: DraftVarLoader,
             sqlite_session: Session,
-        ):
+        ) -> None:
             """File and array-file variables surface their File objects to the storage-key loader."""
 
             def _make_file(index: int) -> File:
@@ -282,7 +285,7 @@ class TestDraftVarLoaderSimpleCases:
             assert {file.id for file in loaded_files} == {"file-0", "file-1", "file-2"}
             assert {variable.name for variable in result} == {"file_var", "array_var"}
 
-        def test_load_variables_empty_selectors_unit(self, draft_var_loader):
+        def test_load_variables_empty_selectors_unit(self, draft_var_loader: DraftVarLoader) -> None:
             """Test load_variables returns empty list for empty selectors."""
             result = draft_var_loader.load_variables([])
             assert result == []
@@ -1006,7 +1009,7 @@ class TestWorkflowDraftVariableServiceCases:
                 name="counter",
                 value=StringSegment(value="0"),
             )
-            conv_var.__dict__["is_default_value"] = None
+            set_committed_value(conv_var, "is_default_value", None)
 
             d = _model_to_insertion_dict(conv_var)
 

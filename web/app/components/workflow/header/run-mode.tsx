@@ -136,7 +136,7 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
   )
   const disabledRunButton = (
     <Button
-      size="small"
+      size="sm"
       variant="ghost-accent"
       className="h-7 px-1.5 system-xs-medium select-none"
       disabled

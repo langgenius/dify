@@ -46,7 +46,9 @@ vi.mock('@/app/components/tools/provider/detail', () => ({
   default: ({ collection, onHide }: { collection: Collection; onHide: () => void }) => (
     <section aria-label="Builtin tool details">
       <span>{collection.id}</span>
-      <button onClick={onHide}>Close builtin details</button>
+      <button type="button" onClick={onHide}>
+        Close builtin details
+      </button>
     </section>
   ),
 }))
@@ -63,8 +65,12 @@ vi.mock('@/app/components/plugins/plugin-detail-panel', () => ({
     detail ? (
       <section aria-label="Plugin details">
         <span>{detail.plugin_id}</span>
-        <button onClick={onHide}>Close plugin details</button>
-        <button onClick={onUpdate}>Refresh plugin details</button>
+        <button type="button" onClick={onHide}>
+          Close plugin details
+        </button>
+        <button type="button" onClick={onUpdate}>
+          Refresh plugin details
+        </button>
       </section>
     ) : null,
 }))
@@ -234,7 +240,7 @@ describe('Plugin list panel', () => {
     ]
     await renderPanel({
       fixedCategory: PluginCategoryEnum.trigger,
-      toolbarAction: <button>Update settings</button>,
+      toolbarAction: <button type="button">Update settings</button>,
     })
     expect(pluginButton('Trigger Plugin')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Tool Plugin' })).not.toBeInTheDocument()

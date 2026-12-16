@@ -19,6 +19,7 @@ import TracingPanel from './tracing-panel'
 type RunProps = {
   appId?: string
   hideResult?: boolean
+  showSubagentCalls?: boolean
   activeTab?: 'RESULT' | 'DETAIL' | 'TRACING'
   getResultCallback?: (result: WorkflowRunDetailResponse) => void
   // The run is loaded only when `runId` is set.
@@ -38,6 +39,7 @@ const RunPanel = ({
   appId,
   activeTab = 'RESULT',
   hideResult,
+  showSubagentCalls,
   getResultCallback,
   runOwner,
   runId,
@@ -55,6 +57,7 @@ const RunPanel = ({
       key={JSON.stringify([runOwner.kind, getRunOwnerId(runOwner), runId])}
       appId={appId}
       hideResult={hideResult}
+      showSubagentCalls={showSubagentCalls}
       getResultCallback={getResultCallback}
       runOwner={runOwner}
       runId={runId}
@@ -74,6 +77,7 @@ type RunSessionProps = Omit<RunProps, 'activeTab'> & {
 function RunSession({
   appId,
   hideResult,
+  showSubagentCalls,
   getResultCallback,
   runOwner,
   runId,
@@ -295,6 +299,11 @@ function RunSession({
             <TracingPanel
               externalTraceRun={
                 appId && runDetail ? { appId, workflowRunId: runDetail.id } : undefined
+              }
+              workflowLogRun={
+                showSubagentCalls && runOwner.kind === 'app' && runDetail
+                  ? { appId: runOwner.appId, workflowRunId: runDetail.id }
+                  : undefined
               }
               key={runDetail?.id}
               className="bg-background-section-burn"

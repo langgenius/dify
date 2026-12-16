@@ -1483,7 +1483,7 @@ when bearer login is off. ``ping``, notifications, ``dify_find`` and ``dify_skil
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Device token | **application/json**: [DeviceTokenResponse](#devicetokenresponse)<br> |
-| 400 | Authorization pending, polling too fast, expired, or denied | **application/json**: [DeviceFlowErrorResponse](#deviceflowerrorresponse)<br>[ErrorBody](#errorbody)<br> |
+| 400 | Authorization pending, polling too fast, expired, denied, or superseded by a later approval | **application/json**: [DeviceFlowErrorResponse](#deviceflowerrorresponse)<br>[ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [GET] /permitted-external-apps
@@ -2681,11 +2681,12 @@ Answers 404 when `credential_id` is not among the credentials that
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [DELETE] /workspaces/{workspace_id}/model-providers/{provider}/models
-**Delete a custom model and its credentials**
+**Delete a custom model, keeping its saved credentials**
 
 `model` and `model_type` are required query parameters. Answers 404
 when the provider's `custom_models` list has no entry with that model
-and type.
+and type. To remove the credentials too, delete them with
+`delete.model.credential`: deleting the last one also removes the model.
 
 #### Parameters
 
@@ -3435,7 +3436,7 @@ Enum class for api provider schema type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ApiProviderSchemaType | string | Enum class for api provider schema type. |  |
+| ApiProviderSchemaType | string, <br>**Available values:** "openai_actions", "openai_plugin", "openapi", "swagger" | Enum class for api provider schema type. |  |
 
 #### ApiToolProviderListQuery
 
@@ -3665,7 +3666,7 @@ mode is a closed enum of listable app types.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AppMode | string |  |  |
+| AppMode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "channel", "chat", "completion", "rag-pipeline", "workflow" |  |  |
 
 #### AppSettingsInfo
 
@@ -3698,7 +3699,7 @@ Button styles for user actions.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ButtonStyle | string | Button styles for user actions. |  |
+| ButtonStyle | string, <br>**Available values:** "accent", "default", "ghost", "primary" | Button styles for user actions. |  |
 
 #### ChatAppInfo
 
@@ -3894,7 +3895,7 @@ How a knowledge base indexes its documents.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DatasetIndexingTechnique | string | How a knowledge base indexes its documents. |  |
+| DatasetIndexingTechnique | string, <br>**Available values:** "economy", "high_quality" | How a knowledge base indexes its documents. |  |
 
 #### DatasetListQuery
 
@@ -3927,7 +3928,7 @@ Who can reach a knowledge base.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DatasetPermission | string | Who can reach a knowledge base. |  |
+| DatasetPermission | string, <br>**Available values:** "all_team_members", "only_me", "partial_members" | Who can reach a knowledge base. |  |
 
 #### DatasetProvider
 
@@ -3935,7 +3936,7 @@ Whether the knowledge base indexes locally or proxies an external knowledge API.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DatasetProvider | string | Whether the knowledge base indexes locally or proxies an external knowledge API. |  |
+| DatasetProvider | string, <br>**Available values:** "external", "vendor" | Whether the knowledge base indexes locally or proxies an external knowledge API. |  |
 
 #### DatasetResponse
 
@@ -3997,7 +3998,7 @@ Enum representing the deployment edition of the platform.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DeploymentEdition | string | Enum representing the deployment edition of the platform. |  |
+| DeploymentEdition | string, <br>**Available values:** "CLOUD", "COMMUNITY", "ENTERPRISE" | Enum representing the deployment edition of the platform. |  |
 
 #### DeviceCodeRequest
 
@@ -4016,6 +4017,14 @@ Enum representing the deployment edition of the platform.
 | user_code | string |  | Yes |
 | verification_uri | string |  | Yes |
 
+#### DeviceFlowError
+
+Device-flow error codes: the RFC 8628 ones plus Dify's own.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DeviceFlowError | string, <br>**Available values:** "access_denied", "already_resolved", "approval_outcome_unknown", "approval_superseded", "approve_in_progress", "authorization_pending", "expired_or_unknown", "expired_token", "slow_down", "state_lost", "unsupported_client" | Device-flow error codes: the RFC 8628 ones plus Dify's own. |  |
+
 #### DeviceFlowErrorResponse
 
 RFC 8628-style device-flow error. These routes keep the OAuth ``{"error": code}`` shape
@@ -4023,7 +4032,7 @@ instead of ``ErrorBody`` because device clients parse it.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| error | string, <br>**Available values:** "access_denied", "already_resolved", "approval_outcome_unknown", "approve_in_progress", "authorization_pending", "expired_or_unknown", "expired_token", "slow_down", "state_lost", "unsupported_client" | *Enum:* `"access_denied"`, `"already_resolved"`, `"approval_outcome_unknown"`, `"approve_in_progress"`, `"authorization_pending"`, `"expired_or_unknown"`, `"expired_token"`, `"slow_down"`, `"state_lost"`, `"unsupported_client"` | Yes |
+| error | [DeviceFlowError](#deviceflowerror) |  | Yes |
 
 #### DeviceLookupQuery
 
@@ -4109,7 +4118,7 @@ Public document status shared with the legacy service API.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DocumentDisplayStatus | string | Public document status shared with the legacy service API. |  |
+| DocumentDisplayStatus | string, <br>**Available values:** "archived", "available", "disabled", "error", "indexing", "paused", "queuing" | Public document status shared with the legacy service API. |  |
 
 #### DocumentForm
 
@@ -4117,7 +4126,7 @@ Chunking shape of a document.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DocumentForm | string | Chunking shape of a document. |  |
+| DocumentForm | string, <br>**Available values:** "hierarchical_model", "qa_model", "text_model" | Chunking shape of a document. |  |
 
 #### DocumentIndexingStatusResponse
 
@@ -4261,7 +4270,7 @@ Members reference ``SegmentType.*.value`` so the subset relationship is type-che
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| EnvVariableValueType | string | Value types the draft environment-variable ``set`` op accepts.  A curated subset of ``SegmentType``: what the console's environment-variable editor allows (``ENVIRONMENT_VARIABLE_SUPPORTED_TYPES`` in controllers/console/app/workflow.py). Members reference ``SegmentType.*.value`` so the subset relationship is type-checked. |  |
+| EnvVariableValueType | string, <br>**Available values:** "number", "secret", "string" | Value types the draft environment-variable ``set`` op accepts.  A curated subset of ``SegmentType``: what the console's environment-variable editor allows (``ENVIRONMENT_VARIABLE_SUPPORTED_TYPES`` in controllers/console/app/workflow.py). Members reference ``SegmentType.*.value`` so the subset relationship is type-checked. |  |
 
 #### ErrorBody
 
@@ -4349,13 +4358,13 @@ future server adds a code. Formatter tests pin emitted values to the enum.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FileTransferMethod | string |  |  |
+| FileTransferMethod | string, <br>**Available values:** "datasource_file", "local_file", "remote_url", "tool_file" |  |  |
 
 #### FileType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FileType | string |  |  |
+| FileType | string, <br>**Available values:** "audio", "custom", "document", "image", "video" |  |  |
 
 #### FileUploadPayload
 
@@ -4437,7 +4446,7 @@ Model class for i18n object.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ImportStatus | string |  |  |
+| ImportStatus | string, <br>**Available values:** "completed", "completed-with-warnings", "failed", "pending" |  |  |
 
 #### InternalServerError
 
@@ -4472,7 +4481,7 @@ Call Agent check incomplete. Try again before publishing.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| JobStatus | string |  |  |
+| JobStatus | string, <br>**Available values:** "failed", "paused", "running", "stopped", "succeeded" |  |  |
 
 #### JobWaitQuery
 
@@ -4522,7 +4531,7 @@ Call Agent check incomplete. Try again before publishing.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSConsistencyClass | string |  |  |
+| KnowledgeFSConsistencyClass | string, <br>**Available values:** "cache-consistent", "eventual-preview", "path-consistent", "snapshot-consistent" |  |  |
 
 #### KnowledgeFSEntryComparePayload
 
@@ -4745,7 +4754,7 @@ List direct children in stable Agent Knowledge Base traversal order.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSResourceType | string |  |  |
+| KnowledgeFSResourceType | string, <br>**Available values:** "artifact", "document", "evidence", "node", "source", "workspace" |  |  |
 
 #### KnowledgeRetrievalFragment
 
@@ -4952,7 +4961,7 @@ Which credential table a model's load-balancing entries point at, as the console
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelConfigFrom | string | Which credential table a model's load-balancing entries point at, as the console's config_from. |  |
+| ModelConfigFrom | string, <br>**Available values:** "custom-model", "predefined-model" | Which credential table a model's load-balancing entries point at, as the console's config_from. |  |
 
 #### ModelCredentialCreatePayload
 
@@ -5081,7 +5090,7 @@ Enum class for model type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelType | string | Enum class for model type. |  |
+| ModelType | string, <br>**Available values:** "llm", "moderation", "rerank", "speech2text", "text-embedding", "tts" | Enum class for model type. |  |
 
 #### MultipleRetrievalFragment
 
@@ -5132,7 +5141,7 @@ Enum class for model type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| OpenApiErrorCode | string |  |  |
+| OpenApiErrorCode | string, <br>**Available values:** "agent_not_published", "app_mode_mismatch", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "download_link_expired", "draft_changed", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "file_transfers_disabled", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "transfers_busy", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_already_received", "upload_archive_invalid", "upload_field_too_long", "upload_is_a_folder", "upload_is_one_file", "upload_link_expired", "upload_not_a_zip", "upload_not_found", "upload_not_received", "upload_too_large", "version_not_found", "version_not_restorable", "webapp_access_mode_console_only", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled" |  |  |
 
 #### OpenApiFormSubmitPayload
 
@@ -5188,7 +5197,7 @@ Strict (extra='forbid').
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PluginCategory | string |  |  |
+| PluginCategory | string, <br>**Available values:** "agent-strategy", "datasource", "extension", "model", "tool", "trigger" |  |  |
 
 #### PluginDeleteResponse
 
@@ -5232,7 +5241,7 @@ Strict (extra='forbid').
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PluginDependencyType | string |  |  |
+| PluginDependencyType | string, <br>**Available values:** "github", "marketplace", "package" |  |  |
 
 #### PluginInstallPayload
 
@@ -5244,7 +5253,7 @@ Strict (extra='forbid').
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PluginInstallTaskStatus | string |  |  |
+| PluginInstallTaskStatus | string, <br>**Available values:** "failed", "pending", "running", "success" |  |  |
 
 #### PluginListQuery
 
@@ -5269,7 +5278,7 @@ Strict (extra='forbid').
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PluginParameterAutoGenerateType | string |  |  |
+| PluginParameterAutoGenerateType | string, <br>**Available values:** "prompt_instruction" |  |  |
 
 #### PluginParameterOption
 
@@ -5364,7 +5373,7 @@ Strict (extra='forbid').
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ReleaseCheckName | string |  |  |
+| ReleaseCheckName | string, <br>**Available values:** "draft_valid", "tested" |  |  |
 
 #### ReleaseCheckResponse
 
@@ -5661,7 +5670,7 @@ Default configuration for form inputs.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| SubjectType | string |  |  |
+| SubjectType | string, <br>**Available values:** "account", "external_sso", "knowledge_agent", "resource_access" |  |  |
 
 #### SupportedAppType
 
@@ -5679,7 +5688,7 @@ generated CLI whitelist all derive from it.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| SupportedAppType | string | App types the ``app`` usage face (``get app``) lists and filters.  A curated subset of :class:`AppMode`: the real, user-facing app categories. Excludes runtime-only mode tags that are not standalone apps (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the roster-owned ``agent`` type (surfaced through the roster, not this list).  Members reference ``AppMode.*.value`` so the subset relationship is type-checked: dropping a member from ``AppMode`` breaks this at import. This is the single source for the listable set — params, filters, and the generated CLI whitelist all derive from it. |  |
+| SupportedAppType | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" | App types the ``app`` usage face (``get app``) lists and filters.  A curated subset of :class:`AppMode`: the real, user-facing app categories. Excludes runtime-only mode tags that are not standalone apps (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the roster-owned ``agent`` type (surfaced through the roster, not this list).  Members reference ``AppMode.*.value`` so the subset relationship is type-checked: dropping a member from ``AppMode`` breaks this at import. This is the single source for the listable set — params, filters, and the generated CLI whitelist all derive from it. |  |
 
 #### TaskStopResponse
 
@@ -5730,7 +5739,7 @@ Binding modes for persisted tool input values.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ToolInputType | string | Binding modes for persisted tool input values. |  |
+| ToolInputType | string, <br>**Available values:** "constant", "mixed", "variable" | Binding modes for persisted tool input values. |  |
 
 #### ToolInputValue
 
@@ -5808,7 +5817,7 @@ Tool-specific parameter declaration and invocation-value normalization.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ToolParameterForm | string |  |  |
+| ToolParameterForm | string, <br>**Available values:** "form", "llm", "schema" |  |  |
 
 #### ToolParameterRow
 
@@ -5831,7 +5840,7 @@ removes TOOLS_SELECTOR from PluginParameterType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ToolParameterType | string | removes TOOLS_SELECTOR from PluginParameterType |  |
+| ToolParameterType | string, <br>**Available values:** "any", "app-selector", "array", "boolean", "checkbox", "date", "date-range", "dynamic-select", "file", "files", "model-selector", "number", "object", "secret-input", "select", "string", "system-files" | removes TOOLS_SELECTOR from PluginParameterType |  |
 
 #### ToolProviderDetailResponse
 
@@ -5875,7 +5884,7 @@ Tool provider types a workflow tool node can call; values match the node's provi
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ToolSource | string | Tool provider types a workflow tool node can call; values match the node's provider_type. |  |
+| ToolSource | string, <br>**Available values:** "api", "builtin", "mcp", "workflow" | Tool provider types a workflow tool node can call; values match the node's provider_type. |  |
 
 #### TransferredFile
 
@@ -5950,7 +5959,7 @@ in form definition, or a variable while the workflow is running.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ValueSourceType | string | ValueSourceType records whether the value comes from a static setting in form definition, or a variable while the workflow is running. |  |
+| ValueSourceType | string, <br>**Available values:** "constant", "variable" | ValueSourceType records whether the value comes from a static setting in form definition, or a variable while the workflow is running. |  |
 
 #### VersionListQuery
 
@@ -6011,7 +6020,7 @@ Page of published versions, newest first; there is no total, `hints` carries the
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| WebAppAccessMode | string |  |  |
+| WebAppAccessMode | string, <br>**Available values:** "private", "private_all", "public", "sso_verified" |  |  |
 
 #### WebAppAccessPayload
 

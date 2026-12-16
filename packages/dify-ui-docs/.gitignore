@@ -1,3 +1,4 @@
 .source/
 .tanstack/
 .wrangler/
+.vitest/

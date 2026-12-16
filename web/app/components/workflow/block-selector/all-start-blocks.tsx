@@ -10,13 +10,13 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
+import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useMarketplace } from '@/features/marketplace/client'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
-import { PluginCategoryEnum } from '../../plugins/types'
 import { BlockEnum as BlockEnumValue } from '../types'
 import { ENTRY_NODE_TYPES } from './constants'
 import FeaturedTriggers from './featured-triggers'
@@ -264,7 +264,7 @@ function AllStartBlocks({
                 {t(($) => $['nodes.startPlaceholder.noTriggersFound'], { ns: 'workflow' })}
               </div>
               <a
-                className={buttonVariants({ variant: 'ghost-accent', size: 'small' })}
+                className={buttonVariants({ variant: 'ghost-accent', size: 'sm' })}
                 href="https://github.com/langgenius/dify-plugins/issues/new?template=plugin_request.yaml"
                 target="_blank"
                 rel="noopener noreferrer"

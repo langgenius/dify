@@ -3,6 +3,7 @@ import type { ChatItem } from '../../types'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { render } from 'vitest-browser-react'
+import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import agentV2 from '@/i18n/locales/en-US/agent-v-2.json'
 import appAnnotation from '@/i18n/locales/en-US/app-annotation.json'
 import appDebug from '@/i18n/locales/en-US/app-debug.json'
@@ -34,6 +35,7 @@ export async function renderChatOwner(ui: ReactNode) {
         appDebug,
         appAnnotation,
         appLog,
+        agentRoster,
         agentV2,
         workflow,
         workflowHumanInput,

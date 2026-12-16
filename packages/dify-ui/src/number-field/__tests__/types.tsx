@@ -23,7 +23,7 @@ import {
 import { expectTypeOf } from 'vite-plus/test'
 
 export function numberFieldTypeContracts(optionalSize?: NumberFieldSize) {
-  expectTypeOf<NumberFieldSize>().toEqualTypeOf<'medium' | 'large'>()
+  expectTypeOf<NumberFieldSize>().toEqualTypeOf<'md' | 'lg'>()
   expectTypeOf<NumberFieldGroupProps['size']>().toEqualTypeOf<NumberFieldSize | undefined>()
   expectTypeOf<NumberFieldInputProps['size']>().toEqualTypeOf<NumberFieldSize | undefined>()
   expectTypeOf<NumberFieldUnitProps['size']>().toEqualTypeOf<NumberFieldSize | undefined>()
@@ -52,12 +52,12 @@ export function numberFieldTypeContracts(optionalSize?: NumberFieldSize) {
         expectTypeOf(details.reason).toEqualTypeOf<NumberFieldCommitEventReason>()
       }}
     >
-      <NumberFieldGroup size="large">
-        <NumberFieldInput size="large" />
-        <NumberFieldUnit size="large">tokens</NumberFieldUnit>
+      <NumberFieldGroup size="lg">
+        <NumberFieldInput size="lg" />
+        <NumberFieldUnit size="lg">tokens</NumberFieldUnit>
         <NumberFieldControls>
-          <NumberFieldIncrement size="large" />
-          <NumberFieldDecrement size="large" />
+          <NumberFieldIncrement size="lg" />
+          <NumberFieldDecrement size="lg" />
         </NumberFieldControls>
       </NumberFieldGroup>
     </NumberField>
@@ -89,7 +89,7 @@ export function numberFieldTypeContracts(optionalSize?: NumberFieldSize) {
 
   const nonNullableChange = (
     // @ts-expect-error NumberField onValueChange emits number | null when cleared.
-    <NumberField onValueChange={(value: number) => void value} />
+    <NumberField onValueChange={(_value: number) => {}} />
   )
   // @ts-expect-error NumberField defaultValue must be numeric.
   const stringDefaultValue = <NumberField defaultValue="10" />

@@ -26,7 +26,7 @@ const AddCondition = ({
   return (
     <MenuFilterProvider>
       <Menu>
-        <MenuTrigger render={<Button size="small" variant="secondary" />}>
+        <MenuTrigger render={<Button size="sm" variant="secondary" />}>
           <span aria-hidden="true" className="i-ri-add-line size-3.5" />
           {t(($) => $['nodes.knowledgeRetrieval.metadata.panel.add'], { ns: 'workflowModels' })}
         </MenuTrigger>

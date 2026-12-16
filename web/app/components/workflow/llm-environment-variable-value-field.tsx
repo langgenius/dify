@@ -1,10 +1,7 @@
 'use client'
 
+import type { LLMCompletionParams, LLMEnvironmentVariableValue } from './types'
 import type { ModelParameterModalProps } from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
-import type {
-  LLMCompletionParams,
-  LLMEnvironmentVariableValue,
-} from '@/app/components/workflow/types'
 import { useTranslation } from 'react-i18next'
 import { useTextGenerationCurrentProviderAndModelAndModelList } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'

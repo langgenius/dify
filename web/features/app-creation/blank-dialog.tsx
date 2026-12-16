@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { RefObject } from 'react'
 import type { AppType } from '@/app/components/apps/app-type'
 import { Button } from '@langgenius/dify-ui/button'
@@ -7,9 +8,11 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -34,9 +37,9 @@ type BlankAppFormProps = {
 
 export default function BlankAppDialog({
   open,
-  onClose,
+  onOpenChange,
   ...formProps
-}: BlankAppFormProps & { open: boolean; onClose: () => void }) {
+}: BlankAppFormProps & Pick<DialogProps, 'open' | 'onOpenChange'>) {
   const nameInputRef = useRef<HTMLInputElement>(null)
   const loadingRef = useRef(false)
 
@@ -44,9 +47,11 @@ export default function BlankAppDialog({
     <Dialog
       open={open}
       onOpenChange={(nextOpen, details) => {
-        if (nextOpen) return
-        if (loadingRef.current) details.cancel()
-        else onClose()
+        if (!nextOpen && details.reason !== 'imperative-action' && loadingRef.current) {
+          details.cancel()
+          return
+        }
+        onOpenChange?.(nextOpen, details)
       }}
     >
       <DialogContent initialFocus={nameInputRef}>
@@ -93,7 +98,10 @@ function BlankAppForm({
           >
             <SelectLabel>{t(($) => $['studio.filters.types'], { ns: 'app' })}</SelectLabel>
             <SelectTrigger>
-              <AppTypeLabel type={mode} />
+              <SelectValue>
+                <AppTypeLabel type={mode} />
+              </SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {APP_TYPES.map((type) => (

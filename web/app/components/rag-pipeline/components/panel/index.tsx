@@ -7,12 +7,9 @@ import { useStore } from '@/app/components/workflow/store/workflow'
 const Record = dynamic(() => import('@/app/components/workflow/panel/record'), {
   ssr: false,
 })
-const TestRunPanel = dynamic(
-  () => import('@/app/components/rag-pipeline/components/panel/test-run'),
-  {
-    ssr: false,
-  },
-)
+const TestRunPanel = dynamic(() => import('./test-run'), {
+  ssr: false,
+})
 const InputFieldPanel = dynamic(() => import('./input-field'), {
   ssr: false,
 })

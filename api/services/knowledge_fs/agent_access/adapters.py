@@ -6,8 +6,8 @@ from typing import Protocol
 from pydantic import TypeAdapter
 
 from enums.account import TenantAccountRole
+from services.authorization_server.contracts import AuthorizationUrls
 from services.knowledge_fs.agent_access.contracts import (
-    AgentUrls,
     AuthorizationAnswer,
     AuthorizationRequest,
     ConsentDecision,
@@ -28,7 +28,7 @@ _CONSENT_DECISION = TypeAdapter(ConsentDecision)
 
 
 class _GrantConsole(Protocol):
-    def list_mine(self, *, account_id: str, tenant_id: str, urls: AgentUrls) -> dict[str, object]: ...
+    def list_mine(self, *, account_id: str, tenant_id: str, urls: AuthorizationUrls) -> dict[str, object]: ...
 
     def create_personal_token(
         self, *, account_id: str, tenant_id: str, body: dict[str, object]
@@ -49,11 +49,11 @@ class _GrantConsole(Protocol):
 
 class _AuthorizationServer(Protocol):
     def describe(
-        self, *, account_id: str, tenant_id: str, params: dict[str, object], urls: AgentUrls
+        self, *, account_id: str, tenant_id: str, params: dict[str, object], urls: AuthorizationUrls
     ) -> dict[str, object]: ...
 
     def decide(
-        self, *, account_id: str, tenant_id: str, body: dict[str, object], urls: AgentUrls
+        self, *, account_id: str, tenant_id: str, body: dict[str, object], urls: AuthorizationUrls
     ) -> dict[str, str]: ...
 
 
@@ -61,7 +61,7 @@ class KnowledgeAgentConnections:
     def __init__(self, *, grants: _GrantConsole) -> None:
         self._grants = grants
 
-    def list_mine(self, *, workspace_id: str, account_id: str, urls: AgentUrls) -> MyConnections:
+    def list_mine(self, *, workspace_id: str, account_id: str, urls: AuthorizationUrls) -> MyConnections:
         reply = self._grants.list_mine(account_id=account_id, tenant_id=workspace_id, urls=urls)
         return _MY_CONNECTIONS.validate_python(reply)
 
@@ -114,7 +114,7 @@ class KnowledgeAgentConsent:
         self._server = server
 
     def describe(
-        self, *, workspace_id: str, account_id: str, request: AuthorizationRequest, urls: AgentUrls
+        self, *, workspace_id: str, account_id: str, request: AuthorizationRequest, urls: AuthorizationUrls
     ) -> ConsentRequest:
         reply = self._server.describe(
             account_id=account_id, tenant_id=workspace_id, params=_present(request), urls=urls
@@ -122,7 +122,7 @@ class KnowledgeAgentConsent:
         return _CONSENT_REQUEST.validate_python(reply)
 
     def decide(
-        self, *, workspace_id: str, account_id: str, answer: AuthorizationAnswer, urls: AgentUrls
+        self, *, workspace_id: str, account_id: str, answer: AuthorizationAnswer, urls: AuthorizationUrls
     ) -> ConsentDecision:
         body: dict[str, object] = {
             **_present(answer.request),

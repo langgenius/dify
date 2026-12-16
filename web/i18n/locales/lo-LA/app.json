@@ -236,6 +236,8 @@
   "newApp.foundResult": "{{count}} ຜົນລາຍການ",
   "newApp.foundResults": "{{count}} ຜົນລາຍການ",
   "newApp.import": "ນຳເຂົ້າ",
+  "newApp.importBelongsInAgents": "ໄຟລ໌ນີ້ແມ່ນຕົວແທນ. ກະລຸນານຳເຂົ້າຈາກໜ້າຕົວແທນແທນ.",
+  "newApp.importBelongsInStudio": "ແອັບນີ້ຢູ່ໃນສະຕູດິໂອ. ກະລຸນານຳເຂົ້າຈາກສະຕູດິໂອແທນ.",
   "newApp.menu.agentDescription": "ແຊັດທີ່ໂມເດລເລືອກເຄື່ອງມືເອງ ສຳລັບຄົ້ນຄວ້າ ຄົ້ນຫາຂໍ້ມູນ ຫຼືວຽກຫຼາຍຂັ້ນຕອນ.",
   "newApp.menu.chatbotDescription": "ແອັບແຊັດທີ່ສ້າງດ້ວຍພຣອມຕ໌ ໂດຍບໍ່ໃຊ້ແຄນວາສ ສຳລັບບໍລິການລູກຄ້າ ຊ່ວຍຂຽນ ຫຼືສວມບົດບາດ.",
   "newApp.menu.chatflowDescription": "ສົນທະນາຕໍ່ເນື່ອງ ເໝາະສຳລັບບອດຊ່ວຍເຫຼືອ ຖາມຕອບເອກະສານ ຫຼືຜູ້ຊ່ວຍແນະນຳການໃຊ້ງານ.",

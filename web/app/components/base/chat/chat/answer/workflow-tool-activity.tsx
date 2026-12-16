@@ -1,15 +1,19 @@
-import type { ChatItem } from '../../types'
+import type { WorkflowAgentToolActivity } from '../../types'
 import type { ToolActivity } from './tool-activity-item'
 import { memo } from 'react'
 import { SHELL_TOOL_NAMES, ToolActivityItem } from './tool-activity-item'
 
 type WorkflowToolActivityProps = {
-  item: ChatItem
+  activities?: WorkflowAgentToolActivity[]
   responding?: boolean
+  showNodeTitle?: boolean
 }
 
-const WorkflowToolActivity = ({ item, responding }: WorkflowToolActivityProps) => {
-  const activities = item.workflowAgentActivities
+const WorkflowToolActivity = ({
+  activities,
+  responding,
+  showNodeTitle = true,
+}: WorkflowToolActivityProps) => {
   if (!activities?.length) return null
 
   const groups = new Map<string, { title: string; tools: ToolActivity[] }>()
@@ -51,7 +55,9 @@ const WorkflowToolActivity = ({ item, responding }: WorkflowToolActivityProps) =
     >
       {[...groups.entries()].map(([executionId, group]) => (
         <div key={executionId} className="flex w-full max-w-full min-w-0 flex-col">
-          <div className="px-1 system-xs-medium text-text-tertiary">{group.title}</div>
+          {showNodeTitle && (
+            <div className="px-1 system-xs-medium text-text-tertiary">{group.title}</div>
+          )}
           {group.tools.map((tool) => (
             <ToolActivityItem key={tool.key} tool={tool} />
           ))}
