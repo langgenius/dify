@@ -84,7 +84,6 @@
   "pricing.processing.sandboxTooltip": "Les documents de connaissances utilisent la file standard de traitement et d’indexation.",
   "pricing.processing.team": "Traitement des documents en priorité maximale",
   "pricing.processing.teamTooltip": "Les documents de connaissances bénéficient de la priorité la plus élevée dans la file de traitement et d’indexation.",
-  "pricing.requests": "{{count,number}} requêtes de connaissances / minute",
   "pricing.runs.limited": "{{count,number}} exécutions d’apps / mois",
   "pricing.runs.tooltip": "Comprend 500 exécutions d’application par espace de travail et par mois. Chaque exécution est comptée dès son démarrage. Les exécutions sont partagées au sein de votre espace de travail.",
   "pricing.runs.unlimited": "Exécutions mensuelles d’apps illimitées",

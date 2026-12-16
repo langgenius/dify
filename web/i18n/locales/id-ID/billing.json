@@ -84,7 +84,6 @@
   "pricing.processing.sandboxTooltip": "Dokumen pengetahuan menggunakan antrean pemrosesan dan pengindeksan standar.",
   "pricing.processing.team": "Pemrosesan dokumen prioritas utama",
   "pricing.processing.teamTooltip": "Dokumen pengetahuan mendapat prioritas tertinggi dalam antrean pemrosesan dan pengindeksan.",
-  "pricing.requests": "{{count,number}} permintaan pengetahuan / menit",
   "pricing.runs.limited": "{{count,number}} eksekusi aplikasi / bulan",
   "pricing.runs.tooltip": "Mencakup 500 eksekusi aplikasi per ruang kerja per bulan. Setiap eksekusi dihitung satu kali saat dimulai. Eksekusi dibagikan di seluruh ruang kerja Anda.",
   "pricing.runs.unlimited": "Tanpa batas eksekusi aplikasi bulanan",

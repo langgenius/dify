@@ -84,7 +84,6 @@
   "pricing.processing.sandboxTooltip": "اسناد دانش از صف استاندارد پردازش و نمایه‌سازی استفاده می‌کنند.",
   "pricing.processing.team": "پردازش اسناد با بالاترین اولویت",
   "pricing.processing.teamTooltip": "اسناد دانش در صف پردازش و نمایه‌سازی بالاترین اولویت را دارند.",
-  "pricing.requests": "{{count,number}} درخواست دانش در دقیقه",
   "pricing.runs.limited": "{{count,number}} اجرای برنامه در ماه",
   "pricing.runs.tooltip": "شامل ۵۰۰ اجرای برنامه برای هر فضای کاری در ماه است. هر اجرای برنامه هنگام شروع یک بار شمرده می‌شود. اجراها در کل فضای کاری مشترک هستند.",
   "pricing.runs.unlimited": "بدون سقف ماهانه اجرای برنامه",

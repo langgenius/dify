@@ -86,7 +86,6 @@
   "pricing.processing.sandboxTooltip": "Dokumenti znanja uporabljajo standardno čakalno vrsto za obdelavo in indeksiranje.",
   "pricing.processing.team": "Obdelava dokumentov z najvišjo prednostjo",
   "pricing.processing.teamTooltip": "Dokumenti znanja imajo najvišjo prednost v čakalni vrsti za obdelavo in indeksiranje.",
-  "pricing.requests": "{{count,number}} zahtev znanja / minuto",
   "pricing.runs.limited": "{{count,number}} zagonov aplikacij / mesec",
   "pricing.runs.tooltip": "Vključuje 500 zagonov aplikacij na delovni prostor na mesec. Vsaka izvedba se ob začetku šteje kot en zagon. Zagoni so skupni celotnemu delovnemu prostoru.",
   "pricing.runs.unlimited": "Brez mesečne omejitve zagonov aplikacij",

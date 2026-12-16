@@ -84,7 +84,6 @@
   "pricing.processing.sandboxTooltip": "Los documentos de conocimiento utilizan la cola estándar de procesamiento e indexación.",
   "pricing.processing.team": "Procesamiento de documentos con máxima prioridad",
   "pricing.processing.teamTooltip": "Los documentos de conocimiento tienen la máxima prioridad en la cola de procesamiento e indexación.",
-  "pricing.requests": "{{count,number}} solicitudes de conocimiento / minuto",
   "pricing.runs.limited": "{{count,number}} ejecuciones de apps / mes",
   "pricing.runs.tooltip": "Incluye 500 ejecuciones de aplicaciones por espacio de trabajo al mes. Cada ejecución cuenta como una al iniciarse. Las ejecuciones se comparten en todo el espacio de trabajo.",
   "pricing.runs.unlimited": "Sin límite mensual de ejecuciones de apps",

@@ -86,7 +86,6 @@
   "pricing.processing.sandboxTooltip": "Dokumenty wiedzy korzystają ze standardowej kolejki przetwarzania i indeksowania.",
   "pricing.processing.team": "Przetwarzanie dokumentów z najwyższym priorytetem",
   "pricing.processing.teamTooltip": "Dokumenty wiedzy mają najwyższy priorytet w kolejce przetwarzania i indeksowania.",
-  "pricing.requests": "{{count,number}} zapytań do bazy wiedzy / minutę",
   "pricing.runs.limited": "{{count,number}} uruchomień aplikacji / miesiąc",
   "pricing.runs.tooltip": "Obejmuje 500 uruchomień aplikacji na obszar roboczy miesięcznie. Każde wykonanie jest liczone jako jedno uruchomienie w chwili rozpoczęcia. Uruchomienia są współdzielone w obszarze roboczym.",
   "pricing.runs.unlimited": "Bez miesięcznego limitu uruchomień aplikacji",

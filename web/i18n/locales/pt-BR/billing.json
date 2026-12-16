@@ -84,7 +84,6 @@
   "pricing.processing.sandboxTooltip": "Os documentos de conhecimento usam a fila padrão de processamento e indexação.",
   "pricing.processing.team": "Processamento de documentos com prioridade máxima",
   "pricing.processing.teamTooltip": "Os documentos de conhecimento recebem a prioridade mais alta na fila de processamento e indexação.",
-  "pricing.requests": "{{count,number}} solicitações de conhecimento / minuto",
   "pricing.runs.limited": "{{count,number}} execuções de apps / mês",
   "pricing.runs.tooltip": "Inclui 500 execuções de aplicativos por espaço de trabalho por mês. Cada execução conta como uma quando é iniciada. As execuções são compartilhadas em todo o espaço de trabalho.",
   "pricing.runs.unlimited": "Sem limite mensal de execuções de apps",

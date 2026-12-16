@@ -84,7 +84,6 @@
   "pricing.processing.sandboxTooltip": "Bilik sənədləri standart emal və indeksləşdirmə növbəsindən istifadə edir.",
   "pricing.processing.team": "Ən yüksək prioritetli sənəd emalı",
   "pricing.processing.teamTooltip": "Bilik sənədləri emal və indeksləşdirmə növbəsində ən yüksək üstünlük əldə edir.",
-  "pricing.requests": "Dəqiqədə {{count,number}} bilik sorğusu",
   "pricing.runs.limited": "Ayda {{count,number}} tətbiq icrası",
   "pricing.runs.tooltip": "Hər iş sahəsi üçün ayda 500 tətbiq icrası daxildir. Hər tətbiq icrası başladıqda bir dəfə sayılır. İcralar bütün iş sahəsində paylaşılır.",
   "pricing.runs.unlimited": "Aylıq tətbiq icrası limiti yoxdur",

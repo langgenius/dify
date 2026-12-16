@@ -84,7 +84,6 @@
   "pricing.processing.sandboxTooltip": "Kennisdocumenten gebruiken de standaardwachtrij voor verwerking en indexering.",
   "pricing.processing.team": "Documentverwerking met hoogste prioriteit",
   "pricing.processing.teamTooltip": "Kennisdocumenten krijgen de hoogste prioriteit in de wachtrij voor verwerking en indexering.",
-  "pricing.requests": "{{count,number}} kennisaanvragen / minuut",
   "pricing.runs.limited": "{{count,number}} app-uitvoeringen / maand",
   "pricing.runs.tooltip": "Inclusief 500 app-uitvoeringen per werkruimte per maand. Elke app-uitvoering telt als één zodra deze start. Uitvoeringen worden gedeeld binnen uw werkruimte.",
   "pricing.runs.unlimited": "Geen maandlimiet voor app-uitvoeringen",

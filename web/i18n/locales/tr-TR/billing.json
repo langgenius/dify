@@ -84,7 +84,6 @@
   "pricing.processing.sandboxTooltip": "Bilgi belgeleri standart işleme ve dizinleme kuyruğunu kullanır.",
   "pricing.processing.team": "En yüksek öncelikli belge işleme",
   "pricing.processing.teamTooltip": "Bilgi belgeleri işleme ve dizinleme kuyruğunda en yüksek önceliği alır.",
-  "pricing.requests": "Dakikada {{count,number}} bilgi isteği",
   "pricing.runs.limited": "Ayda {{count,number}} uygulama çalıştırma",
   "pricing.runs.tooltip": "Çalışma alanı başına ayda 500 uygulama çalıştırması içerir. Her uygulama çalıştırması başladığında bir kez sayılır. Çalıştırmalar çalışma alanınız genelinde paylaşılır.",
   "pricing.runs.unlimited": "Aylık uygulama çalıştırma sınırı yok",

@@ -84,7 +84,6 @@
   "pricing.processing.sandboxTooltip": "Documentele de cunoștințe folosesc coada standard de procesare și indexare.",
   "pricing.processing.team": "Procesare a documentelor cu prioritate maximă",
   "pricing.processing.teamTooltip": "Documentele de cunoștințe au cea mai mare prioritate în coada de procesare și indexare.",
-  "pricing.requests": "{{count,number}} cereri de cunoștințe / minut",
   "pricing.runs.limited": "{{count,number}} rulări de aplicații / lună",
   "pricing.runs.tooltip": "Include 500 de rulări ale aplicațiilor pe spațiu de lucru pe lună. Fiecare execuție este numărată la pornire. Rulările sunt partajate în întregul spațiu de lucru.",
   "pricing.runs.unlimited": "Fără limită lunară de rulări ale aplicațiilor",

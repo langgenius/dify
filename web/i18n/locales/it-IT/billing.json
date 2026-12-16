@@ -84,7 +84,6 @@
   "pricing.processing.sandboxTooltip": "I documenti della knowledge base usano la coda standard di elaborazione e indicizzazione.",
   "pricing.processing.team": "Elaborazione dei documenti con massima priorità",
   "pricing.processing.teamTooltip": "I documenti della knowledge base hanno la massima priorità nella coda di elaborazione e indicizzazione.",
-  "pricing.requests": "{{count,number}} richieste alla knowledge base / minuto",
   "pricing.runs.limited": "{{count,number}} esecuzioni delle app / mese",
   "pricing.runs.tooltip": "Include 500 esecuzioni di app per spazio di lavoro al mese. Ogni esecuzione viene conteggiata al suo avvio. Le esecuzioni sono condivise nell’intero spazio di lavoro.",
   "pricing.runs.unlimited": "Nessun limite mensile di esecuzioni delle app",

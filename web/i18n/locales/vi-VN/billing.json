@@ -84,7 +84,6 @@
   "pricing.processing.sandboxTooltip": "Tài liệu kiến thức sử dụng hàng đợi xử lý và lập chỉ mục tiêu chuẩn.",
   "pricing.processing.team": "Xử lý tài liệu ưu tiên cao nhất",
   "pricing.processing.teamTooltip": "Tài liệu kiến thức được ưu tiên cao nhất trong hàng đợi xử lý và lập chỉ mục.",
-  "pricing.requests": "{{count,number}} yêu cầu kiến thức / phút",
   "pricing.runs.limited": "{{count,number}} lượt chạy ứng dụng / tháng",
   "pricing.runs.tooltip": "Bao gồm 500 lượt chạy ứng dụng cho mỗi không gian làm việc mỗi tháng. Mỗi lần thực thi được tính là một lượt chạy khi bắt đầu. Các lượt chạy được dùng chung trong không gian làm việc.",
   "pricing.runs.unlimited": "Không giới hạn lượt chạy ứng dụng mỗi tháng",

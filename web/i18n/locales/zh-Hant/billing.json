@@ -84,7 +84,6 @@
   "pricing.processing.sandboxTooltip": "知識文件使用標準處理與索引佇列。",
   "pricing.processing.team": "文件處理優先順序：最高",
   "pricing.processing.teamTooltip": "知識文件在處理與索引佇列中享有最高優先權。",
-  "pricing.requests": "每分鐘 {{count,number}} 次知識庫請求",
   "pricing.runs.limited": "每月 {{count,number}} 次應用執行",
   "pricing.runs.tooltip": "每個工作空間每月包含 500 次應用執行。每次應用開始執行時計為一次。執行次數由工作空間共用。",
   "pricing.runs.unlimited": "應用每月執行次數不限",
