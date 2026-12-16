@@ -902,6 +902,7 @@ export type AgentAppPartial = {
   published_references?: Array<AgentAppPublishedReferenceResponse>
   reference_count?: number | null
   role?: string | null
+  status: AgentStatus | null
   tags?: Array<Tag>
   updated_at?: number | null
   updated_by?: string | null
@@ -2830,6 +2831,7 @@ export type AgentAppPartialWritable = {
   published_references?: Array<AgentAppPublishedReferenceResponse>
   reference_count?: number | null
   role?: string | null
+  status: AgentStatus | null
   tags?: Array<Tag>
   updated_at?: number | null
   updated_by?: string | null

@@ -60,6 +60,7 @@ const createAgent = (overrides: Partial<AgentAppPartial> = {}): AgentAppPartial 
   published_reference_count: 0,
   published_references: [],
   role: 'Research Assistant',
+  status: 'active',
   ...overrides,
 })
 

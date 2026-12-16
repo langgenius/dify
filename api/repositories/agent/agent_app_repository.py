@@ -518,7 +518,8 @@ class AgentAppRepository:
         Preconditions: params contains validated filters for the admitted workspace.
         Postconditions: tags, totals and publication counts reflect the same Agent
         tag filters; Studio tags never appear on Agent cards. A None visibility
-        set leaves the App filters unrestricted by Agent id.
+        set leaves the App filters unrestricted by Agent id. Each status comes
+        from the matched Agent, or is None if its identity cannot be resolved.
         The editor mapping's unique key prevents concurrent duplicate mappings.
         A write or projection failure rolls back the page's conversation changes.
         """
@@ -571,6 +572,7 @@ class AgentAppRepository:
                             tags=tags.get(agent.id, []) if agent else [],
                         ),
                         agent_id=agent.id if agent else None,
+                        agent_status=agent.status if agent else None,
                         backing_app_id=backing_app_id,
                         role=(agent.role or "") if agent else None,
                         debug_conversation_id=conversation_id,
@@ -596,7 +598,7 @@ class AgentAppRepository:
 
     @staticmethod
     def _load_app_backing_agents_by_app_id(session: Session, *, tenant_id: str, app_ids: list[str]) -> dict[str, Agent]:
-        """Return active app-backed Agents keyed by Agent App id."""
+        """Return non-archived app-backed Agents keyed by Agent App id."""
         if not app_ids:
             return {}
         agents = session.scalars(

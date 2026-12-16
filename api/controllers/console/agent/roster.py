@@ -47,7 +47,7 @@ from controllers.console.wraps import (
     rbac_permission_required,
     validate_request,
 )
-from enums import AppStatus, IconType
+from enums import AgentStatus, AppStatus, IconType
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.agent_fields import (
@@ -313,6 +313,7 @@ class AgentLogIdentitySearchResponse(ResponseModel):
 
 
 class AgentAppPartial(AppPartialBase):
+    status: AgentStatus | None = Field(description="Roster Agent status, or null if its identity cannot be resolved.")
     permission_keys: list[str]
     app_id: str | None = None
     backing_app_id: str | None = None
@@ -374,7 +375,7 @@ class AgentAppPagination(GenericAppPagination):
     )
 
 
-register_enum_models(console_ns, AppStatus)
+register_enum_models(console_ns, AgentStatus, AppStatus)
 register_schema_models(
     console_ns,
     AgentAppCreatePayload,
@@ -429,7 +430,7 @@ def _agent_app_detail_response(detail: AgentAppDetail) -> dict[str, object]:
 
 
 def _agent_app_list_response(page: AgentAppListPage) -> dict[str, object]:
-    """Render detached App records with their Agent-specific list fields."""
+    """Render a detached page with Agent status, never the backing App status, even for unresolved bindings."""
     payload = GenericAppPagination.model_validate(
         {
             "page": page.page,
@@ -445,7 +446,7 @@ def _agent_app_list_response(page: AgentAppListPage) -> dict[str, object]:
     }
     for item, record in zip(payload["data"], page.data, strict=True):
         item.pop("bound_agent_id", None)
-        item.pop("status", None)
+        item["status"] = record.agent_status
         if record.agent_id:
             item.update(
                 app_id=record.app.id,

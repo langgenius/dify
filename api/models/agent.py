@@ -7,12 +7,15 @@ import sqlalchemy as sa
 from sqlalchemy import DateTime, Index, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
+from enums import AgentStatus as _AgentStatus
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 
 from .agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from .base import DefaultFieldsDCMixin, TypeBase
 from .types import AdjustedJSON, EnumText, JSONModelColumn, LongText, StringUUID
+
+AgentStatus = _AgentStatus
 
 
 class AgentKind(StrEnum):
@@ -68,17 +71,6 @@ class AgentIconType(StrEnum):
     EMOJI = "emoji"
     # ``icon`` stores an external image URL.
     LINK = "link"
-
-
-class AgentStatus(StrEnum):
-    """Soft lifecycle state for Agent records."""
-
-    # Available for roster lookup, composer use, and workflow binding.
-    ACTIVE = "active"
-    # A quota-disabled Roster Agent retains its identity, name and slot.
-    DISABLED = "disabled"
-    # Hidden from active roster queries while preserving historical bindings.
-    ARCHIVED = "archived"
 
 
 class AgentConfigRevisionOperation(StrEnum):

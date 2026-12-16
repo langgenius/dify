@@ -176,6 +176,7 @@ def test_existing_runtime_app_resolution_does_not_commit_the_callers_transaction
         assert app.name == "Inline Agent"
 
 
+# spec: agent-v2-lifecycle/preserve-an-unresolved-list-entry
 def test_list_apps_does_not_create_build_conversation_for_empty_agent_id(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -224,6 +225,7 @@ def test_list_apps_does_not_create_build_conversation_for_empty_agent_id(
     assert by_app_id["app-1"].agent_id == "agent-1"
     assert by_app_id["app-1"].debug_conversation_id is not None
     assert by_app_id["app-2"].agent_id is None
+    assert by_app_id["app-2"].agent_status is None
     assert by_app_id["app-2"].debug_conversation_id is None
 
 
