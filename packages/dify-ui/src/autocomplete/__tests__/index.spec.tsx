@@ -157,6 +157,29 @@ describe('Autocomplete wrappers', () => {
         .toHaveAttribute('type', 'button')
     })
 
+    it('should omit type when clear and trigger render as non-native buttons', async () => {
+      const screen = await renderAutocomplete({
+        children: (
+          <AutocompleteInputGroup>
+            <AutocompleteInput aria-label="Search suggestions" />
+            <AutocompleteClear nativeButton={false} render={<span />} />
+            <AutocompleteTrigger data-testid="trigger" nativeButton={false} render={<span />} />
+          </AutocompleteInputGroup>
+        ),
+      })
+
+      const clear = screen.getByRole('button', { name: 'Clear autocomplete' })
+      const trigger = screen.getByTestId('trigger')
+
+      expect(clear.element().tagName).toBe('SPAN')
+      await expect.element(clear).toHaveAttribute('role', 'button')
+      await expect.element(clear).not.toHaveAttribute('type')
+
+      expect(trigger.element().tagName).toBe('SPAN')
+      await expect.element(trigger).toHaveAttribute('aria-label', 'Open autocomplete suggestions')
+      await expect.element(trigger).not.toHaveAttribute('type')
+    })
+
     it('should preserve explicit labels and custom children', async () => {
       const screen = await renderAutocomplete({
         children: (

@@ -431,7 +431,7 @@ export function ResearchProcess({
           />
         </button>
         {active && onCancel && (
-          <Button size="small" variant="secondary" className="me-3 shrink-0" onClick={onCancel}>
+          <Button size="sm" variant="secondary" className="me-3 shrink-0" onClick={onCancel}>
             {t(($) => $['retrievalTest.cancel'], { ns: 'knowledgeRetrieval' })}
           </Button>
         )}

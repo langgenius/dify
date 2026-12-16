@@ -96,6 +96,10 @@ reproducing test comes back.
   ("For a behavior change or bug fix, establish the failing case first when practical").
 - `33fe3ac7ac3` — more than 3 000 lines of behaviour-level tests added in one commit after review
   found a scope bypass, a replay race and a cache-ordering bug in thinly tested code.
+- `ed959f8ea50` refactor(api): log console knowledge rate limits through the service session
+  (#48554) — moving the quota message to the service preserved the HTTP response but broke the
+  Web catalog test, which only read the controller. The test checks both message sources, and
+  both the CI path filter and Vitest's changed-file runs track them as inputs.
 - `codecov.yml` (per-flag project status, 1 % threshold);
   `.github/workflows/knowledge-fs-ci.yml` › "Enforce Dify KnowledgeFS focused coverage" — an
   example of a per-area coverage gate.
@@ -130,6 +134,9 @@ succeed.
   count is asserted.
 - `fcd2f4eb18` fix(agent): keep replayed tool call IDs stable (#43796) — distinct IDs alone
   left repeated names sharing the last input and result. Replay tests must check each pairing.
+- A Linux reproduction for #47434 showed that resolving an E2E subprocess on `exit` could
+  discard its output before the pipes closed. The runner could then poll an empty container ID
+  until the middleware readiness deadline. Exercise process exit and pipe closure separately.
 
 **Test case.** `api/tests/e2e_tests/containers/services/plugin/test_oauth_proxy_context.py` ›
 `test_oauth_context_can_only_be_consumed_once_concurrently`;

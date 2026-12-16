@@ -38,7 +38,7 @@ export function FileDropSingleFileDemo() {
             </span>
             <FileDropTrigger
               aria-describedby={describedBy}
-              render={<Button size="small" className="shrink-0" />}
+              render={<Button size="sm" className="shrink-0" />}
             >
               Replace file
             </FileDropTrigger>

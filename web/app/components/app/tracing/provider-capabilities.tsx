@@ -51,7 +51,7 @@ export function ProviderCapabilities({
           {t(($) => $['tracing.capabilitiesLoadFailed'], { ns: 'app' })}
         </span>
         <Button
-          size="small"
+          size="sm"
           loading={capabilities.isFetching}
           onClick={() => {
             void capabilities.refetch()

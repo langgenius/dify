@@ -171,7 +171,7 @@ export function TourChecklistBody({
             <>
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 className="h-6 px-1.5 text-text-tertiary"
                 onClick={onSkip}
               >
@@ -251,7 +251,7 @@ function TourCompletionPrompt({
         ref={closeButtonRef}
         aria-describedby={`${titleId} ${descriptionId}`}
         variant="secondary"
-        size="medium"
+        size="md"
         className="mt-4 min-w-20"
         onClick={onDismiss}
       >
@@ -364,7 +364,7 @@ function TourTaskRow({
               <div className="mt-2 flex items-center gap-1 pb-1">
                 <Button
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   className="min-w-20.75"
                   disabled={disabled}
                   onClick={() => onStartTask(task.id)}

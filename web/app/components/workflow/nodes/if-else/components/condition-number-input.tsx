@@ -54,7 +54,7 @@ const ConditionNumberInput = ({
   return (
     <div className="flex cursor-pointer items-center">
       <Menu>
-        <MenuTrigger render={<Button className="shrink-0" variant="ghost" size="small" />}>
+        <MenuTrigger render={<Button className="shrink-0" variant="ghost" size="sm" />}>
           {capitalize(numberVarType)}
           <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3.5" />
         </MenuTrigger>

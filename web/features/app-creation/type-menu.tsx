@@ -177,7 +177,7 @@ export function CreateAppTypeMenu({
           <Button
             data-step-by-step-tour-target={stepByStepTourTarget}
             variant="primary"
-            size="medium"
+            size="md"
             loading={loading}
             className="px-2 whitespace-nowrap shadow-xs shadow-shadow-shadow-3"
           >
