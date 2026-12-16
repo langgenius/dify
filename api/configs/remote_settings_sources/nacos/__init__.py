@@ -1,7 +1,7 @@
 import logging
 import os
 from collections.abc import Mapping
-from typing import Any, override
+from typing import Any, Protocol, override
 
 from pydantic.fields import FieldInfo
 
@@ -13,9 +13,16 @@ from .utils import parse_config
 logger = logging.getLogger(__name__)
 
 
+class NacosConfigClient(Protocol):
+    """Fetch the properties document from Nacos."""
+
+    def http_request(self, url: str, *, method: str, headers: dict[str, str], params: dict[str, str]) -> str: ...
+
+
 class NacosSettingsSource(RemoteSettingsSource):
-    def __init__(self, configs: Mapping[str, Any]):
-        self.configs = configs
+    def __init__(self, configs: Mapping[str, Any], *, client: NacosConfigClient | None = None) -> None:
+        self.configs: Mapping[str, Any] = configs
+        self._client: NacosConfigClient | None = client
         self.remote_configs: dict[str, str] = {}
         self.async_init()
 
@@ -26,7 +33,8 @@ class NacosSettingsSource(RemoteSettingsSource):
 
         params = {"dataId": data_id, "group": group, "tenant": tenant}
         try:
-            content = NacosHttpClient().http_request("/nacos/v1/cs/configs", method="GET", headers={}, params=params)
+            client = self._client if self._client is not None else NacosHttpClient()
+            content = client.http_request("/nacos/v1/cs/configs", method="GET", headers={}, params=params)
             self.remote_configs = self._parse_config(content)
         except Exception:
             logger.exception("[get-access-token] exception occurred")

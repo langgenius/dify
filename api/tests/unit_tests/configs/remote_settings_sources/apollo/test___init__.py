@@ -1,13 +1,10 @@
-from unittest.mock import patch
-
 import pytest
 from pydantic import AliasChoices
 from pydantic.fields import FieldInfo
 
-from configs.remote_settings_sources import apollo
 from configs.remote_settings_sources.apollo import ApolloSettingsSource
 from configs.remote_settings_sources.nacos import NacosSettingsSource
-from configs.remote_settings_sources.nacos.http_request import NacosHttpClient
+from tests.helpers.unit.configs.remote_settings import FakeApolloClient, FakeNacosClient
 
 
 def _make_source(
@@ -15,20 +12,13 @@ def _make_source(
     remote_configs: dict[str, str],
 ) -> NacosSettingsSource | ApolloSettingsSource:
     if source_cls is ApolloSettingsSource:
-        with patch.object(apollo, "ApolloClient", autospec=True) as client:
-            client.return_value.get_all_dicts.return_value = remote_configs
-            return ApolloSettingsSource(
-                {
-                    "APOLLO_APP_ID": "dify",
-                    "APOLLO_CLUSTER": "default",
-                    "APOLLO_CONFIG_URL": "http://apollo.test",
-                    "APOLLO_NAMESPACE": "application",
-                }
-            )
+        return ApolloSettingsSource(
+            {"APOLLO_NAMESPACE": "application"},
+            client=FakeApolloClient({"application": remote_configs}),
+        )
 
     properties = "\n".join(f"{key}={value}" for key, value in remote_configs.items())
-    with patch.object(NacosHttpClient, "http_request", autospec=True, return_value=properties):
-        return NacosSettingsSource({})
+    return NacosSettingsSource({}, client=FakeNacosClient(properties))
 
 
 @pytest.mark.parametrize("source_cls", [NacosSettingsSource, ApolloSettingsSource])

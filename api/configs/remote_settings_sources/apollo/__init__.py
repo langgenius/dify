@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from typing import Any, override
+from typing import Any, Protocol, override
 
 from pydantic import Field
 from pydantic.fields import FieldInfo
@@ -36,17 +36,25 @@ class ApolloSettingsSourceInfo(BaseSettings):
     )
 
 
+class ApolloConfigClient(Protocol):
+    """Read configuration values for one Apollo namespace."""
+
+    def get_all_dicts(self, namespace: str) -> dict[str, Any] | None: ...
+
+
 class ApolloSettingsSource(RemoteSettingsSource):
-    def __init__(self, configs: Mapping[str, Any]):
-        self.client = ApolloClient(
-            app_id=configs["APOLLO_APP_ID"],
-            cluster=configs["APOLLO_CLUSTER"],
-            config_url=configs["APOLLO_CONFIG_URL"],
-            start_hot_update=False,
-            _notification_map={configs["APOLLO_NAMESPACE"]: -1},
-        )
-        self.namespace = configs["APOLLO_NAMESPACE"]
-        self.remote_configs = self.client.get_all_dicts(self.namespace)
+    def __init__(self, configs: Mapping[str, Any], *, client: ApolloConfigClient | None = None) -> None:
+        if client is None:
+            client = ApolloClient(
+                app_id=configs["APOLLO_APP_ID"],
+                cluster=configs["APOLLO_CLUSTER"],
+                config_url=configs["APOLLO_CONFIG_URL"],
+                start_hot_update=False,
+                _notification_map={configs["APOLLO_NAMESPACE"]: -1},
+            )
+        self.client: ApolloConfigClient = client
+        self.namespace: str = configs["APOLLO_NAMESPACE"]
+        self.remote_configs: dict[str, Any] | None = self.client.get_all_dicts(self.namespace)
 
     @override
     def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
