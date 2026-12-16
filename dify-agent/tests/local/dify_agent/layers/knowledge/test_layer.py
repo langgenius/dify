@@ -105,6 +105,69 @@ async def test_eager_results_are_in_user_role_and_cache_uses_current_config():
 
 
 @pytest.mark.anyio
+async def test_cached_eager_results_are_not_reinjected_into_conversation_history():
+    requests = []
+
+    def handler(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "metadata": {"dataset_name": "Docs", "document_name": "Release", "score": 0.8},
+                        "title": "Release",
+                        "files": [],
+                        "content": "Version notes",
+                    }
+                ],
+                "usage": {},
+            },
+        )
+
+    seen: list[list] = []
+
+    async def model(messages, info):
+        seen.append(
+            [
+                p.content
+                for m in messages
+                if isinstance(m, ModelRequest)
+                for p in m.parts
+                if isinstance(p, UserPromptPart)
+            ]
+        )
+        return ModelResponse(parts=[TextPart("done")])
+
+    def knowledge_prompts(turn: int) -> list[str]:
+        return [
+            content for content in seen[turn] if isinstance(content, str) and "Knowledge retrieval results" in content
+        ]
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        deps = deps_for(client, config(eager=True))
+        history = None
+        for turn in range(2):
+            result = await Agent(FunctionModel(model), deps_type=Deps, capabilities=[Capability("knowledge")]).run(
+                f"question {turn}", deps=deps, message_history=history
+            )
+            history = result.all_messages()
+
+        assert len(requests) == 1
+        assert len(knowledge_prompts(0)) == 1
+        assert len(knowledge_prompts(1)) == 1
+
+        deps.layers["knowledge"]["config"] = config(eager=True, query="changed", dataset="new").model_dump(mode="json")
+        await Agent(FunctionModel(model), deps_type=Deps, capabilities=[Capability("knowledge")]).run(
+            "question 2", deps=deps, message_history=history
+        )
+        assert len(requests) == 2
+        assert requests[1]["query"] == "changed"
+        assert len(knowledge_prompts(2)) == 2
+        assert "Query: changed" in knowledge_prompts(2)[-1]
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize(
     "query,status,expected",
     [

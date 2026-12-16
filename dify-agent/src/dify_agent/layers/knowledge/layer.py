@@ -94,8 +94,15 @@ class Capability(AbstractCapability[Deps]):
             self._injected = True
             prompts = _KnowledgeOperations(self.name, ctx.deps).user_prompts
             if prompts:
-                # Keep retrieval in the user role and in captured conversation history.
-                request_context.messages.append(ModelRequest(parts=[UserPromptPart(content="\n\n".join(prompts))]))
+                content = "\n\n".join(prompts)
+                # Eager results are cached across runs; the conversation already holds them.
+                if not any(
+                    isinstance(message, ModelRequest)
+                    and any(isinstance(part, UserPromptPart) and part.content == content for part in message.parts)
+                    for message in request_context.messages
+                ):
+                    # Keep retrieval in the user role and in captured conversation history.
+                    request_context.messages.append(ModelRequest(parts=[UserPromptPart(content=content)]))
         return request_context
 
 
