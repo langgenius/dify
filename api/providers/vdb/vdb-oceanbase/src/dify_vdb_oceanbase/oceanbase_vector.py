@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, override, runtime_chec
 from pydantic import BaseModel, model_validator
 from pyobvector import VECTOR, ObVecClient, VecIndexType, cosine_distance, inner_product, l2_distance  # type: ignore
 from redis.lock import Lock
-from sqlalchemy import JSON, Column, Row, String, TextClause
+from sqlalchemy import JSON, Column, MetaData, Row, String, TextClause
 from sqlalchemy.dialects.mysql import LONGTEXT
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -33,9 +33,7 @@ OCEANBASE_SUPPORTED_VECTOR_INDEX_TYPE = VecIndexType.HNSW
 _VALID_TABLE_NAME_RE = re.compile(r"^[a-zA-Z0-9_]+$")
 
 type OceanBaseDistanceFunc = type[l2_distance] | type[cosine_distance] | type[inner_product]
-type OceanBaseMetadataScalar = str | int | float | bool | None
-type OceanBaseInsertValue = str | list[float] | dict[str, OceanBaseMetadataScalar]
-type OceanBaseAnnRow = tuple[str, str, float] | Row[tuple[str, str, float]]
+type OceanBaseInsertValue = str | list[float] | dict[str, str | int | float | bool | None]
 
 _DISTANCE_FUNC_MAP: dict[str, OceanBaseDistanceFunc] = {
     "l2": l2_distance,
@@ -84,72 +82,36 @@ class CollectionCache(Protocol):
     def set(self, name: str, value: int, ex: int) -> bool | None: ...
 
 
-class OceanBaseColumn(Protocol):
-    """Column metadata exposed by a reflected OceanBase table."""
-
-    @property
-    def name(self) -> str: ...
-
-
-class OceanBaseTable(Protocol):
-    """Table metadata exposed by ``OceanBaseMetadata.tables``."""
-
-    @property
-    def columns(self) -> Iterable[OceanBaseColumn]: ...
-
-
-class OceanBaseMetadata(Protocol):
-    """Reflected schema catalog held by an OceanBase vector client."""
-
-    @property
-    def tables(self) -> Mapping[str, OceanBaseTable]: ...
-
-
 @runtime_checkable
 class OceanBaseMappedRow(Protocol):
-    """SQLAlchemy-style row exposing column values via ``_mapping``."""
-
     @property
     def _mapping(self) -> Mapping[str, str | int]: ...
 
 
-type OceanBaseRawSqlRow = OceanBaseMappedRow | Sequence[str | int | None]
-
-
 class OceanBaseRawSqlResult(Protocol):
-    """Result set returned by ``OceanBaseClient.perform_raw_text_sql``."""
-
-    def __iter__(self) -> Iterator[OceanBaseRawSqlRow]: ...
+    def __iter__(self) -> Iterator[OceanBaseMappedRow | Sequence[str | int | None]]: ...
 
     def fetchone(self) -> Sequence[str] | None: ...
 
 
 class OceanBaseRowCountResult(Protocol):
-    """Cursor result carrying ``rowcount`` from ``OceanBaseClient.get``."""
-
     @property
     def rowcount(self) -> int: ...
 
 
 class OceanBaseSqlResult(Protocol):
-    """Result set returned by ``OceanBaseSqlConnection.execute``."""
-
     def __iter__(self) -> Iterator[Sequence[str]]: ...
 
     def fetchall(self) -> Sequence[Sequence[str | float]]: ...
 
 
 class OceanBaseSqlConnection(Protocol):
-    """Database connection returned by ``OceanBaseSqlEngine.connect``."""
-
     def begin(self) -> AbstractContextManager["RootTransaction | None"]: ...
 
     def execute(self, statement: TextClause, parameters: Mapping[str, str]) -> OceanBaseSqlResult: ...
 
 
 class OceanBaseSqlEngine(Protocol):
-    """SQLAlchemy-compatible engine exposed on ``OceanBaseClient.engine``."""
-
     def connect(self) -> AbstractContextManager[OceanBaseSqlConnection]: ...
 
 
@@ -157,7 +119,7 @@ class OceanBaseClient(Protocol):
     """Client interface that ``OceanBaseVector`` requires from ``ObVecClient``."""
 
     @property
-    def metadata_obj(self) -> OceanBaseMetadata: ...
+    def metadata_obj(self) -> MetaData: ...
 
     @property
     def engine(self) -> OceanBaseSqlEngine: ...
@@ -199,7 +161,7 @@ class OceanBaseClient(Protocol):
         output_column_names: list[str],
         with_dist: bool,
         where_clause: list[TextClause] | None,
-    ) -> Iterable[OceanBaseAnnRow]: ...
+    ) -> Iterable[tuple[str, str, float] | Row[tuple[str, str, float]]]: ...
 
     def drop_table_if_exist(self, table_name: str) -> None: ...
 
@@ -213,14 +175,7 @@ class OceanBaseVector(BaseVector):
         client: OceanBaseClient | None = None,
         cache: CollectionCache | None = None,
     ):
-        """Initialize an OceanBase vector store instance.
-
-        Preconditions: ``collection_name`` matches ``^[a-zA-Z0-9_]+$`` and ``config`` is valid.
-        Postconditions: Sets ``_config``, ``_hnsw_ef_search``, ``_client`` (defaulting to a new
-        ``ObVecClient``), ``_cache`` (defaulting to ``redis_client``), ``_fields`` (loaded when the
-        table exists), and ``_hybrid_search_enabled``. Raises ``ValueError`` if ``collection_name``
-        is invalid.
-        """
+        """Initialize OceanBaseVector, defaulting to a new ObVecClient and redis_client."""
         if not _VALID_TABLE_NAME_RE.match(collection_name):
             raise ValueError(
                 f"Invalid collection name '{collection_name}': "
@@ -229,10 +184,10 @@ class OceanBaseVector(BaseVector):
         super().__init__(collection_name)
         self._config = config
         self._hnsw_ef_search = self._config.hnsw_ef_search
-        self._client: OceanBaseClient = (
-            client
-            if client is not None
-            else ObVecClient(
+        if client is not None:
+            self._client: OceanBaseClient = client
+        else:
+            self._client = ObVecClient(
                 uri=f"{self._config.host}:{self._config.port}",
                 user=self._config.user,
                 password=self._config.password,
@@ -242,7 +197,6 @@ class OceanBaseVector(BaseVector):
                 pool_recycle=3600,
                 pool_pre_ping=True,
             )
-        )
         self._cache: CollectionCache = cache if cache is not None else redis_client
         self._fields: list[str] = []  # List of fields in the collection
         if self._client.check_table_exists(collection_name):
@@ -304,10 +258,7 @@ class OceanBaseVector(BaseVector):
                 # value column by name instead of relying on a fixed position.
                 raw_value: str | int | None = None
                 if isinstance(row, OceanBaseMappedRow):
-                    raw_value = next(
-                        (value for key, value in row._mapping.items() if key.lower() == "value"),
-                        None,
-                    )
+                    raw_value = next((v for k, v in row._mapping.items() if k.lower() == "value"), None)
                 elif len(row) > 6:
                     # Fallback for plain sequence rows (e.g. test doubles).
                     raw_value = row[6]
@@ -691,7 +642,6 @@ class OceanBaseVector(BaseVector):
         return self._process_search_results(results, score_threshold=score_threshold)
 
     def _get_distance_func(self) -> OceanBaseDistanceFunc:
-        """Return the configured distance function class; raise ``ValueError`` if unsupported."""
         func = _DISTANCE_FUNC_MAP.get(self._config.metric_type)
         if func is None:
             raise ValueError(
