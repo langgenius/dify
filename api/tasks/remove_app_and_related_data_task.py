@@ -3,7 +3,7 @@ import time
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 import click
 import sqlalchemy as sa
@@ -205,13 +205,26 @@ class _AppCleanupRun:
                 self.first_error = error
 
 
+class _DeleteAppMessages(Protocol):
+    def __call__(self, tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None: ...
+
+
 @shared_task(queue="app_deletion", bind=True, max_retries=3)
-def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
+def remove_app_and_related_data_task(
+    self,
+    tenant_id: str,
+    app_id: str,
+    *,
+    delete_app_messages: _DeleteAppMessages | None = None,
+) -> None:
     """Delete everything an already-deleted App owned.
 
     Precondition: the App row is committed deleted, so no later request can
     reach rows this task leaves behind. Cleanup starts only after the external
     invocation fence commits. If fencing fails, retry before any cleanup step.
+    ``delete_app_messages``, when passed, replaces message deletion and must
+    accept the tenant, app, and bound session maker. Workers omit it and the
+    task uses ``_delete_app_messages``.
     Postconditions: after fencing, every cleanup step whose retry evidence is
     intact is attempted, even after earlier failures. Cleanup failures cause
     a retry with one ``AppCleanupIncompleteError`` summarizing all failures.
@@ -232,6 +245,7 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
         raise self.retry(exc=error, countdown=60) from error
 
     session_maker = session_factory.get_session_maker()
+    messages = delete_app_messages if delete_app_messages is not None else _delete_app_messages
     run = _AppCleanupRun(tenant_id=tenant_id, app_id=app_id)
     storage_evidence = ("app storage",)
     run.step(
@@ -286,7 +300,7 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
     )
     run.step(
         "messages",
-        lambda: _delete_app_messages(tenant_id, app_id, session_maker=session_maker),
+        lambda: messages(tenant_id, app_id, session_maker=session_maker),
         requires=storage_evidence,
     )
     run.step(

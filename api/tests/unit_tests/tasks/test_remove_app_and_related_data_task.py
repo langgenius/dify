@@ -11,8 +11,9 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, func, select, text
+from sqlalchemy.engine import Connection
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 import tasks.remove_app_and_related_data_task as remove_app_task_module
 from enums import DeploymentEdition
@@ -104,11 +105,13 @@ class _TransactionWatch:
     open_count: int = 0
     begun: int = 0
 
-    def begin(self, _session: Session, _transaction: object, _connection: object) -> None:
+    def begin(self, session: Session, transaction: SessionTransaction, connection: Connection) -> None:
+        del session, transaction, connection
         self.open_count += 1
         self.begun += 1
 
-    def end(self, _session: Session, _transaction: object) -> None:
+    def end(self, session: Session, transaction: SessionTransaction) -> None:
+        del session, transaction
         self.open_count -= 1
 
 
@@ -623,10 +626,11 @@ def test_app_cleanup_retries_through_celery_with_the_failure_summary(monkeypatch
     events: list[str] = []
     _isolate_cleanup_steps(monkeypatch, events)
 
-    def fail_messages(*_args: object, **_kwargs: object) -> None:
+    def fail_messages(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
+        assert (tenant_id, app_id) == ("tenant-1", "app-1")
+        assert session_maker is remove_app_task_module.session_factory.get_session_maker()
         raise RuntimeError("message row is locked")
 
-    monkeypatch.setattr(remove_app_task_module, "_delete_app_messages", fail_messages)
     retry_error = RuntimeError("retry scheduled")
     retry_calls: list[tuple[Exception, int]] = []
 
@@ -637,7 +641,11 @@ def test_app_cleanup_retries_through_celery_with_the_failure_summary(monkeypatch
     monkeypatch.setattr(remove_app_task_module.remove_app_and_related_data_task, "retry", retry)
 
     with pytest.raises(RuntimeError, match="retry scheduled"):
-        remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+        remove_app_task_module.remove_app_and_related_data_task.run(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            delete_app_messages=fail_messages,
+        )
 
     assert len(retry_calls) == 1
     error, countdown = retry_calls[0]
@@ -747,19 +755,36 @@ class TestDeleteDraftVariablesBatch:
         with pytest.raises(ValueError, match="batch_size must be positive"):
             delete_draft_variables_batch(app_id, 0, session_maker=sqlite_session_factory)
 
-    @patch("tasks.remove_app_and_related_data_task.delete_draft_variables_batch")
-    def test_delete_draft_variables_calls_batch_function(
-        self, mock_batch_delete: MagicMock, sqlite_session_factory: sessionmaker[Session]
+    def test_delete_draft_variables_removes_only_the_app_rows(
+        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
-        """Test that _delete_draft_variables calls the batch function correctly."""
-        app_id = "test-app-id"
-        expected_return = 42
-        mock_batch_delete.return_value = expected_return
+        """The draft-variable step deletes the app's rows and leaves other apps in place."""
+        variable = WorkflowDraftVariable.new_node_variable(
+            app_id="app-1",
+            user_id="account-1",
+            node_id="node-1",
+            name="value",
+            value=StringSegment(value="plain"),
+            node_execution_id="execution-1",
+        )
+        other = WorkflowDraftVariable.new_node_variable(
+            app_id="app-2",
+            user_id="account-1",
+            node_id="node-1",
+            name="value",
+            value=StringSegment(value="kept"),
+            node_execution_id="execution-2",
+        )
+        sqlite_session.add_all([variable, other])
+        sqlite_session.commit()
+        variable_id, other_id = variable.id, other.id
 
-        result = _delete_draft_variables(app_id, session_maker=sqlite_session_factory)
+        deleted = _delete_draft_variables("app-1", session_maker=sqlite_session_factory)
 
-        assert result == expected_return
-        mock_batch_delete.assert_called_once_with(app_id, batch_size=1000, session_maker=sqlite_session_factory)
+        assert deleted == 1
+        with sqlite_session_factory() as session:
+            assert session.get(WorkflowDraftVariable, variable_id) is None
+            assert session.get(WorkflowDraftVariable, other_id) is not None
 
 
 def _seed_variable_file(
