@@ -1,6 +1,7 @@
 @apps @authenticated @core
 Feature: Publish app
 
+  # spec: workflow-authoring/first-publication-creates-an-immutable-numbered-snapshot
   Scenario: Publish a workflow app for the first time
     Given I am signed in as the default E2E admin
     And a "workflow" app has been created via API
