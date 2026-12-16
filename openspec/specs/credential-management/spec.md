@@ -157,6 +157,15 @@ Tool nodes MAY configure per-end-user authentication (supporting API keys, OAuth
 - **WHEN** the workflow is published and executed
 - **THEN** publish accepts the configuration and the second node uses the first node's authentication root
 
+#### Scenario: Workflow checklist identifies missing test run connections
+
+- **GIVEN** a tool node uses end-user authentication without a Test Run Connection
+- **WHEN** a member opens the workflow checklist
+- **THEN** the checklist prompts the member to configure a Test Run Connection on the source node only, even when other nodes reuse its authentication
+- **AND** selecting the prompt opens that node's settings
+- **AND** selecting a connection clears the prompt
+- **AND** a missing test connection alone does not prevent publishing
+
 #### Scenario: Workflow publish rejects end-user tool authentication with triggers in all editions
 
 - **GIVEN** a Community or Enterprise workflow containing both a trigger node and a tool node configured for end-user authentication

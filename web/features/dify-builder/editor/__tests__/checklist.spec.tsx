@@ -73,7 +73,11 @@ const renderChecklist = (
 
 vi.mock(import('@/app/components/workflow/hooks/use-checklist'), async (importOriginal) => ({
   ...(await importOriginal()),
-  useChecklist: () => ({ needWarningNodes: mockChecklistItems, maxDepth: 3 }),
+  useChecklist: () => ({
+    needWarningNodes: mockChecklistItems,
+    displayItems: mockChecklistItems,
+    maxDepth: 3,
+  }),
 }))
 
 vi.mock('@/app/components/workflow/hooks/use-nodes-interactions', () => ({

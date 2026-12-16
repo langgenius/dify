@@ -36,6 +36,7 @@ export const ChecklistView = ({
   showGoTo = true,
   onItemClick,
   needWarningNodes,
+  displayItems,
   maxDepth,
   renderActions,
 }: WorkflowChecklistProps &
@@ -47,30 +48,42 @@ export const ChecklistView = ({
   const open = useStore((state) => state.checklistOpen)
   const setOpen = useStore((state) => state.setChecklistOpen)
   const isApp = useAtomValue(editorResourceKindAtom) === 'app'
-  const { data: depthLimit } = useQuery(
-    consoleQuery.features.get.queryOptions({
-      enabled: isApp,
-      select: (features) => features.workflow_max_tree_depth,
-    }),
-  )
-  const depthIssue = isApp ? getWorkflowPathDepthIssue(maxDepth, depthLimit) : undefined
-  const issueCount = needWarningNodes.length + (depthIssue ? 1 : 0)
+  const { data: features } = useQuery(consoleQuery.features.get.queryOptions({ enabled: isApp }))
+  const depthIssue = isApp
+    ? getWorkflowPathDepthIssue(maxDepth, features?.workflow_max_tree_depth)
+    : undefined
+  const showTestConnections =
+    isApp &&
+    features?.end_user_auth_enabled &&
+    displayItems.some((item) => item.missingTestConnection)
+  const items = showTestConnections ? displayItems : needWarningNodes
+  const issueCount = items.length + (depthIssue ? 1 : 0)
   const { handleNodeSelect } = useNodesInteractions()
+  const setPendingNodePanelFocusId = useStore((state) => state.setPendingNodePanelFocusId)
   const setOpenInlineAgentPanelNodeId = useStore((state) => state.setOpenInlineAgentPanelNodeId)
   const checklistLabel = t(($) => $['panel.checklist'], { ns: 'workflow' })
   const { pluginItems, nodeItems } = useMemo(() => {
     const plugins: ChecklistItem[] = []
     const regular: ChecklistItem[] = []
-    for (const item of needWarningNodes) {
+    for (const item of items) {
       if (item.isPluginMissing) plugins.push(item)
+      else if (showTestConnections && item.missingTestConnection)
+        regular.push({
+          ...item,
+          errorMessages: [
+            ...item.errorMessages,
+            t(($) => $['errorMsg.configureTestRunConnection'], { ns: 'workflow' }),
+          ],
+        })
       else regular.push(item)
     }
     return { pluginItems: plugins, nodeItems: regular }
-  }, [needWarningNodes])
+  }, [items, showTestConnections, t])
   const handleItemClick = (item: ChecklistItem) => {
     if (onItemClick) onItemClick(item)
     else {
       handleNodeSelect(item.id)
+      if (showTestConnections && item.missingTestConnection) setPendingNodePanelFocusId(item.id)
       if (item.openInlineAgentPanel) setOpenInlineAgentPanelNodeId(item.id)
     }
   }
@@ -138,7 +151,7 @@ export const ChecklistView = ({
                 }
               />
             </div>
-            {issueCount > 0 && (
+            {issueCount > 0 && !showTestConnections && (
               <PopoverDescription className="px-1 text-xs/4 text-text-tertiary">
                 {t(($) => $['panel.checklistDescription'], { ns: 'workflow' })}
               </PopoverDescription>

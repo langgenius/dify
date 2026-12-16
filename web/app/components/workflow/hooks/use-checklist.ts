@@ -91,6 +91,7 @@ export type ChecklistItem = ToolIconSources & {
   isPluginMissing?: boolean
   pluginUniqueIdentifier?: string
   openInlineAgentPanel?: boolean
+  missingTestConnection?: boolean
 }
 
 type CheckValidExtraData = Record<string, unknown> | undefined
@@ -510,7 +511,7 @@ export const useChecklist = (
     [datasetsDetail, embeddingModelList, knowledgeBaseProviderModelMap, rerankModelList],
   )
 
-  const needWarningNodes = useMemo<ChecklistItem[]>(() => {
+  const displayItems = useMemo<ChecklistItem[]>(() => {
     const list: ChecklistItem[] = []
     const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
     const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
@@ -719,7 +720,9 @@ export const useChecklist = (
         const shouldShowError =
           errorMessages.length > 0 || (isUnconnected && !canSkipConnectionCheck)
 
-        if (shouldShowError) {
+        const missingTestConnection =
+          !isPluginMissing && !!appUserAuthDraft && !appUserAuthDraft.draft.testCredentialId
+        if (shouldShowError || missingTestConnection) {
           list.push({
             id: node!.id,
             type: node!.data.type,
@@ -734,6 +737,7 @@ export const useChecklist = (
               ? (node!.data as { plugin_unique_identifier?: string }).plugin_unique_identifier
               : undefined,
             ...(inlineAgentIssues ? { openInlineAgentPanel: true } : {}),
+            ...(missingTestConnection ? { missingTestConnection: true } : {}),
           })
         }
       }
@@ -811,6 +815,12 @@ export const useChecklist = (
     contactLookup,
   ])
 
+  // Test connections belong to Studio. Only workflow errors should block publishing or preview.
+  const needWarningNodes = useMemo(
+    () => displayItems.filter((item) => item.errorMessages.length > 0 || item.unConnected),
+    [displayItems],
+  )
+
   useEffect(() => {
     const currentChecklistItems = workflowStore.getState().checklistItems
     if (isDeepEqual(currentChecklistItems, needWarningNodes)) return
@@ -818,7 +828,7 @@ export const useChecklist = (
     workflowStore.setState({ checklistItems: needWarningNodes })
   }, [needWarningNodes, workflowStore])
 
-  return { needWarningNodes, maxDepth }
+  return { needWarningNodes, displayItems, maxDepth }
 }
 
 type PublishChecklistOptions = {
