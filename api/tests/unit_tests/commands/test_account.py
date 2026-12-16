@@ -104,14 +104,23 @@ def test_backfill_apply_recomputes_every_row_and_is_idempotent(
     assert "Scanned 4 account(s). Updated 0. Skipped 0" in second.output
 
 
-@pytest.mark.parametrize("options", [[], ["--apply"]])
-def test_backfill_reports_duplicate_groups(sqlite_session_factory: sessionmaker[Session], options: list[str]) -> None:
-    ids = _seed_backfill_accounts(sqlite_session_factory)
+def test_backfill_dry_run_reports_only_stored_duplicate_groups(sqlite_session_factory: sessionmaker[Session]) -> None:
+    _seed_backfill_accounts(sqlite_session_factory)
 
-    result = CliRunner().invoke(backfill_account_normalized_email, options)
+    result = CliRunner().invoke(backfill_account_normalized_email, [])
 
     assert result.exit_code == 0, result.output
-    assert "Found 1 duplicate normalized email group(s) as read during the scan" in result.output
+    assert "Found 0 duplicate normalized email group(s) in stored values." in result.output
+    assert "join their groups after --apply" in result.output
+
+
+def test_backfill_apply_reports_duplicate_groups(sqlite_session_factory: sessionmaker[Session]) -> None:
+    ids = _seed_backfill_accounts(sqlite_session_factory)
+
+    result = CliRunner().invoke(backfill_account_normalized_email, ["--apply"])
+
+    assert result.exit_code == 0, result.output
+    assert "Found 1 duplicate normalized email group(s) in stored values." in result.output
     assert "Duplicate group johndoe@gmail.com:" in result.output
     assert f"id={ids['null']} email=John.Doe@Gmail.com status=active" in result.output
     assert f"id={ids['duplicate']} email=johndoe@gmail.com status=banned" in result.output

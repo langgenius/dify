@@ -142,5 +142,13 @@
   {
     "input": "ΟΔΟΣ+x@gmail.com",
     "expected": "οδος@gmail.com"
+  },
+  {
+    "input": "ⅠΣ@example.com",
+    "expected": "ⅰς@example.com"
+  },
+  {
+    "input": "ⓐΣ@example.com",
+    "expected": "ⓐς@example.com"
   }
 ]

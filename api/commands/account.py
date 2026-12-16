@@ -1,16 +1,16 @@
 import secrets
-from collections import defaultdict
+from itertools import groupby
 from typing import cast
 
 import click
-from sqlalchemy import CursorResult, select, update
+from sqlalchemy import CursorResult, func, select, update
 
 from constants.languages import languages
 from core.db.session_factory import session_factory
 from extensions.ext_application_services import application_services
 from libs.helper import email as email_validate
 from libs.password import password_pattern, valid_password
-from models.account import Account, AccountStatus
+from models.account import Account
 from services.account_email import normalize_email
 
 
@@ -139,7 +139,6 @@ def create_tenant(email: str, language: str | None = None, name: str | None = No
 @click.option("--batch-size", default=1000, show_default=True, type=click.IntRange(min=1), help="Accounts per batch.")
 @click.option("--apply", is_flag=True, default=False, help="Write changes. Default is a dry run.")
 def backfill_account_normalized_email(batch_size: int, apply: bool) -> None:
-    accounts_by_normalized_email: defaultdict[str, list[tuple[str, str, AccountStatus]]] = defaultdict(list)
     scanned_count = 0
     changed_count = 0
     skipped_count = 0
@@ -148,9 +147,7 @@ def backfill_account_normalized_email(batch_size: int, apply: bool) -> None:
     while True:
         with session_factory.create_session() as session, session.begin():
             stmt = (
-                select(Account.id, Account.email, Account.normalized_email, Account.status)
-                .order_by(Account.id.asc())
-                .limit(batch_size)
+                select(Account.id, Account.email, Account.normalized_email).order_by(Account.id.asc()).limit(batch_size)
             )
             if last_account_id is not None:
                 stmt = stmt.where(Account.id > last_account_id)
@@ -160,7 +157,6 @@ def backfill_account_normalized_email(batch_size: int, apply: bool) -> None:
 
             for row in rows:
                 normalized_email = normalize_email(row.email)
-                accounts_by_normalized_email[normalized_email].append((row.id, row.email, row.status))
                 if row.normalized_email == normalized_email:
                     continue
                 if not apply:
@@ -199,12 +195,29 @@ def backfill_account_normalized_email(batch_size: int, apply: bool) -> None:
             )
         )
 
-    duplicate_groups = {key: accounts for key, accounts in accounts_by_normalized_email.items() if len(accounts) > 1}
-    click.echo(
-        f"Found {len(duplicate_groups)} duplicate normalized email group(s) as read during the scan; "
-        "emails changed since then are not reflected. Re-run the dry run to confirm."
+    _report_duplicate_groups(dry_run=not apply)
+
+
+def _report_duplicate_groups(*, dry_run: bool) -> None:
+    """List accounts that share a stored normalized_email, grouped in the database."""
+    duplicate_keys = (
+        select(Account.normalized_email)
+        .where(Account.normalized_email.is_not(None))
+        .group_by(Account.normalized_email)
+        .having(func.count() > 1)
     )
-    for normalized_email, accounts in sorted(duplicate_groups.items()):
+    with session_factory.create_session() as session:
+        rows = session.execute(
+            select(Account.normalized_email, Account.id, Account.email, Account.status)
+            .where(Account.normalized_email.in_(duplicate_keys))
+            .order_by(Account.normalized_email, Account.created_at, Account.id)
+        ).all()
+
+    groups = [(key, list(members)) for key, members in groupby(rows, key=lambda row: row.normalized_email)]
+    click.echo(f"Found {len(groups)} duplicate normalized email group(s) in stored values.")
+    if dry_run:
+        click.echo("Rows that are still empty or outdated join their groups after --apply.")
+    for normalized_email, members in groups:
         click.echo(click.style(f"Duplicate group {normalized_email}:", fg="yellow"))
-        for account_id, email, status in accounts:
-            click.echo(f"  id={account_id} email={email} status={status.value}")
+        for member in members:
+            click.echo(f"  id={member.id} email={member.email} status={member.status.value}")
