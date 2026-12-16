@@ -173,6 +173,9 @@ def resolve_workflow_node_class(
             if node_version != "2":
                 raise ValueError("External Agent nodes require version=2.")
             return ExternalAgentNode
+        if kind == "dify_agent" and node_version == DifyAgentNode.version():
+            # The native and External Agent share a Graphon registry slot.
+            return DifyAgentNode
         if kind not in {None, "dify_agent"}:
             raise ValueError(f"Unsupported Agent node kind: {kind}")
     node_mapping = get_node_type_classes_mapping().get(node_type)
