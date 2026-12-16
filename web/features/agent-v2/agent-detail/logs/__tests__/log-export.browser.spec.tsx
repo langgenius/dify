@@ -88,6 +88,7 @@ it('preserves both identity types when editing log sources in the list and expor
       id: 'end-user-log',
       conversation_id: 'end-user-log',
       end_user_id: endUserId,
+      end_user_session_id: 'customer-001',
       message_count: 1,
       unread: false,
       status: 'success',
@@ -149,11 +150,17 @@ it('preserves both identity types when editing log sources in the list and expor
     const exportButton = screen.getByRole('button', { name: 'Export logs' })
     await expect.element(exportButton).toBeVisible()
     await expect.element(screen.getByRole('cell', { name: accountId })).toBeVisible()
+    await expect.element(screen.getByRole('cell', { name: 'customer-001' })).toBeVisible()
     const identityFilter = screen.getByRole('combobox', { name: /^End user or account/ })
     await identityFilter.click()
+    const customer = screen.getByRole('option', { name: 'customer-001 · End user' })
+    await expect.element(customer).toBeVisible()
     const search = screen.getByRole('combobox', { name: 'Search', exact: true })
     await search.fill('001')
-    await screen.getByRole('option', { name: 'customer-001 · End user' }).click()
+    await expect
+      .element(screen.getByRole('option', { name: 'operator-001 · Account' }))
+      .toBeVisible()
+    await customer.click()
     await expect.element(identityFilter).toHaveAccessibleName('End user or account customer-001')
     await expect.element(search).toHaveValue('001')
     await userEvent.keyboard('{Escape}')
@@ -187,6 +194,12 @@ it('preserves both identity types when editing log sources in the list and expor
 
     const dialog = screen.getByRole('dialog', { name: 'Export logs' })
     await expect.element(dialog.getByRole('status')).toHaveTextContent('1 log · 3 CSV rows')
+    const exportIdentity = dialog.getByRole('combobox', { name: 'End user or account' })
+    await exportIdentity.click()
+    await expect.element(page.getByRole('button', { name: 'Remove customer-001' })).toBeVisible()
+    await expect.element(page.getByRole('combobox', { name: 'Search', exact: true })).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await expect.element(exportIdentity).toHaveFocus()
     const previewQuery = () => exportApi.preview.get.mock.lastCall?.[0].query
     expect(previewQuery()).toMatchObject({
       ...identities,

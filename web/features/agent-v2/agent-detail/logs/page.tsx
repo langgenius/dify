@@ -37,7 +37,12 @@ import { AgentLogDetailPanel } from './components/log-detail-panel'
 import { AgentLogsTable } from './components/logs-table'
 import { AgentLogSourcePicker } from './components/source-picker'
 import { AgentLogExportDialog } from './log-export-dialog'
-import { agentLogPeriods, defaultAgentLogFilters, toAgentLogQuery } from './log-filters'
+import {
+  agentLogPeriods,
+  defaultAgentLogFilters,
+  getAgentLogEndUser,
+  toAgentLogQuery,
+} from './log-filters'
 
 type AgentLogsPageProps = {
   agentId: string
@@ -108,10 +113,12 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
     }),
   )
   const logs = logsQuery.data?.data ?? []
-  const listedIdentities = logs.flatMap(({ end_user_id, account_id }): LogIdentity[] => {
+  const listedIdentities = logs.flatMap((log): LogIdentity[] => {
     const identities: LogIdentity[] = []
-    if (end_user_id) identities.push({ id: end_user_id, label: end_user_id, source: 'end-user' })
-    if (account_id) identities.push({ id: account_id, label: account_id, source: 'account' })
+    const endUser = getAgentLogEndUser(log)
+    if (endUser) identities.push(endUser)
+    if (log.account_id)
+      identities.push({ id: log.account_id, label: log.account_id, source: 'account' })
     return identities
   })
   const { options: identityOptions, captureSnapshotIfUnfiltered } = useLogIdentityOptions({

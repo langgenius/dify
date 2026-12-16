@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom as _agent_observability_service_InvokeFrom
 from core.workflow.node_execution_process_data import WORKFLOW_AGENT_BINDING_ID_KEY
-from fields.agent_fields import AgentLogMessageListResponse
+from fields.agent_fields import AgentLogListResponse, AgentLogMessageListResponse
 from graphon.enums import WorkflowNodeExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
@@ -32,6 +32,7 @@ from models.agent_config_entities import WorkflowNodeJobConfig
 from models.enums import (
     ConversationFromSource,
     CreatorUserRole,
+    EndUserType,
     FeedbackFromSource,
     FeedbackRating,
     InvokeFrom,
@@ -653,6 +654,64 @@ class TestAgentObservabilityQueriesCases:
         )
 
         assert [item["id"] for item in payload["data"]] == ["old", "new"]
+
+    @staticmethod
+    def test_list_logs_keeps_filter_ids_and_resolves_session_ids_within_each_source(sqlite_session: Session) -> None:
+        """Resolve each end user in the owning app and tenant, even when another source or account shares the ID."""
+        app = _agent_observability_service_app(mode=AppMode.AGENT)
+        host = _agent_observability_service_app(app_id="workflow-app-1", mode=AppMode.WORKFLOW)
+        customer = make_end_user(app_id=app.id, end_user_type=EndUserType.SERVICE_API, session_id=" customer-001 ")
+        visitor = make_end_user(
+            end_user_id="d653b0af-e245-4d40-9dcc-5581459c0d5d", app_id=host.id, session_id="workflow-001"
+        )
+        foreign = make_end_user(end_user_id="foreign", tenant_id="other-tenant", app_id=host.id, session_id="private")
+        conversation = make_conversation(
+            mode=AppMode.AGENT,
+            from_source=ConversationFromSource.API,
+            from_end_user_id=customer.id,
+            invoke_from=InvokeFrom.SERVICE_API,
+        )
+        message = make_message(
+            query="hello",
+            message={},
+            answer="hi",
+            from_source=ConversationFromSource.API,
+            from_end_user_id=customer.id,
+            invoke_from=InvokeFrom.SERVICE_API,
+        )
+        sqlite_session.add_all([app, host, customer, visitor, foreign, conversation, message])
+        sqlite_session.add_all(
+            [_agent_observability_service_workflow_run(), _agent_observability_service_workflow_binding()]
+        )
+        for execution_id, role, creator in (
+            ("host-user", CreatorUserRole.END_USER, visitor.id),
+            ("different-app", CreatorUserRole.END_USER, customer.id),
+            ("different-tenant", CreatorUserRole.END_USER, foreign.id),
+            ("missing-user", CreatorUserRole.END_USER, "deleted"),
+            ("member", CreatorUserRole.ACCOUNT, visitor.id),
+        ):
+            execution = _agent_observability_service_node_execution(execution_id=execution_id)
+            execution.created_by_role = role
+            execution.created_by = creator
+            sqlite_session.add(execution)
+        sqlite_session.flush()
+
+        queries = AgentObservabilityQueries(sqlite_session)
+        payload = queries.list_logs(app=app, agent_id="agent-1", params=AgentLogQueryParams())
+        rows = AgentLogListResponse.model_validate(payload).data
+        assert {row.id: (row.end_user_id, row.end_user_session_id, row.account_id) for row in rows} == {
+            conversation.id: (customer.id, " customer-001 ", None),
+            "host-user": (visitor.id, "workflow-001", None),
+            "different-app": (customer.id, None, None),
+            "different-tenant": (foreign.id, None, None),
+            "missing-user": ("deleted", None, None),
+            "member": (None, None, visitor.id),
+        }
+
+        filtered = queries.list_logs(
+            app=app, agent_id="agent-1", params=AgentLogQueryParams(end_user_ids=(visitor.id,))
+        )
+        assert [row["id"] for row in filtered["data"]] == ["host-user"]
 
     @staticmethod
     def test_list_log_messages_merges_deduplicates_and_sorts_sources(

@@ -17,6 +17,7 @@ import {
 } from '@/features/logs/log-table'
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
+import { getAgentLogEndUser } from '../log-filters'
 import { AgentLogsEmpty } from './logs-empty'
 import { LogSourceCell } from './source-cell'
 
@@ -117,7 +118,7 @@ function AgentLogsTableBody({
             <LogSourceCell source={log.source} />
           </td>
           <td translate="no">
-            <LogCellText value={log.end_user_id || log.account_id} />
+            <LogCellText value={getAgentLogEndUser(log)?.label || log.account_id} />
           </td>
           <td className="tabular-nums">{log.message_count}</td>
           <LogRateCell rate={log.user_rate} />

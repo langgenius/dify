@@ -231,6 +231,7 @@ class AgentObservabilityQueries:
         }
 
     def list_logs(self, *, app: App, agent_id: str, params: AgentLogQueryParams) -> dict[str, Any]:
+        """Page the admitted Agent's logs and resolve display labels without changing the IDs used for filtering."""
         source_filters = self.resolve_source_filters(params.sources)
         rows: list[dict[str, Any]] = []
         for source_filter in source_filters:
@@ -253,13 +254,33 @@ class AgentObservabilityQueries:
         total = len(rows)
         start = (params.page - 1) * params.limit
         end = start + params.limit
+        page = rows[start:end]
+        self._attach_end_user_session_ids(tenant_id=app.tenant_id, rows=page)
         return {
-            "data": rows[start:end],
+            "data": page,
             "page": params.page,
             "limit": params.limit,
             "total": total,
             "has_more": end < total,
         }
+
+    def _attach_end_user_session_ids(self, *, tenant_id: str, rows: list[dict[str, Any]]) -> None:
+        """Fill session IDs on this page only for end users of each log's source app in the admitted tenant.
+
+        Workflow executions belong to the host app. Missing users retain their internal ID as a display fallback.
+        """
+        user_rows = [(row, (row["source"]["app_id"], row["end_user_id"])) for row in rows if row.get("end_user_id")]
+        if not user_rows:
+            return
+        statement = select(EndUser.app_id, EndUser.id, EndUser.session_id).where(
+            EndUser.tenant_id == tenant_id,
+            sa.tuple_(EndUser.app_id, EndUser.id).in_({key for _, key in user_rows}),
+        )
+        session_ids = {
+            (app_id, user_id): session_id for app_id, user_id, session_id in self._session.execute(statement)
+        }
+        for row, key in user_rows:
+            row["end_user_session_id"] = session_ids.get(key)
 
     def count_export_logs(self, *, app: App, agent_id: str, params: AgentLogQueryParams) -> AgentLogExportCounts | None:
         """Count scoped logs and matching rows in SQL, or return None on timeout.
