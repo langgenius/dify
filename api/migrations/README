@@ -34,3 +34,38 @@ MySQL retains ordinary DDL and the portable backfill. Schedule for its lock
 impact. MySQL DDL can commit implicitly, including before the revision stamp;
 inspect or restore the schema after an interruption before retrying.
 
+Workflow app logs index (`workflow_app_log_app_created_at_idx`)
+===============================================================
+
+Revision `a4c8e2f6b915` builds `workflow_app_log_app_created_at_idx` on
+`workflow_app_logs (tenant_id, app_id, created_at)` with
+`CREATE INDEX CONCURRENTLY` on PostgreSQL.
+
+- Large tables (tens of millions of rows): `CREATE INDEX CONCURRENTLY` can take
+  tens of minutes and waits for older snapshots held by long-running queries or
+  cleanup/archive jobs. Run upgrades over a direct primary connection (outside
+  PgBouncer transaction pooling) with sufficient `statement_timeout` and
+  container/job deadlines, or pre-create the index manually before deploying.
+- Hand-created index reuse: online upgrades validate and reuse a healthy
+  non-unique B-tree index named `workflow_app_log_app_created_at_idx` on
+  `(tenant_id, app_id, created_at)` or `(tenant_id, app_id, created_at DESC)`
+  (including `DESC NULLS LAST`, since `created_at` is `NOT NULL`).
+- Invalid or conflicting builds: if an interrupted concurrent build leaves an
+  `INVALID` index, verify no build is still running in
+  `pg_stat_progress_create_index`, run `DROP INDEX CONCURRENTLY` for that
+  specific invalid index outside a transaction, and retry.
+- Downgrade ownership: online `downgrade()` drops a matching `ASC` index
+  (including one pre-created with `ASC`, which the catalog cannot distinguish
+  from a migration-created index), preserves a pre-existing `DESC` index not
+  created by this migration, and fails closed on invalid or conflicting indexes.
+- Offline SQL (`flask db upgrade --sql` / `downgrade --sql`): assumes the exact
+  starting schema and emits unqualified DDL with explicit `COMMIT` / `BEGIN`
+  around concurrent PostgreSQL DDL. Execute it with stop-on-error enabled and
+  outside a single transaction (for example,
+  `psql -X -v ON_ERROR_STOP=1 -f migration.sql`, never `psql -1`) so a failed
+  or cancelled build cannot proceed to stamp `alembic_version`. On multi-segment
+  `search_path` deployments, prefer online migrations or set an unambiguous
+  `search_path` whose first schema owns `workflow_app_logs`. Note that offline
+  `downgrade()` unconditionally emits `DROP INDEX CONCURRENTLY` for the index
+  name, including any hand-created `DESC` index.
+
