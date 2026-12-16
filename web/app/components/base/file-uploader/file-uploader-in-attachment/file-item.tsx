@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { FileAppearanceType, FileEntity } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -15,6 +16,7 @@ import { fileIsUploaded, getFileAppearanceType, getFileExtension } from '../util
 
 type FileInAttachmentItemProps = {
   file: FileEntity
+  actions?: ReactNode
   unavailableReason?: string
   appearanceType?: FileAppearanceType
   showDeleteAction?: boolean
@@ -26,6 +28,7 @@ type FileInAttachmentItemProps = {
 }
 const FileInAttachmentItem = ({
   file,
+  actions,
   unavailableReason,
   appearanceType,
   showDeleteAction,
@@ -121,6 +124,7 @@ const FileInAttachmentItem = ({
               <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
             </IconButton>
           )}
+          {actions}
           {canPreview && isImageFile && (
             <IconButton
               aria-label={`${t(($) => $['operation.view'], { ns: 'common' })} ${name}`}

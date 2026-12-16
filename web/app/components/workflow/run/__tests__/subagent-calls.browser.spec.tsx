@@ -21,132 +21,48 @@ import workflow from '@/i18n/locales/en-US/workflow.json'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
-import { createAgentFixture } from '@/test/fixtures/agent'
 import TracingPanel from '../tracing-panel'
+import {
+  analyst,
+  callParams,
+  chartFileId,
+  comparisonFileId,
+  draftFileId,
+  failedCall,
+  graphAttemptId,
+  inventory,
+  inventoryCall,
+  inventoryFileId,
+  nodeExecutionId,
+  otherExecutionId,
+  retainedPreviewCall,
+  runParams,
+  successfulCall,
+  timeoutMessage,
+  workflowRunId,
+} from './subagent-calls.fixtures'
 
 vi.unmock('react-i18next')
 
-const workflowRunId = '019a0000-0000-7000-8000-000000000002'
-const nodeExecutionId = '019a0000-0000-7000-8000-000000000003'
-const graphAttemptId = '019a0000-0000-7000-8000-000000000004'
-const otherExecutionId = '019a0000-0000-7000-8000-000000000005'
-const runParams = { app_id: TEST_APP_ID, workflow_run_id: workflowRunId }
-const callParams = { ...runParams, node_execution_id: nodeExecutionId }
-const analyst = createAgentFixture({
-  id: '019a0000-0000-7000-8000-000000000007',
-  name: 'Schedule analyst',
-  icon: '🗓️',
-  icon_type: 'emoji',
+const downloadBlob = vi.hoisted(() => vi.fn<typeof import('@/utils/download').downloadBlob>())
+// boundary: the shared download helper owns native browser download delivery.
+vi.mock('@/utils/download', () => ({ downloadBlob }))
+
+const fileEndpoint = (contents: string) => ({
+  files: {
+    byFileId: { get: () => new Blob([contents], { type: 'application/octet-stream' }) },
+  },
 })
-const inventory = createAgentFixture({
-  id: '019a0000-0000-7000-8000-000000000012',
-  name: 'Inventory checker',
-})
-const successfulCall: ConsoleCallLogDetail = {
-  call_id: '019a0000-0000-7000-8000-000000000006',
-  target_id: analyst.id,
-  target_kind: 'dify',
-  created_at: '2026-12-14T02:00:00Z',
-  status: 'succeeded',
-  status_details: { lifecycle_status: 'succeeded', terminal_at: '2026-12-14T02:00:01Z' },
-  reply_state: 'received',
-  input: { task: 'Check the available supply.' },
-  output: { text: 'There are 120 units available.' },
-  last_sequence: 1,
-  messages: [
-    { sequence: 1, type: 'progress', role: 'subagent', created_at: '2026-12-14T02:00:00Z' },
-  ],
-  target_execution: {
-    agent_id: analyst.id,
-    conversation_id: '019a0000-0000-7000-8000-000000000010',
-    execution_id: '019a0000-0000-7000-8000-000000000011',
-    message_id: '019a0000-0000-7000-8000-000000000006',
-    status: 'succeeded',
-  },
-}
-const inventoryCall: ConsoleCallLogDetail = {
-  ...successfulCall,
-  call_id: '019a0000-0000-7000-8000-000000000013',
-  target_id: inventory.id,
-  status: 'failed',
-  status_details: { lifecycle_status: 'failed' },
-  output: 'Warehouse A has 120 units.',
-  files: [
-    {
-      reference: 'inventory',
-      name: 'inventory.csv',
-      mime_type: 'text/csv',
-      size: 512,
-      availability: 'available',
-      download_url: '/console/api/inventory.csv',
-    },
-  ],
-  target_execution: {
-    agent_id: inventory.id,
-    conversation_id: '019a0000-0000-7000-8000-000000000014',
-    execution_id: '019a0000-0000-7000-8000-000000000015',
-    message_id: '019a0000-0000-7000-8000-000000000013',
-    status: 'failed',
-  },
-}
-const timeoutMessage = 'Model provider request timed out. The Agent execution terminated.'
-const failedCall: ConsoleCallLogDetail = {
-  call_id: '019a0000-0000-7000-8000-000000000008',
-  target_id: analyst.id,
-  target_kind: 'dify',
-  created_at: '2026-12-14T02:00:02Z',
-  status: 'failed',
-  status_details: {
-    lifecycle_status: 'failed',
-    terminal_at: '2026-12-14T02:00:04Z',
-    reason: 'native_model_provider_timeout',
-  },
-  error_message: timeoutMessage,
-  reply_state: 'received',
-  input: 'Check which suppliers can ship before Friday.',
-  output: 'The first supplier can ship on Thursday.',
-  files: [
-    {
-      reference: 'comparison',
-      name: 'comparison.csv',
-      mime_type: 'text/csv',
-      size: 1200,
-      variable_name: 'comparison',
-      variable_type: 'file',
-      availability: 'available',
-      download_url: '/console/api/comparison.csv',
-    },
-    {
-      reference: 'quote',
-      name: 'quote.txt',
-      mime_type: 'text/plain',
-      size: 512,
-      variable_name: 'evidence',
-      variable_type: 'array[file]',
-      availability: 'permission_denied',
-    },
-    {
-      reference: 'terms',
-      name: 'terms.txt',
-      mime_type: 'text/plain',
-      size: 120,
-      variable_name: 'evidence',
-      variable_type: 'array[file]',
-      availability: 'deleted',
-    },
-  ],
-  previous_call_id: successfulCall.call_id,
-  previous_location: {
-    surface: 'workflow',
-    ...callParams,
-    call_id: successfulCall.call_id,
-  },
-}
-const retainedPreviewCall: ConsoleCallLogDetail = {
-  ...successfulCall,
-  status_details: { lifecycle_status: 'succeeded', terminal_at: '2026-12-14T02:00:03Z' },
-  input: { task: 'Find the current stock.' },
-  output: { text: 'Stock confirmed: 120 units.' },
+
+async function expectDownload(fileName: string, contents: string) {
+  await page.getByRole('button', { name: `Download ${fileName}` }).click()
+  await expect
+    .poll(() => downloadBlob)
+    .toHaveBeenCalledExactlyOnceWith({
+      data: expect.any(Blob),
+      fileName,
+    })
+  expect(await downloadBlob.mock.calls[0]![0].data.text()).toBe(contents)
 }
 
 const fake = setupFakeApi({
@@ -157,6 +73,7 @@ const fake = setupFakeApi({
         logs: {
           agentCalls: {
             bySourceCallId: {
+              children: { byCallId: fileEndpoint('Warehouse A,120') },
               get: ({ params, query }) => {
                 if (params.source_call_id === inventoryCall.call_id) return { page: { items: [] } }
                 return query?.call_id
@@ -177,6 +94,7 @@ const fake = setupFakeApi({
                 lastRun: {
                   byNodeExecutionId: {
                     agentCalls: {
+                      byCallId: fileEndpoint('Stock,120'),
                       get: ({ query }) =>
                         query?.call_id
                           ? { detail: retainedPreviewCall }
@@ -190,6 +108,7 @@ const fake = setupFakeApi({
         },
         workflowAppLogs: {
           byWorkflowRunId: {
+            agentCalls: { byCallId: fileEndpoint('Supplier A,Thursday') },
             agentCallNodeExecutions: {
               get: () => ({
                 data: [
@@ -325,9 +244,29 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
   await screen.getByRole('button', { name: 'comparison.csv', exact: true }).click()
   await expect.element(screen.getByText('comparison', { exact: true })).toBeVisible()
   await expect.element(screen.getByText('File', { exact: true })).toBeVisible()
+  await expectDownload('comparison.csv', 'Supplier A,Thursday')
+  expect(log.agentCalls.byCallId.files.byFileId.get).toHaveBeenCalledExactlyOnceWith({
+    params: { ...runParams, call_id: failedCall.call_id, file_id: comparisonFileId },
+  })
+  const image = Uint8Array.from(
+    atob(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    ),
+    (byte) => byte.charCodeAt(0),
+  )
+  log.agentCalls.byCallId.files.byFileId.get.mockImplementationOnce(
+    () => new Blob([image], { type: 'application/octet-stream' }),
+  )
+  await screen.getByRole('button', { name: 'View chart.png' }).click()
+  const preview = page.getByRole('dialog', { name: 'chart.png' })
+  await expect.element(preview).toBeVisible()
   await expect
-    .element(screen.getByRole('button', { name: 'Download comparison.csv' }))
-    .toBeEnabled()
+    .poll(() => (preview.getByRole('img').element() as HTMLImageElement).naturalWidth)
+    .toBe(1)
+  expect(log.agentCalls.byCallId.files.byFileId.get).toHaveBeenLastCalledWith({
+    params: { ...runParams, call_id: failedCall.call_id, file_id: chartFileId },
+  })
+  await preview.getByRole('button', { name: 'Cancel' }).click()
   await expect.element(screen.getByText('evidence', { exact: true })).toBeVisible()
   await expect.element(screen.getByText('array[file]', { exact: true })).toBeVisible()
   await expect.element(screen.getByText('quote.txt', { exact: true })).toBeVisible()
@@ -406,7 +345,11 @@ it('opens nested calls under their own source execution and hides empty child li
     .element(screen.getByRole('button', { name: /Subagent calls\s*0/i }))
     .not.toBeInTheDocument()
   await screen.getByRole('button', { name: 'Detail', exact: true }).click()
-  await expect.element(screen.getByRole('button', { name: 'Download inventory.csv' })).toBeEnabled()
+  await expectDownload('inventory.csv', 'Warehouse A,120')
+  const child = fake.console.agent.byAgentId.logs.agentCalls.bySourceCallId.children.byCallId
+  expect(child.files.byFileId.get).toHaveBeenCalledExactlyOnceWith({
+    params: { ...params, call_id: inventoryCall.call_id, file_id: inventoryFileId },
+  })
 })
 
 it('updates a subagent call in place during editor preview and enriches it after the node finishes', async () => {
@@ -429,9 +372,9 @@ it('updates a subagent call in place during editor preview and enriches it after
     status: NodeRunningStatus.Running,
   })
   const preview = { workflowDraftAppId: TEST_APP_ID }
-  const draftCalls =
+  const draft =
     fake.console.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls
-      .get
+  const draftCalls = draft.get
   const screen = await renderTracing({
     ...preview,
     list: [{ ...draftAgent, subagentCalls: [streamedCall] }],
@@ -493,5 +436,10 @@ it('updates a subagent call in place during editor preview and enriches it after
   expect(draftCalls).toHaveBeenCalledWith({
     params: draftParams,
     query: expect.objectContaining({ call_id: streamedResult.call_id }),
+  })
+  await screen.getByRole('button', { name: 'stock.csv', exact: true }).click()
+  await expectDownload('stock.csv', 'Stock,120')
+  expect(draft.byCallId.files.byFileId.get).toHaveBeenCalledExactlyOnceWith({
+    params: { ...draftParams, call_id: streamedResult.call_id, file_id: draftFileId },
   })
 })

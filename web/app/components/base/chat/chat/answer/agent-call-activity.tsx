@@ -1,17 +1,24 @@
 import type {
   CallLogMessage,
   ConsoleCallLogDetail,
+  GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsData,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { ReactNode } from 'react'
 import type { AppIconProps } from '@/app/components/base/app-icon'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { AgentCallFiles } from '@/app/components/base/file-uploader/agent-call-files'
+import { consoleQuery } from '@/service/console'
+
+type AgentMessageSource =
+  GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsData['path']
 
 type AgentCallActivityProps = {
+  messageSource?: AgentMessageSource
   children?: ReactNode
   calls: ConsoleCallLogDetail[]
   name?: string
@@ -125,14 +132,40 @@ function AgentCallMessage({ message }: { message: CallLogMessage }) {
   )
 }
 
+// The Agent App stream carries file metadata only. Resolve the viewer's access
+// from the recorded message when the user expands the call.
+function AgentMessageFiles({
+  source,
+  call,
+}: {
+  source: AgentMessageSource
+  call: ConsoleCallLogDetail
+}) {
+  const { data: files } = useQuery(
+    consoleQuery.agent.byAgentId.logs.byConversationId.messages.byMessageId.agentCalls.get.queryOptions(
+      {
+        input: { params: source, query: { call_id: call.call_id } },
+        select: ({ detail }) => detail?.files,
+        retry: false,
+        staleTime: 0,
+        gcTime: 0,
+        meta: { errorToast: false },
+      },
+    ),
+  )
+  return <AgentCallFiles files={files ?? call.files ?? []} compact />
+}
+
 export function AgentCallExchange({
   call,
   isFollowUp,
   recorded = false,
+  messageSource,
 }: {
   call: ConsoleCallLogDetail
   isFollowUp: boolean
   recorded?: boolean
+  messageSource?: AgentMessageSource
 }) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
   const input = fieldOrText(call.input, 'task')
@@ -163,7 +196,12 @@ export function AgentCallExchange({
         </div>
       ))}
       <ExchangeText text={output} />
-      {!!call.files?.length && <AgentCallFiles files={call.files} compact />}
+      {!!call.files?.length &&
+        (messageSource ? (
+          <AgentMessageFiles source={messageSource} call={call} />
+        ) : (
+          <AgentCallFiles files={call.files} compact />
+        ))}
     </div>
   )
 }
@@ -173,6 +211,7 @@ export function AgentCallActivity({
   name,
   icon,
   responding,
+  messageSource,
   children,
 }: AgentCallActivityProps) {
   const { t } = useTranslation(['agentV2', 'agentRoster', 'workflow', 'difyBuilder'])
@@ -261,7 +300,12 @@ export function AgentCallActivity({
         <div className="flex flex-col border-s-[1.5px] border-divider-regular ps-2.5 pe-3 pt-1 pb-2 [&>*+*]:mt-2.5 [&>*+*]:border-t [&>*+*]:border-divider-subtle [&>*+*]:pt-2">
           {children ??
             calls.map((call, index) => (
-              <AgentCallExchange key={call.call_id} call={call} isFollowUp={index > 0} />
+              <AgentCallExchange
+                key={call.call_id}
+                call={call}
+                messageSource={messageSource}
+                isFollowUp={index > 0}
+              />
             ))}
         </div>
       </CollapsiblePanel>

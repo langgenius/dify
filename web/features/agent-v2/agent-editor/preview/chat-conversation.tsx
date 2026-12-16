@@ -81,11 +81,13 @@ export type AgentPreviewChatController = {
 function PreviewRosterCallActivity({
   agentId,
   target,
+  messageSource,
   calls,
   responding,
 }: {
   agentId: string
   target: CallTargetIdentity
+  messageSource: ComponentProps<typeof AgentCallActivity>['messageSource']
   calls: ConsoleCallLogDetail[]
   responding?: boolean
 }) {
@@ -101,7 +103,13 @@ function PreviewRosterCallActivity({
   const { icon } = useCallAgentPresentation(target, name)
 
   return (
-    <AgentCallActivity calls={calls} name={name ?? undefined} icon={icon} responding={responding} />
+    <AgentCallActivity
+      calls={calls}
+      messageSource={messageSource}
+      name={name ?? undefined}
+      icon={icon}
+      responding={responding}
+    />
   )
 }
 
@@ -340,12 +348,24 @@ export function AgentPreviewChatConversation({
         {...props}
         renderAgentCall={(calls, responding) => {
           const { target_id: id, target_kind: kind } = calls[0]
+          const messageSource = props.item.conversationId
+            ? {
+                agent_id: agentId,
+                conversation_id: props.item.conversationId,
+                message_id: props.item.id,
+              }
+            : undefined
           return kind === 'temporary' ? (
-            <AgentCallActivity calls={calls} responding={responding} />
+            <AgentCallActivity
+              calls={calls}
+              messageSource={messageSource}
+              responding={responding}
+            />
           ) : (
             <PreviewRosterCallActivity
               agentId={agentId}
               target={{ id, kind }}
+              messageSource={messageSource}
               calls={calls}
               responding={responding}
             />

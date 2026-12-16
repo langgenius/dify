@@ -12,6 +12,7 @@ import FileItem from './file-uploader-in-attachment/file-item'
 import { getFileAppearanceType } from './utils'
 
 export type LogFile = FileEntity & {
+  actions?: ReactNode
   unavailableReason?: string
   appearanceType?: FileAppearanceType
 }
@@ -133,8 +134,9 @@ const FileListInLog = ({
                   key={file.id}
                   file={file}
                   showDeleteAction={false}
-                  showDownloadAction={!file.unavailableReason}
-                  canPreview={!file.unavailableReason}
+                  actions={file.actions}
+                  showDownloadAction={!file.actions && !file.unavailableReason}
+                  canPreview={!file.actions && !file.unavailableReason}
                   unavailableReason={file.unavailableReason}
                   appearanceType={file.appearanceType}
                 />
