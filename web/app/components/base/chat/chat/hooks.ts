@@ -243,7 +243,7 @@ export const useChat = (
     inputs: Inputs
     inputsForm: InputForm[]
   },
-  prevChatTree: ChatItemInTree[] = emptyChatTree,
+  history?: ChatItemInTree[],
   stopChat?: (taskId: string) => void | Promise<unknown>,
   clearChatList?: boolean,
   clearChatListCallback?: (state: boolean) => void,
@@ -289,6 +289,7 @@ export const useChat = (
   const params = useParams<{ appId?: string; token?: string }>()
   const pathname = usePathname()
 
+  const prevChatTree = history?.length ? history : emptyChatTree
   const [localChatTree, setLocalChatTree] = useState<ChatItemInTree[]>()
   const chatTree = localChatTree ?? prevChatTree
   const chatTreeRef = useRef<ChatItemInTree[] | undefined>(undefined)
@@ -691,6 +692,7 @@ export const useChat = (
       {
         onGetSuggestedQuestions,
         onConversationComplete,
+        onAnswerComplete,
         onSendSettled,
         onNotifyError,
         isPublicAPI,
@@ -761,6 +763,9 @@ export const useChat = (
 
           try {
             if (hasError) return
+
+            if (onAnswerComplete && chatTreeRef.current)
+              await onAnswerComplete(conversationIdRef.current, chatTreeRef.current)
 
             if (onConversationComplete)
               onConversationComplete(conversationIdRef.current, workflowRunId)
@@ -1928,7 +1933,7 @@ export const useChat = (
       handleResponding,
       formatTime,
       createAudioPlayerManager,
-      formSettings,
+      formSettings?.inputsForm,
       options.isNewAgent,
       ensureWorkflowEventsSubscription,
       markWorkflowEventsPending,
@@ -2046,6 +2051,7 @@ export const useChat = (
 
   return {
     chatList,
+    isFollowingHistory: localChatTree === undefined && targetMessageId === undefined,
     setTargetMessageId,
     isResponding,
     setIsResponding,
