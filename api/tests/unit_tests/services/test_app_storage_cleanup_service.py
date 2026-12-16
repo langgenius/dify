@@ -287,7 +287,8 @@ def test_obs_delete_failure_preserves_retry_references(
     sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     file_id, offload_id = _offload(sqlite_session, "app-1", "owned.json")
-    backend = HuaweiObsStorage.__new__(HuaweiObsStorage)
+    monkeypatch.setattr(HuaweiObsStorage, "__init__", lambda self: None)
+    backend = HuaweiObsStorage()
     backend.bucket_name = "bucket"
     backend.client = MagicMock()
     backend.client.deleteObject.return_value = SimpleNamespace(status=403, errorCode="AccessDenied")
@@ -304,7 +305,8 @@ def test_clickzetta_failed_existence_check_preserves_retry_references(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     file_id, offload_id = _offload(sqlite_session, "app-1", "owned.json")
-    backend = ClickZettaVolumeStorage.__new__(ClickZettaVolumeStorage)
+    monkeypatch.setattr(ClickZettaVolumeStorage, "__init__", lambda self: None)
+    backend = ClickZettaVolumeStorage()
     monkeypatch.setattr(backend, "_config", SimpleNamespace(volume_type="user", dify_prefix="dify"), raising=False)
     monkeypatch.setattr(backend, "_execute_sql", MagicMock(side_effect=RuntimeError("backend unavailable")))
     monkeypatch.setattr(cleanup, "storage", backend)
