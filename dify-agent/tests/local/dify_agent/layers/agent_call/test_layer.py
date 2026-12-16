@@ -903,6 +903,66 @@ async def test_overlapping_wait_and_automatic_questions_share_receipts_across_in
     assert actions[-1]["action"] == "try_finalize"
 
 
+# spec: agent-v2-conversation-runtime/review-unseen-questions-before-submitting
+@pytest.mark.anyio
+@pytest.mark.parametrize("lost", ["pending", "wait", "trimmed", "trimmed_wait"])
+async def test_gap_offer_requires_a_trusted_request_even_after_transport_loss_or_compaction(lost):
+    checks, received = [], []
+    explicit = lost in {"wait", "trimmed_wait"}
+    gap = _terminal(output_data={"missing_input": "Which batch?"})
+
+    class TrimFirstUpdate(AbstractCapability[Deps]):
+        @override
+        async def before_model_request(
+            self, ctx: RunContext[Deps], request_context: ModelRequestContext
+        ) -> ModelRequestContext:
+            if (lost == "trimmed" and not received) or (lost == "trimmed_wait" and len(received) == 1):
+                assert _delivered(request_context.messages)
+                request_context.messages = [
+                    replace(message, parts=[replace(part, content="compacted") for part in message.parts])
+                    if _delivered([message])
+                    else message
+                    for message in request_context.messages
+                ]
+            return request_context
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        action = args["action"]
+        if action == "pending":
+            assert "seen_results" not in args
+            if lost == "pending" and not checks:
+                raise httpx.ReadTimeout("reply lost after reserving the terminal")
+            return httpx.Response(200, json={"has_calls": True, "results": [] if explicit and not received else [gap]})
+        if action == "wait":
+            if lost == "trimmed_wait":
+                return httpx.Response(200, json=gap)
+            raise httpx.ReadTimeout("wait lost after reserving the terminal")
+        assert action == "try_finalize"
+        checks.append(args)
+        return httpx.Response(200, json={"kind": "sealed" if args.get("seen_results") else "review"})
+
+    async def respond(messages, info):
+        assert _TOKEN not in repr(messages)
+        received.append(len(_delivered(messages)))
+        if len(received) == 1 and explicit:
+            return ModelResponse(parts=[ToolCallPart("wait_agent_call", {"call_id": _CALL}, tool_call_id="wait")])
+        if not received[-1]:
+            return ModelResponse(parts=[TextPart("discard this")])
+        assert "discard this" not in repr(messages)
+        return ModelResponse(parts=[TextPart("reviewed")])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        result = await Agent(
+            FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call"), TrimFirstUpdate()]
+        ).run("Work", deps=_deps(http))
+    assert result.output == "reviewed"
+    assert received == ([0, 0, 1] if lost == "trimmed_wait" else [0, 1])
+    assert len(checks) == (1 if explicit else 2)
+    assert checks[-1]["seen_results"] == [{"call_id": _CALL, "delivery_token": _TOKEN}]
+    assert _TOKEN not in repr(result.all_messages())
+
+
 @pytest.mark.anyio
 async def test_removed_question_cannot_be_acknowledged_by_an_untrusted_copy():
     gateway = Gateway(proactive_actionable=True)

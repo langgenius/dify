@@ -1985,6 +1985,7 @@ class SqlAlchemyAgentCallRepository:
         now: datetime,
         *,
         seen_questions: tuple[tuple[str, int], ...],
+        seen_results: tuple[tuple[str, str], ...],
         after_question_id: str | None,
         after_call_id: str | None,
         finalize: bool,
@@ -2021,14 +2022,18 @@ class SqlAlchemyAgentCallRepository:
                 )
                 if session.scalar(settling.limit(1).with_for_update()) is not None:
                     return ParentDelivery(ParentDeliveryState.SETTLING)
-                # If the child finished with a gap while the Parent was producing its
-                # answer, deliver the terminal instead of requesting a stale supplement.
-                unoffered_gap = owned.where(
+                # An offer can be lost in transit. Only a receipt from an actual model
+                # request (or a persisted checkpoint) proves the Parent saw the gap.
+                gaps = owned.add_columns(AgentCall.delivery_token).where(
                     AgentCall.input_closed_sequence.is_not(None),
                     AgentCall.terminal_at.is_not(None),
-                    AgentCall.delivery_offered_at.is_(None),
+                    AgentCall.delivery_consumed_at.is_(None),
                 )
-                if questions or session.scalar(unoffered_gap.limit(1).with_for_update()) is not None:
+                receipts = set(seen_results)
+                if questions or any(
+                    token is None or (call_id, token) not in receipts
+                    for call_id, token in session.execute(gaps.with_for_update())
+                ):
                     return ParentDelivery(ParentDeliveryState.REVIEW)
                 parent.output_sealed_at = _time(now)
                 return ParentDelivery(ParentDeliveryState.SEALED)

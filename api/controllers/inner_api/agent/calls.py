@@ -54,6 +54,15 @@ class SeenQuestion(BaseModel):
     sequence: int = Field(gt=0, le=2_147_483_647, strict=True)
 
 
+class SeenResult(BaseModel):
+    """Private model receipt. Durable consumption still requires a persisted session checkpoint."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    call_id: str
+    delivery_token: str = Field(repr=False)
+
+
 class AgentCallRuntimeRequest(BaseModel):
     """Inputs may select a business operation only. The capability supplies its ownership."""
 
@@ -75,6 +84,7 @@ class AgentCallRuntimeRequest(BaseModel):
     after_call_id: str | None = None
     after_question_id: str | None = None
     seen_questions: tuple[SeenQuestion, ...] = Field(default=(), max_length=4096)
+    seen_results: tuple[SeenResult, ...] = Field(default=(), max_length=4096, repr=False)
     question_sequence: int | None = Field(default=None, gt=0, le=2_147_483_647, strict=True)
     unavailable: bool = Field(default=False, strict=True)
     proactive: bool = Field(default=False, strict=True)
@@ -144,6 +154,7 @@ def _operate(
             page = service.parent_delivery(
                 scope,
                 seen_questions=tuple((q.call_id, q.sequence) for q in args.seen_questions),
+                seen_results=tuple((r.call_id, r.delivery_token) for r in args.seen_results),
                 after_question_id=args.after_question_id,
                 after_call_id=args.after_call_id,
                 finalize=args.action == _Operation.TRY_FINALIZE,

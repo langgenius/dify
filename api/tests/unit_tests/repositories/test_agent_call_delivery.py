@@ -505,7 +505,13 @@ def test_gap_during_final_request_requires_a_review_without_stale_answer(deliver
     gap = calls.parent_delivery(scope)
     assert not gap.questions
     assert gap.offers[0].result.output_data == "Missing batch"
-    assert calls.parent_delivery(scope, finalize=True).state == ParentDeliveryState.SEALED
+    # Losing the pending response must leave the gap recoverable with its original receipt.
+    assert calls.parent_delivery(scope, finalize=True).state == ParentDeliveryState.REVIEW
+    assert calls.parent_delivery(scope, finalize=True, seen_results=((cid, _id()),)).state == ParentDeliveryState.REVIEW
+    assert calls.parent_delivery(scope).offers == gap.offers
+    receipt = ((cid, gap.offers[0].delivery_token),)
+    assert calls.parent_delivery(scope, finalize=True, seen_results=receipt).state == ParentDeliveryState.SEALED
+    assert calls.get_call(scope, cid).delivery_consumed_at is None
 
 
 @pytest.mark.parametrize("unavailable", [True, False])

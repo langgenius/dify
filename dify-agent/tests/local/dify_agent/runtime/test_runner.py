@@ -560,6 +560,7 @@ async def test_child_question_rejects_a_streamed_draft_and_revises_without_repla
                 data = {"kind": "review"}
             elif mode == "gap":
                 assert "seen_questions" not in args
+                assert args["seen_results"] == [{"call_id": call_id, "delivery_token": "private-token"}]
                 data = {"kind": "sealed"}
             else:
                 assert args["seen_questions"] == [{"call_id": call_id, "sequence": 3}]

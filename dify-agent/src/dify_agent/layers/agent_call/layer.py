@@ -309,6 +309,21 @@ class Capability(AbstractCapability[Deps]):
         """Drain independent question and terminal cursors in one model request."""
         pages = [self._receipts()]
         seen: set[tuple[str, str]] = set()
+        # Compaction may remove a wait result only from the previous provider
+        # request. If the original tool return is back, use it for this replay.
+        waits = (
+            {
+                expected
+                for message in request_context.messages
+                if isinstance(message, ModelRequest)
+                for part in message.parts
+                if isinstance(part, ToolReturnPart)
+                if (expected := self._tool_deliveries.get(part.tool_call_id)) is not None
+                and _delivery_key(part.content) == expected
+            }
+            if self._tool_deliveries
+            else set()
+        )
         while pages and not self._closed:
             arguments = pages.pop()
             payload = await self._client(ctx.deps).request(AgentCallAction.PENDING, arguments)
@@ -324,8 +339,10 @@ class Capability(AbstractCapability[Deps]):
                 claimed = self._claim(event)
                 if claimed["kind"] == "already_in_context":
                     continue
-                part = UserPromptPart(content=_DELIVERY_PREFIX + json.dumps(claimed, ensure_ascii=False))
                 key = event.result.key if isinstance(event, TerminalDelivery) else event.sequence
+                if (event.call_id, key) in waits:
+                    continue
+                part = UserPromptPart(content=_DELIVERY_PREFIX + json.dumps(claimed, ensure_ascii=False))
                 self._auto_parts[id(part)] = (part, (event.call_id, key))
                 updates.append(ModelRequest(parts=[part]))
             if updates:
@@ -374,6 +391,17 @@ class Capability(AbstractCapability[Deps]):
         # A part dropped by another capability never reached the provider.
         self._questions.intersection_update(self._seen_questions)
         self._tool_deliveries = {k: v for k, v in self._tool_deliveries.items() if v not in included}
+        # Compaction may trim just the provider request. Remove the matching
+        # transient update from captured history before replaying its API offer.
+        omitted = {part_id for part_id, (_, key) in self._auto_parts.items() if key not in included}
+        if omitted:
+            ctx.messages[:] = [
+                message
+                for message in ctx.messages
+                if not (
+                    isinstance(message, ModelRequest) and len(message.parts) == 1 and id(message.parts[0]) in omitted
+                )
+            ]
         self._auto_parts.clear()
         state = State.model_validate(ctx.deps.layers[self.name]["state"])
         known = {receipt.delivery_token for receipt in state.receipts}
@@ -382,6 +410,11 @@ class Capability(AbstractCapability[Deps]):
             for key in sorted(self._offered.keys() & included)
             if self._offered[key].delivery_token not in known
         )
+        # Reservation alone is not proof of delivery. Leave an unconfirmed
+        # terminal eligible for the next automatic page or explicit wait.
+        self._offered = {
+            key: event for key, event in self._offered.items() if event.delivery_token in known or key in included
+        }
         ctx.deps.layers[self.name]["state"] = state.model_dump(mode="json")
         return response
 
@@ -445,6 +478,13 @@ class Capability(AbstractCapability[Deps]):
         """
         client = self._client(deps)
         receipts = self._receipts()
+        state = State.model_validate(deps.layers[self.name]["state"])
+        if state.receipts:
+            if len(state.receipts) > 4096:
+                raise AgentCallClientError("agent_call_receipt_limit")
+            # Private proof for the submission check only. Only the API can
+            # acknowledge these results after persisting the session snapshot.
+            receipts["seen_results"] = [_json(receipt) for receipt in state.receipts]
         try:
             async with asyncio.timeout(_FINALIZE_TIMEOUT_SECONDS):
                 while True:

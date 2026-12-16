@@ -227,6 +227,7 @@ class AgentCallService:
         scope: ParentScope,
         *,
         seen_questions: tuple[tuple[str, int], ...] = (),
+        seen_results: tuple[tuple[str, str], ...] = (),
         after_question_id: str | None = None,
         after_call_id: str | None = None,
         finalize: bool = False,
@@ -243,10 +244,14 @@ class AgentCallService:
         for call_id, sequence in seen_questions:
             _validate_id(call_id)
             _validate_question(sequence)
+        for call_id, token in seen_results:
+            _validate_id(call_id)
+            _validate_id(token)
         return self._repository.parent_delivery(
             scope,
             self._now(),
             seen_questions=seen_questions,
+            seen_results=seen_results,
             after_question_id=after_question_id,
             after_call_id=after_call_id,
             finalize=finalize,

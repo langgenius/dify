@@ -135,6 +135,7 @@ class AgentCallRepository(Protocol):
         now: datetime,
         *,
         seen_questions: tuple[tuple[str, int], ...],
+        seen_results: tuple[tuple[str, str], ...],
         after_question_id: str | None,
         after_call_id: str | None,
         finalize: bool,

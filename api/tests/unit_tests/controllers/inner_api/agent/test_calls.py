@@ -1154,3 +1154,24 @@ def test_review_consumes_only_the_admitted_parents_observed_questions(transport:
     assert transport.post(launch, run, "try_finalize").get_json() == {"kind": "sealed"}
     assert transport.post(launch, run, "pending").get_json() == {"kind": "closed"}
     assert transport.post(launch, run, "close").get_json() == {"kind": "closed"}
+
+
+# spec: agent-v2-conversation-runtime/review-unseen-questions-before-submitting
+def test_missing_answer_requires_a_model_receipt_before_submission(transport: _Transport) -> None:
+    launch, run = transport.launch(), uuid4().hex
+    calls, scope = transport.services.agent_calls, launch.scope
+    cid = calls.admit(scope, AdmissionRequest("batch", Target(TargetKind.TEMPORARY, _id()), "Check date")).call_id
+    permit = calls.dispatch(scope, cid)
+    assert permit is not None
+    calls.record_started(scope, cid, permit.dispatch_token, _id())
+    calls.append_child_message(
+        scope, cid, permit.dispatch_token, "ask", MessageKind.NEEDS_INPUT, {"question": "Batch?"}
+    )
+    calls.expire_child_input(scope, cid, permit.dispatch_token, question_sequence=1, after_sequence=0)
+    calls.finish_call(scope, cid, permit.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED, "Missing batch"))
+    [lost] = transport.post(launch, run, "pending").get_json()["results"]
+    assert transport.post(launch, run, "try_finalize").get_json() == {"kind": "review"}
+    assert transport.post(launch, run, "wait", call_id=cid).get_json() == lost
+    receipt = {"call_id": cid, "delivery_token": lost["delivery_token"]}
+    assert transport.post(launch, run, "try_finalize", seen_results=[receipt]).get_json() == {"kind": "sealed"}
+    assert calls.get_call(scope, cid).delivery_consumed_at is None
