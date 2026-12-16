@@ -712,7 +712,7 @@ def test_model_failure_reaches_stream_with_public_code(
 ) -> None:
     from extensions.application_services import dify_builder_cognition_policy as policy
 
-    def deny(_actor: Actor, _requested: dict | None) -> NoReturn:
+    def deny(_actor: Actor, _requested: Inputs | None) -> NoReturn:
         raise CognitionPolicyDeniedError(reason) from RuntimeError("private provider diagnostics")
 
     monkeypatch.setattr(policy, "select_cognition_config", deny)

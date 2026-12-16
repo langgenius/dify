@@ -34,13 +34,14 @@ from controllers.console.dify_builder_fields import (
     DifyBuilderSessionViewResponse,
 )
 from core.dify_builder.contract import ConversationPage, RunStatus
-from core.dify_builder.errors import BusyError, ConflictError, ModelUnavailableError, NotFoundError
+from core.dify_builder.errors import BadRequestError, BusyError, ConflictError, ModelUnavailableError, NotFoundError
 from core.dify_builder.models import (
     Action,
     Actor,
     ConversationItem,
     DifyBuilderContext,
     EntryMode,
+    Inputs,
 )
 from core.dify_builder.models import Session as DomainSession
 from core.dify_builder.state import PcState
@@ -52,6 +53,7 @@ from libs.token import _real_cookie_name, generate_csrf_token
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.base import Base, TypeBase
 from models.model import App, AppMode, DifySetup
+from runtime_contracts.builder.execution import BuilderExecutionPolicyError
 from services.dify_builder import wiring
 from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError
 from services.dify_builder.repository import SqlDifyBuilderRepository
@@ -458,6 +460,53 @@ def test_action_maps_admission_conflict(mocker: pytest_mock.MockerFixture, monke
     )
 
     assert result == ({"code": "conflict"}, 409)
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_status", "expected_code"),
+    [
+        (BuilderExecutionPolicyError("execution_owner_mismatch"), 404, "not_found"),
+        (BuilderExecutionPolicyError("execution_permission_denied"), 403, "bad_request"),
+        (BuilderExecutionPolicyError("native_runtime_unavailable"), 503, "feature_unavailable"),
+        (BuilderExecutionPolicyError("execution_launch_mismatch"), 409, "conflict"),
+        (BadRequestError("private request details"), 400, "bad_request"),
+        (NotFoundError("private session details"), 404, "not_found"),
+        (BusyError("private lock details"), 409, "session_busy"),
+    ],
+)
+def test_command_preserves_non_model_errors(failure: Exception, expected_status: int, expected_code: str) -> None:
+    def reject() -> NoReturn:
+        raise failure
+
+    result = mod._command_response("s1", reject)
+    assert isinstance(result, tuple)
+    body, status = result
+    assert status == expected_status
+    assert body["code"] == expected_code
+    if isinstance(failure, BuilderExecutionPolicyError) and status != 404:
+        assert body["reason_code"] == failure.reason_code
+    else:
+        assert body == {"code": expected_code}
+
+
+def test_command_preserves_workspace_policy_refusal() -> None:
+    def reject() -> NoReturn:
+        raise CognitionPolicyDeniedError("builder_disabled")
+
+    result = mod._command_response("s1", reject)
+    assert isinstance(result, tuple)
+    body, status = result
+    assert status == 400
+    assert body["reason_code"] == "builder_disabled"
+    assert body["recoverable"] is True
+
+
+def test_command_propagates_unexpected_errors() -> None:
+    def fail() -> NoReturn:
+        raise RuntimeError("unexpected failure")
+
+    with pytest.raises(RuntimeError, match="unexpected failure"):
+        mod._command_response("s1", fail)
 
 
 def test_message_returns_admission_receipt(mocker: pytest_mock.MockerFixture, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1119,7 +1168,7 @@ def test_create_returns_standard_model_error(
     failure: Exception,
     expected_code: str,
 ) -> None:
-    def deny(_actor: Actor, _requested: dict | None) -> NoReturn:
+    def deny(_actor: Actor, _requested: Inputs | None) -> NoReturn:
         raise failure
 
     service = DifyBuilderService(
