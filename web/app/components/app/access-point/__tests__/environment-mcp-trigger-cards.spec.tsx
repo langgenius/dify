@@ -68,7 +68,7 @@ beforeEach(() => {
         server = { ...server, ...body }
         return Response.json({ ...server, ...serving })
       case 'GET triggers':
-        return Response.json({ enabled: true, data: triggers })
+        return Response.json({ data: triggers })
     }
     const nodeId = /^triggers\/(.+)$/.exec(route)?.[1]
     if (nodeId && request.method === 'PATCH') {
@@ -149,7 +149,16 @@ describe('EnvironmentMcpCard', () => {
 })
 
 describe('EnvironmentTriggerCard', () => {
-  it('shows inline and expandable environment webhook URLs and switches each node independently', async () => {
+  it('shows Unavailable without a switch when the deployed workflow has no triggers', async () => {
+    renderCard(
+      <EnvironmentTriggerCard appId="app-1" environmentId="staging" canManageAccessPoint />,
+    )
+
+    expect(await screen.findByText('deployments.health.ENVIRONMENT_STATUS_FAILED')).toBeVisible()
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  })
+
+  it('lists triggers like Built-in, shows inline and expandable webhook URLs, and switches each node without a card toggle', async () => {
     const webhookUrl = 'https://trigger.test/environment/trigger/webhook/1234567890abcdef'
     const inlineUrl = 'trigger.test/environment/trigger/webhook/1234567890abcdef'
     const writeText = vi.fn().mockResolvedValue(undefined)
@@ -189,7 +198,9 @@ describe('EnvironmentTriggerCard', () => {
       />,
     )
     const nightly = await screen.findByRole('switch', { name: 'Nightly' })
-    expect(screen.getByRole('switch', { name: 'navigation.settings.trigger' })).toBeChecked()
+    expect(
+      screen.queryByRole('switch', { name: 'navigation.settings.trigger' }),
+    ).not.toBeInTheDocument()
     // Rows carry the node title and provider, never the node ID.
     expect(screen.getByText('github')).toBeInTheDocument()
     expect(screen.queryByText('1794983262004')).not.toBeInTheDocument()

@@ -496,10 +496,6 @@ export const zEnvironmentTriggerNodeUpdate = z.object({
   status: z.string().optional(),
 })
 
-export const zEnvironmentTriggerSetting = z.object({
-  enabled: z.boolean(),
-})
-
 export const zEnvironmentVariableInput = z.object({
   key: z.string(),
   value_source: zEnvVarValueSource,
@@ -732,7 +728,6 @@ export const zListEnvironmentApiKeysResponse = z.object({
 
 export const zListEnvironmentTriggersResponse = z.object({
   data: z.array(zEnvironmentTrigger),
-  enabled: z.boolean(),
 })
 
 export const zMintServiceApiFileGrantRequest = z.object({
@@ -1745,28 +1740,6 @@ export const zConsoleAccessServiceResetEnvironmentSiteAccessTokenPath = z.object
  * OK
  */
 export const zConsoleAccessServiceResetEnvironmentSiteAccessTokenResponse = zEnvironmentSite
-
-export const zConsoleAccessServiceGetEnvironmentTriggerPath = z.object({
-  app_id: z.string(),
-  environment_id: z.string(),
-})
-
-/**
- * OK
- */
-export const zConsoleAccessServiceGetEnvironmentTriggerResponse = zEnvironmentTriggerSetting
-
-export const zConsoleAccessServiceUpdateEnvironmentTriggerBody = zEnvironmentTriggerSetting
-
-export const zConsoleAccessServiceUpdateEnvironmentTriggerPath = z.object({
-  app_id: z.string(),
-  environment_id: z.string(),
-})
-
-/**
- * OK
- */
-export const zConsoleAccessServiceUpdateEnvironmentTriggerResponse = zEnvironmentTriggerSetting
 
 export const zConsoleAccessServiceListTriggerLogsPath = z.object({
   app_id: z.string(),

@@ -23,12 +23,10 @@ function EnvironmentTriggerItem({
   environmentName,
   canManageAccessPoint,
   paused = false,
-  environmentEnabled,
   trigger,
   triggerPlugins,
 }: EnvironmentProps & {
   paused?: boolean
-  environmentEnabled: boolean
   trigger: EnvironmentTrigger
   triggerPlugins: TriggerWithProvider[]
 }) {
@@ -51,7 +49,6 @@ function EnvironmentTriggerItem({
       webhookUrl={trigger.webhook_url || undefined}
       environmentName={environmentName}
       enabled={status === 'enabled'}
-      inactive={!environmentEnabled}
       paused={paused}
       canManageAccessPoint={canManageAccessPoint}
       triggerPlugins={triggerPlugins}
@@ -73,38 +70,17 @@ export function EnvironmentTriggerCard({
   highlighted,
   paused = false,
 }: EnvironmentProps & { highlighted?: boolean; paused?: boolean }) {
-  const { t } = useTranslation(['deployments', 'navigation', 'common'])
+  const { t } = useTranslation(['deployments', 'navigation'])
   const access = consoleQuery.enterprise.appDeploy.accessService
   const input = { params: { app_id: appId, environment_id: environmentId } }
   const triggersQuery = useQuery(access.listEnvironmentTriggers.queryOptions({ input }))
-  const updateMutation = useMutation(
-    access.updateEnvironmentTrigger.mutationOptions({
-      meta: { errorMessage: t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }) },
-      scope: { id: `environment-trigger:${appId}:${environmentId}` },
-    }),
-  )
   const { data: triggerPlugins = [] } = useQuery(allTriggerPluginsQueryOptions())
   const triggers = triggersQuery.data?.data ?? []
   const loading = triggersQuery.isPending
-  const unavailable = triggersQuery.isError
-  const active = !loading && !unavailable
-  const pendingEnabled = updateMutation.variables?.body.enabled
-  const enabled =
-    updateMutation.isPending && pendingEnabled !== undefined
-      ? pendingEnabled
-      : Boolean(triggersQuery.data?.enabled)
-  const enabledCount = enabled
-    ? triggers.filter((trigger) => trigger.status === 'enabled').length
-    : 0
-  const status = loading
-    ? 'loading'
-    : unavailable
-      ? 'unavailable'
-      : !enabled
-        ? 'disabled'
-        : paused
-          ? 'paused'
-          : 'inService'
+  const active = triggersQuery.isSuccess && triggers.length > 0
+  const enabledCount = triggers.filter((trigger) => trigger.status === 'enabled').length
+  const showPaused = active && paused && enabledCount > 0
+  const status = loading ? 'loading' : !active ? 'unavailable' : showPaused ? 'paused' : 'inService'
   const statusLabel = useAccessPointStatusLabel(status)
 
   return (
@@ -115,16 +91,7 @@ export function EnvironmentTriggerCard({
       status={status}
       statusLabel={statusLabel}
       highlighted={highlighted}
-      switchDisabled={!canManageAccessPoint}
-      switchLoading={updateMutation.isPending}
-      onEnabledChange={
-        active
-          ? (nextEnabled) => {
-              if (canManageAccessPoint)
-                updateMutation.mutate({ ...input, body: { enabled: nextEnabled } })
-            }
-          : undefined
-      }
+      showStatus={!active || showPaused}
     >
       <TriggerAccessPointList
         loading={loading}
@@ -139,7 +106,6 @@ export function EnvironmentTriggerCard({
             environmentId={environmentId}
             environmentName={environmentName}
             canManageAccessPoint={canManageAccessPoint}
-            environmentEnabled={enabled}
             paused={paused}
             trigger={trigger}
             triggerPlugins={triggerPlugins}

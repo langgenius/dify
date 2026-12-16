@@ -88,17 +88,6 @@ export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies[
               invalidateQueryKeys(client, deploymentKeys(params)),
           },
         },
-        updateEnvironmentTrigger: {
-          mutationOptions: {
-            onSuccess: (_updated, { params }, _result, { client }) =>
-              invalidateQueryKeys(client, [
-                ...deploymentKeys(params),
-                consoleQuery.enterprise.appDeploy.accessService.listEnvironmentTriggers.queryKey({
-                  input: { params },
-                }),
-              ]),
-          },
-        },
         updateEnvironmentTriggerNode: {
           mutationOptions: {
             onSuccess: (_updated, { params }, _result, { client }) =>

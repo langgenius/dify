@@ -744,10 +744,6 @@ export type EnvironmentTriggerNodeUpdate = {
   status?: string
 }
 
-export type EnvironmentTriggerSetting = {
-  enabled: boolean
-}
-
 export type EnvironmentVariableGroup = {
   from_app?: WorkflowReference
   from_workflow_as_tool?: WorkflowAsToolSource
@@ -1038,7 +1034,6 @@ export type ListEnvironmentDeploymentsResponse = {
 
 export type ListEnvironmentTriggersResponse = {
   data: Array<EnvironmentTrigger>
-  enabled: boolean
 }
 
 export type ListEnvironmentsResponse = {
@@ -1776,40 +1771,6 @@ export type ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponses = {
 
 export type ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponse =
   ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponses[keyof ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponses]
-
-export type ConsoleAccessServiceGetEnvironmentTriggerData = {
-  body?: never
-  path: {
-    app_id: string
-    environment_id: string
-  }
-  query?: never
-  url: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger'
-}
-
-export type ConsoleAccessServiceGetEnvironmentTriggerResponses = {
-  200: EnvironmentTriggerSetting
-}
-
-export type ConsoleAccessServiceGetEnvironmentTriggerResponse =
-  ConsoleAccessServiceGetEnvironmentTriggerResponses[keyof ConsoleAccessServiceGetEnvironmentTriggerResponses]
-
-export type ConsoleAccessServiceUpdateEnvironmentTriggerData = {
-  body: EnvironmentTriggerSetting
-  path: {
-    app_id: string
-    environment_id: string
-  }
-  query?: never
-  url: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger'
-}
-
-export type ConsoleAccessServiceUpdateEnvironmentTriggerResponses = {
-  200: EnvironmentTriggerSetting
-}
-
-export type ConsoleAccessServiceUpdateEnvironmentTriggerResponse =
-  ConsoleAccessServiceUpdateEnvironmentTriggerResponses[keyof ConsoleAccessServiceUpdateEnvironmentTriggerResponses]
 
 export type ConsoleAccessServiceListTriggerLogsData = {
   body?: never
