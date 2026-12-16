@@ -1429,7 +1429,7 @@ class _FeishuLarkDynamicCardMessaging(IMDynamicCardMessaging):
 
 
 class _FeishuLarkWebhookHandler(IMWebhookHandler):
-    """Concurrent webhook boundary honoring optional provider authentication."""
+    """Concurrent Webhook boundary enforcing configured provider authentication."""
 
     def __init__(
         self,
@@ -1441,13 +1441,17 @@ class _FeishuLarkWebhookHandler(IMWebhookHandler):
         self._gateway = gateway
         self._verification_token = credentials.verification_token
         self._encrypt_key = credentials.encrypt_key
+        self._has_blank_authentication = credentials.has_blank_webhook_authentication
         self._provider = provider
         self._consumer = consumer
 
     @override
     def handle(self, request: WebhookRequest) -> WebhookResponse:
+        """Authenticate provider POSTs; reject blank configured secrets before processing."""
         if request.method != "POST":
             return _webhook_response(405, {"code": 1})
+        if self._has_blank_authentication:
+            return _webhook_response(401, {"code": 1})
         decoded_request = self._decode_request(request)
         if decoded_request is None:
             return _webhook_response(401, {"code": 1})
@@ -1504,10 +1508,16 @@ class _FeishuLarkWebhookHandler(IMWebhookHandler):
         # Authentication must parse Provider JSON for challenge, token, signature,
         # and tenant checks. The separate native string is never reconstructed;
         # it is persisted exactly so only the codec normalizes card callback facts.
+        signature_headers_present = _has_webhook_signature_headers(request)
+        if self._encrypt_key is not None and signature_headers_present:
+            if _valid_webhook_signature(request, self._encrypt_key) is None:
+                return None
         try:
             outer = _decode_json_object(request.body)
             encrypted = outer.get("encrypt")
             if encrypted is None:
+                if self._encrypt_key is not None:
+                    return None
                 native_payload = request.body.decode()
                 decoded = outer
             else:
@@ -1519,23 +1529,26 @@ class _FeishuLarkWebhookHandler(IMWebhookHandler):
                 decoded = _decode_json_object(plaintext)
         except ValueError:
             return None
-        # The official SDK authenticates URL verification with the body token and requires signatures only for events.
+        # The official SDK authenticates URL verification with decryption and/or body token,
+        # and requires request signatures for business events.
         if decoded.get("type") == "url_verification":
             return decoded, encrypted is not None, native_payload
-        if self._encrypt_key is not None:
-            if _valid_webhook_signature(request, self._encrypt_key) is None:
-                return None
+        if self._encrypt_key is not None and not signature_headers_present:
+            return None
         return decoded, encrypted is not None, native_payload
 
     def _verification_token_matches(self, token: str | None) -> bool:
         return self._verification_token is None or (
-            token is not None and hmac.compare_digest(token, self._verification_token)
+            token is not None and hmac.compare_digest(token.encode(), self._verification_token.encode())
         )
 
     def _challenge_matches_configuration(self, token: str | None, *, decrypted: bool) -> bool:
+        """Require decryption when encrypt_key is configured and token match when verification_token is configured."""
+        if self._encrypt_key is not None and not decrypted:
+            return False
         if self._verification_token is None:
             return decrypted or self._encrypt_key is None
-        return token is not None and hmac.compare_digest(token, self._verification_token)
+        return self._verification_token_matches(token)
 
 
 class _FeishuLarkEventStream:
@@ -1860,6 +1873,14 @@ def _query_tenant_id(gateway: _SDKGateway) -> str:
     return response.data.tenant.tenant_key
 
 
+def _has_webhook_signature_headers(request: WebhookRequest) -> bool:
+    return bool(
+        _header_values(request.headers, "x-lark-request-timestamp")
+        or _header_values(request.headers, "x-lark-request-nonce")
+        or _header_values(request.headers, "x-lark-signature")
+    )
+
+
 def _valid_webhook_signature(request: WebhookRequest, encrypt_key: str) -> bytes | None:
     timestamps = _header_values(request.headers, "x-lark-request-timestamp")
     nonces = _header_values(request.headers, "x-lark-request-nonce")
@@ -1871,7 +1892,7 @@ def _valid_webhook_signature(request: WebhookRequest, encrypt_key: str) -> bytes
     # cannot produce multiple claims for the same authenticated signature material.
     signed = timestamps[0].encode() + nonces[0].encode() + encrypt_key.encode() + request.body
     digest = hashlib.sha256(signed).digest()
-    if not hmac.compare_digest(signatures[0], digest.hex()):
+    if not hmac.compare_digest(signatures[0].encode(), digest.hex().encode()):
         return None
     return digest
 
