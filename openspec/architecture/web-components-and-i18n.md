@@ -1,351 +1,343 @@
-# Web components, accessibility and i18n
+# Web components, accessibility and internationalisation
 
-Scope: React components in `web/` and `packages/dify-ui/` — dialogs and confirmations, focus and
-keyboard behaviour, component structure, translations in `web/i18n/locales/`, and what the bundle
-ships.
-
-Read with `web/AGENTS.md`, the Dify UI contracts it links (`packages/dify-ui/docs/overlays.md`,
-`packages/dify-ui/docs/forms.md`, `packages/dify-ui/docs/accessible-names-and-descriptions.md`),
-`web/docs/landmarks.md` and `web/docs/responsive-layout.md`. Data and cache rules are in
-[web-data-and-state.md](web-data-and-state.md).
+Apply these rules when designing reusable controls, forms, overlays and rendering pipelines.
 
 ## Rules
 
-### DIFY-UI-01 — Ask before an action that destroys or overwrites, and say what is lost
-
-**Rule.** Every entry point of an action that deletes, overwrites user edits or removes content
-from use MUST confirm first; the confirmation names the object in the user's terms and states the
-consequence. All entry points of the same action (row menu, bulk toolbar, detail page) share one
-confirmation component. The destructive choice is never the highlighted default when a
-non-destructive alternative exists. A confirmation is asked only when there is something to
-lose, and a consent screen shows a subject the person can recognise (a name, the resources, the
-site it returns to) instead of a technical value such as a random port; a name a client gives
-itself is a hint, never an identity check.
-
-**Why.** One click silently discards work the user just did; a dialog that leads with the
-destructive option steers people into it; a confirmation for a harmless action, or one that shows
-"localhost:52159", trains people to approve without reading.
-
-**Evidence.**
-
-- `6e049b1ad51` feat(tidy): adopt one side of a conflict by patching the other document's indexed
-  passage — "every reindex entry point (row menu, bulk toolbar, document page) now asks first and
-  says so".
-- `8de0ea2a52f` feat(tidy): review conflicts per document pair and stop defaulting to disabling a
-  document — "neither is the highlighted default".
-- `530d8300cfd` fix(web): unify Agent, App, and Knowledge deletion confirmations (#44618).
-- `290590c5a36` fix: only confirm clearing nonempty workflow drafts (#45028);
-  `c497e930a6b` fix(workflow): confirm before saving an empty canvas (#43668).
-- `f09e5683102` fix(knowledge-agent): name the agent instead of a loopback port on the consent
-  page.
-
-**Test case.** `web/features/new-rag/documents/__tests__/reindex-confirm-dialog.spec.tsx` › "warns
-that the source file overwrites chunk edits and reindexes only once confirmed";
-`web/app/components/workflow-app/hooks/__tests__/use-nodes-sync-draft.spec.ts` › "requires
-confirmation again when clearing the draft failed to save";
-`web/features/new-rag/agent-access/__tests__/authorize-page.spec.tsx` › "names the agent instead
-of a loopback port, and the site for a hosted agent".
-
-### DIFY-UI-02 — A confirmation acts once, stays while its request runs, and keeps its own failure
-
-**Rule.** A confirm, consent or submit control MUST NOT be able to submit twice: it is disabled
-from the first press until the dialog has closed or the page has been left. While the request is
-pending the dialog holds focus and cannot be dismissed. If the request fails, the dialog stays
-open with its input intact, shows the failure inside itself and can be retried; the failure MUST
-NOT surface on the page behind, nor later if the dialog was cancelled meanwhile. A confirmation
-is shown only while its action can be started and is dropped — not re-shown later — when the
-action becomes unavailable.
-
-**Why.** Pressing Confirm again while the dialog animates out starts a second deletion, rotation
-or rebuild; a dialog that closes on failure prints the error away from the control that caused
-it and loses what the user typed.
-
-**Evidence.**
-
-- `56b627899eb` fix(knowledge-fs): address low-severity review findings — "the bulk and detail
-  confirmations close when the action becomes unavailable and cannot be confirmed twice";
-  `aeb882288dd` — "consent cannot be submitted twice", "A failed dialog action no longer
-  reappears on the page".
-- `47527178f97` fix(web): prevent duplicate MCP URL rotations (#46877).
-- `899a43525d3` fix(web): keep credential deletion confirmation open while pending (#46872);
-  `0bb92431e8c` fix(web): keep WebApp regenerate confirmation open during pending requests and
-  failures (#47622).
-- `131e174ab8e` fix(web): guard plugin uninstall dialog during requests and restore focus (#47626);
-  `ec9cabd6c94` fix(web): protect pending MCP server configuration (#46828).
-
-**Test case.** `web/app/components/app/access-point/__tests__/mcp-card.spec.tsx` › "shows a failed
-rotation and allows retrying the same confirmation";
-`web/app/components/app/access-point/__tests__/web-app-card.spec.tsx` › "keeps the regenerate
-confirmation open on failure and closes after a successful retry";
-`web/features/new-rag/documents/__tests__/reindex-confirm-dialog.browser.spec.tsx` › "starts one
-reindex when confirm is pressed again while the dialog closes";
-`web/features/new-rag/tidy/__tests__/page.spec.tsx` › "leaves a failure of a cancelled
-confirmation in the dialog, not on the page".
-
-### DIFY-UI-03 — A closing dialog keeps showing what it showed
-
-**Rule.** The request a dialog renders MUST outlive `open=false` until the closing transition has
-finished: keep the request in state and toggle `open` separately, key the content by an opening
-counter so each opening starts fresh, and reset mutation state when the dialog session ends, not
-on the `open` flag. Do not render `{open && <Content/>}`, clear the request in the close handler,
-or keep an overlay permanently open and mount/unmount it instead.
-
-**Why.** Clearing on close empties the popup while it is still animating out: title and body
-vanish or switch variant for a few frames, focus cannot return to the trigger, and a pending
-mutation's state leaks into the next opening.
-
-**Evidence.**
-
-- `5f16a632706` fix(web): align dialog mutation cleanup with session lifetime (#44623);
-  `09ec59c7b80` fix(web): align dialog lifecycles across accounts, knowledge, apps, skills, and
-  workflows (#46487); `cfe6367531f` fix(web): preserve tool deletion confirmation lifecycle
-  (#46848); `68d0cffd004` fix(web): preserve permission set deletion confirmation (#46903).
-- `b4ec32a0083` fix(web): eliminate always-open overlay suppressions across Base UI dialogs and
-  drawers (#47667).
-- `aeb882288dd` — `web/features/new-rag/tidy/confirmation.ts` ("The request stays after the dialog
-  closes: the popup is still on screen while it animates out").
-- `packages/dify-ui/docs/overlays.md`.
-
-**Test case.** Lint rule `dify/no-always-open-overlay` (`packages/tooling/lint.config.ts`,
-`error`); `web/features/new-rag/tidy/__tests__/page.browser.spec.tsx` › "keeps showing what was
-asked while the dialog animates out";
-`web/app/components/tools/provider/__tests__/delete-confirmation.browser.spec.tsx`.
-
-### DIFY-UI-04 — Return focus to where the user was, or to the nearest thing that still exists
-
-**Rule.** When a dialog or menu closes, focus returns to its trigger. When the action removed the
-trigger (the deleted row, the handled card), focus MUST be sent explicitly to a stable neighbour
-— the next row, the list container, the create button when the list is now empty — never left on
-`<body>`. The focus move does not wait for a list refetch. A control keeps focus while its own
-content updates (clearing a value, typing in a search box).
-
-**Why.** After each action keyboard and screen-reader users are thrown to the top of the document
-and have to find their place again.
-
-**Evidence.**
-
-- `12ab116fffd` fix(web): preserve focus and align deletion dialog lifecycles (#44743).
-- `6ec4738a73c` fix(web): restore row focus after deleting resource access tokens (#46908);
-  `fd8d0440424` fix(web): restore list focus after deleting an IP policy (#46819);
-  `c213c714723` fix(web): return IP policy dialog focus without waiting for the list (#46816).
-- `07152b0383d` fix: retain model selector focus after clearing defaults (#44399);
-  `4fdf900f2a0` fix(web): keep marketplace catalog focus when the header slot hides on resize
-  (#47097).
-- `e1c2a42e0d3` introduced batched prompt edits (#48581). A pending edit could move focus
-  from the variable search field to the page while the user was typing.
-
-**Test case.**
-`web/app/components/header/account-setting/resource-access-token-page/__tests__/delete-token.browser.spec.tsx`
-› "returns focus to the opener on cancel and to the next row on successful deletion";
-`web/features/new-rag/list/__tests__/delete-knowledge-space.browser.spec.tsx` › "returns focus to
-the menu button on cancellation";
-`web/features/new-rag/tidy/__tests__/page.browser.spec.tsx` › "keeps focus on the review queue
-after processing removes the evidence button".
-
-### DIFY-UI-05 — A dialog holding a draft does not close on a backdrop press, and submits as a form
-
-**Rule.** A dialog in which the user types MUST set `disablePointerDismissal`; it closes through
-Cancel, Escape or a successful submit. Save and submit flows live in a real form (Dify UI `Form`
-or a native `<form>`) with visible labels, accessible errors at the field and a primary button of
-`type="submit"`. Client-side validation is shown at the field, never in a toast.
-
-**Why.** A stray click outside the dialog discards a half-written draft, and Enter in a field
-does nothing because the button is a click handler outside a form.
-
-**Evidence.**
-
-- `web/AGENTS.md` › Package Contracts ("Give save and submit flows a real form boundary with
-  visible labels and accessible errors"); `packages/dify-ui/docs/forms.md`.
-- `f1b8e7f08bd` fix(web): keep draft dialogs open on backdrop press (#46778).
-- `a6a6c03f854` fix(web): standardize the invitation account setup form (#46730).
-
-**Test case.** Gap: Given a dialog with typed text, When the backdrop is pressed, Then the dialog
-stays open with the text — a browser spec per draft dialog, or a lint rule that requires
-`disablePointerDismissal` on a `Dialog` that contains a form.
-
-### DIFY-UI-06 — Split a component by responsibility; the opener owns its dialog
-
-**Rule.** A route or page component composes; it does not fetch, group, decide and render in one
-file. Split into data hooks (one per surface), pure logic modules, registries, one component per
-item type and one dialog component per variant. A file that needs a second responsibility is
-split in the change that adds it. A dialog is owned by the feature (or the list) that opens it,
-not registered in a global provider, and a list mounts one dialog for the selected item rather
-than a dialog and its mutation per row.
-
-**Why.** In a page-sized file, state, requests and markup cannot be reviewed separately — that is
-where a stale selection, an error on the wrong surface and a per-page grouping bug hid. A dialog
-per row multiplies mounted mutations and makes focus return impossible to reason about.
-
-**Evidence.**
-
-- `aeb882288dd` — a page of about 800 lines "is split into data hooks, a settings card, the …
-  lists and one dialog per variant"; `56b627899eb` — an 861-line cards file "is split by card
-  type"; "A document row mounts its reindex confirmation only when asked".
-- `ca8578aca64` refactor(web): move dialog ownership to the features that open them (#46454);
-  `2c31d9709a5` refactor(web): own list item dialogs at the list (#47100).
-- `.agents/skills/how-to-write-component/SKILL.md`.
-
-**Test case.** `web/features/new-rag/documents/__tests__/reindex-call-sites.spec.tsx` › "gives a
-row its confirmation, and the action behind it, only once a reindex is asked for". Gap: no size
-guard for components (only browser specs are capped, at 500 lines, by
-`web/scripts/check-browser-spec-policy.ts`).
-
-### DIFY-UI-07 — One typed registry per concept, checked against the contract type
-
-**Rule.** Everything the UI knows about the members of a set (kinds, statuses, sections,
-providers) lives in one registry object declared
-`as const satisfies Record<ContractUnion, Entry>`, where the union comes from the generated
-contract type. Tabs, filters, labels, icons and URL parsers are derived from the registry; no
-`switch` or ad-hoc map over the same values elsewhere.
-
-**Why.** With the values spelled out in several components, a value the API starts returning has
-no label or filter entry and such items cannot be reached. With `satisfies`, a member added to
-the contract does not compile until it has an entry.
-
-**Evidence.**
-
-- `aeb882288dd` — "Kinds and statuses have one typed registry" (`web/features/new-rag/tidy/kinds.ts`);
-  "Agents have one registry" (`web/features/new-rag/agent-access/agents.ts`).
-- `33fe3ac7ac3` — named enums in the generated schema give the registry its key type
-  (DIFY-ARCH-04).
-- `cd452d4752` fix(workflow): collect single-step inputs for Agent V2 (#48399) excluded
-  reserved namespaces from task inputs, but the picker still offered them (#47530).
-  The picker, validation and debug form now share the same exclusions.
-- DIFY-3144 — External Agent help links forced self-hosted guides even when the deployment had
-  its own documentation. Use the shared document resolver and generated product availability
-  in `web/types/doc-paths.ts` when linking to a guide.
-
-**Test case.** `pnpm -C web type-check` (a missing registry entry is a compile error);
-`web/features/new-rag/tidy/__tests__/kinds.spec.ts` › "puts every kind on exactly one tab besides
-the one that shows everything".
-
-### DIFY-UI-08 — Every user-facing string is a translation key present in every locale
-
-**Rule.** No user-visible text, `aria-label` or title is a string literal — product and feature
-names included. A key is added to `web/i18n/locales/en-US/` and, in the same commit, to every
-other supported locale with a localised value in that locale's own terminology, in the namespace
-that owns the surface; `web/i18n/resources.generated.d.ts` is regenerated; removing a key removes
-it everywhere. Backend-rendered templates (emails) exist for every supported language too.
-
-**Why.** A hard-coded name shows English in every language; a key missing in one locale shows the
-key or falls back silently; a locale filled by copying another shows the wrong script or
-terminology.
-
-**Evidence.**
-
-- `web/AGENTS.md` — "When adding or renaming a key, update every supported locale with the correct
-  localized value."
-- `c00770708c1` feat(tidy): call the feature 内容体检 in Chinese and translate its name in other
-  languages — a product name hard-coded in three places.
-- `3065c411754` fix(web): translate the Evaluation copy in every locale (#47147);
-  `3d66c3a25d2` fix(web): use 评测 consistently for Evaluation in Chinese (#47161).
-- `7ae3af472c7` fix(i18n/zh-Hant): use Taiwan terminology and fix Simplified strings (#44175);
-  `32b610710b9` fix(i18n): repair broken tr-TR date formats and glued fragments (#41484).
-- `712f601dff3` fix(api): add zh-Hans account deletion success template (#43504).
-
-**Test case.** `pnpm -C web i18n:check` (`web/scripts/generate-i18n-types.ts --check` and
-`web/scripts/check-i18n.js`); CI "Check generated i18n types"; lint rules
-`dify/require-i18n-namespace` and `dify/require-t-function-namespace`. Gap: no lint rule forbids
-string literals in JSX text or `aria-label`.
-
-### DIFY-UI-09 — Interactive things are real controls built from Dify UI primitives
-
-**Rule.** Anything the user can activate is a `button`, link or a `@langgenius/dify-ui`
-primitive with an accessible name — not a `div` with `onClick`. Menus, popovers, dialogs and
-tooltips use the Dify UI primitive that owns that behaviour; a hand-built look-alike (a popover
-acting as a menu, a wrapper that recreates overlay behaviour, a redundant controlled `open`
-state) is not allowed. Colours come from design tokens so every theme works, and the final
-focusable element keeps a visible focus indicator. Pages keep one `main` landmark from the
-layout.
-
-**Why.** A click-only `div` cannot be reached or operated with a keyboard and is invisible to
-assistive technology; a hand-built menu has no arrow-key navigation or focus return; a hard-coded
-colour is unreadable in dark mode.
-
-**Evidence.**
-
-- `web/AGENTS.md` › Package Contracts; `web/docs/landmarks.md`.
-- `a4047a3880a` feat: connect external A2A agents (#47361) — app links in a popover lacked
-  menu navigation and a modal test drawer blocked interaction with the agent overview.
-- `47b92be2c68` fix(web): drop redundant cursor-pointer and turn click-only divs into buttons
-  (SNP-1321) (#47478).
-- `ac7364bef46` refactor(web): replace fake-menu popovers with Menu and drop redundant open state
-  (#47630); `c42ecb4fc60` fix(web): migrate explanatory info/question tooltips to Infotip (#47633).
-- `e4f5153090f` fix(web): eliminate all jsx-a11y oxlint suppressions (#47670);
-  `c04a9ae2383` fix(web): eliminate hardcoded light-only colors and fix keyboard accessibility
-  (#47603).
-- `518bd238f5d` fix: improve document list accessibility (#42826); `6b8e067e669` fix(web):
-  stabilize IP policy dialog keyboard and focus (#46779).
-
-**Test case.** Lint: `jsx-a11y/click-events-have-key-events`,
-`jsx-a11y/no-static-element-interactions`, `dify/no-redundant-cursor-pointer`
-(`packages/tooling/lint.config.ts`); `.github/workflows/accessibility-e2e.yml`.
-
-### DIFY-UI-10 — Import only what a module exports for others; no cycles, no leaked render values
-
-**Rule.** A symbol is exported only when another file imports it; helpers used in one file stay
-module-private. Modules do not import each other in a cycle and do not re-export through barrel
-files. A component file exports components only. A JSX condition is a boolean expression, not a
-value React would render when falsy-but-not-false (`0`, `''`).
-
-**Why.** Unused exports and cycles fail the dead-code job after review is finished and hide a
-module's real interface; a cycle makes load order decide which value is `undefined`;
-`{value && <X/>}` with a number prints a stray `0`.
-
-**Evidence.**
-
-- `33fe3ac7ac3` — "Web: exports nobody imports are no longer exported; one conditional render no
-  longer risks leaking a value".
-- `fb10acdf221` refactor(web): eliminate circular dependencies in workflow components (#47538);
-  `8414caa4cb9`, `2c1ba703248`, `c47eb0d56ec` — the same for datasets and plugin services, base
-  form components and the prompt editor.
-- `c9380bc12af` refactor(web): clear react/only-export-components and no-barrel-files
-  suppressions (#47671).
-
-**Test case.** `pnpm knip`, `pnpm knip:cycles`, `pnpm knip:production` from the repository root
-(CI "Web and packages dead code check", "Web and packages circular dependency check", "Web dead
-code check production"); lint `no-barrel-files/no-barrel-files` and
-`react/only-export-components`. Gap: no enabled lint rule reports a leaked conditional render of
-a number or string.
-
-### DIFY-UI-11 — Heavy widgets load on demand and are not in the initial bundle
-
-**Rule.** A large dependency used on some screens only (code editor, chart library, per-node
-configuration panels) MUST be loaded lazily behind a skeleton, and MUST NOT be imported
-statically from a module that every route or a public page loads. A change that moves client
-bundle size past the reporting thresholds explains why in the pull request.
-
-**Why.** One static import puts megabytes of editor code into the first load of pages that never
-show an editor, including the public web app.
-
-**Evidence.**
-
-- `b1fbb695b2a` perf(web): lazy-load Monaco CodeEditor to drop it from public initial bundles
-  (#47589); `5f6bb5e6d38` perf(workflow): lazy load node configuration panels (#42970).
-- `web/docs/bundle-size.md`.
-
-**Test case.** `.github/workflows/web-bundle-size.yml` (compares client JS and CSS of the base
-and merge commits and comments past the thresholds);
-`web/app/components/workflow/nodes/__tests__/lazy-panel.spec.tsx`.
-
-### DIFY-UI-12 — One component tree at every width
-
-**Rule.** A responsive surface renders one component tree; CSS decides how it looks at each
-breakpoint. JavaScript reads the width only for behaviour CSS cannot express, through
-`@langgenius/dify-ui/use-media-query` at the Tailwind breakpoints. Do not render a different
-tree per breakpoint, copy the media query into state, or use width as a device check
-(`isMobile`).
-
-**Why.** Crossing a breakpoint — including by zooming — remounts the subtree and drops focus and
-local state; state and screen disagree after the width changes.
-
-**Evidence.**
-
-- `web/docs/responsive-layout.md`.
-- `4fdf900f2a0` fix(web): keep marketplace catalog focus when the header slot hides on resize
-  (#47097) — focus was lost when a breakpoint swapped the element that held it.
-
-**Test case.**
-`web/app/components/plugins/marketplace/home/__tests__/home-catalog-handoff.browser.spec.tsx` ›
-"keeps real catalog links keyboard-operable as the mobile header appears and disappears". Gap: no
-lint rule flags conditional rendering on a media-query hook.
+<a name="dify-ui-01"></a>
+
+### DIFY-UI-01 — Confirm the target and consequences of a destructive action
+
+**Rule.** Every entry point that can destroy data or overwrite edits MUST show the affected
+target and the loss before proceeding. Require an explicit choice. Recheck eligibility and
+impact at submission and on retry. If the target changes, discard the confirmation. If its
+impact changes, ask again.
+
+**Why.** A list can refresh behind a dialog. A row index can point to a different record and
+even a stable identifier can now refer to a revised record.
+
+**Evidence.** [530d8300cfd] shared the confirmation flow across entry points and kept the
+confirmed name stable during deletion.
+
+**Check.** Open a deletion prompt, reorder the list, then remove the target in a second session.
+Confirm that the original prompt cannot delete its replacement.
+
+<a name="dify-ui-02"></a>
+
+### DIFY-UI-02 — Guard submission until the confirmed action settles
+
+**Rule.** Before its first write, the submit handler MUST synchronously mark the operation and
+target as pending. Block dismissal while writing and prevent repeat activation until the dialog
+closes or the request fails. Preserve focus and input while waiting. On failure, display the
+error in the dialog and enable retry for the same target.
+
+**Why.** A second event can arrive before a loading button renders. Closing the dialog can hide
+a failed write or make a pending one appear safe to repeat.
+
+**Evidence.** [47527178f97] checked for an in-flight mutation by operation and target before
+dispatch and allowed retry after failure.
+
+**Check.** Press Enter and click Confirm in the same turn. Delay the response, try Escape, then
+reject the write. Expect one request, intact input and one usable retry.
+
+<a name="dify-ui-03"></a>
+
+### DIFY-UI-03 — Isolate each opening of a dialog through its closing transition
+
+**Rule.** When dismissal begins, a dialog MUST stop accepting actions and retain its displayed
+content until the transition ends. Scope inputs, timers, errors and callbacks to that opening.
+Keep the parent's draft separate. Only the matching opening may consume a late result.
+
+**Why.** Early cleanup blanks a visible dialog. Shared state lets an earlier request close a new
+dialog or leave it showing a stale error.
+
+**Evidence.** [5f16a632706] reset mutation state after dismissal completed while preserving the
+surrounding draft.
+
+**Check.** Close a failed dialog and reopen it for the same record. Finish a delayed lookup from
+the first opening. Verify stable exit content, fresh controls and no change to the second
+opening.
+
+<a name="dify-ui-04"></a>
+
+### DIFY-UI-04 — Hand focus to the next active control when an overlay closes
+
+**Rule.** A modal MUST set initial focus, contain keyboard navigation and restore focus on
+dismissal. Prefer the next overlay, then the original trigger, then a visible neighbour if the
+trigger disappears. If the user moves focus during the transition, leave it there.
+
+**Why.** Removing a focused row can strand keyboard users at the document root. Delayed
+restoration can also pull focus out of a newly opened dialog.
+
+**Evidence.** [12ab116fffd] chose neighbouring controls before removing a row and restored focus
+ahead of a slow refresh.
+
+**Check.** Open a nested picker by keyboard. Escape should close only the picker. Delete the
+launching row, delay refresh and verify that Tab resumes from a visible neighbour.
+
+<a name="dify-ui-05"></a>
+
+### DIFY-UI-05 — Protect drafts and submit through one form handler
+
+**Rule.** Forms MUST send keyboard and button submissions through the same validation and write
+path. Give fields visible labels, associate errors with their inputs and focus the first invalid
+field. Use explicit button types. Protect costly drafts from outside presses and apply the same
+cancellation policy to Escape and Cancel.
+
+**Why.** Independent click and key handlers can bypass validation. An accidental dismissal can
+discard all the work required to correct a single field.
+
+**Evidence.** [908f6ada4e4] restored native form submission from a text field. [f1b8e7f08bd]
+protected drafts from backdrop presses.
+
+**Check.** Click outside a partially completed form, then press Enter with an invalid field.
+Expect the draft to survive and no write. Correct the field and verify one submission from
+either input method.
+
+<a name="dify-ui-06"></a>
+
+### DIFY-UI-06 — Give each dialog one owner that survives the handoff
+
+**Rule.** Components MUST separate data access, decisions and presentation. Keep a shared dialog
+with the nearest component that survives the trigger's dismissal and owns the selection. A list
+should mount one dialog for its selected item. End the session when the owner or target changes.
+
+**Why.** A menu disappears as soon as an item is chosen. Rendering its dialog in a portal
+changes its place in the document but leaves its lifetime tied to the menu.
+
+**Evidence.** [2c31d9709a5] moved item dialogs and their operations from individual rows to the
+list.
+
+**Check.** Open the dialog from a row menu, close the menu and reorder the rows. Verify one
+usable dialog, the original target and a single invocation of its action.
+
+<a name="dify-ui-07"></a>
+
+### DIFY-UI-07 — Derive choices and their saved types from one contract
+
+**Rule.** For a closed set of values, the UI MUST derive labels, filters and parsers from one
+registry checked for completeness against the contract. For dynamic schemas, resolve the full
+field path once and use that type for both selection and submission. Treat unknown types
+explicitly.
+
+**Why.** A new value can appear in data yet be unreachable through filters. A picker can show a
+nested number correctly while saving its enclosing object type.
+
+**Evidence.** [d80a16f715c] checked registry coverage against contract types. [38fa9027c34]
+carried the selected child's type through to storage.
+
+**Check.** Extend the contract without updating the registry and expect a build failure. Select
+an array inside a nested object, save and reload. Verify its full path, element type and nesting
+depth.
+
+<a name="dify-ui-08"></a>
+
+### DIFY-UI-08 — Localise complete messages and preserve their parameters
+
+**Rule.** All user-facing copy, including accessible names, MUST use translation keys available
+in every supported locale. Give translators complete sentences and numeric quantities for plural
+selection. Preserve the names and counts of placeholders and markup while allowing reordering.
+Keep stored values independent of labels.
+
+**Why.** Matching key sets can hide a dropped value, a broken link or an untranslated fallback.
+Using translated text as an identifier makes a language change alter the selection.
+
+**Evidence.** [ee0efe0bdba] extended catalogue checks to detect missing, invented and renamed
+placeholders and mismatched tags.
+
+**Check.** Remove one placeholder while keeping the key. Expect validation to fail. Switch
+languages with a selection and a quantity visible. Verify the plural form, accessible name and
+unchanged submitted value.
+
+<a name="dify-ui-09"></a>
+
+### DIFY-UI-09 — Use semantic controls with visible focus and accurate names
+
+**Rule.** Use links for navigation, buttons for actions and shared accessible controls for
+compound interactions. Each control MUST expose its role, name and current state, support its
+standard keys and show focus in each theme. Keep independent actions separate and make hover
+actions reachable without a pointer.
+
+**Why.** A clickable region can look interactive while remaining unreachable by keyboard. A
+mismatched accessible name makes a visible action hard to invoke by voice.
+
+**Evidence.** [30ca836e030] replaced a custom toggle with a button exposing expansion state.
+[be57462a401] preserved visible labels in accessible names.
+
+**Check.** Navigate by Tab and activate a disclosure with Enter and Space separately. Verify
+visible focus, an accessible name containing the label and an expanded state matching the panel.
+
+<a name="dify-ui-10"></a>
+
+### DIFY-UI-10 — Keep shared components behind narrow public interfaces
+
+**Rule.** Consumers MUST use public module entry points. Keep shared components independent of
+their callers by passing data and callbacks explicitly. Place shared types and contexts in
+modules both sides can import without a cycle. Preserve value constraints, events and references
+through wrappers.
+
+**Why.** A component that imports its consumer can load an entire screen or read a partially
+initialised export. A wrapper that widens a type can quietly admit impossible options.
+
+**Evidence.** [2c1ba703248] broke a form dependency cycle by extracting shared contexts and
+importing fields directly within the module.
+
+**Check.** Import a shared control in an isolated host. Check for dependency cycles, verify it
+works without a particular screen's providers and confirm an invalid option fails type checking.
+
+<a name="dify-ui-11"></a>
+
+### DIFY-UI-11 — Load expensive optional components on demand
+
+**Rule.** A large component needed only after interaction MUST stay outside the initial
+dependency graph. Keep shared constants independent of its renderer. Limit loading and failure
+handling to the deferred region, leave surrounding controls usable and render the latest inputs
+when loading finishes.
+
+**Why.** A single static import through a helper can pull an entire editor into every page.
+Deferring the whole dialog can make even its close control depend on the network.
+
+**Evidence.** [b1fbb695b2a] deferred the editor module and showed a local placeholder while it
+loaded.
+
+**Check.** Inspect a cold load for the deferred module. Open the component on a slow connection,
+change an input and verify the latest value appears. Fail the import and verify the surrounding
+form keeps its draft.
+
+<a name="dify-ui-12"></a>
+
+### DIFY-UI-12 — Preserve interaction state across layout and direction changes
+
+**Rule.** Responsive layouts MUST preserve focus, drafts and active operations across
+breakpoints. Prefer one component tree with layout changes in CSS. Transfer focus explicitly
+when a control must move. Base spacing, popup placement and navigation on the effective reading
+direction. Keep overflow local to the content that needs it.
+
+**Why.** Zooming can cross a breakpoint, discard a draft or restart work. Mirroring only the
+visuals can reverse the apparent meaning of a key or gesture.
+
+**Evidence.** [4fdf900f2a0] restored keyboard focus across a header change on resize.
+[53c998abd7b] aligned keyboard navigation and detached popups with reading direction.
+
+**Check.** With focus in a populated form, zoom across a breakpoint and switch direction. Verify
+draft continuity, logical arrow movement and access to all controls without horizontal page
+scrolling.
+
+<a name="dify-ui-13"></a>
+
+### DIFY-UI-13 — Give focused controls priority over global shortcuts
+
+**Rule.** Shortcuts MUST respect events handled by the active control, native clipboard commands
+and input method composition. Suspend background shortcuts while a modal owns the keyboard.
+Commit the full field value after composition ends. Suppress browser defaults only for events
+the control handles.
+
+**Why.** Enter can accept a candidate and submit an unfinished form in the same keystroke. The
+composition event can contain only the newest fragment of a longer edit.
+
+**Evidence.** [b30bbb5b2f5] guarded Enter during composition. [9b360592920] read the full input
+value when composition ended.
+
+**Check.** Compose text in the middle of an existing value and press Enter to accept a
+candidate. Verify both surrounding fragments survive, focus remains in the field and no
+submission occurs.
+
+<a name="dify-ui-14"></a>
+
+### DIFY-UI-14 — Release browser resources with the owner that acquired them
+
+**Rule.** Each owner MUST retain the exact targets and handles for its listeners, timers,
+observers and allocated resources. Release each resource on replacement, cancellation and
+unmount. Cancel queued work or make it harmless. Recheck ownership after asynchronous setup and
+release only the current consumer's share of a shared resource.
+
+**Why.** Detaching a listener leaves previously scheduled callbacks alive. Cleanup through a
+mutable reference can disconnect the replacement while leaking the original.
+
+**Evidence.** [8ff51a58fde] removed a document listener on teardown. [557aa82dfc4] cancelled
+pending measurements before disposal.
+
+**Check.** Begin a drag, queue a resize, replace the component and flush timers. Verify the old
+instance receives no calls and a second instance still responds exactly once.
+
+<a name="dify-ui-15"></a>
+
+### DIFY-UI-15 — Hydrate from the same inputs used for server rendering
+
+**Rule.** The initial client render MUST reproduce server markup, including accessible names.
+Pass request-derived inputs through hydration and isolate mutable state per request. For
+browser-only values, render the same local fallback on both sides until the client can read
+them.
+
+**Why.** A mismatch can replace an entire subtree even when its final text looks right. A
+page-wide fallback hides controls that could already be used.
+
+**Evidence.** [1d2cc1e475b] delayed reading stored time until hydration. [1dfa8733a51] kept
+server-rendered navigation visible while client content loaded.
+
+**Check.** Save a reference to a server-rendered control. Hydrate with a different browser
+preference and delay a child's data. Verify the original control survives, the child updates and
+no hydration error occurs.
+
+<a name="dify-ui-16"></a>
+
+### DIFY-UI-16 — Limit frequent updates to the components that consume them
+
+**Rule.** Each consumer MUST subscribe to the smallest set of values that determines its output
+and behaviour. Preserve reference identity while those inputs are unchanged. Include status and
+callbacks in equality decisions. Separate rapid updates from stable configuration and combine
+repeated layout measurements within a frame.
+
+**Why.** A fresh object on every read can invalidate every row on every tick. Ignoring a changed
+callback can leave a control executing an obsolete action.
+
+**Evidence.** [b70a0688a55] narrowed subscriptions during streaming and measured renders of
+unchanged rows.
+
+**Check.** Stream updates into one row of a long list. Verify unchanged rows skip rendering as
+the active row advances. Replace a callback without changing the row text and invoke the new
+action.
+
+<a name="dify-ui-17"></a>
+
+### DIFY-UI-17 — Preserve literal text through parsing, rendering and copying
+
+**Rule.** Each transformation MUST operate only on the syntax it owns. Decode once, preserve
+literal regions by source range or parsed node and keep provisional display repairs separate
+from saved content. Never reserve a placeholder that could occur in the input.
+
+**Why.** Text restored through a replacement string can be interpreted as instructions a second
+time. The displayed example then differs from the source the author supplied.
+
+**Evidence.** [af5d6ca27db] protected code blocks during formatting. [86179beaa55] addressed a
+second transformation of dollar signs during restoration.
+
+**Check.** Place `$&`, a backslash and an empty line inside a fenced example. Split the input at
+each delimiter. Compare the rendered code, clipboard text and saved source with the original
+literals.
+
+[530d8300cfd]: https://github.com/langgenius/dify/commit/530d8300cfdfeca610a6288a4db04025ad921887 '2026-10-23'
+[47527178f97]: https://github.com/langgenius/dify/commit/47527178f97b7a4b8950506fec4589bb6a53e017 '2026-11-21'
+[5f16a632706]: https://github.com/langgenius/dify/commit/5f16a632706e1e3e3fdbf3e119a7591518fd9d9f '2026-10-23'
+[12ab116fffd]: https://github.com/langgenius/dify/commit/12ab116fffd4706c20eb618d706cc71e094b519e '2026-10-25'
+[908f6ada4e4]: https://github.com/langgenius/dify/commit/908f6ada4e4629fc02bc1a699f74c42a69a57ec4 '2026-08-10'
+[f1b8e7f08bd]: https://github.com/langgenius/dify/commit/f1b8e7f08bd2b7bf5da213df7deca590d66a58d4 '2026-11-19'
+[2c31d9709a5]: https://github.com/langgenius/dify/commit/2c31d9709a5a32cf1393ba5c13df606ad7821659 '2026-11-24'
+[d80a16f715c]: https://github.com/langgenius/dify/commit/d80a16f715c91d0dbeee21fa2c280fcd2a8c726b '2026-11-27'
+[38fa9027c34]: https://github.com/langgenius/dify/commit/38fa9027c34a91a6ca539005c3ff4f0b2c72a7fb '2026-12-11'
+[ee0efe0bdba]: https://github.com/langgenius/dify/commit/ee0efe0bdbad3e43c02b83fdd4b0b2989ae3fbe3 '2026-09-21'
+[30ca836e030]: https://github.com/langgenius/dify/commit/30ca836e03067f09afe5c041265472c9d35e8c5b '2026-08-10'
+[be57462a401]: https://github.com/langgenius/dify/commit/be57462a4011dee4a887e3a8ef164542abcff01a '2026-10-30'
+[2c1ba703248]: https://github.com/langgenius/dify/commit/2c1ba703248a7d3f1dfcb7ecb8f3b7c914c30523 '2026-12-01'
+[b1fbb695b2a]: https://github.com/langgenius/dify/commit/b1fbb695b2ad9a2e8ead82e4f5481659e9006f44 '2026-12-02'
+[4fdf900f2a0]: https://github.com/langgenius/dify/commit/4fdf900f2a06fd38b5153a5bc00448d1a173134c '2026-11-25'
+[53c998abd7b]: https://github.com/langgenius/dify/commit/53c998abd7b0443a3dbf712afdff1dc56869284c '2026-10-23'
+[b30bbb5b2f5]: https://github.com/langgenius/dify/commit/b30bbb5b2f53950fe3c5c63976b48cd7c2e5e52d '2026-11-15'
+[9b360592920]: https://github.com/langgenius/dify/commit/9b360592920a69c1da8201be94211110ffa1e3de '2025-09-24'
+[8ff51a58fde]: https://github.com/langgenius/dify/commit/8ff51a58fdec84c89d18261d22a8c6d724ec8ec6 '2026-02-27'
+[557aa82dfc4]: https://github.com/langgenius/dify/commit/557aa82dfc4186f54485e063a4ac892855bcca46 '2026-11-18'
+[1d2cc1e475b]: https://github.com/langgenius/dify/commit/1d2cc1e475bb9b132bb95fbda1864f16947e9a53 '2026-06-25'
+[1dfa8733a51]: https://github.com/langgenius/dify/commit/1dfa8733a51cac578424906e2ba0cebb4c1cf0e9 '2026-09-21'
+[b70a0688a55]: https://github.com/langgenius/dify/commit/b70a0688a559f9711f2a4468634ad80adab5062f '2026-12-02'
+[af5d6ca27db]: https://github.com/langgenius/dify/commit/af5d6ca27db2eb1a2f2d4c993dd02da6dc003130 '2025-03-25'
+[86179beaa55]: https://github.com/langgenius/dify/commit/86179beaa554e62e1ca9550c0f65cb432e641ec4 '2025-07-02'

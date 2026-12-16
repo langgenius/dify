@@ -1,231 +1,260 @@
 # External services and contracts
 
-Scope: every boundary where this repository talks to something it does not own or that is
-consumed by something else — other services (billing, the plugin daemon, enterprise, knowledge
-and agent backends, model providers, MCP servers), the HTTP APIs the backend publishes, and the
-generated clients and schemas that describe them.
-
-Read with `api/controllers/API_SCHEMA_GUIDE.md`, the "Billing And SaaS Calls" section of
-`api/AGENTS.md` and `web/AGENTS.md` › Package Contracts. Security of outbound requests is
-DIFY-SEC-08.
+Use these rules when calling another service, publishing an interface or transferring data.
 
 ## Rules
 
-### DIFY-EXT-01 — Reach another service only through a typed, registered operation
+<a name="dify-ext-01"></a>
 
-**Rule.** A call to another service MUST go through that service's one client module, as a typed
-function per operation that is listed in a reviewed registry (an allow-list of operations with
-method, path, permission and size limits, or a client generated from the service's OpenAPI
-snapshot). A new upstream endpoint is added by registering the operation and regenerating or
-extending the client. Code MUST NOT forward a caller-supplied path, method or body to another
-service, hand-write a URL or response type outside the client module, or read the service's URL
-and secret settings elsewhere. An operation that is declared but not executable fails before any
-credential is issued or I/O happens.
+### DIFY-EXT-01 — Route calls through a typed client with explicit operations
 
-**Why.** A raw pass-through lets a console user reach upstream endpoints nobody reviewed, with a
-credential minted for them; a hand-written call has no permission mapping, no size limit, no
-contract check and breaks silently when the upstream changes.
+**Rule.** Each integration MUST define its supported operations in one client. Declare the
+method, request and response types, permissions, effects and limits for each operation. Bind
+the destination and credentials together. Use that binding for connection checks and execution.
+Reject unknown operations before sending credentials or opening a connection.
 
-**Evidence.**
+**Why.** Forwarding a caller's arbitrary path can expose unreviewed operations. A check against
+a library default can succeed while the configured destination remains unusable.
 
-- `api/AGENTS.md` › Billing And SaaS Calls — "Call billing and saas only through the generated
-  functions" in `api/services/billing_client`; `api/.ruff.toml` bans reading
-  `configs.dify_config.BILLING_API_URL` outside that package (TID251).
-- `43d725a1ce1` feat(dataset): proxy KnowledgeFS Console requests (#39158) — the first version was
-  a generic proxy controller; `6a08c082a7d` chore: remove KnowledgeFS and New Knowledge from main
-  (#44163) removed it and `fd2db631842` feat: KnowledgeFS and New Knowledge (#44165) came back
-  with a typed operation manifest (`api/services/knowledge_fs/product_operations.py`: "Declared
-  operations without an executable transport remain explicit gaps and fail before token issuance
-  or external I/O").
+**Evidence.** [c01cb5d119a] published each operation's effect and paired related operations
+with the correct identifiers. [fbb9c1c249b] applied a configured base URL to validation.
 
-**Test case.** `uv run --project api --dev python api/dev/generate_billing_client.py --check`
-(CI "Check Billing Client Is Generated From Snapshot"); ruff TID251 in `make lint`;
-`api/tests/unit_tests/services/knowledge_fs/test_product_operations.py` ›
-`test_unregistered_product_operations_fail_closed`;
-`api/tests/unit_tests/dev/test_generate_knowledge_fs_contract.py` ›
-`test_raw_console_proxy_registry_is_removed`.
+**Check.** Configure a non-default endpoint with a path prefix. Capture the check and the
+subsequent request at the transport. Verify the final paths and credential binding. An unknown
+operation must produce no traffic.
 
-### DIFY-EXT-02 — Work on another service's data is one operation there, not a composition here
+<a name="dify-ext-02"></a>
 
-**Rule.** An action that changes state owned by another service MUST be a single operation that
-the owning service executes. The caller MUST NOT implement it as "read from upstream, transform
-locally, write back". If the operation does not exist, it is added to the owning service first,
-then registered (DIFY-EXT-01) and pinned (DIFY-EXT-05).
+### DIFY-EXT-02 — Let the service that owns the state apply the change
 
-**Why.** A composition on the calling side has no transaction with the owner, sees only what the
-public API exposes, and silently works for a subset of cases.
+**Rule.** A change that depends on another service's current state MUST use an operation that
+service can validate and apply atomically. Pass the intended effect and any expected revision.
+Use the owner's response for assigned values such as identifiers, versions and expiry times.
 
-**Evidence.**
+**Why.** A caller that reads, edits and replaces a remote representation can overwrite a
+concurrent update or discard fields the representation omits.
 
-- `2127e0f308a` feat(tidy): resolve a conflict by adopting one side and rewriting the other
-  document — implemented in the API as read source, substitute text, upload a new revision; it
-  only worked for Markdown and plain-text sources.
-- `6e049b1ad51` feat(tidy): adopt one side of a conflict by patching the other document's indexed
-  passage — one day later the module, its endpoint and their tests were deleted and the action
-  became one upstream operation that works for every source type.
+**Evidence.** [d80a16f715c] delegated a version-checked edit to one remote operation.
+[1942925eb1a] preserved the expiry returned by the owner instead of a local placeholder.
 
-**Test case.** `api/tests/unit_tests/controllers/console/knowledge_fs/test_tidy.py` ›
-`test_an_action_is_applied_to_the_finding_in_the_path`. Gap: no structural check; a reviewer
-rejects a handler that calls more than one client method to perform one user action on another
-service's data.
+**Check.** Submit two conflicting edits against one revision. Verify the stale edit receives a
+conflict and the winning value survives. Compare the caller's saved state with the owner's
+actual response.
 
-### DIFY-EXT-03 — Relay an upstream refusal as a validated failure with a stable code
+<a name="dify-ext-03"></a>
 
-**Rule.** When another service refuses or fails, the API passes on only what a public failure
-model validates from the response (code, category, action, parameters, reference) with message
-text from its own safe-copy table; it MUST NOT build a user-facing message from `str(exc)`, an
-upstream diagnostic or a bare status code, and MUST NOT drop the failure object on the way to the
-handler. A refusal the user can act on carries its reason as a stable machine-readable code, and
-the endpoint declares that outcome. The web maps the codes it knows to translated text
-(`describeRequestError` and the `requestErrors` catalogue) and falls back to a generic message
-for a code it does not know.
+### DIFY-EXT-03 — Preserve failures as validated, machine-readable outcomes
 
-**Why.** Without the object the UI can only say "request rejected" for a reason the user could
-have fixed; with raw upstream text, internal detail reaches the browser and English prose appears
-in a localised UI. Free text can be neither translated nor tested.
+**Rule.** Adapters MUST check transport status and the operation's own success signal. Map
+known failures to stable public codes with validated details. Keep a safe fallback for unknown
+failures. Propagate errors on later pages and within open streams to every consumer that
+requires a complete result.
 
-**Evidence.**
+**Why.** A successful handshake can precede a failed operation. A collector that returns the
+partial output as complete hides the failure and can replace good data with an incomplete copy.
 
-- `03fe4879a43` fix(knowledge-fs): preserve model settings failure details (#44971) — the failure
-  was not part of the documented error shape; the fix declares a details model and writes it.
-- `3f72db6c4be` fix(knowledge): show precise document failure reasons and stages (#45128).
-- `f37c8c8a8c1` refactor(web): resolve knowledge request errors by code (#47335);
-  `3b6a76b580b` refactor(web): resolve app, workflow and agent request errors by code (#47334);
-  `d91182a2748` refactor(web): resolve account, member and contact request errors by code (#47336).
-- `7cfaaa7da79` fix(rag): surface Notion database HTTP errors (#44893) — an upstream failure that
-  was swallowed.
-- `web/docs/toasts.md` › Errors ("Add a `requestErrors` entry when the backend documents a new
-  code").
+**Evidence.** [03fe4879a43] made recovery details part of the public error model.
+[dae390d119d] propagated streamed failures through a collector that returned text.
 
-**Test case.** `api/tests/unit_tests/services/knowledge_fs/test_product_remote_http.py` ›
-`test_json_remote_replaces_registered_failure_messages_with_safe_bff_copy`;
-`api/tests/unit_tests/controllers/console/knowledge_fs/test_resources.py` ›
-`test_console_settings_conflict_exposes_documented_failure_details`;
-`web/features/new-rag/settings/__tests__/save-error.spec.ts`. Gap: no test fails when a backend
-error code documented in the generated contract has no `requestErrors` entry.
+**Check.** Deliver valid data followed by a refusal, then repeat with malformed error details.
+Verify the code is safe to expose. Both the event reader and the collector must surface the
+failure without exposing private diagnostics.
 
-### DIFY-EXT-04 — The schema a client sees is derived from the model that validates
+<a name="dify-ext-04"></a>
 
-**Rule.** Every schema shown to a client — OpenAPI for an endpoint, the input schema of a tool —
-MUST be generated from the Pydantic model that validates that input or serialises that output;
-hand-written schema dictionaries, new Flask-RESTX `fields.*` models and `@marshal_with` are not
-allowed. The set of advertised operations and the set of handlers are the same set. Each handler
-carries a one-line docstring that states its effect and precondition (it becomes the operation
-description), binary and multipart bodies are documented as such, and a test enumerates the
-routes of a controller so a new route cannot ship undescribed or uncovered.
+### DIFY-EXT-04 — Generate public schemas from runtime contracts
 
-**Why.** Two descriptions of the same arguments drift: the advertised schema promises names and
-ranges that validation does not enforce, clients send calls that fail, and a second accepted
-spelling goes unnoticed (DIFY-SEC-02). An undocumented operation is used by guessing.
+**Rule.** Published request and response schemas MUST come from the models that validate input
+and serialise output. Include requirements imposed by routing and admission checks. Describe
+read and write shapes separately when they differ. Preserve field location, multiplicity,
+nullability and the meaning of omission.
 
-**Evidence.**
+**Why.** A generated client may compile while sending values in a location the handler ignores.
+A generated default can also change an omitted field into an explicit update.
 
-- `api/controllers/API_SCHEMA_GUIDE.md` › Principles ("Keep runtime validation and Swagger
-  documentation wired to the same Pydantic model").
-- `aeb882288dd` — eleven hand-written tool schema blocks removed; "Tool input schemas are
-  generated from the argument models."
-- `134eb1a2155` fix(api): document multipart upload bodies and binary download responses (#47067).
-- `baabe8e1310` fix(apps): allow unset model selections in list and detail responses (#46593) —
-  a response model stricter than the data it serialises.
-- `56b627899eb` — a generated operation description changed from a generic sentence to what the
-  operation does, because the handler gained a docstring.
+**Evidence.** [e0c6ca99305] derived query parameters from declared models. [baf775134eb]
+included fields required by a guard in the published request variants.
 
-**Test case.** `uv run --project api --dev python api/dev/lint_response_contracts.py
---fail-on-mismatch` (CI "Run Response Contract Linter");
-`api/tests/unit_tests/services/knowledge_agent/test_mcp_tool_contract.py` ›
-`test_the_advertised_schema_is_the_one_derived_from_the_arguments_model`,
-`test_every_advertised_tool_has_a_handler_and_no_handler_is_unadvertised`;
-`api/tests/unit_tests/controllers/console/knowledge_fs/test_tidy.py` ›
-`test_the_endpoint_table_covers_every_tidy_route`.
+**Check.** Send an omitted field, an explicit null and a valid zero through a generated client.
+Compare the wire request, the value the handler accepts and the decoded response with the
+published contract. Repeat with a missing field required by a guard.
 
-### DIFY-EXT-05 — Generated and pinned artefacts change in the same commit as their source, by their generator
+<a name="dify-ext-05"></a>
 
-**Rule.** A change to a source of generation MUST include the regenerated output in the same
-commit, produced by the generator and never edited by hand: request/response models →
-`api/openapi/markdown/*.md` and `packages/contracts/generated/**`; an upstream service's contract
-→ its pinned snapshot, provenance and lock (exported from a clean, committed upstream checkout,
-with the pinned commit named in the message); the billing OpenAPI snapshot → `api/services/billing_client`;
-locale files → `web/i18n/resources.generated.d.ts`; `pyproject.toml` → `uv.lock`. Wire field
-names keep the upstream spelling and are marked as public names for the naming lint rather than
-renamed on one side.
+### DIFY-EXT-05 — Regenerate derived artefacts with their sources
 
-**Why.** Consumers type-check against the generated output: stale output compiles against an API
-that no longer exists and fails at runtime, and the drift check fails the pull request after
-review is done. CI does not clone the other service, so the pin is the only description of the
-boundary it can verify.
+**Rule.** A source change MUST include its generated outputs and affected dependency locks in
+the same commit. Use the declared generator and record the revision of each pinned external
+input. Invalidate generation caches when transitive inputs change. Limit cleanup to outputs
+owned by that generation step.
 
-**Evidence.**
+**Why.** Hand edits disappear during regeneration. Incremental builds can leave obsolete files
+behind or remove the output of another generator sharing the same directory.
 
-- `cec42af64f3` fix(knowledge-fs): repair Tidy CI contract checks — a feature commit left the
-  contract comparison out of date and CI failed.
-- `aeb882288dd`, `e7e8dde32fb`, `1e3f770acea` chore(knowledge-fs): pin the KnowledgeFS contract to
-  e4a4b36 — three re-pins in one day of review fixes; the last commit exists only to bring the pin
-  back in step.
-- `1c1c4d0d158` fix(api): sync the lockfile with dify-agent server dependencies (#47535).
-- `api/README.md` › API contracts ("Update the backend schema owner and regenerate contracts
-  instead of converting types manually or editing generated files"); `api/AGENTS.md` ("Never edit
-  the generated modules or snapshots by hand"); `4471b285c35` ci: enable Ruff N815 (#44118).
+**Evidence.** [6157c67cfec] brought generated assets back into agreement with their sources.
+[ad90cb91113] prevented individual jobs from clearing a shared output directory.
 
-**Test case.** `uv lock --project api --check` (CI "Check UV lockfile");
-`api/dev/generate_billing_client.py --check`; `api/dev/generate_knowledge_fs_contract.py --check`
-(`.github/workflows/knowledge-fs-ci.yml`); `pnpm -C web i18n:check` (CI "Check generated i18n
-types"); `.github/workflows/autofix.yml` regenerates the OpenAPI markdown and contracts. Gap: no
-blocking job fails when committed `packages/contracts/generated/**` differs from a fresh
-generation; autofix pushes the difference instead.
+**Check.** Rename one input, remove another and change a shared dependency. Compare a clean
+build in an empty directory with the proposed files. Verify obsolete outputs are absent,
+unrelated files survive and a second generation has no diff.
 
-### DIFY-EXT-06 — An optional dependency's outage degrades only its own feature
+<a name="dify-ext-06"></a>
 
-**Rule.** Failure of a dependency that is not needed for the task at hand (billing, usage
-metering, tracing, a marketplace, an optional package that is not installed) MUST NOT fail that
-task. The dependent part reports "unavailable" with its own typed error or UI error state and a
-retry; the rest of the page or request proceeds. An outage is never recorded as a negative answer
-(no entitlement, quota zero, feature off), and conversely is never read as a grant of something
-that needs the dependency's confirmation.
+### DIFY-EXT-06 — Isolate failures of optional dependencies
 
-**Why.** One slow or failing side service takes down features that do not need it: a user's own
-credentials stop working because a metering service is down, or a settings page cannot be opened
-because one usage number failed to load.
+**Rule.** An operation MUST load only the dependencies it needs. Report optional failures
+separately and preserve confirmed work. Distinguish an unavailable lookup from a verified
+empty result. If a required check cannot run, stop the dependent action. Propagate cancellation
+and loss of authority even during optional work.
 
-**Evidence.**
+**Why.** Loading every integration at startup turns a local outage into a service outage.
+Retrying a completed write to recover optional metadata can repeat its effect.
 
-- `3193f958dde` fix(api): keep custom model providers usable during billing outages (#47226) —
-  "never persist an outage as a negative entitlement".
-- `290e81258dc` fix: keep Billing usable when storage usage fails (#47187).
-- `e11a20ace4a` fix: handle missing optional tracing dependencies (#42724) — a missing optional
-  package becomes a typed "provider unavailable" error instead of an import failure.
+**Evidence.** [949f9306988] deferred an unrelated lookup so cleanup could finish during an
+outage. [e11a20ace4a] reported a missing optional package to the operation that needed it.
 
-**Test case.** `api/tests/unit_tests/core/test_provider_manager.py` ›
-`test_billing_outage_preserves_custom_credentials_and_disables_hosting`;
-`api/tests/unit_tests/services/test_credit_pool_service.py` ›
-`test_billing_outage_does_not_permit_an_unreserved_hosted_call`;
-`web/app/components/header/account-setting/__tests__/billing-storage-error.browser.spec.tsx` ›
-"keeps the billing deep link usable when storage usage fails and retries".
+**Check.** Disable an integration before startup and again after a successful write. Verify
+unrelated work still completes, callers needing the integration receive an explicit failure
+and the write occurs once.
 
-### DIFY-EXT-07 — Outbound calls have a deadline, reuse a pooled client and close what they open
+<a name="dify-ext-07"></a>
 
-**Rule.** Every outbound call has an explicit timeout, and a group of calls made for one request
-shares one deadline; a wait loop stops when its deadline passes. HTTP clients are created once
-per process and request class and reused, never per call (DIFY-DATA-14 for what they may not
-share). Every response body, stream and fallback connection is closed on all paths — success,
-error, cancellation and before switching to a fallback transport.
+### DIFY-EXT-07 — Bound outbound waits and release each response
 
-**Why.** A client built per call pays the TLS setup each time on admission paths; an unclosed
-body or a half-open stream leaks a connection until the pool is empty; a loop without a deadline
-keeps a worker busy forever.
+**Rule.** Finite operations MUST share one deadline across pool waits, connection setup,
+reads, pages and retries. Enforce the remaining time during blocked reads. For subscriptions
+that permit silence, bound setup and provide cancellation. Reuse compatible connection pools.
+Close each response on success, failure, early exit and cancellation. Only the pool owner
+closes the shared client.
 
-**Evidence.**
+**Why.** A fresh timeout per page permits an unbounded wait. Abandoned responses exhaust
+available connections even when each request completes quickly.
 
-- `0ac99ea9f2c` perf(api): reuse one HTTP client per enterprise request class (#46246);
-  `9ee668c94b5` perf(api): build the Celery Redis result backend once per worker process (#46274).
-- `d79bb35e385` perf(api): parallelize hosted moderation within a shared deadline (#47591);
-  `81357116e2d` fix(agent-sdk): stop polling when the wait deadline expires (#46515).
-- `a2d46e0f12f` fix(storage): close archive download response bodies (#42908);
-  `5df8a4c89cc` fix(api): close failed SSE connection before MCP fallback (#42761);
-  `04241bee90b` fix(agent): close LLM gateway streams on context exit (#43967);
-  `db530adfa9d` fix(rag): close downloaded temp file before reopening it in WordExtractor (#39894).
+**Evidence.** [61f39edfd35] bounded each additional page by the time remaining.
+[64fab8ec0d6] released streaming responses on early termination and cancellation.
 
-**Test case.** `api/tests/unit_tests/services/enterprise/test_base.py` ›
-`test_concurrent_calls_share_one_client`, `test_error_response_does_not_close_shared_client`;
-`api/tests/unit_tests/libs/test_archive_storage.py` ›
-`test_get_object_stream_closes_body_when_cancelled`,
-`test_download_closes_body_after_incomplete_read`.
+**Check.** Use a single-connection pool. Stall the second page until the deadline, then cancel
+a separate silent subscription. After each exit, verify another request can immediately acquire
+the connection slot.
+
+<a name="dify-ext-08"></a>
+
+### DIFY-EXT-08 — Decode streamed records independently of network chunks
+
+**Rule.** Stream readers MUST retain incomplete characters, delimiters and records across
+reads. Split only at protocol boundaries and preserve payload whitespace. Process data in a
+terminal record before signalling completion. Apply backpressure or bound the queue between
+reader and consumer.
+
+**Why.** Transport buffering can split a character or combine several records. A parser that
+assumes one event per read loses data. An eager reader can buffer the entire stream for a slow
+consumer.
+
+**Evidence.** [75b2eac4b9b] decoded lines incrementally across reads. [969572d1537] let the
+consumer control when reading continued.
+
+**Check.** Replay a stream containing multibyte text, a split delimiter and a final data record
+at every possible byte split. Compare the complete event sequence and payloads. Pause the
+consumer and confirm the buffered data stays bounded.
+
+<a name="dify-ext-09"></a>
+
+### DIFY-EXT-09 — Retry only when both the input and the effect are replayable
+
+**Rule.** One layer MUST own retries within the original deadline. Retry a transient failure
+only when the input can be reproduced and the operation is idempotent, the receiver deduplicates
+the same request identity or the protocol confirms execution never began. Preserve confirmed
+steps when resuming partial work.
+
+**Why.** A lost reply can follow a committed write. A second attempt can duplicate the effect,
+and nested retry loops multiply the number of sends.
+
+**Evidence.** [0cd3824608d] stopped automatic write retries after transport failures.
+[0be453d27b2] stopped replaying a whole batch once the receiver had accepted part of it.
+
+**Check.** Drop the response after a write commits. Compare a receiver with deduplication to
+one without it. Verify one effect, the same identity on permitted retries and an
+explicit unknown outcome when completion cannot be confirmed.
+
+<a name="dify-ext-10"></a>
+
+### DIFY-EXT-10 — Translate supported versions at the boundary
+
+**Rule.** Readers MUST recognise supported versions or shapes explicitly and convert them to
+one validated internal representation. Keep the preferred version separate from the supported
+set. Limit compatibility handling to the affected operation. Reject unsupported input before
+changing state. Writers honour the negotiated format.
+
+**Why.** Raising a preferred version can strand older clients during rollout. A broad fallback
+can interpret malformed data as an empty collection and overwrite valid state.
+
+**Evidence.** [905f6b77829] retained the previous version when the preferred version advanced.
+[ba5e7d76fd8] accepted legacy list formats only for the operation that had emitted them.
+
+**Check.** Replay old and current writers' output through each reader that can run during
+rollout or rollback. Compare decoded values and verify an unknown version or malformed legacy
+record leaves the last valid state intact.
+
+<a name="dify-ext-11"></a>
+
+### DIFY-EXT-11 — Preserve input identity across batch operations
+
+**Rule.** Batch adapters MUST retain each input's key or position before splitting, filtering,
+caching or parallel execution. Validate returned keys or positional counts for each request
+before caching results. Preserve duplicate positions and missing slots where the contract
+requires them. Reassemble output in the promised order.
+
+**Why.** A short reply and an extra result in another batch can cancel out in the total.
+Misassigned results can then persist under the wrong cache keys.
+
+**Evidence.** [a1cd043fdc1] restored original positions when combining cache hits and misses.
+[8d81c30003c] grouped results by input before combining parallel work.
+
+**Check.** Mix repeated inputs, hits and misses with a short final batch. Finish workers in
+reverse order. Compare cold and warm results by position, then return an extra item and
+verify the invalid reply never enters the cache.
+
+<a name="dify-ext-12"></a>
+
+### DIFY-EXT-12 — Resolve transferred references in the destination before writing
+
+**Rule.** A transfer MUST distinguish bundled objects from references to existing resources.
+Validate the format and permissions, then plan the destination identity mapping before
+creating dependants. Rewrite only declared references and preserve version pins. On failure,
+roll back or compensate only the resources created by that attempt.
+
+**Why.** Source identifiers can refer to unrelated objects in the destination. Processing in
+file order breaks forward references, and indiscriminate rollback can delete pre-existing data.
+
+**Evidence.** [dad74d78465] removed source identifiers from exported manifests.
+[2fc0a671250] allocated destination identifiers before rewriting references and tracked new
+objects for cleanup.
+
+**Check.** Import a bundle with a forward reference and an existing shared resource. Reverse
+the file order and compare the resolved references. Inject a failure after the first creation.
+Verify the shared object survives and the new object is removed.
+
+[c01cb5d119a]: https://github.com/langgenius/dify/commit/c01cb5d119a69532df73ec20da8daa18cf44e0fb '2026-10-28'
+[fbb9c1c249b]: https://github.com/langgenius/dify/commit/fbb9c1c249b8e3a956a708975c2780a8abf0baa6 '2024-11-14'
+[d80a16f715c]: https://github.com/langgenius/dify/commit/d80a16f715c91d0dbeee21fa2c280fcd2a8c726b '2026-11-27'
+[1942925eb1a]: https://github.com/langgenius/dify/commit/1942925eb1a541f6fafb50151b63121d5925bf1b '2026-09-04'
+[03fe4879a43]: https://github.com/langgenius/dify/commit/03fe4879a432da2c3926985ddef56d36e51df4ba '2026-10-29'
+[dae390d119d]: https://github.com/langgenius/dify/commit/dae390d119d2af7f8bd60d64b87d8df45a33477d '2026-10-20'
+[e0c6ca99305]: https://github.com/langgenius/dify/commit/e0c6ca9930544d384d85deb0f379d2553ed1ac87 '2026-06-12'
+[baf775134eb]: https://github.com/langgenius/dify/commit/baf775134eb68426871116c854cecdf048669948 '2026-06-17'
+[6157c67cfec]: https://github.com/langgenius/dify/commit/6157c67cfec80936bf20f798126051962e2daa6a '2025-10-10'
+[ad90cb91113]: https://github.com/langgenius/dify/commit/ad90cb911138f6b27af996c87afe34fbb5a4ed16 '2026-09-04'
+[949f9306988]: https://github.com/langgenius/dify/commit/949f93069881162e188c282574ac4cadc7db2490 '2026-04-27'
+[e11a20ace4a]: https://github.com/langgenius/dify/commit/e11a20ace4ac9614ef9081638183792719f3f9dd '2026-09-23'
+[61f39edfd35]: https://github.com/langgenius/dify/commit/61f39edfd35507bcd929c2014cf43f144d20c628 '2026-11-20'
+[64fab8ec0d6]: https://github.com/langgenius/dify/commit/64fab8ec0d6ce76d011e59cbd55f57cd0a6519ff '2026-11-19'
+[75b2eac4b9b]: https://github.com/langgenius/dify/commit/75b2eac4b9b3bc7e31154a70afdd21f34994fbed '2026-12-01'
+[969572d1537]: https://github.com/langgenius/dify/commit/969572d1537a3f1d066278556f401fe111966d50 '2026-11-24'
+[0cd3824608d]: https://github.com/langgenius/dify/commit/0cd3824608d5e518e3613b380aa111080b413fa7 '2026-10-06'
+[0be453d27b2]: https://github.com/langgenius/dify/commit/0be453d27b22f8495009bd1fd4ae4cd7f39773cd '2026-11-05'
+[905f6b77829]: https://github.com/langgenius/dify/commit/905f6b778290e445fa90fa23c95327e4ff98a78c '2026-10-14'
+[ba5e7d76fd8]: https://github.com/langgenius/dify/commit/ba5e7d76fd814e0dd6aa18ff8b23ba3523d0fcdd '2026-08-18'
+[a1cd043fdc1]: https://github.com/langgenius/dify/commit/a1cd043fdc1f8f9b3ab8d4bf2bd2d32b63c1f874 '2023-12-03'
+[8d81c30003c]: https://github.com/langgenius/dify/commit/8d81c30003cb481aa05701b38095d3da15572996 '2026-12-09'
+[dad74d78465]: https://github.com/langgenius/dify/commit/dad74d78465ebfeb6c3093e8863474da2bd0b9f7 '2026-10-13'
+[2fc0a671250]: https://github.com/langgenius/dify/commit/2fc0a6712505dd160af6e7d6ea7f19e607d2f122 '2026-10-27'
