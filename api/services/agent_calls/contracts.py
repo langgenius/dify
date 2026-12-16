@@ -317,6 +317,9 @@ class CallMessage:
     payload: JsonValue
     created_at: datetime
     material_ids: tuple[str, ...] = ()
+    question_sequence: int | None = None
+    unavailable: bool = False
+    question_seen: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -348,6 +351,24 @@ class CallDelivery:
     consumed: bool = False
     reason: str | None = None
     status: CallStatus | None = None
+
+
+class ParentDeliveryState(StrEnum):
+    READY = "ready"
+    REVIEW = "review"
+    SEALED = "sealed"
+    CLOSED = "closed"
+
+
+@dataclass(frozen=True, slots=True)
+class ParentDelivery:
+    """A Parent's next model inputs, or the decision at its final output boundary."""
+
+    state: ParentDeliveryState
+    questions: tuple[CallDelivery, ...] = ()
+    next_question_id: str | None = None
+    has_calls: bool = False
+    offers: tuple[ResultOffer, ...] = ()
 
 
 class AgentCallError(Exception):

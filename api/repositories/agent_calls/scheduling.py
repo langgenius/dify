@@ -99,6 +99,7 @@ def _earlier_queued_count(
             AgentCall.status == CallStatus.QUEUED.value,
             AgentCall.stop_requested_at.is_(None),
             AgentCallParentRun.closed_at.is_(None),
+            AgentCallParentRun.output_sealed_at.is_(None),
             AgentCallParentRun.deadline_at > now,
             _deadline() > now,
             _older(call),

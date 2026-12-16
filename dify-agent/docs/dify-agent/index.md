@@ -113,8 +113,28 @@ To deliver an array, call the tool once per member with the same name,
 from 0 to 9999. Names are trimmed and limited to 128 characters. Omit all
 three fields for an unnamed file. The returned receipt is unchanged.
 
-Only matching waits receive actionable questions. Ready terminals enter the
-next natural model request, sharing one delivery ledger with explicit waits.
+Questions and ready results enter the next model request, sharing one delivery
+ledger with explicit waits. A question is counted as seen only after its
+trusted update or wait result reached a successful model request. A proactive
+supplement can carry new information or files. To answer a particular question,
+pass its `question_sequence` to `supplement_agent_call`. Set `unavailable=true`
+when the Parent cannot answer a Dify or temporary child's question. External
+Agents use their original Task's supported input. After the user supplies
+missing information, `continue_agent_call` can resume the context of a
+finished or confirmed stopped Call. If stop confirmation is still pending,
+the runtime allows up to three seconds for the previous Call to finish.
+It reuses the original continuation key only after a definite refusal.
+Expired input requests are informational and cannot accept a supplement.
+
+When a Parent has delegated work, it checks for unseen questions before
+publishing a final answer. While it decides, prospective answer text and
+structured output stay private. Ordinary tool activity continues to stream.
+A pending question redirects the same run to another model request, keeping
+completed tool results and discarding the draft. The run fails if the check
+cannot be completed or eight additional reviews do not suffice. The original
+run deadline, cancellation and step limits apply throughout. A late question
+cannot reopen a committed answer.
+
 A wait timeout leaves the Call running. An execution deadline returns an
 `ended` observation for that Call so the Parent can keep working while stop
 confirmation is pending. A closed Parent cancels the native run

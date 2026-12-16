@@ -21,6 +21,7 @@ from .contracts import (
     InvalidAgentCallError,
     MessageKind,
     OutputFormat,
+    ParentDelivery,
     ParentRegistration,
     ParentScope,
     ParentSurface,
@@ -210,6 +211,53 @@ class AgentCallService:
         _validate_cursor(after_sequence, 100)
         return self._repository.peek_delivery(scope, call_id, after_sequence, self._now())
 
+    def parent_delivery(
+        self,
+        scope: ParentScope,
+        *,
+        seen_questions: tuple[tuple[str, int], ...] = (),
+        after_question_id: str | None = None,
+        after_call_id: str | None = None,
+        finalize: bool = False,
+    ) -> ParentDelivery:
+        """Confirm questions seen by a model and read its next page or check final submission."""
+        if after_call_id is not None:
+            _validate_id(after_call_id)
+            if finalize or after_question_id is not None:
+                raise InvalidAgentCallError("invalid_delivery_cursor")
+        if after_question_id is not None:
+            _validate_id(after_question_id)
+            if finalize:
+                raise InvalidAgentCallError("invalid_delivery_cursor")
+        for call_id, sequence in seen_questions:
+            _validate_id(call_id)
+            _validate_question(sequence)
+        return self._repository.parent_delivery(
+            scope,
+            self._now(),
+            seen_questions=seen_questions,
+            after_question_id=after_question_id,
+            after_call_id=after_call_id,
+            finalize=finalize,
+        )
+
+    def expire_child_input(
+        self, scope: ParentScope, call_id: str, dispatch_token: str, *, question_sequence: int, after_sequence: int
+    ) -> tuple[bool, CallEventPage]:
+        """Atomically time out a native question or recover the answer that beat the timeout."""
+        _validate_id(call_id)
+        _validate_id(dispatch_token)
+        _validate_question(question_sequence)
+        _validate_cursor(after_sequence, 100)
+        return self._repository.expire_child_input(
+            scope,
+            call_id,
+            dispatch_token,
+            self._now(),
+            question_sequence=question_sequence,
+            after_sequence=after_sequence,
+        )
+
     def pending_result_offers(
         self, scope: ParentScope, limit: int = 100, *, after_call_id: str | None = None
     ) -> tuple[ResultOffer, ...]:
@@ -227,22 +275,40 @@ class AgentCallService:
         payload: JsonValue,
         *,
         material_ids: tuple[str, ...] = (),
+        question_sequence: int | None = None,
+        unavailable: bool = False,
+        proactive: bool = False,
     ) -> CallMessage:
         """Append or replay supplement input while the owning Parent and Call can accept it."""
         _validate_id(call_id)
         _validate_text(message_key)
-        if not material_ids:
-            return self._repository.append_supplement(scope, call_id, message_key, payload, self._now())
+        if question_sequence is not None:
+            _validate_question(question_sequence)
+        if proactive and (question_sequence is not None or unavailable):
+            raise InvalidAgentCallError("invalid_supplement")
+        if unavailable and material_ids:
+            raise InvalidAgentCallError("unexpected_supplement_material")
         if len(material_ids) > 100:
             raise InvalidAgentCallError("invalid_material_reference")
-        view = self.get_call(scope, call_id)
-        if view.target.kind == TargetKind.EXTERNAL:
-            raise AdmissionDeniedError("external_material_policy_unavailable")
-        decision = self._policy.check_dispatch(scope, QueuedCall(call_id, view.target, material_ids, view.snapshot_id))
-        if not decision.allowed:
-            raise AdmissionDeniedError(decision.reason or "material_scope_unavailable")
+        if material_ids:
+            view = self.get_call(scope, call_id)
+            if view.target.kind == TargetKind.EXTERNAL:
+                raise AdmissionDeniedError("external_material_policy_unavailable")
+            decision = self._policy.check_dispatch(
+                scope, QueuedCall(call_id, view.target, material_ids, view.snapshot_id)
+            )
+            if not decision.allowed:
+                raise AdmissionDeniedError(decision.reason or "material_scope_unavailable")
         return self._repository.append_supplement(
-            scope, call_id, message_key, payload, self._now(), material_ids=material_ids
+            scope,
+            call_id,
+            message_key,
+            payload,
+            self._now(),
+            material_ids=material_ids,
+            question_sequence=question_sequence,
+            unavailable=unavailable,
+            proactive=proactive,
         )
 
     def append_child_message(
@@ -453,6 +519,12 @@ def _validate_text(value: str, *, limit: int = 255) -> None:
     """Reject invalid text before reading or writing durable state."""
     if not _valid_text(value, limit=limit):
         raise InvalidAgentCallError("invalid_text")
+
+
+def _validate_question(sequence: int) -> None:
+    _validate_cursor(sequence, 1)
+    if sequence == 0:
+        raise InvalidAgentCallError("invalid_question_sequence")
 
 
 def _validate_cursor(sequence: int, limit: int) -> None:

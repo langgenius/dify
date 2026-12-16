@@ -12,6 +12,7 @@ from dify_agent.protocol.snapshot import SessionSnapshot
 from flask import Flask
 from flask.testing import FlaskClient
 from itsdangerous import TimestampSigner
+from pydantic import JsonValue
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
@@ -45,6 +46,7 @@ from services.agent_calls.contracts import (
     AdmissionRequest,
     CallStatus,
     MessageKind,
+    OutputFormat,
     ParentScope,
     PolicyDecision,
     QueuedCall,
@@ -473,7 +475,9 @@ def test_current_parent_opt_out_refuses_temporary_continuation_without_changing_
         assert session.scalar(select(func.count()).select_from(AgentCall)) == 1
 
 
+# spec: agent-v2-conversation-runtime/keep-late-questions-in-history
 def test_native_child_mailbox_is_fenced_and_reads_only_supplements(transport: _Transport) -> None:
+    """Only the original dispatch can ask a question, including when it races with Parent closure."""
     transport.policy.allow_native = True
     parent = transport.launch().scope
     calls = transport.services.agent_calls
@@ -521,13 +525,85 @@ def test_native_child_mailbox_is_fenced_and_reads_only_supplements(transport: _T
     ).get_json()
     assert delivered == {
         "kind": "ready",
-        "messages": [{"sequence": 2, "payload": {"unit": "kg"}}],
+        "messages": [{"sequence": 2, "payload": {"unit": "kg"}, "question_sequence": 1}],
         "next_sequence": 2,
         "has_more": False,
     }
     assert calls.get_call(parent, receipt.call_id).input_data == "original"
     calls.close_parent(parent)
     assert transport.client.post(path, headers=_HEADERS, json=credentials).get_json() == {"kind": "closed"}
+    late = {**question, "message_key": "late", "question": "Any other units?"}
+    assert transport.client.post(path, headers=_HEADERS, json={**late, "run_id": _id()}).status_code == 404
+    for _ in range(2):
+        assert transport.client.post(path, headers=_HEADERS, json=late).get_json() == {"kind": "closed"}
+    assert [message.message_key for message in calls.list_messages(parent, receipt.call_id)] == [
+        "question",
+        "answer",
+        "late",
+    ]
+
+
+@pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.TEMPORARY])
+@pytest.mark.parametrize("outcome", ["timeout", "answered", "unavailable"])
+# spec: agent-v2-conversation-runtime/finish-with-missing-information
+def test_native_question_expiry_returns_the_winning_decision(
+    transport: _Transport, kind: TargetKind, outcome: str
+) -> None:
+    """An authenticated expiry can only close the selected question or return the answer that won the race."""
+    transport.policy.allow_native = True
+    parent = transport.launch().scope
+    calls = transport.services.agent_calls
+    request = AdmissionRequest("child", Target(kind, _id()), "PO-2048", output_format=OutputFormat.JSON_ARRAY)
+    call_id = calls.admit(parent, request).call_id
+    permit = calls.dispatch(parent, call_id)
+    assert permit is not None
+    run_id = _id()
+    calls.record_started(parent, call_id, permit.dispatch_token, run_id)
+    credentials = {"call_id": call_id, "dispatch_token": permit.dispatch_token, "run_id": run_id}
+
+    def child(action: str, **data: object) -> TestResponse:
+        """Send a request on the established run, returning the actual inner API response."""
+        return transport.client.post(
+            "/inner/api/agent-call/child-runtime",
+            headers=_HEADERS,
+            json={**credentials, "action": action, **data},
+        )
+
+    question = {"message_key": "pick", "question": "Which batch?", "completed_work": "Found PO-2048"}
+    assert child("request_input", **question).get_json() == {
+        "kind": "accepted",
+        "sequence": 1,
+        "output_format": "json_array",
+    }
+    assert calls.list_messages(parent, call_id)[0].payload == {
+        "question": "Which batch?",
+        "completed_work": "Found PO-2048",
+        "artifacts": [],
+    }
+    assert child("expire_input").status_code == 400
+    assert child("expire_input", question_sequence=1, run_id=_id()).status_code == 404
+    if outcome != "timeout":
+        calls.append_supplement(
+            parent,
+            call_id,
+            "answer",
+            "A" if outcome == "answered" else "Unknown",
+            question_sequence=1,
+            unavailable=outcome == "unavailable",
+        )
+    result = child("expire_input", question_sequence=1, after_sequence=0).get_json()
+    if outcome == "timeout":
+        assert result == {"kind": "expired"}
+        assert child("expire_input", question_sequence=1).get_json() == result
+        assert calls.read_events(parent, call_id).closed
+        assert calls.get_call(parent, call_id).status == CallStatus.RUNNING
+    else:
+        assert result["kind"] == "ready"
+        [reply] = result["messages"]
+        assert reply["sequence"] == 2
+        assert reply["question_sequence"] == 1
+        assert reply.get("unavailable", False) == (outcome == "unavailable")
+        assert reply["payload"] == ("A" if outcome == "answered" else "Unknown")
 
 
 def test_scoped_file_handoff_survives_retirement_and_borrowed_tickets_are_revoked(
@@ -1018,3 +1094,53 @@ def test_datasource_file_cannot_bypass_agent_call_authority_and_parent_keeps_mod
             },
         )
         assert denied.status_code == 403, (method, denied.get_json())
+
+
+@pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.TEMPORARY])
+# spec: agent-v2-conversation-runtime/review-unseen-questions-before-submitting
+def test_review_consumes_only_the_admitted_parents_observed_questions(transport: _Transport, kind: TargetKind) -> None:
+    transport.policy.allow_native = True
+    launch, run = transport.launch(), uuid4().hex
+    calls, scope = transport.services.agent_calls, launch.scope
+    cid = calls.admit(scope, AdmissionRequest("batch", Target(kind, _id()), "Find the delivery date")).call_id
+    permit = calls.dispatch(scope, cid)
+    assert permit is not None
+    calls.record_started(scope, cid, permit.dispatch_token, _id())
+    assert transport.post(launch, run, "pending").get_json() == {"has_calls": True, "results": []}
+    question: dict[str, JsonValue] = {"question": "Which batch?", "completed_work": "Found two batches"}
+    calls.append_child_message(scope, cid, permit.dispatch_token, "select", MessageKind.NEEDS_INPUT, question)
+    assert transport.post(launch, run, "try_finalize").get_json() == {"kind": "review"}
+    receipt = {"call_id": cid, "sequence": 1}
+    pending = transport.post(launch, run, "pending").get_json()
+    assert pending["results"] == [{"kind": "actionable", **receipt, "payload": question}]
+    assert transport.post(launch, run, "wait", call_id=cid).get_json() == pending["results"][0]
+    assert transport.post(launch, uuid4().hex, "try_finalize", seen_questions=[receipt]).status_code == 404
+    foreign = transport.launch(tenant_id=scope.tenant_id)
+    denied = transport.post(foreign, uuid4().hex, "pending", seen_questions=[receipt])
+    assert denied.get_json() == {"kind": "error", "reason": "call_unavailable"}
+    assert (
+        transport.post(launch, run, "pending", after_call_id=cid, after_question_id=cid).get_json()["kind"] == "error"
+    )
+    assert transport.post(launch, run, "try_finalize", after_question_id=cid).get_json()["kind"] == "error"
+    proactive = transport.post(
+        launch, run, "supplement", call_id=cid, idempotency_key="other", proactive=True, input={"stock": 12}
+    )
+    assert proactive.get_json()["kind"] == "accepted"
+    assert transport.post(launch, run, "try_finalize").get_json() == {"kind": "review"}
+    assert transport.post(launch, run, "pending", seen_questions=[receipt]).get_json()["results"] == []
+    answer = transport.post(
+        launch, run, "supplement", call_id=cid, idempotency_key="reply", question_sequence=1, input="B-120"
+    )
+    assert answer.get_json()["kind"] == "accepted"
+    calls.append_child_message(
+        scope, cid, permit.dispatch_token, "new", MessageKind.NEEDS_INPUT, {"question": "Which date?"}
+    )
+    assert transport.post(launch, run, "try_finalize", seen_questions=[receipt]).get_json() == {"kind": "review"}
+    [last] = transport.post(launch, run, "pending").get_json()["results"]
+    assert last["sequence"] == 4
+    assert transport.post(launch, run, "try_finalize", seen_questions=[{"call_id": cid, "sequence": 4}]).get_json() == {
+        "kind": "sealed"
+    }
+    assert transport.post(launch, run, "try_finalize").get_json() == {"kind": "sealed"}
+    assert transport.post(launch, run, "pending").get_json() == {"kind": "closed"}
+    assert transport.post(launch, run, "close").get_json() == {"kind": "closed"}

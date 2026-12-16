@@ -16,9 +16,11 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator, model_validator
 from pydantic_ai import RunContext, Tool
-from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import UserPromptPart
+from pydantic_ai.capabilities import AbstractCapability, ValidatedToolArgs
+from pydantic_ai.exceptions import SkipToolExecution
+from pydantic_ai.messages import ToolCallPart, UserPromptPart
 from pydantic_ai.models import ModelRequestContext
+from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from dify_agent.agent_stub.protocol import is_canonical_dify_file_reference
@@ -82,6 +84,8 @@ class _Material(BaseModel):
 class _Message(BaseModel):
     sequence: int = Field(gt=0, strict=True)
     payload: JsonValue
+    unavailable: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
+    question_sequence: int | None = Field(default=None, gt=0, strict=True, exclude_if=lambda value: value is None)
     material_ids: list[str] = Field(default_factory=list, max_length=100, exclude_if=lambda value: not value)
     materials: list[_Material] = Field(default_factory=list, max_length=100, exclude_if=lambda value: not value)
     material_status: Literal["material_unavailable"] | None = Field(
@@ -102,7 +106,12 @@ class _Ready(BaseModel):
 
 class _Question(BaseModel):
     question: str = Field(min_length=1, max_length=2048)
-    artifacts: list[JsonValue] = Field(default_factory=list, max_length=100)
+    completed_work: str = Field(default="", max_length=4096, description="Summarize only verified work so far.")
+    artifacts: list[JsonValue] = Field(
+        default_factory=list,
+        max_length=100,
+        description="Partial results. Deliver files with deliver_agent_call_file first.",
+    )
     timeout_seconds: float = Field(default=30, ge=0, le=60, allow_inf_nan=False)
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
@@ -159,7 +168,7 @@ class _ArtifactSelection(BaseModel):
         return self
 
 
-type _ChildAction = Literal["read", "request_input", "publish_artifact"]
+type _ChildAction = Literal["read", "request_input", "expire_input", "publish_artifact"]
 
 
 class Capability(AbstractCapability[Deps]):
@@ -177,9 +186,9 @@ class Capability(AbstractCapability[Deps]):
                 self.request_parent_input,
                 name="request_parent_input",
                 description=(
-                    "Ask the calling Parent Agent a question, preserving any partial artifacts, and wait for its "
-                    "supplement. To open a supplement file, use dify-agent file download with its transfer_method "
-                    "and reference from materials. A timeout does not cancel this Call or imply a Parent answer."
+                    "Ask the calling Parent Agent for missing input. Include completed work and any partial results. "
+                    "A timeout or unavailable answer ends this Call with those results and the open question. "
+                    "For a supplement file, use dify-agent file download with its transfer_method and reference."
                 ),
                 json_schema=_Question.model_json_schema(),
                 takes_ctx=True,
@@ -220,6 +229,15 @@ class Capability(AbstractCapability[Deps]):
     def get_toolset(self) -> FunctionToolset[Deps]:
         return self._toolset
 
+    @override
+    async def before_tool_execute(
+        self, ctx: RunContext[Deps], *, call: ToolCallPart, tool_def: ToolDefinition, args: ValidatedToolArgs
+    ) -> ValidatedToolArgs:
+        """A sequential question can end the run before sibling tools from this model step execute."""
+        if self._closed:
+            raise SkipToolExecution({"kind": "closed"})
+        return args
+
     async def _post(
         self, deps: Deps, action: _ChildAction, arguments: dict[str, JsonValue], *, timeout: float
     ) -> dict[str, JsonValue]:
@@ -257,13 +275,26 @@ class Capability(AbstractCapability[Deps]):
     async def _assigned(
         self, deps: Deps, action: _ChildAction, arguments: dict[str, JsonValue], *, budget: float
     ) -> dict[str, JsonValue]:
-        """Retry only an explicit unassigned reply, bounded before any unconfirmed model/child effect."""
+        """Retry pending bindings and one lost expiry receipt. The original question is never re-posted."""
         deadline = asyncio.get_running_loop().time() + budget
+        retry_expiry = action == "expire_input"
         while not self._closed:
             remaining = deadline - asyncio.get_running_loop().time()
             if remaining <= 0:
                 raise ChildMailboxError("agent_call_child_run_unconfirmed")
-            payload = await self._post(deps, action, arguments, timeout=remaining)
+            try:
+                payload = await self._post(
+                    deps, action, arguments, timeout=remaining / 2 if retry_expiry else remaining
+                )
+            except ChildMailboxError as exc:
+                if not retry_expiry or str(exc) != "agent_call_child_transport_unavailable":
+                    raise
+                # The same question and cursor retrieve the winning answer or the same expiry.
+                retry_expiry = False
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    raise
+                payload = await self._post(deps, action, arguments, timeout=remaining)
             if payload.get("kind") == "closed":
                 self._closed = True
                 raise RunScopeClosed("Agent Call child is closed")
@@ -275,20 +306,25 @@ class Capability(AbstractCapability[Deps]):
                 await asyncio.sleep(min(_POLL_SECONDS, remaining))
         raise RunScopeClosed("Agent Call child is closed")
 
-    async def _drain(self, deps: Deps, *, budget: float = _MAIL_SECONDS) -> tuple[list[JsonValue], int]:
+    async def _drain(
+        self, deps: Deps, *, budget: float = _MAIL_SECONDS, first_page: dict[str, JsonValue] | None = None
+    ) -> tuple[list[_Message], int]:
         """Validate increasing pages before committing a cursor; malformed pages cannot skip unseen mail."""
         cursor = self._bind(deps).after_sequence
-        messages: list[JsonValue] = []
+        messages: list[_Message] = []
         deadline = asyncio.get_running_loop().time() + budget
         has_more = True
         pages = 0
         while has_more and pages < _MAX_PAGES:
-            payload = await self._assigned(
-                deps,
-                "read",
-                {"after_sequence": cursor},
-                budget=max(0.001, deadline - asyncio.get_running_loop().time()),
-            )
+            if first_page is None:
+                payload = await self._assigned(
+                    deps,
+                    "read",
+                    {"after_sequence": cursor},
+                    budget=max(0.001, deadline - asyncio.get_running_loop().time()),
+                )
+            else:
+                payload, first_page = first_page, None
             try:
                 page = _Ready.model_validate(payload)
             except ValidationError:
@@ -298,7 +334,7 @@ class Capability(AbstractCapability[Deps]):
                 if message.sequence <= expected:
                     raise ChildMailboxError("agent_call_child_protocol_error")
                 expected = message.sequence
-                messages.append(message.model_dump(mode="json"))
+                messages.append(message)
             if page.next_sequence != expected or (page.has_more and not page.messages):
                 raise ChildMailboxError("agent_call_child_protocol_error")
             cursor, has_more = page.next_sequence, page.has_more
@@ -312,8 +348,9 @@ class Capability(AbstractCapability[Deps]):
         budget = _MAIL_SECONDS if self._assignment_verified else _BINDING_SECONDS
         messages, cursor = await self._drain(ctx.deps, budget=budget)
         if messages:
-            ctx.enqueue(UserPromptPart(content=_PREFIX + json.dumps(messages, ensure_ascii=False)))
-            if any(isinstance(message, dict) and message.get("materials") for message in messages):
+            items = [message.model_dump(mode="json") for message in messages]
+            ctx.enqueue(UserPromptPart(content=_PREFIX + json.dumps(items, ensure_ascii=False)))
+            if any(message.materials for message in messages):
                 ctx.enqueue(
                     UserPromptPart(
                         content="Open a supplement file with dify-agent file download TRANSFER_METHOD REFERENCE "
@@ -358,37 +395,84 @@ class Capability(AbstractCapability[Deps]):
         except (ValueError, RuntimeError, httpx.HTTPError):
             return {"kind": "unavailable", "reason": "agent_call_artifact_upload_unavailable"}
 
+    async def _finish_with_gap(
+        self,
+        ctx: RunContext[Deps],
+        question: _Question,
+        reason: Literal["parent_input_timeout", "parent_input_unavailable", "parent_input_unconfirmed"],
+        *,
+        as_array: bool,
+    ) -> dict[str, JsonValue]:
+        """Finish through the native output pipeline. The tool return also preserves the gap in session history."""
+        self._closed = True
+        output: dict[str, JsonValue] = {
+            "completed_work": question.completed_work.strip(),
+            "missing_input": question.question.strip(),
+            "artifacts": question.artifacts,
+            "reason": reason,
+        }
+        # Both native child kinds use a text model output. The worker checks the Parent's declared format.
+        response = json.dumps([output] if as_array else output, ensure_ascii=False, allow_nan=False)
+        await ctx.submit_output("final_result", {"response": response})
+        return {"kind": "incomplete", "output": output}
+
     async def request_parent_input(self, ctx: RunContext[Deps], **kwargs: object) -> dict[str, JsonValue]:
-        """Persist one actual-tool question then wait for later supplements; preserve earlier unread mail too."""
+        """Only a later matching supplement permits more work. The API arbitrates expiry against a racing answer."""
         try:
             question = _Question.model_validate(kwargs)
+        except ValidationError:
+            return {"kind": "rejected", "reason": "invalid_parent_input_arguments"}
+        as_array = False
+        try:
             if not ctx.tool_call_id:
                 raise ChildMailboxError("agent_call_child_tool_identity_missing")
             key = sha256(f"{ctx.deps.run_id}:{ctx.tool_call_id}:request_parent_input".encode()).hexdigest()
-            payload = await self._assigned(
-                ctx.deps,
-                "request_input",
-                {"message_key": key, "question": question.question, "artifacts": question.artifacts},
-                budget=_MAIL_SECONDS,
-            )
+            request: dict[str, JsonValue] = {
+                "message_key": key,
+                "question": question.question,
+                "artifacts": question.artifacts,
+            }
+            if question.completed_work:
+                request["completed_work"] = question.completed_work
+            payload = await self._assigned(ctx.deps, "request_input", request, budget=_MAIL_SECONDS)
             sequence = payload.get("sequence")
             if payload.get("kind") != "accepted" or type(sequence) is not int or sequence <= 0:
                 raise ChildMailboxError("agent_call_child_protocol_error")
+            as_array = payload.get("output_format") == "json_array"
             deadline = asyncio.get_running_loop().time() + question.timeout_seconds
-            messages: list[JsonValue] = []
+            messages: list[_Message] = []
+            expiry_page = None
             while not self._closed:
-                remaining = deadline - asyncio.get_running_loop().time()
-                received, cursor = await self._drain(ctx.deps, budget=max(0.05, min(_MAIL_SECONDS, remaining)))
+                received, cursor = await self._drain(ctx.deps, first_page=expiry_page)
                 messages.extend(received)
                 self._advance(ctx.deps, cursor)
-                if any(isinstance(message, dict) and cast(int, message["sequence"]) > sequence for message in received):
-                    return {"kind": "ready", "messages": messages, "next_sequence": cursor}
+                answers = [
+                    message
+                    for message in received
+                    if message.sequence > sequence and message.question_sequence == sequence
+                ]
+                if any(message.unavailable for message in answers):
+                    return await self._finish_with_gap(ctx, question, "parent_input_unavailable", as_array=as_array)
+                if answers:
+                    return {
+                        "kind": "ready",
+                        "messages": [item.model_dump(mode="json") for item in messages],
+                        "next_sequence": cursor,
+                    }
+                if expiry_page is not None:
+                    raise ChildMailboxError("agent_call_child_protocol_error")
                 remaining = deadline - asyncio.get_running_loop().time()
                 if remaining <= 0:
-                    return {"kind": "timeout", "messages": messages, "next_sequence": cursor}
-                await asyncio.sleep(min(_POLL_SECONDS, remaining))
+                    expiry_page = await self._assigned(
+                        ctx.deps,
+                        "expire_input",
+                        {"question_sequence": sequence, "after_sequence": cursor},
+                        budget=_MAIL_SECONDS,
+                    )
+                    if expiry_page.get("kind") == "expired":
+                        return await self._finish_with_gap(ctx, question, "parent_input_timeout", as_array=as_array)
+                else:
+                    await asyncio.sleep(min(_POLL_SECONDS, remaining))
             raise RunScopeClosed("Agent Call child is closed")
-        except ValidationError:
-            return {"kind": "rejected", "reason": "invalid_parent_input_arguments"}
-        except ChildMailboxError as exc:
-            return {"kind": "unavailable", "reason": str(exc)}
+        except ChildMailboxError:
+            return await self._finish_with_gap(ctx, question, "parent_input_unconfirmed", as_array=as_array)

@@ -14,13 +14,15 @@ from controllers.common.schema import register_schema_models
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import agent_inner_api_only
 from extensions.ext_application_services import application_services
-from services.agent_calls.contracts import AgentCallError, CallMessage, CallStatus, MessageKind
+from services.agent_calls.contracts import AgentCallError, CallMessage, CallStatus, MessageKind, ParentScope
 from services.agent_calls.files import CallFileError, CallFileSlot, CallFileVariableType, RunFileOwner
+from services.agent_calls.service import AgentCallService
 
 
 class _Action(StrEnum):
     READ = "read"
     REQUEST_INPUT = "request_input"
+    EXPIRE_INPUT = "expire_input"
     PUBLISH_ARTIFACT = "publish_artifact"
 
 
@@ -36,6 +38,8 @@ class NativeChildRuntimeRequest(BaseModel):
     after_sequence: int = Field(default=0, ge=0)
     message_key: str | None = Field(default=None, max_length=255)
     question: str | None = Field(default=None, max_length=2048)
+    question_sequence: int | None = Field(default=None, strict=True, gt=0)
+    completed_work: str = Field(default="", max_length=4096)
     artifacts: list[JsonValue] = Field(default_factory=list, max_length=100)
     reference: str | None = Field(default=None, max_length=512)
     variable_name: str | None = None
@@ -60,7 +64,7 @@ class NativeChildRuntimeApi(Resource):
     @inner_api_ns.expect(inner_api_ns.models[NativeChildRuntimeRequest.__name__])
     @agent_inner_api_only
     def post(self) -> dict[str, object]:
-        """Read supplements or publish a question or file from the actual child."""
+        """Bind the request to the original native dispatch before accessing its questions, replies or files."""
         try:
             args = NativeChildRuntimeRequest.model_validate(inner_api_ns.payload)
             slot = args.file_slot()
@@ -80,12 +84,27 @@ class NativeChildRuntimeApi(Resource):
             matches = False
         if not matches:
             raise NotFound()
-        if work.status not in (CallStatus.RUNNING, CallStatus.OUTCOME_UNKNOWN):
-            return {"kind": "closed"}
         try:
-            page = services.agent_calls.read_supplements(
-                work.scope, call_id, dispatch_token, after_sequence=args.after_sequence
-            )
+            if args.action == _Action.REQUEST_INPUT:
+                return _record_question(services.agent_calls, work.scope, args)
+            if work.status not in (CallStatus.RUNNING, CallStatus.OUTCOME_UNKNOWN):
+                return {"kind": "closed"}
+            if args.action == _Action.EXPIRE_INPUT:
+                if args.question_sequence is None:
+                    raise BadRequest("A Native child expiry requires its question sequence.")
+                expired, page = services.agent_calls.expire_child_input(
+                    work.scope,
+                    call_id,
+                    dispatch_token,
+                    question_sequence=args.question_sequence,
+                    after_sequence=args.after_sequence,
+                )
+                if expired:
+                    return {"kind": "expired"}
+            else:
+                page = services.agent_calls.read_supplements(
+                    work.scope, call_id, dispatch_token, after_sequence=args.after_sequence
+                )
             if page.closed:
                 return {"kind": "closed"}
             if args.action == _Action.PUBLISH_ARTIFACT:
@@ -98,18 +117,6 @@ class NativeChildRuntimeApi(Resource):
                     else services.agent_call_files.publish_child(owner, args.reference, slot=slot)
                 )
                 return {"kind": "published", "file": file.visible_metadata()}
-            if args.action == _Action.REQUEST_INPUT:
-                if not args.message_key or not args.question or not args.question.strip():
-                    raise BadRequest("A Native child question requires a stable key and nonempty text.")
-                message = services.agent_calls.append_child_message(
-                    work.scope,
-                    call_id,
-                    dispatch_token,
-                    args.message_key,
-                    MessageKind.NEEDS_INPUT,
-                    {"question": args.question, "artifacts": args.artifacts},
-                )
-                return {"kind": "accepted", "sequence": message.sequence}
         except CallFileError as exc:
             return {"kind": "error", "reason": str(exc)}
         except AgentCallError:
@@ -127,9 +134,30 @@ class NativeChildRuntimeApi(Resource):
         }
 
 
+def _record_question(calls: AgentCallService, scope: ParentScope, args: NativeChildRuntimeRequest) -> dict[str, object]:
+    """Retain an authenticated late question in history but admit a wait only while its dispatch is live."""
+    if not args.message_key or not args.question or not args.question.strip():
+        raise BadRequest("A Native child question requires a stable key and nonempty text.")
+    call_id, token = str(args.call_id), str(args.dispatch_token)
+    payload: dict[str, JsonValue] = {"question": args.question, "artifacts": args.artifacts}
+    if args.completed_work:
+        payload["completed_work"] = args.completed_work
+    message = calls.append_child_message(scope, call_id, token, args.message_key, MessageKind.NEEDS_INPUT, payload)
+    if calls.read_supplements(scope, call_id, token, after_sequence=message.sequence).closed:
+        return {"kind": "closed"}
+    result: dict[str, object] = {"kind": "accepted", "sequence": message.sequence}
+    if output_format := calls.get_call(scope, call_id).output_format:
+        result["output_format"] = output_format.value
+    return result
+
+
 def _supplement_message(files: AgentCallFiles, owner: RunFileOwner, message: CallMessage) -> dict[str, object]:
-    """Deliver text even if a previously selected attachment no longer has a readable grant."""
+    """Keep answer metadata separate from arbitrary user content even if an attachment grant was revoked."""
     response: dict[str, object] = {"sequence": message.sequence, "payload": message.payload}
+    if message.question_sequence is not None:
+        response["question_sequence"] = message.question_sequence
+    if message.unavailable:
+        response["unavailable"] = True
     if message.material_ids:
         response["material_ids"] = list(message.material_ids)
         try:

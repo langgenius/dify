@@ -17,6 +17,7 @@ class AgentCallAction(StrEnum):
     SUPPLEMENT = "supplement"
     STOP = "stop"
     PENDING = "pending"
+    TRY_FINALIZE = "try_finalize"
     ACK = "ack"
     CLOSE = "close"
 
@@ -108,6 +109,8 @@ DELIVERY_ADAPTER = TypeAdapter(Delivery)
 class PendingResults(BaseModel):
     results: list[TerminalDelivery | ActionableDelivery] = Field(default_factory=list)
     next_call_id: str | None = None
+    next_question_id: str | None = None
+    has_calls: bool = False
 
     model_config = ConfigDict(extra="forbid")
 

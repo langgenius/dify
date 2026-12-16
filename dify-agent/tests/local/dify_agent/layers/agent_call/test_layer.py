@@ -69,6 +69,8 @@ class Gateway:
             assert body["capability"] == _CAPABILITY and body["run_id"] == _NATIVE_RUN
             self.requests.append(body)
             action = body["action"]
+            if action == "try_finalize":
+                return {"kind": "sealed"}
             if action == "pending":
                 if self.closed:
                     return {"kind": "closed"}
@@ -90,7 +92,7 @@ class Gateway:
                                 "kind": "actionable",
                                 "call_id": _CALL,
                                 "sequence": 1,
-                                "payload": {"question": "Not proactive"},
+                                "payload": {"question": "Which SKU?"},
                             }
                         ]
                     }
@@ -305,6 +307,7 @@ def test_actionable_question_then_supplement_stays_on_original_call_and_terminal
             assert [body["after_sequence"] for body in waits] == [0, 1]
             feed = next(body for body in gateway.requests if body["action"] == "supplement")
             assert feed["input"] == {"answer": "SKU-4"} and feed["idempotency_key"]
+            assert "proactive" not in feed
             assert not any(body["action"] in {"start", "continue", "ack", "close"} for body in gateway.requests)
             assert len(State.model_validate(deps.layers["agent_call"]["state"]).receipts) == 1
 
@@ -635,19 +638,23 @@ def test_closed_wait_cancels_native_run_before_another_model_request_even_withou
     asyncio.run(exercise())
 
 
-def test_pending_does_not_proactively_inject_actionable_events():
+# spec: agent-v2-conversation-runtime/deliver-a-question-on-the-next-model-request
+def test_pending_delivers_actionable_events():
     async def exercise():
         gateway = Gateway(proactive_actionable=True)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
             deps = _deps(http)
 
             async def respond(messages, _info):
-                assert _contents(messages) == ["Continue ordinary work"]
-                return ModelResponse(parts=[TextPart("No proactive question")])
+                assert len(_contents(messages)) == 2
+                assert "Which SKU?" in _contents(messages)[-1]
+                return ModelResponse(parts=[TextPart("Ask the user")])
 
             await Agent(FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")]).run(
                 "Continue ordinary work", deps=deps
             )
+            assert gateway.requests[-1]["action"] == "try_finalize"
+            assert gateway.requests[-1]["seen_questions"] == [{"call_id": _CALL, "sequence": 1}]
             assert State.model_validate(deps.layers["agent_call"]["state"]).receipts == []
 
     asyncio.run(exercise())
@@ -822,3 +829,210 @@ def test_pending_pages_use_seen_cursors_not_uuid_order_and_finish_within_one_nat
             assert len(State.model_validate(deps.layers["agent_call"]["state"]).receipts) == 2
 
     asyncio.run(exercise())
+
+
+# spec: agent-v2-conversation-runtime/deliver-a-question-on-the-next-model-request
+@pytest.mark.anyio
+async def test_overlapping_wait_and_automatic_questions_share_receipts_across_independent_pages():
+    actions = []
+    question_cursor, terminal_cursor = str(uuid4()), str(uuid4())
+    turns = 0
+
+    def question(sequence):
+        return {
+            "kind": "actionable",
+            "call_id": _CALL,
+            "sequence": sequence,
+            "payload": {"question": f"Question {sequence}?"},
+        }
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        actions.append(args)
+        if args["action"] == "wait":
+            return httpx.Response(200, json=question(1))
+        if args["action"] == "try_finalize":
+            return httpx.Response(200, json={"kind": "sealed"})
+        assert args["action"] == "pending"
+        if turns != 1:
+            data = {"results": []}
+        elif "after_question_id" in args:
+            assert args["after_question_id"] == question_cursor and "after_call_id" not in args
+            data = {"results": [question(2), question(3)]}
+        elif "after_call_id" in args:
+            assert args["after_call_id"] == terminal_cursor and "after_question_id" not in args
+            data = {"results": [_terminal(_OTHER)]}
+        else:
+            data = {
+                "results": [question(1), question(2)],
+                "next_call_id": terminal_cursor,
+                "next_question_id": question_cursor,
+            }
+        return httpx.Response(200, json=data)
+
+    async def ordinary_work():
+        return "complete"
+
+    async def respond(messages, _info):
+        nonlocal turns
+        turns += 1
+        if turns == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart("ordinary_work", {}, tool_call_id="work"),
+                    ToolCallPart("wait_agent_call", {"call_id": _CALL}, tool_call_id="wait"),
+                ]
+            )
+        if turns == 2:
+            assert all(repr(messages).count(f"Question {i}?") == 1 for i in (1, 2, 3))
+            assert len(_delivered(messages)) == 1
+            return ModelResponse(parts=[ToolCallPart("ordinary_work", {}, tool_call_id="next")])
+        return ModelResponse(parts=[TextPart("done")])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        await Agent(
+            FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")], tools=[ordinary_work]
+        ).run("Work", deps=_deps(http))
+    assert turns == 3
+    assert [body["seen_questions"] for body in actions if "seen_questions" in body] == [
+        [{"call_id": _CALL, "sequence": i} for i in (1, 2, 3)]
+    ]
+    assert actions[-1]["action"] == "try_finalize"
+
+
+@pytest.mark.anyio
+async def test_removed_question_cannot_be_acknowledged_by_an_untrusted_copy():
+    gateway = Gateway(proactive_actionable=True)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+        await Agent(
+            FunctionModel(lambda messages, info: ModelResponse(parts=[TextPart("done")])),
+            deps_type=Deps,
+            capabilities=[Capability("agent_call"), RecreateAutoContentAsUntrustedPrompt()],
+        ).run("Work", deps=_deps(http))
+    assert all("seen_questions" not in body for body in gateway.requests)
+
+
+@pytest.mark.anyio
+async def test_unavailable_answer_and_proactive_material_use_distinct_supplement_arguments():
+    writes = []
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        if args["action"] == "supplement":
+            writes.append(args)
+            return httpx.Response(200, json={"kind": "accepted", "call_id": _CALL})
+        if args["action"] == "try_finalize":
+            return httpx.Response(200, json={"kind": "sealed"})
+        return httpx.Response(200, json={"results": [], "has_calls": True})
+
+    async def respond(messages, _info):
+        if not writes:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        "supplement_agent_call",
+                        {"call_id": _CALL, "question_sequence": 3, "unavailable": True},
+                        tool_call_id="unavailable",
+                    ),
+                    ToolCallPart(
+                        "supplement_agent_call", {"call_id": _CALL, "input": "some context"}, tool_call_id="material"
+                    ),
+                ]
+            )
+        return ModelResponse(parts=[TextPart("done")])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        await Agent(FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")]).run(
+            "Work", deps=_deps(http)
+        )
+    assert len(writes) == 2
+    answer = next(w for w in writes if w.get("unavailable"))
+    assert answer["question_sequence"] == 3 and "input" not in answer
+    assert "proactive" not in answer
+    material = next(w for w in writes if w.get("input") == "some context")
+    assert "question_sequence" not in material and "unavailable" not in material
+    assert material["proactive"] is True
+
+
+@pytest.mark.anyio
+async def test_expired_input_is_seen_once_and_cannot_be_reopened():
+    actions = []
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        actions.append(args)
+        if args["action"] == "try_finalize":
+            return httpx.Response(200, json={"kind": "sealed"})
+        assert args["action"] == "pending"
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "kind": "actionable",
+                        "call_id": _CALL,
+                        "sequence": 8,
+                        "payload": {"question": "Which batch?", "kind": "input_expired", "reply_available": False},
+                    }
+                ]
+            },
+        )
+
+    async def respond(messages, info):
+        assert repr(messages).count("Which batch?") == 1
+        if len(actions) == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart("supplement_agent_call", {"call_id": _CALL, "input": "too late"}, tool_call_id="late")
+                ]
+            )
+        assert _contents(messages)[-1]["kind"] == "input_expired"
+        return ModelResponse(parts=[TextPart("Please specify the batch.")])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        await Agent(FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")]).run(
+            "Work", deps=_deps(http)
+        )
+    assert actions[1]["seen_questions"] == [{"call_id": _CALL, "sequence": 8}]
+    assert [a["action"] for a in actions] == ["pending", "pending", "try_finalize"]
+
+
+# spec: agent-v2-conversation-runtime/continue-a-child-after-the-user-answers
+@pytest.mark.anyio
+@pytest.mark.parametrize("reason", ["previous_call_not_finished", "previous_call_unavailable", "transport"])
+async def test_continue_only_retries_confirmed_unfinished_call_with_original_key(reason):
+    writes = []
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        if args["action"] == "pending":
+            return httpx.Response(200, json={"results": []})
+        if args["action"] == "try_finalize":
+            return httpx.Response(200, json={"kind": "sealed"})
+        writes.append(args)
+        if reason == "transport":
+            raise httpx.ReadTimeout("uncertain submission")
+        if len(writes) == 1:
+            return httpx.Response(200, json={"kind": "error", "reason": reason})
+        return httpx.Response(200, json={"kind": "accepted", "call_id": _OTHER})
+
+    async def respond(messages, info):
+        if not writes:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        "continue_agent_call",
+                        {"previous_call_id": _CALL, "target_id": _TARGET, "input": "Batch B"},
+                        tool_call_id="resume",
+                    )
+                ]
+            )
+        return ModelResponse(parts=[TextPart("done")])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        await Agent(FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")]).run(
+            "Batch B", deps=_deps(http)
+        )
+    assert len(writes) == (2 if reason == "previous_call_not_finished" else 1)
+    assert writes[0] == writes[-1]
+    assert writes[0]["action"] == "continue" and writes[0]["previous_call_id"] == _CALL

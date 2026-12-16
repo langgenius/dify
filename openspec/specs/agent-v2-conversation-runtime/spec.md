@@ -8,6 +8,51 @@ For standalone backend behavior, see [Backend Run](../agent-v2-backend-run/spec.
 
 ## Requirements
 
+### Requirement: Deliver child questions before committing a Parent response
+
+For Agent Apps and Workflow Agent nodes, a question from a configured Dify Agent, temporary child or External Agent SHALL reach the Parent once. A question SHALL NOT interrupt a model request or a running tool. An explicit wait and automatic delivery SHALL share the same question identity. Delivery of a question SHALL NOT consume the final result.
+
+#### Scenario: Deliver a question on the next model request
+
+- **GIVEN** a Parent is working on another task when its child asks a question
+- **WHEN** the Parent next requests a model response
+- **THEN** it receives that question once with the available work
+- **AND** if an explicit wait has already brought the question into the model's input, it receives no duplicate
+- **AND** answering a live question continues the original Call
+- **AND** the External Agent's existing Task, input and authorization rules remain in force
+
+#### Scenario: Review unseen questions before submitting
+
+- **GIVEN** the Parent is about to submit a final answer or a node output
+- **WHEN** a question arrives before submission and the model has not seen it
+- **THEN** the Parent gets a chance to answer, ask the user or explain the gap before committing
+- **AND** a discarded draft is not shown to the user, saved as the final answer or sent downstream
+- **AND** work completed by other tools is not repeated
+
+#### Scenario: Keep late questions in history
+
+- **WHEN** an authenticated question arrives after submission or Workflow termination
+- **THEN** it remains in the original Call history without waking the Parent or changing published output
+
+### Requirement: Return available work when a child cannot get an answer
+
+Configured Dify Agents and temporary children SHALL conclude an unanswered request with the work completed, the missing information and any available artifacts. Waiting for a specific Call to respond SHALL NOT by itself cancel the Call.
+
+#### Scenario: Finish with missing information
+
+- **WHEN** the child's question times out or the Parent explicitly cannot provide the information
+- **THEN** the child returns the gap without assuming an answer or executing additional work based on a guess
+- **AND** a timely answer continues the original Call while a late answer cannot change its result
+- **AND** the existing output format checks and file permissions still apply
+
+#### Scenario: Continue a child after the user answers
+
+- **GIVEN** an Agent App asked the user for missing information and the original Call finished or stopped
+- **WHEN** the user replies in the same conversation and the Parent continues the child
+- **THEN** a new Call uses the retained child context with its previous work and the new answer
+- **AND** the original Call retains its own state and history
+- **AND** a new execution of a Workflow node must start a fresh child context with explicitly supplied inputs
+
 ### Requirement: Select Published Configuration for Public Conversations
 
 The Web App and Service API SHALL require a published Agent configuration for public generation. A new conversation SHALL use the active published snapshot, not unpublished shared or personal draft edits. When an existing conversation already owns a workspace binding, generation SHALL use the immutable snapshot associated with that binding and SHALL NOT substitute the latest active snapshot if the binding or its generation is unavailable or invalid.

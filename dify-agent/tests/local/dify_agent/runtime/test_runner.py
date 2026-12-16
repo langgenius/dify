@@ -1,8 +1,10 @@
 """Run the real native Agent to verify history, output and cleanup boundaries."""
 
 import asyncio
+import json
 from dataclasses import replace
 from types import SimpleNamespace
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -496,6 +498,176 @@ async def test_native_structured_output_uses_output_module(monkeypatch, invalid_
         assert isinstance(terminal, RunSucceededEvent)
         assert terminal.data.output == {"answer": "done"}
         assert len(attempts) == (2 if invalid_first else 1)
+
+
+# spec: agent-v2-conversation-runtime/review-unseen-questions-before-submitting
+@pytest.mark.anyio
+@pytest.mark.parametrize("mode", ["text", "question", "gap"])
+async def test_child_question_rejects_a_streamed_draft_and_revises_without_replaying_tools(monkeypatch, mode):
+    structured = mode != "text"
+    target, call_id = str(uuid4()), str(uuid4())
+    calls, turns = [], 0
+    question = {"kind": "actionable", "call_id": call_id, "sequence": 3, "payload": {"question": "Which batch?"}}
+    if mode == "gap":
+        question = {
+            "kind": "terminal",
+            "call_id": call_id,
+            "delivery_token": "private-token",
+            "result": {
+                "key": "done",
+                "status": "succeeded",
+                "output_data": {"reason": "parent_input_timeout", "missing_input": "Which batch?"},
+            },
+        }
+    specs = [
+        RunLayerSpec(
+            name="agent_call",
+            config={
+                "capability": "opaque",
+                "candidates": [{"target_id": target, "target_kind": "dify", "name": "Agent", "version_id": "v1"}],
+            },
+        )
+    ]
+    if structured:
+        specs.append(
+            RunLayerSpec(
+                name="output",
+                config={
+                    "json_schema": {
+                        "type": "object",
+                        "properties": {"answer": {"type": "string"}},
+                        "required": ["answer"],
+                    }
+                },
+            )
+        )
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        action = args["action"]
+        calls.append(action)
+        if action == "pending":
+            data = {"results": [question] if "try_finalize" in calls or "wait" in calls else []}
+        elif action == "start":
+            data = {"kind": "accepted", "call_id": call_id}
+        elif action == "wait":
+            data = question
+        elif action == "try_finalize":
+            assert "discarded-draft" not in repr(sink.events)
+            if calls.count(action) == 1 and not structured:
+                assert "seen_questions" not in args
+                data = {"kind": "review"}
+            elif mode == "gap":
+                assert "seen_questions" not in args
+                data = {"kind": "sealed"}
+            else:
+                assert args["seen_questions"] == [{"call_id": call_id, "sequence": 3}]
+                data = {"kind": "sealed"}
+        else:
+            raise AssertionError(f"Unexpected action {action}")
+        return httpx.Response(200, json=data)
+
+    async def stream(messages, info):
+        nonlocal turns
+        turns += 1
+        assert "discarded-draft" not in repr(messages)
+        if turns == 1:
+            yield {
+                0: DeltaToolCall(
+                    name="call_agent",
+                    json_args=json.dumps({"selector": target, "input": "look up"}),
+                    tool_call_id="start",
+                )
+            }
+            if not structured:
+                yield "discarded-draft during START"
+        elif turns == 2 and structured:
+            # The wait and final output share a response. The question has not
+            # reached the model even though the tool has already returned.
+            yield {
+                0: DeltaToolCall(
+                    name="wait_agent_call", json_args=json.dumps({"call_id": call_id}), tool_call_id="wait"
+                ),
+                1: DeltaToolCall(name="final_output", json_args='{"answer":"discarded-draft"}', tool_call_id="draft"),
+            }
+        elif turns == 2:
+            yield "discarded-draft"
+            yield " another chunk"
+            assert "discarded-draft" not in repr(sink.events)
+        else:
+            assert turns == 3
+            assert repr(messages).count("Which batch?") == 1
+            assert "private-token" not in repr(messages)
+            if structured:
+                yield {0: DeltaToolCall(name="final_output", json_args='{"answer":"reviewed"}', tool_call_id="out")}
+            else:
+                yield "reviewed"
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as client:
+        services = Services(client, client, inner_api_url="http://api", inner_api_key="key")
+        runner, sink = run_runner(request(*specs), services, monkeypatch, stream)
+        await runner.run()
+    events = sink.events["test"]
+    assert calls.count("start") == 1 and calls.count("wait") == int(structured)
+    assert calls.count("try_finalize") == (1 if structured else 2)
+    assert isinstance(events[-1], RunSucceededEvent)
+    assert events[-1].data.output == ({"answer": "reviewed"} if structured else "reviewed")
+    assert "discarded-draft" not in "".join(e.model_dump_json() for e in events)
+    if not structured:
+        assert "".join(getattr(e, "agent_message_delta", "") or "" for e in events) == "reviewed"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("mode", ["no_calls", "closed", "unavailable", "repeat", "cancel"])
+async def test_restored_parent_checks_before_release_and_stops_without_publishing_a_draft(monkeypatch, mode):
+    actions = []
+    checking = asyncio.Event()
+
+    async def runtime(req):
+        action = json.loads(req.content)["action"]
+        actions.append(action)
+        if action == "pending":
+            return httpx.Response(200, json={"results": [], "has_calls": mode != "no_calls"})
+        if action == "close":
+            return httpx.Response(200, json={"kind": "closed"})
+        assert action == "try_finalize"
+        checking.set()
+        if mode == "cancel":
+            await asyncio.Event().wait()
+        if mode == "unavailable":
+            raise httpx.ReadTimeout("lost admission response")
+        return httpx.Response(200, json={"kind": "closed" if mode == "closed" else "review"})
+
+    async def stream(messages, info):
+        assert "private-candidate" not in repr(messages)
+        yield "private-candidate"
+        await asyncio.sleep(0.01)
+        assert ("private-candidate" in repr(sink.events)) == (mode == "no_calls")
+
+    spec = RunLayerSpec(name="agent_call", config={"capability": "opaque", "allow_temporary": True})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as client:
+        services = Services(client, client, inner_api_url="http://api", inner_api_key="key")
+        runner, sink = run_runner(request(spec), services, monkeypatch, stream)
+        task = asyncio.create_task(runner.run())
+        if mode == "cancel":
+            await asyncio.wait_for(checking.wait(), 2)
+            task.cancel()
+        if mode == "no_calls":
+            await task
+            assert actions == ["pending"] and isinstance(sink.events["test"][-1], RunSucceededEvent)
+            return
+        if mode in ("cancel", "closed"):
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            from dify_agent.layers.agent_call.client import AgentCallClientError
+
+            with pytest.raises(AgentCallClientError):
+                await task
+        assert actions.count("try_finalize") == (9 if mode == "repeat" else 1)
+        assert actions.count("close") == 1
+        assert "private-candidate" not in "".join(e.model_dump_json() for e in sink.events["test"])
+        assert "private-candidate" not in repr(runner.terminal_session_snapshot)
 
 
 class Commands:

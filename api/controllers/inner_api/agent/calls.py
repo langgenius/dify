@@ -24,6 +24,7 @@ from services.agent_calls.contracts import (
     InvalidAgentCallError,
     MessageKind,
     OutputFormat,
+    ParentDeliveryState,
     ParentScope,
     ResultOffer,
     Target,
@@ -40,7 +41,17 @@ class _Operation(StrEnum):
     SUPPLEMENT = "supplement"
     STOP = "stop"
     PENDING = "pending"
+    TRY_FINALIZE = "try_finalize"
     CLOSE = "close"
+
+
+class SeenQuestion(BaseModel):
+    """A question actually present in a successful model request for this Parent."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    call_id: str
+    sequence: int = Field(gt=0, le=2_147_483_647, strict=True)
 
 
 class AgentCallRuntimeRequest(BaseModel):
@@ -62,6 +73,11 @@ class AgentCallRuntimeRequest(BaseModel):
     output_format: OutputFormat | None = None
     after_sequence: int = Field(default=0, ge=0)
     after_call_id: str | None = None
+    after_question_id: str | None = None
+    seen_questions: tuple[SeenQuestion, ...] = Field(default=(), max_length=4096)
+    question_sequence: int | None = Field(default=None, gt=0, le=2_147_483_647, strict=True)
+    unavailable: bool = Field(default=False, strict=True)
+    proactive: bool = Field(default=False, strict=True)
 
 
 register_schema_models(inner_api_ns, AgentCallRuntimeRequest)
@@ -124,12 +140,34 @@ def _operate(
                 "target_id": args.target_id,
                 "target_kind": args.target_kind.value,
             }
-        case _Operation.PENDING:
-            limit = 100
-            offers = service.pending_result_offers(scope, limit, after_call_id=args.after_call_id)
-            result: dict[str, object] = {"results": [_offer(offer, files=files, scope=scope) for offer in offers]}
-            if len(offers) == limit:
-                result["next_call_id"] = offers[-1].call_id
+        case _Operation.PENDING | _Operation.TRY_FINALIZE:
+            page = service.parent_delivery(
+                scope,
+                seen_questions=tuple((q.call_id, q.sequence) for q in args.seen_questions),
+                after_question_id=args.after_question_id,
+                after_call_id=args.after_call_id,
+                finalize=args.action == _Operation.TRY_FINALIZE,
+            )
+            if page.state != ParentDeliveryState.READY:
+                return {"kind": page.state.value}
+            results: list[dict[str, object]] = [
+                {
+                    "kind": event.kind.value,
+                    "call_id": event.call_id,
+                    "sequence": event.sequence,
+                    "payload": event.message.payload,
+                }
+                for event in page.questions
+                if event.message is not None
+            ]
+            results.extend(_offer(offer, files=files, scope=scope) for offer in page.offers)
+            result: dict[str, object] = {"results": results}
+            if page.has_calls:
+                result["has_calls"] = True
+            if page.next_question_id is not None:
+                result["next_question_id"] = page.next_question_id
+            if len(page.offers) == 100:
+                result["next_call_id"] = page.offers[-1].call_id
             return result
         case _Operation.CLOSE:
             service.close_parent(scope)
@@ -191,7 +229,16 @@ def _operate_on_call(
             if args.idempotency_key is None:
                 raise InvalidAgentCallError("invalid_supplement")
             event = service.append_supplement(
-                scope, call_id, args.idempotency_key, args.input, material_ids=args.material_ids
+                scope,
+                call_id,
+                args.idempotency_key,
+                "Parent cannot provide the requested information."
+                if args.unavailable and args.input is None
+                else args.input,
+                material_ids=args.material_ids,
+                question_sequence=args.question_sequence,
+                unavailable=args.unavailable,
+                proactive=args.proactive,
             )
             return {"kind": "accepted", "call_id": call_id, "sequence": event.sequence}
         case _Operation.STOP:
@@ -238,6 +285,8 @@ def _message(message: CallMessage) -> dict[str, object]:
         "sequence": message.sequence,
         "kind": message.kind.value,
         "payload": message.payload,
+        **({"unavailable": True} if message.unavailable else {}),
+        **({"question_sequence": message.question_sequence} if message.question_sequence is not None else {}),
         **({"material_ids": list(message.material_ids)} if message.material_ids else {}),
     }
 

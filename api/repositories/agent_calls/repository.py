@@ -19,9 +19,9 @@ from hashlib import sha256
 from uuid import UUID
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, aliased, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
 from graphon.enums import WorkflowExecutionStatus
@@ -52,6 +52,8 @@ from services.agent_calls.contracts import (
     MessageKind,
     OutputFormat,
     ParentCallConfig,
+    ParentDelivery,
+    ParentDeliveryState,
     ParentEntryPoint,
     ParentNotActiveError,
     ParentRegistration,
@@ -469,8 +471,12 @@ def _workflow_root_is_active(session: Session, scope: ParentScope, *, lock: bool
     )
 
 
-def _require_active(parent: AgentCallParentRun, now: datetime) -> None:
-    if parent.closed_at is not None or _time(now) >= parent.deadline_at:
+def _require_active(parent: AgentCallParentRun, now: datetime, *, checkpoint: bool = False) -> None:
+    if (
+        parent.closed_at is not None
+        or _time(now) >= parent.deadline_at
+        or (parent.output_sealed_at is not None and not checkpoint)
+    ):
         raise ParentNotActiveError("parent_not_active")
 
 
@@ -752,11 +758,14 @@ def _message(row: AgentCallMessage) -> CallMessage:
         deepcopy(row.payload),
         row.created_at,
         tuple(row.material_ids or ()),
+        question_sequence=row.question_sequence,
+        unavailable=row.unavailable,
+        question_seen=row.question_seen_at is not None,
     )
 
 
 def _parent_is_active(parent: AgentCallParentRun, now: datetime) -> bool:
-    return parent.closed_at is None and _time(now) < parent.deadline_at
+    return parent.closed_at is None and parent.output_sealed_at is None and _time(now) < parent.deadline_at
 
 
 def _is_feedable(call: AgentCall, context: AgentCallContext | None) -> bool:
@@ -815,12 +824,168 @@ def _external_blocker(session: Session, call: AgentCall, after_sequence: int) ->
             AgentCallMessage.tenant_id == call.tenant_id,
             AgentCallMessage.call_id == call.id,
             AgentCallMessage.sequence > after_sequence,
+            AgentCallMessage.question_seen_at.is_(None),
             AgentCallMessage.kind == MessageKind.NEEDS_INPUT.value,
             AgentCallMessage.payload["kind"].as_string().in_(_EXTERNAL_BLOCKED_ACTIONS),
         )
         .order_by(AgentCallMessage.sequence)
         .limit(1)
     )
+
+
+def _answered_question() -> ColumnElement[bool]:
+    """Match an actual reply, never a progress event or a user-provided payload field."""
+    reply = aliased(AgentCallMessage)
+    return (
+        select(1)
+        .where(
+            reply.tenant_id == AgentCallMessage.tenant_id,
+            reply.call_id == AgentCallMessage.call_id,
+            reply.kind == MessageKind.SUPPLEMENT,
+            reply.question_sequence == AgentCallMessage.sequence,
+        )
+        .correlate(AgentCallMessage)
+        .exists()
+    )
+
+
+def _reply_target(session: Session, call: AgentCall, sequence: int | None, unavailable: bool) -> int | None:
+    """Old clients answer the single outstanding question. Unsolicited material remains valid."""
+    if unavailable and call.target_kind == TargetKind.EXTERNAL:
+        raise InvalidAgentCallError("external_input_requires_task_reply")
+    statement = select(AgentCallMessage.sequence).where(
+        AgentCallMessage.tenant_id == call.tenant_id,
+        AgentCallMessage.call_id == call.id,
+        AgentCallMessage.kind == MessageKind.NEEDS_INPUT,
+        ~_answered_question(),
+    )
+    if sequence is not None:
+        statement = statement.where(AgentCallMessage.sequence == sequence)
+    choices = session.scalars(statement.order_by(AgentCallMessage.sequence.desc()).limit(2)).all()
+    if not choices and (sequence is not None or unavailable):
+        raise InvalidCallStateError("question_unavailable")
+    if len(choices) > 1 and call.target_kind != TargetKind.EXTERNAL:
+        raise InvalidCallStateError("question_sequence_required")
+    return choices[0] if choices else None
+
+
+def _confirm_questions(session: Session, scope: ParentScope, seen: tuple[tuple[str, int], ...], now: datetime) -> None:
+    """Only a trusted request from this Parent can confirm its own exact question IDs."""
+    if not seen:
+        return
+    keys = sorted(set(seen))
+    for i in range(0, len(keys), 400):
+        chunk = keys[i : i + 400]
+        rows = session.scalars(
+            select(AgentCallMessage)
+            .join(AgentCall, AgentCall.id == AgentCallMessage.call_id)
+            .where(
+                AgentCall.tenant_id == scope.tenant_id,
+                AgentCall.root_run_id == scope.root_run_id,
+                AgentCall.parent_run_id == scope.parent_run_id,
+                AgentCallMessage.tenant_id == scope.tenant_id,
+                AgentCallMessage.kind == MessageKind.NEEDS_INPUT,
+                tuple_(AgentCallMessage.call_id, AgentCallMessage.sequence).in_(chunk),
+            )
+            .with_for_update()
+        ).all()
+        if len(rows) != len(chunk):
+            raise CallNotFoundError("question_unavailable")
+        for row in rows:
+            row.question_seen_at = row.question_seen_at or _time(now)
+    session.flush()
+
+
+def _question_page(
+    session: Session, scope: ParentScope, now: datetime, *, cursor: str | None, limit: int
+) -> tuple[tuple[CallDelivery, ...], str | None]:
+    """Page unseen questions in Call/sequence order under the locked Parent.
+
+    An expired question belongs to the gap result. An external authorization or
+    unsupported-input notice can outlive its Task and must still be delivered.
+    """
+    owned = (
+        AgentCall.tenant_id == scope.tenant_id,
+        AgentCall.root_run_id == scope.root_run_id,
+        AgentCall.parent_run_id == scope.parent_run_id,
+        AgentCallMessage.tenant_id == scope.tenant_id,
+        AgentCallMessage.kind == MessageKind.NEEDS_INPUT,
+    )
+    base = select(AgentCallMessage, AgentCall).join(AgentCall, AgentCall.id == AgentCallMessage.call_id).where(*owned)
+    if cursor is not None:
+        anchor = session.execute(
+            base.with_only_columns(AgentCallMessage.call_id, AgentCallMessage.sequence)
+            .where(AgentCallMessage.id == cursor)
+            .with_for_update()
+        ).one_or_none()
+        if anchor is None:
+            raise CallNotFoundError("delivery_cursor_unavailable")
+        base = base.where(
+            or_(
+                AgentCallMessage.call_id > anchor.call_id,
+                and_(AgentCallMessage.call_id == anchor.call_id, AgentCallMessage.sequence > anchor.sequence),
+            )
+        )
+    # Avoid depending on JSON operators for untrusted question text. Invalid
+    # historical payloads must not block a later valid question or finalization.
+    active_context = (
+        select(1)
+        .where(
+            AgentCallContext.id == AgentCall.context_id,
+            *_context_filters(scope),
+            AgentCallContext.target_kind == AgentCall.target_kind,
+            AgentCallContext.target_id == AgentCall.target_id,
+            AgentCallContext.active_call_id == AgentCall.id,
+            AgentCallContext.generation == AgentCall.context_generation,
+        )
+        .correlate(AgentCall)
+        .exists()
+    )
+    live = and_(
+        AgentCall.terminal_at.is_(None),
+        AgentCall.stop_requested_at.is_(None),
+        or_(AgentCall.deadline_at.is_(None), AgentCall.deadline_at > _time(now)),
+        or_(
+            AgentCall.status.in_(_ACTIVE),
+            and_(
+                AgentCall.status == CallStatus.OUTCOME_UNKNOWN,
+                AgentCall.target_kind != TargetKind.EXTERNAL,
+                AgentCall.execution_ref.is_not(None),
+            ),
+        ),
+        or_(active_context, and_(AgentCall.target_kind == TargetKind.EXTERNAL, AgentCall.context_id.is_(None))),
+        or_(
+            AgentCall.target_kind != TargetKind.EXTERNAL,
+            AgentCall.wait_ended_reason.is_(None),
+            AgentCall.wait_ended_reason.not_in(_EXTERNAL_WAIT_STOPS),
+        ),
+    )
+    blocker = and_(
+        AgentCall.target_kind == TargetKind.EXTERNAL,
+        AgentCallMessage.payload["kind"].as_string().in_(_EXTERNAL_BLOCKED_ACTIONS),
+    )
+    query = (
+        base.where(AgentCallMessage.question_seen_at.is_(None), ~_answered_question(), or_(live, blocker))
+        .order_by(AgentCallMessage.call_id, AgentCallMessage.sequence)
+        .with_for_update()
+    )
+    result: list[CallDelivery] = []
+    last_id = None
+    for row, call in session.execute(query):
+        payload = row.payload
+        if not isinstance(payload, dict):
+            continue
+        question = payload.get("question")
+        if not isinstance(question, str) or not question.strip():
+            continue
+        if len(result) == limit:
+            return tuple(result), last_id
+        message = _actionable_message(session, call, _message(row))
+        if call.input_closed_sequence is not None:
+            message = replace(message, payload={**payload, "kind": "input_expired", "reply_available": False})
+        result.append(CallDelivery(DeliveryKind.ACTIONABLE, call.id, row.sequence, message=message))
+        last_id = row.id
+    return tuple(result), None
 
 
 def _actionable_message(session: Session, call: AgentCall, message: CallMessage) -> CallMessage:
@@ -952,6 +1117,8 @@ def _message_replay(
     payload: JsonValue,
     *,
     material_ids: tuple[str, ...] = (),
+    question_sequence: int | None = None,
+    unavailable: bool = False,
 ) -> CallMessage | None:
     previous = session.scalar(
         select(AgentCallMessage).where(
@@ -962,7 +1129,12 @@ def _message_replay(
     )
     if previous is not None:
         fingerprint = _message_fingerprint(kind, payload, material_ids)
-        if previous.message_key != message_key or previous.fingerprint != fingerprint:
+        if (
+            previous.message_key != message_key
+            or previous.fingerprint != fingerprint
+            or previous.unavailable != unavailable
+            or (question_sequence is not None and previous.question_sequence != question_sequence)
+        ):
             raise IdempotencyConflictError("message_changed")
         return _message(previous)
     return None
@@ -977,11 +1149,22 @@ def _append_message(
     now: datetime,
     *,
     material_ids: tuple[str, ...] = (),
+    question_sequence: int | None = None,
+    unavailable: bool = False,
 ) -> CallMessage:
     """Append once under the owning Parent/Call locks; keys are opaque even on MySQL."""
     digest = _digest(message_key)
     fingerprint = _message_fingerprint(kind, payload, material_ids)
-    replay = _message_replay(session, call, message_key, kind, payload, material_ids=material_ids)
+    replay = _message_replay(
+        session,
+        call,
+        message_key,
+        kind,
+        payload,
+        material_ids=material_ids,
+        question_sequence=question_sequence,
+        unavailable=unavailable,
+    )
     if replay is not None:
         return replay
     last_sequence = session.scalar(
@@ -1001,6 +1184,8 @@ def _append_message(
         payload=deepcopy(payload),
         log_payload=sanitize_log_payload(payload),
         material_ids=list(material_ids) if material_ids else None,
+        question_sequence=question_sequence,
+        unavailable=unavailable,
         created_at=_time(now),
     )
     session.add(row)
@@ -1426,12 +1611,7 @@ class SqlAlchemyAgentCallRepository:
             if call.status != CallStatus.QUEUED:
                 return None
             now = self._now(now)
-            if (
-                not workflow_active
-                or parent.closed_at is not None
-                or now >= parent.deadline_at
-                or call.stop_requested_at is not None
-            ):
+            if not workflow_active or not _parent_is_active(parent, now) or call.stop_requested_at is not None:
                 _not_executed(session, call, context, "parent_not_active", now)
                 return None
             if call.deadline_at is not None and now >= call.deadline_at:
@@ -1465,7 +1645,7 @@ class SqlAlchemyAgentCallRepository:
                 raise InvalidCallStateError("queued_call_changed")
             reason = (
                 "parent_not_active"
-                if not workflow_active or parent.closed_at is not None or _time(now) >= parent.deadline_at
+                if not workflow_active or not _parent_is_active(parent, now)
                 else "workspace_unavailable"
                 if not workspace_active
                 else "deadline_exceeded"
@@ -1624,6 +1804,7 @@ class SqlAlchemyAgentCallRepository:
             now = self._now(self._clock())
             closed = (
                 not _parent_is_active(parent, now)
+                or call.input_closed_sequence is not None
                 or now >= _effective_call_deadline(parent, call)
                 or not _is_feedable(call, context)
             )
@@ -1644,6 +1825,46 @@ class SqlAlchemyAgentCallRepository:
             ):
                 return CallEventPage(call.id, (), after_sequence, False, True)
             return _event_page(session, call, after_sequence, limit, closed=False, supplements_only=True)
+
+    def expire_child_input(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        now: datetime,
+        *,
+        question_sequence: int,
+        after_sequence: int,
+    ) -> tuple[bool, CallEventPage]:
+        """Resolve the last-read race without releasing the context before the child's terminal."""
+        with self._sessions.begin() as session:
+            parent, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            if call.target_kind == TargetKind.EXTERNAL:
+                raise InvalidAgentCallError("native_execution_unavailable")
+            now = self._now(now)
+            if (
+                not _parent_is_active(parent, now)
+                or now >= _effective_call_deadline(parent, call)
+                or not _is_feedable(call, context)
+            ):
+                return False, CallEventPage(call.id, (), after_sequence, False, True)
+            answered = session.scalar(
+                select(_answered_question())
+                .select_from(AgentCallMessage)
+                .where(
+                    AgentCallMessage.tenant_id == scope.tenant_id,
+                    AgentCallMessage.call_id == call_id,
+                    AgentCallMessage.sequence == question_sequence,
+                    AgentCallMessage.kind == MessageKind.NEEDS_INPUT,
+                )
+            )
+            if answered is None or call.input_closed_sequence not in (None, question_sequence):
+                raise InvalidCallStateError("question_unavailable")
+            if not answered:
+                call.input_closed_sequence = question_sequence
+                return True, CallEventPage(call.id, (), after_sequence, False)
+            return False, _event_page(session, call, after_sequence, 100, closed=False, supplements_only=True)
 
     def peek_delivery(self, scope: ParentScope, call_id: str, after_sequence: int, now: datetime) -> CallDelivery:
         """Poll exactly one Call under its Parent mutex; closure/terminal suppresses stale action events."""
@@ -1687,14 +1908,27 @@ class SqlAlchemyAgentCallRepository:
                     reason=call.wait_ended_reason,
                     status=CallStatus(call.status),
                 )
-            if not _is_feedable(call, context):
+            if call.input_closed_sequence is not None or not _is_feedable(call, context):
                 return CallDelivery(DeliveryKind.PENDING, call.id, after_sequence)
             page = _event_page(session, call, after_sequence, 100, closed=False)
             for message in page.items:
                 payload = message.payload
-                if message.kind == MessageKind.NEEDS_INPUT and isinstance(payload, dict):
+                if message.kind == MessageKind.NEEDS_INPUT and not message.question_seen and isinstance(payload, dict):
                     question = payload.get("question")
-                    if isinstance(question, str) and question.strip():
+                    if (
+                        isinstance(question, str)
+                        and question.strip()
+                        and not session.scalar(
+                            select(AgentCallMessage.id)
+                            .where(
+                                AgentCallMessage.tenant_id == scope.tenant_id,
+                                AgentCallMessage.call_id == call.id,
+                                AgentCallMessage.kind == MessageKind.SUPPLEMENT,
+                                AgentCallMessage.question_sequence == message.sequence,
+                            )
+                            .limit(1)
+                        )
+                    ):
                         return CallDelivery(
                             DeliveryKind.ACTIONABLE,
                             call.id,
@@ -1702,6 +1936,57 @@ class SqlAlchemyAgentCallRepository:
                             message=_actionable_message(session, call, message),
                         )
             return CallDelivery(DeliveryKind.PENDING, call.id, page.next_sequence)
+
+    def parent_delivery(
+        self,
+        scope: ParentScope,
+        now: datetime,
+        *,
+        seen_questions: tuple[tuple[str, int], ...],
+        after_question_id: str | None,
+        after_call_id: str | None,
+        finalize: bool,
+    ) -> ParentDelivery:
+        """Serialize a final decision with question writers. Checkpoint ACK and close still follow output."""
+        with self._sessions.begin() as session:
+            if not _workflow_root_is_active(session, scope, lock=True):
+                return ParentDelivery(ParentDeliveryState.CLOSED)
+            parent = _parent(session, scope, lock=True)
+            now = self._now(now)
+            if parent.output_sealed_at is not None and finalize:
+                return ParentDelivery(ParentDeliveryState.SEALED)
+            if not _parent_is_active(parent, now):
+                return ParentDelivery(ParentDeliveryState.CLOSED)
+            _confirm_questions(session, scope, seen_questions, now)
+            questions, next_id = (
+                ((), None)
+                if after_call_id is not None
+                else _question_page(session, scope, now, cursor=after_question_id, limit=1 if finalize else 100)
+            )
+            owned = select(AgentCall.id).where(
+                AgentCall.tenant_id == scope.tenant_id,
+                AgentCall.parent_run_id == scope.parent_run_id,
+                AgentCall.root_run_id == scope.root_run_id,
+            )
+            if finalize:
+                # If the child finished with a gap while the Parent was producing its
+                # answer, deliver the terminal instead of requesting a stale supplement.
+                unoffered_gap = owned.where(
+                    AgentCall.input_closed_sequence.is_not(None),
+                    AgentCall.terminal_at.is_not(None),
+                    AgentCall.delivery_offered_at.is_(None),
+                )
+                if questions or session.scalar(unoffered_gap.limit(1).with_for_update()) is not None:
+                    return ParentDelivery(ParentDeliveryState.REVIEW)
+                parent.output_sealed_at = _time(now)
+                return ParentDelivery(ParentDeliveryState.SEALED)
+            offers = (
+                ()
+                if after_question_id is not None
+                else self._pending_offers(session, scope, 100, now, after_call_id=after_call_id)
+            )
+            active = session.scalar(owned.where(AgentCall.terminal_at.is_(None)).limit(1).with_for_update())
+            return ParentDelivery(ParentDeliveryState.READY, questions, next_id, active is not None, offers)
 
     def pending_result_offers(
         self, scope: ParentScope, limit: int, now: datetime, *, after_call_id: str | None = None
@@ -1712,34 +1997,40 @@ class SqlAlchemyAgentCallRepository:
             now = self._now(now)
             if not _parent_is_active(parent, now):
                 return ()
-            owner = (
-                AgentCall.tenant_id == scope.tenant_id,
-                AgentCall.parent_run_id == scope.parent_run_id,
-                AgentCall.root_run_id == scope.root_run_id,
-            )
-            statement = select(AgentCall).where(
-                *owner, AgentCall.terminal_at.is_not(None), AgentCall.delivery_consumed_at.is_(None)
-            )
-            if after_call_id is not None:
-                anchor = session.scalar(select(AgentCall.terminal_at).where(*owner, AgentCall.id == after_call_id))
-                if anchor is None:
-                    raise CallNotFoundError("delivery_cursor_unavailable")
-                statement = statement.where(
-                    or_(
-                        AgentCall.terminal_at > anchor,
-                        and_(AgentCall.terminal_at == anchor, AgentCall.id > after_call_id),
-                    )
-                )
-            calls = tuple(
-                session.scalars(
-                    statement.order_by(AgentCall.terminal_at, AgentCall.id)
-                    .limit(limit)
-                    .with_for_update()
-                    .execution_options(populate_existing=True)
+            return self._pending_offers(session, scope, limit, now, after_call_id=after_call_id)
+
+    @staticmethod
+    def _pending_offers(
+        session: Session, scope: ParentScope, limit: int, now: datetime, *, after_call_id: str | None
+    ) -> tuple[ResultOffer, ...]:
+        owner = (
+            AgentCall.tenant_id == scope.tenant_id,
+            AgentCall.parent_run_id == scope.parent_run_id,
+            AgentCall.root_run_id == scope.root_run_id,
+        )
+        statement = select(AgentCall).where(
+            *owner, AgentCall.terminal_at.is_not(None), AgentCall.delivery_consumed_at.is_(None)
+        )
+        if after_call_id is not None:
+            anchor = session.scalar(select(AgentCall.terminal_at).where(*owner, AgentCall.id == after_call_id))
+            if anchor is None:
+                raise CallNotFoundError("delivery_cursor_unavailable")
+            statement = statement.where(
+                or_(
+                    AgentCall.terminal_at > anchor,
+                    and_(AgentCall.terminal_at == anchor, AgentCall.id > after_call_id),
                 )
             )
-            offers = tuple(offer for call in calls if (offer := _terminal_offer(call, now, replay=True)) is not None)
-            return _attach_partial_events(session, scope.tenant_id, offers)
+        calls = tuple(
+            session.scalars(
+                statement.order_by(AgentCall.terminal_at, AgentCall.id)
+                .limit(limit)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        offers = tuple(offer for call in calls if (offer := _terminal_offer(call, now, replay=True)) is not None)
+        return _attach_partial_events(session, scope.tenant_id, offers)
 
     def append_supplement(
         self,
@@ -1750,6 +2041,9 @@ class SqlAlchemyAgentCallRepository:
         now: datetime,
         *,
         material_ids: tuple[str, ...] = (),
+        question_sequence: int | None = None,
+        unavailable: bool = False,
+        proactive: bool = False,
     ) -> CallMessage:
         """Append to the original active Call without changing immutable Input or claiming a new Call.
 
@@ -1759,17 +2053,39 @@ class SqlAlchemyAgentCallRepository:
         with self._sessions.begin() as session:
             parent, call, context = _call(session, scope, call_id, lock=True)
             replay = _message_replay(
-                session, call, message_key, MessageKind.SUPPLEMENT, payload, material_ids=material_ids
+                session,
+                call,
+                message_key,
+                MessageKind.SUPPLEMENT,
+                payload,
+                material_ids=material_ids,
+                question_sequence=question_sequence,
+                unavailable=unavailable,
             )
             if replay is not None:
                 return replay
             now = self._now(now)
             _require_active(parent, now)
-            if now >= _effective_call_deadline(parent, call) or not _is_feedable(call, context):
+            if (
+                now >= _effective_call_deadline(parent, call)
+                or not _is_feedable(call, context)
+                or call.input_closed_sequence is not None
+            ):
                 raise InvalidCallStateError("call_no_longer_active")
             _require_claim(call, context)
+            target = None if proactive else _reply_target(session, call, question_sequence, unavailable)
+            if unavailable:
+                call.input_closed_sequence = target
             return _append_message(
-                session, call, message_key, MessageKind.SUPPLEMENT, payload, now, material_ids=material_ids
+                session,
+                call,
+                message_key,
+                MessageKind.SUPPLEMENT,
+                payload,
+                now,
+                material_ids=material_ids,
+                question_sequence=target,
+                unavailable=unavailable,
             )
 
     def append_child_message(
@@ -2110,7 +2426,7 @@ class SqlAlchemyAgentCallRepository:
                     raise IdempotencyConflictError("checkpoint_changed")
                 return
             now = self._now(now)
-            _require_active(parent, now)
+            _require_active(parent, now, checkpoint=True)
             if call.terminal_at is None or call.delivery_offered_at is None:
                 raise InvalidCallStateError("result_not_offered")
             call.delivery_checkpoint = checkpoint
