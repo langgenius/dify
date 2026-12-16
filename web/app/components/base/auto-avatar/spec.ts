@@ -104,7 +104,7 @@ export type AutoAvatarTextModel = AutoAvatarTextModelRaw & {
 
 export type AutoAvatarTextRead = Partial<Record<'eyes' | 'top' | 'weight' | 'temp', string>>
 
-export type AutoAvatarLibraryEntry = {
+type AutoAvatarLibraryEntry = {
   id: string
   text?: string
   family?: string

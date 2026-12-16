@@ -63,7 +63,7 @@ type OrtModule = {
   }
 }
 
-export type AutoAvatarGenerateOptions = {
+type AutoAvatarGenerateOptions = {
   /** Non-negative shuffle variant index (defaults to `0`). */
   variant?: number
   /**
