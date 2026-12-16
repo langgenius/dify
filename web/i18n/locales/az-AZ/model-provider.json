@@ -48,7 +48,7 @@
   "modelProvider.card.noApiKeysTitle": "Hələ heç bir API açarı konfiqurasiya edilməyib",
   "modelProvider.card.noAvailableUsage": "İstifadə imkanı yoxdur",
   "modelProvider.card.quotaExhausted": "Kreditlər tükənib",
-  "modelProvider.card.tip": "Süni intellekt kreditləri {{modelNames}} modellərini dəstəkləyir. Ödənişli kvotaya üstünlük veriləcək. Ödənişli kvota tükəndikdən sonra sınaq kvotası istifadə olunacaq.",
+  "modelProvider.card.tip": "Süni intellekt kreditlərindən {{modelNames}} tərəfindən dəstəklənən modellər üçün istifadə edin. Kredit sərfiyyatı modelə görə dəyişir. Kreditləriniz bitdikdən sonra da provayderin tarifləri ilə öz API açarınızdan istifadə edə bilərsiniz.",
   "modelProvider.card.unavailable": "Əlçatan deyil",
   "modelProvider.card.usageLabel": "İstifadə",
   "modelProvider.card.usagePriority": "İstifadə prioriteti",
