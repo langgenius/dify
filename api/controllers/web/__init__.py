@@ -57,8 +57,9 @@ def _handle_webapp_disabled(_error: WebAppQuotaDisabledError):
 
 
 # Flask-RESTX uses registration order, not exception specificity.
-assert isinstance(api.error_handlers, OrderedDict)
-api.error_handlers.move_to_end(WebAppQuotaDisabledError, last=False)
+_handlers: object = api.error_handlers
+assert isinstance(_handlers, OrderedDict)
+_handlers.move_to_end(WebAppQuotaDisabledError, last=False)
 
 # Create namespace
 web_ns = Namespace("web", description="Web application API operations", path="/")
