@@ -1,8 +1,8 @@
 """SQLAlchemy chunked hard-deletion executor and bounded previewer for New Agent logs.
 
-Deletes only the Agent's own live ``webapp`` conversations (reusing the shared
-conversation hard-deletion cascade), excluding Studio debug sessions and
-guaranteeing external host Workflow App runs/node executions stay untouched.
+Deletes the Agent's own live conversations across invocation sources, including
+Web App, Service API, and Explore. Studio debug sessions and host workflow runs
+and node executions remain intact.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ def _build_agent_conversation_predicates(
     filters: AgentLogDeletionFilters,
     upper_bound: datetime,
 ) -> list[ColumnElement[bool]]:
-    """Build predicates matching live New Agent webapp conversations, excluding Studio debug sessions."""
+    """Select this Agent's live conversations across sources, excluding Studio debug sessions."""
     predicates: list[ColumnElement[bool]] = [
         Conversation.app_id == app_id,
         Conversation.is_deleted.is_(False),
@@ -97,7 +97,7 @@ def _build_agent_conversation_predicates(
 
 
 class SQLAlchemyAgentLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer):
-    """Chunked hard-deletion executor and previewer for New Agent (``AppMode.AGENT``) webapp logs.
+    """Chunked hard-deletion executor and previewer for New Agent (``AppMode.AGENT``) conversation logs.
 
     Only conversations owned by the Agent's own runtime ``App`` (``app_id``) are
     eligible. External workflow runs and node executions owned by host Workflow
@@ -188,7 +188,7 @@ class SQLAlchemyAgentLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer):
         if not isinstance(filters, AgentLogDeletionFilters):
             raise LogDeletionInvalidFilterAppError("Agent log deletion requires AgentLogDeletionFilters.")
 
-        # 1. Read the next bounded keyset page of Agent-owned webapp conversations outside write locks.
+        # 1. Read the next bounded keyset page of Agent-owned conversations outside write locks.
         upper_bound = ensure_naive_utc_datetime(min(filters.end, cutoff_at))
         with log_deletion_transaction(self._session_factory) as session:
             app_mode = session.scalar(select(App.mode).where(App.id == app_id, App.tenant_id == tenant_id).limit(1))

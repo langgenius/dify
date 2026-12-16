@@ -248,9 +248,10 @@ def _seed_message(
 
 
 # spec: app-log-deletion/keep-new-agent-cleanup-separate-from-host-workflows
-def test_agent_log_deletion_deletes_webapp_conversations_and_preserves_host_workflow_runs_and_debug_sessions(
+def test_agent_log_deletion_covers_direct_conversations_and_preserves_host_workflow_runs_and_debug_sessions(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
+    """Preview and delete the same direct conversations while retaining debug sessions and host runs."""
     t0 = datetime(2026, 5, 15, 12, 0, 0)
     blob_store = _InMemoryBlobStore()
     collector = _RecordingWorkspaceCollector()
@@ -380,6 +381,32 @@ def test_agent_log_deletion_deletes_webapp_conversations_and_preserves_host_work
         )
         session.add_all([webapp_tool, webapp_ws])
 
+        # Direct conversations from the Service API and Explore are in scope alongside the Web App.
+        api_user = _seed_end_user(session, session_id="api-user")
+        direct_ids = []
+        for origin, source, end_user_id, account_id in (
+            (InvokeFrom.SERVICE_API, ConversationFromSource.API, api_user.id, None),
+            (InvokeFrom.EXPLORE, ConversationFromSource.CONSOLE, None, _ACCOUNT_ID),
+        ):
+            conversation = _seed_conversation(
+                session,
+                created_at=t0,
+                invoke_from=origin,
+                from_source=source,
+                from_end_user_id=end_user_id,
+                from_account_id=account_id,
+            )
+            message = _seed_message(
+                session,
+                conversation_id=conversation.id,
+                created_at=t0 + timedelta(seconds=1),
+                invoke_from=origin,
+                from_source=source,
+                from_end_user_id=end_user_id,
+                from_account_id=account_id,
+            )
+            direct_ids.append((conversation.id, message.id))
+
         # Studio debug conversation (DEBUGGER + AgentDebugConversation + active workspace) -> MUST stay intact.
         debug_conv = _seed_conversation(
             session,
@@ -473,8 +500,7 @@ def test_agent_log_deletion_deletes_webapp_conversations_and_preserves_host_work
         end=t0 + timedelta(hours=1),
     )
 
-    # Preview counts ONLY the Agent's own live webapp conversation (1 conv, 2 msgs);
-    # host workflow runs and Studio debug sessions are completely excluded.
+    # The Web App has two messages. The Service API and Explore have one each.
     preview = service.preview_logs(
         tenant_id=_TENANT_ID,
         app_id=_AGENT_APP_ID,
@@ -482,7 +508,7 @@ def test_agent_log_deletion_deletes_webapp_conversations_and_preserves_host_work
         log_kind=LogDeletionKind.AGENT,
         filters=filters,
     )
-    assert (preview.log_count, preview.row_count) == (1, 2)
+    assert (preview.log_count, preview.row_count) == (3, 4)
 
     task = service.create_task(
         CreateLogDeletionTaskCommand(
@@ -499,10 +525,12 @@ def test_agent_log_deletion_deletes_webapp_conversations_and_preserves_host_work
     completed = service.execute_task(tenant_id=_TENANT_ID, app_id=_AGENT_APP_ID, task_id=task.task_id)
     assert completed is not None
     assert completed.status is LogDeletionStatus.COMPLETED
-    assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (1, 2, 0)
+    assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (3, 4, 0)
 
     with sqlite_session_factory() as session:
-        # Agent-owned webapp conversation, exclusive upload, tool file, and workspace are cleaned up.
+        for conversation_id, message_id in direct_ids:
+            assert session.get(Conversation, conversation_id) is None
+            assert session.get(Message, message_id) is None
         assert session.get(Conversation, ids["webapp_conv"]) is None
         assert session.get(UploadFile, ids["webapp_upload"]) is None
         assert session.get(ToolFile, ids["webapp_tool"]) is None

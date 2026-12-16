@@ -1786,7 +1786,7 @@ List durable Agent log deletion task history for this application.
 ### [POST] /agent-log-deletions
 **Create Agent Log Deletion Task**
 
-Submit an asynchronous task to delete live Agent web app logs.
+Schedule deletion of matching conversations and their messages. This includes the Agent's own live conversations from the Web App, Service API, and Explore. Studio debug sessions and runs of workflows that call this Agent are excluded.
 
 Download any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.
 
@@ -1810,7 +1810,7 @@ Download any files you need first. Log deletion is permanent and may also remove
 ### [POST] /agent-log-deletions/preview
 **Preview Agent Log Deletion**
 
-Count eligible live Agent-owned webapp conversations and messages (excludes host workflow runs).
+Count matching conversations and messages. This includes the Agent's own live conversations from the Web App, Service API, and Explore. Studio debug sessions and runs of workflows that call this Agent are excluded.
 
 #### Request Body
 
@@ -8311,13 +8311,15 @@ Rate Limit Error
 
 #### ServiceAgentLogDeletionRequest
 
-Strict no-default filter payload for New Agent webapp log deletion.
+Filter this Agent's non-debug conversations across all sources.
+
+Include conversations from users in either list. Pass [] for both lists to include all users.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| account_ids | [ string (uuid) ] | Explicit workspace account UUIDs (pass [] for unrestricted). | Yes |
+| account_ids | [ string (uuid) ] | Workspace account UUIDs for conversations started by members, including those in Explore. | Yes |
 | end | dateTime | Inclusive UTC ISO-8601 end timestamp. | Yes |
-| end_user_session_ids | [ string ] | Explicit external end-user session IDs (pass [] for unrestricted). | Yes |
+| end_user_session_ids | [ string ] | External end-user session IDs. For Service API conversations, use the values supplied as 'user'. | Yes |
 | start | dateTime | Inclusive UTC ISO-8601 start timestamp. | Yes |
 
 #### ServiceConversationLogDeletionRequest

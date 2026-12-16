@@ -532,12 +532,12 @@ export const root = {
 /**
  * Preview Agent Log Deletion
  *
- * Count eligible live Agent-owned webapp conversations and messages (excludes host workflow runs).
+ * Count matching conversations and messages. This includes the Agent's own live conversations from the Web App, Service API, and Explore. Studio debug sessions and runs of workflows that call this Agent are excluded.
  */
 export const post = oc
   .route({
     description:
-      'Count eligible live Agent-owned webapp conversations and messages (excludes host workflow runs).',
+      "Count matching conversations and messages. This includes the Agent's own live conversations from the Web App, Service API, and Explore. Studio debug sessions and runs of workflows that call this Agent are excluded.",
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAgentLogDeletionsPreview',
@@ -669,14 +669,14 @@ export const get3 = oc
 /**
  * Create Agent Log Deletion Task
  *
- * Submit an asynchronous task to delete live Agent web app logs.
+ * Schedule deletion of matching conversations and their messages. This includes the Agent's own live conversations from the Web App, Service API, and Explore. Studio debug sessions and runs of workflows that call this Agent are excluded.
  *
  * Download any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.
  */
 export const post3 = oc
   .route({
     description:
-      'Submit an asynchronous task to delete live Agent web app logs.\n\nDownload any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.',
+      "Schedule deletion of matching conversations and their messages. This includes the Agent's own live conversations from the Web App, Service API, and Explore. Studio debug sessions and runs of workflows that call this Agent are excluded.\n\nDownload any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.",
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAgentLogDeletions',

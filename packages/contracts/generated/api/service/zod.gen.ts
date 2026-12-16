@@ -5004,7 +5004,9 @@ export const zProcessRule = z.object({
 /**
  * ServiceAgentLogDeletionRequest
  *
- * Strict no-default filter payload for New Agent webapp log deletion.
+ * Filter this Agent's non-debug conversations across all sources.
+ *
+ * Include conversations from users in either list. Pass [] for both lists to include all users.
  */
 export const zServiceAgentLogDeletionRequest = z
   .object({
