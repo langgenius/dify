@@ -2072,3 +2072,95 @@ class DocumentIndexingStatusResponse(BaseModel):
     display_status: DocumentDisplayStatus
     error: str | None
     documents: list[DocumentBatchItem]
+
+
+class TriggerEventRow(BaseModel):
+    name: str
+    label: str
+    description: str
+
+
+class TriggerProviderRow(BaseModel):
+    provider: str
+    label: str
+    description: str
+    plugin_id: str | None = None
+    plugin_unique_identifier: str | None = None
+    supported_creation_methods: list[str] = Field(default_factory=list)
+    event_count: int = 0
+
+
+class TriggerProviderListResponse(PaginationEnvelope[TriggerProviderRow]):
+    pass
+
+
+class TriggerSubscriptionRow(BaseModel):
+    id: str
+    name: str
+    provider: str
+    endpoint: str
+    credential_type: str
+    credentials: dict[str, Any] = Field(default_factory=dict)
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    properties: dict[str, Any] = Field(default_factory=dict)
+    workflows_in_use: int = 0
+
+
+class TriggerProviderDetailResponse(BaseModel):
+    provider: str
+    label: str
+    description: str
+    plugin_id: str | None = None
+    plugin_unique_identifier: str | None = None
+    supported_creation_methods: list[str] = Field(default_factory=list)
+    subscription_form: list[CredentialFormField] = Field(default_factory=list)
+    credential_form: list[CredentialFormField] = Field(default_factory=list)
+    parameter_form: list[CredentialFormField] = Field(default_factory=list)
+    events: list[TriggerEventRow] = Field(default_factory=list)
+    subscriptions: list[TriggerSubscriptionRow] = Field(default_factory=list)
+    hints: list[Hint] = Field(default_factory=list)
+
+
+class TriggerSubscriptionListResponse(PaginationEnvelope[TriggerSubscriptionRow]):
+    pass
+
+
+class TriggerSubscriptionCreatePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, description="Display name for this trigger subscription.")
+    credential_type: str = Field(
+        default="unauthorized",
+        description="Credential type: 'unauthorized' (manual properties) or 'api-key'. OAuth2 requires the console.",
+    )
+    properties: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Provider subscription properties (e.g. verification token, encrypt key, app credentials).",
+    )
+    parameters: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Subscription parameters for providers that auto-create remote webhooks.",
+    )
+    credentials: dict[str, Any] = Field(
+        default_factory=dict,
+        description="API-key credentials for providers supporting api-key creation.",
+    )
+    verify: bool = Field(
+        default=True,
+        description="Verify API-key credentials with the provider before creating the subscription.",
+    )
+
+
+class TriggerSubscriptionUpdatePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, description="New display name for the subscription.")
+    properties: dict[str, Any] | None = Field(default=None, description="Updated subscription properties.")
+    parameters: dict[str, Any] | None = Field(default=None, description="Updated subscription parameters.")
+    credentials: dict[str, Any] | None = Field(default=None, description="Updated API-key credentials.")
+
+    @model_validator(mode="after")
+    def _requires_a_change(self) -> Self:
+        if all(v is None for v in (self.name, self.properties, self.parameters, self.credentials)):
+            raise ValueError("provide at least one of name, properties, parameters, or credentials")
+        return self
