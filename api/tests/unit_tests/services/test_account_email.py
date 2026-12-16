@@ -1,6 +1,12 @@
+import json
+from pathlib import Path
+
 import pytest
 
 from services.account_email import normalize_email
+
+# The Enterprise service tests its normalizer against the same file; keep both copies identical.
+_SHARED_VECTORS = json.loads((Path(__file__).parent / "account_email_vectors.json").read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize(
@@ -51,3 +57,11 @@ def test_other_domains_preserve_local_part(domain: str) -> None:
 def test_normalization_is_idempotent(email: str) -> None:
     normalized = normalize_email(email)
     assert normalize_email(normalized) == normalized
+
+
+@pytest.mark.parametrize(
+    ("email", "expected"),
+    [(vector["input"], vector["expected"]) for vector in _SHARED_VECTORS],
+)
+def test_normalize_email_matches_shared_vectors(email: str, expected: str) -> None:
+    assert normalize_email(email) == expected
