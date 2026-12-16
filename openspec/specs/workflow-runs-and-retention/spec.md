@@ -60,7 +60,7 @@ Workflow Statistics SHALL report daily run count, distinct callers, total tokens
 
 - **GIVEN** a Workflow app with one draft debug run and two published app runs by the same end user at `2026-05-01 23:30 UTC` and `2026-05-02 01:30 UTC`
 - **WHEN** a Console member whose profile timezone is `UTC+08:00` queries daily statistics for `2026-05-02` (or submits a reversed date range, or queries average workflow interactions on a Chatflow app)
-- **THEN** both published runs bucket into `2026-05-02` with `2` runs, `1` terminal, summed tokens, and `2.0` average interactions while the debug run is excluded, reversed date ranges fail validation, and workflow-only interaction queries on Chatflow report not found
+- **THEN** both published runs bucket into `2026-05-02` with `2` runs, `1` distinct caller, summed tokens, and `2.0` average interactions while the debug run is excluded, reversed date ranges fail validation, and workflow-only interaction queries on Chatflow report not found
 
 ### Requirement: Preview, serialize, sanitize, cancel, retry, and deliver Workflow Log CSV exports
 

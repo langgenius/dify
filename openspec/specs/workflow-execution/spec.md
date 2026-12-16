@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the observable runtime execution behavior for standard Workflow and Chatflow applications in Dify: draft versus published version selection, `Start` input validation and variable initialization, stateless `End` output collection versus multi-turn Chatflow message branching, persistent conversation variables, and branch-gated `Answer` streaming, moderation and annotation short-circuiting, conditional branching, joins, `Variable Aggregator` selection, `Iteration` and `Loop` containers, node retries and error-handling strategies, runtime limits, task stopping, and Human Input pause/resume. Authoring and versioning are owned by [Workflow and Chatflow Authoring](../workflow-authoring/spec.md); targeted debugging, draft variables, and run output inspection are owned by [Workflow Debugging, Draft Variables, and Output Inspection](../workflow-debugging-and-inspection/spec.md); async trigger dispatch is owned by [Trigger Workflow Execution](../trigger-workflow-execution/spec.md); Agent V2 node semantics are owned by [Agent V2 Workflow Execution](../agent-v2-workflow-execution/spec.md); and Web App passport and conversation management are owned by [Web App Runtime and Conversations](../webapp-runtime-and-conversations/spec.md). Tracked in https://github.com/langgenius/dify/issues/47602.
+Define the observable runtime execution behavior for standard Workflow and Chatflow applications in Dify: draft versus published version selection, `Start` input validation and layered variable-scope initialization, stateless `End` output collection versus multi-turn Chatflow message branching, persistent conversation variables, and branch-gated `Answer` streaming, moderation and annotation short-circuiting, conditional branching, joins, `Variable Aggregator` selection, `Iteration` and `Loop` containers, node retries, error-handling strategies, and parallel failure convergence, runtime limits, task stopping, and Human Input pause/resume orchestration. Authoring and versioning are owned by [Workflow and Chatflow Authoring](../workflow-authoring/spec.md); targeted debugging, draft variables, and run output inspection are owned by [Workflow Debugging, Draft Variables, and Output Inspection](../workflow-debugging-and-inspection/spec.md); async trigger dispatch is owned by [Trigger Workflow Execution](../trigger-workflow-execution/spec.md); Agent V2 node semantics are owned by [Agent V2 Workflow Execution](../agent-v2-workflow-execution/spec.md); Web App passport and conversation management are owned by [Web App Runtime and Conversations](../webapp-runtime-and-conversations/spec.md); and Human Input form rendering, OTP/access delivery, and submission endpoints are owned by the dedicated Human Input specification. Tracked in https://github.com/langgenius/dify/issues/47602.
 
 ## Requirements
 
@@ -16,9 +16,9 @@ Console debugger runs SHALL stream against the mutable draft (failing if uniniti
 - **WHEN** a Web App caller supplies `#1`, a Service API caller on Cloud Sandbox versus an entitled workspace requests `#1` or the draft version, and a caller manually invokes the trigger-rooted workflow
 - **THEN** the Web App runs active version `#2`, Service API rejects the draft version everywhere and rejects `#1` on Cloud Sandbox while running `#1` on entitled workspaces, and manual execution of the trigger workflow is rejected
 
-### Requirement: Validate typed Start inputs and initialize system, environment, and conversation variables
+### Requirement: Validate typed Start inputs and initialize layered variable scopes
 
-`Start`-rooted runs SHALL drop undeclared input fields, apply declared defaults or `null` for omitted optional inputs, reject missing required inputs, and enforce text, option, number, boolean, JSON-schema object, and workspace file constraints. Each run SHALL initialize read-only system metadata, workspace environment variables (never overridable by caller inputs), and—in Chatflow—conversation variables and uploaded files when file upload is enabled.
+`Start`-rooted runs SHALL drop undeclared input fields, apply declared defaults or `null` for omitted optional inputs, reject missing required inputs, and enforce text, option, number, boolean, JSON-schema object, and workspace file constraints. Runs SHALL initialize read-only `sys` (`files`, `user_id`, `app_id`, `workflow_id`, `workflow_run_id`, plus Chatflow `query`, `conversation_id`, `dialogue_count`), read-only `env`, mutable Chatflow `conversation`, and per-node output scopes.
 
 #### Scenario: Start input validation drops undeclared fields, applies defaults, and rejects invalid types, schemas, or foreign files
 
@@ -26,9 +26,19 @@ Console debugger runs SHALL stream against the mutable draft (failing if uniniti
 - **WHEN** a caller submits valid inputs alongside an undeclared extra field versus omitting the required field, exceeding the text limit, violating the JSON schema, passing an object for the text input, or referencing another workspace's file
 - **THEN** the valid call drops the undeclared field, applies default `3`, and initializes system and environment variables, whereas every invalid submission is rejected before downstream nodes execute
 
+### Requirement: Enforce variable-scope isolation, write-back whitelist, and absent-variable lookup
+
+`Variable Assigner` mutations SHALL target only `conversation` or active enclosing `loop` variables, leaving `sys`, `env`, and node output scopes read-only to downstream nodes. Container child scopes (`Iteration` and `Loop`) SHALL never leak inner node outputs to sibling items or parent scopes. Reading a missing or skipped-node variable SHALL resolve as absent (`null` in `End`, omitted in `Answer` and `Variable Aggregator`, or a node error where required such as `If/Else`).
+
+#### Scenario: Missing or skipped-branch variables resolve consistently without leaking container outputs
+
+- **GIVEN** a workflow with a skipped conditional branch and an `Iteration` or `Loop` container whose inner node produces `inner.temp`
+- **WHEN** downstream `End`, `Answer`, `Variable Aggregator`, and `If/Else` nodes reference the skipped branch or `inner.temp`, and an inner `Variable Assigner` attempts to update `conversation` or enclosing `loop` variables
+- **THEN** `inner.temp` is absent outside the container, `End` records `null`, `Answer` and `Variable Aggregator` omit the absent reference, `If/Else` fails on the missing condition variable, and only `conversation` and active enclosing `loop` writes propagate outward
+
 ### Requirement: Execute stateless standard Workflows and merge or stream End-node outputs
 
-Standard Workflow runs SHALL execute statelessly without conversation history or conversation variables. Reached `End` nodes SHALL merge their resolved outputs into the workflow result (`null` for missing values, later-finishing `End` nodes winning key collisions, skipped `End` nodes omitted, and `{}` if none reached). Streaming runs SHALL emit incremental text deltas for upstream generators referenced by reachable `End` nodes and redact node I/O details on public streams.
+Standard Workflow runs SHALL execute statelessly without conversation history or variables. Reaching an `End` node SHALL NOT stop other active parallel branches; after reachable branches converge, reached `End` nodes SHALL merge outputs (`null` for absent values, later-finishing `End` winning key collisions, skipped `End` omitted, `{}` if none reached). Streams SHALL emit incremental text deltas in declared output order for referenced generators and redact node I/O on public streams.
 
 #### Scenario: Stateless workflow run merges reached End-node outputs
 
@@ -58,7 +68,7 @@ New Chatflow conversations SHALL persist all defined conversation variables with
 
 ### Requirement: Gate and order streamed Chatflow Answer outputs across branches and containers
 
-Executed `Answer` nodes SHALL concatenate their rendered templates into the assistant reply with deduplicated citations and generated files. Conditional branches (including failure branches), containers, earlier `Answer` nodes, and `Variable Assigner` mutations on referenced variables SHALL gate streaming: upstream chunks SHALL buffer until a path to the `Answer` node is guaranteed taken (or discard if skipped), flush in template order, and preserve parallel `Iteration` item order.
+Executed `Answer` nodes SHALL be non-terminal and directly concatenate rendered templates without automatic separators, omitting absent variables, rendering non-strings as markdown, and deduplicating citations and files. Branches, containers, earlier `Answer` nodes, and `Variable Assigner` writes on referenced variables SHALL gate streaming: chunks SHALL buffer until a path is guaranteed taken (or discard if skipped), flush in template order, and preserve `Iteration` order.
 
 #### Scenario: Conditional and parallel Answer streaming buffers until branch resolution and preserves order
 
@@ -78,7 +88,7 @@ On a fresh Chatflow turn (excluding resumptions and targeted debug runs), input 
 
 ### Requirement: Route conditional branches, synchronize downstream joins, and select Variable Aggregator values
 
-`If/Else` SHALL select the first matching case or `"false"`, and `Question Classifier` SHALL select the classified category (falling back to the first category on unknown IDs). Selected outgoing edges mark taken while unselected edges mark skipped. Multi-input downstream nodes SHALL wait until all incoming edges resolve, running once if any edge is taken or propagating skip if all are skipped. `Variable Aggregator` SHALL pick the first selector written by an executed branch.
+`If/Else` SHALL select the first matching case or `"false"`, and `Question Classifier` SHALL select the classified category (falling back to the first on unknown IDs). Selected edges mark taken and unselected edges mark skipped. Multi-input joins SHALL wait for all incoming edges, running once if any is taken or skipping if all are skipped. `Variable Aggregator` SHALL pick the first executed selector in single or group mode, omitting outputs where all candidates were skipped.
 
 #### Scenario: Downstream join waits for parallel branches and Variable Aggregator picks the first executed branch
 
@@ -88,7 +98,7 @@ On a fresh Chatflow turn (excluding resumptions and targeted debug runs), input 
 
 ### Requirement: Execute Iteration containers with isolated scopes, ordered parallelism, and error modes
 
-Each `Iteration` item SHALL execute in an isolated child variable scope, syncing back only `Variable Assigner` updates to outer conversation or active loop variables. Null or empty arrays SHALL succeed immediately with an empty list, whereas non-arrays SHALL fail. Parallel runs SHALL preserve `0..N-1` output order, flatten one nested array level by default, and apply `terminated`, `continue-on-error`, or `remove-abnormal-output` error handling.
+Each `Iteration` item SHALL run in a deep-copied child scope inheriting the parent snapshot plus container-scoped `item` and 0-based `index`, confining inner outputs to that item and syncing back only `conversation` or active enclosing `loop` writes. Null or empty arrays SHALL return `[]`, while non-arrays SHALL fail. Parallel runs SHALL preserve `0..N-1` order, flatten one nested array level by default, and apply `terminated`, `continue-on-error`, or `remove-abnormal-output`.
 
 #### Scenario: Iteration handles empty arrays, parallel output ordering, and error-handling modes
 
@@ -98,7 +108,7 @@ Each `Iteration` item SHALL execute in an isolated child variable scope, syncing
 
 ### Requirement: Execute Loop containers with persistent loop variables, per-round cleanup, and break rules
 
-`Loop` containers SHALL initialize typed loop variables in order (allowing later variables to reference earlier ones), evaluate break conditions before round 0, clear inner node outputs before each round while retaining loop and conversation variables, and exit returning final loop variables upon `Loop Break` execution, break conditions evaluating true, or reaching the maximum loop count.
+`Loop` containers SHALL initialize typed loop variables in order, check break conditions before round 0, run each round in a fresh child scope with only this loop's inner outputs cleared while retaining outer, `loop`, and `conversation` variables, and fail on unhandled inner errors. Otherwise break conditions SHALL evaluate on the completed round's scope (including inner outputs), exiting with final `loop` variables on `Loop Break`, true break condition, or max count.
 
 #### Scenario: Loop persists loop variables across rounds, clears inner outputs, and exits on break condition or Loop Break
 
@@ -106,9 +116,9 @@ Each `Iteration` item SHALL execute in an isolated child variable scope, syncing
 - **WHEN** each round increments `step` via `Variable Assigner`
 - **THEN** inner node outputs from prior rounds are cleared before each new round while `step` persists, and the loop exits after two rounds with `step = 2`
 
-### Requirement: Apply node retries, error-handling strategies, and partial-success tracking
+### Requirement: Apply node retries, error-handling strategies, partial-success tracking, and parallel failure convergence
 
-Configured retries SHALL execute before error-handling strategies on retry-capable nodes (`LLM`, `Code`, `HTTP Request`, and `Tool`). After retries are disabled or exhausted, unhandled nodes SHALL fail their enclosing execution, failure-branch nodes SHALL record an exception and route exclusively along their failure branch, and default-value nodes SHALL record an exception with fallback outputs on normal edges. Handled failures in an otherwise completing run SHALL yield `partial-succeeded`.
+Configured retries SHALL run before error strategies on retry-capable nodes (`LLM`, `Code`, `HTTP Request`, `Tool`). When retries are disabled or exhausted, an unhandled failure SHALL halt further scheduling across parallel branches and fail the run (preserving committed `conversation` updates); failure-branch nodes SHALL route only along their failure branch, and default-value nodes SHALL emit fallbacks on normal edges, yielding `partial-succeeded` on completion.
 
 #### Scenario: Exhausted retries trigger failure-branch routing or default values and yield partial-succeeded runs
 

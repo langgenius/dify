@@ -67,11 +67,11 @@ Graph validation SHALL ignore sticky notes, forbid combining `Start` with trigge
 - **WHEN** an editor publishes the draft
 - **THEN** publication succeeds and returns an advisory variable-reference warning
 
-#### Scenario: EE - Publishing an evaluation workflow enforces edition, plan, mode, and node rules
+#### Scenario: EE - Publishing or converting an evaluation workflow enforces edition, plan, mode, and node rules
 
 - **GIVEN** an Enterprise deployment (or a paid Cloud workspace) with Evaluation enabled
-- **WHEN** an editor publishes a draft as an evaluation workflow
-- **THEN** publication succeeds only for a Workflow app that has no trigger or Human Input nodes and declares at least one `End` output, and is rejected on Chatflow apps, Community deployments, and Cloud Sandbox workspaces
+- **WHEN** an editor publishes a draft as an evaluation workflow, or converts an active published Workflow between `standard` and `evaluation` kinds (requiring release-and-version permission in both directions)
+- **THEN** publishing or converting to `evaluation` succeeds only for a Workflow app that has no trigger or Human Input nodes and declares at least one `End` output (failing as not found if unpublished, succeeding idempotently when already in the target kind, and leaving the active version unchanged if denied or validation fails), while Chatflow apps, Community deployments, and Cloud Sandbox workspaces are rejected
 
 ### Requirement: Validate mode-specific workflow features
 
@@ -152,7 +152,7 @@ Canvas comments SHALL belong to the app across draft edits, releases, and restor
 
 ### Requirement: Coordinate real-time collaborative canvas editing
 
-Real-time collaboration SHALL require collaboration mode to be enabled on the deployment and, on Cloud, a paid workspace plan. Collaboration sessions SHALL require edit permission, track online collaborators across accessible apps, elect an active visible leader tab (transferring leadership away from hidden tabs when a visible tab exists), relay live canvas edits, and persist follower graph saves through the leader without overwriting concurrent feature or variable changes.
+Real-time collaboration SHALL require collaboration mode to be enabled and, on Cloud, a paid plan. Sessions SHALL require edit permission, track online collaborators across RBAC-accessible apps (within per-request app-ID batch limits), elect an active visible leader tab (transferring leadership away from hidden tabs when a visible tab exists), relay live edits, and persist follower graph saves via the leader without overwriting concurrent feature or variable changes.
 
 #### Scenario: Visible tab assumes leadership for collaborative graph saves while Cloud Sandbox is denied
 
