@@ -25,7 +25,7 @@ from models.agent import (
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
 )
-from models.enums import TagType
+from models.enums import AppStatus, TagType
 from models.evaluation import (
     EvaluationConfiguration,
     EvaluationRun,
@@ -40,6 +40,7 @@ from services.agent.agent_app_service import AgentAppDeletionService
 from services.entities.app_entities import AppDeletion, AppEvent
 from services.evaluation_service import EvaluationService
 from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.model_factories import make_app
 from tests.unit_tests.controllers.console.agent.test_api_access import Harness
 
 pytest_plugins = ("tests.unit_tests.controllers.console.agent.test_api_access",)
@@ -74,7 +75,7 @@ def cleanup(harness: Harness) -> RecordedCleanup:
         services,
         agent_apps=replace(
             services.agent_apps,
-            lifecycle=AgentAppDeletionService(store=repository, notify_deleted=recorded.deleted),
+            lifecycle=AgentAppDeletionService(store=repository, notify_deleted=recorded.deleted, backfill=True),
         ),
     )
     return recorded
@@ -128,13 +129,18 @@ def _create_evaluation(harness: Harness, *, agent_id: str, tenant_id: str) -> tu
         return config.id, run.id, item.id
 
 
+# spec: agent-v2-lifecycle/release-only-one-slot
 @pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.DISABLED])
 def test_delete_archives_agent_and_removes_access_grants_before_cleanup(
     harness: Harness, cleanup: RecordedCleanup, status: AgentStatus
 ) -> None:
     agent_id, app_id = harness.create_agent(published=True)
+    candidates = [
+        make_app(app_id=str(uuid4()), tenant_id=harness.tenant_id, status=AppStatus.DISABLED) for _ in range(2)
+    ]
     with harness.sessions.begin() as session:
         session.get_one(Agent, agent_id).status = status
+        session.add_all(candidates)
     token_id = _create_access_token(harness, app_id)
 
     response = harness.client.delete(f"/console/api/agent/{agent_id}", headers=harness.headers)
@@ -147,6 +153,8 @@ def test_delete_archives_agent_and_removes_access_grants_before_cleanup(
         assert agent is not None
         assert agent.status == AgentStatus.ARCHIVED
         assert agent.archived_by == harness.account_id
+        restored = [app for app in candidates if session.get_one(App, app.id).status == AppStatus.NORMAL]
+        assert len(restored) == (1 if status == AgentStatus.ACTIVE else 0)
         assert session.get(ResourceAccessToken, token_id) is None
         assert (
             session.scalar(

@@ -98,7 +98,7 @@ from repositories.app.console_repository import (
 )
 from repositories.app.console_visibility import find_console_app
 from repositories.app.response import app_record
-from repositories.app_quota_repository import create_app_record
+from repositories.app_quota_repository import create_app_record, lock_tenant_app_quota
 from repositories.file.upload_file_repository import (
     lock_added_upload_file_references,
     lock_and_validate_owned_upload_files_in_session,
@@ -627,9 +627,15 @@ class AgentAppRepository:
         ).all()
         return sorted({str(app_id) for app_id in app_ids if app_id})
 
-    def delete_agent(self, context: RequestContext, agent_id: str) -> AppDeletion:
-        """Delete an owned, non-archived Roster Agent App even if its quota status is disabled."""
+    def delete_agent(self, context: RequestContext, agent_id: str, *, backfill: bool) -> AppDeletion:
+        """Delete a non-archived Roster Agent App in its workspace or raise if absent.
+
+        Lock before reading the Agent so a concurrent plan change cannot alter
+        its status between lookup and archival.
+        """
         with self._session_factory.begin() as session:
+            if backfill:
+                lock_tenant_app_quota(session, tenant_id=context.active_workspace_id)
             app = get_roster_agent_app(
                 session, tenant_id=context.active_workspace_id, agent_id=agent_id, include_disabled=True
             )
@@ -642,6 +648,7 @@ class AgentAppRepository:
             )
             return ConsoleAppRepository.delete_app_record(
                 app,
+                backfill=backfill,
                 account_id=context.account_id,
                 session=session,
                 stage_evaluation_cleanup=self._stage_evaluation_cleanup,

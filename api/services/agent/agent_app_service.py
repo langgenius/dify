@@ -107,8 +107,8 @@ class AgentApiAccessService:
 class AgentAppDeletionStore(Protocol):
     """Persist deletion of a tenant-owned Agent App."""
 
-    def delete_agent(self, context: RequestContext, agent_id: str) -> AppDeletion:
-        """Commit the Agent App deletion or raise AgentAppNotFoundError."""
+    def delete_agent(self, context: RequestContext, agent_id: str, *, backfill: bool) -> AppDeletion:
+        """Commit deletion and optional Cloud backfill or raise AgentAppNotFoundError for an absent target."""
         ...
 
 
@@ -120,13 +120,15 @@ class AgentAppDeletionService:
         *,
         store: AgentAppDeletionStore,
         notify_deleted: Callable[[RequestContext, AppDeletion], None],
+        backfill: bool,
     ) -> None:
         self._store = store
         self._notify_deleted = notify_deleted
+        self._backfill = backfill
 
     def delete(self, context: RequestContext, agent_id: str) -> None:
-        """Delete the admitted workspace's Agent App, then publish its cleanup."""
-        deleted = self._store.delete_agent(context, agent_id)
+        """Publish cleanup only after deletion and any slot transfer commit."""
+        deleted = self._store.delete_agent(context, agent_id, backfill=self._backfill)
         self._notify_deleted(context, deleted)
 
 

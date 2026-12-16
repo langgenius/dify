@@ -58,6 +58,14 @@ class AccountProfileResponse(AccountResponse):
         default=None,
         description="Whether the Account has a tenant membership, including ownership. Null means unavailable.",
     )
+    current_workspace_id: str | None = Field(
+        default=None,
+        description="Identifier of the resolved current normal workspace, or null when none is in scope.",
+    )
+    current_workspace_name: str | None = Field(
+        default=None,
+        description="Display name of the resolved current normal workspace, or null when none is in scope.",
+    )
     current_workspace_member_status: TenantAccountJoinStatus | None = Field(
         default=None,
         description=(

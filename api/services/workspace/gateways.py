@@ -523,6 +523,11 @@ class DeploymentWorkspaceMemberAccessGateway:
     def can_replay_member_removal(self, workspace_id: str, account_id: str) -> bool:
         return self._invitations.is_subject_revoked(workspace_id, account_id)
 
+    @property
+    def backfill_member_seat_on_removal(self) -> bool:
+        """Transfer a released valid seat to one disabled member on Cloud without querying Billing."""
+        return FeatureService.has_member_subscription_limits()
+
     def acquire_invitation_admission(self, workspace_id: str) -> AbstractContextManager[object]:
         return self._invitations.acquire_workspace_admission(workspace_id)
 

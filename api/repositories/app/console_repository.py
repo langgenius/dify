@@ -52,7 +52,7 @@ from repositories.app.availability import available_app
 from repositories.app.console_visibility import find_console_app
 from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import load_app_parameter_config
-from repositories.app_quota_repository import create_app_record
+from repositories.app_quota_repository import backfill_deleted_app_slot, create_app_record, releases_available_slot
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.tag_repository import TagRepository
 from repositories.workflow.draft_variable_repository import find_draft_workflow_id
@@ -124,6 +124,7 @@ class StageTargetEvaluationCleanup(Protocol):
 def require_console_app(
     session: Session, context: RequestContext, app_id: str, *, include_disabled: bool = False
 ) -> App:
+    """Resolve a visible workspace App, allowing disabled targets only for authorized management operations."""
     app = find_console_app(
         session, workspace_id=context.active_workspace_id, app_id=app_id, include_disabled=include_disabled
     )
@@ -1428,8 +1429,12 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         account_id: str | None,
         session: Session,
         stage_evaluation_cleanup: StageTargetEvaluationCleanup,
+        backfill: bool,
     ) -> AppDeletion:
-        """Stage App deletion, evaluation cleanup and resource retirement together.
+        """Stage deletion, cleanup and at most one replacement together.
+
+        Backfill requires the workspace lock before target lookup. A failed
+        restoration aborts the transaction.
 
         Preconditions: app belongs to the admitted tenant's write transaction
         and the caller supplies its evaluation cleanup adapter. Postconditions:
@@ -1449,6 +1454,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
+        released = backfill and releases_available_slot(app, backing_agent)
         if backing_agent is not None:
             stage_evaluation_cleanup(
                 session=session,
@@ -1532,6 +1538,8 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             else []
         )
         retired_workspace_ids = resources.retire_all_for_app(tenant_id=app.tenant_id, app_id=app.id)
+        if released:
+            backfill_deleted_app_slot(session, tenant_id=app.tenant_id)
         return AppDeletion(
             app=app_event,
             workflow_agent_ids=workflow_agent_ids,

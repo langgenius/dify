@@ -456,7 +456,10 @@ def test_disabled_member_profile_exposes_status_and_blocks_workspace_routes_with
     browser = _browser_session(app, account.id)
     before_downgrade = browser.get(PROFILE_PATH)
     assert before_downgrade.status_code == 200
-    assert before_downgrade.get_json()["current_workspace_member_status"] == "active"
+    before_downgrade_body = before_downgrade.get_json()
+    assert before_downgrade_body["current_workspace_id"] == restricted_id
+    assert before_downgrade_body["current_workspace_name"] == "Restricted Team"
+    assert before_downgrade_body["current_workspace_member_status"] == "active"
 
     # Simulate mid-session downgrade disabling this member's seat in the current workspace.
     with sqlite_session_factory.begin() as session:
@@ -475,7 +478,10 @@ def test_disabled_member_profile_exposes_status_and_blocks_workspace_routes_with
 
     profile = browser.get(PROFILE_PATH)
     assert profile.status_code == 200, profile.json
-    assert profile.get_json()["current_workspace_member_status"] == "disabled"
+    profile_body = profile.get_json()
+    assert profile_body["current_workspace_id"] == restricted_id
+    assert profile_body["current_workspace_name"] == "Restricted Team"
+    assert profile_body["current_workspace_member_status"] == "disabled"
     assert not profile.headers.getlist("Set-Cookie")
     billing_calls.assert_not_called()
 
@@ -502,13 +508,15 @@ def test_disabled_member_profile_exposes_status_and_blocks_workspace_routes_with
     refreshed = browser.post("/console/api/refresh-token")
     assert refreshed.status_code == 200, refreshed.json
 
-    # Switching to another disabled workspace returns 403 without mutating current or calling Billing.
-    switch_disabled = browser.post("/console/api/workspaces/switch", json={"tenant_id": other_disabled_id})
-    assert switch_disabled.status_code == 403, switch_disabled.json
-    assert switch_disabled.get_json()["code"] == "workspace_member_disabled"
+    # Switching to the current or another disabled workspace returns 403 without mutating current or calling Billing.
+    for disabled_target in (restricted_id, other_disabled_id):
+        switch_disabled = browser.post("/console/api/workspaces/switch", json={"tenant_id": disabled_target})
+        assert switch_disabled.status_code == 403, switch_disabled.json
+        assert switch_disabled.get_json()["code"] == "workspace_member_disabled"
     billing_calls.assert_not_called()
 
-    # Listing workspaces and switching to an active workspace still succeeds.
+    # Listing workspaces keeps disabled entries visible (with current=False and untouched Tenant.status)
+    # and does not silently switch to an active workspace.
     quota = billing.QuotaFeatureInfo(usage=0, limit=0, reset_date=0)
     monkeypatch.setattr(billing, "subscription_get_subscription_info", lambda **_: subscription_info())
     monkeypatch.setattr(
@@ -518,19 +526,40 @@ def test_disabled_member_profile_exposes_status_and_blocks_workspace_routes_with
     )
     listed = browser.get("/console/api/workspaces")
     assert listed.status_code == 200, listed.json
-    member_statuses = {item["id"]: item["member_status"] for item in listed.get_json()["workspaces"]}
-    assert member_statuses == {
-        restricted_id: "disabled",
-        other_disabled_id: "disabled",
-        active_id: "active",
+    listed_by_id = {
+        item["id"]: (item["status"], item["member_status"], item["current"]) for item in listed.get_json()["workspaces"]
     }
+    assert listed_by_id == {
+        restricted_id: ("normal", "disabled", False),
+        other_disabled_id: ("normal", "disabled", False),
+        active_id: ("normal", "active", False),
+    }
+    with sqlite_session_factory() as session:
+        persisted_current = session.scalars(
+            select(TenantAccountJoin.tenant_id).where(
+                TenantAccountJoin.account_id == account.id, TenantAccountJoin.current.is_(True)
+            )
+        ).all()
+        assert persisted_current == [restricted_id]
+
     switched = browser.post("/console/api/workspaces/switch", json={"tenant_id": active_id})
     assert switched.status_code == 200, switched.json
     assert switched.get_json()["new_tenant"]["id"] == active_id
 
+    listed_after_switch = browser.get("/console/api/workspaces")
+    assert listed_after_switch.status_code == 200, listed_after_switch.json
+    assert {item["id"]: item["current"] for item in listed_after_switch.get_json()["workspaces"]} == {
+        restricted_id: False,
+        other_disabled_id: False,
+        active_id: True,
+    }
+
     after_switch = browser.get(PROFILE_PATH)
     assert after_switch.status_code == 200
-    assert after_switch.get_json()["current_workspace_member_status"] == "active"
+    after_switch_body = after_switch.get_json()
+    assert after_switch_body["current_workspace_id"] == active_id
+    assert after_switch_body["current_workspace_name"] == "Active Team"
+    assert after_switch_body["current_workspace_member_status"] == "active"
     assert browser.get("/console/api/workspaces/current/members").status_code == 200
 
     # Logout remains reachable even if switched back to a disabled workspace.
@@ -544,3 +573,111 @@ def test_disabled_member_profile_exposes_status_and_blocks_workspace_routes_with
         assert active_join is not None
         active_join.status = TenantAccountJoinStatus.DISABLED
     assert browser.post("/console/api/logout").status_code == 200
+
+
+def test_workspace_list_and_switch_use_account_level_admission_without_mutating_current(
+    cloud_console: tuple[DifyApp, AccountDomain],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """GET /workspaces and POST /workspaces/switch admit active accounts without requiring a current workspace."""
+    app, account_domain = cloud_console
+
+    # Active account with no normal workspaces gets an empty workspace list rather than 401.
+    archived_only_account = account_domain.accounts.create_account("archived@example.com", "Archived", "en-US")
+    with sqlite_session_factory.begin() as session:
+        archived_ws = Tenant(name="Archived Team", status=TenantStatus.ARCHIVE)
+        session.add(archived_ws)
+        session.flush()
+        session.add(
+            TenantAccountJoin(
+                tenant_id=archived_ws.id,
+                account_id=archived_only_account.id,
+                role=TenantAccountRole.OWNER,
+                current=True,
+                status=TenantAccountJoinStatus.ACTIVE,
+            )
+        )
+        archived_ws_id = archived_ws.id
+
+    archived_browser = _browser_session(app, archived_only_account.id)
+    empty_list = archived_browser.get("/console/api/workspaces")
+    assert empty_list.status_code == 200, empty_list.json
+    assert empty_list.get_json() == {"workspaces": []}
+    switch_archived = archived_browser.post("/console/api/workspaces/switch", json={"tenant_id": archived_ws_id})
+    assert switch_archived.status_code == 403, switch_archived.json
+    assert switch_archived.get_json()["code"] == "account_not_link_tenant"
+
+    # Listing does not run load_identity fallback or mutate current when only an archived row has current=True.
+    no_current_account = account_domain.accounts.create_account("nocurrent@example.com", "NoCurrent", "en-US")
+    with sqlite_session_factory.begin() as session:
+        stale_archived = Tenant(name="Stale Archived", status=TenantStatus.ARCHIVE)
+        normal_active = Tenant(name="Available Team")
+        normal_disabled = Tenant(name="Restricted Team")
+        session.add_all([stale_archived, normal_active, normal_disabled])
+        session.flush()
+        session.add_all(
+            [
+                TenantAccountJoin(
+                    tenant_id=stale_archived.id,
+                    account_id=no_current_account.id,
+                    role=TenantAccountRole.NORMAL,
+                    current=True,
+                    status=TenantAccountJoinStatus.ACTIVE,
+                ),
+                TenantAccountJoin(
+                    tenant_id=normal_active.id,
+                    account_id=no_current_account.id,
+                    role=TenantAccountRole.OWNER,
+                    current=False,
+                    status=TenantAccountJoinStatus.ACTIVE,
+                ),
+                TenantAccountJoin(
+                    tenant_id=normal_disabled.id,
+                    account_id=no_current_account.id,
+                    role=TenantAccountRole.NORMAL,
+                    current=False,
+                    status=TenantAccountJoinStatus.DISABLED,
+                ),
+            ]
+        )
+        stale_archived_id, normal_active_id, normal_disabled_id = (
+            stale_archived.id,
+            normal_active.id,
+            normal_disabled.id,
+        )
+
+    no_current_browser = _browser_session(app, no_current_account.id)
+    listed = no_current_browser.get("/console/api/workspaces")
+    assert listed.status_code == 200, listed.json
+    assert {item["id"]: (item["member_status"], item["current"]) for item in listed.get_json()["workspaces"]} == {
+        normal_active_id: ("active", False),
+        normal_disabled_id: ("disabled", False),
+    }
+    with sqlite_session_factory() as session:
+        current_rows = session.scalars(
+            select(TenantAccountJoin.tenant_id).where(
+                TenantAccountJoin.account_id == no_current_account.id, TenantAccountJoin.current.is_(True)
+            )
+        ).all()
+        assert current_rows == [stale_archived_id]
+
+    switched = no_current_browser.post("/console/api/workspaces/switch", json={"tenant_id": normal_active_id})
+    assert switched.status_code == 200, switched.json
+    assert switched.get_json()["new_tenant"]["id"] == normal_active_id
+    with sqlite_session_factory() as session:
+        current_rows = session.scalars(
+            select(TenantAccountJoin.tenant_id).where(
+                TenantAccountJoin.account_id == no_current_account.id, TenantAccountJoin.current.is_(True)
+            )
+        ).all()
+        assert current_rows == [normal_active_id]
+
+    # Uninitialized accounts are still blocked by account initialization checks without provisioning.
+    uninitialized = account_domain.accounts.create_account(
+        "uninit@example.com", "Uninit", "en-US", status=AccountStatus.UNINITIALIZED.value
+    )
+    uninit_browser = _browser_session(app, uninitialized.id)
+    uninit_list = uninit_browser.get("/console/api/workspaces")
+    assert uninit_list.status_code == 400, uninit_list.json
+    assert uninit_list.get_json()["code"] == "account_not_initialized"
+    assert account_domain.workspaces.list_ids_for_account(uninitialized.id) == ()

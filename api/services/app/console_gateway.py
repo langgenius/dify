@@ -35,6 +35,7 @@ from repositories.app.console_repository import (
 )
 from repositories.app.console_visibility import find_console_app
 from repositories.app.response import app_record
+from repositories.app_quota_repository import lock_tenant_app_quota
 from services.agent.agent_app_contracts import AgentAppDetail
 from services.agent.errors import AgentNameConflictError
 from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
@@ -706,11 +707,17 @@ class AppLifecycleGateway(AppLifecycle):
                 return
 
     @override
-    def delete(self, context: RequestContext, app_id: str) -> AppDeletion:
+    def delete(self, context: RequestContext, app_id: str, *, backfill: bool = True) -> AppDeletion:
+        """Transfer a slot only for user deletions in Cloud, never for creation cleanup."""
+        tenant_id = context.active_workspace_id
+        backfill = backfill and FeatureService.has_app_subscription_limits()
         with self._session_factory.begin() as session:
+            if backfill:
+                lock_tenant_app_quota(session, tenant_id=tenant_id)
             app = require_console_app(session, context, app_id, include_disabled=True)
             return ConsoleAppRepository.delete_app_record(
                 app,
+                backfill=backfill,
                 account_id=context.account_id,
                 session=session,
                 stage_evaluation_cleanup=self._stage_evaluation_cleanup,
