@@ -184,7 +184,7 @@ const AppUserAuth = ({
           </h4>
           {oauthClientControl}
           <p className="py-0.5 body-xs-regular text-text-tertiary">
-            {t(($) => $['auth.appUser.oauthClientDescription'], { ns: 'plugin' })}
+            {t(($) => $['auth.appUser.oauthDescription'], { ns: 'plugin' })}
           </p>
         </section>
       ) : apiKeyOnly ? (
