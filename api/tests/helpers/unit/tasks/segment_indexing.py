@@ -32,14 +32,17 @@ class SegmentEmbeddings(Embeddings):
 
     @override
     def embed_query(self, text: str) -> Never:
+        """Reject every text query without recording it as a segment batch."""
         raise AssertionError("Segment indexing must not embed queries")
 
     @override
     def embed_multimodal_documents(self, multimodel_documents: object) -> Never:
+        """Reject attachments without inspecting their format or changing the recorded batches."""
         raise AssertionError("Text segments have no attachments")
 
     @override
     def embed_multimodal_query(self, multimodel_document: object) -> Never:
+        """Reject any query payload before reading it or recording a batch."""
         raise AssertionError("Segment indexing must not embed queries")
 
 
