@@ -435,7 +435,7 @@ class TestWorkspaceAccountCases:
             context = _change_email_context()
             payload = {
                 "email": "new@example.com",
-                "language": "zh-Hans",
+                "language": "ja-JP",
                 "phase": "new_email",
                 "token": "verified-old-token",
             }
@@ -461,7 +461,7 @@ class TestWorkspaceAccountCases:
             change_email.send_code.assert_called_once_with(
                 context,
                 requested_email="new@example.com",
-                language="zh-Hans",
+                language="ja-JP",
                 phase="new_email",
                 predecessor_token="verified-old-token",
                 ip_address="127.0.0.1",

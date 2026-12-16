@@ -58,7 +58,7 @@ describe('ParameterItem', () => {
     await user.type(input, '1.4')
     await user.tab()
     expect(onChange).toHaveBeenCalledWith(1)
-    expect(screen.getByRole('slider'))!.toBeInTheDocument()
+    expect(screen.getByRole('slider')).toBeInTheDocument()
   })
 
   it('should clamp float numeric input to min', async () => {
@@ -103,17 +103,17 @@ describe('ParameterItem', () => {
     const { rerender } = render(
       <ParameterItem parameterRule={createRule({ type: 'int', min: 0, max: 50 })} value={5} />,
     )
-    expect(screen.getByRole('spinbutton'))!.toHaveAttribute('step', '1')
+    expect(screen.getByRole('spinbutton')).toHaveAttribute('step', '1')
 
     rerender(
       <ParameterItem parameterRule={createRule({ type: 'int', min: 0, max: 500 })} value={50} />,
     )
-    expect(screen.getByRole('spinbutton'))!.toHaveAttribute('step', '10')
+    expect(screen.getByRole('spinbutton')).toHaveAttribute('step', '10')
 
     rerender(
       <ParameterItem parameterRule={createRule({ type: 'int', min: 0, max: 2000 })} value={50} />,
     )
-    expect(screen.getByRole('spinbutton'))!.toHaveAttribute('step', '100')
+    expect(screen.getByRole('spinbutton')).toHaveAttribute('step', '100')
   })
 
   it('allows values above a configured minimum when no upper bound is supplied', async () => {
@@ -161,7 +161,7 @@ describe('ParameterItem', () => {
         onChange={onChange}
       />,
     )
-    expect(screen.getByText('placeholder'))!.toBeInTheDocument()
+    expect(screen.getByText('placeholder')).toBeInTheDocument()
     await user.type(screen.getByRole('textbox'), 'STOP')
     await user.tab()
     expect(onChange).toHaveBeenCalledWith(['a', 'STOP'])
@@ -205,17 +205,17 @@ describe('ParameterItem', () => {
     const { rerender } = render(
       <ParameterItem parameterRule={createRule({ type: 'float', default: 0.5 })} />,
     )
-    expect(screen.getByRole('spinbutton'))!.toHaveValue(0.5)
+    expect(screen.getByRole('spinbutton')).toHaveValue(0.5)
 
     rerender(<ParameterItem parameterRule={createRule({ type: 'string', default: 'hello' })} />)
-    expect(screen.getByRole('textbox'))!.toHaveValue('hello')
+    expect(screen.getByRole('textbox')).toHaveValue('hello')
 
     rerender(<ParameterItem parameterRule={createRule({ type: 'boolean', default: true })} />)
     expect(screen.getByRole('radio', { name: 'True' })).toBeChecked()
     expect(screen.getByRole('radio', { name: 'False' })).not.toBeChecked()
 
     rerender(<ParameterItem parameterRule={createRule({ type: 'float' })} />)
-    expect(screen.getByRole('spinbutton'))!.toHaveValue(0)
+    expect(screen.getByRole('spinbutton')).toHaveValue(0)
   })
 
   it('should reset input to actual bound value on blur', async () => {
@@ -225,7 +225,7 @@ describe('ParameterItem', () => {
     await user.clear(input)
     await user.type(input, '5')
     await user.tab()
-    expect(input)!.toHaveValue(1)
+    expect(input).toHaveValue(1)
   })
 
   describe('workflow variable reference', () => {
@@ -261,7 +261,7 @@ describe('ParameterItem', () => {
           />,
         )
 
-        const editor = screen.getByRole('textbox')
+        const editor = screen.getByRole('textbox', { name: 'Temperature' })
         expect(await within(editor).findByText('LLM Node')).toBeVisible()
         expect(within(editor).getByText('output')).toBeVisible()
         expect(within(editor).getByText('workflow.blocks.start')).toBeVisible()

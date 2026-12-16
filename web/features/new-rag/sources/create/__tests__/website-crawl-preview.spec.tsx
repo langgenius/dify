@@ -302,6 +302,7 @@ describe('WebsiteCrawlPreview', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/url-or-options-changed-after-a-preview
   it('invalidates a successful preview when its root URL changes', async () => {
     render(<WebsiteCrawlPreview connection={connection} knowledgeSpaceId="space-1" />)
     const user = await fillValidForm()
@@ -353,6 +354,7 @@ describe('WebsiteCrawlPreview', () => {
     })
   })
 
+  // spec: knowledge-sources/member-cancels-the-setup
   it('deletes an uncommitted provisional source when the setup is unmounted', async () => {
     const view = render(<WebsiteCrawlPreview connection={connection} knowledgeSpaceId="space-1" />)
     const user = await fillValidForm()
@@ -527,6 +529,7 @@ describe('WebsiteCrawlPreview', () => {
     )
   })
 
+  // spec: knowledge-sources/source-is-accepted
   it('submits the crawl form with Enter and enforces the source name contract limit', async () => {
     render(<WebsiteCrawlPreview connection={connection} knowledgeSpaceId="space-1" />)
     const user = await fillValidForm()
@@ -559,6 +562,7 @@ describe('WebsiteCrawlPreview', () => {
     },
   )
 
+  // spec: knowledge-sources/crawl-is-running
   it.each([1, 200])('submits the exact valid page limit %s', async (validLimit) => {
     render(<WebsiteCrawlPreview connection={connection} knowledgeSpaceId="space-1" />)
     const user = await fillValidForm()
@@ -605,6 +609,7 @@ describe('WebsiteCrawlPreview', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/member-cancels-the-setup
   it('cancels an active preview before discarding its provisional source', async () => {
     clientMock.getRun.mockReturnValue(new Promise<SourceWorkflowRun>(() => {}))
     clientMock.cancel.mockResolvedValue(run('canceled'))
@@ -864,6 +869,7 @@ describe('WebsiteCrawlPreview', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/member-stops-the-crawl
   it('stops the active run once and keeps pages already discovered', async () => {
     const cancelDeferred = createDeferred<SourceWorkflowRun>()
     clientMock.getRun.mockResolvedValue(run('running', { progressCompleted: 1 }))
@@ -949,6 +955,7 @@ describe('WebsiteCrawlPreview', () => {
     expect(clientMock.cancel).toHaveBeenCalledTimes(2)
   })
 
+  // spec: knowledge-sources/site-refuses-the-crawler
   it('shows provider failures and retries the same workflow without duplicate requests', async () => {
     clientMock.getRun.mockResolvedValue(
       run('failed', { lastErrorCode: 'PROVIDER_403', progressFailed: 1 }),
@@ -1134,6 +1141,7 @@ describe('WebsiteCrawlPreview', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
   })
 
+  // spec: knowledge-sources/crawl-finds-no-pages
   it('offers an adjust-and-recrawl path after a successful zero-result crawl', async () => {
     clientMock.getRun.mockResolvedValue(run('zero_results'))
     clientMock.getPages.mockResolvedValue({ items: [] })

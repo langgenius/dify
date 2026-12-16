@@ -61,7 +61,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup UV and Python
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: false
           python-version: '3.13'
@@ -279,6 +279,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Setup web environment
         uses: ./.github/actions/setup-web
@@ -300,6 +301,16 @@ jobs:
 
       - name: Tooling rule tests
         run: vp run @dify/tooling#test run
+
+      - name: Audit newly added inline suppressions
+        if: github.event_name == 'pull_request' && inputs.base-rev != ''
+        env:
+          BASE_REV: ${{ inputs.base-rev }}
+        run: |
+          if ! git merge-base "$BASE_REV" HEAD >/dev/null 2>&1; then
+            git fetch --no-tags --depth=1 origin "$BASE_REV" || true
+          fi
+          node ./packages/tooling/scripts/audit-inline-suppressions.ts --base "$BASE_REV"
 
       - name: Save static check task cache
         if: success() && github.event_name != 'merge_group'

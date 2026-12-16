@@ -322,22 +322,33 @@ it('keeps the uninstall confirmation available when the service declines removal
   expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument()
 })
 
-it.each([
-  { canUpdatePlugin: false, canDeletePlugin: true },
-  { canUpdatePlugin: true, canDeletePlugin: false },
-])('respects independent update and deletion capabilities: %j', async (permissions) => {
-  const user = userEvent.setup()
-  render(<Panel {...permissions} />)
-  const update = screen.queryByRole('button', { name: 'plugin.detailPanel.operation.update' })
-  if (permissions.canUpdatePlugin) expect(update).toBeInTheDocument()
-  else expect(update).not.toBeInTheDocument()
+const openPanelMenu = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole('button', { name: 'plugin.detailPanel.operation.moreActions' }))
-  const menu = await screen.findByRole('menu')
-  const remove = within(menu).queryByRole('menuitem', {
-    name: 'plugin.detailPanel.operation.remove',
-  })
-  if (permissions.canDeletePlugin) expect(remove).toBeInTheDocument()
-  else expect(remove).not.toBeInTheDocument()
+  return screen.findByRole('menu')
+}
+
+it('hides update while allowing removal when only delete permission is granted', async () => {
+  const user = userEvent.setup()
+  render(<Panel canUpdatePlugin={false} canDeletePlugin />)
+  expect(
+    screen.queryByRole('button', { name: 'plugin.detailPanel.operation.update' }),
+  ).not.toBeInTheDocument()
+  const menu = await openPanelMenu(user)
+  expect(
+    within(menu).getByRole('menuitem', { name: 'plugin.detailPanel.operation.remove' }),
+  ).toBeInTheDocument()
+})
+
+it('allows update while hiding removal when only update permission is granted', async () => {
+  const user = userEvent.setup()
+  render(<Panel canUpdatePlugin canDeletePlugin={false} />)
+  expect(
+    screen.getByRole('button', { name: 'plugin.detailPanel.operation.update' }),
+  ).toBeInTheDocument()
+  const menu = await openPanelMenu(user)
+  expect(
+    within(menu).queryByRole('menuitem', { name: 'plugin.detailPanel.operation.remove' }),
+  ).not.toBeInTheDocument()
 })
 
 it('switches the trigger provider with the selected plugin and opens the matching event details', async () => {

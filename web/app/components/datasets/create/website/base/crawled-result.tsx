@@ -1,32 +1,30 @@
 'use client'
-import type { FC } from 'react'
 import type { CrawlResultItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CheckboxWithLabel from './checkbox-with-label'
 import CrawledResultItem from './crawled-result-item'
 
 const I18N_PREFIX = 'stepOne.website'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   list: CrawlResultItem[]
   checkedList: CrawlResultItem[]
   onSelectedChange: (selected: CrawlResultItem[]) => void
   onPreview: (payload: CrawlResultItem) => void
   usedTime: number
-}>
+}
 
-const CrawledResult: FC<Props> = ({
+const CrawledResult = ({
   className = '',
   list,
   checkedList,
   onSelectedChange,
   onPreview,
   usedTime,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['datasetCreation'])
 
   const isCheckAll = checkedList.length === list.length
@@ -49,7 +47,7 @@ const CrawledResult: FC<Props> = ({
     [checkedList, onSelectedChange],
   )
 
-  const [previewIndex, setPreviewIndex] = React.useState<number>(-1)
+  const [previewIndex, setPreviewIndex] = useState<number>(-1)
   const handlePreview = useCallback(
     (index: number) => {
       return () => {
@@ -103,4 +101,4 @@ const CrawledResult: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(CrawledResult)
+export default memo(CrawledResult)

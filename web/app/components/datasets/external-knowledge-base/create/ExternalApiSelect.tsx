@@ -1,6 +1,4 @@
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { RiAddLine, RiArrowDownSLine } from '@remixicon/react'
-import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -17,12 +15,12 @@ type ExternalApiSelectProps = {
   onSelect: (item: ApiItem) => void
 }
 
-const ExternalApiSelect: React.FC<ExternalApiSelectProps> = ({
+const ExternalApiSelect = ({
   'aria-labelledby': ariaLabelledBy,
   items,
   value,
   onSelect,
-}) => {
+}: ExternalApiSelectProps) => {
   const { t } = useTranslation(['dataset'])
   const [isOpen, setIsOpen] = useState(false)
   const selectedItem = items.find((item) => item.value === value)
@@ -57,8 +55,9 @@ const ExternalApiSelect: React.FC<ExternalApiSelectProps> = ({
             {t(($) => $['selectExternalKnowledgeAPI.placeholder'], { ns: 'dataset' })}
           </span>
         )}
-        <RiArrowDownSLine
-          className={`size-4 text-text-quaternary transition-transform ${isOpen ? 'text-text-secondary' : ''}`}
+        <span
+          aria-hidden="true"
+          className={`i-ri-arrow-down-s-line size-4 text-text-quaternary transition-transform ${isOpen ? 'text-text-secondary' : ''}`}
         />
       </button>
       {isOpen && (
@@ -93,7 +92,7 @@ const ExternalApiSelect: React.FC<ExternalApiSelectProps> = ({
                 />
               }
             >
-              <RiAddLine className="size-4 text-text-secondary" />
+              <span aria-hidden="true" className="i-ri-add-line size-4 text-text-secondary" />
               <span className="grow overflow-hidden system-sm-medium text-ellipsis text-text-secondary">
                 {t(($) => $.createNewExternalAPI, { ns: 'dataset' })}
               </span>

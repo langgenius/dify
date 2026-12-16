@@ -120,7 +120,7 @@ it('keeps the credentials popover open while editing inside its nested modal', a
           if (!next) onPopoverClose()
         }}
       >
-        <PopoverTrigger render={<button>Credentials</button>} />
+        <PopoverTrigger render={<button type="button">Credentials</button>} />
         <PopoverContent>
           <ApiKeyModal
             pluginPayload={payload}

@@ -1,6 +1,6 @@
 'use client'
 
-import * as React from 'react'
+import { memo } from 'react'
 import { SkeletonContainer, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
 
 type AppCardSkeletonProps = {
@@ -11,7 +11,7 @@ type AppCardSkeletonProps = {
  * Skeleton placeholder for App cards during loading states.
  * Matches the visual layout of AppCard component.
  */
-export const AppCardSkeleton = React.memo(({ count = 6 }: AppCardSkeletonProps) => {
+export const AppCardSkeleton = memo(({ count = 6 }: AppCardSkeletonProps) => {
   const skeletonKeys = Array.from({ length: count }, (_, index) => `app-card-skeleton-${index}`)
 
   return (

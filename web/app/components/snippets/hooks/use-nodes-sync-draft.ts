@@ -1,4 +1,4 @@
-import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store'
+import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store/store'
 import type { InputVar } from '@/models/pipeline'
 import type {
   SnippetDraftSyncPayload,
@@ -10,7 +10,7 @@ import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { useNodesReadOnlyByCanEdit } from '@/app/components/workflow/hooks/use-workflow'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleClient } from '@/service/console'
 import { useSnippetDraftStore } from '../draft-store'

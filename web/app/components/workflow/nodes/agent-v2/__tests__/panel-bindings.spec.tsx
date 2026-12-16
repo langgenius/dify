@@ -268,29 +268,34 @@ describe('Agent panel bindings', () => {
     )
   })
 
-  it.each([false, true])(
-    'waits for its composer before opening an inline panel (requested by graph: %s)',
-    async (openOnLoad) => {
-      const user = userEvent.setup()
-      const loaded = createDeferred<WorkflowAgentComposerResponse>()
-      api.loadComposer.mockReturnValue(loaded.promise)
-      const env = environment({
-        data: createData({ agent_binding: inlineBinding, _openInlineAgentPanel: openOnLoad }),
-      })
-      env.render()
-      expect(
-        screen.queryByRole('button', { name: new RegExp(`${rosterPrefix}.openPanel`) }),
-      ).not.toBeInTheDocument()
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-      await act(async () => loaded.resolve(createComposer()))
-      if (!openOnLoad) {
-        await screen.findByRole('button', { name: new RegExp(`${rosterPrefix}.openPanel`) })
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-        await user.click(trigger())
-      }
-      expect(await screen.findByText('Follow the request')).toBeVisible()
-    },
-  )
+  async function loadInlineComposer(openOnLoad: boolean) {
+    const user = userEvent.setup()
+    const loaded = createDeferred<WorkflowAgentComposerResponse>()
+    api.loadComposer.mockReturnValue(loaded.promise)
+    const env = environment({
+      data: createData({ agent_binding: inlineBinding, _openInlineAgentPanel: openOnLoad }),
+    })
+    env.render()
+    expect(
+      screen.queryByRole('button', { name: new RegExp(`${rosterPrefix}.openPanel`) }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await act(async () => loaded.resolve(createComposer()))
+    return { user }
+  }
+
+  it('waits for its composer and requires clicking the trigger when not requested by graph', async () => {
+    const { user } = await loadInlineComposer(false)
+    await screen.findByRole('button', { name: new RegExp(`${rosterPrefix}.openPanel`) })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await user.click(trigger())
+    expect(await screen.findByText('Follow the request')).toBeVisible()
+  })
+
+  it('waits for its composer before automatically opening an inline panel when requested by graph', async () => {
+    await loadInlineComposer(true)
+    expect(await screen.findByText('Follow the request')).toBeVisible()
+  })
 
   it('retains the ready trigger while refetching an existing inline agent', async () => {
     const user = userEvent.setup()

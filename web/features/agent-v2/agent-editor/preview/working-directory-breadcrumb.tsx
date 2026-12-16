@@ -19,7 +19,7 @@ export type AgentWorkingDirectoryRootPath =
   | typeof AGENT_SAVED_FILES_ROOT_PATH
   | typeof AGENT_TEMPORARY_FILES_ROOT_PATH
 
-export type AgentWorkingDirectoryPath = AgentWorkingDirectoryRootPath | string
+export type AgentWorkingDirectoryPath = string
 
 type AgentWorkingDirectoryBreadcrumbItemData = {
   iconClassName: string
@@ -106,7 +106,7 @@ function AgentWorkingDirectoryBreadcrumbItem({
       onClick={onClick}
       aria-current={active ? 'location' : undefined}
       className={cn(
-        'flex min-w-0 items-center justify-center gap-1 rounded-md py-0.5 ps-0.5 pe-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+        'flex min-w-0 items-center justify-center gap-1 rounded-md py-0.5 ps-0.5 pe-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         active && 'text-text-secondary',
       )}
     >

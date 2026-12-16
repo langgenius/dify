@@ -36,7 +36,7 @@ function ReadOnlyAgentTags({
   const { t } = useTranslation(['common'])
   const names = tags.map((tag) => tag.name)
   const emptyLabel = t(($) => $['tag.noTag'])
-  const chips = <TagTriggerContent tags={names} emptyLabel={emptyLabel} />
+  const chips = <TagTriggerContent tags={names} emptyLabel={emptyLabel} collapseOverflow />
 
   if (!tags.length) {
     return (
@@ -51,7 +51,7 @@ function ReadOnlyAgentTags({
     <Popover>
       <PopoverTrigger
         aria-label={`${names.join(', ')}: ${name}`}
-        className="pointer-events-auto flex max-w-full items-center gap-0.5 rounded-lg p-1 hover:bg-state-base-hover data-popup-open:bg-state-base-hover"
+        className="pointer-events-auto flex w-full min-w-0 items-center gap-0.5 rounded-lg p-1 hover:bg-state-base-hover data-popup-open:bg-state-base-hover"
       >
         {chips}
         <span aria-hidden className="i-ri-arrow-down-s-line size-3.5 shrink-0 text-text-tertiary" />

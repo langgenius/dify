@@ -34,7 +34,7 @@ from clients.agent_backend import (
     AgentBackendAgentAppRunInput,
     AgentBackendModelConfig,
     AgentBackendRunRequestBuilder,
-    redact_for_agent_backend_log,
+    redact_run_request_for_log,
 )
 from configs import dify_config
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
@@ -97,6 +97,7 @@ class AgentAppRuntimeBuildContext:
     agent_config_version_kind: Literal["snapshot", "draft", "build_draft"] = "snapshot"
     session_snapshot: SessionSnapshot | None = None
     inputs: Mapping[str, Any] = field(default_factory=dict)
+    difyctl_pat_encrypted: str | None = None
 
 
 AgentAppRuntimeToolDefinition = AgentRuntimeToolDefinition
@@ -111,11 +112,15 @@ class AgentAppRuntimeRequest:
     """
 
     request: CreateRunRequest
-    redacted_request: dict[str, Any]
     metadata: dict[str, Any]
     binding_id: str
     available_tools: tuple[AgentAppRuntimeToolDefinition, ...] = ()
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+
+    @property
+    def redacted_request(self) -> dict[str, Any]:
+        """Serialize and redact the full request, including session history, on each diagnostic read."""
+        return redact_run_request_for_log(self.request)
 
 
 class AgentAppRuntimeRequestBuilder:
@@ -166,6 +171,9 @@ class AgentAppRuntimeRequestBuilder:
         runtime_config_skills = load_runtime_agent_skill_configs(
             tenant_id=context.dify_context.tenant_id,
             agent_id=context.agent_id,
+            config_snapshot_id=(
+                context.agent_config_snapshot_id if context.agent_config_version_kind == "snapshot" else None
+            ),
         )
         config_layer_config, config_warnings = build_config_layer_config(
             agent_soul,
@@ -200,7 +208,11 @@ class AgentAppRuntimeRequestBuilder:
         )
 
         tracing_hooks = application_tracing_hooks()
-        shell_config = build_shell_layer_config(agent_soul)
+        shell_config = build_shell_layer_config(
+            agent_soul,
+            tenant_id=context.dify_context.tenant_id,
+            difyctl_pat_encrypted=context.difyctl_pat_encrypted,
+        )
         request = self._request_builder.build_for_agent_app(
             AgentBackendAgentAppRunInput(
                 model=AgentBackendModelConfig(
@@ -246,10 +258,8 @@ class AgentAppRuntimeRequestBuilder:
                 metadata=metadata,
             )
         )
-        redacted = cast(dict[str, Any], redact_for_agent_backend_log(request))
         return AgentAppRuntimeRequest(
             request=request,
-            redacted_request=redacted,
             metadata=metadata,
             binding_id=context.binding_id,
             tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},

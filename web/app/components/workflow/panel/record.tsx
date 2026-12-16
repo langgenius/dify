@@ -5,8 +5,8 @@ import { editorAppIdAtom, editorResourceAtom } from '../editor-resource/state'
 import { useWorkflowUpdate } from '../hooks/use-workflow-update'
 import Run from '../run'
 import { AgentInputTruncationCanvasScope } from '../run/agent-input-truncation-canvas-scope'
-import { useStore } from '../store'
-import { formatWorkflowRunIdentifier } from '../utils'
+import { useStore } from '../store/workflow'
+import { formatWorkflowRunIdentifier } from '../utils/common'
 
 const Record = () => {
   const appId = useAtomValue(editorAppIdAtom)

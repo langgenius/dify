@@ -28,15 +28,17 @@ export const vectorSpace = {
  * Get workspace features and Console-only limits and settings
  *
  * Get feature availability and limits for the current workspace
- * Preconditions: an admitted Console account has an active workspace; the
- * Console feature flag comes only from trusted deployment configuration.
- * Postconditions: report workspace features, EndUser auth configuration availability,
- * and the limit enforced by Workflow Agent. Feature-query failures propagate unchanged.
+ * Preconditions: an admitted Console account has an active workspace, and
+ * trusted deployment configuration supplies the EndUser feature flags.
+ * Postconditions: preserve workspace features and report the independent
+ * workflow tool configuration and Web App Account login gates and the text
+ * limit enforced by Workflow Agent. Issue no credentials and change no state.
+ * Feature-query failures propagate unchanged.
  */
 export const get2 = oc
   .route({
     description:
-      'Get feature availability and limits for the current workspace\nPreconditions: an admitted Console account has an active workspace; the\nConsole feature flag comes only from trusted deployment configuration.\nPostconditions: report workspace features, EndUser auth configuration availability,\nand the limit enforced by Workflow Agent. Feature-query failures propagate unchanged.',
+      'Get feature availability and limits for the current workspace\nPreconditions: an admitted Console account has an active workspace, and\ntrusted deployment configuration supplies the EndUser feature flags.\nPostconditions: preserve workspace features and report the independent\nworkflow tool configuration and Web App Account login gates and the text\nlimit enforced by Workflow Agent. Issue no credentials and change no state.\nFeature-query failures propagate unchanged.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getFeatures',

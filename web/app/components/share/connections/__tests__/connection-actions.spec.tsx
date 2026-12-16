@@ -10,15 +10,20 @@ import type {
 } from '@dify/contracts/api/web/types.gen'
 import type { WebAppEntryState } from '../../webapp-entry'
 import type { WebAppAddress } from '@/service/webapp-address'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { captureAppAccessScope } from '@/features/app-access-error/state'
-import { useGetWebAppParams } from '@/service/share-queries'
-import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
+import { webAppParamsQueryOptions } from '@/service/share-queries'
+import {
+  getWebAppAuthSessionSnapshot,
+  setWebAppAccessToken,
+  setWebAppPassport,
+  subscribeWebAppAuthSession,
+} from '@/service/webapp-auth'
 import { WebAppEntryContext } from '../../webapp-entry'
 import { WebAppConnectionsProvider } from '../connection-provider'
 import { useWebAppConnections } from '../use-connections'
@@ -297,7 +302,12 @@ function Consumer() {
 }
 
 function ParameterProbe({ currentAddress }: { currentAddress: WebAppAddress }) {
-  const { data } = useGetWebAppParams(currentAddress)
+  const authSession = useSyncExternalStore(
+    subscribeWebAppAuthSession,
+    getWebAppAuthSessionSnapshot,
+    () => 0,
+  )
+  const { data } = useQuery(webAppParamsQueryOptions(currentAddress, authSession))
   return <output aria-label="Connection revision">{data?.connection_revision ?? ''}</output>
 }
 
@@ -845,49 +855,64 @@ describe('Webapp connection actions', () => {
     }
   }
 
-  it.each(['API key', 'OAuth'] as const)(
-    'keeps a created %s available when selection saving fails and retries selection without creating again',
-    async (method) => {
-      const user = userEvent.setup()
-      const isOAuth = method === 'OAuth'
-      const original = connection({ credential_type: isOAuth ? 'oauth2' : 'api-key' })
-      const newConnection = connection({ ...created, credential_type: original.credential_type })
-      const { backend, requests } = installBackend({
-        records: [original],
-        configuration: {
-          reauthorization_required: false,
-          connections: { 'source-a': original, 'source-b': original },
-        },
-        saveSelection: () => Response.json({ message: 'Save failed' }, { status: 500 }),
-      })
-      backend.write = () => {
-        backend.records = [original, newConnection]
-        return isOAuth
-          ? Response.json({ authorization_url: 'https://github.example/authorize' })
-          : Response.json(newConnection, { status: 201 })
-      }
-      const popup = isOAuth ? openAuthorizationPopup() : null
-      render(tree({ address, conversationId, entry: isOAuth ? oauthEntry() : entry() }))
-      await ready()
-      await user.click(
-        screen.getByRole('button', { name: isOAuth ? 'Connect OAuth' : 'Add connection' }),
-      )
-      if (popup) {
-        await waitFor(() => expect(popup.child.location.replace).toHaveBeenCalledOnce())
-        await act(async () => popup.complete(createdId))
-      }
-      await waitFor(() => expect(screen.getByLabelText('Action result')).toHaveTextContent('saved'))
-      expect(toast.error).toHaveBeenCalledExactlyOnceWith('common.api.actionFailed')
-      expect(selections()).toEqual({ 'source-a': existingId, 'source-b': existingId })
-      expect(available()).toContainEqual(expect.objectContaining({ id: createdId }))
+  function setupFailedSelectionSave(credentialType: 'api-key' | 'oauth2') {
+    const original = connection({ credential_type: credentialType })
+    const newConnection = connection({ ...created, credential_type: credentialType })
+    const { backend, requests } = installBackend({
+      records: [original],
+      configuration: {
+        reauthorization_required: false,
+        connections: { 'source-a': original, 'source-b': original },
+      },
+      saveSelection: () => Response.json({ message: 'Save failed' }, { status: 500 }),
+    })
+    backend.write = () => {
+      backend.records = [original, newConnection]
+      return credentialType === 'oauth2'
+        ? Response.json({ authorization_url: 'https://github.example/authorize' })
+        : Response.json(newConnection, { status: 201 })
+    }
+    return { backend, requests }
+  }
 
-      backend.saveSelection = undefined
-      await user.click(screen.getByRole('button', { name: 'Choose created connection' }))
-      await waitFor(() => expect(selections()['source-a']).toBe(createdId))
-      expect(requests.filter((item) => item.method === 'POST')).toHaveLength(1)
-      expect(requests.filter((item) => item.method === 'PUT')).toHaveLength(2)
-    },
-  )
+  async function verifyRetrySelectionAfterFailedSave(
+    user: ReturnType<typeof userEvent.setup>,
+    backend: ReturnType<typeof installBackend>['backend'],
+    requests: ReturnType<typeof installBackend>['requests'],
+  ) {
+    await waitFor(() => expect(screen.getByLabelText('Action result')).toHaveTextContent('saved'))
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('common.api.actionFailed')
+    expect(selections()).toEqual({ 'source-a': existingId, 'source-b': existingId })
+    expect(available()).toContainEqual(expect.objectContaining({ id: createdId }))
+
+    backend.saveSelection = undefined
+    await user.click(screen.getByRole('button', { name: 'Choose created connection' }))
+    await waitFor(() => expect(selections()['source-a']).toBe(createdId))
+    expect(requests.filter((item) => item.method === 'POST')).toHaveLength(1)
+    expect(requests.filter((item) => item.method === 'PUT')).toHaveLength(2)
+  }
+
+  it('keeps a created API key available when selection saving fails and retries selection without creating again', async () => {
+    const user = userEvent.setup()
+    const { backend, requests } = setupFailedSelectionSave('api-key')
+    render(tree({ address, conversationId, entry: entry() }))
+    await ready()
+    await user.click(screen.getByRole('button', { name: 'Add connection' }))
+    await verifyRetrySelectionAfterFailedSave(user, backend, requests)
+    expect(selections()['source-a']).toBe(createdId)
+  })
+
+  it('keeps a created OAuth connection available when selection saving fails and retries selection without creating again', async () => {
+    const user = userEvent.setup()
+    const { backend, requests } = setupFailedSelectionSave('oauth2')
+    const popup = openAuthorizationPopup()
+    render(tree({ address, conversationId, entry: oauthEntry() }))
+    await ready()
+    await user.click(screen.getByRole('button', { name: 'Connect OAuth' }))
+    await waitFor(() => expect(popup.child.location.replace).toHaveBeenCalledOnce())
+    await act(async () => popup.complete(createdId))
+    await verifyRetrySelectionAfterFailedSave(user, backend, requests)
+  })
 
   it('selects the OAuth callback connection only for the source that initiated authorization', async () => {
     const user = userEvent.setup()

@@ -1,10 +1,13 @@
 import { page, userEvent } from 'vite-plus/test/browser'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
-import { apiError, route, setupFakeApi } from '@/test/fake-api'
+import { TEST_WORKSPACE_ID } from '@/test/console/ids'
+import { apiError, hold, route, setupFakeApi } from '@/test/fake-api'
 import { act } from '@/test/react-act'
 import {
+  agentId,
   anchorId,
   childId,
   renderTestPanel,
@@ -15,6 +18,26 @@ import {
 
 // boundary: real translations name the user-facing controls in this browser fixture.
 vi.mock('react-i18next', async (importOriginal) => importOriginal())
+
+// boundary: observe events at the Amplitude integration.
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
+
+function expectTestEvents(...events: { action: string; outcome?: string }[]) {
+  return expect
+    .poll(() => vi.mocked(trackEvent).mock.calls)
+    .toEqual(
+      events.map((event) => [
+        'external_agent_test',
+        {
+          workspace_id: TEST_WORKSPACE_ID,
+          workspace_plan: 'sandbox',
+          external_agent_id: agentId,
+          ...event,
+        },
+      ]),
+    )
+}
+
 const leavePath = '/external-agent-tests/leave-page'
 const fake = setupFakeApi({
   console: {
@@ -55,13 +78,15 @@ const api = {
 const panel = () => page.getByRole('dialog', { name: 'Test agent', exact: true })
 const task = () => panel().getByRole('textbox', { name: 'Task', exact: true })
 const status = () => panel().getByRole('status')
-async function openAndRun() {
+const stopButton = () => panel().getByRole('button', { name: 'Stop test', exact: true })
+async function openAndSubmit() {
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   await task().fill('Review this contract.')
   await panel().getByRole('button', { name: 'Run test', exact: true }).click()
-  await expect
-    .element(panel().getByRole('button', { name: 'Stop test', exact: true }))
-    .toBeEnabled()
+}
+async function openAndRun() {
+  await openAndSubmit()
+  await expect.element(stopButton()).toBeEnabled()
 }
 function usePollClock() {
   vi.useFakeTimers({
@@ -75,6 +100,7 @@ function usePollClock() {
 waitForTestPageLeave(() => api.leave)
 
 beforeEach(({ onTestFinished }) => {
+  vi.mocked(trackEvent).mockClear()
   onTestFinished(() => toast.dismiss())
 })
 
@@ -138,9 +164,7 @@ it.each([
       }),
     )
     await renderTestPanel()
-    await page.getByRole('button', { name: 'Test agent', exact: true }).click()
-    await task().fill('Review this contract.')
-    await panel().getByRole('button', { name: 'Run test', exact: true }).click()
+    await openAndSubmit()
     await expect.element(status().getByText('Success', { exact: true })).toBeVisible()
     await expect.element(status().getByText(expectedTime, { exact: true })).toBeVisible()
     await expect
@@ -180,7 +204,7 @@ it('polls the fixed anchor, cancels its latest retry child, and gives completion
     await vi.advanceTimersByTimeAsync(1_500)
   })
   await expect.poll(() => api.read.mock.calls.length).toBe(1)
-  await panel().getByRole('button', { name: 'Stop test', exact: true }).click()
+  await stopButton().click()
   await expect.element(status().getByText('Success', { exact: true })).toBeVisible()
   expect(api.cancel).toHaveBeenCalledWith({
     params: { agent_id: testOverview().asset.id, invocation_id: childId },
@@ -194,7 +218,76 @@ it('polls the fixed anchor, cancels its latest retry child, and gives completion
   await vi.advanceTimersByTimeAsync(10_000)
   expect(api.start).toHaveBeenCalledTimes(1)
   expect(api.read).toHaveBeenCalledTimes(2)
+  await expectTestEvents(
+    { action: 'opened' },
+    { action: 'run_started' },
+    { action: 'run_cancelled' },
+    { action: 'run_finished', outcome: 'succeeded' },
+  )
 })
+
+const endedWarning = 'Dify stopped waiting. The external task may still be running.'
+
+it.each([
+  {
+    cancellationState: 'confirmed',
+    outcome: 'stopped',
+    expectedStatus: 'Stopped',
+    expectedDescription: 'The agent stopped this test. Actions it already took aren’t undone.',
+    expectedAnnouncement: 'Stopped',
+    errorCode: 'external_task_canceled',
+    resultMessage: 'The agent confirmed cancellation. Actions already taken are not undone.',
+  },
+  {
+    cancellationState: 'unconfirmed',
+    outcome: 'ended',
+    expectedStatus: 'Ended',
+    expectedDescription: endedWarning,
+    expectedAnnouncement: endedWarning,
+    errorCode: 'cancellation_unconfirmed',
+    resultMessage: 'Dify could not confirm cancellation. The external task may still be running.',
+  },
+])(
+  'shows the matching status and result when cancellation is $cancellationState',
+  async ({
+    cancellationState,
+    outcome,
+    expectedStatus,
+    expectedDescription,
+    expectedAnnouncement,
+    errorCode,
+    resultMessage,
+  }) => {
+    await renderTestPanel()
+    api.cancel.mockImplementationOnce(() => {
+      api.read.mockResolvedValue(
+        testResult('ended', {
+          metadata: { ...testResult().metadata, cancellation_state: cancellationState },
+          error_code: errorCode,
+          error_message: resultMessage,
+        }),
+      )
+      return { result: 'requested' }
+    })
+    await openAndRun()
+    await stopButton().click()
+
+    await expect.element(status().getByText(expectedStatus, { exact: true })).toBeVisible()
+    await expect.element(status().getByText(expectedDescription, { exact: true })).toBeVisible()
+    await expect
+      .element(panel().getByRole('tabpanel', { name: 'Result' }).getByText(resultMessage))
+      .toBeVisible()
+    expect(panel().element().querySelector('[aria-live="polite"]')).toHaveTextContent(
+      expectedAnnouncement,
+    )
+    await expectTestEvents(
+      { action: 'opened' },
+      { action: 'run_started' },
+      { action: 'run_cancelled' },
+      { action: 'run_finished', outcome },
+    )
+  },
+)
 
 it('localizes a bare gateway error and recovers the identical request even if execution is later disabled', async () => {
   const rendered = await renderTestPanel(testOverview(true))
@@ -203,9 +296,7 @@ it('localizes a bare gateway error and recovers the identical request even if ex
       apiError({ status: 502, message: 'Bad Gateway', details: { message: '' } }),
     )
     .mockResolvedValue(testResult('succeeded'))
-  await page.getByRole('button', { name: 'Test agent', exact: true }).click()
-  await task().fill('Review this contract.')
-  await panel().getByRole('button', { name: 'Run test', exact: true }).click()
+  await openAndSubmit()
   await expect.element(status().getByText('Error', { exact: true })).toBeVisible()
   await expect
     .element(
@@ -257,6 +348,12 @@ it('localizes a bare gateway error and recovers the identical request even if ex
   expect(api.start.mock.calls[1]![0]).toEqual(original)
   expect(original.body.idempotency_key).toBeTruthy()
   expect(api.read).not.toHaveBeenCalled()
+  await expectTestEvents(
+    { action: 'opened' },
+    { action: 'run_started' },
+    { action: 'opened' },
+    { action: 'run_finished', outcome: 'succeeded' },
+  )
 })
 
 it('keeps a failed agent result and its error message in the result section', async () => {
@@ -264,9 +361,7 @@ it('keeps a failed agent result and its error message in the result section', as
     testResult('failed', { error_message: 'The agent rejected this task.' }),
   )
   await renderTestPanel()
-  await page.getByRole('button', { name: 'Test agent', exact: true }).click()
-  await task().fill('Review this contract.')
-  await panel().getByRole('button', { name: 'Run test', exact: true }).click()
+  await openAndSubmit()
   await expect.element(status().getByText('Failed', { exact: true })).toBeVisible()
   await expect
     .element(
@@ -279,6 +374,23 @@ it('keeps a failed agent result and its error message in the result section', as
   await expect.element(panel().getByRole('alert')).not.toBeInTheDocument()
   await expect.element(task()).not.toHaveAttribute('readonly')
   await expect.element(panel().getByRole('button', { name: 'Run test', exact: true })).toBeEnabled()
+  await expectTestEvents(
+    { action: 'opened' },
+    { action: 'run_started' },
+    { action: 'run_finished', outcome: 'failed' },
+  )
+})
+
+it('finishes the funnel with error when the start request is rejected', async () => {
+  api.start.mockRejectedValueOnce(apiError({ status: 400, message: 'Invalid test request.' }))
+  await renderTestPanel()
+  await openAndSubmit()
+  await expect.element(status().getByText('Error', { exact: true })).toBeVisible()
+  await expectTestEvents(
+    { action: 'opened' },
+    { action: 'run_started' },
+    { action: 'run_finished', outcome: 'error' },
+  )
 })
 
 it('keeps a closed test running, restores its input through the result toast, and leaves only when its page unmounts', async () => {
@@ -297,6 +409,12 @@ it('keeps a closed test running, restores its input through the result toast, an
   await expect.element(task()).toHaveValue('Review this contract.')
   await expect.element(status().getByText('Success', { exact: true })).toBeVisible()
   expect(api.leave).not.toHaveBeenCalled()
+  await expectTestEvents(
+    { action: 'opened' },
+    { action: 'run_started' },
+    { action: 'run_finished', outcome: 'succeeded' },
+    { action: 'opened' },
+  )
   const sessionId = api.start.mock.calls[0]![0].body.page_session_id
   await rendered.unmount()
   await expect.poll(() => api.leave.mock.calls.length).toBe(1)
@@ -306,6 +424,30 @@ it('keeps a closed test running, restores its input through the result toast, an
       request: expect.objectContaining({ keepalive: true }),
     }),
   )
+})
+
+it('finishes a confirmed cancellation without a failure notice when the drawer is closed', async () => {
+  await renderTestPanel()
+  const cancellationResult = hold(api.read)
+  await openAndRun()
+  await stopButton().click()
+  await cancellationResult.arrived
+  await panel().getByRole('button', { name: 'Close', exact: true }).click()
+  await expect.element(panel()).not.toBeInTheDocument()
+  cancellationResult.resolve(
+    testResult('ended', {
+      metadata: { ...testResult().metadata, cancellation_state: 'confirmed' },
+      error_code: 'external_task_canceled',
+    }),
+  )
+
+  const testAgent = page.getByRole('button', { name: 'Test agent', exact: true })
+  await expect.element(testAgent).toBeVisible()
+  await expect
+    .element(page.getByRole('dialog', { name: 'Agent test failed.', exact: true }))
+    .not.toBeInTheDocument()
+  await testAgent.click()
+  await expect.element(status().getByText('Stopped', { exact: true })).toBeVisible()
 })
 
 it('preserves input across a generation change and rejects a late result from the previous configuration', async () => {
@@ -348,4 +490,9 @@ it('clears an expired result and its trace instead of keeping stale sensitive ou
   await vi.advanceTimersByTimeAsync(5_000)
   expect(api.read).toHaveBeenCalledTimes(1)
   expect(api.start).toHaveBeenCalledTimes(1)
+  await expectTestEvents(
+    { action: 'opened' },
+    { action: 'run_started' },
+    { action: 'run_finished', outcome: 'error' },
+  )
 })

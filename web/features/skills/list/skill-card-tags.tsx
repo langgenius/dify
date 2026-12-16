@@ -36,7 +36,7 @@ export const SkillCardTags = ({
         targetId={skillId}
         value={selectedTags}
         canBindOrUnbindTags
-        className="focus-visible:ring-inset"
+        className="focus-visible:-outline-offset-2"
         onOpenTagManagement={onOpenTagManagement}
       />
     </div>

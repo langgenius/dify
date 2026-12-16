@@ -1,5 +1,5 @@
 import type { Draft } from 'immer'
-import type { RefObject } from 'react'
+import type { RefObject, SetStateAction } from 'react'
 import type { LLMNodeType } from '../types'
 import type {
   Memory,
@@ -199,8 +199,11 @@ const useLLMPromptConfig = ({ inputs, inputRef, isChatflow, isChatModel, setInpu
   )
 
   const handlePromptChange = useCallback(
-    (newPrompt: PromptItem[] | PromptItem) => {
-      const nextInputs = produce(inputRef.current, (draft) => {
+    (change: SetStateAction<LLMNodeType['prompt_template']>) => {
+      const current = inputRef.current
+      const newPrompt = typeof change === 'function' ? change(current.prompt_template) : change
+      if (newPrompt === current.prompt_template) return
+      const nextInputs = produce(current, (draft) => {
         draft.prompt_template = newPrompt
       })
       setInputs(nextInputs)

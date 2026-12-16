@@ -56,7 +56,7 @@ export const ReadmeEntrance = ({
         id={triggerId}
         type="button"
         onClick={handleReadmeClick}
-        className="flex w-full items-center justify-start gap-1 rounded-sm text-text-tertiary transition-opacity hover:text-text-accent-light-mode-only focus-visible:ring-1 focus-visible:ring-components-input-border-hover focus-visible:outline-hidden"
+        className="flex w-full items-center justify-start gap-1 rounded-sm text-text-tertiary transition-opacity hover:text-text-accent-light-mode-only focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid"
       >
         <div className="relative flex size-3 items-center justify-center overflow-hidden">
           <span aria-hidden="true" className="i-ri-book-read-line size-3" />

@@ -15,7 +15,7 @@ import {
   normalizeTriggerCredentialSchema,
   normalizeTriggerEvent,
   normalizeTriggerParameterSchema,
-} from '../plugin-normalizers'
+} from '@/service/plugin-normalizers'
 
 describe('plugin normalizer primitives', () => {
   it('distinguishes plain objects from arrays and primitives', () => {

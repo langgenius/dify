@@ -43,29 +43,33 @@ const {
   mockDeleteSegment,
   mockUpdateSegment,
   mockPathname,
-} = vi.hoisted(() => ({
-  mockDocForm: { current: 'text' as ChunkingMode },
-  mockParentMode: { current: 'paragraph' as ParentMode },
-  mockDatasetId: { current: 'test-dataset-id' },
-  mockDocumentId: { current: 'test-document-id' },
-  mockNotify: vi.fn(),
-  mockEventEmitter: { emit: vi.fn(), on: vi.fn(), off: vi.fn() },
-  getSegments: vi.fn(),
-  mockSegmentListData: {
+} = vi.hoisted(() => {
+  const mockParentMode: { current: ParentMode } = { current: 'paragraph' }
+  const mockSegmentListData: { current: ConsoleSegmentListResponse | undefined } = {
     current: {
       data: [] as SegmentResponse[],
       total: 0,
       total_pages: 0,
       limit: 20,
       page: 1,
-    } as ConsoleSegmentListResponse | undefined,
-  },
-  mockEnableSegment: vi.fn(),
-  mockDisableSegment: vi.fn(),
-  mockDeleteSegment: vi.fn(),
-  mockUpdateSegment: vi.fn(),
-  mockPathname: { current: '/datasets/test/documents/test' },
-}))
+    },
+  }
+  return {
+    mockDocForm: { current: 'text' as ChunkingMode },
+    mockParentMode,
+    mockDatasetId: { current: 'test-dataset-id' },
+    mockDocumentId: { current: 'test-document-id' },
+    mockNotify: vi.fn(),
+    mockEventEmitter: { emit: vi.fn(), on: vi.fn(), off: vi.fn() },
+    getSegments: vi.fn(),
+    mockSegmentListData,
+    mockEnableSegment: vi.fn(),
+    mockDisableSegment: vi.fn(),
+    mockDeleteSegment: vi.fn(),
+    mockUpdateSegment: vi.fn(),
+    mockPathname: { current: '/datasets/test/documents/test' },
+  }
+})
 
 vi.mock('@/next/navigation', () => ({
   usePathname: () => mockPathname.current,
@@ -959,7 +963,7 @@ describe('useSegmentListData', () => {
           useSegmentListData({ ...defaultOptions, currentPage, selectedStatus }),
         {
           wrapper,
-          initialProps: { currentPage: 1, selectedStatus: 'all' } as VisitProps,
+          initialProps: { currentPage: 1, selectedStatus: 'all' },
         },
       )
       await waitFor(() =>
@@ -985,7 +989,7 @@ describe('useSegmentListData', () => {
           useSegmentListData({ ...defaultOptions, currentPage, selectedStatus }),
         {
           wrapper,
-          initialProps: { currentPage: 1, selectedStatus: 'all' } as VisitProps,
+          initialProps: { currentPage: 1, selectedStatus: 'all' },
         },
       )
 
@@ -1168,15 +1172,17 @@ describe('useSegmentListData', () => {
       const clearSelection = vi.fn()
       type Props = { currentPage: number; importStatus: SegmentImportStatus | undefined }
 
+      const initialProps: Props = {
+        currentPage: 1,
+        importStatus: segmentImportStatus.processing,
+      }
+
       const { result, rerender } = renderHook(
         ({ currentPage, importStatus }: Props) =>
           useSegmentListData({ ...defaultOptions, currentPage, clearSelection, importStatus }),
         {
           wrapper,
-          initialProps: {
-            currentPage: 1,
-            importStatus: segmentImportStatus.processing,
-          } as Props,
+          initialProps,
         },
       )
       await waitFor(() => expect(result.current.segments.map((s) => s.id)).toEqual(['seg-1']))
@@ -1290,6 +1296,58 @@ describe('useSegmentListData', () => {
       )
       await act(async () => result.current.onChangeSwitch(true))
       expect(queryClient.getQueryData(currentKey)).toBeUndefined()
+    })
+
+    it('keeps previous segments as placeholder data while page 2 is pending for the same document, and resets across document changes', async () => {
+      const page1Data: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-p1', content: 'Page 1 segment' })],
+        total: 20,
+        total_pages: 2,
+        page: 1,
+        limit: 10,
+      }
+      const page2Deferred = createDeferred<ConsoleSegmentListResponse>()
+      const otherDocDeferred = createDeferred<ConsoleSegmentListResponse>()
+
+      getSegments.mockImplementation(
+        async (input: { params: { document_id: string }; query: { page: number } }) => {
+          if (input.params.document_id === 'doc-other') return otherDocDeferred.promise
+          if (input.query.page === 2) return page2Deferred.promise
+          return page1Data
+        },
+      )
+
+      const freshWrapper = createConsoleQueryWrapper().wrapper
+      const { result, rerender } = renderHook(
+        ({ page }: { page: number }) =>
+          useSegmentListData({ ...defaultOptions, currentPage: page }),
+        { initialProps: { page: 1 }, wrapper: freshWrapper },
+      )
+
+      await waitFor(() => expect(result.current.segments[0]?.id).toBe('seg-p1'))
+
+      rerender({ page: 2 })
+
+      await waitFor(() => expect(result.current.isPlaceholderSegmentList).toBe(true))
+      expect(result.current.isLoadingSegmentList).toBe(false)
+      expect(result.current.segments[0]?.id).toBe('seg-p1')
+
+      await act(async () => {
+        page2Deferred.resolve({
+          ...page1Data,
+          page: 2,
+          data: [createMockSegment({ id: 'seg-p2', content: 'Page 2 segment' })],
+        })
+      })
+
+      await waitFor(() => expect(result.current.segments[0]?.id).toBe('seg-p2'))
+      expect(result.current.isPlaceholderSegmentList).toBe(false)
+
+      mockDocumentId.current = 'doc-other'
+      rerender({ page: 1 })
+
+      await waitFor(() => expect(result.current.isLoadingSegmentList).toBe(true))
+      expect(result.current.segments).toEqual([])
     })
   })
 })

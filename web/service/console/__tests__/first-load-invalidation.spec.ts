@@ -89,6 +89,19 @@ describe('invalidation during a first load', () => {
     expect(observer.getCurrentResult().data).toEqual({ data: ['after write'] })
   })
 
+  it('gives a caller awaiting the first load the read that replaces it', async () => {
+    const { client, queryFn, responses } = mountList(annotationListKey())
+    const awaited = client.query({ queryKey: annotationListKey(), queryFn })
+
+    const invalidation = invalidateQueryKeys(client, [annotationListKey()])
+    await settle()
+    responses[1]!.resolve({ data: ['after write'] })
+    await invalidation
+
+    await expect(awaited).resolves.toEqual({ data: ['after write'] })
+    expect(queryFn).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps showing loaded data while a refetch restarts, without reverting', async () => {
     const { observer, queryFn, responses, client } = mountList(annotationListKey())
     responses[0]!.resolve({ data: ['loaded'] })
@@ -338,14 +351,12 @@ describe('annotation policies', () => {
     const mutation = new MutationObserver(
       client,
       consoleQuery.apps.byAppId.annotations.post.mutationOptions({
-        mutationFn: async () => ({ id: 'annotation-1' }) as never,
+        mutationFn: async () => ({ id: 'annotation-1' }),
       }),
     )
-    const adding = mutation
-      .mutate({ params, body: { question: 'q', answer: 'a' } } as never)
-      .then(() => {
-        added = true
-      })
+    const adding = mutation.mutate({ params, body: { question: 'q', answer: 'a' } }).then(() => {
+      added = true
+    })
     await settle()
     expect(queryFn).toHaveBeenCalledTimes(2)
     expect(added).toBe(false)

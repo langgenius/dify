@@ -64,7 +64,7 @@ vi.mock('@/features/agent-v2/feature-flag', () => ({
   isAgentV2Enabled: () => mockIsAgentV2Enabled(),
 }))
 
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: mockTrackEvent,
 }))
 
@@ -233,7 +233,7 @@ const renderMainNav = (
   queryClient.setQueryData(userProfileQueryOptions().queryKey, {
     profile: {
       ...mainNavUserProfile,
-      ...(currentConsoleState.userProfile ?? {}),
+      ...currentConsoleState.userProfile,
     },
     meta: {
       currentVersion: currentConsoleState.profileMeta.currentVersion,
@@ -359,9 +359,8 @@ describe('MainNav', () => {
     expect(homeLink).toHaveAttribute('href', '/')
     const studioLink = screen.getByRole('link', { name: /navigation.menus.apps/ })
     expect(studioLink).toHaveAttribute('href', '/apps')
-    const agentsLink = screen.getByRole('link', { name: /Agents/ })
+    const agentsLink = screen.getByRole('link', { name: /^Agents$/ })
     expect(agentsLink).toHaveAttribute('href', '/agents')
-    expect(screen.getByRole('link', { name: /Agents navigation.menus.status/ })).toBeInTheDocument()
     const skillsLink = screen.getByRole('link', { name: /navigation.mainNav.skills/ })
     expect(skillsLink).toHaveAttribute('href', '/skills')
     const knowledgeLink = screen.getByRole('link', { name: /navigation.menus.datasets/ })

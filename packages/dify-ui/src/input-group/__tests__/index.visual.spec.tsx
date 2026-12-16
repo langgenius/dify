@@ -1,7 +1,7 @@
 import { InputGroup, InputGroupAddon, InputGroupInput } from '..'
+import { describeVisual } from '../../../test-utils/visual-test'
 import { Button } from '../../button'
 import { Field, FieldError, FieldLabel } from '../../field'
-import { describeVisual } from '../../internal/visual-test'
 
 describeVisual('input-group', {
   matrix: {
@@ -37,7 +37,7 @@ describeVisual('input-group', {
           <InputGroup>
             <InputGroupInput readOnly defaultValue="sk-prod-9f8e7d6c5b" />
             <InputGroupAddon align="inline-end">
-              <Button size="small" variant="tertiary">
+              <Button size="sm" variant="tertiary">
                 Copy
               </Button>
             </InputGroupAddon>

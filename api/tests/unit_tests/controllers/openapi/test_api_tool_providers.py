@@ -20,8 +20,10 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.subjects import AccountSubject
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.errors import ApiToolProviderNotFoundError
+from core.tools.tool_manager import ApiToolProviderDetail
 from libs.oauth_bearer import AuthContext
 from services.tools.api_tools_manage_service import ApiToolManageService
 from tests.helpers.unit.model_factories import make_account, make_tenant
@@ -66,18 +68,28 @@ def _payload(name: str = _NAME) -> ApiToolProviderPayload:
     )
 
 
-def _provider_dict(credentials: dict[str, object] | None = None) -> dict[str, object]:
-    return {
-        "schema_type": "openapi",
-        "schema": '{"openapi": "3.0.0"}',
-        "tools": [{"operation_id": "forecast"}, {"operation_id": "current"}, {"operation_id": None}],
-        "icon": dict(_ICON),
-        "description": "Weather tools",
-        "credentials": credentials if credentials is not None else {"auth_type": "none"},
-        "privacy_policy": "https://example.com/privacy",
-        "custom_disclaimer": "",
-        "labels": ["utilities"],
-    }
+def _tool_bundle(operation_id: str | None) -> ApiToolBundle:
+    return ApiToolBundle(
+        server_url="https://weather.example.com",
+        method="get",
+        operation_id=operation_id,
+        author="caller",
+        openapi={},
+    )
+
+
+def _provider_dict(credentials: dict[str, object] | None = None) -> ApiToolProviderDetail:
+    return ApiToolProviderDetail(
+        schema_type="openapi",
+        schema='{"openapi": "3.0.0"}',
+        tools=[_tool_bundle("forecast"), _tool_bundle("current"), _tool_bundle(None)],
+        icon={"background": "#252525", "content": "\U0001f324"},
+        description="Weather tools",
+        credentials=credentials if credentials is not None else {"auth_type": "none"},
+        privacy_policy="https://example.com/privacy",
+        custom_disclaimer="",
+        labels=["utilities"],
+    )
 
 
 def _entity(name: str = _NAME) -> ToolProviderApiEntity:

@@ -31,6 +31,8 @@ function Picker({
   )
 }
 
+// spec: knowledge-agent-access/blocked-knowledge-base-in-the-picker
+// spec: knowledge-agent-access/select-all
 it('selects every allowed base while keeping choices from pages not loaded yet', async () => {
   const user = userEvent.setup()
   const onChange = vi.fn()
@@ -50,6 +52,7 @@ it('selects every allowed base while keeping choices from pages not loaded yet',
   expect(screen.getByRole('checkbox', { name: /Handbook/ })).not.toBeChecked()
 })
 
+// spec: knowledge-agent-access/blocked-knowledge-base-in-the-picker
 it('disables select all when every listed base is blocked', () => {
   render(
     <KnowledgeBasePicker

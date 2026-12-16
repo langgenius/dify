@@ -27,20 +27,19 @@ const forceRerunTriggers = [
   '**/web/i18n/lib.{client,server}.ts',
   '**/web/app/route-metadata.ts',
   '**/web/scripts/check-i18n{.js,-values.ts}',
+  '**/api/controllers/console/wraps.py',
+  '**/api/services/knowledge_rate_limit_service.py',
   // Tests and the Vite plugin load this workspace package from its built `dist`.
   '**/packages/openapi-content-mapper/src/**',
   // Browser setup loads global styles through CSS imports, which the module graph does not track.
   '**/web/app/styles/**',
   '**/web/themes/**',
-  '**/web/app/components/base/{badge,premium-badge}/index.css',
+  '**/web/app/components/base/premium-badge/index.css',
   '**/packages/dify-ui/src/{styles,themes,plugins}/**',
 ]
 
-export default defineConfig(({ command, mode, isPreview }) => {
+export default defineConfig(({ mode }) => {
   const isTest = mode === 'test'
-  const isStorybook =
-    process.env.STORYBOOK === 'true' ||
-    process.argv.some((arg) => arg.toLowerCase().includes('storybook'))
 
   return {
     build: {
@@ -52,22 +51,12 @@ export default defineConfig(({ command, mode, isPreview }) => {
 
       if (isTest) return [openapi(), nextStaticImageTestPlugin({ projectRoot }), react()]
 
-      if (isStorybook) return [openapi(), react()]
-
       const [{ default: tailwindcss }, { default: vinext }, { default: Inspect }] =
         await Promise.all([
           import('@tailwindcss/vite'),
           import('vinext'),
           import('vite-plugin-inspect'),
         ])
-
-      const inspector =
-        command === 'serve' && isPreview !== true
-          ? (await import('code-inspector-plugin')).codeInspectorPlugin({
-              bundler: 'vite',
-              behavior: { locate: true, defaultAction: 'locate' },
-            })
-          : undefined
 
       return [
         openapi(),
@@ -90,24 +79,18 @@ export default defineConfig(({ command, mode, isPreview }) => {
           ],
         }),
         Inspect(),
-        inspector,
         tailwindcss(),
         react(),
         vinext({ react: false }),
         customI18nHmrPlugin({ injectTarget: rootClientInjectTarget }),
-        // reactGrabOpenFilePlugin({
-        //   injectTarget: rootClientInjectTarget,
-        //   projectRoot,
-        // }),
       ]
     }),
     resolve: {
       tsconfigPaths: true,
-      // Storybook's Next.js preset merges aliases as an object.
       alias: { '~@': projectRoot },
     },
     // vinext related config
-    ...(!isTest && !isStorybook
+    ...(!isTest
       ? {
           optimizeDeps: {
             // Keep skipToken shared by the unbundled React Query and oRPC clients.
@@ -145,7 +128,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
         exclude: [
           // Test infrastructure and examples do not belong in the source denominator.
           '**/{__tests__,__mocks__}/**',
-          '**/*.{spec,test,stories}.*',
+          '**/*.{spec,test}.*',
           'test/**',
           'vitest*.setup.ts',
           // Declarations, generated sources, tool configuration, and build output.
@@ -155,7 +138,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
           '*.config.*',
           '.*/**',
           '**/dist/**',
-          '{coverage,build,out,storybook-static}/**',
+          '{coverage,build,out}/**',
           // Keep public/embed.js, but omit its minified copy and vendored workers/editor.
           'public/**/*.min.{js,mjs}',
           'public/vs/**',

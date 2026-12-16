@@ -1,10 +1,8 @@
 import type { DocumentResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowRightLine, RiLoader2Fill, RiTerminalBoxLine } from '@remixicon/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
@@ -30,9 +28,12 @@ type EmbeddingProcessProps = {
 }
 
 // Status header component
-const StatusHeader: FC<{ isEmbedding: boolean; isCompleted: boolean }> = ({
+const StatusHeader = ({
   isEmbedding,
   isCompleted,
+}: {
+  isEmbedding: boolean
+  isCompleted: boolean
 }) => {
   const { t } = useTranslation(['datasetDocuments'])
 
@@ -44,7 +45,7 @@ const StatusHeader: FC<{ isEmbedding: boolean; isCompleted: boolean }> = ({
     >
       {isEmbedding && (
         <>
-          <RiLoader2Fill aria-hidden="true" className="size-4 animate-spin" />
+          <span aria-hidden="true" className="i-ri-loader-2-fill size-4 animate-spin" />
           <span>{t(($) => $['embedding.processing'], { ns: 'datasetDocuments' })}</span>
         </>
       )}
@@ -54,11 +55,15 @@ const StatusHeader: FC<{ isEmbedding: boolean; isCompleted: boolean }> = ({
 }
 
 // Action buttons component
-const ActionButtons: FC<{
+const ActionButtons = ({
+  apiReferenceUrl,
+  documentsHref,
+  onNavigateToDocuments,
+}: {
   apiReferenceUrl: string
   documentsHref: string
   onNavigateToDocuments: () => void
-}> = ({ apiReferenceUrl, documentsHref, onNavigateToDocuments }) => {
+}) => {
   const { t } = useTranslation(['datasetCreation'])
 
   return (
@@ -69,7 +74,7 @@ const ActionButtons: FC<{
         rel="noopener noreferrer"
         className={cn(buttonVariants(), 'w-fit')}
       >
-        <RiTerminalBoxLine className="size-4" />
+        <span aria-hidden="true" className="i-ri-terminal-box-line size-4" />
         <span>Access the API</span>
       </Link>
       <Link
@@ -78,19 +83,19 @@ const ActionButtons: FC<{
         onClick={onNavigateToDocuments}
       >
         <span>{t(($) => $['stepThree.navTo'], { ns: 'datasetCreation' })}</span>
-        <RiArrowRightLine className="size-4 stroke-current stroke-1" />
+        <span aria-hidden="true" className="i-ri-arrow-right-line size-4 stroke-current stroke-1" />
       </Link>
     </div>
   )
 }
 
-const EmbeddingProcess: FC<EmbeddingProcessProps> = ({
+const EmbeddingProcess = ({
   datasetId,
   batchId,
   documents = [],
   indexingType,
   retrievalMethod,
-}) => {
+}: EmbeddingProcessProps) => {
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({

@@ -13,6 +13,7 @@ import type {
   AgentTool,
 } from '@/features/agent-v2/agent-composer/form-state'
 import type { AgentProviderToolDefaultValue } from '@/features/agent-v2/agent-composer/store-modules/tools'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileTreeIcon } from '@langgenius/dify-ui/file-tree'
 import { useQuery } from '@tanstack/react-query'
@@ -380,7 +381,7 @@ function AgentPromptToolRows({
 }) {
   const { t } = useTranslation(['agentV2'])
   const language = useGetLanguage()
-  const { getProviderIcon, getProviderIcons } = useAgentPromptToolIconResolver()
+  const { getProviderIcons } = useAgentPromptToolIconResolver()
   const [activeTab, setActiveTab] = useState<ToolPromptTab>('all')
   const [expandedProviderIds, setExpandedProviderIds] = useState<Set<string>>(() => new Set())
   const { data: builtInTools = [] } = useQuery(
@@ -486,7 +487,7 @@ function AgentPromptToolRows({
             type="button"
             {...agentPromptSlashMenuItemProps}
             className={cn(
-              'flex h-6 shrink-0 items-center rounded-md px-2 system-xs-medium text-text-tertiary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+              'flex h-6 shrink-0 items-center rounded-md px-2 system-xs-medium text-text-tertiary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               activeTab === tab.key && 'bg-state-base-active system-xs-semibold text-text-primary',
             )}
             onClick={() => setActiveTab(tab.key)}
@@ -514,7 +515,7 @@ function AgentPromptToolRows({
                     selectedTools={selectedTools}
                     language={language}
                     isExpanded={expandedProviderIds.has(provider.id)}
-                    getProviderIcon={getProviderIcon}
+                    getProviderIcons={getProviderIcons}
                     onClick={() => handleSelectProvider(provider)}
                     onToggle={() => toggleProvider(provider.id)}
                   />
@@ -642,7 +643,7 @@ function AgentPromptProviderToolRow({
   selectedTools,
   language,
   isExpanded,
-  getProviderIcon,
+  getProviderIcons,
   onClick,
   onToggle,
 }: {
@@ -651,7 +652,7 @@ function AgentPromptProviderToolRow({
   selectedTools: ToolValue[]
   language: string
   isExpanded: boolean
-  getProviderIcon: (provider: ToolWithProvider) => ToolWithProvider['icon'] | undefined
+  getProviderIcons: ReturnType<typeof useAgentPromptToolIconResolver>['getProviderIcons']
   onClick: () => void
   onToggle: () => void
 }) {
@@ -668,15 +669,15 @@ function AgentPromptProviderToolRow({
         className="flex min-w-0 flex-1 items-center gap-1.5 rounded-s-md py-1 ps-2 pe-1 text-start group-hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-hidden data-agent-prompt-menu-active:bg-state-base-hover"
         onClick={onClick}
       >
-        <AgentPromptProviderIcon provider={provider} getProviderIcon={getProviderIcon} />
+        <AgentPromptProviderIcon provider={provider} getProviderIcons={getProviderIcons} />
         <span className="flex min-w-0 flex-1 items-center">
           <span className="min-w-0 truncate system-sm-regular text-text-secondary">
             {providerLabel}
           </span>
           {selectedToolsCount > 0 && selectedToolsCount < provider.tools.length && (
-            <span className="ms-1.5 shrink-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary">
+            <Badge size="xs" className="ms-1.5">
               {selectedToolsCount}
-            </span>
+            </Badge>
           )}
         </span>
         <span className="shrink-0 system-xs-regular text-text-quaternary">{typeLabel}</span>
@@ -700,14 +701,23 @@ function AgentPromptProviderToolRow({
 
 function AgentPromptProviderIcon({
   provider,
-  getProviderIcon,
+  getProviderIcons,
 }: {
   provider: ToolWithProvider
-  getProviderIcon: (provider: ToolWithProvider) => ToolWithProvider['icon'] | undefined
+  getProviderIcons: ReturnType<typeof useAgentPromptToolIconResolver>['getProviderIcons']
 }) {
-  const icon = getProviderIcon(provider)
+  const { icon, iconDark } = getProviderIcons(provider)
 
-  return <BlockIcon className="shrink-0" type={BlockEnum.Tool} size="sm" toolIcon={icon} />
+  return (
+    <BlockIcon
+      className="shrink-0"
+      type={BlockEnum.Tool}
+      size="sm"
+      toolIcon={icon}
+      toolIconDark={iconDark}
+      toolProviderType={provider.type}
+    />
+  )
 }
 
 function AgentPromptToolFooter({ onAddCliTool }: { onAddCliTool?: () => void }) {

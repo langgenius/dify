@@ -120,66 +120,79 @@ describe('RoleSelector', () => {
     expect(within(getListbox()).queryByText(/dynamicSelect\.noData/i)).not.toBeInTheDocument()
   })
 
-  it.each([false, true])(
-    'preserves loaded roles after requesting the next page (failure: %s)',
-    async (fails) => {
-      const user = userEvent.setup()
-      const callbacks: IntersectionObserverCallback[] = []
-      vi.stubGlobal(
-        'IntersectionObserver',
-        class {
-          readonly root: Element | Document | null = null
-          readonly rootMargin = ''
-          readonly scrollMargin = ''
-          readonly thresholds: ReadonlyArray<number> = []
+  const requestNextRolePage = async (mockSecondPage: () => void) => {
+    const user = userEvent.setup()
+    const callbacks: IntersectionObserverCallback[] = []
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        readonly root: Element | Document | null = null
+        readonly rootMargin = ''
+        readonly scrollMargin = ''
+        readonly thresholds: ReadonlyArray<number> = []
 
-          constructor(callback: IntersectionObserverCallback) {
-            callbacks.push(callback)
-          }
+        constructor(callback: IntersectionObserverCallback) {
+          callbacks.push(callback)
+        }
 
-          observe() {}
-          unobserve() {}
-          disconnect() {}
-          takeRecords(): IntersectionObserverEntry[] {
-            return []
-          }
-        },
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+        takeRecords(): IntersectionObserverEntry[] {
+          return []
+        }
+      },
+    )
+
+    getRoles.mockResolvedValueOnce({
+      ...createPage(roles),
+      pagination: { total_count: 4, per_page: 3, current_page: 1, total_pages: 2 },
+    })
+    mockSecondPage()
+    render(<RoleSelector />)
+
+    await user.click(getTrigger())
+    await within(getListbox()).findByRole('option', { name: /Admin/i })
+    await waitFor(() => expect(callbacks.length).toBeGreaterThan(0))
+
+    await act(async () => {
+      callbacks.at(-1)!(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
       )
+    })
 
-      const nextRole = createRole({ id: 'next-role', name: 'Additional role' })
+    await waitFor(() => expect(getRoles).toHaveBeenCalledTimes(2))
+    expect(getRoles).toHaveBeenLastCalledWith({
+      query: expect.objectContaining({ page: 2, limit: 20 }),
+    })
+  }
+
+  it('appends and preserves loaded roles after requesting the next page', async () => {
+    const nextRole = createRole({ id: 'next-role', name: 'Additional role' })
+    await requestNextRolePage(() => {
       getRoles.mockResolvedValueOnce({
-        ...createPage(roles),
-        pagination: { total_count: 4, per_page: 3, current_page: 1, total_pages: 2 },
+        ...createPage([nextRole]),
+        pagination: { total_count: 4, per_page: 3, current_page: 2, total_pages: 2 },
       })
-      if (fails) getRoles.mockRejectedValueOnce(new Error('Failed to load another role page'))
-      else
-        getRoles.mockResolvedValueOnce({
-          ...createPage([nextRole]),
-          pagination: { total_count: 4, per_page: 3, current_page: 2, total_pages: 2 },
-        })
-      render(<RoleSelector />)
+    })
 
-      await user.click(getTrigger())
-      await within(getListbox()).findByRole('option', { name: /Admin/i })
-      await waitFor(() => expect(callbacks.length).toBeGreaterThan(0))
+    expect(
+      await within(getListbox()).findByRole('option', { name: /Additional role/i }),
+    ).toBeInTheDocument()
+    expect(within(getListbox()).getByRole('option', { name: /Admin/i })).toBeInTheDocument()
+    expect(within(getListbox()).queryByText(/dynamicSelect\.error/i)).not.toBeInTheDocument()
+  })
 
-      await act(async () => {
-        callbacks.at(-1)!(
-          [{ isIntersecting: true } as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        )
-      })
+  it('preserves loaded roles when requesting the next page fails', async () => {
+    await requestNextRolePage(() => {
+      getRoles.mockRejectedValueOnce(new Error('Failed to load another role page'))
+    })
 
-      await waitFor(() => expect(getRoles).toHaveBeenCalledTimes(2))
-      expect(getRoles).toHaveBeenLastCalledWith({
-        query: expect.objectContaining({ page: 2, limit: 20 }),
-      })
-      if (!fails)
-        expect(
-          await within(getListbox()).findByRole('option', { name: /Additional role/i }),
-        ).toBeInTheDocument()
-      expect(within(getListbox()).getByRole('option', { name: /Admin/i })).toBeInTheDocument()
-      expect(within(getListbox()).queryByText(/dynamicSelect\.error/i)).not.toBeInTheDocument()
-    },
-  )
+    expect(
+      within(getListbox()).queryByRole('option', { name: /Additional role/i }),
+    ).not.toBeInTheDocument()
+    expect(within(getListbox()).getByRole('option', { name: /Admin/i })).toBeInTheDocument()
+    expect(within(getListbox()).queryByText(/dynamicSelect\.error/i)).not.toBeInTheDocument()
+  })
 })

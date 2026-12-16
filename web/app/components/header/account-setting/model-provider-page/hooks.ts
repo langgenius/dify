@@ -7,7 +7,7 @@ import type {
 } from './declarations'
 import { ORPCError } from '@orpc/client'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -208,7 +208,7 @@ export const useMarketplaceAllPlugins = (
   const { plugins: collectionPlugins = [], isLoading: isCollectionLoading } =
     useMarketplacePluginsByCollectionId(enabled ? '__model-settings-pinned-models' : undefined)
   // Typing waits 500 ms before searching; clearing the search lists the whole category at once.
-  const debouncedSearchText = useDebounce(searchText, { wait: 500 })
+  const debouncedSearchText = useDebouncedValue(searchText, 500)
   const marketplaceSearchParams = useMemo<PluginsSearchParams | undefined>(() => {
     if (!enabled) return undefined
     if (searchText && debouncedSearchText) {
@@ -275,30 +275,15 @@ export const useMarketplaceAllPlugins = (
 
 export const useRefreshModel = () => {
   const expandModelProviderList = useExpandModelProviderList()
-  const queryClient = useQueryClient()
-  const updateModelProviders = useUpdateModelProviders()
   const updateModelList = useUpdateModelList()
+  // Runs after a model provider write. That write already refreshes its own domain (the
+  // provider lists and the provider's model list); the per-model-type lists belong to another.
   const handleRefreshModel = useCallback(
     (
       provider: ModelProvider,
       CustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields,
       refreshModelList?: boolean,
     ) => {
-      const modelProviderModelListQueryKey =
-        consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-          input: {
-            params: {
-              provider: provider.provider,
-            },
-          },
-        })
-      void invalidateQueryKeys(queryClient, [modelProviderModelListQueryKey], {
-        exact: true,
-        refetchType: 'none',
-      })
-
-      updateModelProviders()
-
       provider.supported_model_types.forEach((type) => {
         updateModelList(type)
       })
@@ -308,16 +293,12 @@ export const useRefreshModel = () => {
         provider.custom_configuration.status === CustomConfigurationStatusEnum.active
       ) {
         expandModelProviderList(provider.provider)
-        void invalidateQueryKeys(queryClient, [modelProviderModelListQueryKey], {
-          exact: true,
-          refetchType: 'active',
-        })
 
         if (CustomConfigurationModelFixedFields?.__model_type)
           updateModelList(CustomConfigurationModelFixedFields.__model_type)
       }
     },
-    [expandModelProviderList, queryClient, updateModelList, updateModelProviders],
+    [expandModelProviderList, updateModelList],
   )
 
   return {

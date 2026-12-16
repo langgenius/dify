@@ -1,4 +1,4 @@
-import type { OnUploadProgress } from '../../xhr-fetch'
+import type { OnUploadProgress } from '@/service/xhr-fetch'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 // Records the Request and request options the WebApp transport hands to the shared public request layer.

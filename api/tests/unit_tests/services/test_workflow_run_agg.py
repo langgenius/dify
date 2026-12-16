@@ -15,6 +15,7 @@ from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow.app_runner import WorkflowAppRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
+    AppQueueEvent,
     QueueNodeStartedEvent,
     QueueWorkflowFailedEvent,
     QueueWorkflowPausedEvent,
@@ -27,6 +28,7 @@ from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchem
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.nodes.human_input.entities import HumanInputNodeData, ParagraphInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from graphon.engine_events import (
@@ -37,7 +39,7 @@ from graphon.engine_events import (
     GraphRunStartedEvent,
     GraphRunSucceededEvent,
 )
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import WorkflowExecutionStatus
 from graphon.nodes.start.entities import StartNodeData
 from graphon.runtime import RuntimeState
@@ -1168,7 +1170,7 @@ def test_v2_pause_persists_only_checkpoint_references_and_publishes_frozen_form(
     assert isinstance(paused.reasons[0], HumanInputRequired)
     assert paused.reasons[0].form_version == "2"
     assert paused.reasons[0].form_content == source_form.resolved_form.legacy_form_content
-    assert paused.human_input_v2_forms[prepared_forms[0].form.id] is prepared_forms[0]
+    assert paused.human_input_v2_forms[prepared_forms[0].form.id] == prepared_forms[0]
     with Session(sqlite_engine) as session:
         pause = session.scalar(
             select(WorkflowPause).where(WorkflowPause.workflow_run_id == entity.workflow_execution_id)
@@ -1178,7 +1180,315 @@ def test_v2_pause_persists_only_checkpoint_references_and_publishes_frozen_form(
         saved_state = storage.load(pause.state_object_key).decode()
     context = WorkflowResumptionContext.loads(saved_state)
     restored = RuntimeState.from_snapshot(context.serialized_graph_runtime_state)
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     assert isinstance(restored.graph_execution.pause_reasons[0], HitlRequired)
     assert restored.graph_execution.pause_reasons[0].session_id == f"hitlv2:{prepared_forms[0].form.id}"
     if token is not None:
         assert token not in saved_state
+
+
+@pytest.mark.parametrize("container_type", ["loop", "iteration"])
+def test_chatflow_resumes_an_external_wait_after_streaming_a_child_answer(
+    container_type: str,
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    application_service_graph: ApplicationServices,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Resume the saved Reply and Engine checkpoints with one External Agent Send.
+
+    Start an owned Chatflow with a child Answer before a BYOA node. Once
+    that node pauses, load the committed checkpoint as a different runner
+    would after the remote task completes. The reply and invocation identities
+    must survive the boundary, with each answer shown once and in order.
+    """
+    from dataclasses import replace
+    from importlib.metadata import distribution
+
+    from flask import Flask
+
+    from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfig
+    from core.app.apps.advanced_chat.app_runner import AdvancedChatAppRunner
+    from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
+    from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
+    from core.app.entities.queue_entities import QueueTextChunkEvent
+    from extensions.application_services.external_agents import ExternalAgentServices
+    from graphon.entities.pause_reason import ExternalWait
+    from models.account import Tenant, TenantAccountJoin, TenantAccountRole
+    from models.agent import Agent, AgentKind, AgentScope, AgentSource, WorkflowAgentNodeBinding
+    from models.external_agent import ExternalAgentConnectionRevision, ExternalAgentHead, ExternalAgentInvocation
+    from models.model import ConversationFromSource
+    from services.external_agents.contracts import ExternalOrigin
+    from services.external_agents.runtime_contracts import LocalState, RuntimeScope
+    from services.external_agents.workflow_runtime import ExternalNodeJob
+    from tests.helpers.unit.model_factories import make_app, make_conversation, make_message
+    from tests.unit_tests.repositories.external_agents.test_runtime_repository import NOW, RemoteAgent, command, service
+
+    tenant_id, user_id, app_id, workflow_id, run_id = (str(uuid4()) for _ in range(5))
+    agent_id, revision_id = str(uuid4()), str(uuid4())
+    job = ExternalNodeJob(agent_task="Return the result")
+    container_settings = (
+        {"loop_count": 1, "break_conditions": [], "logical_operator": "and"}
+        if container_type == "loop"
+        else {"iterator_selector": ["start", "items"], "output_selector": ["external", "text"]}
+    )
+    graph = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "Start", "variables": list[object]()}},
+            {
+                "id": "container",
+                "data": {
+                    "type": container_type,
+                    "title": "Container",
+                    "start_node_id": "container-start",
+                    **container_settings,
+                },
+            },
+            {
+                "id": "container-start",
+                "data": {"type": f"{container_type}-start", "title": "Container start", "container_id": "container"},
+            },
+            {
+                "id": "before",
+                "data": {"type": "answer", "title": "First reply", "answer": "inside|", "container_id": "container"},
+            },
+            {
+                "id": "external",
+                "data": {
+                    "type": "agent",
+                    "version": "2",
+                    "title": "External",
+                    "agent_node_kind": "external_a2a",
+                    "container_id": "container",
+                    **job.model_dump(mode="json", exclude_unset=True),
+                },
+            },
+            {
+                "id": "result",
+                "data": {
+                    "type": "answer",
+                    "title": "Remote reply",
+                    "answer": "{{#external.text#}}|",
+                    "container_id": "container",
+                },
+            },
+            {"id": "after", "data": {"type": "answer", "title": "Last reply", "answer": "after"}},
+        ],
+        "edges": [
+            {"source": "start", "target": "container"},
+            {"source": "container-start", "target": "before"},
+            {"source": "before", "target": "external"},
+            {"source": "external", "target": "result"},
+            {"source": "container", "target": "after"},
+        ],
+    }
+    app = make_app(app_id=app_id, tenant_id=tenant_id, mode=AppMode.ADVANCED_CHAT, workflow_id=workflow_id)
+    workflow = Workflow(
+        id=workflow_id,
+        tenant_id=tenant_id,
+        app_id=app_id,
+        type=ModelWorkflowType.CHAT,
+        version="draft",
+        graph=json.dumps(graph),
+        _features="{}",
+        created_by=user_id,
+    )
+    account = Account(name="Owner", email="external-wait@example.test")
+    account.id = user_id
+    conversation = make_conversation(
+        conversation_id=str(uuid4()),
+        app_id=app_id,
+        mode=AppMode.ADVANCED_CHAT,
+        from_source=ConversationFromSource.CONSOLE,
+        from_account_id=user_id,
+    )
+    message = make_message(
+        message_id=str(uuid4()),
+        app_id=app_id,
+        conversation_id=conversation.id,
+        query="Start",
+        message=[],
+        answer="",
+        from_source=ConversationFromSource.CONSOLE,
+        from_account_id=user_id,
+    )
+    tenant = Tenant(name="BYOA workspace")
+    tenant.id = tenant_id
+    with sqlite_session_factory.begin() as session:
+        session.add_all((app, workflow, account, conversation, message, tenant))
+        session.add(TenantAccountJoin(tenant_id=tenant_id, account_id=user_id, role=TenantAccountRole.OWNER))
+        session.add(
+            Agent(
+                id=agent_id,
+                tenant_id=tenant_id,
+                name="External",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.ROSTER,
+                agent_kind=AgentKind.EXTERNAL_A2A,
+            )
+        )
+        session.add(
+            ExternalAgentConnectionRevision(
+                id=revision_id,
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                endpoint="https://example.test/a2a",
+                interface_url="https://example.test/a2a",
+                auth_type="none",
+                credential_ciphertext=None,
+                agent_card={"defaultInputModes": ["text/plain"]},
+                capabilities={},
+                fingerprint="a" * 64,
+                auth_check="not_exercised",
+                created_by=user_id,
+                verified_at=NOW.replace(tzinfo=None),
+            )
+        )
+        session.add(
+            ExternalAgentHead(agent_id=agent_id, tenant_id=tenant_id, active_connection_revision_id=revision_id)
+        )
+        session.add(
+            WorkflowAgentNodeBinding(
+                tenant_id=tenant_id,
+                app_id=app_id,
+                workflow_id=workflow_id,
+                workflow_version=workflow.version,
+                node_id="external",
+                binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                agent_id=agent_id,
+                node_job_config={},
+                binding_epoch="epoch",
+                external_job_config=job.model_dump(mode="json"),
+            )
+        )
+    dependencies = application_service_graph.external_agents
+    domain = (
+        dependencies.repository,
+        sqlite_session_factory,
+        RuntimeScope(tenant_id=tenant_id, initiator_id=user_id, app_id=app_id, origin=ExternalOrigin.WORKFLOW_DEBUG),
+        agent_id,
+        revision_id,
+    )
+    remote = RemoteAgent(direct=True)
+    runtime, clock, _, _ = service(domain, remote)
+    application = Flask(__name__)
+    application.extensions["application_services"] = replace(
+        application_service_graph,
+        external_agents=replace(dependencies, enabled=True, runtime=runtime, clock=clock),
+    )
+    # Commands are already durable; drive dispatch below rather than notifying a live broker.
+    monkeypatch.setattr(ExternalAgentServices, "enqueue", lambda _service: None)
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+    config = PauseStateLayerConfig(sqlite_engine, user_id)
+    workflow_repository = SQLAlchemyWorkflowExecutionRepository(
+        sqlite_engine,
+        tenant_id=tenant_id,
+        user=account,
+        app_id=app_id,
+        triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
+    )
+    node_repository = SQLAlchemyWorkflowNodeExecutionRepository(
+        sqlite_engine,
+        tenant_id=tenant_id,
+        user=account,
+        app_id=app_id,
+        triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        files=application_service_graph.files,
+    )
+
+    def run(
+        entity: AdvancedChatAppGenerateEntity, *, checkpoint: WorkflowResumptionContext | None = None
+    ) -> list[AppQueueEvent]:
+        """Run and drain the real Chatflow queue, optionally loading a committed checkpoint."""
+        queue = MessageBasedAppQueueManager(
+            entity.task_id, user_id, entity.invoke_from, conversation.id, AppMode.ADVANCED_CHAT, message.id
+        )
+        runner = AdvancedChatAppRunner(
+            application_generate_entity=entity,
+            queue_manager=queue,
+            knowledge_retrieval=make_knowledge_retriever(),
+            conversation=conversation,
+            message=message,
+            dialogue_count=1,
+            variable_loader=DUMMY_VARIABLE_LOADER,
+            workflow=workflow,
+            system_user_id=user_id,
+            app=app,
+            execution_driver=WorkflowRunAgg.run,
+            graph_runtime_state=RuntimeState.from_snapshot(checkpoint.serialized_graph_runtime_state)
+            if checkpoint
+            else None,
+            response_stream_filter=checkpoint.get_response_stream_filter() if checkpoint else None,
+        )
+        with application.app_context():
+            WorkflowRunAgg.run(runner, config, workflow_repository, node_repository)
+        return [item.event for item in queue.listen()]
+
+    first = run(
+        AdvancedChatAppGenerateEntity(
+            task_id=str(uuid4()),
+            user_id=user_id,
+            workflow_run_id=run_id,
+            conversation_id=conversation.id,
+            app_config=AdvancedChatAppConfig(
+                tenant_id=tenant_id,
+                app_id=app_id,
+                workflow_id=workflow_id,
+                app_mode=AppMode.ADVANCED_CHAT,
+            ),
+            inputs={"items": ["one"]},
+            files=[],
+            stream=True,
+            invoke_from=InvokeFrom.DEBUGGER,
+            query="Start",
+        )
+    )
+    first_text = "".join(event.text for event in first if isinstance(event, QueueTextChunkEvent))
+    assert first_text == "inside|", first
+    assert not remote.sent
+    with sqlite_session_factory() as session:
+        invocation = session.scalars(
+            select(ExternalAgentInvocation).where(ExternalAgentInvocation.workflow_run_id == run_id)
+        ).one()
+        invocation_id = invocation.id
+        assert invocation.local_state == LocalState.WAITING
+        pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run_id))
+        terminal = first[-1]
+        if isinstance(terminal, QueueWorkflowFailedEvent) and (
+            terminal.error == "Snapshots containing child response progress are not supported yet"
+        ):
+            # Only the temporary #446 archive may skip this regression. A Graphon release
+            # that still cannot save the child reply state must fail this test.
+            graphon_origin = distribution("graphon").read_text("direct_url.json")
+            if graphon_origin and json.loads(graphon_origin).get("url") == (
+                "https://github.com/langgenius/graphon/archive/58e5c313c8518b25d7db353c0a3262eebfb00186.tar.gz"
+            ):
+                assert pause is None
+                pytest.xfail("Graphon #412 must support checkpointing child response progress")
+        assert isinstance(terminal, QueueWorkflowPausedEvent), first
+        assert len(terminal.reasons) == 1
+        reason = terminal.reasons[0]
+        assert isinstance(reason, ExternalWait)
+        assert reason.wait_id == invocation_id
+        assert reason.frame_id == invocation.frame_id != "root"
+        assert pause is not None
+        snapshot = WorkflowResumptionContext.loads(storage.load(pause.state_object_key).decode())
+        assert snapshot.serialized_response_stream_filter_state is not None
+
+    command(domain, runtime, clock, "dispatch")
+    entity = snapshot.get_generate_entity()
+    assert isinstance(entity, AdvancedChatAppGenerateEntity)
+    entity.task_id = str(uuid4())
+    resumed = run(entity, checkpoint=snapshot)
+    assert isinstance(resumed[-1], QueueWorkflowSucceededEvent), resumed
+    assert first_text + "".join(event.text for event in resumed if isinstance(event, QueueTextChunkEvent)) == (
+        "inside|result|after"
+    )
+    assert len(remote.sent) == 1
+    with sqlite_session_factory() as session:
+        invocation = session.scalars(
+            select(ExternalAgentInvocation).where(ExternalAgentInvocation.workflow_run_id == run_id)
+        ).one()
+        assert invocation.id == invocation_id
+        assert invocation.local_state == LocalState.SUCCEEDED

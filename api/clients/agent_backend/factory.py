@@ -1,8 +1,9 @@
-"""Factories for API-side Agent backend clients."""
+"""Construct configured Agent backend clients and scope allocation calls."""
 
 from __future__ import annotations
 
 from dify_agent.client import Client
+from dify_agent.protocol import CreateExecutionBindingRequest, CreateExecutionBindingResponse
 
 from clients.agent_backend.client import AgentBackendRunClient, DifyAgentBackendRunClient
 from clients.agent_backend.fake_client import FakeAgentBackendRunClient, FakeAgentBackendScenario
@@ -55,6 +56,12 @@ def create_workspace_client() -> Client:
         api_token=dify_config.AGENT_BACKEND_API_TOKEN,
         timeout=dify_config.AGENT_BACKEND_HOME_SNAPSHOT_TIMEOUT_SECONDS,
     )
+
+
+def allocate_execution_binding(request: CreateExecutionBindingRequest) -> CreateExecutionBindingResponse:
+    """Send one validated allocation request and close the client after the response."""
+    with create_workspace_client() as client:
+        return client.create_execution_binding_sync(request)
 
 
 def create_agent_backend_run_client(

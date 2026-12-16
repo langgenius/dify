@@ -286,7 +286,7 @@ function DocumentMetadataCardContent() {
                   <button
                     type="button"
                     aria-label={`${tCommon(($) => $['operation.remove'])} ${item.name}`}
-                    className="shrink-0 rounded-md border-0 bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-transparent"
+                    className="shrink-0 rounded-md border-0 bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-transparent"
                     disabled={saving}
                     onClick={() => removeDraft(item.id)}
                   >
@@ -312,7 +312,7 @@ function DocumentMetadataCardContent() {
           {t(($) => $['metadata.metadata'], { ns: 'dataset' })}
         </h2>
         {!editing && canEdit && (
-          <Button onClick={startEditing} size="small" variant="ghost">
+          <Button onClick={startEditing} size="sm" variant="ghost">
             <span aria-hidden className="me-1 i-ri-edit-line size-3.5" />
             {tCommon(($) => $['operation.edit'])}
           </Button>
@@ -340,16 +340,10 @@ function DocumentMetadataCardContent() {
           </div>
           {metadataList}
           <div className="mt-3 flex justify-end gap-2">
-            <Button disabled={saving || creating} onClick={cancelEditing} size="small">
+            <Button disabled={saving || creating} onClick={cancelEditing} size="sm">
               {tCommon(($) => $['operation.cancel'])}
             </Button>
-            <Button
-              disabled={creating}
-              loading={saving}
-              size="small"
-              type="submit"
-              variant="primary"
-            >
+            <Button disabled={creating} loading={saving} size="sm" type="submit" variant="primary">
               {tCommon(($) => $['operation.save'])}
             </Button>
           </div>

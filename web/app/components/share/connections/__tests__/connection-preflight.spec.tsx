@@ -418,46 +418,62 @@ describe('Webapp connection preflight', () => {
     },
   )
 
+  async function renderPreflightErrorState(params: {
+    status: number
+    code: string
+    retryable: boolean
+  }) {
+    const user = userEvent.setup()
+    const { backend, bodies, requests } = installBackend()
+    backend.preflight = (_, index) =>
+      index === 0
+        ? Response.json(
+            { status: params.status, code: params.code, message: 'The check is unavailable.' },
+            { status: params.status },
+          )
+        : Response.json(checked())
+    render(tree())
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Validation status')).toHaveTextContent('error'),
+    )
+    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled()
+    expect(selections()).toEqual({ 'source-a': firstId, 'source-b': secondId })
+    expect(screen.getByLabelText('Validation error')).not.toBeEmptyDOMElement()
+    expect(screen.getByLabelText('Retry available')).toHaveTextContent(String(params.retryable))
+    expect(bodies).toHaveLength(1)
+    return { user, bodies, requests }
+  }
+
   it.each([
     { status: 503, code: 'credential_check_unavailable', retryable: true },
     { status: 409, code: 'connection_conflict', retryable: true },
-    { status: 409, code: 'connection_revision_changed', retryable: false },
   ])(
-    'does not automatically retry a $status response or discard the selected connections',
-    async ({ status, code, retryable }) => {
-      const user = userEvent.setup()
-      const { backend, bodies, requests } = installBackend()
-      backend.preflight = (_, index) =>
-        index === 0
-          ? Response.json({ status, code, message: 'The check is unavailable.' }, { status })
-          : Response.json(checked())
-      render(tree())
-
-      await waitFor(() =>
-        expect(screen.getByLabelText('Validation status')).toHaveTextContent('error'),
-      )
-      expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled()
-      expect(selections()).toEqual({ 'source-a': firstId, 'source-b': secondId })
-      expect(screen.getByLabelText('Validation error')).not.toBeEmptyDOMElement()
-      expect(screen.getByLabelText('Retry available')).toHaveTextContent(String(retryable))
-      expect(bodies).toHaveLength(1)
-      if (!retryable) {
-        await user.click(screen.getByRole('button', { name: 'Retry validation' }))
-        await user.click(screen.getByRole('button', { name: 'Refresh connections' }))
-        await waitFor(() =>
-          expect(
-            requests.filter((request) => new URL(request.url).pathname.endsWith('/configuration')),
-          ).toHaveLength(2),
-        )
-        expect(bodies).toHaveLength(1)
-        expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled()
-      } else {
-        await user.click(screen.getByRole('button', { name: 'Retry validation' }))
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled())
-        expect(bodies).toHaveLength(2)
-      }
+    'does not automatically retry a $status ($code) response and recovers on manual retry',
+    async (params) => {
+      const { user, bodies } = await renderPreflightErrorState(params)
+      await user.click(screen.getByRole('button', { name: 'Retry validation' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled())
+      expect(bodies).toHaveLength(2)
     },
   )
+
+  it('does not automatically retry a 409 connection_revision_changed response or let manual retry bypass refresh', async () => {
+    const { user, bodies, requests } = await renderPreflightErrorState({
+      status: 409,
+      code: 'connection_revision_changed',
+      retryable: false,
+    })
+    await user.click(screen.getByRole('button', { name: 'Retry validation' }))
+    await user.click(screen.getByRole('button', { name: 'Refresh connections' }))
+    await waitFor(() =>
+      expect(
+        requests.filter((request) => new URL(request.url).pathname.endsWith('/configuration')),
+      ).toHaveLength(2),
+    )
+    expect(bodies).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled()
+  })
 
   it('keeps the draft after a network failure and checks it again only on manual retry', async () => {
     const user = userEvent.setup()
@@ -612,44 +628,52 @@ describe('Webapp connection preflight', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled())
   })
 
-  it.each(['conversation', 'account'] as const)(
-    'ignores a successful check from the previous %s',
-    async (changed) => {
-      const previous = createDeferred<Response>()
-      const current = createDeferred<Response>()
-      const { backend, bodies } = installBackend()
-      backend.preflight = (_, index) => (index === 0 ? previous.promise : current.promise)
-      const view = render(tree({ entry: entry(), conversationId }))
-      await waitFor(() => expect(bodies).toHaveLength(1))
+  async function setupStalePreflightRace() {
+    const previous = createDeferred<Response>()
+    const current = createDeferred<Response>()
+    const { backend, bodies } = installBackend()
+    backend.preflight = (_, index) => (index === 0 ? previous.promise : current.promise)
+    const view = render(tree({ entry: entry(), conversationId }))
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    return { previous, current, view, bodies }
+  }
 
-      if (changed === 'conversation') {
-        view.rerender(
-          tree({ entry: entry(), conversationId: '66666666-6666-4666-8666-666666666666' }),
-        )
-      } else {
-        act(() => {
-          setWebAppAccessToken('account-b', 'end_user')
-          setWebAppPassport(address, 'account-b-passport')
-        })
-      }
-      await waitFor(() => expect(bodies).toHaveLength(2))
-      await act(async () => {
-        previous.resolve(Response.json(checked()))
-      })
-      expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled()
-      await act(async () => {
-        current.resolve(Response.json(checked()))
-      })
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled())
-      if (changed === 'conversation') {
-        const user = userEvent.setup()
-        await user.click(screen.getByRole('button', { name: 'Run' }))
-        expect(onRun).toHaveBeenCalledWith(
-          expect.objectContaining({ conversation_id: '66666666-6666-4666-8666-666666666666' }),
-        )
-      }
-    },
-  )
+  async function settleStaleAndCurrentPreflights(
+    previous: ReturnType<typeof createDeferred<Response>>,
+    current: ReturnType<typeof createDeferred<Response>>,
+    bodies: unknown[],
+  ) {
+    await waitFor(() => expect(bodies).toHaveLength(2))
+    await act(async () => {
+      previous.resolve(Response.json(checked()))
+    })
+    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled()
+    await act(async () => {
+      current.resolve(Response.json(checked()))
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled())
+  }
+
+  it('ignores a successful check from the previous conversation', async () => {
+    const { previous, current, view, bodies } = await setupStalePreflightRace()
+    view.rerender(tree({ entry: entry(), conversationId: '66666666-6666-4666-8666-666666666666' }))
+    await settleStaleAndCurrentPreflights(previous, current, bodies)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Run' }))
+    expect(onRun).toHaveBeenCalledWith(
+      expect.objectContaining({ conversation_id: '66666666-6666-4666-8666-666666666666' }),
+    )
+  })
+
+  it('ignores a successful check from the previous account', async () => {
+    const { previous, current, bodies } = await setupStalePreflightRace()
+    act(() => {
+      setWebAppAccessToken('account-b', 'end_user')
+      setWebAppPassport(address, 'account-b-passport')
+    })
+    await settleStaleAndCurrentPreflights(previous, current, bodies)
+    expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled()
+  })
 
   it('does not let a mismatched connection in an otherwise ready response authorize the selected connection', async () => {
     const { backend } = installBackend()

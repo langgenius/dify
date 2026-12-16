@@ -1,6 +1,7 @@
 'use client'
 
 import type { KnowledgeUpgrade } from './knowledge-upgrade-context-value'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
@@ -158,12 +159,7 @@ export function KnowledgeUpgradeCard({
       )}
       <KnowledgeCardTags className="pointer-events-none gap-1 overflow-hidden px-1 pt-1">
         {dataset.tags.slice(0, 3).map((tag) => (
-          <span
-            key={tag.id}
-            className="shrink-0 rounded-[5px] border border-divider-deep px-1.25 py-0.75 system-2xs-medium-uppercase text-text-tertiary"
-          >
-            {tag.name}
-          </span>
+          <Badge key={tag.id}>{tag.name}</Badge>
         ))}
       </KnowledgeCardTags>
       <KnowledgeCardFooter>
@@ -192,7 +188,7 @@ export function KnowledgeUpgradeCard({
         <div className="absolute inset-x-0 bottom-0 flex h-14 items-end justify-end gap-1 bg-linear-to-b from-transparent to-components-card-bg p-2">
           {canRetry && (
             <Button
-              size="small"
+              size="sm"
               loading={retryMutation.isPending}
               onClick={() => retryMutation.mutate(jobInput)}
             >
@@ -201,7 +197,7 @@ export function KnowledgeUpgradeCard({
           )}
           <a
             href="mailto:support@dify.ai"
-            className={buttonVariants({ variant: 'secondary-accent', size: 'small' })}
+            className={buttonVariants({ variant: 'secondary-accent', size: 'sm' })}
           >
             {t(($) => $['upgrade.contactSupport'], { ns: 'knowledgeUpgrade' })}
           </a>

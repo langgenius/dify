@@ -279,6 +279,16 @@ export const zAppDslImportPayload = z.object({
 })
 
 /**
+ * AppFileMaxBytes
+ */
+export const zAppFileMaxBytes = z.object({
+  audio: z.int(),
+  image: z.int(),
+  other: z.int(),
+  video: z.int(),
+})
+
+/**
  * AppInfo
  */
 export const zAppInfo = z.object({
@@ -674,24 +684,32 @@ export const zDeviceCodeResponse = z.object({
 })
 
 /**
+ * DeviceFlowError
+ *
+ * Device-flow error codes: the RFC 8628 ones plus Dify's own.
+ */
+export const zDeviceFlowError = z.enum([
+  'access_denied',
+  'already_resolved',
+  'approval_outcome_unknown',
+  'approval_superseded',
+  'approve_in_progress',
+  'authorization_pending',
+  'expired_or_unknown',
+  'expired_token',
+  'slow_down',
+  'state_lost',
+  'unsupported_client',
+])
+
+/**
  * DeviceFlowErrorResponse
  *
  * RFC 8628-style device-flow error. These routes keep the OAuth ``{"error": code}`` shape
  * instead of ``ErrorBody`` because device clients parse it.
  */
 export const zDeviceFlowErrorResponse = z.object({
-  error: z.enum([
-    'access_denied',
-    'already_resolved',
-    'approval_outcome_unknown',
-    'approve_in_progress',
-    'authorization_pending',
-    'expired_or_unknown',
-    'expired_token',
-    'slow_down',
-    'state_lost',
-    'unsupported_client',
-  ]),
+  error: zDeviceFlowError,
 })
 
 /**
@@ -1221,6 +1239,34 @@ export const zInvalidInputError = zErrorBody.and(
     status: z.literal(400),
   }),
 )
+
+/**
+ * JobStatus
+ */
+export const zJobStatus = z.enum(['failed', 'paused', 'running', 'stopped', 'succeeded'])
+
+/**
+ * JobState
+ */
+export const zJobState = z.object({
+  answer: z.string().nullish(),
+  conversation_id: z.string().nullish(),
+  error: z.string().nullish(),
+  hints: z.array(zHint).optional(),
+  id: z.string(),
+  message_id: z.string().nullish(),
+  note: z.string().nullish(),
+  outputs: z.record(z.string(), z.unknown()).nullish(),
+  run_id: z.string().nullish(),
+  status: zJobStatus,
+})
+
+/**
+ * JobWaitQuery
+ */
+export const zJobWaitQuery = z.object({
+  wait_seconds: z.int().gte(0).lte(10).optional().default(10),
+})
 
 export const zJsonValue = z.unknown()
 
@@ -1975,6 +2021,7 @@ export const zOpenApiErrorCode = z.enum([
   'credential_invalid',
   'credential_not_found',
   'credential_oauth_only',
+  'download_link_expired',
   'draft_changed',
   'draft_not_found',
   'dsl_invalid',
@@ -1983,11 +2030,14 @@ export const zOpenApiErrorCode = z.enum([
   'env_variable_not_found',
   'file_extension_blocked',
   'file_too_large',
+  'file_transfers_disabled',
   'filename_not_exists',
   'forbidden',
   'form_not_found',
   'internal_server_error',
   'invalid_param',
+  'job_not_found',
+  'job_not_supported',
   'knowledge_fs_access_denied',
   'knowledge_fs_conflict',
   'knowledge_fs_invalid_request',
@@ -2011,6 +2061,7 @@ export const zOpenApiErrorCode = z.enum([
   'plugin_install_forbidden',
   'plugin_not_installed',
   'plugin_service_unavailable',
+  'private_app_access_denied',
   'provider_not_found',
   'provider_not_initialize',
   'provider_quota_exceeded',
@@ -2032,11 +2083,22 @@ export const zOpenApiErrorCode = z.enum([
   'test_credentials_not_ready',
   'too_many_files',
   'too_many_requests',
+  'transfers_busy',
   'trigger_workflow_service_mode_unavailable',
   'unauthorized',
   'unknown',
   'unsupported_file_type',
   'unsupported_media_type',
+  'upload_already_received',
+  'upload_archive_invalid',
+  'upload_field_too_long',
+  'upload_is_a_folder',
+  'upload_is_one_file',
+  'upload_link_expired',
+  'upload_not_a_zip',
+  'upload_not_found',
+  'upload_not_received',
+  'upload_too_large',
   'version_not_found',
   'version_not_restorable',
   'webapp_access_mode_console_only',
@@ -2642,7 +2704,7 @@ export const zAppListQuery = z.object({
   mode: zSupportedAppType.nullish(),
   name: z.string().max(200).nullish(),
   page: z.int().gte(1).optional().default(1),
-  workspace_id: z.uuid(),
+  workspace_id: z.uuid().nullish(),
 })
 
 /**
@@ -2918,6 +2980,66 @@ export const zToolListQuery = z.object({
   provider: z.string().nullish(),
   provider_type: zToolSource.nullish(),
   query: z.string().optional().default(''),
+})
+
+/**
+ * TransferredFile
+ */
+export const zTransferredFile = z.object({
+  download_before: z.string(),
+  download_url: z.string(),
+  expires_at: z.string(),
+  id: z.string(),
+  name: z.string(),
+  sha256: z.string(),
+  size: z.int(),
+})
+
+/**
+ * FileResultResponse
+ */
+export const zFileResultResponse = z.object({
+  file: zTransferredFile,
+})
+
+/**
+ * UploadCommands
+ */
+export const zUploadCommands = z.object({
+  powershell: z.string(),
+  sh: z.string(),
+})
+
+/**
+ * UploadPreparePayload
+ */
+export const zUploadPreparePayload = z.object({
+  folder: z.boolean().optional().default(false),
+})
+
+/**
+ * UploadPrepared
+ */
+export const zUploadPrepared = z.object({
+  app_file_max_bytes: zAppFileMaxBytes,
+  expires_at: z.string(),
+  id: z.string(),
+  max_bytes: z.int(),
+  upload_before: z.string(),
+  upload_commands: zUploadCommands,
+  upload_url: z.string(),
+})
+
+/**
+ * UploadReceived
+ */
+export const zUploadReceived = z.object({
+  expires_at: z.string(),
+  id: z.string(),
+  name: z.string(),
+  next: z.string(),
+  sha256: z.string(),
+  size: z.int(),
 })
 
 /**
@@ -3495,7 +3617,7 @@ export const zGetAppsQuery = z.object({
   mode: z.enum(['advanced-chat', 'agent-chat', 'chat', 'completion', 'workflow']).optional(),
   name: z.string().max(200).optional(),
   page: z.int().gte(1).optional().default(1),
-  workspace_id: z.uuid(),
+  workspace_id: z.uuid().optional(),
 })
 
 /**
@@ -3532,7 +3654,7 @@ export const zPostAppsByAppIdAdvancedChatRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdAdvancedChatRunResponse = zEventStreamResponse
 
@@ -3691,7 +3813,7 @@ export const zPostAppsByAppIdChatRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdChatRunResponse = zEventStreamResponse
 
@@ -3702,7 +3824,7 @@ export const zPostAppsByAppIdCompletionRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdCompletionRunResponse = zEventStreamResponse
 
@@ -3735,7 +3857,7 @@ export const zPostAppsByAppIdDraftAdvancedChatRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdDraftAdvancedChatRunResponse = zEventStreamResponse
 
@@ -3759,7 +3881,7 @@ export const zPostAppsByAppIdDraftWorkflowRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdDraftWorkflowRunResponse = zEventStreamResponse
 
@@ -3840,6 +3962,30 @@ export const zPostAppsByAppIdHumanInputFormsByFormTokenSubmitPath = z.object({
  * Form submitted
  */
 export const zPostAppsByAppIdHumanInputFormsByFormTokenSubmitResponse = zFormSubmitResponse
+
+export const zPostAppsByAppIdJobsByJobIdStopPath = z.object({
+  app_id: z.string(),
+  job_id: z.string(),
+})
+
+/**
+ * Job state
+ */
+export const zPostAppsByAppIdJobsByJobIdStopResponse = zJobState
+
+export const zGetAppsByAppIdJobsByJobIdWaitPath = z.object({
+  app_id: z.string(),
+  job_id: z.string(),
+})
+
+export const zGetAppsByAppIdJobsByJobIdWaitQuery = z.object({
+  wait_seconds: z.int().gte(0).lte(10).optional().default(10),
+})
+
+/**
+ * Job state
+ */
+export const zGetAppsByAppIdJobsByJobIdWaitResponse = zJobState
 
 export const zGetAppsByAppIdReleaseCheckPath = z.object({
   app_id: z.string(),
@@ -4171,7 +4317,7 @@ export const zPostAppsByAppIdWorkflowRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdWorkflowRunResponse = zEventStreamResponse
 
@@ -4185,6 +4331,11 @@ export const zPostAppsByAppIdPublishPath = z.object({
  * Published
  */
 export const zPostAppsByAppIdPublishResponse = zPublishResponse
+
+/**
+ * Success
+ */
+export const zPostMcpResponse = z.record(z.string(), z.unknown())
 
 /**
  * Node types
@@ -4261,6 +4412,31 @@ export const zGetPermittedExternalAppsByAppIdQuery = z.object({
  * Permitted external app description
  */
 export const zGetPermittedExternalAppsByAppIdResponse = zAppDescribeResponse
+
+export const zPostTransfersBody = zUploadPreparePayload
+
+/**
+ * Upload prepared
+ */
+export const zPostTransfersResponse = zUploadPrepared
+
+export const zGetTransfersByTransferIdPath = z.object({
+  transfer_id: z.string(),
+})
+
+/**
+ * Success
+ */
+export const zGetTransfersByTransferIdResponse = z.record(z.string(), z.unknown())
+
+export const zPostTransfersByTransferIdPath = z.object({
+  transfer_id: z.string(),
+})
+
+/**
+ * Success
+ */
+export const zPostTransfersByTransferIdResponse = z.record(z.string(), z.unknown())
 
 export const zGetWorkspacesQuery = z.object({
   limit: z.int().gte(1).lte(100).optional().default(20),

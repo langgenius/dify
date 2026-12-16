@@ -3,7 +3,7 @@ import type { RequestErrorTranslator } from '@/service/request-error-message'
 import { ORPCError } from '@orpc/client'
 import { MutationCache, QueryCache } from '@tanstack/react-query'
 import { getI18n } from 'react-i18next'
-import { toast } from '@/app/notifications'
+import { isAbortError } from '@/service/client-error'
 import { isErrorHandled, markErrorHandled } from '@/service/handled-error'
 import { getHttpErrorBodyMessage } from '@/service/http-error'
 import {
@@ -11,6 +11,7 @@ import {
   isExplainedRequestError,
   resolveRequestErrorMessage,
 } from '@/service/request-error-message'
+import { toast } from './notifications'
 
 const DEDUPE_WINDOW_MS = 10000
 
@@ -114,9 +115,6 @@ function toastReportableRequestError(requestError: ORPCError<string, unknown>, f
     toast.error(requestErrorMessage(requestError, t, fallback).message),
   )
 }
-
-const isAbortError = (error: unknown) =>
-  error instanceof DOMException && error.name === 'AbortError'
 
 /**
  * Reports a failure of a user action that no mutation reports, such as a request awaited outside

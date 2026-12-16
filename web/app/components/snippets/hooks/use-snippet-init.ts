@@ -2,7 +2,7 @@ import type { SnippetWorkflow } from '@/types/snippet'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import isEqual from 'fast-deep-equal'
 import { useEffect, useMemo, useState } from 'react'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
@@ -153,7 +153,6 @@ export const useSnippetInit = (snippetId: string) => {
   ])
 
   return {
-    ...snippetApiDetail,
     data,
     isLoading:
       snippetApiDetail.isLoading || publishedWorkflowQuery.isLoading || isDraftWorkflowLoading,

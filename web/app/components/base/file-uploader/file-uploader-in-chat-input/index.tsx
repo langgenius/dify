@@ -19,7 +19,7 @@ const FileUploaderInChatInput = ({ fileConfig, readonly }: FileUploaderInChatInp
         className={cn(
           'inline-flex size-8 shrink-0 items-center justify-center rounded-lg p-1.5 text-text-tertiary',
           'hover:bg-state-base-hover hover:text-text-secondary',
-          'focus-visible:ring-inset',
+          'focus-visible:-outline-offset-2',
           'data-popup-open:bg-state-base-hover',
           'disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-transparent disabled:hover:text-text-disabled',
         )}

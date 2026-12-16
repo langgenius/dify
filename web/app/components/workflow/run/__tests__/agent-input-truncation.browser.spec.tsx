@@ -17,6 +17,7 @@ import { AgentInputTruncationContext } from '../agent-input-truncation-context'
 import TracingPanel from '../tracing-panel'
 
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn() }))
+// boundary: Keep the test's chrome translations stubbed and render the real Agent warning copy.
 vi.mock('react-i18next', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-i18next')>()
   const { createInstance } = await import('i18next')
@@ -94,6 +95,7 @@ function setup() {
   return (content: ReactNode) => <Providers>{content}</Providers>
 }
 
+// spec: agent-v2-workflow-execution/last-run-shows-truncated-task-input
 it.each([true, false])(
   'keeps the Agent warning while Last Run history is stale (inputs_truncated: %s)',
   async (inputsTruncated) => {
@@ -165,6 +167,7 @@ it.each([true, false])(
   },
 )
 
+// spec: agent-v2-workflow-execution/tracing-shows-truncated-task-input
 it('uses recorded node titles as truncations arrive in a Builder trace', async () => {
   const withProviders = setup()
   const view = (execution: NodeTracing) =>

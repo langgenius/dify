@@ -31,6 +31,7 @@ from controllers.console.wraps import (
     RBACPermission,
     model_validate,
 )
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.agent_fields import AgentAppComposerResponse
 from fields.base import ResponseModel
@@ -39,7 +40,6 @@ from libs.external_api import document_errors, error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
 from services.agent.agent_config_contracts import (
     AgentConfigNodeUnboundError,
     AgentConfigRuntimeMissingError,

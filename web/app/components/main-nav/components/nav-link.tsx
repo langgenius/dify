@@ -2,8 +2,12 @@
 
 import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useQueryClient } from '@tanstack/react-query'
+import { useLocale } from '#i18n'
 import { useStudioListHref } from '@/app/components/apps/list-navigation-state'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import Link from '@/next/link'
+import { canPrefetchStaticRoute, prefetchStaticRouteQueries } from '../route-prefetch'
 
 export type MainNavItem = {
   href: string
@@ -31,20 +35,44 @@ const NavLink = ({
   target,
   rel,
 }: MainNavLinkProps & { href: string }) => {
+  const queryClient = useQueryClient()
+  const locale = useLocale()
   const activated = item.active(pathname)
+  const isExternal = target === '_blank'
   // New-window links must preserve the Webapp URL without Console's base path.
-  const LinkComponent = target === '_blank' ? 'a' : Link
+  const LinkComponent = isExternal ? 'a' : Link
+  const prefetchHandlers = usePrefetchOnIntent({
+    enabled: !isExternal && canPrefetchStaticRoute(href, pathname),
+    prefetchOnPointerDown: true,
+    onPrefetch: (prefetch, { prefetchInfinite }) => {
+      prefetchStaticRouteQueries({
+        queryClient,
+        href,
+        currentPathname: pathname,
+        locale,
+        prefetch,
+        prefetchInfinite,
+      })
+    },
+  })
+
+  const linkProps = isExternal
+    ? {}
+    : {
+        scroll: false,
+        ...prefetchHandlers,
+      }
 
   return (
     <LinkComponent
       href={href}
       target={target}
       rel={rel}
-      {...(target === '_blank' ? {} : { scroll: false })}
+      {...linkProps}
       aria-current={activated ? 'page' : undefined}
       title={item.label}
       className={cn(
-        'group relative flex h-8 w-full items-center gap-2 rounded-[10px] px-2 py-1.5 outline-hidden transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+        'group relative flex h-8 w-full items-center gap-2 rounded-[10px] px-2 py-1.5 outline-hidden -outline-offset-2 outline-state-accent-solid transition-colors focus-visible:outline-2 focus-visible:outline-solid',
         'not-aria-[current=page]:bg-components-main-nav-nav-button-bg not-aria-[current=page]:system-md-medium not-aria-[current=page]:text-components-main-nav-nav-button-text not-aria-[current=page]:hover:bg-components-main-nav-nav-button-bg-hover not-aria-[current=page]:hover:text-components-main-nav-nav-button-text',
         'aria-[current=page]:dify-blue-glass-surface aria-[current=page]:z-1',
       )}

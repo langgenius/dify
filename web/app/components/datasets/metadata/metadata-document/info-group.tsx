@@ -1,27 +1,27 @@
 'use client'
-import type { FC } from 'react'
+import type { ReactNode } from 'react'
 import type { BuiltInMetadataItem, MetadataItemWithValue } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiDeleteBinLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
 import { useRouter } from '@/next/navigation'
 import InputCombined from '../edit-metadata-batch/input-combined'
+import { requestManageMetadataOpen } from '../manage-metadata-intent'
 import { DatasetMetadataPicker } from '../metadata-dataset/dataset-metadata-picker'
-import { DataType, isShowManageMetadataLocalStorageKey } from '../types'
+import { DataType } from '../types'
 import Field from './field'
 
-type Props = Readonly<{
+type Props = {
   dataSetId: string
   className?: string
   noHeader?: boolean
   title?: string
   uppercaseTitle?: boolean
   titleTooltip?: string
-  headerRight?: React.ReactNode
+  headerRight?: ReactNode
   contentClassName?: string
   list: MetadataItemWithValue[]
   isEdit?: boolean
@@ -29,9 +29,9 @@ type Props = Readonly<{
   onDelete?: (item: MetadataItemWithValue) => void
   onSelect?: (item: MetadataItemWithValue) => void
   onAdd?: (item: BuiltInMetadataItem) => void
-}>
+}
 
-const InfoGroup: FC<Props> = ({
+const InfoGroup = ({
   dataSetId,
   className,
   noHeader,
@@ -46,15 +46,15 @@ const InfoGroup: FC<Props> = ({
   onDelete,
   onSelect,
   onAdd,
-}) => {
-  const titleId = React.useId()
+}: Props) => {
+  const titleId = useId()
 
   const router = useRouter()
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const { formatTime: formatTimestamp } = useTimestamp()
 
   const handleMangeMetadata = () => {
-    localStorage.setItem(isShowManageMetadataLocalStorageKey, 'true')
+    requestManageMetadataOpen(dataSetId)
     router.push(`/datasets/${dataSetId}/documents`)
   }
 
@@ -113,10 +113,10 @@ const InfoGroup: FC<Props> = ({
                 <button
                   type="button"
                   aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
-                  className="shrink-0 rounded-md border-none bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="shrink-0 rounded-md border-none bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={() => onDelete?.(item)}
                 >
-                  <RiDeleteBinLine className="size-4" aria-hidden="true" />
+                  <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                 </button>
               </div>
             ) : (
@@ -135,4 +135,4 @@ const InfoGroup: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(InfoGroup)
+export default memo(InfoGroup)
