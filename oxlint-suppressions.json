@@ -1559,9 +1559,6 @@
     }
   },
   "web/app/components/base/prompt-editor/plugins/context-block/component.tsx": {
-    "react/hooks": {
-      "count": 1
-    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
@@ -1587,9 +1584,6 @@
     }
   },
   "web/app/components/base/prompt-editor/plugins/history-block/component.tsx": {
-    "react/hooks": {
-      "count": 1
-    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
@@ -1649,14 +1643,6 @@
     },
     "react/no-object-type-as-default-prop": {
       "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/update-block.tsx": {
-    "react/hooks": {
-      "count": 2
-    },
-    "typescript/no-explicit-any": {
-      "count": 2
     }
   },
   "web/app/components/base/prompt-editor/plugins/workflow-variable-block/component.tsx": {
@@ -2072,11 +2058,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/documents/detail/completed/child-segment-detail.tsx": {
-    "react/hooks": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/documents/detail/completed/child-segment-list.tsx": {
     "dify/prefer-react-component": {
       "count": 1
@@ -2097,11 +2078,6 @@
   },
   "web/app/components/datasets/documents/detail/completed/common/empty.tsx": {
     "react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/documents/detail/completed/common/regeneration-modal.tsx": {
-    "react/hooks": {
       "count": 1
     }
   },
@@ -2144,11 +2120,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/datasets/documents/detail/completed/segment-detail.tsx": {
-    "react/hooks": {
-      "count": 1
     }
   },
   "web/app/components/datasets/documents/detail/completed/skeleton/full-doc-list-skeleton.tsx": {
