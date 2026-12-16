@@ -8,7 +8,7 @@ from enums import WebAppAccessMode
 from fields.app_model_config_response import AppModelConfigResponse, AppModelSelectionResponse
 from fields.base import ResponseModel
 from libs.helper import build_icon_url, to_timestamp
-from models.enums import CustomizeTokenStrategy
+from models.enums import AppStatus, CustomizeTokenStrategy
 from models.model import AppMode, IconType
 from services.entities.app_entities import RecentAppMode
 from services.entities.dsl_entities import DslImportWarning, ImportStatus
@@ -106,7 +106,7 @@ class DeletedTool(ResponseModel):
     provider_id: str
 
 
-class AppPartial(ResponseModel):
+class AppPartialBase(ResponseModel):
     id: str
     name: str
     max_active_requests: int | None = None
@@ -152,6 +152,12 @@ class AppPartial(ResponseModel):
         return to_timestamp(value)
 
 
+class AppPartial(AppPartialBase):
+    """Studio app list item including persisted quota status ('normal' or 'disabled')."""
+
+    status: AppStatus
+
+
 class RecentAppResponse(ResponseModel):
     id: str
     name: str
@@ -159,6 +165,7 @@ class RecentAppResponse(ResponseModel):
     icon: str | None = None
     icon_background: str | None = None
     mode: RecentAppMode
+    status: AppStatus
     author_name: str | None = None
     updated_at: int
     permission_keys: list[str] = Field(default_factory=list)

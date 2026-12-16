@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from models.enums import AppStatus
 from models.model import AppMode, IconType
 from services.entities.app_list_entities import AppListMode, AppListSortBy
 from services.entities.dsl_entities import DslImportWarning
@@ -113,6 +114,7 @@ class RecentAppListItem:
     icon: str | None
     icon_background: str | None
     mode: RecentAppMode
+    status: AppStatus
     author_name: str | None
     updated_at: datetime
     maintainer: str | None
@@ -148,6 +150,7 @@ class AppRecord:
     id: str
     name: str
     mode_compatible_with_agent: str
+    status: AppStatus = AppStatus.NORMAL
     description: str | None = None
     desc_or_prompt: str | None = None
     icon_type: str | None = None

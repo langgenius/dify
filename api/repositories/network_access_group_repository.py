@@ -7,6 +7,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums import AppStatus
 from models import App
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentScope, AgentStatus
 from repositories.app.console_visibility import find_console_app
@@ -56,7 +57,7 @@ class SQLAlchemyNetworkAccessGroupAppRepository(NetworkAccessGroupAppQuery):
                         select(App).where(
                             App.tenant_id == workspace_id,
                             App.id.in_(app_ids),
-                            App.status == "normal",
+                            App.status.in_((AppStatus.NORMAL, AppStatus.DISABLED)),
                         )
                     ).all()
                 )
@@ -109,4 +110,5 @@ class SQLAlchemyNetworkAccessGroupAppRepository(NetworkAccessGroupAppQuery):
             icon_type=app.icon_type.value if app.icon_type is not None else None,
             icon_background=app.icon_background,
             bound_agent_id=bound_agent_id,
+            status=app.status,
         )

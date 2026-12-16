@@ -34,7 +34,7 @@ from controllers.console.workspace.network_access_group import (
 )
 from controllers.console.wraps import RBACPermission, validate_request
 from core.network_access.client_ip import NetworkAccessClientIPUnavailableError
-from enums import DeploymentEdition
+from enums import AppStatus, DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import DifyLoginManager
 from libs.exception import BaseHTTPException
@@ -181,6 +181,49 @@ def test_list_forwards_request_context_and_serializes_response(
     assert result["tenant_id"] == TENANT_ID
     assert result["groups"][0]["version"] == 2
     assert result["groups"][0]["updated_at"] == "2026-08-21T00:00:00Z"
+
+
+def test_group_responses_serialize_bound_app_statuses(
+    account_application_services: ApplicationServices,
+    mocker: MockerFixture,
+) -> None:
+    disabled_app_id = "66666666-6666-4666-8666-666666666666"
+    group = replace(
+        _group_payload(app_ids=[APP_ID, disabled_app_id]),
+        apps=(
+            NetworkAccessGroupAppRecord(
+                id=APP_ID,
+                mode="workflow",
+                name="Active Workflow",
+                icon="robot",
+                icon_type="emoji",
+                icon_background="#ffffff",
+                status=AppStatus.NORMAL,
+            ),
+            NetworkAccessGroupAppRecord(
+                id=disabled_app_id,
+                mode="workflow",
+                name="Disabled Workflow",
+                icon="robot",
+                icon_type="emoji",
+                icon_background="#ffffff",
+                status=AppStatus.DISABLED,
+            ),
+        ),
+    )
+    service = account_application_services.network_access_groups
+    mocker.patch.object(service, "list_groups", return_value=NetworkAccessGroupList(TENANT_ID, True, (group,)))
+    mocker.patch.object(service, "get_group", return_value=group)
+    list_api = CurrentWorkspaceNetworkAccessGroupsApi()
+    detail_api = CurrentWorkspaceNetworkAccessGroupApi()
+
+    with _application_services(account_application_services):
+        list_result = unwrap(list_api.get)(list_api, request_context=_request_context())
+        detail_result = unwrap(detail_api.get)(detail_api, request_context=_request_context(), group_id=UUID(GROUP_ID))
+
+    expected_statuses = {APP_ID: "normal", disabled_app_id: "disabled"}
+    assert {app["id"]: app["status"] for app in list_result["groups"][0]["apps"]} == expected_statuses
+    assert {app["id"]: app["status"] for app in detail_result["group"]["apps"]} == expected_statuses
 
 
 def test_create_forwards_payload_and_returns_201(

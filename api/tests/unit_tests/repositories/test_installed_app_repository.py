@@ -260,12 +260,14 @@ def _app_with_publication(
     name: str = "Shared app",
     mode: AppMode = AppMode.COMPLETION,
     published: bool = True,
+    status: AppStatus = AppStatus.NORMAL,
 ) -> App:
     app = App(
         tenant_id=_OWNER_TENANT_ID,
         name=name,
         description="",
         mode=mode,
+        status=status,
         icon_type=IconType.EMOJI,
         icon="robot",
         icon_background=None,
@@ -361,6 +363,7 @@ def test_candidates_return_detached_nested_data_and_stored_installation_owner(
                 name="Shared app",
                 description="",
                 mode="completion",
+                status=AppStatus.NORMAL,
                 icon_type="emoji",
                 icon="robot",
                 icon_background=None,
@@ -500,9 +503,11 @@ def test_candidates_order_compiles_without_nulls_last_for_every_dialect(
 
     repository = SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory)
     cursor = (
-        InstalledAppCursor(is_pinned=False, last_used_at=None, installed_app_id=str(uuid4()))
+        InstalledAppCursor(is_available=True, is_pinned=False, last_used_at=None, installed_app_id=str(uuid4()))
         if sort_by is None
-        else InstalledAppSortCursor(sort_by=sort_by, timestamp=_USED_AT, installed_app_id=str(uuid4()))
+        else InstalledAppSortCursor(
+            sort_by=sort_by, is_available=True, timestamp=_USED_AT, installed_app_id=str(uuid4())
+        )
     )
     repository.get_candidates(
         tenant_id=_VIEWER_TENANT_ID,
@@ -517,6 +522,107 @@ def test_candidates_order_compiles_without_nulls_last_for_every_dialect(
     assert len(statements) == 1
     # MySQL rejects NULLS LAST, so null dates must sort last through a portable key.
     assert "NULLS" not in str(statements[0].compile(dialect=dialect)).upper()
+
+
+def test_candidates_order_available_apps_before_disabled_in_default_order_with_cursors(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    rows = [
+        (1, AppStatus.NORMAL, True, _USED_AT),
+        (2, AppStatus.NORMAL, False, None),
+        (3, AppStatus.DISABLED, True, _USED_AT + timedelta(days=5)),
+        (4, AppStatus.DISABLED, False, _USED_AT + timedelta(days=2)),
+        (5, AppStatus.DISABLED, False, None),
+    ]
+    ordered: list[str] = []
+    with sqlite_session_factory.begin() as session:
+        for number, status, is_pinned, last_used_at in rows:
+            app = _app_with_publication(session, name=f"App {number}", status=status)
+            installation = _installation(app_id=app.id)
+            installation.id = f"00000000-0000-4000-8000-{number:012d}"
+            installation.is_pinned = is_pinned
+            installation.last_used_at = last_used_at
+            session.add(installation)
+            ordered.append(installation.id)
+    repository = SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory)
+
+    all_rows = repository.get_candidates(
+        tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=20, app_id=None, name=None, mode=InstalledAppListMode.ALL
+    )
+
+    assert [row.id for row in all_rows] == ordered
+    assert [row.app.status for row in all_rows] == [
+        AppStatus.NORMAL,
+        AppStatus.NORMAL,
+        AppStatus.DISABLED,
+        AppStatus.DISABLED,
+        AppStatus.DISABLED,
+    ]
+    for index, row in enumerate(all_rows):
+        after = repository.get_candidates(
+            tenant_id=_VIEWER_TENANT_ID,
+            cursor=row.cursor(),
+            limit=20,
+            app_id=None,
+            name=None,
+            mode=InstalledAppListMode.ALL,
+        )
+        assert [candidate.id for candidate in after] == ordered[index + 1 :]
+
+
+@pytest.mark.parametrize(
+    ("sort_by", "expected_numbers"),
+    [
+        ("last_modified", [2, 1, 4, 3]),
+        ("recently_created", [1, 2, 3, 4]),
+        ("earliest_created", [2, 1, 4, 3]),
+    ],
+)
+def test_candidates_order_available_apps_before_disabled_in_sorted_order_with_cursors(
+    sqlite_session_factory: sessionmaker[Session],
+    sort_by: AppListSortBy,
+    expected_numbers: list[int],
+) -> None:
+    installation_ids: dict[int, str] = {}
+    with sqlite_session_factory.begin() as session:
+        for number, status, created_day, updated_day in [
+            (1, AppStatus.NORMAL, 2, 1),
+            (2, AppStatus.NORMAL, 1, 2),
+            (3, AppStatus.DISABLED, 10, 5),
+            (4, AppStatus.DISABLED, 5, 10),
+        ]:
+            app = _app_with_publication(session, name=f"App {number}", status=status)
+            app.created_at = _USED_AT + timedelta(days=created_day)
+            app.updated_at = _USED_AT + timedelta(days=updated_day)
+            installation = _installation(app_id=app.id)
+            installation.id = f"00000000-0000-4000-8000-{number:012d}"
+            session.add(installation)
+            installation_ids[number] = installation.id
+    repository = SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory)
+    expected = [installation_ids[number] for number in expected_numbers]
+
+    rows = repository.get_candidates(
+        tenant_id=_VIEWER_TENANT_ID,
+        cursor=None,
+        limit=20,
+        app_id=None,
+        name=None,
+        mode=InstalledAppListMode.ALL,
+        sort_by=sort_by,
+    )
+
+    assert [row.id for row in rows] == expected
+    for index, row in enumerate(rows):
+        remaining = repository.get_candidates(
+            tenant_id=_VIEWER_TENANT_ID,
+            cursor=row.cursor(sort_by=sort_by),
+            limit=20,
+            app_id=None,
+            name=None,
+            mode=InstalledAppListMode.ALL,
+            sort_by=sort_by,
+        )
+        assert [candidate.id for candidate in remaining] == expected[index + 1 :]
 
 
 @pytest.mark.parametrize("search", ["  50%_\\  ", "50%_\\", "literal"])

@@ -9,7 +9,12 @@ from werkzeug.exceptions import BadGateway, ServiceUnavailable
 
 from configs import dify_config
 from controllers.common.rbac import RBACCheck, Workspace
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.schema import (
+    query_params_from_model,
+    register_enum_models,
+    register_response_schema_models,
+    register_schema_models,
+)
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
 from controllers.console.billing.error import BillingOperationFailedError, BillingUnavailableError
@@ -18,7 +23,7 @@ from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace import error as console_errors
 from controllers.console.wraps import RBACPermission, cloud_edition_billing_paid_plan_required, model_validate
 from core.network_access.client_ip import NetworkAccessClientIPUnavailableError, resolve_network_access_client_ip
-from enums import DeploymentEdition
+from enums import AppStatus, DeploymentEdition
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -88,6 +93,7 @@ class NetworkAccessGroupAppResponse(ResponseModel):
     icon_type: str | None = None
     icon_background: str | None = None
     mode: str
+    status: AppStatus
     bound_agent_id: str | None = None
 
 
@@ -188,6 +194,7 @@ class AppNetworkAccessGroupMutationResponse(ResponseModel):
     available_access_points: list[NetworkAccessPoint]
 
 
+register_enum_models(console_ns, AppStatus)
 register_schema_models(
     console_ns,
     NetworkAccessGroupCreatePayload,

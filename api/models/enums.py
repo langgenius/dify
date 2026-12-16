@@ -5,10 +5,12 @@ from constants.trigger import (
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
+from enums import AppStatus as _AppStatus
 from enums import knowledge
 from enums.creator import CreatorUserRole as _CreatorUserRole
 from enums.credentials import PermissionEnum as _PermissionEnum
 
+AppStatus = _AppStatus
 ProcessRuleMode = knowledge.ProcessRuleMode
 DocumentCreatedFrom = knowledge.DocumentCreatedFrom
 CreatorUserRole = _CreatorUserRole
@@ -79,13 +81,6 @@ class AppTriggerType(StrEnum):
 
     # for backward compatibility
     UNKNOWN = "unknown"
-
-
-class AppStatus(StrEnum):
-    """App Status Enum"""
-
-    NORMAL = "normal"
-    DISABLED = "disabled"
 
 
 class ConversationStatus(StrEnum):

@@ -18,6 +18,7 @@ from core.tools.entities.tool_entities import (
 from core.tools.tool_label_manager import ToolLabelManager
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from core.tools.workflow_as_tool.tool import WorkflowTool
+from enums import AppStatus
 from extensions.ext_database import db
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from models.model import App
@@ -236,10 +237,23 @@ class WorkflowToolManageService:
         """
 
         providers: list[WorkflowToolProvider] = []
+        app_status_by_id: dict[str, AppStatus] = {}
         with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
             providers = list(
                 _session.scalars(select(WorkflowToolProvider).where(WorkflowToolProvider.tenant_id == tenant_id)).all()
             )
+            app_ids = {provider.app_id for provider in providers if provider.app_id}
+            if app_ids:
+                app_status_by_id = dict(
+                    _session.execute(
+                        select(App.id, App.status).where(
+                            App.tenant_id == tenant_id,
+                            App.id.in_(app_ids),
+                        )
+                    )
+                    .tuples()
+                    .all()
+                )
 
         # Create a mapping from provider_id to app_id
         provider_id_to_app_id = {provider.id: provider.app_id for provider in providers}
@@ -262,6 +276,7 @@ class WorkflowToolManageService:
                 provider_controller=tool,
                 labels=labels.get(tool.provider_id, []),
                 workflow_app_id=workflow_app_id,
+                workflow_app_status=app_status_by_id.get(workflow_app_id) if workflow_app_id else None,
             )
             ToolTransformService.repack_provider(tenant_id=tenant_id, provider=user_tool_provider)
             user_tool_provider.tools = [
@@ -375,6 +390,7 @@ class WorkflowToolManageService:
             "label": db_tool.label,
             "workflow_tool_id": db_tool.id,
             "workflow_app_id": db_tool.app_id,
+            "workflow_app_status": workflow_app.status,
             "icon": emoji_icon_adapter.validate_json(db_tool.icon),
             "description": db_tool.description,
             "parameters": jsonable_encoder(db_tool.parameter_configurations),

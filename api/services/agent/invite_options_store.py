@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from enums import AppStatus
 from machinery.context import RequestContext
 
 
@@ -31,6 +32,7 @@ class AgentInviteReference:
     workflow_id: str
     workflow_version: str
     node_ids: tuple[str, ...]
+    app_status: AppStatus = AppStatus.NORMAL
 
 
 @dataclass(frozen=True, slots=True)

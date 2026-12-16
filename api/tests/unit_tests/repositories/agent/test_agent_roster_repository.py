@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
+from enums import AppStatus
 from models.agent import (
     Agent,
     AgentConfigRevision,
@@ -19,7 +20,10 @@ from models.agent import (
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import AppMode, IconType
 from models.workflow import Workflow
-from repositories.agent.agent_roster_queries import load_reference_counts_by_agent_id
+from repositories.agent.agent_roster_queries import (
+    load_published_workflows_by_agent_id,
+    load_reference_counts_by_agent_id,
+)
 from repositories.agent.agent_roster_repository import (
     list_invite_options_in_session,
     load_active_config_is_published_by_agent_id,
@@ -447,3 +451,96 @@ class TestPublishedWorkflowReferences:
         assert len(result) == 1
         assert result[0].workflow_id == "current-wf"
         assert result[0].node_ids == ("new",)
+
+    def test_includes_disabled_referencing_workflow_apps_with_app_status(self, sqlite_session: Session) -> None:
+        session = sqlite_session
+        agent = make_test_agent(source=AgentSource.AGENT_APP, app_id="app-1")
+        agent_app = make_test_agent_app(app_id="app-1", name="Roster Agent App", mode=AppMode.AGENT)
+        version = AgentConfigSnapshot(
+            id="version-1",
+            tenant_id="tenant-1",
+            agent_id=agent.id,
+            version=1,
+            config_snapshot=agent_soul_with_model(),
+        )
+        publish_revision = AgentConfigRevision(
+            tenant_id="tenant-1",
+            agent_id=agent.id,
+            current_snapshot_id=version.id,
+            revision=1,
+            operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
+        )
+        agent.active_config_snapshot_id = version.id
+        agent.active_config_has_model = True
+        agent.active_config_is_published = True
+
+        normal_app = make_test_agent_app(app_id="wf-app-normal", name="Active Flow", mode=AppMode.WORKFLOW)
+        normal_app.workflow_id = "wf-normal"
+        normal_app.status = AppStatus.NORMAL
+        disabled_app = make_test_agent_app(app_id="wf-app-disabled", name="Disabled Flow", mode=AppMode.WORKFLOW)
+        disabled_app.workflow_id = "wf-disabled"
+        disabled_app.status = AppStatus.DISABLED
+
+        normal_wf = make_test_agent_workflow(workflow_id="wf-normal", app_id=normal_app.id)
+        normal_wf.version = "v1"
+        disabled_wf = make_test_agent_workflow(workflow_id="wf-disabled", app_id=disabled_app.id)
+        disabled_wf.version = "v1"
+
+        bindings = [
+            WorkflowAgentNodeBinding(
+                tenant_id="tenant-1",
+                agent_id=agent.id,
+                app_id=normal_app.id,
+                workflow_id=normal_wf.id,
+                workflow_version="v1",
+                node_id="node-normal",
+                binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                current_snapshot_id=version.id,
+                node_job_config=WorkflowNodeJobConfig(),
+            ),
+            WorkflowAgentNodeBinding(
+                tenant_id="tenant-1",
+                agent_id=agent.id,
+                app_id=disabled_app.id,
+                workflow_id=disabled_wf.id,
+                workflow_version="v1",
+                node_id="node-disabled",
+                binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                current_snapshot_id=version.id,
+                node_job_config=WorkflowNodeJobConfig(),
+            ),
+        ]
+        session.add_all(
+            [agent, agent_app, version, publish_revision, normal_app, disabled_app, normal_wf, disabled_wf, *bindings]
+        )
+        session.commit()
+
+        assert load_reference_counts_by_agent_id(session, tenant_id="tenant-1", agent_ids=[agent.id]) == {agent.id: 2}
+
+        published_workflows = load_published_workflows_by_agent_id(session, tenant_id="tenant-1", agent_ids=[agent.id])
+        assert {ref.app.id: ref.app.status for ref in published_workflows[agent.id]} == {
+            normal_app.id: AppStatus.NORMAL,
+            disabled_app.id: AppStatus.DISABLED,
+        }
+
+        published_refs = load_published_references_by_agent_id(session, tenant_id="tenant-1", agent_ids=[agent.id])
+        assert {ref.app_id: ref.app_status for ref in published_refs[agent.id]} == {
+            normal_app.id: AppStatus.NORMAL,
+            disabled_app.id: AppStatus.DISABLED,
+        }
+
+        invite_options = list_invite_options_in_session(
+            session,
+            tenant_id="tenant-1",
+            page=1,
+            limit=20,
+            app_id=normal_app.id,
+            keyword=None,
+            accessible_agent_ids=None,
+        )
+        assert len(invite_options.data) == 1
+        assert invite_options.data[0].reference_count == 2
+        assert {ref.app_id: ref.app_status for ref in invite_options.data[0].published_references} == {
+            normal_app.id: AppStatus.NORMAL,
+            disabled_app.id: AppStatus.DISABLED,
+        }

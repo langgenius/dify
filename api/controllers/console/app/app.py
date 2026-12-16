@@ -59,6 +59,7 @@ from libs.helper import dump_response
 from machinery.context import RequestContext
 from models import DatasetPermissionEnum
 from models.account import TenantAccountRole
+from models.enums import AppStatus
 from models.model import IconType
 from services.agent.errors import RosterAgentPackageExportFailedError
 from services.app.console_service import (
@@ -103,7 +104,7 @@ from services.knowledge.entities.knowledge_entities import (
     WeightVectorSetting,
 )
 
-register_enum_models(console_ns, IconType)
+register_enum_models(console_ns, AppStatus, IconType)
 
 DEFAULT_APP_LIST_MODE: AppListMode = "all"
 APP_LIST_QUERY_ARRAY_FIELDS = ("tag_ids", "creator_ids")

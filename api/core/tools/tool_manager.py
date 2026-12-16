@@ -56,6 +56,7 @@ from core.tools.workflow_as_tool.tool import WorkflowTool
 from extensions.ext_database import db
 from graphon.runtime import VariablePool
 from graphon.variables.template_resolution import convert_template
+from models.model import App
 from models.provider_ids import ToolProviderID
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
 from services.tools.mcp_tools_manage_service import MCPToolManageService
@@ -794,6 +795,22 @@ class ToolManager:
                 workflow_providers = session.scalars(
                     select(WorkflowToolProvider).where(WorkflowToolProvider.tenant_id == tenant_id)
                 ).all()
+                provider_id_to_app_id = {provider.id: provider.app_id for provider in workflow_providers}
+                workflow_app_ids = {provider.app_id for provider in workflow_providers if provider.app_id}
+                app_status_by_id = (
+                    dict(
+                        session.execute(
+                            select(App.id, App.status).where(
+                                App.tenant_id == tenant_id,
+                                App.id.in_(workflow_app_ids),
+                            )
+                        )
+                        .tuples()
+                        .all()
+                    )
+                    if workflow_app_ids
+                    else {}
+                )
 
                 workflow_provider_controllers: list[WorkflowToolProviderController] = []
                 for workflow_provider in workflow_providers:
@@ -815,9 +832,12 @@ class ToolManager:
 
                     for workflow_provider_controller in workflow_provider_controllers:
                         provider_labels = labels.get(workflow_provider_controller.provider_id, [])
+                        workflow_app_id = provider_id_to_app_id.get(workflow_provider_controller.provider_id)
                         user_provider = ToolTransformService.workflow_provider_to_user_provider(
                             provider_controller=workflow_provider_controller,
                             labels=provider_labels,
+                            workflow_app_id=workflow_app_id,
+                            workflow_app_status=app_status_by_id.get(workflow_app_id) if workflow_app_id else None,
                         )
                         result_providers[f"workflow_provider.{user_provider.name}"] = user_provider
 

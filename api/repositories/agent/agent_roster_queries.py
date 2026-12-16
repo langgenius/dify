@@ -115,6 +115,7 @@ def project_referencing_workflow(reference: PublishedWorkflowReference) -> Agent
         app_icon=app.icon,
         app_icon_background=app.icon_background,
         app_mode=str(app.mode),
+        app_status=app.status,
         app_updated_at=to_timestamp(app.updated_at),
         workflow_id=reference.workflow_id,
         workflow_version=reference.workflow_version,
@@ -166,7 +167,7 @@ def load_published_workflows_by_agent_id(
             select(App).where(
                 App.tenant_id == tenant_id,
                 App.id.in_(app_ids),
-                App.status == AppStatus.NORMAL,
+                App.status.in_((AppStatus.NORMAL, AppStatus.DISABLED)),
             )
         ).all()
     }
@@ -220,7 +221,7 @@ def load_reference_counts_by_agent_id(session: Session, *, tenant_id: str, agent
             select(App).where(
                 App.tenant_id == tenant_id,
                 App.id.in_(app_ids),
-                App.status == AppStatus.NORMAL,
+                App.status.in_((AppStatus.NORMAL, AppStatus.DISABLED)),
             )
         ).all()
     }
