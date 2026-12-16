@@ -208,7 +208,7 @@ def login_required_allowing_disabled_member[T, **P, R](
     """Require authentication and CSRF while admitting a disabled seat in the current workspace.
 
     Preconditions: reserved for bootstrap and account-scoped endpoints (such as
-    ``GET /account/profile``, ``GET /workspaces``, and ``POST /workspaces/switch``).
+    ``GET /account/profile``, ``GET /workspaces``, ``POST /workspaces``, and ``POST /workspaces/switch``).
     Postconditions: preserves normal 401 and CSRF enforcement without rejecting a disabled seat.
     """
     return _wrap_login_required(func, allow_disabled_workspace_member=True)

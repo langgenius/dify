@@ -24,6 +24,7 @@ from services.enterprise.base import EnterpriseRequest
 from services.errors.base import NoPermissionError, PersistenceCommitOutcomeUnknownError
 from services.errors.workspace import (
     WorkspaceAlreadyHasOwnerError,
+    WorkSpaceNotAllowedCreateError,
     WorkspaceNotFoundError,
     WorkspaceNotLinkedError,
     WorkspaceOwnerNotFoundError,
@@ -1082,3 +1083,137 @@ class TestWorkspaceRepositoryCases:
                 ("w1", TenantAccountJoinStatus.DISABLED, False),
                 ("w2", TenantAccountJoinStatus.ACTIVE, False),
             ]
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "prior_state",
+        ["disabled_only", "archived_only", "no_memberships"],
+    )
+    # spec: workspace-lifecycle/account-without-a-usable-workspace-creates-a-sandbox-and-switches-to-it
+    def test_provision_only_if_no_usable_workspace_creates_current_owner_and_clears_old_current(
+        sqlite_session_factory: sessionmaker[Session],
+        prior_state: str,
+    ) -> None:
+        origin = datetime(2024, 5, 1, 8, 0, 0)
+        with sqlite_session_factory.begin() as session:
+            account = Account(
+                name="Member",
+                email="member@example.com",
+                status=AccountStatus.ACTIVE,
+                first_workspace_created_at=origin if prior_state != "no_memberships" else None,
+            )
+            session.add(account)
+            session.flush()
+            account_id = account.id
+            prior_workspace_id = None
+            if prior_state == "disabled_only":
+                prior_ws = Tenant(name="Restricted Team", status=TenantStatus.NORMAL)
+                session.add(prior_ws)
+                session.flush()
+                prior_workspace_id = prior_ws.id
+                session.add(
+                    TenantAccountJoin(
+                        tenant_id=prior_ws.id,
+                        account_id=account_id,
+                        role=TenantAccountRole.NORMAL,
+                        current=True,
+                        status=TenantAccountJoinStatus.DISABLED,
+                    )
+                )
+            elif prior_state == "archived_only":
+                prior_ws = Tenant(name="Archived Team", status=TenantStatus.ARCHIVE)
+                session.add(prior_ws)
+                session.flush()
+                prior_workspace_id = prior_ws.id
+                session.add(
+                    TenantAccountJoin(
+                        tenant_id=prior_ws.id,
+                        account_id=account_id,
+                        role=TenantAccountRole.OWNER,
+                        current=True,
+                        status=TenantAccountJoinStatus.ACTIVE,
+                    )
+                )
+
+        repository = WorkspaceRepository(sqlite_session_factory)
+        assert repository.has_active_for_account(account_id) is (prior_state == "disabled_only")
+        prepare = Mock(return_value=WorkspaceCreation("new-sandbox", "My Sandbox", "pub-key", 120, {}))
+
+        created = repository.provision(
+            prepare,
+            owner_id=account_id,
+            only_if_no_usable_workspace=True,
+            set_as_current=True,
+            before_commit=lambda: None,
+        )
+
+        assert created is not None
+        assert created.id == "new-sandbox"
+        assert created.name == "My Sandbox"
+        prepare.assert_called_once()
+        with sqlite_session_factory() as session:
+            persisted_account = session.get(Account, account_id)
+            assert persisted_account is not None
+            if prior_state == "no_memberships":
+                assert persisted_account.first_workspace_created_at == created.created_at
+            else:
+                assert persisted_account.first_workspace_created_at == origin
+
+            joins = {
+                row.tenant_id: row
+                for row in session.scalars(select(TenantAccountJoin).where(TenantAccountJoin.account_id == account_id))
+            }
+            new_join = joins["new-sandbox"]
+            assert new_join.role == TenantAccountRole.OWNER
+            assert new_join.status == TenantAccountJoinStatus.ACTIVE
+            assert new_join.current is True
+            assert new_join.last_opened_at is not None
+            if prior_workspace_id is not None:
+                assert joins[prior_workspace_id].current is False
+
+    # spec: workspace-lifecycle/self-service-sandbox-creation-is-rejected-when-an-active-workspace-exists-or-races
+    @staticmethod
+    def test_provision_only_if_no_usable_workspace_skips_when_usable_exists_and_rejects_inactive_accounts(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        with sqlite_session_factory.begin() as session:
+            active_account = Account(name="Active", email="active@example.com", status=AccountStatus.ACTIVE)
+            closed_account = Account(name="Closed", email="closed@example.com", status=AccountStatus.CLOSED)
+            uninit_account = Account(name="Uninit", email="uninit@example.com", status=AccountStatus.UNINITIALIZED)
+            ws = Tenant(name="Usable Team", status=TenantStatus.NORMAL)
+            session.add_all([active_account, closed_account, uninit_account, ws])
+            session.flush()
+            session.add(
+                TenantAccountJoin(
+                    tenant_id=ws.id,
+                    account_id=active_account.id,
+                    role=TenantAccountRole.NORMAL,
+                    current=False,
+                    status=TenantAccountJoinStatus.ACTIVE,
+                )
+            )
+            active_id, closed_id, uninit_id = active_account.id, closed_account.id, uninit_account.id
+
+        repository = WorkspaceRepository(sqlite_session_factory)
+        prepare = Mock(return_value=WorkspaceCreation("unused", "Unused", "key", 0, {}))
+
+        assert (
+            repository.provision(
+                prepare,
+                owner_id=active_id,
+                only_if_no_usable_workspace=True,
+                set_as_current=True,
+                before_commit=lambda: None,
+            )
+            is None
+        )
+        for ineligible_account_id in (closed_id, uninit_id):
+            with pytest.raises(WorkSpaceNotAllowedCreateError):
+                repository.provision(
+                    prepare,
+                    owner_id=ineligible_account_id,
+                    only_if_no_usable_workspace=True,
+                    set_as_current=True,
+                    before_commit=lambda: None,
+                )
+        prepare.assert_not_called()

@@ -41,6 +41,7 @@ from services.errors.workspace import (
     MemberNotInTenantError,
     WorkspaceAlreadyHasOwnerError,
     WorkspaceMemberDisabledError,
+    WorkSpaceNotAllowedCreateError,
     WorkspaceNotFoundError,
     WorkspaceNotLinkedError,
     WorkspaceOwnerNotFoundError,
@@ -174,19 +175,21 @@ class WorkspaceRepository(
         owner_id: str | None,
         account: AccountCreation | None = None,
         only_if_no_active_workspace: bool = False,
+        only_if_no_usable_workspace: bool = False,
+        set_as_current: bool = False,
         before_commit: Callable[[], None],
         first_workspace_after_joining: str | None = None,
     ) -> CreatedWorkspace | None:
         """Commit the account, workspace, membership and defaults as one aggregate.
 
-        Initial-workspace creation holds the owner's row lock from the existence
-        check through preparation and commit. Preparation deliberately runs inside
-        this transaction: private-key writes and RBAC bindings cannot be rolled
-        back locally, so a competing sign-in must skip before creating either.
-        The application supplies these external actions; this repository only
-        controls when they can run. ``before_commit`` verifies any admission
-        lease after the aggregate flushes and immediately before commit.
-        Notifications run after this method commits.
+        Initial-workspace and self-service recovery creations hold the owner's row lock
+        from the eligibility check through preparation and commit. Preparation deliberately
+        runs inside this transaction: private-key writes and RBAC bindings cannot be rolled
+        back locally, so a competing sign-in or duplicate recovery request must skip before
+        creating either. The application supplies these external actions; this repository
+        only controls when they can run. ``before_commit`` verifies any admission lease
+        after the aggregate flushes and immediately before commit. Notifications run after
+        this method commits.
         """
         with self._session_factory() as session:
             try:
@@ -196,6 +199,8 @@ class WorkspaceRepository(
                     owner_id=owner_id,
                     account=account,
                     only_if_no_active_workspace=only_if_no_active_workspace,
+                    only_if_no_usable_workspace=only_if_no_usable_workspace,
+                    set_as_current=set_as_current,
                     before_commit=before_commit,
                     first_workspace_after_joining=first_workspace_after_joining,
                 )
@@ -228,6 +233,8 @@ class WorkspaceRepository(
         owner_id: str | None,
         account: AccountCreation | None,
         only_if_no_active_workspace: bool,
+        only_if_no_usable_workspace: bool,
+        set_as_current: bool,
         first_workspace_after_joining: str | None,
         before_commit: Callable[[], None],
     ) -> CreatedWorkspace | None:
@@ -242,6 +249,24 @@ class WorkspaceRepository(
             owner is None or owner.status != AccountStatus.ACTIVE or owner.first_workspace_created_at is not None
         ):
             return None
+        if only_if_no_usable_workspace:
+            if owner is None or owner.status != AccountStatus.ACTIVE:
+                raise WorkSpaceNotAllowedCreateError()
+            has_usable_workspace = (
+                session.scalar(
+                    select(Tenant.id)
+                    .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)
+                    .where(
+                        TenantAccountJoin.account_id == owner_id,
+                        Tenant.status == TenantStatus.NORMAL,
+                        TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE,
+                    )
+                    .limit(1)
+                )
+                is not None
+            )
+            if has_usable_workspace:
+                return None
         if only_if_no_active_workspace or first_workspace_after_joining is not None:
             active_workspace_ids = session.scalars(
                 select(Tenant.id)
@@ -258,7 +283,22 @@ class WorkspaceRepository(
         tenant.id = creation.id
         session.add(tenant)
         if owner_id is not None:
-            session.add(TenantAccountJoin(tenant_id=tenant.id, account_id=owner_id, role=TenantAccountRole.OWNER))
+            if set_as_current:
+                session.execute(
+                    update(TenantAccountJoin)
+                    .where(TenantAccountJoin.account_id == owner_id, TenantAccountJoin.current.is_(True))
+                    .values(current=False)
+                )
+            session.add(
+                TenantAccountJoin(
+                    tenant_id=tenant.id,
+                    account_id=owner_id,
+                    role=TenantAccountRole.OWNER,
+                    status=TenantAccountJoinStatus.ACTIVE,
+                    current=set_as_current,
+                    last_opened_at=naive_utc_now() if set_as_current else None,
+                )
+            )
             if account is None:
                 SQLAlchemyContactRepository(session).provision_account_backed_contact(AccountId(owner_id))
         for category, setting in creation.plugin_upgrade_settings.items():
@@ -400,6 +440,11 @@ class WorkspaceRepository(
 
     @override
     def has_active_for_account(self, account_id: str) -> bool:
+        """Return whether the account belongs to any non-archived workspace (including disabled seats).
+
+        Login paths rely on this check so disabled-only members still receive a Console account
+        session and enter the workspace recovery flow without failing or auto-creating a workspace.
+        """
         stmt = (
             select(Tenant.id)
             .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)

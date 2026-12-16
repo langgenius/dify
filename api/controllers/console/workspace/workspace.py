@@ -31,6 +31,9 @@ from controllers.console.error import (
     WorkspaceMemberDisabledError as WorkspaceMemberDisabledHttpError,
 )
 from controllers.console.flask_admission import console_account_admission, console_admin_admission
+from controllers.console.workspace.error import (
+    ActiveWorkspaceAlreadyExistsError as ActiveWorkspaceAlreadyExistsHttpError,
+)
 from controllers.console.workspace.error import CurrentWorkspaceArchivedError
 from controllers.console.wraps import model_validate
 from enums import CloudPlan, DeploymentEdition
@@ -42,6 +45,7 @@ from libs.helper import dump_response, to_timestamp
 from machinery.context import RequestContext
 from services.errors import file as file_errors
 from services.errors.workspace import (
+    ActiveWorkspaceAlreadyExistsError,
     WorkspaceArchivedError,
     WorkspaceMemberDisabledError,
     WorkSpaceNotAllowedCreateError,
@@ -77,6 +81,17 @@ class WorkspaceInfoPayload(BaseModel):
 
 
 class WorkspaceActivationPayload(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Workspace name must not be blank.")
+        return value.strip()
+
+
+class CreateWorkspacePayload(BaseModel):
     name: str = Field(min_length=1, max_length=255)
 
     @field_validator("name")
@@ -233,6 +248,7 @@ register_schema_models(
     WorkspaceCustomConfigPayload,
     WorkspaceInfoPayload,
     WorkspaceActivationPayload,
+    CreateWorkspacePayload,
 )
 register_enum_models(console_ns, TenantAccountJoinStatus)
 register_response_schema_models(
@@ -284,6 +300,35 @@ class TenantListApi(Resource):
     def get(self, request_context: RequestContext):
         workspaces = application_services().workspaces.queries.list_for_account(request_context)
         return dump_response(TenantListResponse, {"workspaces": workspaces}), HTTPStatus.OK
+
+    @error_responses(
+        AccountNotFound,
+        ActiveWorkspaceAlreadyExistsHttpError,
+        NotAllowedCreateWorkspace,
+        WorkspacesLimitExceeded,
+    )
+    @console_ns.expect(console_ns.models[CreateWorkspacePayload.__name__])
+    @console_ns.response(
+        HTTPStatus.CREATED, "Workspace created", console_ns.models[WorkspaceTenantResultResponse.__name__]
+    )
+    @console_account_admission(require_active_workspace=False)
+    @model_validate(CreateWorkspacePayload)
+    def post(self, args: CreateWorkspacePayload, request_context: RequestContext):
+        try:
+            workspace = application_services().workspaces.provisioning.create_sandbox_if_no_usable_workspace(
+                request_context.account_id,
+                name=args.name,
+            )
+        except WorkspaceOwnerNotFoundError as error:
+            raise AccountNotFound() from error
+        except WorkSpaceNotAllowedCreateError as error:
+            raise NotAllowedCreateWorkspace() from error
+        except WorkspacesLimitExceededError as error:
+            raise WorkspacesLimitExceeded() from error
+        except ActiveWorkspaceAlreadyExistsError as error:
+            raise ActiveWorkspaceAlreadyExistsHttpError() from error
+        tenant = application_services().workspaces.management.describe_created_owner_workspace(workspace)
+        return dump_response(WorkspaceTenantResultResponse, {"result": "success", "tenant": tenant}), HTTPStatus.CREATED
 
 
 @console_ns.route("/all-workspaces")

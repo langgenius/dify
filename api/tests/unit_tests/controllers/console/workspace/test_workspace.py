@@ -19,10 +19,23 @@ from controllers.common.errors import (
     UnsupportedFileTypeError,
 )
 from controllers.console import console_ns, flask_admission, wraps
-from controllers.console.error import AccountNotLinkTenantError, NotInitValidateError, NotSetupError
+from controllers.console.error import (
+    AccountNotFound,
+    AccountNotLinkTenantError,
+    NotAllowedCreateWorkspace,
+    NotInitValidateError,
+    NotSetupError,
+    WorkspacesLimitExceeded,
+)
 from controllers.console.notification import NotificationApi
 from controllers.console.workspace import workspace as controller
-from controllers.console.workspace.error import AccountNotInitializedError, CurrentWorkspaceArchivedError
+from controllers.console.workspace.error import (
+    AccountNotInitializedError,
+    CurrentWorkspaceArchivedError,
+)
+from controllers.console.workspace.error import (
+    ActiveWorkspaceAlreadyExistsError as ActiveWorkspaceAlreadyExistsHttpError,
+)
 from controllers.console.workspace.workspace import WorkspacePermissionApi
 from enums import CloudPlan, DeploymentEdition
 from enums.account import TenantAccountJoinStatus
@@ -34,8 +47,17 @@ from machinery.context import RequestContext
 from models.account import Account, AccountStatus
 from services.entities.feature_entities import FeatureModel
 from services.errors import file as file_errors
-from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError, WorkspaceNotLinkedError
+from services.errors.workspace import (
+    ActiveWorkspaceAlreadyExistsError,
+    WorkspaceArchivedError,
+    WorkSpaceNotAllowedCreateError,
+    WorkspaceNotFoundError,
+    WorkspaceNotLinkedError,
+    WorkspaceOwnerNotFoundError,
+    WorkspacesLimitExceededError,
+)
 from services.workspace.contracts import (
+    CreatedWorkspace,
     WorkspaceCustomConfig,
     WorkspaceCustomConfigChanges,
     WorkspacePage,
@@ -296,7 +318,56 @@ class TestWorkspaceCases:
         from extensions.ext_login import ACCOUNT_ONLY_ADMISSION_ATTR
 
         assert getattr(controller.TenantListApi.get, ACCOUNT_ONLY_ADMISSION_ATTR, False) is True
+        assert getattr(controller.TenantListApi.post, ACCOUNT_ONLY_ADMISSION_ATTR, False) is True
         assert getattr(controller.SwitchWorkspaceApi.post, ACCOUNT_ONLY_ADMISSION_ATTR, False) is True
+
+    @staticmethod
+    def test_workspace_create_serialization_and_error_mapping(workspaces: WorkspaceMocks) -> None:
+        created = CreatedWorkspace("ws-new", "My Sandbox", "sandbox", "normal", NOW, NOW, "pub", {})
+        workspaces.provisioning.create_sandbox_if_no_usable_workspace.return_value = created
+        workspaces.management.describe_created_owner_workspace.return_value = {
+            "id": "ws-new",
+            "name": "My Sandbox",
+            "status": "normal",
+            "created_at": NOW,
+            "role": "owner",
+            "plan": CloudPlan.SANDBOX,
+        }
+        payload = controller.CreateWorkspacePayload.model_validate({"name": "  My Sandbox  "})
+        assert payload.name == "My Sandbox"
+
+        body, status = unwrap(controller.TenantListApi.post)(controller.TenantListApi(), payload, CONTEXT)
+        assert status == HTTPStatus.CREATED
+        assert body["result"] == "success"
+        assert body["tenant"]["id"] == "ws-new"
+        assert body["tenant"]["name"] == "My Sandbox"
+        assert body["tenant"]["role"] == "owner"
+        assert body["tenant"]["plan"] == "sandbox"
+        workspaces.provisioning.create_sandbox_if_no_usable_workspace.assert_called_once_with(
+            CONTEXT.account_id, name="My Sandbox"
+        )
+        workspaces.management.describe_created_owner_workspace.assert_called_once_with(created)
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("service_error", "http_error"),
+        [
+            (WorkspaceOwnerNotFoundError(), AccountNotFound),
+            (WorkSpaceNotAllowedCreateError(), NotAllowedCreateWorkspace),
+            (WorkspacesLimitExceededError(), WorkspacesLimitExceeded),
+            (ActiveWorkspaceAlreadyExistsError(), ActiveWorkspaceAlreadyExistsHttpError),
+        ],
+    )
+    def test_workspace_create_maps_service_errors(
+        workspaces: WorkspaceMocks,
+        service_error: Exception,
+        http_error: type[Exception],
+    ) -> None:
+        workspaces.provisioning.create_sandbox_if_no_usable_workspace.side_effect = service_error
+        payload = controller.CreateWorkspacePayload(name="My Sandbox")
+        with pytest.raises(http_error):
+            unwrap(controller.TenantListApi.post)(controller.TenantListApi(), payload, CONTEXT)
+        workspaces.management.describe_created_owner_workspace.assert_not_called()
 
     @staticmethod
     def test_workspace_list_serialization(workspaces: WorkspaceMocks) -> None:
