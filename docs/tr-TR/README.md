@@ -1,28 +1,15 @@
-[![Dify Cloud’u deneyin](../../images/GitHub_README_if.png)](https://cloud.dify.ai)
+<h1 align="center">Dify ile yapay zekâ ajanları ve iş akışları oluşturun</h1>
 
-<h1 align="center">Dify ile yapay zekâ uygulamaları geliştirin</h1>
-
-<p align="center">Dify, yapay zekâ uygulamaları geliştirip çalıştırabileceğiniz açık kaynaklı bir platformdur. Modelleri, kendi verilerinizi ve araçları görsel bir düzenleyicide birbirine bağlayın. Ardından uygulamanızı web'de yayımlayın veya kodunuzdan çağırın.</p>
+<p align="center">Dify, modelleri, araçları ve kendi verilerinizi görsel bir düzenleyicide birbirine bağlayabileceğiniz açık kaynaklı bir platformdur. Uygulamanızı web'de yayımlayın veya API üzerinden çağırın.</p>
 
 <p align="center">
   <strong><a href="https://cloud.dify.ai">Dify Cloud’u deneyin</a></strong> ·
-  <strong><a href="#docker-compose-ile-kendi-sunucunuzda-barındırın">Kendi sunucunuzda barındırın</a></strong> ·
-  <a href="https://docs.dify.ai/en/home">Belgeler</a> ·
-  <a href="https://marketplace.dify.ai">Marketplace</a> ·
-  <a href="https://dify.ai">Dify.ai</a>
+  <strong><a href="#docker-compose-ile-kendi-sunucunuzda-barındırın">Docker ile kendi sunucunuzda çalıştırın</a></strong> ·
+  <a href="https://docs.dify.ai/en/home">Belgeler</a>
 </p>
 
 <p align="center">
-  <a href="https://www.star-history.com/langgenius/dify">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank&amp;theme=dark">
-      <img src="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank" alt="Star History Rank" width="162" align="middle">
-    </picture>
-  </a>
-  <a href="https://discord.gg/FngNHpbcY7"><img src="https://img.shields.io/discord/1082486657678311454?logo=discord&amp;labelColor=%20%235462eb&amp;logoColor=%20%23f5f5f5&amp;color=%20%235462eb" alt="Discord" height="20" align="middle"></a>
-  <a href="https://reddit.com/r/difyai"><img src="https://img.shields.io/reddit/subreddit-subscribers/difyai?style=plastic&amp;logo=reddit&amp;label=r%2Fdifyai&amp;labelColor=white" alt="Reddit" height="20" align="middle"></a>
-  <a href="https://x.com/dify_ai"><img src="https://img.shields.io/twitter/follow/dify_ai?logo=X&amp;color=%20%23f5f5f5" alt="X" height="20" align="middle"></a>
-  <a href="https://www.linkedin.com/company/langgenius/"><img src="https://custom-icon-badges.demolab.com/badge/LinkedIn-0A66C2?logo=linkedin-white&amp;logoColor=fff" alt="LinkedIn" height="20" align="middle"></a>
+  <a href="https://cloud.dify.ai"><img src="../../images/GitHub_README_if.png" alt="Dify Cloud’u deneyin" width="500"></a>
 </p>
 
 <p align="center">
@@ -36,120 +23,87 @@
     <a href="../ko-KR/README.md">한국어</a> ·
     <a href="../ar-SA/README.md">العربية</a> ·
     <strong>Türkçe</strong> ·
-    <a href="../vi-VN/README.md">Tiếng Việt</a> ·
+    <a href="../vi-VN/README.md">Tiếng&nbsp;Việt</a><br>
     <a href="../de-DE/README.md">Deutsch</a> ·
     <a href="../it-IT/README.md">Italiano</a> ·
-    <a href="../pt-BR/README.md">Português (Brasil)</a> ·
+    <a href="../pt-BR/README.md">Português&nbsp;(Brasil)</a> ·
     <a href="../sl-SI/README.md">Slovenščina</a> ·
     <a href="../bn-BD/README.md">বাংলা</a> ·
     <a href="../hi-IN/README.md">हिन्दी</a> ·
-    <a href="../id-ID/README.md">Bahasa Indonesia</a> ·
-    <a href="../tlh/README.md">tlhIngan Hol</a>
+    <a href="../id-ID/README.md">Bahasa&nbsp;Indonesia</a> ·
+    <a href="../tlh/README.md">tlhIngan&nbsp;Hol</a>
   </sub>
 </p>
 
+## Hızlı başlangıç
+
+[İlk iş akışınızı oluşturun](https://docs.dify.ai/en/quick-start). Tek bir belgeden farklı sosyal medya platformları için gönderiler hazırlayın. Eğitimdeki adımları [Dify Cloud](https://cloud.dify.ai) üzerinde veya [kendi sunucunuzda](#docker-compose-ile-kendi-sunucunuzda-barındırın) uygulayın.
+
 ## Neler geliştirebilirsiniz?
 
-<table>
-<tr>
-<td width="50%" valign="middle">
+[İş akışları](#görevleri-iş-akışlarıyla-otomatikleştirin) · [Ajanlar](#ajanlara-araç-bağlayın) · [Bilgi tabanı ve RAG](#soruları-belgelerinize-dayanarak-yanıtlayın-rag) · [Sohbet](#sohbette-önceki-mesajların-bağlamını-koruyun) · [Modeller](#modelleri-ve-istemleri-karşılaştırın) · [Yayımlama](#uygulamanızı-yayımlayın-ve-izleyin)
 
-### Görsel iş akışları
+### Görevleri iş akışlarıyla otomatikleştirin
 
-Bir destek talebinden yanıt taslağı oluşturun. Talebi sınıflandırın, uygun dala yönlendirin ve ekipten birinin yanıtı incelemesi için akışı duraklatın. İş akışını belirli bir zamanlamaya göre veya webhook ile başlatın.
+Bir destek talebinden yanıt taslağı oluşturun. Talebi sınıflandırın, uygun dala yönlendirin ve ekipten birinin yanıtı incelemesi için akışı duraklatın. İş akışını belirli bir zamanlamaya göre veya webhook ile başlatın. [İş akışı kılavuzu](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
 
-[İş akışı kılavuzu](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Workflow@2x.png">
-    <img src="../../web/public/screenshots/light/Workflow@2x.png" alt="Düğüm seçim menüsünü ve test çalıştırmasının ayrıntılarını gösteren iş akışı düzenleyicisi" width="100%">
+    <img src="../../web/public/screenshots/light/Workflow@2x.png" alt="Düğüm seçim menüsünü ve test çalıştırmasının ayrıntılarını gösteren iş akışı düzenleyicisi" width="520">
   </picture>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+</p>
 
-### Ajanlar ve araçlar
+### Ajanlara araç bağlayın
 
-Ajana seyahat seçeneklerini karşılaştırıp sonuçları bir rapora kaydetme gibi bir görev verin. Ajana beceriler ekleyin, MCP sunucularını veya kendi API'lerinizi bağlayın. Ajan, kendi yalıtılmış ortamında komut çalıştırabilir ve dosyalarla işlem yapabilir. Ajanı sohbet uygulaması olarak veya bir iş akışının adımında kullanın.
+Ajana seyahat seçeneklerini karşılaştırıp sonuçları bir rapora kaydetme gibi bir görev verin. Ajana beceriler ekleyin, MCP sunucularını veya kendi API'lerinizi bağlayın. Ajan, kendi yalıtılmış ortamında komut çalıştırabilir ve dosyalarla işlem yapabilir. Ajanı sohbet uygulaması olarak veya bir iş akışının adımında kullanın. [Dify Agent](https://docs.dify.ai/en/self-host/use-dify/build/new-agent/overview) · [Dify Marketplace](https://marketplace.dify.ai/?category=tool)
 
-[Dify Agent](https://docs.dify.ai/en/self-host/use-dify/build/new-agent/overview) · [Dify Marketplace](https://marketplace.dify.ai/?category=tool)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Agent@2x.png">
-    <img src="../../web/public/screenshots/light/Agent@2x.png" alt="Araç listesini ve sohbet önizlemesini gösteren ajan düzenleyicisi" width="100%">
+    <img src="../../web/public/screenshots/light/Agent@2x.png" alt="Araç listesini ve sohbet önizlemesini gösteren ajan düzenleyicisi" width="520">
   </picture>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+</p>
 
-### Bilgi tabanı ve bilgi getirme (RAG)
+### Soruları belgelerinize dayanarak yanıtlayın (RAG)
 
-Soruları kılavuzlarınıza dayanarak yanıtlayan bir destek asistanı oluşturun. Dosyaları veya web sayfalarını içe aktarın, içeriğin nasıl bölünüp dizine ekleneceğini seçin ve bir soru sorduğunuzda hangi bölümlerin getirildiğini test edin.
+Soruları kılavuzlarınıza dayanarak yanıtlayan bir destek asistanı oluşturun. Dosyaları veya web sayfalarını içe aktarın, içeriğin nasıl bölünüp dizine ekleneceğini seçin ve bir soru sorduğunuzda hangi bölümlerin getirildiğini test edin. [Bilgi tabanı kılavuzu](https://docs.dify.ai/en/self-host/use-dify/knowledge/knowledge-pipeline/readme)
 
-[Bilgi tabanı kılavuzu](https://docs.dify.ai/en/self-host/use-dify/knowledge/knowledge-pipeline/readme)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Pipeline@2x.png">
-    <img src="../../web/public/screenshots/light/Pipeline@2x.png" alt="Dosya ve web kaynaklarından metin çıkarma ve metni parçalara ayırma adımlarını gösteren bilgi işleme akışı" width="100%">
+    <img src="../../web/public/screenshots/light/Pipeline@2x.png" alt="Dosya ve web kaynaklarından metin çıkarma ve metni parçalara ayırma adımlarını gösteren bilgi işleme akışı" width="520">
   </picture>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+</p>
 
-### Sohbet uygulamaları
+### Sohbette önceki mesajların bağlamını koruyun
 
-Önceki mesajları hatırlayan bir sohbet akışı oluşturun. Müşteriniz siparişiyle ilgili bir soru sorduktan sonra sipariş numarasını tekrarlamadan “Ne zaman gelir?” diye sorabilir.
+Önceki mesajları hatırlayan bir sohbet akışı oluşturun. Müşteriniz siparişiyle ilgili bir soru sorduktan sonra sipariş numarasını tekrarlamadan “Ne zaman gelir?” diye sorabilir. [Sohbet akışı kılavuzu](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
 
-[Sohbet akışı kılavuzu](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Chatflow@2x.png">
-    <img src="../../web/public/screenshots/light/Chatflow@2x.png" alt="Canlı konuşma önizlemesiyle birlikte sohbet akışı düzenleyicisi" width="100%">
+    <img src="../../web/public/screenshots/light/Chatflow@2x.png" alt="Canlı konuşma önizlemesiyle birlikte sohbet akışı düzenleyicisi" width="520">
   </picture>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+</p>
 
-### Modeller ve istemler
+### Modelleri ve istemleri karşılaştırın
 
-Aynı çeviri istemini farklı modellerle deneyin. Kaynak metin ve hedef dil için değişkenler kullanın. Ardından bir sağlayıcının veya sizin barındırdığınız modellerin çıktılarını karşılaştırın.
+Aynı çeviri istemini farklı modellerle deneyin. Kaynak metin ve hedef dil için değişkenler kullanın. Ardından bir sağlayıcının veya sizin barındırdığınız modellerin çıktılarını karşılaştırın. [Model sağlayıcıları](https://docs.dify.ai/en/self-host/use-dify/workspace/model-providers)
 
-[Model sağlayıcıları](https://docs.dify.ai/en/self-host/use-dify/workspace/model-providers)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/TextGenerator@2x.png">
-    <img src="../../web/public/screenshots/light/TextGenerator@2x.png" alt="Değişkenleri ve çeviri önizlemesini gösteren istem düzenleyicisi" width="100%">
+    <img src="../../web/public/screenshots/light/TextGenerator@2x.png" alt="Değişkenleri ve çeviri önizlemesini gösteren istem düzenleyicisi" width="520">
   </picture>
-</td>
-</tr>
-</table>
+</p>
 
-### Yayımlama ve izleme
+### Uygulamanızı yayımlayın ve izleyin
 
 - Bir web uygulaması yayımlayın, sitenize sohbet botu ekleyin veya [API](https://docs.dify.ai/en/api-reference/guides/workflow) üzerinden bir iş akışı çağırın.
 - Yavaş adımları belirlemek için çalıştırma günlüklerini, gecikme sürelerini ve token kullanımını inceleyin. İstekleri [Opik](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-opik), [Langfuse](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-langfuse) veya [Arize Phoenix](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-phoenix) ile izleyin.
 
-## Hızlı başlangıç
-
-Sunucu yönetmeden [Dify Cloud](https://cloud.dify.ai) hizmetini deneyin. [Planları karşılaştırın](https://dify.ai/pricing) veya [Cloud destek ekibiyle iletişime geçin](mailto:cloud@dify.ai?subject=%5BGitHub%5DDify%20Cloud%20Support).
-
-Dify Community Edition'ı Docker Compose ile kendi altyapınızda çalıştırın. Tek oturum açma (SSO), rol tabanlı erişim ve özel destek için [Dify Enterprise](https://dify.ai/dify-enterprise) sürümünü inceleyin.
-
-### Docker Compose ile kendi sunucunuzda barındırın
+## Docker Compose ile kendi sunucunuzda barındırın
 
 En az 2 CPU çekirdeğine ve 4 GiB RAM'e ihtiyacınız var. [Docker](https://docs.docker.com/get-docker/) arka plan hizmetinin çalıştığından, Docker Compose v2.35.0 veya daha yeni bir sürümün ve OpenSSL'in kurulu olduğundan emin olun.
 
@@ -172,6 +126,29 @@ Hizmetler hazır olduğunda kurulumu tamamlamak için [http://localhost/install]
 
 [Docker yapılandırması](../../docker/README.md#configure-dify) · [Sorun giderme](../../docker/README.md#troubleshoot-setup-and-configuration) · [Gelişmiş kurulum](ADVANCED_SETUP.md) · [Kaynak koddan çalıştırma](https://docs.dify.ai/en/self-host/deploy/advanced-deployments/local-source-code)
 
+Dify Community Edition'ı Docker Compose ile kendi altyapınızda çalıştırın. Tek oturum açma (SSO), rol tabanlı erişim ve özel destek için [Dify Enterprise](https://dify.ai/dify-enterprise) sürümünü inceleyin.
+
+## Topluluk ve destek
+
+[GitHub Discussions](https://github.com/langgenius/dify/discussions) veya [Discord](https://discord.gg/FngNHpbcY7) üzerinden sorularınızı sorun ve uygulamalarınızı paylaşın. Tekrarlanabilen hataları [GitHub Issues](https://github.com/langgenius/dify/issues) üzerinden bildirin.
+
+Sunucu yönetmeden [Dify Cloud](https://cloud.dify.ai) hizmetini deneyin. [Planları karşılaştırın](https://dify.ai/pricing) veya [Cloud destek ekibiyle iletişime geçin](mailto:cloud@dify.ai?subject=%5BGitHub%5DDify%20Cloud%20Support).
+
+[Sürüm notları](https://github.com/langgenius/dify/releases) · [Dify.ai](https://dify.ai) · [Dify Marketplace](https://marketplace.dify.ai)
+
+<p align="center">
+  <a href="https://www.star-history.com/langgenius/dify">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank&amp;theme=dark">
+      <img src="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank" alt="Star History Rank" width="162" align="middle">
+    </picture>
+  </a>
+  <a href="https://discord.gg/FngNHpbcY7"><img src="https://img.shields.io/discord/1082486657678311454?logo=discord&amp;labelColor=%20%235462eb&amp;logoColor=%20%23f5f5f5&amp;color=%20%235462eb" alt="Discord" height="20" align="middle"></a>
+  <a href="https://reddit.com/r/difyai"><img src="https://img.shields.io/reddit/subreddit-subscribers/difyai?style=plastic&amp;logo=reddit&amp;label=r%2Fdifyai&amp;labelColor=white" alt="Reddit" height="20" align="middle"></a>
+  <a href="https://x.com/dify_ai"><img src="https://img.shields.io/twitter/follow/dify_ai?logo=X&amp;color=%20%23f5f5f5" alt="X" height="20" align="middle"></a>
+  <a href="https://www.linkedin.com/company/langgenius/"><img src="https://custom-icon-badges.demolab.com/badge/LinkedIn-0A66C2?logo=linkedin-white&amp;logoColor=fff" alt="LinkedIn" height="20" align="middle"></a>
+</p>
+
 ## Katkıda bulunma
 
 [Katkı kılavuzunu](CONTRIBUTING.md) okuyun ve [ilk katkınız için uygun görevlere](https://github.com/langgenius/dify/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22) göz atın. Çeviri eklemek veya güncellemek için [uluslararasılaştırma kılavuzuna](../../web/i18n/README.md) bakın.
@@ -179,12 +156,6 @@ Hizmetler hazır olduğunda kurulumu tamamlamak için [http://localhost/install]
 <a href="https://github.com/langgenius/dify/graphs/contributors">
   <img alt="Dify'a katkıda bulunanlar" src="https://contrib.rocks/image?repo=langgenius/dify" />
 </a>
-
-## Topluluk ve destek
-
-[GitHub Discussions](https://github.com/langgenius/dify/discussions) veya [Discord](https://discord.gg/FngNHpbcY7) üzerinden sorularınızı sorun ve uygulamalarınızı paylaşın. Tekrarlanabilen hataları [GitHub Issues](https://github.com/langgenius/dify/issues) üzerinden bildirin.
-
-[Sürüm notları](https://github.com/langgenius/dify/releases) · [X](https://x.com/dify_ai) · [LinkedIn](https://www.linkedin.com/company/langgenius/) · [Reddit](https://reddit.com/r/difyai)
 
 ## Güvenlik
 

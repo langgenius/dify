@@ -1,28 +1,15 @@
-[![Dify Cloud आज़माएँ](../../images/GitHub_README_if.png)](https://cloud.dify.ai)
+<h1 align="center">Dify के साथ एआई एजेंट और वर्कफ़्लो बनाएँ</h1>
 
-<h1 align="center">Dify के साथ एआई ऐप बनाएँ</h1>
-
-<p align="center">Dify एआई ऐप बनाने और चलाने के लिए एक ओपन सोर्स प्लेटफ़ॉर्म है। विज़ुअल कैनवस पर मॉडल, अपना डेटा और टूल जोड़ें। फिर ऐप को वेब पर प्रकाशित करें या अपने कोड से चलाएँ।</p>
+<p align="center">Dify एक ओपन सोर्स प्लेटफ़ॉर्म है। इसके विज़ुअल एडिटर में मॉडल, टूल और अपना डेटा जोड़ें। ऐप को वेब पर प्रकाशित करें या API के ज़रिए चलाएँ।</p>
 
 <p align="center">
   <strong><a href="https://cloud.dify.ai">Dify Cloud आज़माएँ</a></strong> ·
-  <strong><a href="#docker-compose-से-अपने-सर्वर-पर-होस्ट-करें">अपने सर्वर पर होस्ट करें</a></strong> ·
-  <a href="https://docs.dify.ai/en/home">दस्तावेज़</a> ·
-  <a href="https://marketplace.dify.ai">Marketplace</a> ·
-  <a href="https://dify.ai">Dify.ai</a>
+  <strong><a href="#docker-compose-से-अपने-सर्वर-पर-होस्ट-करें">Docker से अपने सर्वर पर होस्ट करें</a></strong> ·
+  <a href="https://docs.dify.ai/en/home">दस्तावेज़</a>
 </p>
 
 <p align="center">
-  <a href="https://www.star-history.com/langgenius/dify">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank&amp;theme=dark">
-      <img src="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank" alt="Star History Rank" width="162" align="middle">
-    </picture>
-  </a>
-  <a href="https://discord.gg/FngNHpbcY7"><img src="https://img.shields.io/discord/1082486657678311454?logo=discord&amp;labelColor=%20%235462eb&amp;logoColor=%20%23f5f5f5&amp;color=%20%235462eb" alt="Discord" height="20" align="middle"></a>
-  <a href="https://reddit.com/r/difyai"><img src="https://img.shields.io/reddit/subreddit-subscribers/difyai?style=plastic&amp;logo=reddit&amp;label=r%2Fdifyai&amp;labelColor=white" alt="Reddit" height="20" align="middle"></a>
-  <a href="https://x.com/dify_ai"><img src="https://img.shields.io/twitter/follow/dify_ai?logo=X&amp;color=%20%23f5f5f5" alt="X" height="20" align="middle"></a>
-  <a href="https://www.linkedin.com/company/langgenius/"><img src="https://custom-icon-badges.demolab.com/badge/LinkedIn-0A66C2?logo=linkedin-white&amp;logoColor=fff" alt="LinkedIn" height="20" align="middle"></a>
+  <a href="https://cloud.dify.ai"><img src="../../images/GitHub_README_if.png" alt="Dify Cloud आज़माएँ" width="500"></a>
 </p>
 
 <p align="center">
@@ -36,120 +23,87 @@
     <a href="../ko-KR/README.md">한국어</a> ·
     <a href="../ar-SA/README.md">العربية</a> ·
     <a href="../tr-TR/README.md">Türkçe</a> ·
-    <a href="../vi-VN/README.md">Tiếng Việt</a> ·
+    <a href="../vi-VN/README.md">Tiếng&nbsp;Việt</a><br>
     <a href="../de-DE/README.md">Deutsch</a> ·
     <a href="../it-IT/README.md">Italiano</a> ·
-    <a href="../pt-BR/README.md">Português (Brasil)</a> ·
+    <a href="../pt-BR/README.md">Português&nbsp;(Brasil)</a> ·
     <a href="../sl-SI/README.md">Slovenščina</a> ·
     <a href="../bn-BD/README.md">বাংলা</a> ·
     <strong>हिन्दी</strong> ·
-    <a href="../id-ID/README.md">Bahasa Indonesia</a> ·
-    <a href="../tlh/README.md">tlhIngan Hol</a>
+    <a href="../id-ID/README.md">Bahasa&nbsp;Indonesia</a> ·
+    <a href="../tlh/README.md">tlhIngan&nbsp;Hol</a>
   </sub>
 </p>
 
+## त्वरित शुरुआत
+
+[अपना पहला वर्कफ़्लो बनाएँ](https://docs.dify.ai/en/quick-start)। एक दस्तावेज़ से अलग-अलग सोशल मीडिया प्लेटफ़ॉर्म के लिए पोस्ट तैयार करें। [Dify Cloud](https://cloud.dify.ai) या [अपने सर्वर](#docker-compose-से-अपने-सर्वर-पर-होस्ट-करें) पर ट्यूटोरियल के चरणों का पालन करें।
+
 ## आप क्या बना सकते हैं
 
-<table>
-<tr>
-<td width="50%" valign="middle">
+[वर्कफ़्लो](#वर्कफ़्लो-से-काम-ऑटोमेट-करें) · [एजेंट](#एजेंट-को-टूल-से-जोड़ें) · [नॉलेज बेस और RAG](#अपने-दस्तावेज़ों-के-आधार-पर-सवालों-के-जवाब-दें-rag) · [चैटफ़्लो](#चैट-में-पिछले-संदेशों-का-संदर्भ-बनाए-रखें) · [मॉडल](#मॉडल-और-प्रॉम्प्ट-की-तुलना-करें) · [प्रकाशन और निगरानी](#ऐप-प्रकाशित-करें-और-उसके-प्रदर्शन-पर-नज़र-रखें)
 
-### विज़ुअल वर्कफ़्लो
+### वर्कफ़्लो से काम ऑटोमेट करें
 
-सपोर्ट टिकट से जवाब का मसौदा तैयार करें। अनुरोध की श्रेणी पहचानें और उसे सही शाखा में भेजें। किसी टीम सदस्य के जवाब की समीक्षा करने तक वर्कफ़्लो को रोक दें। आप वर्कफ़्लो को तय समय पर या वेबहुक के ज़रिए शुरू कर सकते हैं।
+सपोर्ट टिकट से जवाब का मसौदा तैयार करें। अनुरोध की श्रेणी पहचानें और उसे सही शाखा में भेजें। किसी टीम सदस्य के जवाब की समीक्षा करने तक वर्कफ़्लो को रोक दें। आप वर्कफ़्लो को तय समय पर या वेबहुक के ज़रिए शुरू कर सकते हैं। [वर्कफ़्लो गाइड](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
 
-[वर्कफ़्लो गाइड](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Workflow@2x.png">
-    <img src="../../web/public/screenshots/light/Workflow@2x.png" alt="वर्कफ़्लो एडिटर में नोड चुनने की सूची और टेस्ट रन का विवरण" width="100%">
+    <img src="../../web/public/screenshots/light/Workflow@2x.png" alt="वर्कफ़्लो एडिटर में नोड चुनने की सूची और टेस्ट रन का विवरण" width="520">
   </picture>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+</p>
 
-### एजेंट और टूल
+### एजेंट को टूल से जोड़ें
 
-एजेंट को कोई काम सौंपें, जैसे यात्रा के अलग-अलग विकल्पों की तुलना करके रिपोर्ट सेव करना। एजेंट से स्किल, MCP सर्वर या अपने API जोड़ें। एजेंट अपने सैंडबॉक्स में कमांड चला सकता है और फ़ाइलों पर काम कर सकता है। इसे चैट ऐप के रूप में या वर्कफ़्लो के किसी चरण में इस्तेमाल करें।
+एजेंट को कोई काम सौंपें, जैसे यात्रा के अलग-अलग विकल्पों की तुलना करके रिपोर्ट सेव करना। एजेंट से स्किल, MCP सर्वर या अपने API जोड़ें। एजेंट अपने सैंडबॉक्स में कमांड चला सकता है और फ़ाइलों पर काम कर सकता है। इसे चैट ऐप के रूप में या वर्कफ़्लो के किसी चरण में इस्तेमाल करें। [Dify Agent](https://docs.dify.ai/en/self-host/use-dify/build/new-agent/overview) · [Dify Marketplace](https://marketplace.dify.ai/?category=tool)
 
-[Dify Agent](https://docs.dify.ai/en/self-host/use-dify/build/new-agent/overview) · [Dify Marketplace](https://marketplace.dify.ai/?category=tool)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Agent@2x.png">
-    <img src="../../web/public/screenshots/light/Agent@2x.png" alt="एजेंट एडिटर में टूल की सूची और चैट का प्रीव्यू" width="100%">
+    <img src="../../web/public/screenshots/light/Agent@2x.png" alt="एजेंट एडिटर में टूल की सूची और चैट का प्रीव्यू" width="520">
   </picture>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+</p>
 
-### नॉलेज बेस और जानकारी की खोज (RAG)
+### अपने दस्तावेज़ों के आधार पर सवालों के जवाब दें (RAG)
 
-ऐसा हेल्प डेस्क असिस्टेंट बनाएँ जो आपकी नियमावलियों से जानकारी लेकर जवाब दे। फ़ाइलें या वेब पेज इंपोर्ट करें, उन्हें हिस्सों में बाँटने और इंडेक्स करने का तरीका चुनें और जाँचें कि किसी सवाल पर कौन-से अंश मिलते हैं।
+ऐसा हेल्प डेस्क असिस्टेंट बनाएँ जो आपकी नियमावलियों से जानकारी लेकर जवाब दे। फ़ाइलें या वेब पेज इंपोर्ट करें, उन्हें हिस्सों में बाँटने और इंडेक्स करने का तरीका चुनें और जाँचें कि किसी सवाल पर कौन-से अंश मिलते हैं। [नॉलेज बेस गाइड](https://docs.dify.ai/en/self-host/use-dify/knowledge/knowledge-pipeline/readme)
 
-[नॉलेज बेस गाइड](https://docs.dify.ai/en/self-host/use-dify/knowledge/knowledge-pipeline/readme)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Pipeline@2x.png">
-    <img src="../../web/public/screenshots/light/Pipeline@2x.png" alt="नॉलेज पाइपलाइन में फ़ाइलों और वेब पेजों से टेक्स्ट निकालने और उसे हिस्सों में बाँटने के चरण" width="100%">
+    <img src="../../web/public/screenshots/light/Pipeline@2x.png" alt="नॉलेज पाइपलाइन में फ़ाइलों और वेब पेजों से टेक्स्ट निकालने और उसे हिस्सों में बाँटने के चरण" width="520">
   </picture>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+</p>
 
-### चैट ऐप
+### चैट में पिछले संदेशों का संदर्भ बनाए रखें
 
-ऐसा चैटफ़्लो बनाएँ जो पिछले संदेश याद रखे। ग्राहक अपने ऑर्डर के बारे में सवाल पूछने के बाद बिना ऑर्डर नंबर दोहराए पूछ सकता है, “यह कब पहुँचेगा?”
+ऐसा चैटफ़्लो बनाएँ जो पिछले संदेश याद रखे। ग्राहक अपने ऑर्डर के बारे में सवाल पूछने के बाद बिना ऑर्डर नंबर दोहराए पूछ सकता है, “यह कब पहुँचेगा?” [चैटफ़्लो गाइड](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
 
-[चैटफ़्लो गाइड](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Chatflow@2x.png">
-    <img src="../../web/public/screenshots/light/Chatflow@2x.png" alt="चैटफ़्लो कैनवस पर बातचीत का लाइव प्रीव्यू" width="100%">
+    <img src="../../web/public/screenshots/light/Chatflow@2x.png" alt="चैटफ़्लो कैनवस पर बातचीत का लाइव प्रीव्यू" width="520">
   </picture>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+</p>
 
-### मॉडल और प्रॉम्प्ट
+### मॉडल और प्रॉम्प्ट की तुलना करें
 
-अलग-अलग मॉडल पर अनुवाद के लिए एक ही प्रॉम्प्ट आज़माएँ। मूल टेक्स्ट और अनुवाद की भाषा के लिए वेरिएबल इस्तेमाल करें। फिर अपने या किसी सेवा प्रदाता के सर्वर पर होस्ट किए गए मॉडल के नतीजों की तुलना करें।
+अलग-अलग मॉडल पर अनुवाद के लिए एक ही प्रॉम्प्ट आज़माएँ। मूल टेक्स्ट और अनुवाद की भाषा के लिए वेरिएबल इस्तेमाल करें। फिर अपने या किसी सेवा प्रदाता के सर्वर पर होस्ट किए गए मॉडल के नतीजों की तुलना करें। [मॉडल प्रदाता](https://docs.dify.ai/en/self-host/use-dify/workspace/model-providers)
 
-[मॉडल प्रदाता](https://docs.dify.ai/en/self-host/use-dify/workspace/model-providers)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/TextGenerator@2x.png">
-    <img src="../../web/public/screenshots/light/TextGenerator@2x.png" alt="प्रॉम्प्ट एडिटर में वेरिएबल और अनुवाद का प्रीव्यू" width="100%">
+    <img src="../../web/public/screenshots/light/TextGenerator@2x.png" alt="प्रॉम्प्ट एडिटर में वेरिएबल और अनुवाद का प्रीव्यू" width="520">
   </picture>
-</td>
-</tr>
-</table>
+</p>
 
-### प्रकाशन और निगरानी
+### ऐप प्रकाशित करें और उसके प्रदर्शन पर नज़र रखें
 
 - वेब ऐप प्रकाशित करें, अपनी साइट पर चैटबॉट एम्बेड करें या [API](https://docs.dify.ai/en/api-reference/guides/workflow) के ज़रिए वर्कफ़्लो चलाएँ।
 - पता लगाने के लिए कि कौन-से चरण ज़्यादा समय ले रहे हैं, रन लॉग, जवाब मिलने में लगने वाला समय और टोकन का इस्तेमाल देखें। अनुरोधों को ट्रेस करने के लिए [Opik](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-opik), [Langfuse](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-langfuse) या [Arize Phoenix](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-phoenix) का इस्तेमाल करें।
 
-## त्वरित शुरुआत
-
-सर्वर सँभाले बिना [Dify Cloud](https://cloud.dify.ai) आज़माएँ। [प्लान की तुलना करें](https://dify.ai/pricing) या [क्लाउड सपोर्ट टीम से संपर्क करें](mailto:cloud@dify.ai?subject=%5BGitHub%5DDify%20Cloud%20Support)।
-
-Docker Compose की मदद से अपने इन्फ़्रास्ट्रक्चर पर Dify Community Edition चलाएँ। सिंगल साइन-ऑन (SSO), भूमिका के आधार पर ऐक्सेस और समर्पित सहायता के लिए [Dify Enterprise](https://dify.ai/dify-enterprise) देखें।
-
-### Docker Compose से अपने सर्वर पर होस्ट करें
+## Docker Compose से अपने सर्वर पर होस्ट करें
 
 आपको कम से कम 2 CPU कोर और 4 GiB RAM की ज़रूरत होगी। [Docker](https://docs.docker.com/get-docker/) डेमन चालू रखें और Docker Compose v2.35.0 या इसके बाद का संस्करण और OpenSSL इंस्टॉल करें।
 
@@ -172,6 +126,29 @@ docker compose ps --all
 
 [Docker कॉन्फ़िगरेशन](../../docker/README.md#configure-dify) · [समस्या निवारण](../../docker/README.md#troubleshoot-setup-and-configuration) · [उन्नत सेटअप](ADVANCED_SETUP.md) · [सोर्स कोड से चलाएँ](https://docs.dify.ai/en/self-host/deploy/advanced-deployments/local-source-code)
 
+Docker Compose की मदद से अपने इन्फ़्रास्ट्रक्चर पर Dify Community Edition चलाएँ। सिंगल साइन-ऑन (SSO), भूमिका के आधार पर ऐक्सेस और समर्पित सहायता के लिए [Dify Enterprise](https://dify.ai/dify-enterprise) देखें।
+
+## समुदाय और सहायता
+
+[GitHub Discussions](https://github.com/langgenius/dify/discussions) या [Discord](https://discord.gg/FngNHpbcY7) पर सवाल पूछें और अपने ऐप साझा करें। जिन बग को आप दोबारा उत्पन्न कर सकते हैं, उनकी रिपोर्ट [GitHub Issues](https://github.com/langgenius/dify/issues) पर करें।
+
+सर्वर सँभाले बिना [Dify Cloud](https://cloud.dify.ai) आज़माएँ। [प्लान की तुलना करें](https://dify.ai/pricing) या [क्लाउड सपोर्ट टीम से संपर्क करें](mailto:cloud@dify.ai?subject=%5BGitHub%5DDify%20Cloud%20Support)।
+
+[रिलीज़ नोट्स](https://github.com/langgenius/dify/releases) · [Dify.ai](https://dify.ai) · [Dify Marketplace](https://marketplace.dify.ai)
+
+<p align="center">
+  <a href="https://www.star-history.com/langgenius/dify">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank&amp;theme=dark">
+      <img src="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank" alt="Star History Rank" width="162" align="middle">
+    </picture>
+  </a>
+  <a href="https://discord.gg/FngNHpbcY7"><img src="https://img.shields.io/discord/1082486657678311454?logo=discord&amp;labelColor=%20%235462eb&amp;logoColor=%20%23f5f5f5&amp;color=%20%235462eb" alt="Discord" height="20" align="middle"></a>
+  <a href="https://reddit.com/r/difyai"><img src="https://img.shields.io/reddit/subreddit-subscribers/difyai?style=plastic&amp;logo=reddit&amp;label=r%2Fdifyai&amp;labelColor=white" alt="Reddit" height="20" align="middle"></a>
+  <a href="https://x.com/dify_ai"><img src="https://img.shields.io/twitter/follow/dify_ai?logo=X&amp;color=%20%23f5f5f5" alt="X" height="20" align="middle"></a>
+  <a href="https://www.linkedin.com/company/langgenius/"><img src="https://custom-icon-badges.demolab.com/badge/LinkedIn-0A66C2?logo=linkedin-white&amp;logoColor=fff" alt="LinkedIn" height="20" align="middle"></a>
+</p>
+
 ## योगदान
 
 [योगदान गाइड](CONTRIBUTING.md) पढ़ें और [नए योगदानकर्ताओं के लिए उपयुक्त इश्यू](https://github.com/langgenius/dify/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22) देखें। अनुवाद जोड़ने या अपडेट करने के लिए [अंतर्राष्ट्रीयकरण गाइड](../../web/i18n/README.md) देखें।
@@ -179,12 +156,6 @@ docker compose ps --all
 <a href="https://github.com/langgenius/dify/graphs/contributors">
   <img alt="Dify के योगदानकर्ता" src="https://contrib.rocks/image?repo=langgenius/dify" />
 </a>
-
-## समुदाय और सहायता
-
-[GitHub Discussions](https://github.com/langgenius/dify/discussions) या [Discord](https://discord.gg/FngNHpbcY7) पर सवाल पूछें और अपने ऐप साझा करें। जिन बग को आप दोबारा उत्पन्न कर सकते हैं, उनकी रिपोर्ट [GitHub Issues](https://github.com/langgenius/dify/issues) पर करें।
-
-[रिलीज़ नोट्स](https://github.com/langgenius/dify/releases) · [X](https://x.com/dify_ai) · [LinkedIn](https://www.linkedin.com/company/langgenius/) · [Reddit](https://reddit.com/r/difyai)
 
 ## सुरक्षा
 

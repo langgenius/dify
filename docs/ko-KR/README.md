@@ -1,28 +1,15 @@
-[![Dify Cloud 사용해 보기](../../images/GitHub_README_if.png)](https://cloud.dify.ai)
+<h1 align="center">Dify로 AI 에이전트와 워크플로우 만들기</h1>
 
-<h1 align="center">Dify로 AI 앱 만들기</h1>
-
-<p align="center">Dify는 AI 앱을 개발하고 운영하는 오픈 소스 플랫폼입니다. 캔버스에서 모델과 보유한 데이터, 도구를 연결한 뒤 웹 앱으로 배포하거나 코드에서 호출할 수 있습니다.</p>
+<p align="center">Dify는 시각적 편집기에서 모델과 도구, 보유한 데이터를 연결하는 오픈 소스 플랫폼입니다. 완성한 앱을 웹에 배포하거나 API로 호출할 수 있습니다.</p>
 
 <p align="center">
   <strong><a href="https://cloud.dify.ai">Dify Cloud 사용해 보기</a></strong> ·
-  <strong><a href="#docker-compose로-직접-호스팅하기">셀프 호스팅</a></strong> ·
-  <a href="https://docs.dify.ai/en/home">문서</a> ·
-  <a href="https://marketplace.dify.ai">Marketplace</a> ·
-  <a href="https://dify.ai">Dify.ai</a>
+  <strong><a href="#docker-compose로-직접-호스팅하기">Docker로 직접 호스팅하기</a></strong> ·
+  <a href="https://docs.dify.ai/en/home">문서</a>
 </p>
 
 <p align="center">
-  <a href="https://www.star-history.com/langgenius/dify">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank&amp;theme=dark">
-      <img src="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank" alt="Star History Rank" width="162" align="middle">
-    </picture>
-  </a>
-  <a href="https://discord.gg/FngNHpbcY7"><img src="https://img.shields.io/discord/1082486657678311454?logo=discord&amp;labelColor=%20%235462eb&amp;logoColor=%20%23f5f5f5&amp;color=%20%235462eb" alt="Discord" height="20" align="middle"></a>
-  <a href="https://reddit.com/r/difyai"><img src="https://img.shields.io/reddit/subreddit-subscribers/difyai?style=plastic&amp;logo=reddit&amp;label=r%2Fdifyai&amp;labelColor=white" alt="Reddit" height="20" align="middle"></a>
-  <a href="https://x.com/dify_ai"><img src="https://img.shields.io/twitter/follow/dify_ai?logo=X&amp;color=%20%23f5f5f5" alt="X" height="20" align="middle"></a>
-  <a href="https://www.linkedin.com/company/langgenius/"><img src="https://custom-icon-badges.demolab.com/badge/LinkedIn-0A66C2?logo=linkedin-white&amp;logoColor=fff" alt="LinkedIn" height="20" align="middle"></a>
+  <a href="https://cloud.dify.ai"><img src="../../images/GitHub_README_if.png" alt="Dify Cloud 사용해 보기" width="500"></a>
 </p>
 
 <p align="center">
@@ -36,120 +23,87 @@
     <strong>한국어</strong> ·
     <a href="../ar-SA/README.md">العربية</a> ·
     <a href="../tr-TR/README.md">Türkçe</a> ·
-    <a href="../vi-VN/README.md">Tiếng Việt</a> ·
+    <a href="../vi-VN/README.md">Tiếng&nbsp;Việt</a><br>
     <a href="../de-DE/README.md">Deutsch</a> ·
     <a href="../it-IT/README.md">Italiano</a> ·
-    <a href="../pt-BR/README.md">Português (Brasil)</a> ·
+    <a href="../pt-BR/README.md">Português&nbsp;(Brasil)</a> ·
     <a href="../sl-SI/README.md">Slovenščina</a> ·
     <a href="../bn-BD/README.md">বাংলা</a> ·
     <a href="../hi-IN/README.md">हिन्दी</a> ·
-    <a href="../id-ID/README.md">Bahasa Indonesia</a> ·
-    <a href="../tlh/README.md">tlhIngan Hol</a>
+    <a href="../id-ID/README.md">Bahasa&nbsp;Indonesia</a> ·
+    <a href="../tlh/README.md">tlhIngan&nbsp;Hol</a>
   </sub>
 </p>
 
+## 빠른 시작
+
+[첫 워크플로우를 만들어](https://docs.dify.ai/en/quick-start) 문서 하나를 여러 소셜 미디어에 맞는 게시물로 바꿔 보세요. [Dify Cloud](https://cloud.dify.ai) 또는 [자체 서버](#docker-compose로-직접-호스팅하기)에서 튜토리얼을 따라 할 수 있습니다.
+
 ## Dify로 만들 수 있는 것
 
-<table>
-<tr>
-<td width="50%" valign="middle">
+[워크플로우](#워크플로우로-작업-자동화하기) · [에이전트](#에이전트에-도구-연결하기) · [지식 베이스와 RAG](#문서를-바탕으로-질문에-답하기rag) · [챗플로우](#대화-맥락-유지하기) · [모델](#모델과-프롬프트-비교하기) · [배포와 모니터링](#앱-배포-및-모니터링하기)
 
-### 시각적 워크플로우
+### 워크플로우로 작업 자동화하기
 
-고객 문의를 분류하고 유형에 따라 처리 경로를 나눠 답변 초안을 작성하세요. 담당자가 답변을 검토할 때까지 워크플로우를 일시 중지할 수 있습니다. 정해진 일정에 맞춰 실행하거나 웹훅으로 시작할 수도 있습니다.
+고객 문의를 분류하고 유형에 따라 처리 경로를 나눠 답변 초안을 작성하세요. 담당자가 답변을 검토할 때까지 워크플로우를 일시 중지할 수 있습니다. 정해진 일정에 맞춰 실행하거나 웹훅으로 시작할 수도 있습니다. [워크플로우 가이드](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
 
-[워크플로우 가이드](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Workflow@2x.png">
-    <img src="../../web/public/screenshots/light/Workflow@2x.png" alt="노드 선택 메뉴와 테스트 실행 내역이 표시된 워크플로우 편집기" width="100%">
+    <img src="../../web/public/screenshots/light/Workflow@2x.png" alt="노드 선택 메뉴와 테스트 실행 내역이 표시된 워크플로우 편집기" width="520">
   </picture>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+</p>
 
-### 에이전트와 도구
+### 에이전트에 도구 연결하기
 
-여러 여행 상품을 비교해 보고서로 작성하고 저장하는 일을 에이전트에게 맡겨 보세요. 스킬을 추가하거나 MCP 서버와 자체 API를 연결할 수 있습니다. 에이전트는 샌드박스에서 명령을 실행하고 파일을 다룰 수 있습니다. 에이전트를 채팅 앱으로 배포하거나 워크플로우의 한 단계로 사용할 수 있습니다.
+여러 여행 상품을 비교해 보고서로 작성하고 저장하는 일을 에이전트에게 맡겨 보세요. 스킬을 추가하거나 MCP 서버와 자체 API를 연결할 수 있습니다. 에이전트는 샌드박스에서 명령을 실행하고 파일을 다룰 수 있습니다. 에이전트를 채팅 앱으로 배포하거나 워크플로우의 한 단계로 사용할 수 있습니다. [Dify Agent](https://docs.dify.ai/en/self-host/use-dify/build/new-agent/overview) · [Dify Marketplace](https://marketplace.dify.ai/?category=tool)
 
-[Dify Agent](https://docs.dify.ai/en/self-host/use-dify/build/new-agent/overview) · [Dify Marketplace](https://marketplace.dify.ai/?category=tool)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Agent@2x.png">
-    <img src="../../web/public/screenshots/light/Agent@2x.png" alt="도구 목록과 채팅 미리보기가 표시된 에이전트 편집기" width="100%">
+    <img src="../../web/public/screenshots/light/Agent@2x.png" alt="도구 목록과 채팅 미리보기가 표시된 에이전트 편집기" width="520">
   </picture>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+</p>
 
-### 지식 베이스와 검색 증강 생성(RAG)
+### 문서를 바탕으로 질문에 답하기(RAG)
 
-제품 설명서를 바탕으로 질문에 답하는 고객 지원 도우미를 만들어 보세요. 파일이나 웹 페이지를 가져와 텍스트 분할 방식과 색인 방식을 선택한 뒤, 질문을 입력해 어떤 구절이 검색되는지 확인할 수 있습니다.
+제품 설명서를 바탕으로 질문에 답하는 고객 지원 도우미를 만들어 보세요. 파일이나 웹 페이지를 가져와 텍스트 분할 방식과 색인 방식을 선택한 뒤, 질문을 입력해 어떤 구절이 검색되는지 확인할 수 있습니다. [지식 베이스 가이드](https://docs.dify.ai/en/self-host/use-dify/knowledge/knowledge-pipeline/readme)
 
-[지식 베이스 가이드](https://docs.dify.ai/en/self-host/use-dify/knowledge/knowledge-pipeline/readme)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Pipeline@2x.png">
-    <img src="../../web/public/screenshots/light/Pipeline@2x.png" alt="파일과 웹 페이지에서 텍스트를 추출하고 분할하는 지식 파이프라인" width="100%">
+    <img src="../../web/public/screenshots/light/Pipeline@2x.png" alt="파일과 웹 페이지에서 텍스트를 추출하고 분할하는 지식 파이프라인" width="520">
   </picture>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+</p>
 
-### 대화형 앱
+### 대화 맥락 유지하기
 
-이전 대화 내용을 기억하는 챗플로우를 만들어 보세요. 고객이 주문 내역을 조회한 뒤 주문 번호를 다시 입력하지 않고도 “언제 도착하나요?”라고 이어서 물어볼 수 있습니다.
+이전 대화 내용을 기억하는 챗플로우를 만들어 보세요. 고객이 주문 내역을 조회한 뒤 주문 번호를 다시 입력하지 않고도 “언제 도착하나요?”라고 이어서 물어볼 수 있습니다. [챗플로우 가이드](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
 
-[챗플로우 가이드](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Chatflow@2x.png">
-    <img src="../../web/public/screenshots/light/Chatflow@2x.png" alt="대화를 실시간으로 미리 볼 수 있는 챗플로우 캔버스" width="100%">
+    <img src="../../web/public/screenshots/light/Chatflow@2x.png" alt="대화를 실시간으로 미리 볼 수 있는 챗플로우 캔버스" width="520">
   </picture>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+</p>
 
-### 모델과 프롬프트
+### 모델과 프롬프트 비교하기
 
-여러 모델에 같은 번역 프롬프트를 사용해 보세요. 원문과 번역할 언어를 변수로 지정하고 외부 서비스에서 제공하는 모델이나 직접 호스팅하는 모델의 번역 결과를 비교할 수 있습니다.
+여러 모델에 같은 번역 프롬프트를 사용해 보세요. 원문과 번역할 언어를 변수로 지정하고 외부 서비스에서 제공하는 모델이나 직접 호스팅하는 모델의 번역 결과를 비교할 수 있습니다. [모델 제공업체](https://docs.dify.ai/en/self-host/use-dify/workspace/model-providers)
 
-[모델 제공업체](https://docs.dify.ai/en/self-host/use-dify/workspace/model-providers)
-
-</td>
-<td width="50%">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/TextGenerator@2x.png">
-    <img src="../../web/public/screenshots/light/TextGenerator@2x.png" alt="변수와 번역 미리보기가 표시된 프롬프트 편집기" width="100%">
+    <img src="../../web/public/screenshots/light/TextGenerator@2x.png" alt="변수와 번역 미리보기가 표시된 프롬프트 편집기" width="520">
   </picture>
-</td>
-</tr>
-</table>
+</p>
 
-### 배포와 모니터링
+### 앱 배포 및 모니터링하기
 
 - 웹 앱을 배포하거나 사이트에 챗봇을 삽입하거나 [API](https://docs.dify.ai/en/api-reference/guides/workflow)로 워크플로우를 호출할 수 있습니다.
 - 실행 로그와 응답 지연 시간, 토큰 사용량을 살펴보고 시간이 오래 걸리는 단계를 찾으세요. [Opik](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-opik), [Langfuse](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-langfuse) 또는 [Arize Phoenix](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-phoenix) 등을 사용해 요청을 추적할 수 있습니다.
 
-## 빠른 시작
-
-[Dify Cloud](https://cloud.dify.ai)에서 서버를 직접 관리할 필요 없이 Dify를 사용해 보세요. [요금제를 비교](https://dify.ai/pricing)하거나 [클라우드 지원팀에 문의](mailto:cloud@dify.ai?subject=%5BGitHub%5DDify%20Cloud%20Support)할 수 있습니다.
-
-Docker Compose로 자체 인프라에서 Dify Community Edition을 실행할 수 있습니다. 싱글 사인온(SSO), 역할 기반 접근 제어, 전담 지원이 필요하다면 [Dify Enterprise](https://dify.ai/dify-enterprise)를 살펴보세요.
-
-### Docker Compose로 직접 호스팅하기
+## Docker Compose로 직접 호스팅하기
 
 CPU 코어 2개 이상과 메모리 4 GiB 이상이 필요합니다. [Docker](https://docs.docker.com/get-docker/) 데몬이 실행 중이고 Docker Compose v2.35.0 이상과 OpenSSL이 설치되어 있는지 확인하세요.
 
@@ -172,6 +126,29 @@ docker compose ps --all
 
 [Docker 설정](../../docker/README.md#configure-dify) · [문제 해결](../../docker/README.md#troubleshoot-setup-and-configuration) · [고급 설정](ADVANCED_SETUP.md) · [소스 코드에서 실행](https://docs.dify.ai/en/self-host/deploy/advanced-deployments/local-source-code)
 
+Docker Compose로 자체 인프라에서 Dify Community Edition을 실행할 수 있습니다. 싱글 사인온(SSO), 역할 기반 접근 제어, 전담 지원이 필요하다면 [Dify Enterprise](https://dify.ai/dify-enterprise)를 살펴보세요.
+
+## 커뮤니티 및 지원
+
+[GitHub Discussions](https://github.com/langgenius/dify/discussions)나 [Discord](https://discord.gg/FngNHpbcY7)에서 질문하고 직접 만든 앱을 공유하세요. 재현 가능한 버그는 [GitHub Issues](https://github.com/langgenius/dify/issues)에 신고해 주세요.
+
+[Dify Cloud](https://cloud.dify.ai)에서 서버를 직접 관리할 필요 없이 Dify를 사용해 보세요. [요금제를 비교](https://dify.ai/pricing)하거나 [클라우드 지원팀에 문의](mailto:cloud@dify.ai?subject=%5BGitHub%5DDify%20Cloud%20Support)할 수 있습니다.
+
+[릴리스 노트](https://github.com/langgenius/dify/releases) · [Dify.ai](https://dify.ai) · [Dify Marketplace](https://marketplace.dify.ai)
+
+<p align="center">
+  <a href="https://www.star-history.com/langgenius/dify">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank&amp;theme=dark">
+      <img src="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank" alt="Star History Rank" width="162" align="middle">
+    </picture>
+  </a>
+  <a href="https://discord.gg/FngNHpbcY7"><img src="https://img.shields.io/discord/1082486657678311454?logo=discord&amp;labelColor=%20%235462eb&amp;logoColor=%20%23f5f5f5&amp;color=%20%235462eb" alt="Discord" height="20" align="middle"></a>
+  <a href="https://reddit.com/r/difyai"><img src="https://img.shields.io/reddit/subreddit-subscribers/difyai?style=plastic&amp;logo=reddit&amp;label=r%2Fdifyai&amp;labelColor=white" alt="Reddit" height="20" align="middle"></a>
+  <a href="https://x.com/dify_ai"><img src="https://img.shields.io/twitter/follow/dify_ai?logo=X&amp;color=%20%23f5f5f5" alt="X" height="20" align="middle"></a>
+  <a href="https://www.linkedin.com/company/langgenius/"><img src="https://custom-icon-badges.demolab.com/badge/LinkedIn-0A66C2?logo=linkedin-white&amp;logoColor=fff" alt="LinkedIn" height="20" align="middle"></a>
+</p>
+
 ## 기여하기
 
 [기여 가이드](CONTRIBUTING.md)를 읽고 [처음 기여하기 좋은 이슈](https://github.com/langgenius/dify/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22)를 살펴보세요. 번역을 추가하거나 수정하려면 [국제화 가이드](../../web/i18n/README.md)를 참고하세요.
@@ -179,12 +156,6 @@ docker compose ps --all
 <a href="https://github.com/langgenius/dify/graphs/contributors">
   <img alt="Dify 기여자" src="https://contrib.rocks/image?repo=langgenius/dify" />
 </a>
-
-## 커뮤니티 및 지원
-
-[GitHub Discussions](https://github.com/langgenius/dify/discussions)나 [Discord](https://discord.gg/FngNHpbcY7)에서 질문하고 직접 만든 앱을 공유하세요. 재현 가능한 버그는 [GitHub Issues](https://github.com/langgenius/dify/issues)에 신고해 주세요.
-
-[릴리스 노트](https://github.com/langgenius/dify/releases) · [X](https://x.com/dify_ai) · [LinkedIn](https://www.linkedin.com/company/langgenius/) · [Reddit](https://reddit.com/r/difyai)
 
 ## 보안
 
