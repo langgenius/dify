@@ -105,6 +105,21 @@ Authorized editors SHALL be able to create, copy, and delete Roster Agents. A co
 - **WHEN** a workspace member without permission to create Agents requests creation
 - **THEN** the system rejects the request without adding a Roster Agent
 
+### Requirement: Report Roster Agent availability in the Agent list
+
+The Agent list SHALL report each visible Agent's own status independently of its backing App and publication state. If a listed App has no resolvable Agent identity, its Agent status SHALL be unknown rather than inferred from the App.
+
+#### Scenario: List a disabled Agent with an available backing App
+
+- **GIVEN** a published, quota-disabled Agent and an active draft Agent whose backing Apps are both available
+- **WHEN** an authorized member lists the Agents
+- **THEN** both remain visible with their respective disabled and active statuses and unchanged publication counts
+
+#### Scenario: Preserve an unresolved list entry
+
+- **WHEN** an existing list entry has no resolvable Agent identity
+- **THEN** the entry remains in the page with an unknown Agent status
+
 ### Requirement: Replace one released Cloud Apps slot
 
 In Cloud, deleting an available ordinary App or native Roster Agent SHALL transfer its slot to the highest-ranked eligible disabled resource, if any. External A2A Agents neither release nor receive slots. Deletion and restoration SHALL succeed or fail together and serialize with plan adjustments. Restoration SHALL preserve permissions, publication, configuration, credentials and edit time.

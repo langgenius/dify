@@ -47,6 +47,17 @@ class AppStatus(StrEnum):
     DISABLED = "disabled"
 
 
+class AgentStatus(StrEnum):
+    """Soft lifecycle state for Agent records."""
+
+    # Available for roster lookup, composer use, and workflow binding.
+    ACTIVE = "active"
+    # A quota-disabled Roster Agent retains its identity, name and slot.
+    DISABLED = "disabled"
+    # Hidden from active roster queries while preserving historical bindings.
+    ARCHIVED = "archived"
+
+
 class IconType(StrEnum):
     """Supported App and Site icon representations."""
 

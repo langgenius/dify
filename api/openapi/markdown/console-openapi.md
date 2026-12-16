@@ -22680,6 +22680,7 @@ default (the config form sends the full desired feature state on save).
 | published_references | [ [AgentAppPublishedReferenceResponse](#agentapppublishedreferenceresponse) ] |  | No |
 | reference_count | integer |  | No |
 | role | string |  | No |
+| status | [AgentStatus](#agentstatus) | Roster Agent status, or null if its identity cannot be resolved. | Yes |
 | tags | [ [Tag](#tag) ] |  | No |
 | updated_at | integer |  | No |
 | updated_by | string |  | No |

@@ -1615,6 +1615,7 @@ describe('consoleQuery agent mutation defaults', () => {
       const queryClient = createQueryClient()
       const agent = {
         ...createAgent(),
+        status: 'active' as const,
         active_config_is_published: isPublished,
         hidden_app_backed: false,
         is_starred: false,
@@ -1623,6 +1624,7 @@ describe('consoleQuery agent mutation defaults', () => {
       }
       const otherAgent = {
         ...createAgent({ id: 'agent-2', name: 'Other Agent' }),
+        status: 'disabled' as const,
         active_config_is_published: false,
         hidden_app_backed: false,
         is_starred: false,

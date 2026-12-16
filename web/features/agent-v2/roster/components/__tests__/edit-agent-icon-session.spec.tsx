@@ -30,6 +30,7 @@ const agent: AgentAppPartial = {
   icon_background: '#F5F3FF',
   icon_url: null,
   permission_keys: [],
+  status: 'active',
 }
 
 it('keeps icon drafts out of form dirty state and submits only the confirmed icon with text edits', async () => {

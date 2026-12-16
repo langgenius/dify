@@ -43,6 +43,7 @@ from tests.unit_tests.controllers.console.agent.test_api_access import Harness
 pytest_plugins = ("tests.unit_tests.controllers.console.agent.test_api_access",)
 
 
+# spec: agent-v2-lifecycle/list-a-disabled-agent-with-an-available-backing-app
 def test_list_paginates_agents_and_counts_published_and_draft_apps(harness: Harness) -> None:
     first_id, first_app = harness.create_agent(published=True)
     with harness.sessions.begin() as session:
@@ -72,7 +73,8 @@ def test_list_paginates_agents_and_counts_published_and_draft_apps(harness: Harn
     assert by_id[first_id]["debug_conversation_id"]
     assert by_id[second_id]["debug_conversation_id"]
     assert "bound_agent_id" not in by_id[first_id]
-    assert "status" not in by_id[first_id]
+    assert by_id[first_id]["status"] == "disabled"
+    assert by_id[second_id]["status"] == "active"
     assert isinstance(by_id[first_id]["permission_keys"], list)
     with harness.sessions() as session:
         mappings = session.scalars(
@@ -700,6 +702,7 @@ def test_list_includes_disabled_published_workflow_references_with_app_status(ha
     response = harness.client.get("/console/api/agent", headers=harness.headers)
     assert response.status_code == HTTPStatus.OK
     [item] = response.get_json()["data"]
+    assert item["status"] == "active"
     assert item["reference_count"] == 2
     assert item["published_reference_count"] == 2
     assert {ref["app_id"]: ref["app_status"] for ref in item["published_references"]} == {
