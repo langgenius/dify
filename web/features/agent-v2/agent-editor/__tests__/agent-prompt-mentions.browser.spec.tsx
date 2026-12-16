@@ -319,10 +319,7 @@ it('warns about a disabled external Agent until it becomes available again', asy
   })
   const chip = editor.getByText(externalAgent.name, { exact: true })
   const disabled = roster.getByText('Disabled', { exact: true })
-  const warning = page.getByText(
-    'This agent is disabled. Enable it before running or publishing.',
-    { exact: true },
-  )
+  const warning = page.getByText('This agent is disabled.', { exact: true })
   await expect.element(disabled).toBeVisible()
   await chip.hover()
   await expect.element(warning).toBeVisible()

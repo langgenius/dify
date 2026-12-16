@@ -466,7 +466,7 @@ export function AgentPromptEditor({
 }: {
   callAgents?: AgentPromptCallAgents & { canReadReferences: boolean }
 } = {}) {
-  const { t } = useTranslation(['agentV2', 'workflowAgent', 'agentRoster'])
+  const { t } = useTranslation(['agentV2', 'workflowAgent'])
   const readOnly = useAgentOrchestrateReadOnly()
   const callAgentCandidates = callAgents?.candidates
   const { data: disabledExternalIds } = useQuery(
@@ -927,7 +927,7 @@ export function AgentPromptEditor({
         )
         if (!candidate) return t(($) => $['agentDetail.configure.prompt.agentNotInCallAgents'])
         if (candidate.kind === 'external' && disabledExternalIds?.includes(token.id))
-          return t(($) => $['external.workflow.disabled'], { ns: 'agentRoster' })
+          return t(($) => $['agentDetail.configure.prompt.agentDisabled'])
         return undefined
       }
 

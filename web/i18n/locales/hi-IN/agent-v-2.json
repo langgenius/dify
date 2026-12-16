@@ -203,6 +203,7 @@
   "agentDetail.configure.preview.sandboxNotice": "Agent Linux सैंडबॉक्स में चलता है.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "Dify Community Edition में, आपके हर Agent आपके Docker के अंदर Linux 7.0.0-10060-aws सैंडबॉक्स वातावरण में चलता है. Build Chats के ज़रिए वातावरण में किए गए आपके बदलाव स्थायी रहते हैं.",
   "agentDetail.configure.preview.unconfiguredNotice": "यह एजेंट अभी सेट अप नहीं किया गया है, इसलिए जवाब सीधे मॉडल से आते हैं।",
+  "agentDetail.configure.prompt.agentDisabled": "यह एजेंट अक्षम है।",
   "agentDetail.configure.prompt.agentNotInCallAgents": "यह एजेंट अब “एजेंट कॉल करें” सेक्शन में नहीं है।",
   "agentDetail.configure.prompt.copied": "प्रॉम्प्ट कॉपी हो गया",
   "agentDetail.configure.prompt.copy": "प्रॉम्प्ट कॉपी करें",

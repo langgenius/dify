@@ -203,6 +203,7 @@
   "agentDetail.configure.preview.sandboxNotice": "Agent працює в пісочниці Linux.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "У Dify Community Edition кожен ваш Agent працює в середовищі пісочниці Linux 7.0.0-10060-aws у вашому Docker. Зміни середовища через Build Chats зберігаються.",
   "agentDetail.configure.preview.unconfiguredNotice": "Цей агент ще не налаштований, тому відповіді надходять безпосередньо від моделі.",
+  "agentDetail.configure.prompt.agentDisabled": "Цього агента вимкнено.",
   "agentDetail.configure.prompt.agentNotInCallAgents": "Цього агента більше немає в розділі «Виклик агентів».",
   "agentDetail.configure.prompt.copied": "Промпт скопійовано",
   "agentDetail.configure.prompt.copy": "Скопіювати промпт",
