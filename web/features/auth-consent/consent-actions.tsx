@@ -25,13 +25,7 @@ export function ConsentActions({ allowLabel, onAllow, onCancel, pending, allowDi
       >
         {allowLabel}
       </Button>
-      <Button
-        variant="secondary"
-        size="lg"
-        className="w-full"
-        loading={pending}
-        onClick={onCancel}
-      >
+      <Button variant="secondary" size="lg" className="w-full" loading={pending} onClick={onCancel}>
         {t(($) => $['operation.cancel'])}
       </Button>
     </div>
