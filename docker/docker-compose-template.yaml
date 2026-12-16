@@ -1064,11 +1064,11 @@ services:
     restart: always
     environment:
       - VB_DBCOMPATIBILITY=PG
-      - VB_DB=dify
-      - VB_USERNAME=dify
-      - VB_PASSWORD=Difyai123456
+      - VB_DB=${VASTBASE_DATABASE:-dify}
+      - VB_USERNAME=${VASTBASE_USER:-dify}
+      - VB_PASSWORD=${VASTBASE_PASSWORD:-Difyai123456}
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - ./vastbase/lic:/home/vastbase/vastbase/lic
       - ./vastbase/data:/home/vastbase/data
@@ -1364,7 +1364,7 @@ services:
       - elasticsearch
     restart: always
     environment:
-      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: d1a66dfd-c4d3-4a0a-8290-2abcb83ab3aa
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY:-d1a66dfd-c4d3-4a0a-8290-2abcb83ab3aa}
       NO_PROXY: localhost,127.0.0.1,elasticsearch,kibana
       XPACK_SECURITY_ENABLED: "true"
       XPACK_SECURITY_ENROLLMENT_ENABLED: "false"
