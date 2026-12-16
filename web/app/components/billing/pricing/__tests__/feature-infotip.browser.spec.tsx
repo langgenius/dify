@@ -56,7 +56,7 @@ it('reanchors a pinned explanation to a hovered feature in the same or another p
   for (const [label, explanation] of [
     ['200 AI credits total (basic models)', billing['pricing.credits.basic']],
     [
-      '5,000 AI credits/month (basic and selected advanced models)',
+      '5,000 AI credits / month (basic and selected advanced models)',
       billing['pricing.credits.advanced'],
     ],
   ] as const) {
