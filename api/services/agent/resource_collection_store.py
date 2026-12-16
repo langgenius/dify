@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from typing import NamedTuple, Protocol
 
 
@@ -11,6 +12,16 @@ class AgentResourceCollectionError(RuntimeError):
 
 class AgentDeletionInvariantError(AgentResourceCollectionError):
     """A stored Agent fails archived aggregate purge checks."""
+
+
+@dataclass(frozen=True, slots=True)
+class AgentBuildCollectionIntent:
+    """Identify one immutable dispatch claim and its optional retained error."""
+
+    tenant_id: str
+    binding_id: str
+    attempt_count: int
+    last_error: str | None = None
 
 
 class RetiredBindingReference(NamedTuple):
@@ -72,6 +83,42 @@ class AgentResourceCollectionStore(Protocol):
 
     def get_retired_home_snapshot_ref(self, *, tenant_id: str, home_snapshot_id: str) -> str | None:
         """Read an owned retired snapshot's backend reference, or return None if unavailable."""
+        ...
+
+    def get_build_collection_attempt(self, *, tenant_id: str, binding_id: str) -> int | None:
+        """Read the Build cleanup claim generation before backend I/O, or None for legacy cleanup."""
+        ...
+
+    def get_build_collection_attempts(self, *, tenant_id: str, binding_ids: Iterable[str]) -> dict[str, int | None]:
+        """Read Build cleanup claim generations for all requested bindings in one snapshot."""
+        ...
+
+    def settle_build_collection_attempt(self, *, tenant_id: str, binding_id: str) -> None:
+        """Settle the current Build cleanup claim for an already-removed retired binding."""
+        ...
+
+    def pending_binding_ids(self, *, tenant_id: str, binding_ids: set[str]) -> set[str]:
+        """Return the persisted Build subset without changing dispatch state."""
+        ...
+
+    def claim_next(
+        self,
+        *,
+        tenant_id: str | None = None,
+        binding_id: str | None = None,
+        excluded_binding_ids: set[str] | None = None,
+        retry_interval_seconds: float = 300.0,
+        max_attempts: int = 100,
+    ) -> AgentBuildCollectionIntent | None:
+        """Commit at most one monotonic claim for the next eligible intent."""
+        ...
+
+    def record_error(self, *, intent: AgentBuildCollectionIntent, error_type: str) -> None:
+        """Record only an exception type on the matching claim generation."""
+        ...
+
+    def exhausted(self, *, max_attempts: int) -> list[AgentBuildCollectionIntent]:
+        """Return up to 100 retained exhausted intents for operator review."""
         ...
 
     def delete_retired_binding(

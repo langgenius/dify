@@ -6,12 +6,13 @@ from datetime import timedelta
 from pathlib import Path
 from threading import Barrier
 from types import SimpleNamespace
+from typing import override
 from uuid import uuid4
 
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import Connection, Engine, create_engine, event, inspect, select
+from sqlalchemy import Connection, Engine, create_engine, delete, event, inspect, select
 from sqlalchemy.orm import Session
 from typing_extensions import TypedDict
 
@@ -26,9 +27,14 @@ from models.agent import (
     AgentWorkspaceBinding,
 )
 from repositories.agent.agent_app_repository import AgentAppRepository
-from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.agent.agent_workspace_repository import (
+    AgentResourceCollectionRepository,
+    AgentWorkspaceRepository,
+)
 from repositories.agent_build_collection_repository import AgentBuildCollectionRepository
 from services.agent.build_session_store import AgentBuildApplyChangedError
+from services.agent.resource_collection_service import AgentResourceCollectionService
+from services.agent.resource_collection_store import RetiredBindingReference
 from services.evaluation_service import EvaluationService
 from tasks.collect_agent_resources_task import (
     collect_agent_resources,
@@ -39,6 +45,7 @@ from tests.unit_tests.controllers.console.agent.test_agent_build_session import 
     BuildState,
     _collection_service,
     _RecordingBackendClient,
+    _RecordingCleanupBackend,
     observe_collection_publication,
 )
 from tests.unit_tests.controllers.console.agent.test_api_access import Harness
@@ -65,6 +72,84 @@ def _retire_and_stage(harness: Harness, build_state: BuildState) -> None:
             tenant_id=harness.tenant_id,
             binding_id=build_state.binding_id,
         )
+
+
+@pytest.fixture
+def collection_services(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Expose the real collection service through the task's application-services seam."""
+    service = _collection_service(harness.sessions, _RecordingBackendClient())
+    monkeypatch.setattr(
+        "extensions.ext_application_services.application_services",
+        lambda: SimpleNamespace(agent_resource_collection=service),
+    )
+
+
+class _VanishingWorkspaceStore(AgentResourceCollectionRepository):
+    """Simulate a concurrent collector removing the parent workspace after binding lookup."""
+
+    @override
+    def get_retired_binding_reference(self, *, tenant_id: str, binding_id: str) -> RetiredBindingReference | None:
+        binding = super().get_retired_binding_reference(tenant_id=tenant_id, binding_id=binding_id)
+        if binding is not None and binding.retired_workspace_id is not None:
+            with self._sessions.begin() as session:
+                session.execute(delete(AgentWorkspaceBinding).where(AgentWorkspaceBinding.id == binding_id))
+                session.execute(delete(AgentWorkspace).where(AgentWorkspace.id == binding.retired_workspace_id))
+        return binding
+
+
+def test_collection_service_delegates_build_claims(harness: Harness, build_state: BuildState) -> None:
+    _retire_and_stage(harness, build_state)
+    service = _collection_service(harness.sessions, _RecordingBackendClient())
+    assert service.pending_binding_ids(tenant_id=harness.tenant_id, binding_ids=set()) == set()
+    assert service.pending_binding_ids(
+        tenant_id=harness.tenant_id, binding_ids={build_state.binding_id, "missing"}
+    ) == {build_state.binding_id}
+    intent = service.claim_next(
+        tenant_id=harness.tenant_id,
+        binding_id=build_state.binding_id,
+        retry_interval_seconds=0.0,
+        max_attempts=2,
+    )
+    assert intent is not None
+    assert (intent.binding_id, intent.attempt_count) == (build_state.binding_id, 1)
+    assert service.exhausted(max_attempts=2) == []
+    service.record_error(intent=intent, error_type="RuntimeError")
+    assert [(item.binding_id, item.last_error) for item in service.exhausted(max_attempts=1)] == [
+        (build_state.binding_id, "RuntimeError")
+    ]
+
+
+def test_current_attempts_handles_empty_and_duplicate_binding_ids(harness: Harness, build_state: BuildState) -> None:
+    _retire_and_stage(harness, build_state)
+    repository = AgentBuildCollectionRepository(harness.sessions)
+    with harness.sessions() as session:
+        assert repository.current_attempts(session=session, tenant_id=harness.tenant_id, binding_ids=[]) == {}
+        attempts = repository.current_attempts(
+            session=session,
+            tenant_id=harness.tenant_id,
+            binding_ids=[build_state.binding_id, build_state.binding_id, "missing"],
+        )
+    assert attempts == {build_state.binding_id: 0, "missing": None}
+
+
+def test_collection_settles_attempt_when_retired_workspace_vanishes(harness: Harness, build_state: BuildState) -> None:
+    """A binding read before its workspace is deleted must not leave a claimed intent behind."""
+    _retire_and_stage(harness, build_state)
+    repository = AgentBuildCollectionRepository(harness.sessions)
+    claimed = repository.claim_next(retry_interval_seconds=0.0)
+    assert claimed is not None
+    assert claimed.attempt_count == 1
+    service = AgentResourceCollectionService(
+        store=_VanishingWorkspaceStore(session_factory=harness.sessions),
+        backend=_RecordingCleanupBackend(_RecordingBackendClient()),
+    )
+
+    service.collect_retired_binding(tenant_id=harness.tenant_id, binding_id=build_state.binding_id)
+
+    with harness.sessions() as session:
+        assert session.get(AgentWorkspaceBinding, build_state.binding_id) is None
+        assert session.get(AgentWorkspace, build_state.workspace_id) is None
+        assert session.scalar(select(AgentBuildCollectionRequest)) is None
 
 
 def test_claim_cas_and_attempt_limit_keep_the_pending_row(
@@ -221,7 +306,7 @@ def test_slow_cleanup_does_not_settle_a_newer_attempt(
         assert session.scalar(select(AgentBuildCollectionRequest)) is None
 
 
-@pytest.mark.usefixtures("memory_broker")
+@pytest.mark.usefixtures("memory_broker", "collection_services")
 def test_reconcile_dispatches_each_pending_binding_once_per_batch(harness: Harness) -> None:
     """A zero-delay batch publishes two pending bindings once each."""
     binding_ids = {str(uuid4()), str(uuid4())}
@@ -267,6 +352,7 @@ def test_invalid_retry_bounds_and_empty_pending_are_explicit(harness: Harness) -
         reconcile_agent_build_collections(batch_size=101)
 
 
+@pytest.mark.usefixtures("collection_services")
 def test_reconcile_retains_failed_and_exhausted_attempts(
     harness: Harness, build_state: BuildState, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -303,6 +389,7 @@ def test_reconcile_retains_failed_and_exhausted_attempts(
         )
 
 
+@pytest.mark.usefixtures("collection_services")
 def test_enqueue_does_not_bypass_an_exhausted_build_claim(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
     binding_id = str(uuid4())
     with harness.sessions.begin() as session:
@@ -424,7 +511,7 @@ def test_collection_request_migration_upgrade_and_downgrade(tmp_path: Path) -> N
     table = "agent_build_collection_requests"
     with engine.begin() as connection, Operations.context(MigrationContext.configure(connection)) as op:
         module = runpy.run_path(str(migration), {"op": op})
-        assert module["down_revision"] == "6b1d2f4e8a90"
+        assert module["down_revision"] == "b7e4c9a21f58"
         module["upgrade"]()
         assert inspect(connection).has_table(table)
         indexes = inspect(connection).get_indexes(table)

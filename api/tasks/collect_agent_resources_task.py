@@ -13,13 +13,17 @@ from collections.abc import Iterable
 
 from celery import shared_task
 
-from core.db.session_factory import session_factory
-from repositories.agent_build_collection_repository import (
-    AgentBuildCollectionIntent,
-    AgentBuildCollectionRepository,
-)
+from services.agent.resource_collection_service import AgentResourceCollectionService
+from services.agent.resource_collection_store import AgentBuildCollectionIntent
 
 logger = logging.getLogger(__name__)
+
+
+def _collection_service() -> AgentResourceCollectionService:
+    # The application services and Agent retirement services import this module's enqueue function.
+    from extensions.ext_application_services import application_services
+
+    return application_services().agent_resource_collection
 
 
 @shared_task(
@@ -46,10 +50,7 @@ def collect_agent_resources(
     The task stops retrying after five attempts beyond the initial delivery.
     """
 
-    # The application services and Agent retirement services import this module's enqueue function.
-    from extensions.ext_application_services import application_services
-
-    application_services().agent_resource_collection.collect_batch(
+    _collection_service().collect_batch(
         tenant_id=tenant_id,
         binding_ids=binding_ids,
         workspace_ids=workspace_ids,
@@ -63,6 +64,7 @@ def _publish_collection(
     tenant_id: str,
     payload: dict[str, list[str]],
     build_intents: Iterable[AgentBuildCollectionIntent],
+    collection: AgentResourceCollectionService | None = None,
 ) -> None:
     """Publish one batch while retaining every claimed Build intent on failure.
 
@@ -77,9 +79,10 @@ def _publish_collection(
         message = "Failed to enqueue retired Agent resource collection"
         extra: dict[str, object] = {"tenant_id": tenant_id, **payload}
         if intents:
-            attempts = AgentBuildCollectionRepository(session_factory.get_session_maker())
+            if collection is None:
+                raise RuntimeError("Build collection attempts require the application service") from exc
             for intent in intents:
-                attempts.record_error(intent=intent, error_type=type(exc).__name__)
+                collection.record_error(intent=intent, error_type=type(exc).__name__)
             message = "Failed to publish Build collection attempt"
             extra["build_attempt_counts"] = [intent.attempt_count for intent in intents]
         logger.exception(message, extra=extra)
@@ -103,13 +106,13 @@ def reconcile_agent_build_collections(
     """
     if not 1 <= batch_size <= 100:
         raise ValueError("collection batch size must be between 1 and 100")
-    repository = AgentBuildCollectionRepository(session_factory.get_session_maker())
+    collection = _collection_service()
     outcome = {"published": 0, "failed": 0, "exhausted": 0}
     claimed_binding_ids: set[str] = set()
     while (
         len(claimed_binding_ids) < batch_size
         and (
-            intent := repository.claim_next(
+            intent := collection.claim_next(
                 excluded_binding_ids=claimed_binding_ids,
                 retry_interval_seconds=retry_interval_seconds,
                 max_attempts=max_attempts,
@@ -128,12 +131,13 @@ def reconcile_agent_build_collections(
                     "purge_agent_ids": [],
                 },
                 build_intents=(intent,),
+                collection=collection,
             )
         except Exception:
             outcome["failed"] += 1
         else:
             outcome["published"] += 1
-    exhausted = repository.exhausted(max_attempts=max_attempts)
+    exhausted = collection.exhausted(max_attempts=max_attempts)
     outcome["exhausted"] = len(exhausted)
     if exhausted:
         logger.error(
@@ -173,11 +177,11 @@ def enqueue_agent_resource_collection(
     if payload["purge_agent_ids"] or not payload["binding_ids"]:
         _publish_collection(tenant_id=tenant_id, payload=payload, build_intents=())
         return
-    repository = AgentBuildCollectionRepository(session_factory.get_session_maker())
-    pending = repository.pending_binding_ids(tenant_id=tenant_id, binding_ids=set(payload["binding_ids"]))
+    collection = _collection_service()
+    pending = collection.pending_binding_ids(tenant_id=tenant_id, binding_ids=set(payload["binding_ids"]))
     claimed: list[AgentBuildCollectionIntent] = []
     for binding_id in sorted(pending):
-        intent = repository.claim_next(
+        intent = collection.claim_next(
             tenant_id=tenant_id,
             binding_id=binding_id,
             retry_interval_seconds=0.0,
@@ -192,7 +196,7 @@ def enqueue_agent_resource_collection(
     ]
     if not any(payload.values()):
         return
-    _publish_collection(tenant_id=tenant_id, payload=payload, build_intents=claimed)
+    _publish_collection(tenant_id=tenant_id, payload=payload, build_intents=claimed, collection=collection)
 
 
 __all__ = [

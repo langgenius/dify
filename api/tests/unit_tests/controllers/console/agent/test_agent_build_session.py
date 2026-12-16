@@ -15,7 +15,7 @@ from celery import Celery, current_app
 from celery.signals import before_task_publish
 from dify_agent.protocol import DestroyExecutionBindingRequest
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm import Session, object_session, sessionmaker
 from werkzeug.test import TestResponse
 
 from models.account import TenantAccountJoin, TenantAccountRole
@@ -42,6 +42,7 @@ from models.model import Conversation
 from repositories.agent.agent_debug_conversations import get_or_create_agent_debug_conversation
 from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from services.agent.resource_collection_service import AgentResourceCollectionService
+from services.agent.resource_collection_store import DestroyAgentBinding
 from tasks.collect_agent_resources_task import collect_agent_resources, reconcile_agent_build_collections
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.unit_tests.controllers.console.agent.test_api_access import Harness
@@ -169,7 +170,7 @@ class _RecordingCleanupBackend:
         self._client = client
 
     @contextmanager
-    def binding_destroyer(self) -> Iterator:
+    def binding_destroyer(self) -> Generator[DestroyAgentBinding]:
         def destroy(*, binding_ref: str, workspace_ref: str | None, destroy_workspace: bool) -> None:
             self._client.destroy_execution_binding_sync(
                 DestroyExecutionBindingRequest(
@@ -183,7 +184,9 @@ class _RecordingCleanupBackend:
         raise AssertionError("these tests do not dispatch Home Snapshot deletion")
 
 
-def _collection_service(sessions, client: _RecordingBackendClient) -> AgentResourceCollectionService:
+def _collection_service(
+    sessions: sessionmaker[Session], client: _RecordingBackendClient
+) -> AgentResourceCollectionService:
     """Wire the real collection store to the recording backend."""
     return AgentResourceCollectionService(
         store=AgentResourceCollectionRepository(session_factory=sessions),

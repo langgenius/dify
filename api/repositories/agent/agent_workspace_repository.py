@@ -37,6 +37,7 @@ from models.workflow import Workflow, WorkflowNodeExecutionModel
 from repositories.agent_build_collection_repository import AgentBuildCollectionRepository
 from repositories.file.upload_file_repository import lock_added_upload_file_references
 from services.agent.resource_collection_store import (
+    AgentBuildCollectionIntent,
     AgentDeletionInvariantError,
     AgentResourceCollectionError,
     RetiredBindingReference,
@@ -667,6 +668,63 @@ class AgentResourceCollectionRepository:
                     AgentHomeSnapshot.status == AgentWorkingResourceStatus.RETIRED,
                 )
             )
+
+    def get_build_collection_attempt(self, *, tenant_id: str, binding_id: str) -> int | None:
+        """Read the Build cleanup claim generation before backend I/O."""
+        attempts = AgentBuildCollectionRepository(self._sessions)
+        with self._sessions() as session:
+            return attempts.current_attempt(session=session, tenant_id=tenant_id, binding_id=binding_id)
+
+    def get_build_collection_attempts(self, *, tenant_id: str, binding_ids: Iterable[str]) -> dict[str, int | None]:
+        """Read all requested Build cleanup claim generations from one session."""
+        attempts = AgentBuildCollectionRepository(self._sessions)
+        with self._sessions() as session:
+            return attempts.current_attempts(session=session, tenant_id=tenant_id, binding_ids=binding_ids)
+
+    def settle_build_collection_attempt(self, *, tenant_id: str, binding_id: str) -> None:
+        """Settle the observed Build cleanup claim when the retired binding is already gone."""
+        attempts = AgentBuildCollectionRepository(self._sessions)
+        with self._sessions() as session:
+            expected_attempt = attempts.current_attempt(session=session, tenant_id=tenant_id, binding_id=binding_id)
+            attempts.complete(
+                session=session,
+                tenant_id=tenant_id,
+                binding_id=binding_id,
+                expected_attempt=expected_attempt,
+            )
+            session.commit()
+
+    def pending_binding_ids(self, *, tenant_id: str, binding_ids: set[str]) -> set[str]:
+        """Return the persisted Build subset without changing dispatch state."""
+        return AgentBuildCollectionRepository(self._sessions).pending_binding_ids(
+            tenant_id=tenant_id, binding_ids=binding_ids
+        )
+
+    def claim_next(
+        self,
+        *,
+        tenant_id: str | None = None,
+        binding_id: str | None = None,
+        excluded_binding_ids: set[str] | None = None,
+        retry_interval_seconds: float = 300.0,
+        max_attempts: int = 100,
+    ) -> AgentBuildCollectionIntent | None:
+        """Commit at most one monotonic claim for the next eligible intent."""
+        return AgentBuildCollectionRepository(self._sessions).claim_next(
+            tenant_id=tenant_id,
+            binding_id=binding_id,
+            excluded_binding_ids=excluded_binding_ids,
+            retry_interval_seconds=retry_interval_seconds,
+            max_attempts=max_attempts,
+        )
+
+    def record_error(self, *, intent: AgentBuildCollectionIntent, error_type: str) -> None:
+        """Record only an exception type on the matching claim generation."""
+        AgentBuildCollectionRepository(self._sessions).record_error(intent=intent, error_type=error_type)
+
+    def exhausted(self, *, max_attempts: int) -> list[AgentBuildCollectionIntent]:
+        """Return up to 100 retained exhausted intents for operator review."""
+        return AgentBuildCollectionRepository(self._sessions).exhausted(max_attempts=max_attempts)
 
     def delete_retired_binding(
         self, *, tenant_id: str, binding_id: str, backend_binding_ref: str, expected_attempt: int | None

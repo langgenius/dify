@@ -5,7 +5,7 @@ timestamp, never an acknowledgement of physical cleanup. A retry can republish
 an in-flight task, so consumers must remain idempotent and settle by claim version.
 """
 
-from dataclasses import dataclass
+from collections.abc import Iterable
 from datetime import timedelta
 
 from sqlalchemy import delete, or_, select, update
@@ -13,16 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
 from models.agent import AgentBuildCollectionRequest
-
-
-@dataclass(frozen=True, slots=True)
-class AgentBuildCollectionIntent:
-    """Identify one immutable dispatch claim and its optional retained error."""
-
-    tenant_id: str
-    binding_id: str
-    attempt_count: int
-    last_error: str | None = None
+from services.agent.resource_collection_store import AgentBuildCollectionIntent
 
 
 class AgentBuildCollectionRepository:
@@ -174,6 +165,27 @@ class AgentBuildCollectionRepository:
             )
         )
         return result.rowcount == 1
+
+    def current_attempts(
+        self, *, session: Session, tenant_id: str, binding_ids: Iterable[str]
+    ) -> dict[str, int | None]:
+        """Read claim generations for the requested bindings in one session."""
+        ids = sorted(set(binding_ids))
+        attempts: dict[str, int | None] = dict.fromkeys(ids)
+        if not ids:
+            return attempts
+        rows = session.execute(
+            select(
+                AgentBuildCollectionRequest.binding_id,
+                AgentBuildCollectionRequest.attempt_count,
+            ).where(
+                AgentBuildCollectionRequest.tenant_id == tenant_id,
+                AgentBuildCollectionRequest.binding_id.in_(ids),
+            )
+        ).all()
+        for binding_id, attempt_count in rows:
+            attempts[binding_id] = attempt_count
+        return attempts
 
     def exhausted(self, *, max_attempts: int) -> list[AgentBuildCollectionIntent]:
         """Return up to 100 retained exhausted intents for operator review.
