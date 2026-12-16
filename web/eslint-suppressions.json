@@ -1622,7 +1622,7 @@
       "count": 2
     },
     "ts/no-explicit-any": {
-      "count": 7
+      "count": 5
     }
   },
   "app/components/base/chat/chat-with-history/context.ts": {
@@ -1787,7 +1787,7 @@
       "count": 1
     },
     "react/set-state-in-effect": {
-      "count": 2
+      "count": 1
     },
     "ts/no-explicit-any": {
       "count": 17

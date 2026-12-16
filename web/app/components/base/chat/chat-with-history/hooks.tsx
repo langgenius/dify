@@ -3,6 +3,7 @@ import type {
   Callback,
   ChatConfig,
   ChatItem,
+  ChatItemInTree,
   Feedback,
 } from '../types'
 import type { InstalledApp } from '@/models/explore'
@@ -11,6 +12,7 @@ import type {
   ConversationItem,
 } from '@/models/share'
 import type { HumanInputFilledFormData, HumanInputFormData } from '@/types/workflow'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import { useLocalStorageState } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
@@ -37,8 +39,8 @@ import {
   updateFeedback,
 } from '@/service/share'
 import {
+  shareChatListQuery,
   useInvalidateShareConversations,
-  useShareChatList,
   useShareConversationName,
   useShareConversations,
 } from '@/service/use-share'
@@ -92,6 +94,30 @@ function getFormattedChatList(messages: any[]) {
     })
   })
   return newChatList
+}
+
+type ChatHistory = {
+  tree: ChatItemInTree[]
+  inputs?: Record<string, unknown>
+}
+
+export function chatHistoryQueryOptions(params: Parameters<typeof shareChatListQuery>[0]) {
+  const query = shareChatListQuery(params, {
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+  const fetchHistory = async (): Promise<ChatHistory> => {
+    const { data } = await query.queryFn()
+    return {
+      tree: buildChatItemTree(getFormattedChatList(data)),
+      inputs: data.at(-1)?.inputs,
+    }
+  }
+  return queryOptions({
+    ...query,
+    queryKey: [...query.queryKey, 'history'] as const,
+    queryFn: fetchHistory,
+  })
 }
 
 export const useChatWithHistory = (installedAppInfo?: InstalledApp) => {
@@ -236,26 +262,14 @@ export const useChatWithHistory = (installedAppInfo?: InstalledApp) => {
   const {
     data: appChatListData,
     isLoading: appChatListDataLoading,
-  } = useShareChatList({
-    conversationId: chatShouldReloadKey,
-    appSourceType,
-    appId,
-  }, {
-    enabled: !!chatShouldReloadKey,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  })
+  } = useQuery(
+    chatHistoryQueryOptions({ conversationId: chatShouldReloadKey, appSourceType, appId }),
+  )
   const invalidateShareConversations = useInvalidateShareConversations()
 
   const [clearChatList, setClearChatList] = useState(false)
   const [isResponding, setIsResponding] = useState(false)
-  const appPrevChatTree = useMemo(
-    () => (currentConversationId && appChatListData?.data.length)
-      ? buildChatItemTree(getFormattedChatList(appChatListData.data))
-      : [],
-    [appChatListData, currentConversationId],
-  )
-
+  const appPrevChatTree = useMemo(() => appChatListData?.tree ?? [], [appChatListData])
   const [showNewConversationItemInList, setShowNewConversationItemInList] = useState(false)
 
   const pinnedConversationList = useMemo(() => {
@@ -416,9 +430,9 @@ export const useChatWithHistory = (installedAppInfo?: InstalledApp) => {
   }, [conversationList, currentConversationId, pinnedConversationList])
 
   const currentConversationLatestInputs = useMemo(() => {
-    if (!currentConversationId || !appChatListData?.data.length)
+    if (!currentConversationId || !appChatListData?.tree.length)
       return newConversationInputsRef.current || {}
-    return appChatListData.data.slice().pop().inputs || {}
+    return appChatListData.inputs ?? {}
   }, [appChatListData, currentConversationId])
   const [currentConversationInputs, setCurrentConversationInputs] = useState<Record<string, any>>(currentConversationLatestInputs || {})
   useEffect(() => {

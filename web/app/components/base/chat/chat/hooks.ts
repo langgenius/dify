@@ -49,8 +49,11 @@ type SendCallback = {
   onGetConversationMessages?: (conversationId: string, getAbortController: GetAbortController) => Promise<any>
   onGetSuggestedQuestions?: (responseItemId: string, getAbortController: GetAbortController) => Promise<any>
   onConversationComplete?: (conversationId: string) => void
+  onAnswerComplete?: (conversationId: string, tree: ChatItemInTree[]) => Promise<void>
   isPublicAPI?: boolean
 }
+
+const emptyChatTree: ChatItemInTree[] = []
 
 export const useChat = (
   config?: ChatConfig,
@@ -58,7 +61,7 @@ export const useChat = (
     inputs: Inputs
     inputsForm: InputForm[]
   },
-  prevChatTree?: ChatItemInTree[],
+  history?: ChatItemInTree[],
   stopChat?: (taskId: string) => void,
   clearChatList?: boolean,
   clearChatListCallback?: (state: boolean) => void,
@@ -79,8 +82,14 @@ export const useChat = (
   const params = useParams()
   const pathname = usePathname()
 
-  const [chatTree, setChatTree] = useState<ChatItemInTree[]>(prevChatTree || [])
-  const chatTreeRef = useRef<ChatItemInTree[]>(chatTree)
+  const prevChatTree = history?.length ? history : emptyChatTree
+  const [localChatTree, setLocalChatTree] = useState<ChatItemInTree[]>()
+  const chatTree = localChatTree ?? prevChatTree
+  const chatTreeRef = useRef<ChatItemInTree[] | undefined>(undefined)
+  const setChatTree = useCallback((tree: ChatItemInTree[]) => {
+    chatTreeRef.current = tree
+    setLocalChatTree(tree)
+  }, [])
   const [targetMessageId, setTargetMessageId] = useState<string>()
   const threadMessages = useMemo(() => getThreadMessages(chatTree, targetMessageId), [chatTree, targetMessageId])
 
@@ -146,7 +155,7 @@ export const useChat = (
 
   /** Find the target node by bfs and then operate on it */
   const produceChatTreeNode = useCallback((targetId: string, operation: (node: ChatItemInTree) => void) => {
-    return produce(chatTreeRef.current, (draft) => {
+    return produce(chatTreeRef.current ?? prevChatTree, (draft) => {
       const queue: ChatItemInTree[] = [...draft]
       while (queue.length > 0) {
         const current = queue.shift()!
@@ -158,7 +167,7 @@ export const useChat = (
           queue.push(...current.children)
       }
     })
-  }, [])
+  }, [prevChatTree])
 
   type UpdateChatTreeNode = {
     (id: string, fields: Partial<ChatItemInTree>): void
@@ -180,8 +189,7 @@ export const useChat = (
       }
     })
     setChatTree(nextState)
-    chatTreeRef.current = nextState
-  }, [produceChatTreeNode])
+  }, [produceChatTreeNode, setChatTree])
 
   const handleResponding = useCallback((isResponding: boolean) => {
     setIsResponding(isResponding)
@@ -208,7 +216,7 @@ export const useChat = (
     setChatTree([])
     setSuggestedQuestions([])
     cb?.()
-  }, [handleStop])
+  }, [handleStop, setChatTree])
 
   const createAudioPlayerManager = useCallback(() => {
     let ttsUrl = ''
@@ -241,6 +249,7 @@ export const useChat = (
     {
       onGetSuggestedQuestions,
       onConversationComplete,
+      onAnswerComplete,
       isPublicAPI,
     }: SendCallback,
   ) => {
@@ -279,6 +288,9 @@ export const useChat = (
 
         if (hasError)
           return
+
+        if (onAnswerComplete && chatTreeRef.current)
+          await onAnswerComplete(conversationIdRef.current, chatTreeRef.current)
 
         if (onConversationComplete)
           onConversationComplete(conversationIdRef.current)
@@ -624,8 +636,7 @@ export const useChat = (
       })
     }
     setChatTree(nextState)
-    chatTreeRef.current = nextState
-  }, [chatTree, produceChatTreeNode])
+  }, [chatTree, produceChatTreeNode, setChatTree])
 
   const handleSend = useCallback(async (
     url: string,
@@ -639,6 +650,7 @@ export const useChat = (
       onGetConversationMessages,
       onGetSuggestedQuestions,
       onConversationComplete,
+      onAnswerComplete,
       isPublicAPI,
     }: SendCallback,
   ) => {
@@ -758,6 +770,9 @@ export const useChat = (
 
         if (hasError)
           return
+
+        if (onAnswerComplete && chatTreeRef.current)
+          await onAnswerComplete(conversationIdRef.current, chatTreeRef.current)
 
         if (onConversationComplete)
           onConversationComplete(conversationIdRef.current)
@@ -1196,7 +1211,7 @@ export const useChat = (
     handleResponding,
     formatTime,
     createAudioPlayerManager,
-    formSettings,
+    formSettings?.inputsForm,
   ])
 
   const handleAnnotationEdited = useCallback((query: string, answer: string, index: number) => {
@@ -1272,7 +1287,7 @@ export const useChat = (
       return undefined
     }
 
-    const targetMessage = findMessageInTree(chatTreeRef.current, siblingMessageId)
+    const targetMessage = findMessageInTree(chatTreeRef.current ?? prevChatTree, siblingMessageId)
     if (targetMessage?.workflow_run_id && targetMessage.humanInputFormDataList && targetMessage.humanInputFormDataList.length > 0) {
       handleResume(
         targetMessage.id,
@@ -1280,7 +1295,7 @@ export const useChat = (
         callbacks,
       )
     }
-  }, [setTargetMessageId, handleResume])
+  }, [setTargetMessageId, handleResume, prevChatTree])
 
   useEffect(() => {
     if (clearChatList)
@@ -1289,6 +1304,7 @@ export const useChat = (
 
   return {
     chatList,
+    isFollowingHistory: localChatTree === undefined && targetMessageId === undefined,
     setTargetMessageId,
     isResponding,
     setIsResponding,

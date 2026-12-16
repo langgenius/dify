@@ -3,7 +3,7 @@ import type { ChatWithHistoryContextValue } from '../context'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { AppData, AppMeta, ConversationItem } from '@/models/share'
 import type { HumanInputFormData } from '@/types/workflow'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { InputVarType } from '@/app/components/workflow/types'
 import {
   fetchSuggestedQuestions,
@@ -16,6 +16,7 @@ import { useChat } from '../../chat/hooks'
 import { isValidGeneratedAnswer } from '../../utils'
 import ChatWrapper from '../chat-wrapper'
 import { useChatWithHistoryContext } from '../context'
+import { renderChat as render } from './render-chat'
 
 vi.mock('../../chat/hooks', () => ({
   useChat: vi.fn(),
@@ -125,6 +126,8 @@ const defaultChatHookReturn: Partial<ChatHookReturn> = {
   handleSend: vi.fn(),
   handleStop: vi.fn(),
   handleSwitchSibling: vi.fn(),
+  handleResume: vi.fn(),
+  isFollowingHistory: true,
   isResponding: false,
   suggestedQuestions: [],
 }
@@ -501,133 +504,93 @@ describe('ChatWrapper', () => {
     expect(container).not.toBeInTheDocument()
   })
 
-  it('should handle workflow resumption with simple structure', () => {
-    const handleSwitchSibling = vi.fn()
-    vi.mocked(useChat).mockReturnValue({
-      ...defaultChatHookReturn,
-      chatList: [],
-      handleSwitchSibling,
-    } as unknown as ChatHookReturn)
+  const pausedAnswer: ChatItemInTree = {
+    id: 'paused',
+    isAnswer: true,
+    content: 'Paused answer',
+    workflow_run_id: 'review',
+    humanInputFormDataList: [{
+      form_id: 'form',
+      node_id: 'approval',
+      node_title: 'Review',
+      form_content: '',
+      inputs: [],
+      actions: [],
+      form_token: 'token',
+      resolved_default_values: {},
+      display_in_ui: false,
+      expiration_time: 0,
+    }],
+    children: [],
+  }
 
+  it.each(['', 'existing'])('should resume the visible workflow once for conversation "%s"', (currentConversationId) => {
+    const handleResume = vi.fn()
+    const handleNewConversationCompleted = vi.fn()
     vi.mocked(useChatWithHistoryContext).mockReturnValue({
       ...defaultContextValue,
-      appPrevChatTree: [{
-        id: '1',
-        content: 'Answer',
-        isAnswer: true,
-        workflow_run_id: 'w1',
-        humanInputFormDataList: [{ label: 'test' }] as unknown as HumanInputFormData[],
-        children: [],
-      }],
+      currentConversationId,
+      handleNewConversationCompleted,
     })
-
-    render(<ChatWrapper />)
-    expect(handleSwitchSibling).toHaveBeenCalledWith('1', expect.any(Object))
-  })
-
-  it('should call fetchSuggestedQuestions from workflow resumption options callback', () => {
-    const handleSwitchSibling = vi.fn()
     vi.mocked(useChat).mockReturnValue({
       ...defaultChatHookReturn,
-      chatList: [],
-      handleSwitchSibling,
-    } as unknown as ChatHookReturn)
+      handleResume,
+      chatList: [pausedAnswer],
+    } as ChatHookReturn)
 
-    vi.mocked(useChatWithHistoryContext).mockReturnValue({
-      ...defaultContextValue,
-      appPrevChatTree: [{
-        id: 'resume-node',
-        content: 'Paused answer',
-        isAnswer: true,
-        workflow_run_id: 'workflow-1',
-        humanInputFormDataList: [{ label: 'resume' }] as unknown as HumanInputFormData[],
-        children: [],
-      }],
-    })
-
-    render(<ChatWrapper />)
-
-    expect(handleSwitchSibling).toHaveBeenCalledWith('resume-node', expect.any(Object))
-    const resumeOptions = handleSwitchSibling.mock.calls[0][1]
-    resumeOptions.onGetSuggestedQuestions('response-from-resume')
+    const { rerender } = render(<ChatWrapper />)
+    rerender(<ChatWrapper />)
+    expect(handleResume).toHaveBeenCalledOnce()
+    expect(handleResume).toHaveBeenCalledWith('paused', 'review', expect.any(Object))
+    const callbacks = handleResume.mock.calls[0]![2]
+    expect(callbacks.onConversationComplete).toBe(currentConversationId ? undefined : handleNewConversationCompleted)
+    callbacks.onGetSuggestedQuestions('response-from-resume')
     expect(fetchSuggestedQuestions).toHaveBeenCalledWith('response-from-resume', 'webApp', 'test-app-id')
   })
 
-  it('should handle workflow resumption with nested children (DFS)', () => {
-    const handleSwitchSibling = vi.fn()
+  it('should resume only the last paused answer when history arrives after mount', () => {
+    const handleResume = vi.fn()
+    const chat = { ...defaultChatHookReturn, handleResume }
+    vi.mocked(useChat).mockReturnValue(chat as ChatHookReturn)
+    const { rerender } = render(<ChatWrapper />)
+    expect(handleResume).not.toHaveBeenCalled()
+
     vi.mocked(useChat).mockReturnValue({
-      ...defaultChatHookReturn,
-      chatList: [],
-      handleSwitchSibling,
-    } as unknown as ChatHookReturn)
-
-    vi.mocked(useChatWithHistoryContext).mockReturnValue({
-      ...defaultContextValue,
-      appPrevChatTree: [{
-        id: '1',
-        content: 'First',
-        isAnswer: true,
-        children: [
-          {
-            id: '2',
-            content: 'Second',
-            isAnswer: false,
-            children: [
-              {
-                id: '3',
-                content: 'Third',
-                isAnswer: true,
-                workflow_run_id: 'w2',
-                humanInputFormDataList: [{ label: 'third' }] as unknown as HumanInputFormData[],
-                children: [],
-              },
-            ],
-          },
-        ],
-      }],
-    })
-
-    render(<ChatWrapper />)
-    expect(handleSwitchSibling).toHaveBeenCalledWith('3', expect.any(Object))
+      ...chat,
+      chatList: [{ ...pausedAnswer, id: 'earlier', workflow_run_id: 'earlier-run' }, pausedAnswer],
+    } as ChatHookReturn)
+    rerender(<ChatWrapper />)
+    expect(handleResume).toHaveBeenCalledOnce()
+    expect(handleResume).toHaveBeenCalledWith('paused', 'review', expect.any(Object))
   })
 
-  it('should not resume workflow if no paused workflows exist', () => {
-    const handleSwitchSibling = vi.fn()
-    vi.mocked(useChat).mockReturnValue({
-      ...defaultChatHookReturn,
-      chatList: [],
-      handleSwitchSibling,
-    } as unknown as ChatHookReturn)
-
+  it('should not resume a paused answer outside the visible branch', () => {
+    const handleResume = vi.fn()
     vi.mocked(useChatWithHistoryContext).mockReturnValue({
       ...defaultContextValue,
-      appPrevChatTree: [{
-        id: '1',
-        content: 'Answer',
-        isAnswer: true,
-        children: [],
-      }],
+      appPrevChatTree: [pausedAnswer],
     })
+    vi.mocked(useChat).mockReturnValue({
+      ...defaultChatHookReturn,
+      chatList: [{ id: 'edited', isAnswer: true, content: 'Edited answer' }],
+      handleResume,
+    } as ChatHookReturn)
 
     render(<ChatWrapper />)
-    expect(handleSwitchSibling).not.toHaveBeenCalled()
+    expect(handleResume).not.toHaveBeenCalled()
   })
 
-  it('should not resume workflow if appPrevChatTree is empty', () => {
-    const handleSwitchSibling = vi.fn()
+  it('should leave resumption to the user after a local branch change', () => {
+    const handleResume = vi.fn()
     vi.mocked(useChat).mockReturnValue({
       ...defaultChatHookReturn,
-      chatList: [],
-      handleSwitchSibling,
-    } as unknown as ChatHookReturn)
-
-    vi.mocked(useChatWithHistoryContext).mockReturnValue({
-      ...defaultContextValue,
-      appPrevChatTree: [],
-    })
+      chatList: [pausedAnswer],
+      isFollowingHistory: false,
+      handleResume,
+    } as ChatHookReturn)
 
     render(<ChatWrapper />)
-    expect(handleSwitchSibling).not.toHaveBeenCalled()
+    expect(handleResume).not.toHaveBeenCalled()
   })
 
   it('should call stopChatMessageResponding when handleStop is triggered', () => {
@@ -1493,81 +1456,21 @@ describe('ChatWrapper', () => {
     })
   })
 
-  it('should handle workflow resumption in new conversation', () => {
-    const handleSwitchSibling = vi.fn()
-    const handleNewConversationCompleted = vi.fn()
-
-    vi.mocked(useChatWithHistoryContext).mockReturnValue({
-      ...defaultContextValue,
-      currentConversationId: '',
-      handleNewConversationCompleted,
-      appPrevChatTree: [{
-        id: '1',
-        content: 'Answer',
-        isAnswer: true,
-        workflow_run_id: 'w1',
-        humanInputFormDataList: [{ label: 'test' }] as unknown as HumanInputFormData[],
-        children: [],
-      }],
-    })
-
-    vi.mocked(useChat).mockReturnValue({
-      ...defaultChatHookReturn,
-      handleSwitchSibling,
-    } as unknown as ChatHookReturn)
-
-    render(<ChatWrapper />)
-
-    expect(handleSwitchSibling).toHaveBeenCalledWith('1', expect.objectContaining({
-      onConversationComplete: handleNewConversationCompleted,
-    }))
-  })
-
-  it('should handle workflow resumption in existing conversation', () => {
-    const handleSwitchSibling = vi.fn()
-    const handleNewConversationCompleted = vi.fn()
-
-    vi.mocked(useChatWithHistoryContext).mockReturnValue({
-      ...defaultContextValue,
-      currentConversationId: '123',
-      handleNewConversationCompleted,
-      appPrevChatTree: [{
-        id: '1',
-        content: 'Answer',
-        isAnswer: true,
-        workflow_run_id: 'w1',
-        humanInputFormDataList: [{ label: 'test' }] as unknown as HumanInputFormData[],
-        children: [],
-      }],
-    })
-
-    vi.mocked(useChat).mockReturnValue({
-      ...defaultChatHookReturn,
-      handleSwitchSibling,
-    } as unknown as ChatHookReturn)
-
-    render(<ChatWrapper />)
-
-    expect(handleSwitchSibling).toHaveBeenCalledWith('1', expect.objectContaining({
-      onConversationComplete: undefined,
-    }))
-  })
-
   it('should handle null appPrevChatTree', () => {
-    const handleSwitchSibling = vi.fn()
+    const handleResume = vi.fn()
     vi.mocked(useChat).mockReturnValue({
       ...defaultChatHookReturn,
       chatList: [],
-      handleSwitchSibling,
+      handleResume,
     } as unknown as ChatHookReturn)
 
     vi.mocked(useChatWithHistoryContext).mockReturnValue({
       ...defaultContextValue,
-      appPrevChatTree: null as unknown as ChatItemInTree[], // Test null specifically for line 169
+      appPrevChatTree: null as unknown as ChatItemInTree[],
     })
 
     render(<ChatWrapper />)
-    expect(handleSwitchSibling).not.toHaveBeenCalled()
+    expect(handleResume).not.toHaveBeenCalled()
   })
 
   it('should use fallback opening statement when introduction is empty string', () => {
