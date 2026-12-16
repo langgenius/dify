@@ -29,6 +29,9 @@ belongs to or visible to someone else.
 - `99683fe2e89` fix(trigger): store webhook uploads under the trigger end user (#44995).
 - `6679e54ceaa` test(file-grants): enforce persisted file ownership boundaries (#46096);
   `9dbb3edf631` test(api): verify segment ownership rejection with unbound session (#45148).
+- `api/tests/unit_tests/repositories/log_deletion/test_conversation_deleter.py` ›
+  `test_conversation_deletion_reclaims_only_exclusive_model_images` covers images linked through
+  a reply when the file itself has no conversation owner. The tenant and creator must both match.
 
 **Test case.** `api/tests/e2e_tests/containers/services/test_webhook_service.py` (uploads are owned
 by the trigger's end user). Gap: no static check finds a `select(Model).where(Model.id == …)` on a
