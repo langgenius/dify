@@ -26,15 +26,15 @@ Console debugger runs SHALL stream against the mutable draft (failing if uniniti
 - **WHEN** a caller submits valid inputs alongside an undeclared extra field versus omitting the required field, exceeding the text limit, violating the JSON schema, passing an object for the text input, or referencing another workspace's file
 - **THEN** the valid call drops the undeclared field, applies default `3`, and initializes system and environment variables, whereas every invalid submission is rejected before downstream nodes execute
 
-### Requirement: Enforce variable-scope isolation, write-back whitelist, and absent-variable lookup
+### Requirement: Enforce variable-scope binding, isolation, write-back whitelist, and absent-variable lookup
 
-`Variable Assigner` mutations SHALL target only `conversation` or active enclosing `loop` variables, leaving `sys`, `env`, and node output scopes read-only to downstream nodes. Container child scopes (`Iteration` and `Loop`) SHALL never leak inner node outputs to sibling items or parent scopes. Reading a missing or skipped-node variable SHALL resolve as absent (`null` in `End`, omitted in `Answer` and `Variable Aggregator`, or a node error where required such as `If/Else`).
+Every variable SHALL bind to an explicit `(scope_owner, name)` scope: `sys` (run), `env` (workflow), `conversation` (Chatflow), or `<node_id>` (`Start` inputs, node outputs, `<iteration_id>.item`/`.index`/`.output`, and `<loop_id>.<var>`). `Variable Assigner` SHALL write only `conversation.*` or an active enclosing `<loop_id>.*`. Inner `<node_id>` outputs SHALL NOT leak out of containers; absent references resolve to `null` (`End`), omitted (`Answer`/`Aggregator`), or error (`If/Else`).
 
-#### Scenario: Missing or skipped-branch variables resolve consistently without leaking container outputs
+#### Scenario: Variables bind to their owning scope, stay isolated across containers, and resolve consistently when absent
 
-- **GIVEN** a workflow with a skipped conditional branch and an `Iteration` or `Loop` container whose inner node produces `inner.temp`
-- **WHEN** downstream `End`, `Answer`, `Variable Aggregator`, and `If/Else` nodes reference the skipped branch or `inner.temp`, and an inner `Variable Assigner` attempts to update `conversation` or enclosing `loop` variables
-- **THEN** `inner.temp` is absent outside the container, `End` records `null`, `Answer` and `Variable Aggregator` omit the absent reference, `If/Else` fails on the missing condition variable, and only `conversation` and active enclosing `loop` writes propagate outward
+- **GIVEN** a workflow with a skipped branch, an `Iteration` node `iter_1` containing `inner_a`, and a `Loop` node `loop_1` declaring `loop_1.step` and containing `inner_b`
+- **WHEN** `iter_1` reads `iter_1.item`/`iter_1.index`, `loop_1` updates `loop_1.step` and `conversation.flag` via `Variable Assigner`, and downstream `End`, `Answer`, `Variable Aggregator`, and `If/Else` nodes reference `inner_a`, `inner_b`, `loop_1.step`, or the skipped branch
+- **THEN** `loop_1.step` and `iter_1.output` are readable downstream under their container node scopes while `inner_a` and `inner_b` are absent outside their containers, `End` records `null`, `Answer` and `Variable Aggregator` omit absent references, `If/Else` fails on a missing condition variable, and only `conversation.*` and active `<loop_node_id>.*` writes propagate outward
 
 ### Requirement: Execute stateless standard Workflows and merge or stream End-node outputs
 
