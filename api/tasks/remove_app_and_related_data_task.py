@@ -750,12 +750,31 @@ def _delete_trace_app_configs(tenant_id: str, app_id: str):
     )
 
 
+def _open_session(session_maker: sessionmaker[Session] | None) -> Session:
+    """Open one short-lived session from an injected maker or the process-wide factory.
+
+    Preconditions: ``session_maker`` is bound when provided. When it is omitted, the
+    process-wide session factory is already configured. Postcondition: the returned
+    session is open and has not begun a transaction; the caller closes it with the
+    session context manager. Omitting the maker keeps the previous process-wide
+    behavior for every existing caller, including the Celery task.
+    """
+    if session_maker is None:
+        return session_factory.create_session()
+    return session_maker()
+
+
 def _delete_draft_variables(app_id: str):
     """Delete all workflow draft variables for an app in batches."""
     return delete_draft_variables_batch(app_id, batch_size=1000)
 
 
-def delete_draft_variables_batch(app_id: str, batch_size: int = 1000) -> int:
+def delete_draft_variables_batch(
+    app_id: str,
+    batch_size: int = 1000,
+    *,
+    session_maker: sessionmaker[Session] | None = None,
+) -> int:
     """
     Delete draft variables for an app in batches.
 
@@ -764,9 +783,22 @@ def delete_draft_variables_batch(app_id: str, batch_size: int = 1000) -> int:
     - UploadFile records
     - Object storage files
 
+    Each database unit opens its own session and closes it before object storage
+    is touched. ``session_maker``, when passed, supplies those sessions and the
+    offload cleanup that runs between them. When it is omitted, the process-wide
+    session factory is used, which is what the Celery task and the retention
+    command do.
+
+    Preconditions: ``batch_size`` is positive, and ``session_maker`` is bound when
+    provided. Postconditions: every draft variable whose offload blob was deleted,
+    or that had no offload file, is deleted. A blob that cannot be deleted keeps
+    its rows, and ``AppCleanupIncompleteError`` lists those failures.
+
     Args:
         app_id: The ID of the app whose draft variables should be deleted
         batch_size: Number of records to delete per batch
+        session_maker: Bound maker for the short-lived sessions this batch opens.
+            Omit it to use the process-wide session factory.
 
     Returns:
         Total number of records deleted
@@ -785,7 +817,7 @@ def delete_draft_variables_batch(app_id: str, batch_size: int = 1000) -> int:
     while has_more:
         # Read the batch in a transaction of its own: the offload cleanup in between
         # must run with no transaction open.
-        with session_factory.create_session() as session:
+        with _open_session(session_maker) as session:
             query = select(WorkflowDraftVariable.id, WorkflowDraftVariable.file_id).where(
                 WorkflowDraftVariable.app_id == app_id
             )
@@ -803,7 +835,7 @@ def delete_draft_variables_batch(app_id: str, batch_size: int = 1000) -> int:
             # remain visible if the storage cleanup has to be retried.
             if file_ids:
                 try:
-                    total_files_deleted += _delete_draft_variable_offload_data(file_ids)
+                    total_files_deleted += _delete_draft_variable_offload_data(file_ids, session_maker=session_maker)
                 except _DraftVariableOffloadCleanupError as error:
                     total_files_deleted += error.files_deleted
                     failed_file_ids = frozenset(error.failed_file_ids)
@@ -814,7 +846,7 @@ def delete_draft_variables_batch(app_id: str, batch_size: int = 1000) -> int:
 
             # Delete the draft variables
             if draft_var_ids:
-                with session_factory.create_session() as session, session.begin():
+                with _open_session(session_maker) as session, session.begin():
                     deleted_result = session.execute(
                         delete(WorkflowDraftVariable).where(
                             WorkflowDraftVariable.app_id == app_id,
@@ -840,7 +872,11 @@ def delete_draft_variables_batch(app_id: str, batch_size: int = 1000) -> int:
     return total_deleted
 
 
-def _delete_draft_variable_offload_data(file_ids: list[str]) -> int:
+def _delete_draft_variable_offload_data(
+    file_ids: list[str],
+    *,
+    session_maker: sessionmaker[Session] | None = None,
+) -> int:
     """Delete exclusively owned draft-variable offload files and their metadata.
 
     ``DraftVariableSaver`` creates a fresh UploadFile for every offload record;
@@ -853,6 +889,13 @@ def _delete_draft_variable_offload_data(file_ids: list[str]) -> int:
     still deleted together with its metadata, the failing record keeps both of
     its rows as evidence, and ``_DraftVariableOffloadCleanupError`` reports the
     failed variable-file ids once the rest is committed.
+
+    Preconditions: ``session_maker`` is bound when provided; otherwise the
+    process-wide session factory is configured. An empty or all-blank ``file_ids``
+    list opens no session. Postconditions: metadata for blobs that were deleted,
+    or were already missing, is removed in one transaction after storage returns.
+    A storage failure leaves that record's rows in place. Omitting ``session_maker``
+    keeps the process-wide factory used by the batch task.
     """
 
     unique_file_ids = tuple(dict.fromkeys(file_id for file_id in file_ids if file_id))
@@ -860,7 +903,7 @@ def _delete_draft_variable_offload_data(file_ids: list[str]) -> int:
         return 0
     from extensions.ext_storage import storage
 
-    with session_factory.create_session() as session:
+    with _open_session(session_maker) as session:
         records = session.execute(
             select(
                 WorkflowDraftVariableFile.id.label("variable_file_id"),
@@ -894,7 +937,7 @@ def _delete_draft_variable_offload_data(file_ids: list[str]) -> int:
     failed = frozenset(failed_file_ids)
     cleaned_records = [record for record in records if record.variable_file_id not in failed]
     cleaned_file_ids = [file_id for file_id in unique_file_ids if file_id not in failed]
-    with session_factory.create_session() as session, session.begin():
+    with _open_session(session_maker) as session, session.begin():
         upload_file_ids = tuple(dict.fromkeys(record.upload_file_id for record in cleaned_records))
         if upload_file_ids:
             session.execute(delete(UploadFile).where(UploadFile.id.in_(upload_file_ids)))
@@ -985,23 +1028,30 @@ def _delete_workflow_trigger_logs(tenant_id: str, app_id: str):
 
 
 def _delete_records(
-    query_sql: str, params: dict[str, Any], delete_func: Callable[[Session, str], None], name: str
+    query_sql: str,
+    params: dict[str, Any],
+    delete_func: Callable[[Session, str], None],
+    name: str,
+    *,
+    session_maker: sessionmaker[Session] | None = None,
 ) -> None:
     """Commit each deletion, skip failing records, and report them once at the end.
 
-    Postconditions: every selected record that can be deleted is committed
-    deleted. A record whose deletion fails is rolled back, remembered, and not
-    attempted again in this call, so re-selecting it cannot loop forever; the
-    loop stops as soon as a pass deletes nothing. If any record failed,
-    ``AppCleanupIncompleteError`` lists them so the retrying task never marks
-    an incomplete App cleanup completed. A later attempt reads only the
-    remaining records.
+    Preconditions: ``session_maker`` is bound when provided; otherwise the
+    process-wide session factory is configured. Postconditions: every selected
+    record that can be deleted is committed deleted. A record whose deletion
+    fails is rolled back, remembered, and not attempted again in this call, so
+    re-selecting it cannot loop forever; the loop stops as soon as a pass
+    deletes nothing. If any record failed, ``AppCleanupIncompleteError`` lists
+    them so the retrying task never marks an incomplete App cleanup completed.
+    A later attempt reads only the remaining records. Omitting ``session_maker``
+    keeps the process-wide factory used by the cleanup steps.
     """
     failed: dict[str, str] = {}
     progressed = True
     while progressed:
         progressed = False
-        with session_factory.create_session() as session:
+        with _open_session(session_maker) as session:
             rs = session.execute(sa.text(query_sql), params)
             rows = rs.fetchall()
             rs.close()
