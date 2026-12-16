@@ -2,33 +2,67 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import override
 
-import pytest
 from dify_vdb_qdrant.qdrant_vector import QdrantConfig, QdrantVector
+from sqlalchemy.orm import Session
 
-from core.rag.datasource.vdb.vector_factory import _LazyEmbeddings
-from core.rag.datasource.vdb.vector_type import VectorType
+from core.rag.datasource.vdb.vector_factory import Vector
+from core.rag.embedding.embedding_base import Embeddings
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from core.rag.index_processor.index_processor_base import BaseIndexProcessor
+from extensions.ext_redis import redis_client
 from models.dataset import Dataset, DocumentSegment
-from tests.helpers.unit.config_override import apply_config_overrides
+from tasks.create_segment_to_index_task import create_segment_to_index
+
+
+@dataclass
+class SegmentEmbeddings(Embeddings):
+    """A deterministic, offline embedding model for text segments."""
+
+    batches: list[list[str]] = field(default_factory=list)
+    error: str | None = None
+
+    @override
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        self.batches.append(texts)
+        if self.error is not None:
+            raise RuntimeError(self.error)
+        return [[1.0, 0.0] for _ in texts]
+
+    @override
+    def embed_query(self, text: str) -> list[float]:
+        raise AssertionError("Segment indexing must not embed queries")
+
+    @override
+    def embed_multimodal_documents(self, multimodel_documents: list[dict[str, object]]) -> list[list[float]]:
+        raise AssertionError("Text segments have no attachments")
+
+    @override
+    def embed_multimodal_query(self, multimodel_document: dict[str, object]) -> list[float]:
+        raise AssertionError("Segment indexing must not embed queries")
 
 
 @dataclass
 class SegmentIndex:
-    """Observe processor selection and inspect the nodes persisted by the task."""
+    """Run the synchronous task with production processors and a local vector store."""
 
     path: Path
     processors: list[type[BaseIndexProcessor]] = field(default_factory=list)
-    batches: list[list[str]] = field(default_factory=list)
-    embedding_error: str | None = None
+    embeddings: SegmentEmbeddings = field(default_factory=SegmentEmbeddings)
 
-    def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        """Keep the model request offline, including when exercising provider failures."""
-        self.batches.append(texts)
-        if self.embedding_error is not None:
-            raise RuntimeError(self.embedding_error)
-        return [[1.0, 0.0] for _ in texts]
+    def run(self, segment_id: str, keywords: list[str] | None = None) -> None:
+        create_segment_to_index(
+            segment_id, keywords, processor_factory=self.processor, delete_marker=redis_client.delete
+        )
+
+    def processor(self, form: str | None) -> BaseIndexProcessor:
+        processor = IndexProcessorFactory(form).init_index_processor(load_vector_factory=self._load_vector)
+        self.processors.append(type(processor))
+        return processor
+
+    def _load_vector(self, dataset: Dataset, session: Session) -> Vector:
+        return Vector(dataset, session=session, embeddings=self.embeddings)
 
     def vector(self, dataset: Dataset) -> QdrantVector:
         return QdrantVector(
@@ -51,21 +85,3 @@ class SegmentIndex:
             )
             for doc in documents
         } == {(s.index_node_id, s.index_node_hash, s.document_id, dataset.id, s.content) for s in segments}
-
-
-def local_segment_index(monkeypatch: pytest.MonkeyPatch, path: Path) -> SegmentIndex:
-    """Run the real factory and processors, recording their selection before indexing."""
-    index = SegmentIndex(path)
-    apply_config_overrides(
-        monkeypatch, VECTOR_STORE=VectorType.QDRANT, QDRANT_URL=f"path:{path}", VECTOR_STORE_WHITELIST_ENABLE=False
-    )
-    monkeypatch.setattr(_LazyEmbeddings, "embed_documents", index.embed_documents)
-    create_processor = IndexProcessorFactory.init_index_processor
-
-    def observe_processor(factory: IndexProcessorFactory) -> BaseIndexProcessor:
-        processor = create_processor(factory)
-        index.processors.append(type(processor))
-        return processor
-
-    monkeypatch.setattr(IndexProcessorFactory, "init_index_processor", observe_processor)
-    return index

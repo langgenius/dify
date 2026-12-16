@@ -15,6 +15,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
+from core.rag.datasource.vdb.vector_type import VectorType
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.index_processor.processor.paragraph_index_processor import ParagraphIndexProcessor
 from core.rag.index_processor.processor.qa_index_processor import QAIndexProcessor
@@ -22,8 +23,9 @@ from extensions.ext_redis import redis_client
 from models import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
-from tasks.create_segment_to_index_task import create_segment_to_index_task
-from tests.helpers.unit.tasks.segment_indexing import SegmentIndex, local_segment_index
+from tasks.create_segment_to_index_task import create_segment_to_index, create_segment_to_index_task
+from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.tasks.segment_indexing import SegmentIndex
 
 
 class TestCreateSegmentToIndexTask:
@@ -47,7 +49,11 @@ class TestCreateSegmentToIndexTask:
 
     @pytest.fixture
     def index(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SegmentIndex:
-        return local_segment_index(monkeypatch, tmp_path / "qdrant")
+        path = tmp_path / "qdrant"
+        apply_config_overrides(
+            monkeypatch, VECTOR_STORE=VectorType.QDRANT, QDRANT_URL=f"path:{path}", VECTOR_STORE_WHITELIST_ENABLE=False
+        )
+        return SegmentIndex(path)
 
     def _create_test_account_and_tenant(self, db_session_with_containers: Session) -> tuple[Account, Tenant]:
         """
@@ -212,7 +218,7 @@ class TestCreateSegmentToIndexTask:
         redis_client.set(cache_key, "processing", ex=300)
 
         # Act: Execute the task
-        create_segment_to_index_task(segment.id)
+        index.run(segment.id)
 
         # Assert: Verify segment status changes
         db_session_with_containers.refresh(segment)
@@ -222,7 +228,7 @@ class TestCreateSegmentToIndexTask:
         assert segment.error is None
 
         assert index.processors == [QAIndexProcessor]
-        assert index.batches == [[segment.content]]
+        assert index.embeddings.batches == [[segment.content]]
         index.assert_indexed(dataset, segment)
 
         # Verify Redis cache cleanup
@@ -241,11 +247,11 @@ class TestCreateSegmentToIndexTask:
         non_existent_segment_id = str(uuid4())
 
         # Act & Assert: Task should complete without error
-        result = create_segment_to_index_task(non_existent_segment_id)
+        result = index.run(non_existent_segment_id)
         assert result is None
 
         assert not index.processors
-        assert not index.batches
+        assert not index.embeddings.batches
 
     def test_create_segment_to_index_invalid_status(
         self, db_session_with_containers: Session, index: SegmentIndex
@@ -266,7 +272,7 @@ class TestCreateSegmentToIndexTask:
         )
 
         # Act: Execute the task
-        result = create_segment_to_index_task(segment.id)
+        result = index.run(segment.id)
 
         # Assert: Task should complete without processing
         assert result is None
@@ -277,7 +283,7 @@ class TestCreateSegmentToIndexTask:
         assert segment.indexing_at is None
 
         assert not index.processors
-        assert not index.batches
+        assert not index.embeddings.batches
 
     def test_create_segment_to_index_no_dataset(self, db_session_with_containers: Session, index: SegmentIndex) -> None:
         """
@@ -320,7 +326,7 @@ class TestCreateSegmentToIndexTask:
         )
 
         # Act: Execute the task
-        result = create_segment_to_index_task(segment.id)
+        result = index.run(segment.id)
 
         # Assert: Task should complete without processing
         assert result is None
@@ -330,7 +336,7 @@ class TestCreateSegmentToIndexTask:
         assert segment.status == SegmentStatus.WAITING
 
         assert not index.processors
-        assert not index.batches
+        assert not index.embeddings.batches
 
     def test_create_segment_to_index_no_document(
         self, db_session_with_containers: Session, index: SegmentIndex
@@ -358,7 +364,7 @@ class TestCreateSegmentToIndexTask:
         )
 
         # Act: Execute the task
-        result = create_segment_to_index_task(segment.id)
+        result = index.run(segment.id)
 
         # Assert: Task should complete without processing
         assert result is None
@@ -368,7 +374,7 @@ class TestCreateSegmentToIndexTask:
         assert segment.status == SegmentStatus.WAITING
 
         assert not index.processors
-        assert not index.batches
+        assert not index.embeddings.batches
 
     def test_create_segment_to_index_document_disabled(
         self, db_session_with_containers: Session, index: SegmentIndex
@@ -394,7 +400,7 @@ class TestCreateSegmentToIndexTask:
         )
 
         # Act: Execute the task
-        result = create_segment_to_index_task(segment.id)
+        result = index.run(segment.id)
 
         # Assert: Task should complete without processing
         assert result is None
@@ -404,7 +410,7 @@ class TestCreateSegmentToIndexTask:
         assert segment.status == SegmentStatus.WAITING
 
         assert not index.processors
-        assert not index.batches
+        assert not index.embeddings.batches
 
     def test_create_segment_to_index_document_archived(
         self, db_session_with_containers: Session, index: SegmentIndex
@@ -430,7 +436,7 @@ class TestCreateSegmentToIndexTask:
         )
 
         # Act: Execute the task
-        result = create_segment_to_index_task(segment.id)
+        result = index.run(segment.id)
 
         # Assert: Task should complete without processing
         assert result is None
@@ -440,7 +446,7 @@ class TestCreateSegmentToIndexTask:
         assert segment.status == SegmentStatus.WAITING
 
         assert not index.processors
-        assert not index.batches
+        assert not index.embeddings.batches
 
     def test_create_segment_to_index_document_indexing_incomplete(
         self, db_session_with_containers: Session, index: SegmentIndex
@@ -466,7 +472,7 @@ class TestCreateSegmentToIndexTask:
         )
 
         # Act: Execute the task
-        result = create_segment_to_index_task(segment.id)
+        result = index.run(segment.id)
 
         # Assert: Task should complete without processing
         assert result is None
@@ -476,7 +482,7 @@ class TestCreateSegmentToIndexTask:
         assert segment.status == SegmentStatus.WAITING
 
         assert not index.processors
-        assert not index.batches
+        assert not index.embeddings.batches
 
     def test_create_segment_to_index_processor_exception(
         self, db_session_with_containers: Session, index: SegmentIndex
@@ -497,13 +503,13 @@ class TestCreateSegmentToIndexTask:
             db_session_with_containers, dataset.id, document.id, tenant.id, account.id, status=SegmentStatus.WAITING
         )
 
-        index.embedding_error = "Processor failed"
+        index.embeddings.error = "Processor failed"
 
         cache_key = f"segment_{segment.id}_indexing"
         redis_client.set(cache_key, "processing", ex=300)
 
         # Act: Execute the task
-        create_segment_to_index_task(segment.id)
+        index.run(segment.id)
 
         # Assert: Verify error handling
         db_session_with_containers.refresh(segment)
@@ -518,14 +524,7 @@ class TestCreateSegmentToIndexTask:
     def test_create_segment_to_index_with_keywords(
         self, db_session_with_containers: Session, index: SegmentIndex
     ) -> None:
-        """
-        Test segment indexing with custom keywords.
-
-        This test verifies:
-        - Task accepts and processes keywords parameter
-        - Keywords are properly passed through the task
-        - Indexing completes successfully with keywords
-        """
+        """Custom keywords are accepted without changing the segment indexed by the processor."""
         # Arrange: Create test data
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset, document = self._create_test_dataset_and_document(db_session_with_containers, tenant.id, account.id)
@@ -535,7 +534,7 @@ class TestCreateSegmentToIndexTask:
         custom_keywords = ["custom", "keywords", "test"]
 
         # Act: Execute the task with keywords
-        create_segment_to_index_task(segment.id, keywords=custom_keywords)
+        index.run(segment.id, keywords=custom_keywords)
 
         # Assert: Verify successful indexing
         db_session_with_containers.refresh(segment)
@@ -544,7 +543,7 @@ class TestCreateSegmentToIndexTask:
         assert segment.completed_at is not None
 
         assert index.processors == [QAIndexProcessor]
-        assert index.batches == [[segment.content]]
+        assert index.embeddings.batches == [[segment.content]]
         index.assert_indexed(dataset, segment)
 
     def test_create_segment_to_index_different_doc_forms(
@@ -577,7 +576,7 @@ class TestCreateSegmentToIndexTask:
             )
 
             # Act: Execute the task
-            create_segment_to_index_task(segment.id)
+            index.run(segment.id)
 
             # Assert: Verify successful indexing
             db_session_with_containers.refresh(segment)
@@ -606,7 +605,7 @@ class TestCreateSegmentToIndexTask:
 
         # Act: Execute the task and measure time
         start_time = time.time()
-        create_segment_to_index_task(segment.id)
+        index.run(segment.id)
         end_time = time.time()
 
         # Assert: Verify performance
@@ -638,7 +637,7 @@ class TestCreateSegmentToIndexTask:
         # Act: Index each segment separately
         segment_ids = [segment.id for segment in segments]
         for segment_id in segment_ids:
-            create_segment_to_index_task(segment_id)
+            index.run(segment_id)
 
         # Assert: Verify all segments processed
         for segment in segments:
@@ -687,7 +686,7 @@ class TestCreateSegmentToIndexTask:
 
         # Act: Execute the task
         start_time = time.time()
-        create_segment_to_index_task(segment.id)
+        index.run(segment.id)
         end_time = time.time()
 
         # Assert: Verify successful processing
@@ -701,7 +700,7 @@ class TestCreateSegmentToIndexTask:
         index.assert_indexed(dataset, segment)
 
     def test_create_segment_to_index_redis_failure(
-        self, db_session_with_containers: Session, index: SegmentIndex, monkeypatch: pytest.MonkeyPatch
+        self, db_session_with_containers: Session, index: SegmentIndex
     ) -> None:
         """
         Test segment indexing when Redis operations fail.
@@ -726,9 +725,8 @@ class TestCreateSegmentToIndexTask:
             assert key == cache_key
             raise RedisConnectionError("Redis connection failed")
 
-        monkeypatch.setattr(redis_client, "delete", fail_cache_cleanup)
         with pytest.raises(RedisConnectionError, match="Redis connection failed"):
-            create_segment_to_index_task(segment.id)
+            create_segment_to_index(segment.id, processor_factory=index.processor, delete_marker=fail_cache_cleanup)
 
         # Assert: Verify indexing still completed successfully despite Redis failure
         db_session_with_containers.refresh(segment)
@@ -753,10 +751,10 @@ class TestCreateSegmentToIndexTask:
             db_session_with_containers, dataset.id, document.id, tenant.id, account.id, status=SegmentStatus.WAITING
         )
 
-        index.embedding_error = "Simulated indexing error"
+        index.embeddings.error = "Simulated indexing error"
 
         # Act: Execute the task
-        create_segment_to_index_task(segment.id)
+        index.run(segment.id)
 
         db_session_with_containers.refresh(segment)
         assert segment.status == SegmentStatus.ERROR
@@ -785,14 +783,14 @@ class TestCreateSegmentToIndexTask:
         )
 
         # Act: Execute the task
-        create_segment_to_index_task(segment.id)
+        index.run(segment.id)
 
         # Assert: Verify successful indexing
         db_session_with_containers.refresh(segment)
         assert segment.status == SegmentStatus.COMPLETED
 
         assert index.processors == [QAIndexProcessor]
-        assert index.batches == [[segment.content]]
+        assert index.embeddings.batches == [[segment.content]]
         index.assert_indexed(dataset, segment)
 
     def test_create_segment_to_index_status_transition_flow(
@@ -819,7 +817,7 @@ class TestCreateSegmentToIndexTask:
         assert segment.completed_at is None
 
         # Act: Execute the task
-        create_segment_to_index_task(segment.id)
+        index.run(segment.id)
 
         # Assert: Verify final state
         db_session_with_containers.refresh(segment)
@@ -864,15 +862,17 @@ class TestCreateSegmentToIndexTask:
         db_session_with_containers.add(segment)
         db_session_with_containers.commit()
 
-        # Act: Execute the task
-        create_segment_to_index_task(segment.id)
+        # Empty text takes the production load path without making an embedding request.
+        cache_key = f"segment_{segment.id}_indexing"
+        redis_client.set(cache_key, "processing", ex=300)
+        create_segment_to_index_task(segment.id, keywords=[])
 
         # Assert: Verify successful indexing
         db_session_with_containers.refresh(segment)
         assert segment.status == SegmentStatus.COMPLETED
         assert segment.indexing_at is not None
         assert segment.completed_at is not None
-        assert not index.batches
+        assert redis_client.exists(cache_key) == 0
         assert segment.index_node_id is not None
         assert not index.vector(dataset).text_exists(segment.index_node_id)
 
@@ -914,7 +914,7 @@ class TestCreateSegmentToIndexTask:
         db_session_with_containers.commit()
 
         # Act: Execute the task
-        create_segment_to_index_task(segment.id)
+        index.run(segment.id)
 
         # Assert: Verify successful indexing
         db_session_with_containers.refresh(segment)
@@ -926,14 +926,7 @@ class TestCreateSegmentToIndexTask:
     def test_create_segment_to_index_with_long_keywords(
         self, db_session_with_containers: Session, index: SegmentIndex
     ) -> None:
-        """
-        Test segment indexing with long keyword lists.
-
-        This test verifies:
-        - Task handles long keyword lists
-        - Keywords parameter is properly processed
-        - No performance issues with large keyword sets
-        """
+        """A long keyword list leaves the indexed segment content and metadata intact."""
         # Arrange: Create segment with long keywords
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset, document = self._create_test_dataset_and_document(db_session_with_containers, tenant.id, account.id)
@@ -945,7 +938,7 @@ class TestCreateSegmentToIndexTask:
         long_keywords = [f"keyword_{i}" for i in range(100)]
 
         # Act: Execute the task with long keywords
-        create_segment_to_index_task(segment.id, keywords=long_keywords)
+        index.run(segment.id, keywords=long_keywords)
 
         # Assert: Verify successful indexing
         db_session_with_containers.refresh(segment)
@@ -954,7 +947,7 @@ class TestCreateSegmentToIndexTask:
         assert segment.completed_at is not None
 
         assert index.processors == [QAIndexProcessor]
-        assert index.batches == [[segment.content]]
+        assert index.embeddings.batches == [[segment.content]]
         index.assert_indexed(dataset, segment)
 
     def test_create_segment_to_index_tenant_isolation(
@@ -987,8 +980,8 @@ class TestCreateSegmentToIndexTask:
         )
 
         # Act: Execute tasks for both tenants
-        create_segment_to_index_task(segment1.id)
-        create_segment_to_index_task(segment2.id)
+        index.run(segment1.id)
+        index.run(segment2.id)
 
         # Assert: Verify both segments processed independently
         db_session_with_containers.refresh(segment1)
@@ -1005,14 +998,7 @@ class TestCreateSegmentToIndexTask:
     def test_create_segment_to_index_with_none_keywords(
         self, db_session_with_containers: Session, index: SegmentIndex
     ) -> None:
-        """
-        Test segment indexing with None keywords parameter.
-
-        This test verifies:
-        - Task handles None keywords gracefully
-        - Default behavior works correctly
-        - No errors occur with None parameters
-        """
+        """An explicit None for keywords preserves normal segment indexing."""
         # Arrange: Create test data
         account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
         dataset, document = self._create_test_dataset_and_document(db_session_with_containers, tenant.id, account.id)
@@ -1021,7 +1007,7 @@ class TestCreateSegmentToIndexTask:
         )
 
         # Act: Execute the task with None keywords
-        create_segment_to_index_task(segment.id, keywords=None)
+        index.run(segment.id, keywords=None)
 
         # Assert: Verify successful indexing
         db_session_with_containers.refresh(segment)
@@ -1030,7 +1016,7 @@ class TestCreateSegmentToIndexTask:
         assert segment.completed_at is not None
 
         assert index.processors == [QAIndexProcessor]
-        assert index.batches == [[segment.content]]
+        assert index.embeddings.batches == [[segment.content]]
         index.assert_indexed(dataset, segment)
 
     def test_create_segment_to_index_comprehensive_integration(
@@ -1063,7 +1049,7 @@ class TestCreateSegmentToIndexTask:
         # Act: Process all segments
         start_time = time.time()
         for segment in segments:
-            create_segment_to_index_task(segment.id)
+            index.run(segment.id)
         end_time = time.time()
 
         # Assert: Verify comprehensive success
