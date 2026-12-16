@@ -57,6 +57,7 @@ from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunC
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.workflow.agent_log_events import AgentLogEvent, NodeRunAgentLogEvent
 from core.workflow.file_reference import build_file_reference
+from core.workflow.node_execution_process_data import AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY
 from core.workflow.nodes.agent_v2 import DifyAgentNode, tool_activity
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingBundle, WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
@@ -1399,16 +1400,21 @@ def test_agent_node_run_maps_failed_agent_backend_run_to_node_result():
 
 
 @pytest.mark.parametrize(
-    ("invoke_from", "accepted", "expect_diagnostic"),
+    ("invoke_from", "accepted", "expect_diagnostic", "error_strategy"),
     [
-        (InvokeFrom.DEBUGGER, True, True),
-        (InvokeFrom.DEBUGGER, False, False),
-        (InvokeFrom.WEB_APP, True, False),
+        (InvokeFrom.DEBUGGER, True, True, None),
+        (InvokeFrom.DEBUGGER, True, True, ErrorStrategy.FAIL_BRANCH),
+        (InvokeFrom.DEBUGGER, False, False, ErrorStrategy.FAIL_BRANCH),
+        (InvokeFrom.WEB_APP, True, False, None),
     ],
 )
 # spec: agent-v2-workflow-execution/record-truncation-after-request-acceptance
 def test_agent_node_records_truncations_only_for_accepted_debugger_requests(
-    monkeypatch: pytest.MonkeyPatch, invoke_from: InvokeFrom, accepted: bool, expect_diagnostic: bool
+    monkeypatch: pytest.MonkeyPatch,
+    invoke_from: InvokeFrom,
+    accepted: bool,
+    expect_diagnostic: bool,
+    error_strategy: ErrorStrategy | None,
 ):
     original_get = FakeVariablePool.get
 
@@ -1430,7 +1436,14 @@ def test_agent_node_records_truncations_only_for_accepted_debugger_requests(
 
         monkeypatch.setattr(client, "create_run", reject)
 
-    events = list(_node(agent_backend_client=client, binding_resolver=resolver, invoke_from=invoke_from)._run())
+    events = list(
+        _node(
+            agent_backend_client=client,
+            binding_resolver=resolver,
+            invoke_from=invoke_from,
+            error_strategy=error_strategy,
+        )._run()
+    )
 
     terminal = events[-1]
     assert isinstance(terminal, StreamCompletedEvent)
@@ -1448,6 +1461,8 @@ def test_agent_node_records_truncations_only_for_accepted_debugger_requests(
         )
     else:
         assert "input_text_truncations" not in agent_log
+    expected_carried_diagnostics = agent_log.get("input_text_truncations") if error_strategy else None
+    assert result.process_data.get(AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY) == expected_carried_diagnostics
 
 
 def test_agent_node_saves_success_snapshot_and_reuses_existing_snapshot():
