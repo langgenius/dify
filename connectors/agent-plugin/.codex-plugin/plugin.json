@@ -1,0 +1,40 @@
+{
+  "name": "dify",
+  "description": "Build, test and publish Dify apps from Codex. Connect a Dify workspace (Cloud or self-hosted), describe what you need, and get a working Workflow or Chatflow app, using the official difyctl CLI.",
+  "author": {
+    "name": "Dify",
+    "url": "https://dify.ai"
+  },
+  "homepage": "https://dify.ai",
+  "repository": "https://github.com/langgenius/dify",
+  "license": "LicenseRef-Dify-Open-Source-License",
+  "keywords": [
+    "dify",
+    "workflow",
+    "chatflow",
+    "llm-apps",
+    "agents",
+    "rag",
+    "automation",
+    "difyctl"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Dify",
+    "shortDescription": "Build, test and publish Dify apps",
+    "longDescription": "Build, test and publish Dify apps from Codex. Connect a Dify workspace (Cloud or self-hosted), describe what you need, and get a working Workflow or Chatflow app, using the official difyctl CLI.",
+    "developerName": "Dify",
+    "category": "Developer Tools",
+    "capabilities": ["Read", "Write"],
+    "websiteURL": "https://dify.ai",
+    "privacyPolicyURL": "https://dify.ai/privacy",
+    "termsOfServiceURL": "https://dify.ai/terms",
+    "defaultPrompt": [
+      "Connect Codex to my Dify workspace.",
+      "Build a Dify app that labels customer feedback by sentiment.",
+      "Check that my Dify plugin is ready to use."
+    ],
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
+  }
+}

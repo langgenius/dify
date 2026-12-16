@@ -9,8 +9,8 @@
       "source": {
         "source": "git-subdir",
         "url": "https://github.com/langgenius/dify.git",
-        "path": "connectors/claude-code",
-        "ref": "1.22.0"
+        "path": "connectors/agent-plugin",
+        "ref": "agent-plugin-stable"
       },
       "policy": {
         "installation": "AVAILABLE",
