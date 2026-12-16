@@ -281,6 +281,8 @@ never be found again.
 - `01567efb734` fix(tidy): keep the overlap card when a pair also has conflicts — folding one item
   into another "made it vanish from the list while the kind filter still counted it".
 - `aa15427c703` — the members page keeps the workspace total while paging.
+- `96f7e3fee55` feat(web): add End User Auth flows — the test connection picker counted missing
+  connections, but the workflow checklist omitted the nodes where members could configure them.
 
 **Test case.** `web/features/new-rag/tidy/__tests__/kinds.spec.ts` › "offers every status the API
 can filter by, outdated decisions included";
