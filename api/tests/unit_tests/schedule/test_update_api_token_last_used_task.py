@@ -3,10 +3,9 @@
 import logging
 import subprocess
 import sys
-from collections.abc import Iterable
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import Engine, event, select
@@ -14,6 +13,7 @@ from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
 
+from extensions.ext_redis import RedisClientWrapper
 from models.enums import ApiTokenType
 from models.model import ApiToken
 from schedule.update_api_token_last_used_task import (
@@ -22,55 +22,7 @@ from schedule.update_api_token_last_used_task import (
     update_api_token_last_used,
 )
 from services.api_token_service import ACTIVE_TOKEN_KEY_PREFIX
-
-
-@dataclass
-class _ConnectionCounter:
-    count: int = 0
-
-
-class _FakeActiveTokenStore:
-    def __init__(
-        self,
-        entries: dict[str | bytes, str | bytes | None] | None = None,
-        *,
-        active_connections_counter: _ConnectionCounter | None = None,
-    ) -> None:
-        self._entries: dict[str | bytes, str | bytes | None] = dict(entries or {})
-        self._counter = active_connections_counter
-        self.scan_calls: list[tuple[str, int]] = []
-        self.deleted_keys: list[str | bytes] = []
-        self.checked_out_during_redis_ops: list[int] = []
-
-    def _record_connections(self) -> None:
-        if self._counter is not None:
-            self.checked_out_during_redis_ops.append(self._counter.count)
-
-    def scan_iter(self, *, match: str, count: int) -> Iterable[str | bytes]:
-        self._record_connections()
-        self.scan_calls.append((match, count))
-        return list(self._entries.keys())
-
-    def get(self, name: str | bytes) -> str | bytes | None:
-        self._record_connections()
-        if name in self._entries:
-            return self._entries[name]
-        if isinstance(name, str):
-            return self._entries.get(name.encode("utf-8"))
-        return self._entries.get(name.decode("utf-8"))
-
-    def delete(self, *names: str | bytes) -> int:
-        self._record_connections()
-        self.deleted_keys.extend(names)
-        removed = 0
-        for name in names:
-            if name in self._entries:
-                del self._entries[name]
-                removed += 1
-            elif isinstance(name, str) and name.encode("utf-8") in self._entries:
-                del self._entries[name.encode("utf-8")]
-                removed += 1
-        return removed
+from tests.helpers.unit.redis_commands import RedisCommandEmulator
 
 
 def _seed_api_token(
@@ -109,6 +61,8 @@ assert batch_update_api_token_last_used.queue == 'api_token'
 def test_update_api_token_last_used_updates_eligible_tokens_and_releases_connections(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     older_ts = datetime(2026, 12, 10, 10, 0, 0)
     newer_ts = datetime(2026, 12, 16, 12, 0, 0)
@@ -118,51 +72,62 @@ def test_update_api_token_last_used_updates_eligible_tokens_and_releases_connect
     _seed_api_token(sqlite_session_factory, token="tok-older", token_type=ApiTokenType.DATASET, last_used_at=older_ts)
     _seed_api_token(sqlite_session_factory, token="tok-newer", token_type=ApiTokenType.APP, last_used_at=newer_ts)
 
-    checked_out = _ConnectionCounter()
+    redis_wrapper, commands = redis_transport
+    emulator = RedisCommandEmulator()
+    emulator.values.update(
+        {
+            f"{ACTIVE_TOKEN_KEY_PREFIX}app:tok-null": newer_ts.isoformat().encode("utf-8"),
+            f"{ACTIVE_TOKEN_KEY_PREFIX}dataset:tok-older": newer_ts.isoformat().encode("utf-8"),
+            f"{ACTIVE_TOKEN_KEY_PREFIX}app:tok-newer": stale_ts.isoformat().encode("utf-8"),
+            f"{ACTIVE_TOKEN_KEY_PREFIX}None:tok-unscoped": newer_ts.isoformat().encode("utf-8"),
+            f"{ACTIVE_TOKEN_KEY_PREFIX}app:tok-empty": b"",
+            f"{ACTIVE_TOKEN_KEY_PREFIX}app:tok-bad-ts": b"not-an-iso-timestamp",
+            f"{ACTIVE_TOKEN_KEY_PREFIX}malformed-without-colon": newer_ts.isoformat().encode("utf-8"),
+            "unrelated:key": b"keep-me",
+        }
+    )
+
+    checked_out = 0
+    checked_out_during_redis_ops: list[int] = []
 
     def _on_checkout(
         _dbapi_connection: DBAPIConnection,
         _connection_record: ConnectionPoolEntry,
         _connection_proxy: PoolProxiedConnection,
     ) -> None:
-        checked_out.count += 1
+        nonlocal checked_out
+        checked_out += 1
 
     def _on_checkin(
         _dbapi_connection: DBAPIConnection | None,
         _connection_record: ConnectionPoolEntry,
     ) -> None:
-        checked_out.count -= 1
+        nonlocal checked_out
+        checked_out -= 1
 
-    store = _FakeActiveTokenStore(
-        {
-            f"{ACTIVE_TOKEN_KEY_PREFIX}app:tok-null".encode(): newer_ts.isoformat().encode("utf-8"),
-            f"{ACTIVE_TOKEN_KEY_PREFIX}dataset:tok-older": newer_ts.isoformat(),
-            f"{ACTIVE_TOKEN_KEY_PREFIX}app:tok-newer": stale_ts.isoformat(),
-            f"{ACTIVE_TOKEN_KEY_PREFIX}None:tok-unscoped": newer_ts.isoformat(),
-            f"{ACTIVE_TOKEN_KEY_PREFIX}app:tok-empty": None,
-            f"{ACTIVE_TOKEN_KEY_PREFIX}app:tok-bad-ts": "not-an-iso-timestamp",
-            f"{ACTIVE_TOKEN_KEY_PREFIX}malformed-without-colon": newer_ts.isoformat(),
-        },
-        active_connections_counter=checked_out,
-    )
+    def _execute_redis_command(command: str, *args: object, **kwargs: object) -> object:
+        checked_out_during_redis_ops.append(checked_out)
+        return emulator(command, *args, **kwargs)
+
+    commands.side_effect = _execute_redis_command
 
     event.listen(sqlite_engine, "checkout", _on_checkout)
     event.listen(sqlite_engine, "checkin", _on_checkin)
     try:
         result = update_api_token_last_used(
             session_maker=sqlite_session_factory,
-            active_token_store=store,
+            redis=redis_wrapper,
         )
     finally:
         event.remove(sqlite_engine, "checkout", _on_checkout)
         event.remove(sqlite_engine, "checkin", _on_checkin)
 
     assert result == ApiTokenLastUsedUpdateResult(scanned=7, updated=2, had_entries=True)
-    assert store.scan_calls == [(f"{ACTIVE_TOKEN_KEY_PREFIX}*", 200)]
-    assert len(store.deleted_keys) == 7
-    assert store.checked_out_during_redis_ops
-    assert all(count == 0 for count in store.checked_out_during_redis_ops)
-    assert checked_out.count == 0
+    assert list(emulator.values.keys()) == ["unrelated:key"]
+    assert checked_out_during_redis_ops
+    assert all(count == 0 for count in checked_out_during_redis_ops)
+    assert checked_out == 0
+    assert "batch_update_api_token_last_used: done. scanned=7, updated=2" in capsys.readouterr().out
 
     with sqlite_session_factory() as session:
         tokens = {row.token: row.last_used_at for row in session.scalars(select(ApiToken)).all()}
@@ -175,86 +140,97 @@ def test_update_api_token_last_used_updates_eligible_tokens_and_releases_connect
 def test_update_api_token_last_used_cleans_invalid_keys_without_database_checkout(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    checkouts = _ConnectionCounter()
+    checkouts = 0
 
     def _on_checkout(
         _dbapi_connection: DBAPIConnection,
         _connection_record: ConnectionPoolEntry,
         _connection_proxy: PoolProxiedConnection,
     ) -> None:
-        checkouts.count += 1
+        nonlocal checkouts
+        checkouts += 1
 
-    store = _FakeActiveTokenStore(
+    redis_wrapper, commands = redis_transport
+    emulator = RedisCommandEmulator()
+    emulator.values.update(
         {
             f"{ACTIVE_TOKEN_KEY_PREFIX}app:empty": b"",
             f"{ACTIVE_TOKEN_KEY_PREFIX}app:bad-ts": b"invalid",
-            f"{ACTIVE_TOKEN_KEY_PREFIX}no-separator": datetime(2026, 12, 16, 12, 0, 0).isoformat(),
+            f"{ACTIVE_TOKEN_KEY_PREFIX}no-separator": datetime(2026, 12, 16, 12, 0, 0).isoformat().encode("utf-8"),
         }
     )
+    commands.side_effect = emulator
 
     event.listen(sqlite_engine, "checkout", _on_checkout)
     try:
         result = update_api_token_last_used(
             session_maker=sqlite_session_factory,
-            active_token_store=store,
+            redis=redis_wrapper,
         )
     finally:
         event.remove(sqlite_engine, "checkout", _on_checkout)
 
     assert result == ApiTokenLastUsedUpdateResult(scanned=3, updated=0, had_entries=False)
-    assert len(store.deleted_keys) == 3
-    assert checkouts.count == 0
+    assert emulator.values == {}
+    assert checkouts == 0
     assert "no active tokens found." in capsys.readouterr().out
 
 
 def test_update_api_token_last_used_returns_early_when_store_is_empty(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> None:
-    checkouts = _ConnectionCounter()
+    checkouts = 0
 
     def _on_checkout(
         _dbapi_connection: DBAPIConnection,
         _connection_record: ConnectionPoolEntry,
         _connection_proxy: PoolProxiedConnection,
     ) -> None:
-        checkouts.count += 1
+        nonlocal checkouts
+        checkouts += 1
 
-    store = _FakeActiveTokenStore()
+    redis_wrapper, commands = redis_transport
+    emulator = RedisCommandEmulator()
+    commands.side_effect = emulator
+
     event.listen(sqlite_engine, "checkout", _on_checkout)
     try:
         result = update_api_token_last_used(
             session_maker=sqlite_session_factory,
-            active_token_store=store,
+            redis=redis_wrapper,
         )
     finally:
         event.remove(sqlite_engine, "checkout", _on_checkout)
 
     assert result == ApiTokenLastUsedUpdateResult(scanned=0, updated=0, had_entries=False)
-    assert store.deleted_keys == []
-    assert checkouts.count == 0
+    assert emulator.values == {}
+    assert checkouts == 0
 
 
 def test_update_api_token_last_used_logs_database_errors_without_deleting_keys(
     unbound_session_factory: sessionmaker[Session],
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    store = _FakeActiveTokenStore(
-        {
-            f"{ACTIVE_TOKEN_KEY_PREFIX}app:tok-1": datetime(2026, 12, 16, 12, 0, 0).isoformat(),
-        }
-    )
+    redis_wrapper, commands = redis_transport
+    emulator = RedisCommandEmulator()
+    active_key = f"{ACTIVE_TOKEN_KEY_PREFIX}app:tok-1"
+    emulator.values[active_key] = datetime(2026, 12, 16, 12, 0, 0).isoformat().encode("utf-8")
+    commands.side_effect = emulator
 
     with caplog.at_level(logging.ERROR):
         result = update_api_token_last_used(
             session_maker=unbound_session_factory,
-            active_token_store=store,
+            redis=redis_wrapper,
         )
 
     assert result == ApiTokenLastUsedUpdateResult(scanned=1, updated=0, had_entries=True)
-    assert store.deleted_keys == []
+    assert active_key in emulator.values
     assert "batch_update_api_token_last_used failed" in caplog.text
 
 
