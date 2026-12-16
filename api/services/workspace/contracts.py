@@ -178,6 +178,7 @@ class WorkspaceMemberRecord(NamedTuple):
     created_at: datetime
     status: str
     legacy_role: str
+    member_status: TenantAccountJoinStatus
 
     @property
     def role(self) -> str:
@@ -207,6 +208,7 @@ class WorkspaceMemberSummary(NamedTuple):
     role: str
     roles: tuple[WorkspaceMemberRole, ...]
     status: str
+    member_status: TenantAccountJoinStatus
 
 
 @dataclass(frozen=True, slots=True)

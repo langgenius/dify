@@ -100,7 +100,7 @@ class WorkspaceMemberQueryService:
     def _with_roles(
         self, context: RequestContext, records: Sequence[WorkspaceMemberRecord], language: str | None
     ) -> tuple[WorkspaceMemberSummary, ...]:
-        """Attach localized roles for the supplied workspace records after the repository session closes."""
+        """Attach localized roles to detached workspace records without changing account or seat status."""
         workspace_id = context.active_workspace_id
         role_subjects = tuple(
             WorkspaceMemberRoleSubject(account_id=record.id, legacy_role=record.legacy_role) for record in records
@@ -122,6 +122,7 @@ class WorkspaceMemberQueryService:
                 role=record.legacy_role,
                 roles=tuple(roles_by_member.get(record.id, ())),
                 status=record.status,
+                member_status=record.member_status,
             )
             for record in records
         )

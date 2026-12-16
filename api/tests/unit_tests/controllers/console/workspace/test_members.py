@@ -40,7 +40,7 @@ from controllers.console.workspace.members import (
     PendingWorkspaceInvitationRevokeApi,
     SendOwnerTransferEmailApi,
 )
-from enums.account import TenantAccountRole
+from enums.account import TenantAccountJoinStatus, TenantAccountRole
 from libs.external_api import register_external_error_handlers
 from machinery.context import RequestContext
 from services.account_errors import AccountNotFoundError
@@ -119,6 +119,7 @@ class TestMemberListApi:
                         WorkspaceMemberRole(id="workspace.editor", name="Editor"),
                     ),
                     status="active",
+                    member_status=TenantAccountJoinStatus.ACTIVE,
                 ),
             )
         )
@@ -150,6 +151,7 @@ class TestMemberListApi:
                         {"id": "workspace.editor", "name": "Editor"},
                     ],
                     "status": "active",
+                    "member_status": "active",
                 }
             ]
         }
@@ -180,11 +182,28 @@ def services(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 def test_member_page_delegates_bounded_query(app: Flask, services: Mock) -> None:
     context = RequestContext("request", None, "actor", "workspace")
-    services.workspaces.member_queries.list_current_page.return_value = ((), 51, 2)
+    timestamp = datetime(2026, 1, 1)
+    member = WorkspaceMemberSummary(
+        id="member-1",
+        name="Alex",
+        email="alex@example.com",
+        avatar=None,
+        last_login_at=None,
+        last_active_at=timestamp,
+        created_at=timestamp,
+        role="normal",
+        roles=(),
+        status="active",
+        member_status=TenantAccountJoinStatus.DISABLED,
+    )
+    services.workspaces.member_queries.list_current_page.return_value = ((member,), 61, 2)
     with app.test_request_context("/?page=3&limit=30&keyword=%20alex%20&language=zh"):
         api = MemberListApi()
         result, status = unwrap(api.get)(api, context)
-    assert (status, result) == (HTTPStatus.OK, {"accounts": [], "total": 51, "pending_total": 2})
+    assert status == HTTPStatus.OK
+    assert (result["total"], result["pending_total"]) == (61, 2)
+    [account] = result["accounts"]
+    assert (account["status"], account["member_status"]) == ("active", "disabled")
     services.workspaces.member_queries.list_current_page.assert_called_once_with(
         context, page=3, limit=30, keyword="alex", language="zh"
     )
@@ -339,6 +358,7 @@ def test_dataset_operator_list_serializes_membership_snapshot(app: Flask, servic
             created_at=timestamp,
             status="active",
             legacy_role="dataset_operator",
+            member_status=TenantAccountJoinStatus.ACTIVE,
         ),
     )
     api = DatasetOperatorMemberListApi()

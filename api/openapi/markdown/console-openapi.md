@@ -18190,7 +18190,7 @@ Recover the current account's active exports and undismissed results in its acti
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/members
-**Return the legacy roster or, when pagination/search is requested, a bounded page with its total**
+**Return the admitted workspace roster or a bounded search page with distinct account and seat status**
 
 #### Parameters
 
@@ -43089,6 +43089,14 @@ Tag type
 | sealed | boolean |  | No |
 | status | string, <br>**Available values:** "failed", "not_run", "running", "stopped", "succeeded", "unknown", <br>**Default:** not_run | *Enum:* `"failed"`, `"not_run"`, `"running"`, `"stopped"`, `"succeeded"`, `"unknown"` | No |
 
+#### TenantAccountJoinStatus
+
+Plan-based seat availability, independent of role and account or tenant lifecycle.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| TenantAccountJoinStatus | string, <br>**Available values:** "active", "disabled" | Plan-based seat availability, independent of role and account or tenant lifecycle. |  |
+
 #### TenantAccountRole
 
 | Name | Type | Description | Required |
@@ -46456,11 +46464,28 @@ The workspace has reached its member limit, so this invitation cannot be accepte
 | ---- | ---- | ----------- | -------- |
 | WorkspaceMemberLimitReachedError |  | The workspace has reached its member limit, so this invitation cannot be accepted right now. |  |
 
+#### WorkspaceMemberListItemResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| avatar | string |  | No |
+| avatar_url | string |  | Yes |
+| created_at | integer |  | No |
+| email | string |  | Yes |
+| id | string |  | Yes |
+| last_active_at | integer |  | No |
+| last_login_at | integer |  | No |
+| member_status | [TenantAccountJoinStatus](#tenantaccountjoinstatus) | Seat availability in this workspace, not account status. | Yes |
+| name | string |  | Yes |
+| role | string |  | Yes |
+| roles | [ [MemberRoleSummaryResponse](#memberrolesummaryresponse) ] |  | No |
+| status | string |  | Yes |
+
 #### WorkspaceMemberListResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| accounts | [ [AccountWithRoleResponse](#accountwithroleresponse) ] |  | Yes |
+| accounts | [ [WorkspaceMemberListItemResponse](#workspacememberlistitemresponse) ] |  | Yes |
 | pending_total | integer |  | No |
 | total | integer |  | No |
 
