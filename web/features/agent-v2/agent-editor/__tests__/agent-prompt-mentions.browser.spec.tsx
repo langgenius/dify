@@ -134,17 +134,21 @@ async function setup({
     resources: { 'en-US': { agentRoster, agentV2, common, requestErrors, workflowAgent } },
   })
 
+  function refreshReferences() {
+    return queryClient.invalidateQueries({
+      queryKey: consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryKey({
+        input: { params: { agent_id: TEST_AGENT_ID } },
+      }),
+    })
+  }
+
   function ConfigurePanel() {
     const [candidates, setCandidates] = useState(savedCandidates)
 
     async function updateCandidates(next: AgentCallCandidateRef[]) {
       savedCandidates = next
       setCandidates(next)
-      await queryClient.invalidateQueries({
-        queryKey: consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryKey({
-          input: { params: { agent_id: TEST_AGENT_ID } },
-        }),
-      })
+      await refreshReferences()
     }
 
     async function addCandidate(target: CallTargetIdentity) {
@@ -165,7 +169,12 @@ async function setup({
     return (
       <div className="w-140 p-4">
         <AgentPromptEditor
-          callAgents={{ agentId: TEST_AGENT_ID, candidates, onAdd: addCandidate }}
+          callAgents={{
+            agentId: TEST_AGENT_ID,
+            candidates,
+            canReadReferences: true,
+            onAdd: addCandidate,
+          }}
         />
         <AgentCallAgents
           agentId={TEST_AGENT_ID}
@@ -190,6 +199,7 @@ async function setup({
     picker: page.getByRole('dialog', { name: 'Select an agent', exact: true }),
     roster: page.getByRole('region', { name: 'Call agents', exact: true }),
     readPrompt: () => store.get(agentComposerPromptAtom),
+    refreshReferences,
     onAdd,
     onRemove,
   }
@@ -276,7 +286,7 @@ it('warns about a removed Call agent and clears the warning when it is added bac
   })
   const chip = editor.getByText(nativeAgent.name, { exact: true })
   const row = roster.getByRole('listitem').filter({ hasText: nativeAgent.name })
-  const warning = page.getByText('Planning assistant is not in Call agents.', { exact: true })
+  const warning = page.getByText('This agent is no longer in Call agents.', { exact: true })
   await expect.element(chip).toBeVisible()
 
   await row.hover()
@@ -295,6 +305,34 @@ it('warns about a removed Call agent and clears the warning when it is added bac
   await expect.element(warning).not.toBeInTheDocument()
   expect(readPrompt()).toBe(prompt)
   expect(onAdd).toHaveBeenCalledExactlyOnceWith(nativeAgent.target)
+})
+
+// spec: agent-v2-authoring/warn-about-a-disabled-external-agent-in-the-prompt
+it('warns about a disabled external Agent until it becomes available again', async () => {
+  fake.console.agent.byAgentId.composer.callAgents.references.get.mockReturnValueOnce({
+    items: [{ ...externalAgent, state: 'disabled' }],
+  })
+  const prompt = `Ask ${promptReference(externalAgent)} to review`
+  const { editor, roster, readPrompt, refreshReferences } = await setup({
+    prompt,
+    existing: [externalAgent],
+  })
+  const chip = editor.getByText(externalAgent.name, { exact: true })
+  const disabled = roster.getByText('Disabled', { exact: true })
+  const warning = page.getByText(
+    'This agent is disabled. Enable it before running or publishing.',
+    { exact: true },
+  )
+  await expect.element(disabled).toBeVisible()
+  await chip.hover()
+  await expect.element(warning).toBeVisible()
+  expect(readPrompt()).toBe(prompt)
+
+  await refreshReferences()
+  await expect.element(disabled).not.toBeInTheDocument()
+  await expect.element(warning).not.toBeInTheDocument()
+  await expect.element(chip).toBeVisible()
+  expect(readPrompt()).toBe(prompt)
 })
 
 it('keeps the caret text available to retry when adding an Agent fails', async () => {

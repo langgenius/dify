@@ -28,6 +28,17 @@ The editor SHALL preserve changes made after a publication begins as draft edits
 - **THEN** the editor reports the failure instead of showing publication success
 - **AND** the newer edits remain in the editor and are eligible for autosave
 
+### Requirement: Warn about disabled Agents in the prompt
+
+The prompt editor SHALL give a disabled external Agent reference the same warning appearance as a reference missing from Call agents, with an explanation specific to its disabled state.
+
+#### Scenario: Warn about a disabled external Agent in the prompt
+
+- **GIVEN** the prompt references an external Agent that remains in Call agents
+- **WHEN** the editor learns that the Agent is disabled
+- **THEN** the reference shows a warning and hovering over it explains that the Agent is disabled
+- **AND** the warning clears when the Agent becomes available again without changing the prompt
+
 ### Requirement: Identify invalid Agent references on publication
 
 The editor SHALL check prompt references before submitting a publication. If an Agent is missing from Call agents or an external Agent is disabled, the editor SHALL stop publication and show one notice with each affected Agent’s available name and reason. When the editor cannot confirm the current state, it SHALL allow the publication check to proceed and report the same failures if publication is rejected.

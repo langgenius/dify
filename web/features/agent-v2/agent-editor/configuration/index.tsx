@@ -184,6 +184,7 @@ export function AgentConfigurationPanel({
                                 callAgents && {
                                   agentId,
                                   candidates: callAgents.candidates,
+                                  canReadReferences: callAgents.canReadReferences,
                                   onAdd: callAgents.onAdd,
                                 }
                               }

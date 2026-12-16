@@ -22,7 +22,7 @@ import { Kbd } from '@langgenius/dify-ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import { useQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { useClipboard } from 'foxact/use-clipboard'
 import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
 import {
@@ -461,10 +461,28 @@ function AgentPromptSelectionBridge({
   return null
 }
 
-export function AgentPromptEditor({ callAgents }: { callAgents?: AgentPromptCallAgents } = {}) {
-  const { t } = useTranslation(['agentV2', 'workflowAgent'])
+export function AgentPromptEditor({
+  callAgents,
+}: {
+  callAgents?: AgentPromptCallAgents & { canReadReferences: boolean }
+} = {}) {
+  const { t } = useTranslation(['agentV2', 'workflowAgent', 'agentRoster'])
   const readOnly = useAgentOrchestrateReadOnly()
   const callAgentCandidates = callAgents?.candidates
+  const { data: disabledExternalIds } = useQuery(
+    consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryOptions({
+      input:
+        callAgents?.canReadReferences &&
+        callAgents.candidates.some(({ kind }) => kind === 'external')
+          ? { params: { agent_id: callAgents.agentId } }
+          : skipToken,
+      meta: { errorToast: false },
+      select: ({ items }) =>
+        items
+          .filter(({ target, state }) => target.kind === 'external' && state === 'disabled')
+          .map(({ target }) => target.id.toLowerCase()),
+    }),
+  )
   const { data: enableSkill } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (features) => features.enable_skill,
@@ -903,15 +921,14 @@ export function AgentPromptEditor({ callAgents }: { callAgents?: AgentPromptCall
   const getRosterReferenceWarning = useCallback(
     (token: RosterReferenceToken) => {
       if (token.kind === 'agent') {
-        if (
-          !callAgentCandidates ||
-          callAgentCandidates.some(({ agent_id }) => agent_id.toLowerCase() === token.id)
+        if (!callAgentCandidates) return undefined
+        const candidate = callAgentCandidates.find(
+          ({ agent_id }) => agent_id.toLowerCase() === token.id,
         )
-          return undefined
-
-        return t(($) => $['agentDetail.configure.prompt.agentNotInCallAgents'], {
-          name: token.label,
-        })
+        if (!candidate) return t(($) => $['agentDetail.configure.prompt.agentNotInCallAgents'])
+        if (candidate.kind === 'external' && disabledExternalIds?.includes(token.id))
+          return t(($) => $['external.workflow.disabled'], { ns: 'agentRoster' })
+        return undefined
       }
 
       const warning = t(($) => $['agentDetail.configure.prompt.referenceMissing'], {
@@ -935,7 +952,7 @@ export function AgentPromptEditor({ callAgents }: { callAgents?: AgentPromptCall
       if (token.kind === 'tool' || token.kind === 'tool-all')
         return getProviderToolFromToken(token, tools) ? undefined : warning
     },
-    [callAgentCandidates, configuredReferenceIds, t, tools],
+    [callAgentCandidates, configuredReferenceIds, disabledExternalIds, t, tools],
   )
 
   useLayoutEffect(() => {
