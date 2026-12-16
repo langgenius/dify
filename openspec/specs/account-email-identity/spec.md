@@ -58,7 +58,7 @@ Dify publishes the acceptance cases of the normalization rule as a machine-reada
 
 ### Requirement: Resolve an address to one account
 
-When sign-in or another lookup resolves an address to an account, an account whose email matches the address exactly SHALL win. Otherwise the oldest account with an equivalent address SHALL be chosen.
+When workspace invitations, email registration, third-party (OAuth) sign-in or Web app sign-in resolve an address to an account, an account whose email matches the address exactly SHALL win. Otherwise the oldest account with an equivalent address SHALL be chosen. Console password and email-code sign-in are outside this requirement: they match only the address as entered or its lowercase form.
 
 #### Scenario: Exact address wins, then the oldest equivalent account
 
@@ -68,7 +68,7 @@ When sign-in or another lookup resolves an address to an account, an account who
 
 ### Requirement: Email changes reject addresses already in use
 
-Changing an account's email SHALL be refused when another account holds an equivalent address, or when the new address is exactly the account's current address. Changing to another spelling or alias of the account's own address SHALL be allowed. A refused change SHALL leave the account and its linked sign-in methods unchanged.
+Changing an account's email from the Console or the Web app SHALL be refused when another account holds an equivalent address, or when the new address is the account's current address in any letter case. Changing to another spelling or alias of the account's own address SHALL be allowed. A refused change SHALL leave the account and its linked sign-in methods unchanged.
 
 #### Scenario: Address equivalent to another account is refused
 
@@ -85,7 +85,7 @@ Changing an account's email SHALL be refused when another account holds an equiv
 #### Scenario: Current address is refused and linked sign-ins are kept
 
 - **GIVEN** an account with a linked third-party sign-in
-- **WHEN** it requests to change its email to its exact current address
+- **WHEN** it requests to change its email to its current address, in the same or a different letter case
 - **THEN** the change is refused as an address in use and the linked sign-in remains
 
 ### Requirement: Operators can repair stored normalized values

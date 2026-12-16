@@ -778,11 +778,13 @@ def test_email_change_allows_own_provider_alias(
     assert result.status == AccountEmailResetStatus.UPDATED
 
 
+@pytest.mark.parametrize("stored_email", ["account@example.com", "Account@Example.com"])
 # spec: account-email-identity/current-address-is-refused-and-linked-sign-ins-are-kept
 def test_email_change_rejects_own_current_address_and_keeps_integrations(
-    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], stored_email: str
 ) -> None:
-    _persist_account(sqlite_session)
+    account = _persist_account(sqlite_session)
+    account.email = stored_email
     sqlite_session.add(
         AccountIntegrate(
             account_id="account-1", provider="google", open_id="google-user", encrypted_token="encrypted-token"
@@ -792,9 +794,7 @@ def test_email_change_rejects_own_current_address_and_keeps_integrations(
     repository = SQLAlchemyAccountRepository(sqlite_session_factory)
 
     assert repository.email_in_use("account@example.com", account_id="account-1") is True
-    result = repository.reset_email(
-        "account-1", expected_old_email="account@example.com", new_email="account@example.com"
-    )
+    result = repository.reset_email("account-1", expected_old_email=stored_email, new_email="account@example.com")
 
     assert result.status == AccountEmailResetStatus.EMAIL_IN_USE
     sqlite_session.expire_all()

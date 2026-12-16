@@ -6,7 +6,7 @@ import pytest
 from services.account_email import normalize_email
 
 # The Enterprise service tests its normalizer against the same file; keep both copies identical.
-_SHARED_VECTORS = json.loads((Path(__file__).parent / "account_email_vectors.json").read_text())
+_SHARED_VECTORS = json.loads((Path(__file__).parent / "account_email_vectors.json").read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize(

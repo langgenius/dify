@@ -1,8 +1,8 @@
 import secrets
-from itertools import groupby
+from collections import defaultdict
 
 import click
-from sqlalchemy import CursorResult, func, select, update
+from sqlalchemy import CursorResult, Row, func, select, update
 
 from constants.languages import languages
 from core.db.session_factory import session_factory
@@ -165,7 +165,7 @@ def backfill_account_normalized_email(batch_size: int, apply: bool) -> None:
                 result = session.execute(
                     update(Account)
                     .where(Account.id == row.id, Account.email == row.email)
-                    .values(normalized_email=normalized_email)
+                    .values(normalized_email=normalized_email, updated_at=Account.updated_at)
                 )
                 if not isinstance(result, CursorResult):
                     raise TypeError("normalized email update did not return a cursor result")
@@ -211,7 +211,11 @@ def _report_duplicate_groups(*, dry_run: bool) -> None:
             .order_by(Account.normalized_email, Account.created_at, Account.id)
         ).all()
 
-    groups = [(key, list(members)) for key, members in groupby(rows, key=lambda row: row.normalized_email)]
+    # A case- or accent-insensitive collation can merge distinct values in GROUP BY, so group again by exact value.
+    members_by_key: dict[str, list[Row]] = defaultdict(list)
+    for row in rows:
+        members_by_key[row.normalized_email].append(row)
+    groups = [(key, members) for key, members in members_by_key.items() if len(members) > 1]
     click.echo(f"Found {len(groups)} duplicate normalized email group(s) in stored values.")
     if dry_run:
         click.echo("Rows that are still empty or outdated join their groups after --apply.")

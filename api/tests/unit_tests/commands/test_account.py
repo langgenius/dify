@@ -1,6 +1,8 @@
+from datetime import datetime
+
 import pytest
 from click.testing import CliRunner
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from commands.account import backfill_account_normalized_email, reset_email, reset_password
@@ -104,6 +106,24 @@ def test_backfill_apply_recomputes_every_row_and_is_idempotent(
     }
     assert second.exit_code == 0, second.output
     assert "Scanned 4 account(s). Updated 0. Skipped 0" in second.output
+
+
+def test_backfill_apply_keeps_updated_at(sqlite_session_factory: sessionmaker[Session]) -> None:
+    updated_at = datetime(2024, 1, 2, 3, 4, 5)
+    account = Account(name="Old", email="Old.Row@Example.com")
+    with sqlite_session_factory.begin() as session:
+        session.add(account)
+    with sqlite_session_factory.begin() as session:
+        session.execute(update(Account).where(Account.id == account.id).values(updated_at=updated_at))
+
+    result = CliRunner().invoke(backfill_account_normalized_email, ["--apply"])
+
+    assert result.exit_code == 0, result.output
+    with sqlite_session_factory() as session:
+        row = session.get(Account, account.id)
+        assert row is not None
+        assert row.normalized_email == "old.row@example.com"
+        assert row.updated_at == updated_at
 
 
 # spec: account-email-identity/duplicate-groups-are-reported

@@ -591,13 +591,18 @@ class SQLAlchemyAccountRepository(
 
 
 def _email_in_use(session: Session, email: str, *, account_id: str) -> bool:
-    """Match any account with the exact address, including the caller's, or another account with
-    the same normalized email or, while its normalized_email is not filled yet, a case variant."""
-    held_by_another = and_(
-        Account.id != account_id,
-        or_(
-            Account.normalized_email == normalize_email(email),
-            and_(Account.normalized_email.is_(None), func.lower(Account.email) == email.lower()),
-        ),
-    )
-    return session.scalar(select(Account.id).where(or_(Account.email == email, held_by_another)).limit(1)) is not None
+    """Match the caller's own current address in any letter case, or another account with the exact
+    address, the same normalized email or, while its normalized_email is not filled yet, a case variant.
+
+    The caller's row is compared in Python so a case-insensitive database collation cannot change the
+    result, and the indexed matches run before the unindexed case-insensitive fallback.
+    """
+    current_email = session.scalar(select(Account.email).where(Account.id == account_id))
+    if current_email is not None and current_email.lower() == email.lower():
+        return True
+    others = select(Account.id).where(Account.id != account_id)
+    indexed_match = or_(Account.email == email, Account.normalized_email == normalize_email(email))
+    if session.scalar(others.where(indexed_match).limit(1)) is not None:
+        return True
+    legacy_case_match = and_(Account.normalized_email.is_(None), func.lower(Account.email) == email.lower())
+    return session.scalar(others.where(legacy_case_match).limit(1)) is not None
