@@ -479,85 +479,39 @@ class TestRerankModelRunnerMultimodal(_UsesSQLiteSession):
         assert len(result) == 1
         assert result[0].metadata["score"] == 0.88
 
-    def test_fetch_multimodal_rerank_builds_docs_and_calls_text_rerank(
-        self, rerank_runner: RerankModelRunner, sqlite_session: Session
-    ):
-        upload_file = UploadFile(
-            tenant_id="00000000-0000-0000-0000-000000000001",
-            storage_type=StorageType.LOCAL,
-            key="image-key",
-            name="document.png",
-            size=10,
-            extension="png",
-            mime_type="image/png",
-            created_by_role=CreatorUserRole.ACCOUNT,
-            created_by="00000000-0000-0000-0000-000000000002",
-            created_at=datetime.now(UTC),
-            used=True,
-        )
-        upload_file.id = "00000000-0000-0000-0000-000000000003"
-        sqlite_session.add(upload_file)
-        sqlite_session.commit()
-        image_doc = Document(
-            page_content="image-content",
-            metadata={"doc_id": upload_file.id, "doc_type": DocType.IMAGE},
-            provider="dify",
-        )
-        text_doc = Document(
-            page_content="text-content",
-            metadata={"doc_id": "txt-1", "doc_type": DocType.TEXT},
-            provider="dify",
-        )
-        external_doc = Document(
-            page_content="external-content",
-            metadata={},
-            provider="external",
-        )
-        rerank_result = RerankResult(model="rerank-model", docs=[])
+    def test_text_only_vision_rerank_skips_attachment_lookup(
+        self, rerank_runner: RerankModelRunner, mock_model_instance: Mock
+    ) -> None:
+        text = Document(page_content="guide", metadata={"doc_id": "text"})
+        external = Document(page_content="external", provider="external")
+        mock_model_instance.invoke_rerank.return_value = RerankResult(model="model", docs=[])
 
-        with (
-            patch("core.rag.rerank.rerank_model.storage.load_once", return_value=b"image-bytes") as mock_load_once,
-            patch.object(
-                rerank_runner,
-                "fetch_text_rerank",
-                return_value=(rerank_result, [image_doc, text_doc, external_doc]),
-            ) as mock_text_rerank,
-        ):
-            result, unique_documents = rerank_runner.fetch_multimodal_rerank(
-                query="python",
-                documents=[image_doc, text_doc, external_doc, external_doc],
-                query_type=QueryType.TEXT_QUERY,
-            )
+        with patch("core.rag.rerank.rerank_model.get_authorized_retrieval_attachment_file_keys") as resolve:
+            _, unique = rerank_runner.fetch_multimodal_rerank("query", [text, external, external])
 
-        assert result == rerank_result
-        assert len(unique_documents) == 3
-        mock_load_once.assert_called_once_with("image-key")
-        text_rerank_call_args = mock_text_rerank.call_args.args
-        assert len(text_rerank_call_args[1]) == 3
-
-    def test_fetch_multimodal_rerank_skips_missing_image_upload(self, rerank_runner):
-        image_doc = Document(
-            page_content="image-content",
-            metadata={"doc_id": "img-missing", "doc_type": DocType.IMAGE},
-            provider="dify",
+        assert unique == [text, external]
+        resolve.assert_not_called()
+        mock_model_instance.invoke_rerank.assert_called_once_with(
+            query="query", docs=["guide", "external"], score_threshold=None, top_n=None
         )
-        rerank_result = RerankResult(model="rerank-model", docs=[])
+        mock_model_instance.invoke_multimodal_rerank.assert_not_called()
 
-        with patch.object(
-            rerank_runner,
-            "fetch_text_rerank",
-            return_value=(rerank_result, [image_doc]),
-        ) as mock_text_rerank:
-            result, unique_documents = rerank_runner.fetch_multimodal_rerank(
-                query="python",
-                documents=[image_doc],
-                query_type=QueryType.TEXT_QUERY,
-            )
+    def test_text_query_falls_back_when_no_image_is_available(
+        self, rerank_runner: RerankModelRunner, mock_model_instance: Mock
+    ) -> None:
+        image = Document(page_content="diagram", metadata={"doc_id": "missing", "doc_type": DocType.IMAGE})
+        text = Document(page_content="guide", metadata={"doc_id": "text"})
+        mock_model_instance.invoke_rerank.return_value = RerankResult(model="model", docs=[])
 
-        assert result == rerank_result
-        assert unique_documents == [image_doc]
-        docs_arg = mock_text_rerank.call_args.args[1]
-        assert len(docs_arg) == 1
+        with patch("core.rag.rerank.rerank_model.storage.load_once") as load:
+            _, unique = rerank_runner.fetch_multimodal_rerank("query", [image, text], score_threshold=0.3, top_n=1)
+
+        assert unique == [text]
+        load.assert_not_called()
+        mock_model_instance.invoke_rerank.assert_called_once_with(
+            query="query", docs=["guide"], score_threshold=0.3, top_n=1
+        )
+        mock_model_instance.invoke_multimodal_rerank.assert_not_called()
 
     def test_fetch_multimodal_rerank_image_query_invokes_multimodal_model(
         self, rerank_runner: RerankModelRunner, mock_model_instance, sqlite_session: Session
@@ -574,7 +528,7 @@ class TestRerankModelRunnerMultimodal(_UsesSQLiteSession):
         mock_model_instance.invoke_multimodal_rerank.return_value = rerank_result
 
         upload_file = UploadFile(
-            tenant_id="00000000-0000-0000-0000-000000000001",
+            tenant_id=mock_model_instance.provider_model_bundle.configuration.tenant_id,
             storage_type=StorageType.LOCAL,
             key="query-image-key",
             name="query.png",

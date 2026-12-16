@@ -39,6 +39,7 @@ class TestDataPostProcessor:
             {"config": "value"},
             {"weight": "value"},
             session=unbound_session,
+            dataset_document_filters=None,
         )
         reorder_mock.assert_called_once_with(True)
 
@@ -155,6 +156,7 @@ class TestDataPostProcessor:
                     },
                     weights=None,
                     session=unbound_session,
+                    dataset_document_filters={"dataset": ["document"]},
                 )
 
         assert result is expected_runner
@@ -162,6 +164,7 @@ class TestDataPostProcessor:
             runner_type=RerankMode.RERANKING_MODEL,
             rerank_model_instance=model_instance,
             session=unbound_session,
+            dataset_document_filters={"dataset": ["document"]},
         )
 
     def test_get_rerank_runner_returns_none_for_unsupported_mode(self, unbound_session: Session):

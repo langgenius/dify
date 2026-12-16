@@ -1925,6 +1925,7 @@ class DatasetRetrieval:
                 retrieval_thread_exceptions: list[Exception] = []
                 all_documents_item: list[Document] = []
                 index_type = None
+                dataset_document_filters: dict[str, list[str] | None] = {}
                 for dataset in available_datasets:
                     # Check for cancellation signal
                     if cancel_event and cancel_event.is_set():
@@ -1940,6 +1941,7 @@ class DatasetRetrieval:
                                 document_ids_filter = document_ids
                             else:
                                 continue
+                        dataset_document_filters[dataset.id] = document_ids_filter
                     retrieval_thread = threading.Thread(
                         target=propagate_context(self._run_retriever_thread_safely),
                         kwargs={
@@ -1982,6 +1984,7 @@ class DatasetRetrieval:
                             weights,
                             False,
                             session=session,
+                            dataset_document_filters=dataset_document_filters,
                         )
                         if query:
                             all_documents_item = data_post_processor.invoke(

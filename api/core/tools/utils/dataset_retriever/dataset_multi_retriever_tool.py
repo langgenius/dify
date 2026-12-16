@@ -76,7 +76,11 @@ class DatasetMultiRetrieverTool(DatasetRetrieverBaseTool):
             model=self.reranking_model_name,
         )
 
-        rerank_runner = RerankModelRunner(rerank_model_instance, session=session)
+        rerank_runner = RerankModelRunner(
+            rerank_model_instance,
+            session=session,
+            dataset_document_filters=dict.fromkeys(self.dataset_ids),
+        )
         all_documents = rerank_runner.run(query, all_documents, self.score_threshold, self.top_k)
 
         for hit_callback in self.hit_callbacks:

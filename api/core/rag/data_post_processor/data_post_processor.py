@@ -1,3 +1,4 @@
+from collections.abc import Mapping, Sequence
 from typing import TypedDict
 
 from sqlalchemy.orm import Session
@@ -47,9 +48,15 @@ class DataPostProcessor:
         reorder_enabled: bool = False,
         *,
         session: Session,
+        dataset_document_filters: Mapping[str, Sequence[str] | None] | None = None,
     ):
         self.rerank_runner = self._get_rerank_runner(
-            reranking_mode, tenant_id, reranking_model, weights, session=session
+            reranking_mode,
+            tenant_id,
+            reranking_model,
+            weights,
+            session=session,
+            dataset_document_filters=dataset_document_filters,
         )
         self.reorder_runner = self._get_reorder_runner(reorder_enabled)
 
@@ -78,6 +85,7 @@ class DataPostProcessor:
         weights: WeightsDict | None = None,
         *,
         session: Session,
+        dataset_document_filters: Mapping[str, Sequence[str] | None] | None = None,
     ) -> BaseRerankRunner | None:
         if reranking_mode == RerankMode.WEIGHTED_SCORE and weights:
             runner = RerankRunnerFactory.create_rerank_runner(
@@ -103,6 +111,7 @@ class DataPostProcessor:
                 runner_type=reranking_mode,
                 rerank_model_instance=rerank_model_instance,
                 session=session,
+                dataset_document_filters=dataset_document_filters,
             )
             return runner
         return None
