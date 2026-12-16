@@ -11,6 +11,7 @@ from core.workflow.variable_prefixes import CONVERSATION_VARIABLE_NODE_ID, ENVIR
 from factories.variable_factory import segment_to_variable
 from graphon.variables import VariableBase
 from graphon.variables.segments import SecretSegment, StringSegment
+from libs.key_providers import generate_key_pair
 from models import Workflow
 from models.model import AppMode
 from models.workflow import WorkflowDraftVariable
@@ -402,6 +403,8 @@ def test_environment_variable_collection_get(
     test_client_with_containers: FlaskClient,
 ) -> None:
     account, tenant = create_console_account_and_tenant(db_session_with_containers)
+    tenant.encrypt_public_key = generate_key_pair(tenant.id)
+    db_session_with_containers.commit()
     app = create_console_app(db_session_with_containers, tenant.id, account.id, AppMode.WORKFLOW)
     _create_draft_workflow(
         db_session_with_containers,
