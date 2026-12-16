@@ -5,6 +5,7 @@ import unittest
 from types import SimpleNamespace
 from typing import Any, override
 from unittest.mock import MagicMock, call, patch
+from uuid import UUID
 
 import pytest
 from dify_vdb_weaviate import weaviate_vector as weaviate_vector_module
@@ -16,6 +17,7 @@ from dify_vdb_weaviate.weaviate_vector import (
     _register_integration,
 )
 from sqlalchemy.orm import Session
+from weaviate.collections.classes.internal import MetadataReturn, Object, QueryReturn
 
 from core.rag.models.document import Document
 from models.dataset import Dataset
@@ -78,6 +80,17 @@ class _FakeUnexpectedStatusCodeError(Exception):
         self.status_code = status_code
 
 
+def _query_object(object_id: int, doc_id: str | None = None) -> Object[dict[str, str], None]:
+    return Object(
+        uuid=UUID(int=object_id),
+        metadata=MetadataReturn(),
+        properties={} if doc_id is None else {"doc_id": doc_id},
+        references=None,
+        vector={},
+        collection="Test_Collection",
+    )
+
+
 def _make_vector() -> tuple[WeaviateVector, MagicMock]:
     """Build a ``WeaviateVector`` without invoking ``__init__`` so we
     never reach ``_init_client`` (which would try to connect).
@@ -100,7 +113,7 @@ def _make_vector() -> tuple[WeaviateVector, MagicMock]:
     client: MagicMock = MagicMock()
     client.collections.exists.return_value = True
     client.collections.use.return_value = client.data
-    client.data.query.fetch_objects.return_value = SimpleNamespace(objects=[])
+    client.data.query.fetch_objects.return_value = QueryReturn(objects=[])
 
     v = WeaviateVector.__new__(WeaviateVector)
     v._collection_name = "Test_Collection"
@@ -181,39 +194,36 @@ class TestDeleteByIdsBackwardCompatible:
         v, client = _make_vector()
         col = _collection(client)
         col.delete_by_id.side_effect = [_FakeUnexpectedStatusCodeError(404), None]
-        client.data.query.fetch_objects.return_value = SimpleNamespace(
+        client.data.query.fetch_objects.return_value = QueryReturn(
             objects=[
-                SimpleNamespace(uuid="legacy-match", properties={"doc_id": "doc-aaa-1"}),
-                SimpleNamespace(uuid="other-vector", properties={"doc_id": "aaa-1-doc"}),
-                SimpleNamespace(uuid="missing-doc-id", properties={}),
+                _query_object(1, "doc-aaa-1"),
+                _query_object(2, "aaa-1-doc"),
+                _query_object(3),
             ]
         )
 
         with patch.object(weaviate_vector_module, "UnexpectedStatusCodeError", _FakeUnexpectedStatusCodeError):
             v.delete_by_ids(["doc-aaa-1"])
 
-        assert col.delete_by_id.call_args_list == [call("doc-aaa-1"), call("legacy-match")]
+        assert col.delete_by_id.call_args_list == [call("doc-aaa-1"), call(str(UUID(int=1)))]
         col.delete_many.assert_not_called()
 
     def test_fresh_object_is_deleted_once_when_its_metadata_also_matches(self) -> None:
         v, client = _make_vector()
         col = _collection(client)
-        client.data.query.fetch_objects.return_value = SimpleNamespace(
-            objects=[SimpleNamespace(uuid="doc-aaa-1", properties={"doc_id": "doc-aaa-1"})]
-        )
+        segment_id = str(UUID(int=1))
+        client.data.query.fetch_objects.return_value = QueryReturn(objects=[_query_object(1, segment_id)])
 
-        v.delete_by_ids(["doc-aaa-1"])
+        v.delete_by_ids([segment_id])
 
-        col.delete_by_id.assert_called_once_with("doc-aaa-1")
+        col.delete_by_id.assert_called_once_with(segment_id)
 
     def test_legacy_matches_on_later_pages_are_deleted(self) -> None:
         v, client = _make_vector()
         fetch_objects = client.data.query.fetch_objects
         fetch_objects.side_effect = [
-            SimpleNamespace(
-                objects=[SimpleNamespace(uuid=f"legacy-{i}", properties={"doc_id": "doc-aaa-1"}) for i in range(100)]
-            ),
-            SimpleNamespace(objects=[SimpleNamespace(uuid="legacy-last", properties={"doc_id": "doc-aaa-1"})]),
+            QueryReturn(objects=[_query_object(i, "doc-aaa-1") for i in range(100)]),
+            QueryReturn(objects=[_query_object(100, "doc-aaa-1")]),
         ]
 
         v.delete_by_ids(["doc-aaa-1"])
@@ -221,8 +231,7 @@ class TestDeleteByIdsBackwardCompatible:
         assert [request.kwargs["offset"] for request in fetch_objects.call_args_list] == [0, 100]
         assert _collection(client).delete_by_id.call_args_list == [
             call("doc-aaa-1"),
-            *(call(f"legacy-{i}") for i in range(100)),
-            call("legacy-last"),
+            *(call(str(UUID(int=i))) for i in range(101)),
         ]
 
     def test_non_404_error_propagates(self) -> None:
@@ -244,15 +253,13 @@ class TestDeleteByIdsBackwardCompatible:
     def test_missing_legacy_object_does_not_interrupt_cleanup(self) -> None:
         v, client = _make_vector()
         col = _collection(client)
-        client.data.query.fetch_objects.return_value = SimpleNamespace(
-            objects=[SimpleNamespace(uuid="legacy-match", properties={"doc_id": "doc-aaa-1"})]
-        )
+        client.data.query.fetch_objects.return_value = QueryReturn(objects=[_query_object(1, "doc-aaa-1")])
         col.delete_by_id.side_effect = [None, _FakeUnexpectedStatusCodeError(404)]
 
         with patch.object(weaviate_vector_module, "UnexpectedStatusCodeError", _FakeUnexpectedStatusCodeError):
             v.delete_by_ids(["doc-aaa-1"])
 
-        assert col.delete_by_id.call_args_list == [call("doc-aaa-1"), call("legacy-match")]
+        assert col.delete_by_id.call_args_list == [call("doc-aaa-1"), call(str(UUID(int=1)))]
 
 
 def test_init_client_with_valid_config():
@@ -1251,7 +1258,7 @@ class TestWeaviateVector(unittest.TestCase):
         mock_col = MagicMock()
         wv._client.collections.use.return_value = mock_col
         mock_col.data.delete_by_id.side_effect = [FakeUnexpectedStatusCodeError(404), None]
-        mock_col.query.fetch_objects.return_value = SimpleNamespace(objects=[])
+        mock_col.query.fetch_objects.return_value = QueryReturn(objects=[])
 
         with patch.object(weaviate_vector_module, "UnexpectedStatusCodeError", FakeUnexpectedStatusCodeError):
             wv.delete_by_ids(["ignored"])
@@ -1272,7 +1279,7 @@ class TestWeaviateVector(unittest.TestCase):
         mock_col = MagicMock()
         wv._client.collections.use.return_value = mock_col
         mock_col.data.delete_by_id.side_effect = FakeUnexpectedStatusCodeError(500)
-        mock_col.query.fetch_objects.return_value = SimpleNamespace(objects=[])
+        mock_col.query.fetch_objects.return_value = QueryReturn(objects=[])
 
         with (
             patch.object(weaviate_vector_module, "UnexpectedStatusCodeError", FakeUnexpectedStatusCodeError),
