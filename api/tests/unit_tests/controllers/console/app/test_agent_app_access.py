@@ -10,6 +10,7 @@ from werkzeug.exceptions import Forbidden
 
 from controllers.console import flask_admission
 from controllers.console.app import advanced_prompt_template, agent_app_access, agent_app_feature
+from enums import AppStatus
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
@@ -46,6 +47,7 @@ class AccessService:
                 app_id="workflow-app",
                 app_name="Workflow",
                 app_mode="workflow",
+                app_status=AppStatus.DISABLED,
                 app_icon_type=None,
                 app_icon=None,
                 app_icon_background=None,
@@ -127,6 +129,7 @@ def test_access_serializes_workflow_metadata(services: Services) -> None:
     assert services.agent_apps.access.calls == [(CONTEXT, str(AGENT_ID))]
     assert result["data"][0]["node_ids"] == ["node"]
     assert result["data"][0]["app_updated_at"] == 123
+    assert result["data"][0]["app_status"] == "disabled"
     services.agent_apps.access.missing = True
     with pytest.raises(AgentNotFoundError):
         unwrap(agent_app_access.AgentAppReferencingWorkflowsResource.get)(object(), CONTEXT, AGENT_ID)

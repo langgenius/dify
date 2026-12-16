@@ -267,7 +267,7 @@ class ExternalAssetRepository:
             )
             .where(
                 App.tenant_id == tenant_id,
-                App.status == AppStatus.NORMAL,
+                App.status.in_((AppStatus.NORMAL, AppStatus.DISABLED)),
                 WorkflowAgentNodeBinding.agent_id.in_(agent_ids),
                 WorkflowAgentNodeBinding.tenant_id == tenant_id,
                 (
@@ -797,6 +797,7 @@ class ExternalAssetRepository:
                 App.id,
                 App.name,
                 App.mode,
+                App.status,
                 WorkflowAgentNodeBinding.node_id,
                 App.icon_type,
                 App.icon,
@@ -805,13 +806,14 @@ class ExternalAssetRepository:
             if app_ids is not None:
                 stmt = stmt.where(App.id.in_(app_ids))
             grouped: dict[str, dict[str, Any]] = {}
-            for id, name, mode, node, icon_type, icon, icon_background in session.execute(stmt):
+            for id, name, mode, status, node, icon_type, icon, icon_background in session.execute(stmt):
                 item = grouped.setdefault(
                     id,
                     {
                         "app_id": id,
                         "name": name,
                         "mode": str(mode),
+                        "status": status,
                         "node_ids": [],
                         "icon_type": str(icon_type) if icon_type is not None else None,
                         "icon": icon,
@@ -859,6 +861,7 @@ class ExternalAssetRepository:
                         app_id=item["app_id"],
                         name=item["name"],
                         mode=item["mode"],
+                        status=item["status"],
                         node_ids=tuple(sorted(item["node_ids"])),
                         icon_type=item["icon_type"],
                         icon=item["icon"],

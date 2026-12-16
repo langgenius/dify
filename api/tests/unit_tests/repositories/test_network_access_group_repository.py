@@ -5,6 +5,7 @@ from sqlalchemy import event, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums import AppStatus
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
 from models.model import App, AppMode, IconType
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
@@ -78,7 +79,7 @@ def test_get_manageable_app_returns_detached_projection_and_enforces_workspace_a
     assert repository.get_manageable_app(workspace_id=_WORKSPACE_ID, app_id=_UNREQUESTED_APP_ID) is None
 
 
-def test_list_apps_returns_only_normal_apps_in_the_requested_workspace(
+def test_list_apps_returns_normal_and_disabled_apps_in_the_requested_workspace(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     with sqlite_session_factory() as session:
@@ -102,7 +103,7 @@ def test_list_apps_returns_only_normal_apps_in_the_requested_workspace(
         app_ids=[_APP_ID, _OTHER_APP_ID, _DISABLED_APP_ID],
     )
 
-    assert result == (
+    assert set(result) == {
         NetworkAccessGroupAppRecord(
             id=_APP_ID,
             mode=AppMode.WORKFLOW.value,
@@ -110,8 +111,18 @@ def test_list_apps_returns_only_normal_apps_in_the_requested_workspace(
             icon="robot",
             icon_type=IconType.EMOJI.value,
             icon_background="#ffffff",
+            status=AppStatus.NORMAL,
         ),
-    )
+        NetworkAccessGroupAppRecord(
+            id=_DISABLED_APP_ID,
+            mode=AppMode.WORKFLOW.value,
+            name=f"App {_DISABLED_APP_ID}",
+            icon="robot",
+            icon_type=IconType.EMOJI.value,
+            icon_background="#ffffff",
+            status=AppStatus.DISABLED,
+        ),
+    }
 
 
 @pytest.mark.parametrize(

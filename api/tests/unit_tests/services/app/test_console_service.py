@@ -36,6 +36,7 @@ from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.agent import Agent, AgentConfigSnapshot, AgentStatus
 from models.agent_config_entities import AgentSoulConfig
+from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, IconType, InstalledApp, Site
 from models.provider import TenantDefaultModel
 from models.provider_ids import GenericProviderID
@@ -116,7 +117,11 @@ class Apps:
 
     def recent(self, context: RequestContext, params: AppListParams) -> list[RecentAppListItem]:
         self.calls.append(("recent", context, params))
-        return [RecentAppListItem("app", "Example", None, None, None, AppMode.CHAT, None, datetime(2026, 1, 1), None)]
+        return [
+            RecentAppListItem(
+                "app", "Example", None, None, None, AppMode.CHAT, AppStatus.NORMAL, None, datetime(2026, 1, 1), None
+            )
+        ]
 
     def get(self, context: RequestContext, app_id: str) -> AppRecord:
         self.calls.append(("get", context, app_id))

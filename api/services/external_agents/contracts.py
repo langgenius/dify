@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import Any, Final, Protocol
 
 from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
+from enums import AppStatus
 from machinery.context import RequestContext
 
 EXTERNAL_AGENT_WAIT_TYPE: Final = "dify.external_agent"
@@ -262,6 +263,7 @@ class ExternalAssetAppReference:
     app_id: str
     name: str
     mode: str
+    status: AppStatus = AppStatus.NORMAL
     node_ids: tuple[str, ...]
     icon_type: str | None
     icon: str | None

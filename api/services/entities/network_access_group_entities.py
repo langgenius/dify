@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, NamedTuple
 
+from enums import AppStatus
+
 NetworkAccessPoint = Literal["webapp", "service_api", "mcp", "trigger"]
 
 
@@ -15,6 +17,7 @@ class NetworkAccessGroupAppRecord(NamedTuple):
     icon_type: str | None
     icon_background: str | None
     bound_agent_id: str | None = None
+    status: AppStatus = AppStatus.NORMAL
 
 
 @dataclass(frozen=True)

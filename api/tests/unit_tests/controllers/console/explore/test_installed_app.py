@@ -20,6 +20,7 @@ from controllers.console.app.app import AppListBaseQuery
 from enums import WebAppAccessMode
 from models import Account, App, InstalledApp, Tenant, TenantAccountJoin
 from models.account import TenantAccountRole
+from models.enums import AppStatus
 from models.model import AppMode, AppModelConfig, IconType
 from models.workflow import Workflow, WorkflowKind, WorkflowType
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
@@ -177,6 +178,7 @@ def _installation(
     *,
     name: str = "Another app",
     mode: AppMode = AppMode.CHAT,
+    status: AppStatus = AppStatus.NORMAL,
     published: bool = True,
     tenant_id: str | None = None,
     app_owner_tenant_id: str | None = None,
@@ -190,6 +192,7 @@ def _installation(
             name=name,
             description="Description",
             mode=mode,
+            status=status,
             icon_type=IconType.EMOJI,
             icon="robot",
             icon_background="#FFFFFF",
@@ -246,6 +249,7 @@ def test_response_schema_preserves_domain_types_and_default_page_size() -> None:
         "name",
         "description",
         "mode",
+        "status",
         "icon_type",
         "icon",
         "icon_background",
@@ -253,6 +257,7 @@ def test_response_schema_preserves_domain_types_and_default_page_size() -> None:
         "icon_url",
     }
     assert app_schema["properties"]["mode"]["$ref"].endswith("/AppMode")
+    assert app_schema["properties"]["status"]["$ref"].endswith("/AppStatus")
     assert any(item.get("$ref", "").endswith("/IconType") for item in app_schema["properties"]["icon_type"]["anyOf"])
 
 
@@ -318,6 +323,7 @@ def test_read_responses_preserve_exact_fields_types_headers_and_signed_icons(
             "name": "Shared app",
             "description": "Description",
             "mode": "completion",
+            "status": "normal",
             "icon_type": icon_type.value if icon_type is not None else None,
             "icon": "robot",
             "icon_background": "#FFFFFF",
@@ -636,10 +642,15 @@ def test_list_rejects_cursor_for_another_sort_before_opening_sessions(
     management: _Management, cursor_sort: AppListSortBy | None, query_sort: AppListSortBy | None
 ) -> None:
     cursor = (
-        InstalledAppCursor(is_pinned=False, last_used_at=None, installed_app_id=management.harness.installed_app.id)
+        InstalledAppCursor(
+            is_available=True, is_pinned=False, last_used_at=None, installed_app_id=management.harness.installed_app.id
+        )
         if cursor_sort is None
         else InstalledAppSortCursor(
-            sort_by=cursor_sort, timestamp=_USED_AT, installed_app_id=management.harness.installed_app.id
+            sort_by=cursor_sort,
+            is_available=True,
+            timestamp=_USED_AT,
+            installed_app_id=management.harness.installed_app.id,
         )
     )
     query = {"cursor": module._encode_installed_app_cursor(cursor)}
@@ -656,12 +667,20 @@ def test_list_rejects_cursor_for_another_sort_before_opening_sessions(
 @pytest.mark.parametrize(
     "payload",
     [
-        {"sort_by": "last_modified", "installed_app_id": "installation"},
-        {"sort_by": "last_modified", "timestamp": None, "installed_app_id": "installation"},
-        {"sort_by": "last_modified", "timestamp": "invalid", "installed_app_id": "installation"},
-        {"sort_by": "unknown", "timestamp": "2024-01-01T00:00:00", "installed_app_id": "installation"},
+        {"is_pinned": False, "last_used_at": None, "installed_app_id": "installation"},
+        {"sort_by": "last_modified", "timestamp": "2024-01-01T00:00:00", "installed_app_id": "installation"},
+        {"sort_by": "last_modified", "is_available": True, "installed_app_id": "installation"},
+        {"sort_by": "last_modified", "is_available": True, "timestamp": None, "installed_app_id": "installation"},
+        {"sort_by": "last_modified", "is_available": True, "timestamp": "invalid", "installed_app_id": "installation"},
+        {
+            "sort_by": "unknown",
+            "is_available": True,
+            "timestamp": "2024-01-01T00:00:00",
+            "installed_app_id": "installation",
+        },
         {
             "sort_by": "last_modified",
+            "is_available": True,
             "timestamp": "2024-01-01T00:00:00",
             "installed_app_id": "installation",
             "is_pinned": False,
@@ -1018,3 +1037,135 @@ def test_all_management_handlers_apply_setup_before_business_operations(
     assert response.headers["WWW-Authenticate"] == 'Bearer realm="api"'
     assert management.sessions == []
     assert management.harness.state.permission_calls == []
+
+
+# spec: explore-installed-apps/available-installed-apps-precede-disabled-apps-with-status-preserved-across-pages
+def test_list_orders_available_apps_before_disabled_apps_in_default_order_across_pages(
+    management: _Management,
+) -> None:
+    _clear_installations(management)
+    _enable_visibility(management)
+    disabled_pinned, _ = _installation(
+        management,
+        name="Disabled Pinned",
+        status=AppStatus.DISABLED,
+        installed_app_id=str(UUID(int=1)),
+        pinned=True,
+        last_used_at=datetime(2024, 5, 1),
+    )
+    normal_unpinned, _ = _installation(
+        management,
+        name="Normal Unpinned",
+        status=AppStatus.NORMAL,
+        installed_app_id=str(UUID(int=2)),
+        pinned=False,
+        last_used_at=None,
+    )
+    normal_pinned, _ = _installation(
+        management,
+        name="Normal Pinned",
+        status=AppStatus.NORMAL,
+        installed_app_id=str(UUID(int=3)),
+        pinned=True,
+        last_used_at=datetime(2024, 1, 1),
+    )
+    denied_disabled, denied_app = _installation(
+        management,
+        name="Denied Disabled",
+        status=AppStatus.DISABLED,
+        installed_app_id=str(UUID(int=4)),
+        pinned=True,
+        last_used_at=datetime(2024, 6, 1),
+    )
+    disabled_unpinned, _ = _installation(
+        management,
+        name="Disabled Unpinned",
+        status=AppStatus.DISABLED,
+        installed_app_id=str(UUID(int=5)),
+        pinned=False,
+        last_used_at=datetime(2024, 4, 1),
+    )
+    management.denied_app_ids.add(denied_app.id)
+
+    received: list[tuple[str, str]] = []
+    cursor: str | None = None
+    has_more = True
+    while has_more:
+        query = {"limit": "2"}
+        if cursor is not None:
+            query["cursor"] = cursor
+        response = management.client.get("/installed-apps", query_string=query)
+        assert response.status_code == 200
+        page = response.get_json()
+        received.extend((item["id"], item["app"]["status"]) for item in page["installed_apps"])
+        has_more = page["has_more"]
+        cursor = page["next_cursor"]
+        assert has_more is (cursor is not None)
+
+    assert received == [
+        (normal_pinned.id, "normal"),
+        (normal_unpinned.id, "normal"),
+        (disabled_pinned.id, "disabled"),
+        (disabled_unpinned.id, "disabled"),
+    ]
+    assert denied_disabled.id not in {item_id for item_id, _ in received}
+    management.assert_sessions_closed()
+
+
+@pytest.mark.parametrize(
+    ("sort_by", "expected_names"),
+    [
+        ("last_modified", ["Normal Newer Edit", "Normal Older Edit", "Disabled Newer Edit", "Disabled Older Edit"]),
+        ("recently_created", ["Normal Older Edit", "Normal Newer Edit", "Disabled Older Edit", "Disabled Newer Edit"]),
+        ("earliest_created", ["Normal Newer Edit", "Normal Older Edit", "Disabled Newer Edit", "Disabled Older Edit"]),
+    ],
+)
+# spec: explore-installed-apps/available-installed-apps-precede-disabled-apps-with-status-preserved-across-pages
+def test_list_orders_available_apps_before_disabled_apps_across_explicit_sorts(
+    management: _Management,
+    sort_by: AppListSortBy,
+    expected_names: list[str],
+) -> None:
+    _clear_installations(management)
+    entries = [
+        ("Normal Newer Edit", AppStatus.NORMAL, 1, 2, 1),
+        ("Normal Older Edit", AppStatus.NORMAL, 2, 1, 2),
+        ("Disabled Newer Edit", AppStatus.DISABLED, 10, 20, 3),
+        ("Disabled Older Edit", AppStatus.DISABLED, 20, 10, 4),
+    ]
+    created: dict[str, tuple[InstalledApp, App]] = {}
+    for name, status, _created_day, _updated_day, number in entries:
+        created[name] = _installation(
+            management,
+            name=name,
+            status=status,
+            installed_app_id=str(UUID(int=number)),
+        )
+    with management.session_factory.begin() as session:
+        for name, _status, created_day, updated_day, _number in entries:
+            app = session.get_one(App, created[name][1].id)
+            app.created_at = _USED_AT + timedelta(days=created_day)
+            app.updated_at = _USED_AT + timedelta(days=updated_day)
+
+    received: list[tuple[str, str]] = []
+    cursor: str | None = None
+    has_more = True
+    while has_more:
+        query = {"limit": "2", "sort_by": sort_by}
+        if cursor is not None:
+            query["cursor"] = cursor
+        response = management.client.get("/installed-apps", query_string=query)
+        assert response.status_code == 200
+        page = response.get_json()
+        received.extend((item["app"]["name"], item["app"]["status"]) for item in page["installed_apps"])
+        has_more = page["has_more"]
+        cursor = page["next_cursor"]
+        assert has_more is (cursor is not None)
+
+    assert received == [
+        (expected_names[0], "normal"),
+        (expected_names[1], "normal"),
+        (expected_names[2], "disabled"),
+        (expected_names[3], "disabled"),
+    ]
+    management.assert_sessions_closed()

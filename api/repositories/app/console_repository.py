@@ -557,6 +557,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                             id=app.id,
                             name=app.name,
                             mode_compatible_with_agent=app.mode,
+                            status=app.status,
                             maintainer=app.maintainer,
                             enable_api=app.enable_api,
                         )
@@ -821,12 +822,20 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         return filters
 
     @staticmethod
-    def _build_app_list_order_by(sort_by: AppListSortBy) -> sa.ColumnElement[Any]:
-        return {
+    def _build_app_list_order_by(sort_by: AppListSortBy) -> tuple[sa.ColumnElement[Any], sa.ColumnElement[Any]]:
+        """Build Studio app list ordering with available apps placed before disabled ones.
+
+        Preconditions: ``sort_by`` is a validated Studio list sort key.
+        Postconditions: returns ``(availability_order, sort_order)`` where ``AppStatus.NORMAL``
+        ranks before non-normal statuses and ties within each status group follow ``sort_by``.
+        """
+        availability_order = sa.case((App.status == AppStatus.NORMAL, 0), else_=1)
+        sort_order = {
             "last_modified": App.updated_at.desc(),
             "recently_created": App.created_at.desc(),
             "earliest_created": App.created_at.asc(),
         }[sort_by]
+        return availability_order, sort_order
 
     @staticmethod
     def get_starred_app_ids(
@@ -883,27 +892,29 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         params: AppListParams,
         session: Session,
     ) -> PaginatedResult | None:
-        """
-        Get app list with pagination, filters, and explicit sort order.
-        :param user_id: user id
-        :param tenant_id: tenant id
-        :param params: query parameters
-        :return:
+        """Get app list with pagination, filters, and explicit sort order.
+
+        Preconditions: ``params`` is validated and ``session`` is caller-owned.
+        Postconditions: workspace and resource visibility filters are preserved for both normal
+        and disabled apps; Studio list queries order normal apps before disabled apps before
+        applying ``params.sort_by`` and ``App.id`` pagination tie-breaking.
         """
         filters = cls._build_app_list_filters(user_id, tenant_id, params, session)
         if not filters:
             return None
 
         order_by = (
-            App.name.collate(
-                {"sqlite": "BINARY", "postgresql": "C", "mysql": "utf8mb4_bin"}[session.get_bind().dialect.name]
+            (
+                App.name.collate(
+                    {"sqlite": "BINARY", "postgresql": "C", "mysql": "utf8mb4_bin"}[session.get_bind().dialect.name]
+                ),
             )
             if params.for_selection
             else cls._build_app_list_order_by(params.sort_by)
         )
 
         app_models = paginate_query(
-            sa.select(App).where(*filters).order_by(order_by, App.id),
+            sa.select(App).where(*filters).order_by(*order_by, App.id),
             page=params.page,
             per_page=params.limit,
             session=session,
@@ -959,7 +970,12 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         params: AppListParams,
         session: Session,
     ) -> list[RecentAppListItem]:
-        """Return recently modified apps as one lightweight, non-paginated projection."""
+        """Return recently modified apps as one lightweight, non-paginated projection.
+
+        Preconditions: ``params`` is validated and ``session`` is caller-owned.
+        Postconditions: returns at most ``params.limit`` visible workspace apps in descending
+        ``updated_at`` order with persisted ``App.status`` projected in a single query.
+        """
         filters = cls._build_app_list_filters(user_id, tenant_id, params, session)
         if not filters:
             return []
@@ -972,6 +988,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 App.icon,
                 App.icon_background,
                 App.mode,
+                App.status,
                 Account.name.label("author_name"),
                 App.updated_at,
                 App.maintainer,
@@ -991,6 +1008,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 icon=icon,
                 icon_background=icon_background,
                 mode=cast(RecentAppMode, mode),
+                status=status,
                 author_name=author_name,
                 updated_at=updated_at,
                 maintainer=maintainer,
@@ -1002,6 +1020,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 icon,
                 icon_background,
                 mode,
+                status,
                 author_name,
                 updated_at,
                 maintainer,
@@ -1016,8 +1035,11 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         params: StarredAppListParams,
         session: Session,
     ) -> PaginatedResult | None:
-        """
-        Get apps starred by the current account with pagination, filters, and explicit sort order.
+        """Get apps starred by the current account with pagination, filters, and explicit sort order.
+
+        Preconditions: ``params`` is validated and ``session`` is caller-owned.
+        Postconditions: orders normal apps before disabled apps before applying ``params.sort_by``
+        and ``App.id`` tie-breaking.
         """
         filters = cls._build_app_list_filters(user_id, tenant_id, params, session)
         if not filters:
@@ -1035,7 +1057,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 ),
             )
             .where(AppStar.tenant_id == tenant_id, *filters)
-            .order_by(order_by),
+            .order_by(*order_by, App.id),
             page=params.page,
             per_page=params.limit,
             session=session,

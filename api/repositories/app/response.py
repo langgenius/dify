@@ -74,6 +74,7 @@ def app_record(
         id=app.id,
         name=app.name,
         mode_compatible_with_agent=app.mode_compatible_with_agent_with_session(session=session),
+        status=app.status,
         description=app.description,
         desc_or_prompt=None if detail else app.desc_or_prompt_with_session(session=session),
         icon_type=app.icon_type,
