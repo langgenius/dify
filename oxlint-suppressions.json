@@ -3346,9 +3346,6 @@
     }
   },
   "web/app/components/rag-pipeline/components/rag-pipeline-children.tsx": {
-    "react/hooks": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -3366,14 +3363,6 @@
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/components/rag-pipeline-header/run-mode.tsx": {
-    "react/hooks": {
-      "count": 1
-    },
-    "typescript/no-explicit-any": {
       "count": 1
     }
   },
@@ -3519,11 +3508,6 @@
       "count": 4
     }
   },
-  "web/app/components/snippets/components/snippet-header/run-mode.tsx": {
-    "react/hooks": {
-      "count": 1
-    }
-  },
   "web/app/components/snippets/components/snippet-main.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -3653,9 +3637,6 @@
     }
   },
   "web/app/components/workflow-app/components/workflow-children.tsx": {
-    "react/hooks": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 2
     },
@@ -3674,11 +3655,6 @@
   "web/app/components/workflow-app/components/workflow-main.tsx": {
     "dify/feature-boundary": {
       "count": 3
-    }
-  },
-  "web/app/components/workflow-app/hooks/__tests__/use-DSL.spec.ts": {
-    "react/hooks": {
-      "count": 1
     }
   },
   "web/app/components/workflow-app/hooks/__tests__/use-workflow-refresh-draft.spec.tsx": {
@@ -5662,9 +5638,6 @@
     }
   },
   "web/features/agent-v2/external-agent/workflow-preview/__tests__/preview-browser-canvas.tsx": {
-    "react/hooks": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
