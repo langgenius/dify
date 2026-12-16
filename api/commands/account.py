@@ -1,6 +1,5 @@
 import secrets
 from itertools import groupby
-from typing import cast
 
 import click
 from sqlalchemy import CursorResult, func, select, update
@@ -163,14 +162,13 @@ def backfill_account_normalized_email(batch_size: int, apply: bool) -> None:
                     changed_count += 1
                     continue
                 # Matching the email read above leaves accounts whose email changed meanwhile untouched.
-                result = cast(
-                    CursorResult,
-                    session.execute(
-                        update(Account)
-                        .where(Account.id == row.id, Account.email == row.email)
-                        .values(normalized_email=normalized_email)
-                    ),
+                result = session.execute(
+                    update(Account)
+                    .where(Account.id == row.id, Account.email == row.email)
+                    .values(normalized_email=normalized_email)
                 )
+                if not isinstance(result, CursorResult):
+                    raise TypeError("normalized email update did not return a cursor result")
                 if result.rowcount:
                     changed_count += 1
                 else:
