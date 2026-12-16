@@ -350,6 +350,7 @@ class ProviderCatalogRecords:
     load_balancing_configs: dict[str, list[_LoadBalancingModelConfigCacheEntry]]
     provider_model_credentials: dict[str, list[_ProviderModelCredentialCacheEntry]]
     provider_credentials: dict[str, list[_ProviderCredentialCacheEntry]]
+    load_balancing_entitled: bool = True
 
 
 class _ProviderConfigurationSourceCache:
@@ -713,13 +714,19 @@ class ProviderManager:
             them, so a workspace without the entitlement pays no extra read.
         """
         provider_model_settings = self._get_all_provider_model_settings(tenant_id)
-        load_balancing_configs = (
-            self._get_all_provider_load_balancing_configs(billing)
-            if any(
-                setting.load_balancing_enabled for settings in provider_model_settings.values() for setting in settings
-            )
-            else {}
+        has_enabled_load_balancing = any(
+            setting.load_balancing_enabled for settings in provider_model_settings.values() for setting in settings
         )
+        if has_enabled_load_balancing:
+            load_balancing_entitled = self._is_model_load_balancing_entitled(billing)
+            load_balancing_configs = (
+                self._get_all_provider_load_balancing_configs(billing, entitled=load_balancing_entitled)
+                if load_balancing_entitled
+                else {}
+            )
+        else:
+            load_balancing_entitled = True
+            load_balancing_configs = {}
         return ProviderCatalogRecords(
             providers=self._get_all_providers(tenant_id),
             provider_models=self._get_all_provider_models(tenant_id),
@@ -728,6 +735,7 @@ class ProviderManager:
             load_balancing_configs=load_balancing_configs,
             provider_model_credentials=self._get_all_provider_model_credentials(tenant_id),
             provider_credentials=self._get_all_provider_credentials(tenant_id),
+            load_balancing_entitled=load_balancing_entitled,
         )
 
     def get_configurations(
@@ -927,6 +935,7 @@ class ProviderManager:
                 provider_entity=provider_entity,
                 provider_model_settings=provider_model_settings,
                 load_balancing_model_configs=provider_load_balancing_configs,
+                load_balancing_entitled=catalog.load_balancing_entitled,
             )
 
             provider_configuration = ProviderConfiguration(
@@ -1212,22 +1221,30 @@ class ProviderManager:
             provider_name_to_provider_credentials_dict[provider_credential.provider_name].append(provider_credential)
         return provider_name_to_provider_credentials_dict
 
-    def _get_all_provider_load_balancing_configs(
-        self,
-        billing: ProviderCatalogBilling,
-    ) -> dict[str, list[_LoadBalancingModelConfigCacheEntry]]:
-        """Return entitled load balancing configs; never persist an outage as a negative entitlement."""
+    def _is_model_load_balancing_entitled(self, billing: ProviderCatalogBilling) -> bool:
+        """Check whether the workspace is entitled to load balancing; never cache an outage."""
         tenant_id = billing.tenant_id
         cache_key = f"tenant:{tenant_id}:model_load_balancing_enabled"
         cache_result = redis_client.get(cache_key)
         if cache_result is None:
             model_load_balancing_enabled = billing.load_balancing_enabled
             if model_load_balancing_enabled is None:
-                return {}
+                return False
             redis_client.setex(cache_key, 120, str(model_load_balancing_enabled))
-        else:
-            cache_result = cache_result.decode("utf-8")
-            model_load_balancing_enabled = cache_result == "True"
+            return model_load_balancing_enabled
+        return cache_result.decode("utf-8") == "True"
+
+    def _get_all_provider_load_balancing_configs(
+        self,
+        billing: ProviderCatalogBilling,
+        *,
+        entitled: bool | None = None,
+    ) -> dict[str, list[_LoadBalancingModelConfigCacheEntry]]:
+        """Return entitled load balancing configs; never persist an outage as a negative entitlement."""
+        tenant_id = billing.tenant_id
+        model_load_balancing_enabled = (
+            entitled if entitled is not None else self._is_model_load_balancing_entitled(billing)
+        )
 
         if not model_load_balancing_enabled:
             return {}
@@ -1679,6 +1696,8 @@ class ProviderManager:
         provider_entity: ProviderEntity,
         provider_model_settings: list[_ProviderModelSettingCacheEntry] | None = None,
         load_balancing_model_configs: list[_LoadBalancingModelConfigCacheEntry] | None = None,
+        *,
+        load_balancing_entitled: bool = True,
     ) -> list[ModelSettings]:
         """
         Convert to model settings.
@@ -1776,6 +1795,7 @@ class ProviderManager:
                     model_type=provider_model_setting.model_type,
                     enabled=provider_model_setting.enabled,
                     load_balancing_enabled=provider_model_setting.load_balancing_enabled,
+                    load_balancing_entitled=load_balancing_entitled,
                     load_balancing_configs=load_balancing_configs if len(load_balancing_configs) > 1 else [],
                 )
             )
