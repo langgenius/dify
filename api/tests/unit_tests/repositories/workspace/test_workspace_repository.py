@@ -281,12 +281,51 @@ class TestWorkspaceMembersCases:
             created_at=created_at,
             status=AccountStatus.ACTIVE.value,
             legacy_role=TenantAccountRole.OWNER.value,
+            member_status=TenantAccountJoinStatus.ACTIVE,
         )
         assert by_id["uninitialized"].status == AccountStatus.UNINITIALIZED.value
         assert by_id["pending"].status == AccountStatus.PENDING.value
         assert by_id["pending"].legacy_role == TenantAccountRole.NORMAL.value
+        assert by_id["pending"].member_status == TenantAccountJoinStatus.DISABLED
         assert by_id["banned"].status == AccountStatus.BANNED.value
         assert by_id["closed"].status == AccountStatus.CLOSED.value
+
+    # spec: workspace-members/distinguish-seat-availability-from-account-status
+    @staticmethod
+    def test_member_status_is_scoped_to_the_listed_workspace(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        with sqlite_session_factory.begin() as session:
+            session.add_all(
+                [
+                    make_tenant("first"),
+                    make_tenant("second"),
+                    make_account("member", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1)),
+                    TenantAccountJoin(
+                        tenant_id="first",
+                        account_id="member",
+                        role=TenantAccountRole.EDITOR,
+                        status=TenantAccountJoinStatus.DISABLED,
+                    ),
+                    TenantAccountJoin(tenant_id="second", account_id="member", role=TenantAccountRole.NORMAL),
+                ]
+            )
+        repo = WorkspaceRepository(sqlite_session_factory)
+        for workspace_id, expected in [
+            ("first", TenantAccountJoinStatus.DISABLED),
+            ("second", TenantAccountJoinStatus.ACTIVE),
+        ]:
+            [member] = repo.list_for_workspace(workspace_id)
+            page = repo.member_page(workspace_id, page=1, limit=5, keyword="member")
+            assert page.members == (member,)
+            assert (page.total, page.pending_total) == (1, 0)
+            assert (member.status, member.member_status) == ("active", expected)
+
+        with sqlite_session_factory.begin() as session:
+            seat = session.scalars(select(TenantAccountJoin).where(TenantAccountJoin.tenant_id == "first")).one()
+            seat.status = TenantAccountJoinStatus.ACTIVE
+        [restored] = repo.list_for_workspace("first")
+        assert (restored.member_status, restored.legacy_role) == (TenantAccountJoinStatus.ACTIVE, "editor")
 
     @staticmethod
     def test_list_for_workspace_returns_empty_tuple_without_membership(

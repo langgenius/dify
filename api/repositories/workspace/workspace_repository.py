@@ -701,7 +701,9 @@ class WorkspaceRepository(
         limit: int | None = None,
         keyword: str = "",
     ) -> WorkspaceMemberPage:
-        """Fetch scoped records. Apply literal substring search and deterministic ordering for pages."""
+        """Read one workspace's seats independently of account status, which alone determines pending counts.
+
+        Apply literal substring search and deterministic ordering for pages."""
         stmt = (
             select(
                 Account.id,
@@ -713,6 +715,7 @@ class WorkspaceRepository(
                 Account.created_at,
                 Account.status,
                 TenantAccountJoin.role,
+                TenantAccountJoin.status.label("member_status"),
             )
             .select_from(Account)
             .join(TenantAccountJoin, TenantAccountJoin.account_id == Account.id)
@@ -755,6 +758,7 @@ class WorkspaceRepository(
                     created_at=created_at,
                     status=status.value,
                     legacy_role=member_role.value,
+                    member_status=member_status,
                 )
                 for (
                     account_id,
@@ -766,6 +770,7 @@ class WorkspaceRepository(
                     created_at,
                     status,
                     member_role,
+                    member_status,
                 ) in session.execute(stmt).all()
             )
             return WorkspaceMemberPage(

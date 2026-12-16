@@ -228,7 +228,6 @@ def test_backfill_ordering_ties_and_null_last_active_at_portable_sql(
         assert "NULLS LAST" not in compiled.upper()
 
 
-# spec: workspace-members/do-not-backfill-on-ineligible-removal-or-no-eligible-candidate
 @pytest.mark.parametrize(
     ("departing_account_status", "departing_join_status", "expected"),
     [
@@ -240,6 +239,7 @@ def test_backfill_ordering_ties_and_null_last_active_at_portable_sql(
         (AccountStatus.ACTIVE, TenantAccountJoinStatus.ACTIVE, TenantAccountJoinStatus.ACTIVE),
     ],
 )
+# spec: workspace-members/do-not-backfill-on-ineligible-removal-or-no-eligible-candidate
 def test_only_valid_seat_removals_transfer_a_seat(
     service: WorkspaceMemberService,
     sqlite_session_factory: sessionmaker[Session],

@@ -28,6 +28,17 @@ Workspace members SHALL be able to list either the full roster or a paginated pa
 - **WHEN** a caller lists dataset operators
 - **THEN** only members with the `dataset_operator` role are returned
 
+### Requirement: Report workspace seat availability
+
+Full and paginated workspace rosters SHALL report each member's seat status in the selected workspace separately from account status. Disabling a seat SHALL NOT hide the member, change their roles, or count them as pending.
+
+#### Scenario: Distinguish seat availability from account status
+
+- **GIVEN** an active account with a disabled seat in one workspace and an active seat in another
+- **WHEN** an authorized member lists or searches the roster in each workspace
+- **THEN** each roster reports its own seat status and the same active account status
+- **AND** a new listing after seat restoration reports the restored seat as active
+
 ### Requirement: Authorize member management operations
 
 No member SHALL add, update, or remove themselves. Without RBAC, only `owner` and `admin` SHALL manage members, an `admin` SHALL NOT remove the `owner`, and nobody SHALL modify the `owner` role directly. With RBAC enabled, adding or removing members SHALL require workspace member-management permission, changing roles SHALL require workspace role-management permission, and direct operations on the RBAC owner SHALL be forbidden.
