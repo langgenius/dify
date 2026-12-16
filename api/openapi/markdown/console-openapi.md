@@ -26683,7 +26683,7 @@ Stable HTTP error codes returned by the Builder console routes.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| BuilderErrorCode | string, <br>**Available values:** "bad_request", "conflict", "feature_unavailable", "model_unavailable", "not_found", "session_busy" | Stable HTTP error codes returned by the Builder console routes. |  |
+| BuilderErrorCode | string, <br>**Available values:** "bad_request", "conflict", "feature_unavailable", "model_availability_unknown", "model_invocation_failed", "model_not_allowed", "model_unavailable", "not_found", "session_busy" | Stable HTTP error codes returned by the Builder console routes. |  |
 
 #### BuilderKnowledgeChoice
 
