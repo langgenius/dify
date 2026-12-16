@@ -33,6 +33,8 @@ from dify_agent.runtime_backend import (
 )
 from tests.local.dify_agent.shell_support import FakeCommands, InterruptCall, TailCall
 
+_NON_INTERACTIVE_ENV = {"PAGER": "cat", "GIT_PAGER": "cat", "GIT_TERMINAL_PROMPT": "0"}
+
 
 def _command_result(
     job_id: str,
@@ -198,7 +200,7 @@ def test_shell_layer_uses_sandbox_layout_for_home_and_workspace_cwd() -> None:
         del timeout
         if script == "pwd":
             assert cwd == expected_workspace_cwd
-            assert env == {"HOME": expected_home, "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
+            assert env == _NON_INTERACTIVE_ENV | {"HOME": expected_home, "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
             return _command_result("user-job", status="exited", done=True, exit_code=0, output=expected_home, offset=13)
         raise AssertionError(f"Unexpected script: {script!r}")
 
@@ -222,7 +224,7 @@ def test_shell_layer_tools_map_inputs_and_maintain_offsets_with_tail_end() -> No
     def run_handler(script: str, cwd: str | None, env: Mapping[str, str] | None, timeout: float) -> ShellCommandResult:
         assert script == "pwd"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
+        assert env == _NON_INTERACTIVE_ENV | {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "user-job",
             status="running",
@@ -315,7 +317,7 @@ def test_shell_run_keeps_original_offset_when_tail_lookup_fails_for_truncated_ou
     def run_handler(script: str, cwd: str | None, env: Mapping[str, str] | None, timeout: float) -> ShellCommandResult:
         assert script == "pwd"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
+        assert env == _NON_INTERACTIVE_ENV | {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "user-job",
             status="running",
@@ -756,6 +758,28 @@ def test_shell_run_propagates_cancelled_error() -> None:
             await layer._tool_run(**{"script": "pwd"})  # pyright: ignore[reportArgumentType]
 
     asyncio.run(scenario())
+
+
+def test_shell_run_lets_configured_env_replace_non_interactive_defaults() -> None:
+    commands = FakeCommands(
+        run_handler=lambda script, cwd, env, timeout: _command_result(
+            "user-job", status="exited", done=True, exit_code=0
+        )
+    )
+    layer, _provider = _layer(
+        commands=commands,
+        config=DifyShellLayerConfig(env=[DifyShellEnvVarConfig(name="PAGER", value="less")]),
+    )
+    _bind_execution_context(layer)
+    layer.save_state(_runtime_state())
+
+    asyncio.run(layer._tool_run("git log"))
+
+    env = commands.run_calls[0].env
+    assert env is not None
+    assert env["PAGER"] == "less"
+    assert env["GIT_PAGER"] == "cat"
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
 
 
 def test_run_remote_script_complete_uses_read_output_before_wait_and_deletes_job() -> None:
