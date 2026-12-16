@@ -34,8 +34,7 @@ from repositories.app.console_repository import (
     require_console_app,
 )
 from repositories.app.response import app_record
-from services.agent.agent_app_contracts import AgentAppDetail
-from services.agent.errors import AgentNameConflictError
+from services.agent.agent_app_contracts import AgentAppDetail, AgentAppNameConflictError
 from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.agent.workspace_skills import WorkspaceSkillReader
@@ -600,7 +599,7 @@ class AppLifecycleGateway(AppLifecycle):
             if app.mode == AppMode.AGENT:
                 initial_soul = AppService.prepare_agent_soul(context.active_workspace_id, session=session)
                 try:
-                    create_backing_agent_for_app(
+                    agent = create_backing_agent_for_app(
                         session,
                         tenant_id=context.active_workspace_id,
                         account_id=context.account_id,
@@ -614,7 +613,8 @@ class AppLifecycleGateway(AppLifecycle):
                         initial_soul=initial_soul,
                     )
                 except IntegrityError as exc:
-                    raise AgentNameConflictError() from exc
+                    raise AgentAppNameConflictError from exc
+                return app_record(app, session=session, projection="detail-with-site", bound_agent_id=agent.id)
             return app_record(app, session=session, projection="detail-with-site")
 
     @override

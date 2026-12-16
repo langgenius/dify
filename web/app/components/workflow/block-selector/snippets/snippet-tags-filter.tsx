@@ -54,7 +54,7 @@ const SnippetTagsFilter = ({ embedded = false, value, onChange }: SnippetTagsFil
         render={
           <Button
             variant="ghost"
-            size="small"
+            size="sm"
             aria-label={triggerLabel}
             className={cn(
               'relative text-text-tertiary select-none focus-visible:-outline-offset-2',

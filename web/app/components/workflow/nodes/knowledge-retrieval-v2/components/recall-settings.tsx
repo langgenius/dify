@@ -80,7 +80,7 @@ const RecallSettings = ({
         render={
           <Button
             variant="ghost"
-            size="small"
+            size="sm"
             className="data-popup-open:bg-components-button-ghost-bg-hover"
           >
             <span aria-hidden className="i-ri-equalizer-2-line size-3.5" />
@@ -121,7 +121,7 @@ const RecallSettings = ({
                   </span>
                 ) : (
                   <Button
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={() => onRerankingModelChange(undefined)}
                   >

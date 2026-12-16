@@ -685,13 +685,13 @@ function WorkflowGeneratorModal() {
                 )}
               </div>
               <div className="flex items-center gap-2">
-                <Button size="small" variant="primary" onClick={onGenerate} disabled={!model.name}>
+                <Button size="sm" variant="primary" onClick={onGenerate} disabled={!model.name}>
                   {t(($) => $['workflowGenerator.regenerate'], { ns: 'workflowGenerator' })}
                 </Button>
                 {genErrorHasUnknownTool && (
                   <Link
                     href="/tools"
-                    className={buttonVariants({ size: 'small', variant: 'secondary' })}
+                    className={buttonVariants({ size: 'sm', variant: 'secondary' })}
                     onClick={closeGenerator}
                   >
                     {t(($) => $['workflowGenerator.errors.installTools'], {
@@ -731,7 +731,7 @@ function WorkflowGeneratorModal() {
                     // is the only meaningful Apply action, so collapse
                     // the two buttons into one primary "Apply".
                     <Button
-                      size="small"
+                      size="sm"
                       variant="primary"
                       onClick={() => setIsShowConfirmOverwrite(true)}
                       disabled={isApplying}
@@ -742,7 +742,7 @@ function WorkflowGeneratorModal() {
                     // cmd+k /create entry — no current-app context, so
                     // the only path is "Create new app".
                     <Button
-                      size="small"
+                      size="sm"
                       variant="primary"
                       onClick={handleApplyToNew}
                       disabled={isApplying}

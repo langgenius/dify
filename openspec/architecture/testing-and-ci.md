@@ -1421,6 +1421,10 @@ reproducing test comes back.
   test setup would have hidden a missing first-publication default.
 - `06482af260` test(e2e): stabilize Agent access toggles (#41282) checked both the visible
   state and the corresponding persisted setting for each access surface.
+- `ed959f8ea50` refactor(api): log console knowledge rate limits through the service session
+  (#48554) — moving the quota message to the service preserved the HTTP response but broke the
+  Web catalog test, which only read the controller. The test checks both message sources, and
+  both the CI path filter and Vitest's changed-file runs track them as inputs.
 - `codecov.yml` (per-flag project status, 1 % threshold);
   `.github/workflows/knowledge-fs-ci.yml` › "Enforce Dify KnowledgeFS focused coverage" — an
   example of a per-area coverage gate.
@@ -2192,6 +2196,9 @@ and a lower query count can hide a dropped permission check or a missing output.
   leading zeros and literal `NA` unless conversion was requested. `ec809d436ad` fix(rag):
   render integer CSV column labels in CSVExtractor (#43505) converted labels for display
   while retaining the original keys to read values.
+- A Linux reproduction for #47434 showed that resolving an E2E subprocess on `exit` could
+  discard its output before the pipes closed. The runner could then poll an empty container ID
+  until the middleware readiness deadline. Exercise process exit and pipe closure separately.
 
 **Test case.** `api/tests/unit_tests/libs/test_rsa.py` ›
 `test_gmpy2_pkcs10aep_cipher`.

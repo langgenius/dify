@@ -74,7 +74,7 @@ export function RuntimeStateIndicator({ runtimeState }: RuntimeStateIndicatorPro
           className="i-ri-loader-2-line size-4 shrink-0 animate-spin motion-reduce:animate-none"
         />
       ) : (
-        <StatusDot size="small" status={RUNTIME_STATE_DOT[runtimeState]} />
+        <StatusDot size="sm" status={RUNTIME_STATE_DOT[runtimeState]} />
       )}
       <span className="truncate" title={label}>
         {label}

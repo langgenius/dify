@@ -52,7 +52,7 @@ export const ResourceInteraction = ({
         <Button
           type="button"
           onClick={handleSubmit}
-          size="small"
+          size="sm"
           variant="primary"
           loading={pending}
           disabled={pending ? false : busy}

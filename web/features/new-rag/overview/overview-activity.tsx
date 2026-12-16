@@ -226,7 +226,7 @@ function RecentActivity({ onOpenAll }: { onOpenAll: () => void }) {
             <Button
               className="mt-4"
               loading={retrying}
-              size="small"
+              size="sm"
               variant="secondary"
               onClick={retry}
             >
@@ -272,7 +272,7 @@ function RecentActivity({ onOpenAll }: { onOpenAll: () => void }) {
         <h2 className="text-[15px] leading-6 font-medium text-text-secondary">
           {t(($) => $['overview.recentActivity'], { ns: 'knowledgeOverview' })}
         </h2>
-        <Button size="small" variant="ghost-accent" onClick={onOpenAll}>
+        <Button size="sm" variant="ghost-accent" onClick={onOpenAll}>
           {t(($) => $['overview.allActivity'], { ns: 'knowledgeOverview' })}
         </Button>
       </header>
@@ -479,7 +479,7 @@ function ActivityDrawer({
   const retryButton = (
     <Button
       loading={activityQuery.isRefetching}
-      size="small"
+      size="sm"
       variant="secondary"
       onClick={() => void activityQuery.refetch()}
     >
@@ -744,7 +744,7 @@ function ActivityDrawer({
                       {activityQuery.hasNextPage && (
                         <Button
                           loading={activityQuery.isFetchingNextPage}
-                          size="small"
+                          size="sm"
                           variant="secondary"
                           onClick={() => void activityQuery.fetchNextPage()}
                         >

@@ -106,7 +106,7 @@ function CompoundNumberInput({
   label,
   onChange,
   unit,
-  size = 'large',
+  size = 'lg',
   className,
   ...props
 }: CompoundNumberInputProps) {
@@ -172,7 +172,7 @@ export const MaxLengthInput = (props: LabeledCompoundNumberInputProps) => {
     <FormField label={<div className="mb-1 system-sm-semibold">{label}</div>}>
       <CompoundNumberInput
         label={label}
-        size="large"
+        size="lg"
         placeholder={`≤ ${maxValue}`}
         max={maxValue}
         min={1}
@@ -203,13 +203,7 @@ export const OverlapInput = (props: LabeledCompoundNumberInputProps) => {
         </div>
       }
     >
-      <CompoundNumberInput
-        label={label}
-        size="large"
-        placeholder={label || ''}
-        min={1}
-        {...props}
-      />
+      <CompoundNumberInput label={label} size="lg" placeholder={label || ''} min={1} {...props} />
     </FormField>
   )
 }

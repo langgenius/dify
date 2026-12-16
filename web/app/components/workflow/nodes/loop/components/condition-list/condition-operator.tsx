@@ -52,7 +52,7 @@ const ConditionOperator = ({
         render={
           <Button
             className={cn('shrink-0', !selectedOption && 'opacity-50', className)}
-            size="small"
+            size="sm"
             variant="ghost"
             disabled={disabled}
           />

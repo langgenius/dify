@@ -49,10 +49,10 @@ const WorkflowPreviewCard = ({
           <div className="h-16 w-full rounded-lg bg-components-input-bg-normal"></div>
         </div>
         <div className="flex items-center justify-between px-4 py-3">
-          <div aria-hidden="true" className={buttonVariants({ size: 'small' })}>
+          <div aria-hidden="true" className={buttonVariants({ size: 'sm' })}>
             <div className="h-2 w-10 rounded-xs bg-text-quaternary opacity-20"></div>
           </div>
-          <Button variant="primary" size="small" disabled>
+          <Button variant="primary" size="sm" disabled>
             <span className="i-ri-play-large-line size-4" />
             <span>Execute</span>
           </Button>
