@@ -930,6 +930,7 @@ class RBACMemberRolesApi(Resource):
         return _dump(svc.RBACService.MemberRoles.get(tenant_id, account_id, str(member_id), session=db.session()))
 
     @login_required
+    @rbac_permission_required(RBACCheck(RBACPermission.WORKSPACE_MEMBER_MANAGE, Workspace()))
     @console_ns.expect(console_ns.models[_ReplaceMemberRolesRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[svc.MemberRolesResponse.__name__])
     def put(self, member_id):

@@ -28,6 +28,7 @@ from controllers.console.workspace import rbac as rbac_mod
 from controllers.console.workspace.rbac import _RolesListQuery
 from enums import DeploymentEdition
 from models import Account
+from tests.unit_tests.controllers.rbac_introspection import rbac_checks
 
 
 @pytest.fixture
@@ -458,3 +459,9 @@ class TestDumpHelper:
         dumped = rbac_mod._dump(role)
         assert isinstance(dumped, dict)
         assert "role_id" not in dumped
+
+
+def test_member_role_assignment_requires_workspace_member_manage():
+    (check,) = rbac_checks(rbac_mod.RBACMemberRolesApi.put)
+    assert check.scene == rbac_mod.RBACPermission.WORKSPACE_MEMBER_MANAGE
+    assert isinstance(check.locator, rbac_mod.Workspace)
