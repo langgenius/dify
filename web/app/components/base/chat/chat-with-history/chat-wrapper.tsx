@@ -4,6 +4,7 @@ import type { SpeechToTextTarget } from '@/app/components/base/voice-input/types
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackWebAppEvent } from '@/app/components/base/amplitude/web-app-event'
@@ -37,10 +38,12 @@ import { useChat } from '../chat/hooks'
 import { getChatRunConnectionFields, useChatHumanInputSubmission } from '../submission'
 import { getLastAnswer, isValidGeneratedAnswer } from '../utils'
 import { useChatWithHistoryContext } from './context'
+import { chatHistoryQueryOptions } from './hooks'
 import InputsForm from './inputs-form'
 
 const ChatWrapper = () => {
   const { t } = useTranslation(['share'])
+  const queryClient = useQueryClient()
   const entry = useWebAppEntry()
   const webAppConnections = useOptionalWebAppConnections()
   const installedConnections = useOptionalInstalledAppConnections()
@@ -278,6 +281,16 @@ const ChatWrapper = () => {
         onGetSuggestedQuestions: (responseItemId) =>
           fetchSuggestedQuestions(responseItemId, appSourceType, appId),
         onConversationComplete: isHistoryConversation ? undefined : handleNewConversationCompleted,
+        onAnswerComplete: async (id, tree) => {
+          const conversationId = currentConversationId || id
+          if (!conversationId) return
+          const { queryKey } = chatHistoryQueryOptions(
+            { conversationId, appSourceType, appId },
+            !!isNewAgent,
+          )
+          await queryClient.cancelQueries({ queryKey, exact: true })
+          queryClient.setQueryData(queryKey, { tree, inputs: data.inputs })
+        },
         isPublicAPI: appSourceType === AppSourceType.webApp,
       })
       const appMode = isNewAgent ? 'agent-v2' : appData?.mode
@@ -296,6 +309,7 @@ const ChatWrapper = () => {
       appSourceType,
       appId,
       isHistoryConversation,
+      queryClient,
       handleNewConversationCompleted,
       isNewAgent,
       appData?.mode,

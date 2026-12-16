@@ -82,6 +82,7 @@ type SendCallback = {
     getAbortController: GetAbortController,
   ) => Promise<unknown>
   onConversationComplete?: (conversationId: string, workflowRunId?: string) => void
+  onAnswerComplete?: (conversationId: string, tree: ChatItemInTree[]) => Promise<void>
   onUnhandledEvent?: StreamCallbacks['onUnhandledEvent']
   onSendSettled?: (hasError?: boolean) => void
   onNotifyError?: StreamCallbacks['onNotifyError']
@@ -234,13 +235,15 @@ function abortWorkflowEventsRequest(abortController: AbortController | null) {
   abortController?.abort(new DOMException('The user aborted a request.', 'AbortError'))
 }
 
+const emptyChatTree: ChatItemInTree[] = []
+
 export const useChat = (
   config?: ChatConfig,
   formSettings?: {
     inputs: Inputs
     inputsForm: InputForm[]
   },
-  prevChatTree?: ChatItemInTree[],
+  prevChatTree: ChatItemInTree[] = emptyChatTree,
   stopChat?: (taskId: string) => void | Promise<unknown>,
   clearChatList?: boolean,
   clearChatListCallback?: (state: boolean) => void,
@@ -286,8 +289,13 @@ export const useChat = (
   const params = useParams<{ appId?: string; token?: string }>()
   const pathname = usePathname()
 
-  const [chatTree, setChatTree] = useState<ChatItemInTree[]>(prevChatTree || [])
-  const chatTreeRef = useRef<ChatItemInTree[]>(chatTree)
+  const [localChatTree, setLocalChatTree] = useState<ChatItemInTree[]>()
+  const chatTree = localChatTree ?? prevChatTree
+  const chatTreeRef = useRef<ChatItemInTree[] | undefined>(undefined)
+  const setChatTree = useCallback((tree: ChatItemInTree[]) => {
+    chatTreeRef.current = tree
+    setLocalChatTree(tree)
+  }, [])
   const [targetMessageId, setTargetMessageId] = useState<string>()
   const threadMessages = useMemo(
     () => getThreadMessages(chatTree, targetMessageId),
@@ -366,7 +374,7 @@ export const useChat = (
   /** Find the target node by bfs and then operate on it */
   const produceChatTreeNode = useCallback(
     (targetId: string, operation: (node: ChatItemInTree) => void) => {
-      return produce(chatTreeRef.current, (draft) => {
+      return produce(chatTreeRef.current ?? prevChatTree, (draft) => {
         const queue: ChatItemInTree[] = [...draft]
         while (queue.length > 0) {
           const current = queue.shift()!
@@ -378,7 +386,7 @@ export const useChat = (
         }
       })
     },
-    [],
+    [prevChatTree],
   )
 
   type UpdateChatTreeNode = {
@@ -398,9 +406,8 @@ export const useChat = (
         }
       })
       setChatTree(nextState)
-      chatTreeRef.current = nextState
     },
-    [produceChatTreeNode],
+    [produceChatTreeNode, setChatTree],
   )
 
   const handleResponding = useCallback((isResponding: boolean) => {
@@ -645,7 +652,7 @@ export const useChat = (
       setSuggestedQuestions([])
       cb?.()
     },
-    [stopLocalResponse],
+    [setChatTree, stopLocalResponse],
   )
 
   const createAudioPlayerManager = useCallback(() => {
@@ -1137,9 +1144,8 @@ export const useChat = (
         })
       }
       setChatTree(nextState)
-      chatTreeRef.current = nextState
     },
-    [chatTree, produceChatTreeNode],
+    [chatTree, produceChatTreeNode, setChatTree],
   )
 
   const handleSend = useCallback(
@@ -1155,6 +1161,7 @@ export const useChat = (
         onGetConversationMessages,
         onGetSuggestedQuestions,
         onConversationComplete,
+        onAnswerComplete,
         onUnhandledEvent,
         onSendSettled,
         onNotifyError,
@@ -1437,6 +1444,8 @@ export const useChat = (
               })
             }
 
+            if (!hasError && onAnswerComplete && chatTreeRef.current)
+              await onAnswerComplete(conversationIdRef.current, chatTreeRef.current)
             notifyConversationComplete(completedWorkflowRunId)
 
             if (
@@ -1990,12 +1999,14 @@ export const useChat = (
     [chatList, updateChatTreeNode],
   )
 
-  const syncChatTree = useCallback((nextTree: ChatItemInTree[]) => {
-    if (isRespondingRef.current) return false
-    chatTreeRef.current = nextTree
-    setChatTree(nextTree)
-    return true
-  }, [])
+  const syncChatTree = useCallback(
+    (nextTree: ChatItemInTree[]) => {
+      if (isRespondingRef.current) return false
+      setChatTree(nextTree)
+      return true
+    },
+    [setChatTree],
+  )
 
   const handleSwitchSibling = useCallback(
     (siblingMessageId: string, callbacks: SendCallback) => {
@@ -2016,7 +2027,7 @@ export const useChat = (
         return undefined
       }
 
-      const targetMessage = findMessageInTree(chatTreeRef.current, siblingMessageId)
+      const targetMessage = findMessageInTree(chatTreeRef.current ?? prevChatTree, siblingMessageId)
       if (
         targetMessage?.workflow_run_id &&
         targetMessage.humanInputFormDataList &&
@@ -2025,7 +2036,7 @@ export const useChat = (
         handleResume(targetMessage.id, targetMessage.workflow_run_id, callbacks)
       }
     },
-    [setTargetMessageId, handleResume],
+    [setTargetMessageId, handleResume, prevChatTree],
   )
 
   useEffect(() => {

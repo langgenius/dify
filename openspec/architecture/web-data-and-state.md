@@ -109,6 +109,9 @@ now refuses so it can never be saved.
   query cache (#47125); `6f59eedac4f` refactor(web): derive the GitHub bundle item payload from
   its query (#47135).
 - `5613273ee01` fix(web): eliminate all eslint-react/set-state-in-effect suppressions (#47675).
+- `1b8e80a722d` fix: Ensure chat history refreshes when switching back to conversations (#30389)
+  — the query refreshed, but the chat had already initialized from cached history and sent
+  follow-ups against the previous answer (#34801).
 
 **Test case.** Lint `eslint-react/set-state-in-effect` (`error` in `packages/tooling/lint.config.ts`);
 `web/features/new-rag/tidy/__tests__/review-cards.spec.tsx` › "falls back to the newest copy when
