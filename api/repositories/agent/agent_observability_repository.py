@@ -26,10 +26,10 @@ from core.workflow.node_execution_process_data import WORKFLOW_AGENT_BINDING_ID_
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowNodeExecutionStatus
 from libs.datetime_utils import ensure_naive_utc, parse_time_range
-from libs.helper import convert_datetime_to_date, escape_like_pattern, to_timestamp
+from libs.helper import build_icon_url, convert_datetime_to_date, escape_like_pattern, to_timestamp
 from machinery.context import RequestContext
 from models.account import Account
-from models.agent import Agent, AgentKind, AgentStatus, WorkflowAgentNodeBinding
+from models.agent import Agent, AgentIconType, AgentKind, AgentStatus, WorkflowAgentNodeBinding
 from models.agent_call import AgentCall, AgentCallContext
 from models.enums import FeedbackFromSource, FeedbackRating, MessageStatus
 from models.model import App, Conversation, EndUser, Message, MessageAgentThought, MessageFeedback
@@ -44,6 +44,7 @@ from repositories.agent.agent_runtime_app import (
     find_existing_agent_runtime_app,
     resolve_agent_runtime_app,
 )
+from repositories.file.icon_uploads import owned_icon_file_ids
 from repositories.log_export_queries import execute_log_export_count, read_log_export_with_retry
 from repositories.log_identity_queries import search_log_identities
 from repositories.message_projection import snapshot_agent_thought
@@ -99,6 +100,16 @@ class AgentSourceFilter:
     workflow_version: str | None = None
     node_id: str | None = None
     invoke_from: InvokeFrom | None = None
+
+
+@dataclass(frozen=True)
+class _CallerDisplay:
+    """Visible immediate caller metadata, independent of the target's log identity."""
+
+    name: str
+    icon_type: AgentIconType | None
+    icon: str | None
+    icon_background: str | None
 
 
 class AgentObservabilityQueries:
@@ -1791,22 +1802,33 @@ class SQLAlchemyAgentObservabilityRepository:
         )
 
     def list_logs(self, context: RequestContext, agent_id: str, query: AgentLogQuery) -> dict[str, object]:
-        """Resolve names for the admitted page only, with no session held during the visibility check."""
+        """Label admitted delegations without changing their message filters or log owner.
+
+        Only display fields follow the caller. An unavailable caller gets a neutral
+        label and no icon, so the target never appears to have delegated to itself.
+        """
         with self._runtime(context, agent_id) as (session, app):
             page = AgentObservabilityQueries(session).list_logs(
                 app=app, agent_id=agent_id, params=self._log_params(session, context, query)
             )
         delegated = {row["conversation_id"]: row for row in page["data"] if row["is_sub_agent"]}
         if delegated:
-            names = self._caller_names(context, agent_id, tuple(delegated))
+            callers = self._caller_displays(context, agent_id, tuple(delegated))
             for conversation_id, row in delegated.items():
-                row["caller_agent_name"] = names.get(conversation_id)
+                caller = callers.get(conversation_id)
+                row["caller_agent_name"] = caller.name if caller else None
+                row["source"].update(
+                    app_name=caller.name if caller else "—",
+                    app_icon_type=caller.icon_type.value if caller and caller.icon_type else None,
+                    app_icon=caller.icon if caller else None,
+                    app_icon_background=caller.icon_background if caller else None,
+                )
         return page
 
-    def _caller_names(
+    def _caller_displays(
         self, context: RequestContext, agent_id: str, conversation_ids: tuple[str, ...]
-    ) -> dict[str, str]:
-        """Read current names for verified incoming contexts, without granting access to parent logs.
+    ) -> dict[str, _CallerDisplay]:
+        """Resolve visible callers on this page only. Fail closed if visibility is unknown.
 
         Each child conversation uses its context ID. The context pins the immediate
         caller across continuations, even when the root Agent or Workflow differs.
@@ -1819,7 +1841,7 @@ class SQLAlchemyAgentObservabilityRepository:
         if visible is not None and not visible:
             return {}
         statement = (
-            select(AgentCallContext.id, Agent.name)
+            select(AgentCallContext.id, Agent.name, Agent.icon_type, Agent.icon, Agent.icon_background)
             .join(
                 Agent,
                 and_(Agent.tenant_id == AgentCallContext.tenant_id, Agent.id == AgentCallContext.parent_agent_id),
@@ -1837,7 +1859,23 @@ class SQLAlchemyAgentObservabilityRepository:
         if visible is not None:
             statement = statement.where(Agent.id.in_(visible))
         with self._session_factory() as session:
-            return dict(session.execute(statement).tuples().all())
+            rows = session.execute(statement).all()
+            image_ids = owned_icon_file_ids(
+                session,
+                tenant_id=context.active_workspace_id,
+                file_ids=(row.icon for row in rows if row.icon_type == AgentIconType.IMAGE and row.icon),
+            )
+        # The source cell uses the image value as a URL. Sign each admitted upload once.
+        images = {file_id: build_icon_url(AgentIconType.IMAGE, file_id) for file_id in image_ids}
+        return {
+            row.id: _CallerDisplay(
+                name=row.name,
+                icon_type=row.icon_type,
+                icon=images.get(row.icon) if row.icon_type == AgentIconType.IMAGE and row.icon else row.icon,
+                icon_background=row.icon_background,
+            )
+            for row in rows
+        }
 
     def count_export_logs(
         self, context: RequestContext, agent_id: str, query: AgentLogExportQuery

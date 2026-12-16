@@ -8,6 +8,7 @@ from io import StringIO
 from sqlite3 import Connection
 from tempfile import TemporaryFile
 from typing import TextIO
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from dify_agent.layers.prompt import Config as PromptConfig
@@ -24,9 +25,17 @@ from core.app.entities.app_invoke_entities import InvokeFrom as _agent_observabi
 from core.workflow.node_execution_process_data import WORKFLOW_AGENT_BINDING_ID_KEY
 from fields.agent_fields import AgentLogMessageListResponse
 from graphon.enums import WorkflowNodeExecutionStatus
+from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
-from models.agent import Agent, AgentScope, AgentSource, WorkflowAgentBindingType, WorkflowAgentNodeBinding
+from models.agent import (
+    Agent,
+    AgentIconType,
+    AgentScope,
+    AgentSource,
+    WorkflowAgentBindingType,
+    WorkflowAgentNodeBinding,
+)
 from models.agent_call import AgentCall, AgentCallContext
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.enums import (
@@ -59,7 +68,14 @@ from services.agent.observability_contracts import AgentLogExportCounts, AgentLo
 from services.entities.log_identity import ConsoleLogIdentity, ConsoleLogIdentitySource
 from services.retention.agent.log_export_csv import AgentLogCsvWriter
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_end_user, make_message
+from tests.helpers.unit.model_factories import (
+    make_account,
+    make_app,
+    make_conversation,
+    make_end_user,
+    make_message,
+    make_upload_file,
+)
 
 
 def test_log_message_thoughts_are_page_scoped_batched_and_detached(
@@ -336,20 +352,45 @@ def _agent_observability_service_workflow_binding(
     )
 
 
-def test_caller_name_lookup_is_batched_scoped_and_fails_closed(
+# spec: agent-v2-conversation-runtime/hide-an-unavailable-caller-name
+def test_caller_display_lookup_is_batched_scoped_and_fails_closed(
     sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine
 ) -> None:
-    """Name only visible callers on this page, independently of the caller's own App or Workflow."""
+    """Resolve the same visible inline caller and its signed image only once for the page."""
     context = RequestContext("request", None, "reader", "tenant-1")
-    ids = ("first", "second", "hidden", "other-target", "other-tenant", "foreign-caller", "missing")
+    ids = ("first", "second", "bad-icon", "hidden", "other-target", "other-tenant", "foreign-caller", "missing")
     with sqlite_session_factory.begin() as session:
-        inline = Agent(tenant_id="tenant-1", name="Inline", scope=AgentScope.WORKFLOW_ONLY, source=AgentSource.WORKFLOW)
+        icon = make_upload_file(mime_type="image/png", extension="png")
+        session.add(icon)
+        inline = Agent(
+            tenant_id="tenant-1",
+            name="Inline",
+            scope=AgentScope.WORKFLOW_ONLY,
+            source=AgentSource.WORKFLOW,
+            icon_type=AgentIconType.IMAGE,
+            icon=icon.id,
+        )
+        icon_id = icon.id
         restricted = Agent(tenant_id="tenant-1", name="Private", scope=AgentScope.ROSTER, source=AgentSource.ROSTER)
         foreign = Agent(tenant_id="tenant-2", name="Private", scope=AgentScope.ROSTER, source=AgentSource.ROSTER)
-        session.add_all((inline, restricted, foreign))
+        foreign_icon = make_upload_file(tenant_id="tenant-2", mime_type="image/png", extension="png")
+        bad_icon = Agent(
+            tenant_id="tenant-1",
+            name="Bad icon",
+            scope=AgentScope.ROSTER,
+            source=AgentSource.ROSTER,
+            icon_type=AgentIconType.IMAGE,
+            icon=foreign_icon.id,
+        )
+        session.add_all((inline, restricted, foreign, foreign_icon, bad_icon))
         session.flush()
-        parent_ids = {"hidden": restricted.id, "foreign-caller": foreign.id, "missing": "removed"}
-        visible = {inline.id, foreign.id}
+        parent_ids = {
+            "hidden": restricted.id,
+            "foreign-caller": foreign.id,
+            "missing": "removed",
+            "bad-icon": bad_icon.id,
+        }
+        visible = {inline.id, foreign.id, bad_icon.id}
         for key in (*ids, "off-page"):
             session.add(
                 AgentCallContext(
@@ -368,7 +409,7 @@ def test_caller_name_lookup_is_batched_scoped_and_fails_closed(
     queries: list[str] = []
 
     def capture(_connection: SQLAlchemyConnection, _cursor: object, sql: str, *_args: object) -> None:
-        if "FROM agent_call_contexts" in sql:
+        if "FROM agent_call_contexts" in sql or "FROM upload_files" in sql:
             queries.append(sql)
 
     repository = SQLAlchemyAgentObservabilityRepository(
@@ -376,10 +417,26 @@ def test_caller_name_lookup_is_batched_scoped_and_fails_closed(
     )
     event.listen(sqlite_engine, "before_cursor_execute", capture)
     try:
-        assert repository._caller_names(context, "target", ids) == {"first": "Inline", "second": "Inline"}
+        callers = repository._caller_displays(context, "target", ids)
+        assert set(callers) == {"first", "second", "bad-icon"}
+        assert callers["bad-icon"].name == "Bad icon"
+        assert callers["bad-icon"].icon is None
+        assert callers["first"] == callers["second"]
+        assert callers["first"].name == "Inline"
+        url = callers["first"].icon
+        assert url is not None
+        parsed = urlsplit(url)
+        assert parsed.path == f"/files/{icon_id}/file-preview"
+        query = parse_qs(parsed.query)
+        assert file_helpers.verify_file_signature(
+            upload_file_id=icon_id,
+            timestamp=query["timestamp"][0],
+            nonce=query["nonce"][0],
+            sign=query["sign"][0],
+        )
         visible.clear()
-        assert repository._caller_names(context, "target", ids) == {}
-        assert len(queries) == 1
+        assert repository._caller_displays(context, "target", ids) == {}
+        assert len(queries) == 2
     finally:
         event.remove(sqlite_engine, "before_cursor_execute", capture)
 
@@ -389,7 +446,7 @@ def test_caller_name_lookup_is_batched_scoped_and_fails_closed(
     denied = SQLAlchemyAgentObservabilityRepository(
         session_factory=sqlite_session_factory, visible_agent_ids=unavailable
     )
-    assert denied._caller_names(context, "target", ids) == {}
+    assert denied._caller_displays(context, "target", ids) == {}
 
 
 class TestAgentObservabilityQueriesCases:

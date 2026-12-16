@@ -98,7 +98,7 @@ Console Preview SHALL be available on Cloud and Enterprise and SHALL use the sha
 
 ### Requirement: Identify delegated conversations in Agent logs
 
-An authorized reader SHALL be able to distinguish conversations delegated to the selected Dify Agent from direct runs. A delegated conversation SHALL show the current display name of its immediate caller when that Agent is visible to the reader. The distinction SHALL be local to the target conversation and SHALL NOT grant access to the delegating Agent's logs.
+An authorized reader SHALL be able to distinguish conversations delegated to the selected Dify Agent from direct runs. The source of a delegated conversation SHALL show the current name and available icon of its immediate caller when that Agent is visible to the reader. The distinction SHALL be local to the target conversation and SHALL NOT grant access to the delegating Agent's logs.
 
 #### Scenario: Distinguish direct runs from incoming delegations
 
@@ -106,25 +106,27 @@ An authorized reader SHALL be able to distinguish conversations delegated to the
 - **WHEN** a reader opens the target Agent's logs
 - **THEN** only the delegated conversation is marked as a sub-agent conversation
 - **AND** a direct Workflow node execution is not marked as a delegation
-- **AND** direct runs have no caller name
+- **AND** direct runs keep their original source and have no caller name
 
 #### Scenario: Show the immediate caller in a nested delegation
 
 - **GIVEN** a coordinator delegates to a reviewer who delegates to a researcher
 - **WHEN** an authorized reader opens the researcher's logs
-- **THEN** the delegated conversation identifies the reviewer as the caller
+- **THEN** the source shows the reviewer's name and available icon
 - **AND** continuing the conversation or filtering its messages preserves that attribution
 
 #### Scenario: Hide an unavailable caller name
 
 - **WHEN** a delegated conversation's caller is missing, archived or outside the reader's visibility
-- **THEN** the conversation remains marked as delegated without disclosing a caller name or identifier
+- **THEN** the conversation remains marked as delegated with a neutral source label and no caller name, identifier or icon
+- **AND** the target Agent is never presented as its own caller
 
 #### Scenario: Read a continued delegation
 
 - **GIVEN** a Parent delegates to a Dify Agent and later continues the same assignment
 - **WHEN** a reader opens the target conversation in the default log view
 - **THEN** the conversation is marked as delegated and both messages are readable
+- **AND** opening the displayed source still reads the target conversation under its existing log permissions
 - **AND** explicit source filters still apply
 
 #### Scenario: Reject an unrelated delegation
