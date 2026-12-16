@@ -31,6 +31,12 @@ from graphon.model_runtime.model_providers.model_provider_factory import ModelPr
 from libs.datetime_utils import naive_utc_now
 from models.enums import CredentialSourceType
 from models.provider import LoadBalancingModelConfig, ProviderCredential, ProviderModelCredential
+from services.errors.billing import BillingError
+from services.errors.model_load_balancing import (
+    ModelLoadBalancingEntitlementUnavailableError,
+    ModelLoadBalancingPlanRequiredError,
+)
+from services.feature_service import FeatureService
 
 logger = logging.getLogger(__name__)
 
@@ -159,17 +165,37 @@ class ModelLoadBalancingService:
         *,
         model_assembly: PluginModelAssembly | None = None,
         token_cipher: LoadBalancingTokenCipher = _DEFAULT_TOKEN_CIPHER,
+        can_modify_load_balancing: Callable[[str], bool] | None = None,
     ) -> None:
         self._provider_manager = provider_manager
         self._model_assembly = model_assembly
         self._token_cipher = token_cipher
+        self._can_modify_load_balancing = can_modify_load_balancing
 
     def _get_provider_manager(self, tenant_id: str) -> ProviderManager:
         if self._provider_manager is not None:
             return self._provider_manager
         return create_plugin_provider_manager(tenant_id=tenant_id)
 
-    def enable_model_load_balancing(self, tenant_id: str, provider: str, model: str, model_type: str):
+    def ensure_load_balancing_modifiable(self, tenant_id: str) -> None:
+        """Verify that the workspace's plan allows modifying model load-balancing configuration."""
+        entitlement_check = self._can_modify_load_balancing or FeatureService.can_modify_model_load_balancing
+        try:
+            allowed = entitlement_check(tenant_id)
+        except BillingError as exc:
+            raise ModelLoadBalancingEntitlementUnavailableError() from exc
+        if not allowed:
+            raise ModelLoadBalancingPlanRequiredError()
+
+    def enable_model_load_balancing(
+        self,
+        tenant_id: str,
+        provider: str,
+        model: str,
+        model_type: str,
+        *,
+        check_entitlement: bool = True,
+    ):
         """
         enable model load balancing.
 
@@ -179,6 +205,9 @@ class ModelLoadBalancingService:
         :param model_type: model type
         :return:
         """
+        if check_entitlement:
+            self.ensure_load_balancing_modifiable(tenant_id)
+
         # Get all provider configurations of the current workspace
         provider_configurations = self._get_provider_manager(tenant_id).get_configurations(tenant_id)
 
@@ -190,7 +219,15 @@ class ModelLoadBalancingService:
         # Enable model load balancing
         provider_configuration.enable_model_load_balancing(model=model, model_type=ModelType(model_type))
 
-    def disable_model_load_balancing(self, tenant_id: str, provider: str, model: str, model_type: str):
+    def disable_model_load_balancing(
+        self,
+        tenant_id: str,
+        provider: str,
+        model: str,
+        model_type: str,
+        *,
+        check_entitlement: bool = True,
+    ):
         """
         disable model load balancing.
 
@@ -200,6 +237,9 @@ class ModelLoadBalancingService:
         :param model_type: model type
         :return:
         """
+        if check_entitlement:
+            self.ensure_load_balancing_modifiable(tenant_id)
+
         # Get all provider configurations of the current workspace
         provider_configurations = self._get_provider_manager(tenant_id).get_configurations(tenant_id)
 
@@ -456,6 +496,8 @@ class ModelLoadBalancingService:
         config_from: str,
         session: Session,
         token_cipher: LoadBalancingTokenCipher = _DEFAULT_TOKEN_CIPHER,
+        *,
+        check_entitlement: bool = True,
     ):
         """
         Update load balancing configurations.
@@ -467,6 +509,9 @@ class ModelLoadBalancingService:
         :param config_from: predefined-model or custom-model
         :return:
         """
+        if check_entitlement:
+            self.ensure_load_balancing_modifiable(tenant_id)
+
         # Get all provider configurations of the current workspace
         provider_configurations = self._get_provider_manager(tenant_id).get_configurations(tenant_id)
 

@@ -1604,10 +1604,15 @@ class LoadBalancingPayload(BaseModel):
 
 class ModelSettingsPutPayload(ModelSettingsQuery):
     enabled: bool
-    load_balancing: LoadBalancingPayload = Field(description="Load-balancing settings to replace the stored ones")
+    load_balancing: LoadBalancingPayload | None = Field(
+        default=None,
+        description="Load-balancing settings to replace the stored ones; omit or send null to leave them unchanged",
+    )
 
     @model_validator(mode="after")
     def _unique_credentials(self) -> Self:
+        if self.load_balancing is None:
+            return self
         seen: set[str] = set()
         inherit = 0
         for entry in self.load_balancing.entries:

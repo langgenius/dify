@@ -233,6 +233,24 @@ class FeatureService:
         return cls._can_use_paid_cloud_workspace_feature(tenant_id)
 
     @classmethod
+    def can_modify_model_load_balancing(cls, tenant_id: str) -> bool:
+        """Return whether the workspace may modify model load-balancing configuration.
+
+        Preconditions: ``tenant_id`` identifies the active workspace when running on Cloud.
+        Postconditions: outside Cloud returns ``True`` without consulting Billing; on Cloud reads
+        the workspace's subscription snapshot directly (bypassing the runtime Redis cache) and
+        returns ``billing_info.model_load_balancing_enabled``, or ``False`` for an empty
+        ``tenant_id``. Propagates ``BillingError`` failures so callers fail closed without mutating
+        state.
+        """
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return True
+        if not tenant_id:
+            return False
+        billing_info = BillingService.get_info(tenant_id, exclude_vector_space=True)
+        return billing_info.model_load_balancing_enabled
+
+    @classmethod
     def get_features(cls, tenant_id: str, exclude_vector_space: bool = False) -> feature_entities.FeatureModel:
         features = feature_entities.FeatureModel()
         features.im_centrally_managed = cls.is_im_centrally_managed()

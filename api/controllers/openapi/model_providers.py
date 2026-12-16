@@ -8,14 +8,20 @@ from http import HTTPStatus
 from typing import Any, Final
 
 from flask_restx import Resource
-from werkzeug.exceptions import BadRequest, UnprocessableEntity
+from werkzeug.exceptions import BadRequest, ServiceUnavailable, UnprocessableEntity
 
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
-from controllers.openapi._errors import CredentialInvalid, CredentialNotFound, ModelNotFound, ProviderNotFound
+from controllers.openapi._errors import (
+    CredentialInvalid,
+    CredentialNotFound,
+    ModelNotFound,
+    PaidPlanRequired,
+    ProviderNotFound,
+)
 from controllers.openapi._i18n import localized
 from controllers.openapi._models import (
     CredentialFormField,
@@ -55,8 +61,13 @@ from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
 from graphon.model_runtime.entities.provider_entities import CredentialFormSchema
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
+from libs.external_api import error_responses
 from services.entities.model_provider_entities import CustomConfigurationStatus, ProviderResponse
 from services.errors.app_model_config import ProviderNotFoundError
+from services.errors.model_load_balancing import (
+    ModelLoadBalancingEntitlementUnavailableError,
+    ModelLoadBalancingPlanRequiredError,
+)
 from services.model_load_balancing_service import LoadBalancingConfigSummaryDict, ModelLoadBalancingService
 from services.model_provider.service import ModelProviderService
 
@@ -79,6 +90,10 @@ def _model_provider_errors() -> Generator[None]:
         raise ProviderNotFound(str(error)) from error
     except CredentialsValidateFailedError as error:
         raise CredentialInvalid(str(error)) from error
+    except ModelLoadBalancingPlanRequiredError as error:
+        raise PaidPlanRequired(str(error)) from error
+    except ModelLoadBalancingEntitlementUnavailableError as error:
+        raise ServiceUnavailable(str(error)) from error
     except ValueError as error:
         raise BadRequest(str(error)) from error
 
@@ -805,12 +820,23 @@ class ModelSettingsApi(Resource):
         """
         return _model_settings(ctx, provider, query)
 
+    @error_responses(PaidPlanRequired)
     @endpoint(
         op="set.model.settings",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
-        summary="Set a model's enabled flag and load-balancing entries",
+        summary="Set a model's enabled flag and optionally replace its load-balancing entries",
         examples=(
+            Example(
+                title="Enable a model without changing load balancing",
+                input={
+                    "provider": _PROVIDER_EXAMPLE,
+                    "model": "gpt-4o",
+                    "model_type": "llm",
+                    "config_from": "predefined-model",
+                    "enabled": True,
+                },
+            ),
             Example(
                 title="Balance across two credentials",
                 input={
@@ -834,48 +860,55 @@ class ModelSettingsApi(Resource):
         returns=(HTTPStatus.OK, ModelSettingsResponse, "Model settings"),
     )
     def put(self, ctx: Context, workspace_id: str, provider: str, *, body: ModelSettingsPutPayload):
-        """Replace a model's enabled flag and load-balancing entries.
+        """Set a model's enabled flag and optionally replace its load-balancing entries.
 
-        The list is declarative: load-balancing entries the workspace has but
-        the request omits are deleted. An entry with a null `credential_id`
-        reuses the active credential; at most one such entry is allowed, and
-        duplicate credential ids answer 422. Load-balancing entries always
-        reference saved credentials — inline credential values are not
+        Omit `load_balancing` (or send null) to update only `enabled` without
+        touching stored load-balancing entries or the switch. When
+        `load_balancing` is provided, the list is declarative: entries the
+        workspace has but the request omits are deleted. An entry with a null
+        `credential_id` reuses the active credential; at most one such entry is
+        allowed, and duplicate credential ids answer 422. Load-balancing entries
+        always reference saved credentials — inline credential values are not
         accepted.
         """
-        _, current = ModelLoadBalancingService().get_load_balancing_configs(
-            tenant_id=ctx.workspace.id,
-            provider=provider,
-            model=body.model,
-            model_type=body.model_type.value,
-            session=db.session(),
-            config_from=body.config_from,
-        )
         with _model_provider_errors():
-            balancing = ModelLoadBalancingService()
-            balancing.update_load_balancing_configs(
-                tenant_id=ctx.workspace.id,
-                provider=provider,
-                model=body.model,
-                model_type=body.model_type.value,
-                configs=_lb_config_dicts(current, body.load_balancing.entries),
-                config_from=body.config_from,
-                session=db.session(),
-            )
-            if body.load_balancing.enabled:
-                balancing.enable_model_load_balancing(
+            if body.load_balancing is not None:
+                balancing = ModelLoadBalancingService()
+                balancing.ensure_load_balancing_modifiable(ctx.workspace.id)
+                _, current = balancing.get_load_balancing_configs(
                     tenant_id=ctx.workspace.id,
                     provider=provider,
                     model=body.model,
                     model_type=body.model_type.value,
+                    session=db.session(),
+                    config_from=body.config_from,
                 )
-            else:
-                balancing.disable_model_load_balancing(
+                balancing.update_load_balancing_configs(
                     tenant_id=ctx.workspace.id,
                     provider=provider,
                     model=body.model,
                     model_type=body.model_type.value,
+                    configs=_lb_config_dicts(current, body.load_balancing.entries),
+                    config_from=body.config_from,
+                    session=db.session(),
+                    check_entitlement=False,
                 )
+                if body.load_balancing.enabled:
+                    balancing.enable_model_load_balancing(
+                        tenant_id=ctx.workspace.id,
+                        provider=provider,
+                        model=body.model,
+                        model_type=body.model_type.value,
+                        check_entitlement=False,
+                    )
+                else:
+                    balancing.disable_model_load_balancing(
+                        tenant_id=ctx.workspace.id,
+                        provider=provider,
+                        model=body.model,
+                        model_type=body.model_type.value,
+                        check_entitlement=False,
+                    )
             provider_service = ModelProviderService()
             if body.enabled:
                 provider_service.enable_model(

@@ -809,3 +809,53 @@ def test_schema_selection_and_cache_boundary(service: ServiceFixture) -> None:
     with patch("services.model_load_balancing_service.ProviderCredentialsCache") as cache:
         svc._clear_credentials_cache("tenant-1", "config-1")
     cache.return_value.delete.assert_called_once()
+
+
+def test_mutations_reject_when_plan_disallows_load_balancing(
+    service: ServiceFixture,
+    sqlite_session: Session,
+) -> None:
+    from services.errors.model_load_balancing import ModelLoadBalancingPlanRequiredError
+
+    _, manager, _ = service
+    existing = _config(sqlite_session, name="keep")
+    svc = ModelLoadBalancingService(provider_manager=manager, can_modify_load_balancing=lambda _tenant_id: False)
+
+    with pytest.raises(ModelLoadBalancingPlanRequiredError):
+        svc.ensure_load_balancing_modifiable("tenant-1")
+    with pytest.raises(ModelLoadBalancingPlanRequiredError):
+        svc.update_load_balancing_configs(
+            "tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, [], "custom-model", sqlite_session
+        )
+    with pytest.raises(ModelLoadBalancingPlanRequiredError):
+        svc.enable_model_load_balancing("tenant-1", "openai", "gpt-4o-mini", ModelType.LLM)
+    with pytest.raises(ModelLoadBalancingPlanRequiredError):
+        svc.disable_model_load_balancing("tenant-1", "openai", "gpt-4o-mini", ModelType.LLM)
+
+    manager.get_configurations.assert_not_called()
+    sqlite_session.expire_all()
+    assert sqlite_session.get(LoadBalancingModelConfig, existing.id) is not None
+
+
+def test_mutations_fail_closed_when_billing_entitlement_check_errors(
+    service: ServiceFixture,
+    sqlite_session: Session,
+) -> None:
+    from services.errors.billing import BillingUpstreamUnavailableError
+    from services.errors.model_load_balancing import ModelLoadBalancingEntitlementUnavailableError
+
+    _, manager, _ = service
+
+    def _raise_billing(_tenant_id: str) -> bool:
+        raise BillingUpstreamUnavailableError("billing unavailable")
+
+    svc = ModelLoadBalancingService(provider_manager=manager, can_modify_load_balancing=_raise_billing)
+
+    with pytest.raises(ModelLoadBalancingEntitlementUnavailableError):
+        svc.ensure_load_balancing_modifiable("tenant-1")
+    with pytest.raises(ModelLoadBalancingEntitlementUnavailableError):
+        svc.update_load_balancing_configs(
+            "tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, [], "custom-model", sqlite_session
+        )
+
+    manager.get_configurations.assert_not_called()

@@ -10,8 +10,9 @@ import pytest
 from flask import Flask, g
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import Forbidden, ServiceUnavailable
 
+from controllers.common.errors import PaidPlanRequiredError
 from controllers.common.fields import SimpleResultResponse
 from controllers.console.workspace.models import (
     DefaultModelApi,
@@ -971,3 +972,282 @@ class TestModelLoadBalancingSessionBoundary:
                 select(LoadBalancingModelConfig).where(LoadBalancingModelConfig.tenant_id == lb_fixture.tenant.id)
             )
             assert row is None
+
+
+class TestModelProviderModelLoadBalancingPlanGate:
+    @pytest.mark.parametrize(
+        "load_balancing",
+        [
+            pytest.param(
+                LoadBalancingPayload(
+                    configs=[{"name": "extra", "credentials": {"api_key": "k2"}, "enabled": True}], enabled=True
+                ),
+                id="add-entry",
+            ),
+            pytest.param(
+                LoadBalancingPayload(configs=[{"id": "cfg-1", "name": "edited", "enabled": False}], enabled=True),
+                id="edit-entry",
+            ),
+            pytest.param(
+                LoadBalancingPayload(configs=[], enabled=False),
+                id="clear-entries",
+            ),
+            pytest.param(
+                LoadBalancingPayload(configs=[], enabled=None),
+                id="clear-entries-without-switch",
+            ),
+            pytest.param(
+                LoadBalancingPayload(configs=None, enabled=True),
+                id="enable-switch-only",
+            ),
+            pytest.param(
+                LoadBalancingPayload(configs=None, enabled=False),
+                id="disable-switch-only",
+            ),
+        ],
+    )
+    def test_post_rejects_load_balancing_mutations_before_any_write_when_plan_disallows(
+        self,
+        sqlite_session: Session,
+        lb_fixture: _ModelLoadBalancingFixture,
+        load_balancing: LoadBalancingPayload,
+    ) -> None:
+        existing = LoadBalancingModelConfig(
+            tenant_id=lb_fixture.tenant.id,
+            provider_name="openai",
+            model_name="gpt-4",
+            model_type=ModelType.LLM,
+            name="existing",
+            encrypted_config=LoadBalancingCredentials({"api_key": "enc-existing"}).model_dump_json(),
+            enabled=True,
+        )
+        setting = ProviderModelSetting(
+            tenant_id=lb_fixture.tenant.id,
+            provider_name="openai",
+            model_name="gpt-4",
+            model_type=ModelType.LLM,
+            enabled=True,
+            load_balancing_enabled=True,
+        )
+        sqlite_session.add_all([existing, setting])
+        sqlite_session.commit()
+
+        denied_lb_service = ModelLoadBalancingService(
+            provider_manager=lb_fixture.lb_service._provider_manager,
+            token_cipher=lb_fixture.lb_service._token_cipher,
+            can_modify_load_balancing=lambda _tenant_id: False,
+        )
+        provider_service = create_autospec(ModelProviderService, instance=True)
+        api = ModelProviderModelApi(
+            model_provider_service=provider_service,
+            model_load_balancing_service=denied_lb_service,
+        )
+        method = unwrap(api.post)
+        payload_lb = load_balancing
+        if payload_lb.configs and payload_lb.configs[0].get("id") == "cfg-1":
+            payload_lb = LoadBalancingPayload(
+                configs=[{"id": existing.id, "name": "edited", "enabled": False}],
+                enabled=payload_lb.enabled,
+            )
+        req_data = ParserPostModels(
+            model="gpt-4",
+            model_type=ModelType.LLM,
+            config_from="custom-model",
+            credential_id="11111111-1111-4111-8111-111111111111",
+            load_balancing=payload_lb,
+        )
+
+        with lb_fixture.app.test_request_context("/"), pytest.raises(PaidPlanRequiredError) as exc_info:
+            method(api, sqlite_session, req_data, lb_fixture.tenant.id, "openai")
+
+        assert exc_info.value.code == 403
+        assert exc_info.value.error_code == "paid_plan_required"
+        assert exc_info.value.error_code != "forbidden"
+        provider_service.switch_active_custom_model_credential.assert_not_called()
+
+        sqlite_session.expire_all()
+        rows = sqlite_session.scalars(
+            select(LoadBalancingModelConfig).where(LoadBalancingModelConfig.tenant_id == lb_fixture.tenant.id)
+        ).all()
+        assert [(row.id, row.name, row.enabled) for row in rows] == [(existing.id, "existing", True)]
+        refreshed_setting = sqlite_session.get(ProviderModelSetting, setting.id)
+        assert refreshed_setting is not None
+        assert refreshed_setting.load_balancing_enabled is True
+
+    @pytest.mark.parametrize(
+        "load_balancing",
+        [
+            pytest.param(None, id="omitted"),
+            pytest.param(LoadBalancingPayload(), id="empty-object"),
+        ],
+    )
+    def test_post_allows_custom_model_default_credential_switch_when_plan_disallows_load_balancing(
+        self,
+        sqlite_session: Session,
+        lb_fixture: _ModelLoadBalancingFixture,
+        load_balancing: LoadBalancingPayload | None,
+    ) -> None:
+        entitlement_calls: list[str] = []
+
+        def _deny(tenant_id: str) -> bool:
+            entitlement_calls.append(tenant_id)
+            return False
+
+        denied_lb_service = ModelLoadBalancingService(
+            provider_manager=lb_fixture.lb_service._provider_manager,
+            token_cipher=lb_fixture.lb_service._token_cipher,
+            can_modify_load_balancing=_deny,
+        )
+        provider_service = create_autospec(ModelProviderService, instance=True)
+        api = ModelProviderModelApi(
+            model_provider_service=provider_service,
+            model_load_balancing_service=denied_lb_service,
+        )
+        method = unwrap(api.post)
+        credential_id = "11111111-1111-4111-8111-111111111111"
+        req_data = ParserPostModels(
+            model="gpt-4",
+            model_type=ModelType.LLM,
+            config_from="custom-model",
+            credential_id=credential_id,
+            load_balancing=load_balancing,
+        )
+
+        with lb_fixture.app.test_request_context("/"):
+            result, status = method(api, sqlite_session, req_data, lb_fixture.tenant.id, "openai")
+
+        assert status == 200
+        assert SimpleResultResponse.model_validate(result).result == "success"
+        assert entitlement_calls == []
+        provider_service.switch_active_custom_model_credential.assert_called_once_with(
+            tenant_id=lb_fixture.tenant.id,
+            provider="openai",
+            model_type=ModelType.LLM,
+            model="gpt-4",
+            credential_id=credential_id,
+        )
+
+    def test_post_returns_503_before_switching_credential_when_billing_is_unavailable(
+        self,
+        sqlite_session: Session,
+        lb_fixture: _ModelLoadBalancingFixture,
+    ) -> None:
+        from services.errors.billing import BillingUpstreamUnavailableError
+
+        def _fail_billing(_tenant_id: str) -> bool:
+            raise BillingUpstreamUnavailableError("billing down")
+
+        lb_service = ModelLoadBalancingService(
+            provider_manager=lb_fixture.lb_service._provider_manager,
+            token_cipher=lb_fixture.lb_service._token_cipher,
+            can_modify_load_balancing=_fail_billing,
+        )
+        provider_service = create_autospec(ModelProviderService, instance=True)
+        api = ModelProviderModelApi(
+            model_provider_service=provider_service,
+            model_load_balancing_service=lb_service,
+        )
+        method = unwrap(api.post)
+        req_data = ParserPostModels(
+            model="gpt-4",
+            model_type=ModelType.LLM,
+            config_from="custom-model",
+            credential_id="11111111-1111-4111-8111-111111111111",
+            load_balancing=LoadBalancingPayload(enabled=False),
+        )
+
+        with lb_fixture.app.test_request_context("/"), pytest.raises(ServiceUnavailable):
+            method(api, sqlite_session, req_data, lb_fixture.tenant.id, "openai")
+
+        provider_service.switch_active_custom_model_credential.assert_not_called()
+
+    def test_post_clears_configs_and_toggles_switch_independently_when_entitled(
+        self,
+        sqlite_session: Session,
+        lb_fixture: _ModelLoadBalancingFixture,
+    ) -> None:
+        first = LoadBalancingModelConfig(
+            tenant_id=lb_fixture.tenant.id,
+            provider_name="openai",
+            model_name="gpt-4",
+            model_type=ModelType.LLM,
+            name="first",
+            encrypted_config=LoadBalancingCredentials({"api_key": "enc-1"}).model_dump_json(),
+            enabled=True,
+        )
+        second = LoadBalancingModelConfig(
+            tenant_id=lb_fixture.tenant.id,
+            provider_name="openai",
+            model_name="gpt-4",
+            model_type=ModelType.LLM,
+            name="second",
+            encrypted_config=LoadBalancingCredentials({"api_key": "enc-2"}).model_dump_json(),
+            enabled=True,
+        )
+        sqlite_session.add_all([first, second])
+        sqlite_session.commit()
+
+        entitlement_calls: list[str] = []
+
+        def _allow(tenant_id: str) -> bool:
+            entitlement_calls.append(tenant_id)
+            return True
+
+        entitled_lb_service = ModelLoadBalancingService(
+            provider_manager=lb_fixture.lb_service._provider_manager,
+            token_cipher=lb_fixture.lb_service._token_cipher,
+            can_modify_load_balancing=_allow,
+        )
+        api = ModelProviderModelApi(model_load_balancing_service=entitled_lb_service)
+        method = unwrap(api.post)
+
+        # Toggle switch only (configs=None) keeps existing configs and checks entitlement once.
+        toggle_req = ParserPostModels(
+            model="gpt-4",
+            model_type=ModelType.LLM,
+            config_from="predefined-model",
+            load_balancing=LoadBalancingPayload(configs=None, enabled=True),
+        )
+        with lb_fixture.app.test_request_context("/"):
+            result, status = method(api, sqlite_session, toggle_req, lb_fixture.tenant.id, "openai")
+
+        assert status == 200
+        assert SimpleResultResponse.model_validate(result).result == "success"
+        assert entitlement_calls == [lb_fixture.tenant.id]
+        sqlite_session.expire_all()
+        remaining = sqlite_session.scalars(
+            select(LoadBalancingModelConfig).where(LoadBalancingModelConfig.tenant_id == lb_fixture.tenant.id)
+        ).all()
+        assert len(remaining) == 2
+        setting = sqlite_session.scalar(
+            select(ProviderModelSetting).where(
+                ProviderModelSetting.tenant_id == lb_fixture.tenant.id,
+                ProviderModelSetting.model_name == "gpt-4",
+            )
+        )
+        assert setting is not None
+        assert setting.load_balancing_enabled is True
+
+        # Clearing entries with configs=[] deletes all entries and disables load balancing.
+        clear_req = ParserPostModels(
+            model="gpt-4",
+            model_type=ModelType.LLM,
+            config_from="predefined-model",
+            load_balancing=LoadBalancingPayload(configs=[], enabled=False),
+        )
+        with lb_fixture.app.test_request_context("/"):
+            result, status = method(api, sqlite_session, clear_req, lb_fixture.tenant.id, "openai")
+
+        assert status == 200
+        assert SimpleResultResponse.model_validate(result).result == "success"
+        assert entitlement_calls == [lb_fixture.tenant.id, lb_fixture.tenant.id]
+        sqlite_session.expire_all()
+        assert (
+            sqlite_session.scalars(
+                select(LoadBalancingModelConfig).where(LoadBalancingModelConfig.tenant_id == lb_fixture.tenant.id)
+            ).all()
+            == []
+        )
+        refreshed_setting = sqlite_session.get(ProviderModelSetting, setting.id)
+        assert refreshed_setting is not None
+        assert refreshed_setting.load_balancing_enabled is False

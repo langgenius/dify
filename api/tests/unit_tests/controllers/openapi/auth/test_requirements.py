@@ -2761,7 +2761,7 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
         {"200", "422", "default"}
     ),
     ("put", "/workspaces/{workspace_id}/model-providers/{provider}/models/settings"): frozenset(
-        {"200", "422", "default"}
+        {"200", "403", "422", "default"}
     ),
     ("get", "/workspaces/{workspace_id}/default-models/{model_type}"): frozenset({"200", "default"}),
     ("put", "/workspaces/{workspace_id}/default-models/{model_type}"): frozenset({"200", "422", "default"}),
