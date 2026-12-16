@@ -196,7 +196,7 @@
   "planLimit.knowledgeRateLimit": "Ați atins limita de solicitări către baza de cunoștințe a planului. Încercați mai târziu sau faceți upgrade planului.",
   "planLimit.members": "Ați atins limita de membri a planului. Faceți upgrade planului pentru a adăuga mai mulți.",
   "planLimit.paidPlan": "Această funcție necesită un plan plătit. Faceți upgrade planului pentru a o folosi.",
-  "planLimit.vectorSpace": "Spațiul de stocare pentru cunoștințe al planului este plin. Faceți upgrade planului sau eliberați spațiu.",
+  "planLimit.vectorSpace": "Stocarea vectorială pentru baza de cunoștințe a planului tău este plină. Fă upgrade la plan sau eliberează spațiu.",
   "planLimit.workspaceCustom": "Personalizarea spațiului de lucru nu este inclusă în plan. Faceți upgrade planului pentru a o folosi.",
   "template.dataset_name_duplicate": "Există deja o bază de cunoștințe numită „{{name}}”. Alegeți alt nume.",
   "template.email_change_rate_limit_exceeded": "Au fost trimise prea multe e-mailuri de schimbare a e-mailului. Încercați din nou peste {{minutes}} min.",

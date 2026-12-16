@@ -48,7 +48,7 @@
   "modelProvider.card.noApiKeysTitle": "ຍັງບໍ່ໄດ້ຕັ້ງຄ່າ API keys",
   "modelProvider.card.noAvailableUsage": "ບໍ່ມີການໃຊ້ງານທີ່ເຫຼືອ",
   "modelProvider.card.quotaExhausted": "ເຄຣດິດໝົດແລ້ວ",
-  "modelProvider.card.tip": "AI Credits ຮອງຮັບໂມເດວຈາກ {{modelNames}}. ຈະໃຫ້ຄວາມສຳຄັນກັບໂຄຕ້າທີ່ຊຳລະເງິນກ່ອນ. ໂຄຕ້າທົດລອງຈະຖືກໃຊ້ຫຼັງຈາກໂຄຕ້າຊຳລະເງິນໝົດແລ້ວ.",
+  "modelProvider.card.tip": "ໃຊ້ເຄຣດິດ AI ກັບໂມເດລທີ່ຮອງຮັບຈາກ {{modelNames}}. ປະລິມານການໃຊ້ເຄຣດິດຂຶ້ນກັບໂມເດລ. ທ່ານຍັງສາມາດໃຊ້ກະແຈ API ຂອງຕົນເອງໃນອັດຕາຂອງຜູ້ໃຫ້ບໍລິການໄດ້ ເຖິງແມ່ນວ່າເຄຣດິດຈະໝົດແລ້ວ.",
   "modelProvider.card.unavailable": "ບໍ່ພ້ອມໃຊ້ງານ",
   "modelProvider.card.usageLabel": "ການໃຊ້ງານ",
   "modelProvider.card.usagePriority": "ລຳດັບຄວາມສຳຄັນຂອງການໃຊ້ງານ",
