@@ -2,13 +2,21 @@ import type {
   CallLogSummary,
   ConsoleCallLogDetail,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { Namespace } from '@/i18n/resources'
+import { createInstance } from 'i18next'
+import resourcesToBackend from 'i18next-resources-to-backend'
+import { Suspense } from 'react'
+import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
 import Chat from '@/app/components/base/chat/chat'
 import {
   chatItem,
   renderChatOwner,
 } from '@/app/components/base/chat/chat/__tests__/chat-owner-preset'
+import { loadI18nResource } from '@/i18n/load-resource'
+import { getInitOptions } from '@/i18n/settings'
 import { TEST_AGENT_ID, TEST_APP_ID } from '@/test/console/ids'
+import { createDeferred } from '@/test/deferred'
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createChatThoughtFixture } from '@/test/fixtures/chat'
@@ -143,6 +151,38 @@ async function renderAnswer(item = answer) {
     link: page.getByRole('link', { name: 'Open agent logs' }),
   }
 }
+
+it('keeps the answer and Thinking trigger visible while activity translations load on first open', async () => {
+  const roster = createDeferred()
+  const i18n = createInstance()
+  await i18n
+    .use(
+      resourcesToBackend(async (locale: string, namespace: Namespace) => {
+        if (namespace === 'agentRoster') await roster.promise
+        return loadI18nResource(locale, namespace)
+      }),
+    )
+    .init({ ...getInitOptions([]), lng: 'en-US' })
+  await renderChatOwner(
+    <I18nextProvider i18n={i18n}>
+      <Suspense fallback={<span role="status">Loading conversation</span>}>
+        {conversation(answer)}
+      </Suspense>
+    </I18nextProvider>,
+  )
+  const thinking = page.getByRole('button', { name: 'Thinking · 18s' })
+  await thinking.click()
+  try {
+    await expect.element(page.getByRole('status')).toBeVisible()
+    await expect.element(page.getByText('Loading conversation')).not.toBeInTheDocument()
+    await expect.element(thinking).toHaveAttribute('aria-expanded', 'true')
+    await expect.element(page.getByText(answer.content)).toBeVisible()
+  } finally {
+    roster.resolve()
+  }
+  await expect.element(page.getByRole('button', { name: /Delivery analyst/ })).toBeVisible()
+  await expect.element(page.getByText(answer.content)).toBeVisible()
+})
 
 // spec: agent-v2-workflow-execution/inspect-a-chatflow-answer-with-a-delegated-call
 it('expands the recorded tool and delegated task while keeping the final Chatflow answer visible', async () => {

@@ -3,7 +3,7 @@ import type { ChatItem } from '@/app/components/base/chat/types'
 import type { CallLogSource } from '@/app/components/workflow/run/subagent-calls/use-call-logs'
 import { Button } from '@langgenius/dify-ui/button'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { Fragment, useCallback, useState } from 'react'
+import { Suspense, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   AgentCallActivity,
@@ -145,7 +145,8 @@ export function ChatflowAgentLog({ appId, item }: { appId: string; item: ChatIte
       const hasCalls = callNodes?.has(id)
       if (!tools?.length && !hasCalls) return []
       return [
-        <Fragment key={id}>
+        // Activity translations load on first expansion. Keep the conversation visible.
+        <Suspense key={id} fallback={<CallLogLoading />}>
           {!!tools?.length && <WorkflowToolActivity activities={tools} showNodeTitle={false} />}
           {hasCalls && (
             <RecordedCalls
@@ -155,7 +156,7 @@ export function ChatflowAgentLog({ appId, item }: { appId: string; item: ChatIte
               }}
             />
           )}
-        </Fragment>,
+        </Suspense>,
       ]
     })
   return (
