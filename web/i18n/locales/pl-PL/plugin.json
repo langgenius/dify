@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "Wymagany opis",
   "auth.appUser.enterDescription": "Wprowadź opis połączenia.",
   "auth.appUser.oauth": "Autoryzuj przez OAuth",
-  "auth.appUser.oauthClientDescription": "Do autoryzacji użytkowników końcowych używany jest osobny klient.",
   "auth.appUser.oauthDescription": "Użytkownicy aplikacji łączą własne konta.",
   "auth.appUser.selectMethod": "Wybierz co najmniej jedną metodę.",
   "auth.appUser.setupClient": "Skonfiguruj klienta OAuth.",

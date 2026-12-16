@@ -286,6 +286,7 @@
   "env.modal.valueRequired": "لا يمكن أن تكون القيمة فارغة",
   "errorMsg.authRequired": "الترخيص مطلوب",
   "errorMsg.configureModel": "قم بتكوين نموذج",
+  "errorMsg.configureTestRunConnection": "قم بإعداد اتصال للتشغيل التجريبي.",
   "errorMsg.duplicateOutputVariable": "متغير عقدة الإخراج \"{{variable}}\" مكرر. يجب أن تكون أسماء متغيرات عقدة الإخراج فريدة.",
   "errorMsg.endUserAuthWithTrigger": "لا تدعم مسارات العمل التي تحتوي على مشغّلات تفويض مستخدمي التطبيق.",
   "errorMsg.fieldRequired": "{{field}} مطلوب",

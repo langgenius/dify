@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "Description requise",
   "auth.appUser.enterDescription": "Saisissez une description de la connexion.",
   "auth.appUser.oauth": "Autoriser avec OAuth",
-  "auth.appUser.oauthClientDescription": "Un client distinct est utilisé pour autoriser les utilisateurs finaux.",
   "auth.appUser.oauthDescription": "Les utilisateurs de l’application connectent leur propre compte.",
   "auth.appUser.selectMethod": "Sélectionnez au moins une méthode.",
   "auth.appUser.setupClient": "Configurez un client OAuth.",
