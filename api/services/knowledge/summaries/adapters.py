@@ -21,6 +21,7 @@ from core.rag.index_processor.constant.doc_type import DocType
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
 from core.rag.models.document import Document
+from graphon.file import File
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs import helper
@@ -75,6 +76,7 @@ class SummaryIndexAdapter:
         summary_index_setting: SummaryIndexSettingDict,
         *,
         session: Session,
+        image_loader: Callable[[], list[File]] | None = None,
     ) -> tuple[str, LLMUsage]:
         """
         Generate summary for a single segment.
@@ -87,6 +89,8 @@ class SummaryIndexAdapter:
         Keyword Args:
             session: Caller session, committed after loading generation inputs and
                 before invoking the model. Image reads use a separate bounded session.
+            image_loader: Scoped loader for callers that supply their own image
+                resolution; None uses the legacy attachment lookup.
 
         Returns:
             Tuple of (summary_content, llm_usage) where llm_usage is LLMUsage object
@@ -121,7 +125,7 @@ class SummaryIndexAdapter:
             text=text,
             summary_index_setting=summary_index_setting,
             document_language=document_language,
-            image_loader=load_images,
+            image_loader=image_loader if image_loader is not None else load_images,
         )
 
         if not summary_content:

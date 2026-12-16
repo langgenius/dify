@@ -279,6 +279,7 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
         "tasks.workflow_schedule_tasks",  # scheduled workflow execution
         "tasks.generate_summary_index_task",  # summary index generation
         "tasks.regenerate_summary_index_task",  # summary index regeneration
+        "tasks.regenerate_segment_summary_task",  # debounced segment summary regeneration
         "tasks.document_indexing_task",  # document indexing
         "tasks.duplicate_document_indexing_task",  # duplicate document indexing
         *DATASET_TASK_MODULES,  # dataset and document tasks with lazy dispatch sites

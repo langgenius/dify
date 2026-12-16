@@ -13,11 +13,8 @@ from core.rag.datasource.keyword.jieba.jieba import Jieba
 from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.entities import Rule
 from core.rag.index_processor.constant.doc_type import DocType
-from core.rag.index_processor.processor.paragraph_index_processor import ParagraphIndexProcessor
 from core.rag.index_processor.processor.parent_child_index_processor import ParentChildIndexProcessor
 from core.rag.models.document import Document
-from core.workflow.file_reference import build_file_reference
-from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
 from models.enums import SegmentType
@@ -43,6 +40,8 @@ class SegmentIndexingGateway:
         delete_task: Callable[..., object],
         enable_task: Callable[..., object],
         disable_task: Callable[..., object],
+        schedule_summary_regeneration: Callable[[SegmentRef, str | None], object],
+        cancel_summary_regeneration: Callable[[str], None],
     ) -> None:
         self._segments = segments
         self._uploads = uploads
@@ -51,6 +50,8 @@ class SegmentIndexingGateway:
         self._delete_task = delete_task
         self._enable_task = enable_task
         self._disable_task = disable_task
+        self._schedule_summary_regeneration = schedule_summary_regeneration
+        self._cancel_summary_regeneration = cancel_summary_regeneration
 
     def count_tokens(self, dataset: SegmentDatasetRecord, text: str) -> int:
         return self.count_tokens_many(dataset, [text])[0]
@@ -83,23 +84,6 @@ class SegmentIndexingGateway:
                 "doc_type": DocType.TEXT,
             },
         )
-
-    def _summary_images(self, segment_ref: SegmentRef) -> list[File]:
-        return [
-            File(
-                file_id=file.id,
-                filename=file.name,
-                extension=f".{file.extension}",
-                mime_type=file.mime_type,
-                file_type=FileType.IMAGE,
-                transfer_method=FileTransferMethod.LOCAL_FILE,
-                remote_url=file.source_url,
-                reference=build_file_reference(record_id=file.id),
-                size=file.size,
-                storage_key=file.storage_key,
-            )
-            for file in self._segments.get_summary_image_files(segment_ref)
-        ]
 
     @with_credit_usage_created_by(CreditUsageCreatedBy.KNOWLEDGE_INDEXING)
     def create_many(
@@ -329,20 +313,9 @@ class SegmentIndexingGateway:
         if summary is None or (previous is not None and summary == previous.summary_content):
             if not (content_changed and previous and setting and setting.get("enable") is True):
                 return
-            try:
-                self._segments.save_summary(segment_ref, previous.summary_content or "")
-                summary, _ = ParagraphIndexProcessor.generate_summary_from_inputs(
-                    snapshot.dataset.tenant_id,
-                    snapshot.segment.content,
-                    setting,
-                    document_language=snapshot.document.doc_language,
-                    image_loader=lambda: self._summary_images(segment_ref),
-                )
-                if not summary.strip():
-                    raise ValueError("Generated summary is empty")
-            except Exception as error:
-                self._segments.save_summary(segment_ref, previous.summary_content or "", error=str(error))
-                raise
+            self._schedule_summary_regeneration(segment_ref, snapshot.segment.index_node_hash)
+            return
+        self._cancel_summary_regeneration(segment_ref.segment_id)
         if not summary.strip():
             previous_node_id = previous.summary_index_node_id if previous else None
             self._segments.save_summary(segment_ref, None)
