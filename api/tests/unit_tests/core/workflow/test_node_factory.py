@@ -1,6 +1,7 @@
 import types
 from collections.abc import Callable, Mapping
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, create_autospec, patch, sentinel
 
 import pytest
@@ -49,6 +50,9 @@ from services.file_service import UploadFileCreator
 from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
+
+if TYPE_CHECKING:
+    from extensions.ext_application_services import ApplicationServices
 
 
 class DummyNode:
@@ -1573,7 +1577,7 @@ class TestNodeFactoryCasesWorkflow:
 
 
 def test_native_agent_call_ports_survive_loop_frame_without_flask_context(
-    account_application_services, config_overrides: Callable[..., None]
+    account_application_services: "ApplicationServices", config_overrides: Callable[..., None]
 ) -> None:
     """An admitted root owns delegation and file access even on a context-free worker."""
     from concurrent.futures import ThreadPoolExecutor
@@ -1593,7 +1597,8 @@ def test_native_agent_call_ports_survive_loop_frame_without_flask_context(
             "container_id": "rounds",
         },
     }
-    graph = {"nodes": [agent], "edges": []}
+    edges: list[dict[str, str]] = []
+    graph = {"nodes": [agent], "edges": edges}
 
     def state() -> RuntimeState:
         return RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow")
