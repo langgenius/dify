@@ -312,6 +312,38 @@ def test_accepting_invitation_can_provision_first_cloud_workspace_without_anothe
             assert owner.first_workspace_created_at == origin
 
 
+# spec: workspace-lifecycle/save-preferences-without-a-workspace
+def test_account_preferences_without_workspace(cloud_console: tuple[DifyApp, AccountDomain]) -> None:
+    app, domain = cloud_console
+    account = domain.accounts.create_account("preferences@example.com", "Member", "en-US")
+    browser = _browser_session(app, account.id)
+    saved = browser.patch(PROFILE_PATH, json={"timezone": "Asia/Singapore"})
+    assert saved.status_code == 200, saved.json
+    assert saved.get_json()["timezone"] == "Asia/Singapore"
+    assert browser.patch(PROFILE_PATH, json={}).status_code == 401
+    rejected = browser.patch(PROFILE_PATH, json={"timezone": "UTC", "name": "Renamed"})
+    assert rejected.status_code == 401, rejected.json
+    persisted = domain.accounts.get_account_by_id(account.id)
+    assert persisted is not None
+    assert (persisted.name, persisted.timezone) == ("Member", "Asia/Singapore")
+    assert domain.workspaces.list_ids_for_account(account.id) == ()
+    assert browser.get("/console/api/workspaces/current/members").status_code == 401
+
+
+def test_profile_preferences_require_an_active_session_and_csrf(cloud_console: tuple[DifyApp, AccountDomain]) -> None:
+    app, domain = cloud_console
+    payload = {"interface_theme": "dark"}
+    browser = app.test_client()
+    assert browser.patch(PROFILE_PATH, json=payload).status_code == 401
+    account = domain.accounts.create_account("csrf@example.com", "Member", "en-US")
+    browser.set_cookie("access_token", PassportService().issue({"user_id": account.id}))
+    assert browser.patch(PROFILE_PATH, json=payload).status_code == 401
+    for status in (AccountStatus.PENDING, AccountStatus.CLOSED, AccountStatus.BANNED, AccountStatus.UNINITIALIZED):
+        inactive = domain.accounts.create_account(f"{status.value}@example.com", "Member", "en-US", status=status.value)
+        result = _browser_session(app, inactive.id).patch(PROFILE_PATH, json=payload)
+        assert result.status_code == (400 if status == AccountStatus.UNINITIALIZED else 401), result.json
+
+
 def test_workspace_less_session_is_rejected_by_console_profile_without_revocation(
     cloud_console: tuple[DifyApp, AccountDomain],
 ) -> None:
@@ -424,6 +456,8 @@ def test_console_login_denial_does_not_provision_or_issue_session(
     assert account_domain.workspaces.list_ids_for_account(account.id) == ()
 
 
+# spec: workspace-lifecycle/save-preferences-with-a-disabled-seat
+# spec: workspace-lifecycle/reject-mixed-profile-edits-without-seat-access
 def test_disabled_member_profile_exposes_status_and_blocks_workspace_routes_without_logout(
     cloud_console: tuple[DifyApp, AccountDomain],
     sqlite_session_factory: sessionmaker[Session],
@@ -473,6 +507,9 @@ def test_disabled_member_profile_exposes_status_and_blocks_workspace_routes_with
     assert before_downgrade_body["current_workspace_id"] == restricted_id
     assert before_downgrade_body["current_workspace_name"] == "Restricted Team"
     assert before_downgrade_body["current_workspace_member_status"] == "active"
+    edited = browser.patch(PROFILE_PATH, json={"name": "Active Member", "timezone": "UTC"})
+    assert edited.status_code == 200, edited.json
+    assert edited.get_json()["name"] == "Active Member"
 
     # Simulate mid-session downgrade disabling this member's seat in the current workspace.
     with sqlite_session_factory.begin() as session:
@@ -497,6 +534,23 @@ def test_disabled_member_profile_exposes_status_and_blocks_workspace_routes_with
     assert profile_body["current_workspace_member_status"] == "disabled"
     assert not profile.headers.getlist("Set-Cookie")
     billing_calls.assert_not_called()
+
+    preferences = {"interface_language": "ja-JP", "timezone": "Asia/Tokyo", "interface_theme": "dark"}
+    saved = browser.patch(PROFILE_PATH, json=preferences)
+    assert saved.status_code == 200, saved.json
+    assert preferences.items() <= saved.get_json().items()
+    assert not saved.headers.getlist("Set-Cookie")
+    for change in ({"name": "Renamed"}, {"avatar": ""}):
+        denied = browser.patch(PROFILE_PATH, json={**change, "interface_language": "en-US"})
+        assert denied.status_code == 403, denied.json
+        assert denied.get_json()["code"] == "workspace_member_disabled"
+    assert browser.patch(PROFILE_PATH, json={"timezone": "Not/AZone"}).status_code == 422
+    reloaded = browser.get(PROFILE_PATH).get_json()
+    assert preferences.items() <= reloaded.items()
+    assert reloaded["name"] == profile_body["name"]
+    assert reloaded["avatar"] == profile_body["avatar"]
+    assert reloaded["current_workspace_id"] == restricted_id
+    assert reloaded["current_workspace_member_status"] == "disabled"
 
     # Both @console_account_admission and legacy @login_required routes return dedicated 403 without logout.
     for path in (

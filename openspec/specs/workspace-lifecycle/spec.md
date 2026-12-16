@@ -95,6 +95,25 @@ An initialized active account without any non-archived workspace whose member se
 - **WHEN** the user signs in with password, email verification code, or OAuth
 - **THEN** sign-in succeeds and issues an account session without automatically creating a workspace, allowing the account to inspect its restricted status and self-create a Sandbox workspace
 
+### Requirement: Save personal preferences without a usable workspace
+
+An authenticated active account SHALL be able to update its own language, theme and time zone without a usable workspace. Saving preferences SHALL NOT provision or select a workspace, change a seat, or grant workspace access. Other profile changes SHALL still require an available seat.
+
+#### Scenario: Save preferences with a disabled seat
+
+- **WHEN** an active account saves preferences while its current seat is disabled
+- **THEN** the preferences persist and access to that workspace remains disabled
+
+#### Scenario: Save preferences without a workspace
+
+- **WHEN** an active account without a workspace saves preferences
+- **THEN** the account retains the preferences without acquiring a workspace
+
+#### Scenario: Reject mixed profile edits without seat access
+
+- **WHEN** a restricted member submits preferences together with a name or avatar change
+- **THEN** the entire update is rejected and all profile fields remain unchanged
+
 ### Requirement: Provision a personal workspace after invitation acceptance
 
 When configured, accepting an invitation SHALL attempt to create the invitee's first owned personal workspace only if the account is active, has never created a workspace before, and currently belongs only to the joined workspace.
