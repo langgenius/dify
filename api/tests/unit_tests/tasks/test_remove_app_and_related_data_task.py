@@ -115,66 +115,142 @@ class _TransactionWatch:
         self.open_count -= 1
 
 
-_TENANT_APP_STEPS = frozenset(
-    {
-        "cleanup_app_storage",
-        "cleanup_app_uploads",
-        "_delete_app_evaluation_data",
-        "_delete_app_resource_access_token_relations",
-        "_delete_app_connections",
-        "_delete_workflow_agent_node_bindings",
-        "_delete_app_workflow_runs",
-        "_delete_app_workflow_node_executions",
-        "_delete_archived_workflow_run_files",
-    }
-)
+def _ignore_tenant_app(tenant_id: str, app_id: str) -> None:
+    del tenant_id, app_id
 
 
-def _cleanup_step_stand_in(name: str, events: list[str] | None = None) -> object:
-    """Return a no-op whose parameters match the named cleanup callable."""
+def _ignore_session(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
+    del tenant_id, app_id, session_maker
 
-    def note() -> None:
-        if events is not None:
-            events.append(name)
 
-    if name in _TENANT_APP_STEPS:
+def _ignore_draft(app_id: str, *, session_maker: sessionmaker[Session]) -> int:
+    del app_id, session_maker
+    return 0
 
-        def record_tenant_app(tenant_id: str, app_id: str) -> None:
-            del tenant_id, app_id
-            note()
 
-        return record_tenant_app
+def _ignore_variables(*, app_id: str) -> None:
+    del app_id
 
-    if name == "_delete_conversation_variables":
 
-        def record_variables(*, app_id: str) -> None:
-            del app_id
-            note()
+def _silent_steps() -> remove_app_task_module.AppCleanupSteps:
+    """Cleanup steps that do no work, with each parameter typed as in production."""
 
-        return record_variables
+    return remove_app_task_module.AppCleanupSteps(
+        schedule_binding_cleanup=_ignore_tenant_app,
+        cleanup_storage=_ignore_tenant_app,
+        delete_evaluation_data=_ignore_tenant_app,
+        delete_model_configs=_ignore_session,
+        delete_site=_ignore_session,
+        delete_mcp_servers=_ignore_session,
+        delete_api_tokens=_ignore_session,
+        delete_resource_access_tokens=_ignore_tenant_app,
+        delete_installed_apps=_ignore_session,
+        delete_stars=_ignore_session,
+        delete_account_webapps=_ignore_session,
+        delete_installed_app_connections=_ignore_session,
+        delete_app_connections=_ignore_tenant_app,
+        delete_recommended_apps=_ignore_session,
+        delete_annotation_data=_ignore_session,
+        delete_dataset_joins=_ignore_session,
+        delete_workflow_agent_node_bindings=_ignore_tenant_app,
+        delete_workflows=_ignore_session,
+        delete_workflow_node_executions=_ignore_tenant_app,
+        delete_workflow_runs=_ignore_tenant_app,
+        delete_workflow_app_logs=_ignore_session,
+        delete_workflow_archive_logs=_ignore_session,
+        delete_archived_workflow_run_files=_ignore_tenant_app,
+        delete_conversations=_ignore_session,
+        delete_messages=_ignore_session,
+        delete_workflow_tool_providers=_ignore_session,
+        delete_tag_bindings=_ignore_session,
+        delete_trace_app_configs=_ignore_session,
+        delete_conversation_variables=_ignore_variables,
+        delete_draft_variables=_ignore_draft,
+        delete_triggers=_ignore_session,
+        delete_plugin_triggers=_ignore_session,
+        delete_webhook_triggers=_ignore_session,
+        delete_schedule_plans=_ignore_session,
+        delete_trigger_logs=_ignore_session,
+        cleanup_uploads=_ignore_tenant_app,
+        delete_end_users=_ignore_session,
+    )
 
-    if name == "_delete_draft_variables":
 
-        def record_draft(app_id: str, *, session_maker: sessionmaker[Session]) -> None:
-            del app_id, session_maker
-            note()
+def _record_tenant_app(events: list[str], label: str) -> remove_app_task_module._TenantAppStep:
+    def record(tenant_id: str, app_id: str) -> None:
+        del tenant_id, app_id
+        events.append(label)
 
-        return record_draft
+    return record
 
-    if name == "_delete_draft_variable_offload_data":
 
-        def record_offload(file_ids: list[str], *, session_maker: sessionmaker[Session]) -> int:
-            del file_ids, session_maker
-            note()
-            return 0
-
-        return record_offload
-
-    def record_session(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
+def _record_session(events: list[str], label: str) -> remove_app_task_module._TenantAppSessionStep:
+    def record(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
         del tenant_id, app_id, session_maker
-        note()
+        events.append(label)
 
-    return record_session
+    return record
+
+
+def _record_draft(events: list[str], label: str) -> remove_app_task_module._DraftVariablesStep:
+    def record(app_id: str, *, session_maker: sessionmaker[Session]) -> int:
+        del app_id, session_maker
+        events.append(label)
+        return 0
+
+    return record
+
+
+def _record_variables(events: list[str], label: str) -> remove_app_task_module._ConversationVariablesStep:
+    def record(*, app_id: str) -> None:
+        del app_id
+        events.append(label)
+
+    return record
+
+
+def _recording_steps(events: list[str]) -> remove_app_task_module.AppCleanupSteps:
+    """Record each cleanup step under the name the orchestration tests already assert."""
+
+    return remove_app_task_module.AppCleanupSteps(
+        schedule_binding_cleanup=_ignore_tenant_app,
+        cleanup_storage=_record_tenant_app(events, "cleanup_app_storage"),
+        delete_evaluation_data=_record_tenant_app(events, "_delete_app_evaluation_data"),
+        delete_model_configs=_record_session(events, "_delete_app_model_configs"),
+        delete_site=_record_session(events, "_delete_app_site"),
+        delete_mcp_servers=_record_session(events, "_delete_app_mcp_servers"),
+        delete_api_tokens=_record_session(events, "_delete_app_api_tokens"),
+        delete_resource_access_tokens=_record_tenant_app(events, "_delete_app_resource_access_token_relations"),
+        delete_installed_apps=_record_session(events, "_delete_installed_apps"),
+        delete_stars=_record_session(events, "_delete_app_stars"),
+        delete_account_webapps=_record_session(events, "_delete_account_webapps"),
+        delete_installed_app_connections=_record_session(events, "_delete_installed_app_connections"),
+        delete_app_connections=_record_tenant_app(events, "_delete_app_connections"),
+        delete_recommended_apps=_record_session(events, "_delete_recommended_apps"),
+        delete_annotation_data=_record_session(events, "_delete_app_annotation_data"),
+        delete_dataset_joins=_record_session(events, "_delete_app_dataset_joins"),
+        delete_workflow_agent_node_bindings=_record_tenant_app(events, "_delete_workflow_agent_node_bindings"),
+        delete_workflows=_record_session(events, "_delete_app_workflows"),
+        delete_workflow_node_executions=_record_tenant_app(events, "_delete_app_workflow_node_executions"),
+        delete_workflow_runs=_record_tenant_app(events, "_delete_app_workflow_runs"),
+        delete_workflow_app_logs=_record_session(events, "_delete_app_workflow_app_logs"),
+        delete_workflow_archive_logs=_record_session(events, "_delete_app_workflow_archive_logs"),
+        delete_archived_workflow_run_files=_record_tenant_app(events, "_delete_archived_workflow_run_files"),
+        delete_conversations=_record_session(events, "_delete_app_conversations"),
+        delete_messages=_record_session(events, "_delete_app_messages"),
+        delete_workflow_tool_providers=_record_session(events, "_delete_workflow_tool_providers"),
+        delete_tag_bindings=_record_session(events, "_delete_app_tag_bindings"),
+        delete_trace_app_configs=_record_session(events, "_delete_trace_app_configs"),
+        delete_conversation_variables=_record_variables(events, "_delete_conversation_variables"),
+        delete_draft_variables=_record_draft(events, "_delete_draft_variables"),
+        delete_triggers=_record_session(events, "_delete_app_triggers"),
+        delete_plugin_triggers=_record_session(events, "_delete_workflow_plugin_triggers"),
+        delete_webhook_triggers=_record_session(events, "_delete_workflow_webhook_triggers"),
+        delete_schedule_plans=_record_session(events, "_delete_workflow_schedule_plans"),
+        delete_trigger_logs=_record_session(events, "_delete_workflow_trigger_logs"),
+        cleanup_uploads=_record_tenant_app(events, "cleanup_app_uploads"),
+        delete_end_users=_record_session(events, "_delete_end_users"),
+    )
 
 
 @contextmanager
@@ -300,37 +376,6 @@ def test_app_cleanup_removes_agent_bindings_before_workflows(
     sqlite_session.commit()
     sqlite_session.expunge_all()
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-    other_cleanup_names = (
-        "cleanup_app_storage",
-        "_delete_app_model_configs",
-        "_delete_app_site",
-        "_delete_app_mcp_servers",
-        "_delete_app_api_tokens",
-        "_delete_installed_apps",
-        "_delete_app_stars",
-        "_delete_account_webapps",
-        "_delete_recommended_apps",
-        "_delete_app_annotation_data",
-        "_delete_app_dataset_joins",
-        "_delete_app_workflow_runs",
-        "_delete_app_workflow_node_executions",
-        "_delete_app_workflow_app_logs",
-        "_delete_app_conversations",
-        "_delete_app_messages",
-        "_delete_workflow_tool_providers",
-        "_delete_app_tag_bindings",
-        "_delete_end_users",
-        "_delete_trace_app_configs",
-        "_delete_conversation_variables",
-        "_delete_draft_variables",
-        "_delete_app_triggers",
-        "_delete_workflow_plugin_triggers",
-        "_delete_workflow_webhook_triggers",
-        "_delete_workflow_schedule_plans",
-        "_delete_workflow_trigger_logs",
-    )
-    for name in other_cleanup_names:
-        monkeypatch.setattr(remove_app_task_module, name, _cleanup_step_stand_in(name))
 
     def delete_bindings(tenant_id: str, app_id: str) -> None:
         assert (tenant_id, app_id) == ("tenant-1", "app-1")
@@ -349,12 +394,15 @@ def test_app_cleanup_removes_agent_bindings_before_workflows(
         del tenant_id, app_id
         events.append("runs")
 
-    monkeypatch.setattr(remove_app_task_module, "_delete_workflow_agent_node_bindings", delete_bindings)
-    monkeypatch.setattr(remove_app_task_module, "_delete_app_workflows", delete_workflows)
-    monkeypatch.setattr(remove_app_task_module, "_delete_app_workflow_node_executions", record_executions)
-    monkeypatch.setattr(remove_app_task_module, "_delete_app_workflow_runs", record_runs)
-
-    remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+    steps = replace(
+        _silent_steps(),
+        delete_app_connections=remove_app_task_module._delete_app_connections,
+        delete_workflow_agent_node_bindings=delete_bindings,
+        delete_workflows=delete_workflows,
+        delete_workflow_node_executions=record_executions,
+        delete_workflow_runs=record_runs,
+    )
+    remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1", steps=steps)
 
     assert events == ["bindings", "workflows", "executions", "runs"]
     assert all(sqlite_session.get(type(selection), selection.id) is None for selection in selections)
@@ -385,14 +433,11 @@ def test_app_cleanup_removes_legacy_workflow_tool_execution_before_its_owner_run
         "engine",
         property(lambda _self: sqlite_session_factory.kw["bind"]),
     )
-    monkeypatch.setattr(remove_app_task_module, "cleanup_app_storage", _cleanup_step_stand_in("cleanup_app_storage"))
-    for name in tuple(vars(remove_app_task_module)):
-        if name.startswith("_delete_") and name not in {
-            "_delete_records",
-            "_delete_app_workflow_node_executions",
-            "_delete_app_workflow_runs",
-        }:
-            monkeypatch.setattr(remove_app_task_module, name, _cleanup_step_stand_in(name))
+    steps = replace(
+        _silent_steps(),
+        delete_workflow_node_executions=remove_app_task_module._delete_app_workflow_node_executions,
+        delete_workflow_runs=remove_app_task_module._delete_app_workflow_runs,
+    )
 
     with sqlite_session_factory.begin() as session:
         session.add(
@@ -439,7 +484,7 @@ def test_app_cleanup_removes_legacy_workflow_tool_execution_before_its_owner_run
             )
         )
 
-    remove_app_task_module.remove_app_and_related_data_task.run(tenant_id=tenant_id, app_id=app_id)
+    remove_app_task_module.remove_app_and_related_data_task.run(tenant_id=tenant_id, app_id=app_id, steps=steps)
 
     with sqlite_session_factory() as session:
         assert session.get(WorkflowNodeExecutionModel, execution_id) is None
@@ -554,12 +599,8 @@ def test_app_cleanup_retries_remaining_model_configs_after_a_real_delete_failure
         monkeypatch,
         DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
     )
-    # Keep the production task, lease and model-config batch helper real while
-    # isolating unrelated cleanup owners from this database-failure regression.
-    monkeypatch.setattr(remove_app_task_module, "cleanup_app_storage", _cleanup_step_stand_in("cleanup_app_storage"))
-    for name in tuple(vars(remove_app_task_module)):
-        if name.startswith("_delete_") and name not in {"_delete_records", "_delete_app_model_configs"}:
-            monkeypatch.setattr(remove_app_task_module, name, _cleanup_step_stand_in(name))
+    # Keep model-config deletion real and skip the unrelated cleanup owners.
+    steps = replace(_silent_steps(), delete_model_configs=remove_app_task_module._delete_app_model_configs)
     with sqlite_session_factory() as session:
         session.add_all(
             [AppModelConfig(app_id="app-1"), AppModelConfig(app_id="app-1"), AppModelConfig(app_id="other-app")]
@@ -586,7 +627,9 @@ def test_app_cleanup_retries_remaining_model_configs_after_a_real_delete_failure
     event.listen(engine, "before_cursor_execute", fail_model_config_delete)
     try:
         with pytest.raises(RuntimeError, match="model config database unavailable"):
-            remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+            remove_app_task_module.remove_app_and_related_data_task.run(
+                tenant_id="tenant-1", app_id="app-1", steps=steps
+            )
     finally:
         event.remove(engine, "before_cursor_execute", fail_model_config_delete)
 
@@ -598,7 +641,7 @@ def test_app_cleanup_retries_remaining_model_configs_after_a_real_delete_failure
             == 1
         )
 
-    remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+    remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1", steps=steps)
 
     with sqlite_session_factory() as session:
         assert (
@@ -611,21 +654,18 @@ def test_app_cleanup_retries_remaining_model_configs_after_a_real_delete_failure
         )
 
 
-def _isolate_cleanup_steps(monkeypatch: pytest.MonkeyPatch, events: list[str]) -> None:
-    """Replace every cleanup owner with a recorder so only step orchestration is exercised."""
+def _isolate_cleanup_steps(
+    monkeypatch: pytest.MonkeyPatch, events: list[str]
+) -> remove_app_task_module.AppCleanupSteps:
+    """Record every cleanup step without replacing module attributes."""
 
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-    for name in tuple(vars(remove_app_task_module)):
-        if (name.startswith("_delete_") and name != "_delete_records") or name in {
-            "cleanup_app_storage",
-            "cleanup_app_uploads",
-        }:
-            monkeypatch.setattr(remove_app_task_module, name, _cleanup_step_stand_in(name, events))
+    return _recording_steps(events)
 
 
 def test_app_cleanup_runs_every_later_step_after_one_step_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     events: list[str] = []
-    _isolate_cleanup_steps(monkeypatch, events)
+    steps = _isolate_cleanup_steps(monkeypatch, events)
 
     def fail_site(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
         del tenant_id, app_id, session_maker
@@ -637,11 +677,12 @@ def test_app_cleanup_runs_every_later_step_after_one_step_fails(monkeypatch: pyt
         events.append("_delete_app_triggers")
         raise RuntimeError("trigger row is locked")
 
-    monkeypatch.setattr(remove_app_task_module, "_delete_app_site", fail_site)
-    monkeypatch.setattr(remove_app_task_module, "_delete_app_triggers", fail_triggers)
-
     with pytest.raises(remove_app_task_module.AppCleanupIncompleteError) as raised:
-        remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+        remove_app_task_module.remove_app_and_related_data_task.run(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            steps=replace(steps, delete_site=fail_site, delete_triggers=fail_triggers),
+        )
 
     # One failure must not strand the steps after it; both failures are reported once.
     assert raised.value.failures == ("site: site row is locked", "app triggers: trigger row is locked")
@@ -662,16 +703,18 @@ def test_app_cleanup_keeps_storage_evidence_rows_while_storage_cleanup_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     events: list[str] = []
-    _isolate_cleanup_steps(monkeypatch, events)
+    steps = _isolate_cleanup_steps(monkeypatch, events)
 
     def fail_storage(tenant_id: str, app_id: str) -> None:
         del tenant_id, app_id
         raise RuntimeError("object storage unavailable")
 
-    monkeypatch.setattr(remove_app_task_module, "cleanup_app_storage", fail_storage)
-
     with pytest.raises(remove_app_task_module.AppCleanupIncompleteError, match="object storage unavailable"):
-        remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+        remove_app_task_module.remove_app_and_related_data_task.run(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            steps=replace(steps, cleanup_storage=fail_storage),
+        )
 
     for evidence_step in (
         "_delete_app_workflows",
@@ -688,7 +731,7 @@ def test_app_cleanup_keeps_storage_evidence_rows_while_storage_cleanup_fails(
 
 def test_app_cleanup_retries_through_celery_with_the_failure_summary(monkeypatch: pytest.MonkeyPatch) -> None:
     events: list[str] = []
-    _isolate_cleanup_steps(monkeypatch, events)
+    steps = _isolate_cleanup_steps(monkeypatch, events)
 
     def fail_messages(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
         assert (tenant_id, app_id) == ("tenant-1", "app-1")
@@ -708,6 +751,7 @@ def test_app_cleanup_retries_through_celery_with_the_failure_summary(monkeypatch
             app_id="app-1",
             delete_app_messages=fail_messages,
             retry=retry,
+            steps=steps,
         )
 
     assert len(retry_calls) == 1
@@ -722,17 +766,17 @@ def test_app_cleanup_completes_and_removes_end_users_when_every_step_succeeds(
     external_fence_calls: list[tuple[str, ExternalDeletionKind, str]],
 ) -> None:
     events: list[str] = []
-    _isolate_cleanup_steps(monkeypatch, events)
+    steps = _isolate_cleanup_steps(monkeypatch, events)
 
     def schedule_binding_cleanup(tenant_id: str, app_id: str) -> None:
         assert external_fence_calls == [(tenant_id, ExternalDeletionKind.APP, app_id)]
         events.append("network access cleanup")
 
-    monkeypatch.setattr(
-        remove_app_task_module, "_schedule_app_network_access_group_binding_cleanup", schedule_binding_cleanup
+    remove_app_task_module.remove_app_and_related_data_task.run(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        steps=replace(steps, schedule_binding_cleanup=schedule_binding_cleanup),
     )
-
-    remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
 
     assert events[:2] == ["network access cleanup", "cleanup_app_storage"]
     assert events[-2:] == ["cleanup_app_uploads", "_delete_end_users"]
@@ -741,7 +785,7 @@ def test_app_cleanup_completes_and_removes_end_users_when_every_step_succeeds(
 def test_parent_retries_without_cleanup_when_external_fence_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     """A failed deletion fence preserves all evidence for the retry."""
     events: list[str] = []
-    _isolate_cleanup_steps(monkeypatch, events)
+    steps = _isolate_cleanup_steps(monkeypatch, events)
     fence_error = RuntimeError("external fence unavailable")
     retry_error = RuntimeError("parent retry scheduled")
     retry_calls: list[tuple[Exception, int]] = []
@@ -759,14 +803,12 @@ def test_parent_retries_without_cleanup_when_external_fence_fails(monkeypatch: p
         raise retry_error
 
     monkeypatch.setattr(external_agent_lifecycle, "fence_external_parent", fail_fence)
-    monkeypatch.setattr(
-        remove_app_task_module, "_schedule_app_network_access_group_binding_cleanup", schedule_binding_cleanup
-    )
     with pytest.raises(RuntimeError, match="parent retry scheduled"):
         remove_app_task_module.remove_app_and_related_data_task.run(
             tenant_id="tenant-1",
             app_id="app-1",
             retry=retry,
+            steps=replace(steps, schedule_binding_cleanup=schedule_binding_cleanup),
         )
 
     assert retry_calls == [(fence_error, 60)]
@@ -1087,7 +1129,6 @@ class TestDeleteDraftVariablesBatchTransactionScope:
 
     def test_offload_cleanup_is_called_with_no_session_open(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
@@ -1122,9 +1163,12 @@ class TestDeleteDraftVariablesBatchTransactionScope:
                 cleaned.append(file_ids)
                 return len(file_ids)
 
-            monkeypatch.setattr(remove_app_task_module, "_delete_draft_variable_offload_data", _record_cleanup)
-
-            total_deleted = delete_draft_variables_batch("app-1", batch_size=10, session_maker=sqlite_session_factory)
+            total_deleted = delete_draft_variables_batch(
+                "app-1",
+                batch_size=10,
+                session_maker=sqlite_session_factory,
+                delete_offload=_record_cleanup,
+            )
 
         assert total_deleted == 1
         assert cleaned == [["variable-file-1"]]
@@ -1135,7 +1179,6 @@ class TestDeleteDraftVariablesBatchTransactionScope:
 
     def test_rows_without_offloaded_files_skip_cleanup(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
@@ -1158,9 +1201,12 @@ class TestDeleteDraftVariablesBatchTransactionScope:
             cleaned.append(file_ids)
             return 0
 
-        monkeypatch.setattr(remove_app_task_module, "_delete_draft_variable_offload_data", _record_cleanup)
-
-        total_deleted = delete_draft_variables_batch("app-1", batch_size=10, session_maker=sqlite_session_factory)
+        total_deleted = delete_draft_variables_batch(
+            "app-1",
+            batch_size=10,
+            session_maker=sqlite_session_factory,
+            delete_offload=_record_cleanup,
+        )
 
         assert total_deleted == 1
         assert cleaned == []

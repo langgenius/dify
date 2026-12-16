@@ -243,6 +243,123 @@ class _DeleteAppMessages(Protocol):
     def __call__(self, tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None: ...
 
 
+class _TenantAppStep(Protocol):
+    def __call__(self, tenant_id: str, app_id: str) -> None: ...
+
+
+class _TenantAppSessionStep(Protocol):
+    def __call__(self, tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None: ...
+
+
+class _DraftVariablesStep(Protocol):
+    def __call__(self, app_id: str, *, session_maker: sessionmaker[Session]) -> int: ...
+
+
+class _DeleteOffload(Protocol):
+    def __call__(self, file_ids: list[str], *, session_maker: sessionmaker[Session]) -> int: ...
+
+
+class _ConversationVariablesStep(Protocol):
+    def __call__(self, *, app_id: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class AppCleanupSteps:
+    """Callables that perform one App cleanup, in the order the task invokes them.
+
+    Preconditions: every session-taking step receives a bound ``session_maker``.
+    Postcondition: each step deletes only the evidence it owns, or raises so the
+    task can record the failure and continue. Workers omit ``steps`` and receive
+    ``default_app_cleanup_steps``.
+    """
+
+    schedule_binding_cleanup: _TenantAppStep
+    cleanup_storage: _TenantAppStep
+    delete_evaluation_data: _TenantAppStep
+    delete_model_configs: _TenantAppSessionStep
+    delete_site: _TenantAppSessionStep
+    delete_mcp_servers: _TenantAppSessionStep
+    delete_api_tokens: _TenantAppSessionStep
+    delete_resource_access_tokens: _TenantAppStep
+    delete_installed_apps: _TenantAppSessionStep
+    delete_stars: _TenantAppSessionStep
+    delete_account_webapps: _TenantAppSessionStep
+    delete_installed_app_connections: _TenantAppSessionStep
+    delete_app_connections: _TenantAppStep
+    delete_recommended_apps: _TenantAppSessionStep
+    delete_annotation_data: _TenantAppSessionStep
+    delete_dataset_joins: _TenantAppSessionStep
+    delete_workflow_agent_node_bindings: _TenantAppStep
+    delete_workflows: _TenantAppSessionStep
+    delete_workflow_node_executions: _TenantAppStep
+    delete_workflow_runs: _TenantAppStep
+    delete_workflow_app_logs: _TenantAppSessionStep
+    delete_workflow_archive_logs: _TenantAppSessionStep
+    delete_archived_workflow_run_files: _TenantAppStep
+    delete_conversations: _TenantAppSessionStep
+    delete_messages: _DeleteAppMessages
+    delete_workflow_tool_providers: _TenantAppSessionStep
+    delete_tag_bindings: _TenantAppSessionStep
+    delete_trace_app_configs: _TenantAppSessionStep
+    delete_conversation_variables: _ConversationVariablesStep
+    delete_draft_variables: _DraftVariablesStep
+    delete_triggers: _TenantAppSessionStep
+    delete_plugin_triggers: _TenantAppSessionStep
+    delete_webhook_triggers: _TenantAppSessionStep
+    delete_schedule_plans: _TenantAppSessionStep
+    delete_trigger_logs: _TenantAppSessionStep
+    cleanup_uploads: _TenantAppStep
+    delete_end_users: _TenantAppSessionStep
+
+
+def default_app_cleanup_steps() -> AppCleanupSteps:
+    """The production cleanup steps.
+
+    Preconditions: the process-wide session factory is configured before a step
+    opens a session. Postcondition: no session is opened by constructing the steps.
+    """
+
+    return AppCleanupSteps(
+        schedule_binding_cleanup=_schedule_app_network_access_group_binding_cleanup,
+        cleanup_storage=cleanup_app_storage,
+        delete_evaluation_data=_delete_app_evaluation_data,
+        delete_model_configs=_delete_app_model_configs,
+        delete_site=_delete_app_site,
+        delete_mcp_servers=_delete_app_mcp_servers,
+        delete_api_tokens=_delete_app_api_tokens,
+        delete_resource_access_tokens=_delete_app_resource_access_token_relations,
+        delete_installed_apps=_delete_installed_apps,
+        delete_stars=_delete_app_stars,
+        delete_account_webapps=_delete_account_webapps,
+        delete_installed_app_connections=_delete_installed_app_connections,
+        delete_app_connections=_delete_app_connections,
+        delete_recommended_apps=_delete_recommended_apps,
+        delete_annotation_data=_delete_app_annotation_data,
+        delete_dataset_joins=_delete_app_dataset_joins,
+        delete_workflow_agent_node_bindings=_delete_workflow_agent_node_bindings,
+        delete_workflows=_delete_app_workflows,
+        delete_workflow_node_executions=_delete_app_workflow_node_executions,
+        delete_workflow_runs=_delete_app_workflow_runs,
+        delete_workflow_app_logs=_delete_app_workflow_app_logs,
+        delete_workflow_archive_logs=_delete_app_workflow_archive_logs,
+        delete_archived_workflow_run_files=_delete_archived_workflow_run_files,
+        delete_conversations=_delete_app_conversations,
+        delete_messages=_delete_app_messages,
+        delete_workflow_tool_providers=_delete_workflow_tool_providers,
+        delete_tag_bindings=_delete_app_tag_bindings,
+        delete_trace_app_configs=_delete_trace_app_configs,
+        delete_conversation_variables=_delete_conversation_variables,
+        delete_draft_variables=_delete_draft_variables,
+        delete_triggers=_delete_app_triggers,
+        delete_plugin_triggers=_delete_workflow_plugin_triggers,
+        delete_webhook_triggers=_delete_workflow_webhook_triggers,
+        delete_schedule_plans=_delete_workflow_schedule_plans,
+        delete_trigger_logs=_delete_workflow_trigger_logs,
+        cleanup_uploads=cleanup_app_uploads,
+        delete_end_users=_delete_end_users,
+    )
+
+
 @shared_task(queue="app_deletion", bind=True, max_retries=3)
 def remove_app_and_related_data_task(
     self,
@@ -251,6 +368,7 @@ def remove_app_and_related_data_task(
     *,
     delete_app_messages: _DeleteAppMessages | None = None,
     retry: _TaskRetry | None = None,
+    steps: AppCleanupSteps | None = None,
 ) -> None:
     """Delete everything an already-deleted App owned.
 
@@ -259,8 +377,10 @@ def remove_app_and_related_data_task(
     invocation fence commits. If fencing fails, retry before any cleanup step.
     ``delete_app_messages``, when passed, replaces message deletion and must
     accept the tenant, app, and bound session maker. Workers omit it and the
-    task uses ``_delete_app_messages``. ``retry``, when passed, replaces
-    Celery's ``self.retry``. Workers omit it.
+    task uses the messages step. ``retry``, when passed, replaces Celery's
+    ``self.retry``. ``steps``, when passed, replaces the cleanup callables.
+    Workers omit both and the task uses ``self.retry`` and
+    ``default_app_cleanup_steps``.
     Postconditions: after fencing, every cleanup step whose retry evidence is
     intact is attempted, even after earlier failures. Cleanup failures cause
     a retry with one ``AppCleanupIncompleteError`` summarizing all failures.
@@ -283,57 +403,75 @@ def remove_app_and_related_data_task(
         raise self.retry(exc=error, countdown=60) from error
 
     session_maker = session_factory.get_session_maker()
-    messages = delete_app_messages if delete_app_messages is not None else _delete_app_messages
+    active_steps = steps if steps is not None else default_app_cleanup_steps()
+    messages = delete_app_messages if delete_app_messages is not None else active_steps.delete_messages
     run = _AppCleanupRun(tenant_id=tenant_id, app_id=app_id)
     storage_evidence = ("app storage",)
-    run.step(
-        "network access group binding",
-        lambda: _schedule_app_network_access_group_binding_cleanup(tenant_id, app_id),
-    )
-    run.step("app storage", lambda: cleanup_app_storage(tenant_id, app_id))
+    run.step("network access group binding", lambda: active_steps.schedule_binding_cleanup(tenant_id, app_id))
+    run.step("app storage", lambda: active_steps.cleanup_storage(tenant_id, app_id))
     # Delete related data
-    run.step("evaluation data", lambda: _delete_app_evaluation_data(tenant_id, app_id))
-    run.step("app model configs", lambda: _delete_app_model_configs(tenant_id, app_id, session_maker=session_maker))
-    run.step("site", lambda: _delete_app_site(tenant_id, app_id, session_maker=session_maker))
-    run.step("mcp servers", lambda: _delete_app_mcp_servers(tenant_id, app_id, session_maker=session_maker))
-    run.step("api tokens", lambda: _delete_app_api_tokens(tenant_id, app_id, session_maker=session_maker))
+    run.step("evaluation data", lambda: active_steps.delete_evaluation_data(tenant_id, app_id))
     run.step(
-        "resource access token relations",
-        lambda: _delete_app_resource_access_token_relations(tenant_id, app_id),
+        "app model configs",
+        lambda: active_steps.delete_model_configs(tenant_id, app_id, session_maker=session_maker),
     )
-    run.step("installed apps", lambda: _delete_installed_apps(tenant_id, app_id, session_maker=session_maker))
-    run.step("app stars", lambda: _delete_app_stars(tenant_id, app_id, session_maker=session_maker))
-    run.step("account webapps", lambda: _delete_account_webapps(tenant_id, app_id, session_maker=session_maker))
+    run.step("site", lambda: active_steps.delete_site(tenant_id, app_id, session_maker=session_maker))
+    run.step("mcp servers", lambda: active_steps.delete_mcp_servers(tenant_id, app_id, session_maker=session_maker))
+    run.step("api tokens", lambda: active_steps.delete_api_tokens(tenant_id, app_id, session_maker=session_maker))
+    run.step("resource access token relations", lambda: active_steps.delete_resource_access_tokens(tenant_id, app_id))
+    run.step(
+        "installed apps", lambda: active_steps.delete_installed_apps(tenant_id, app_id, session_maker=session_maker)
+    )
+    run.step("app stars", lambda: active_steps.delete_stars(tenant_id, app_id, session_maker=session_maker))
+    run.step(
+        "account webapps", lambda: active_steps.delete_account_webapps(tenant_id, app_id, session_maker=session_maker)
+    )
     run.step(
         "installed app connections",
-        lambda: _delete_installed_app_connections(tenant_id, app_id, session_maker=session_maker),
+        lambda: active_steps.delete_installed_app_connections(tenant_id, app_id, session_maker=session_maker),
     )
-    run.step("app connections", lambda: _delete_app_connections(tenant_id, app_id))
-    run.step("recommended apps", lambda: _delete_recommended_apps(tenant_id, app_id, session_maker=session_maker))
-    run.step("annotation data", lambda: _delete_app_annotation_data(tenant_id, app_id, session_maker=session_maker))
-    run.step("dataset joins", lambda: _delete_app_dataset_joins(tenant_id, app_id, session_maker=session_maker))
-    run.step("workflow agent node bindings", lambda: _delete_workflow_agent_node_bindings(tenant_id, app_id))
+    run.step("app connections", lambda: active_steps.delete_app_connections(tenant_id, app_id))
+    run.step(
+        "recommended apps",
+        lambda: active_steps.delete_recommended_apps(tenant_id, app_id, session_maker=session_maker),
+    )
+    run.step(
+        "annotation data", lambda: active_steps.delete_annotation_data(tenant_id, app_id, session_maker=session_maker)
+    )
+    run.step("dataset joins", lambda: active_steps.delete_dataset_joins(tenant_id, app_id, session_maker=session_maker))
+    run.step(
+        "workflow agent node bindings", lambda: active_steps.delete_workflow_agent_node_bindings(tenant_id, app_id)
+    )
     run.step(
         "workflows",
-        lambda: _delete_app_workflows(tenant_id, app_id, session_maker=session_maker),
+        lambda: active_steps.delete_workflows(tenant_id, app_id, session_maker=session_maker),
         requires=storage_evidence,
     )
     run.step(
         "workflow node executions",
-        lambda: _delete_app_workflow_node_executions(tenant_id, app_id),
+        lambda: active_steps.delete_workflow_node_executions(tenant_id, app_id),
         requires=storage_evidence,
     )
-    run.step("workflow runs", lambda: _delete_app_workflow_runs(tenant_id, app_id), requires=storage_evidence)
-    run.step("workflow app logs", lambda: _delete_app_workflow_app_logs(tenant_id, app_id, session_maker=session_maker))
+    run.step(
+        "workflow runs",
+        lambda: active_steps.delete_workflow_runs(tenant_id, app_id),
+        requires=storage_evidence,
+    )
+    run.step(
+        "workflow app logs",
+        lambda: active_steps.delete_workflow_app_logs(tenant_id, app_id, session_maker=session_maker),
+    )
     if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and dify_config.ARCHIVE_STORAGE_ENABLED:
         run.step(
             "workflow archive logs",
-            lambda: _delete_app_workflow_archive_logs(tenant_id, app_id, session_maker=session_maker),
+            lambda: active_steps.delete_workflow_archive_logs(tenant_id, app_id, session_maker=session_maker),
         )
-        run.step("archived workflow run files", lambda: _delete_archived_workflow_run_files(tenant_id, app_id))
+        run.step(
+            "archived workflow run files", lambda: active_steps.delete_archived_workflow_run_files(tenant_id, app_id)
+        )
     run.step(
         "conversations",
-        lambda: _delete_app_conversations(tenant_id, app_id, session_maker=session_maker),
+        lambda: active_steps.delete_conversations(tenant_id, app_id, session_maker=session_maker),
         requires=storage_evidence,
     )
     run.step(
@@ -343,33 +481,39 @@ def remove_app_and_related_data_task(
     )
     run.step(
         "workflow tool providers",
-        lambda: _delete_workflow_tool_providers(tenant_id, app_id, session_maker=session_maker),
+        lambda: active_steps.delete_workflow_tool_providers(tenant_id, app_id, session_maker=session_maker),
     )
-    run.step("tag bindings", lambda: _delete_app_tag_bindings(tenant_id, app_id, session_maker=session_maker))
-    run.step("trace app configs", lambda: _delete_trace_app_configs(tenant_id, app_id, session_maker=session_maker))
-    run.step("conversation variables", lambda: _delete_conversation_variables(app_id=app_id))
-    run.step("draft variables", lambda: _delete_draft_variables(app_id, session_maker=session_maker))
-    run.step("app triggers", lambda: _delete_app_triggers(tenant_id, app_id, session_maker=session_maker))
+    run.step("tag bindings", lambda: active_steps.delete_tag_bindings(tenant_id, app_id, session_maker=session_maker))
+    run.step(
+        "trace app configs",
+        lambda: active_steps.delete_trace_app_configs(tenant_id, app_id, session_maker=session_maker),
+    )
+    run.step("conversation variables", lambda: active_steps.delete_conversation_variables(app_id=app_id))
+    run.step("draft variables", lambda: active_steps.delete_draft_variables(app_id, session_maker=session_maker))
+    run.step("app triggers", lambda: active_steps.delete_triggers(tenant_id, app_id, session_maker=session_maker))
     run.step(
         "workflow plugin triggers",
-        lambda: _delete_workflow_plugin_triggers(tenant_id, app_id, session_maker=session_maker),
+        lambda: active_steps.delete_plugin_triggers(tenant_id, app_id, session_maker=session_maker),
     )
     run.step(
         "workflow webhook triggers",
-        lambda: _delete_workflow_webhook_triggers(tenant_id, app_id, session_maker=session_maker),
+        lambda: active_steps.delete_webhook_triggers(tenant_id, app_id, session_maker=session_maker),
     )
     run.step(
         "workflow schedule plans",
-        lambda: _delete_workflow_schedule_plans(tenant_id, app_id, session_maker=session_maker),
+        lambda: active_steps.delete_schedule_plans(tenant_id, app_id, session_maker=session_maker),
     )
     run.step(
-        "workflow trigger logs", lambda: _delete_workflow_trigger_logs(tenant_id, app_id, session_maker=session_maker)
+        "workflow trigger logs",
+        lambda: active_steps.delete_trigger_logs(tenant_id, app_id, session_maker=session_maker),
     )
-    run.step("app uploads", lambda: cleanup_app_uploads(tenant_id, app_id))
+    run.step("app uploads", lambda: active_steps.cleanup_uploads(tenant_id, app_id))
     # EndUser rows are the last evidence that rediscovers App-owned uploads and
     # tool files; an incomplete attempt must leave them for its retry.
     run.step(
-        "end users", lambda: _delete_end_users(tenant_id, app_id, session_maker=session_maker), requires_clean_run=True
+        "end users",
+        lambda: active_steps.delete_end_users(tenant_id, app_id, session_maker=session_maker),
+        requires_clean_run=True,
     )
     if run.failures:
         error = AppCleanupIncompleteError(run.failures)
@@ -871,7 +1015,7 @@ def _open_session(session_maker: sessionmaker[Session]) -> Session:
     return session_maker()
 
 
-def _delete_draft_variables(app_id: str, *, session_maker: sessionmaker[Session]):
+def _delete_draft_variables(app_id: str, *, session_maker: sessionmaker[Session]) -> int:
     """Delete all workflow draft variables for an app in batches."""
     return delete_draft_variables_batch(app_id, batch_size=1000, session_maker=session_maker)
 
@@ -881,6 +1025,7 @@ def delete_draft_variables_batch(
     batch_size: int = 1000,
     *,
     session_maker: sessionmaker[Session],
+    delete_offload: _DeleteOffload | None = None,
 ) -> int:
     """
     Delete draft variables for an app in batches.
@@ -904,12 +1049,14 @@ def delete_draft_variables_batch(
         app_id: The ID of the app whose draft variables should be deleted
         batch_size: Number of records to delete per batch
         session_maker: Bound maker for the short-lived sessions this batch opens.
+        delete_offload: Offload cleanup. Omit it to use ``_delete_draft_variable_offload_data``.
 
     Returns:
         Total number of records deleted
     """
     if batch_size <= 0:
         raise ValueError("batch_size must be positive")
+    offload = delete_offload if delete_offload is not None else _delete_draft_variable_offload_data
 
     total_deleted = 0
     total_files_deleted = 0
@@ -940,7 +1087,7 @@ def delete_draft_variables_batch(
             # remain visible if the storage cleanup has to be retried.
             if file_ids:
                 try:
-                    total_files_deleted += _delete_draft_variable_offload_data(file_ids, session_maker=session_maker)
+                    total_files_deleted += offload(file_ids, session_maker=session_maker)
                 except _DraftVariableOffloadCleanupError as error:
                     total_files_deleted += error.files_deleted
                     failed_file_ids = frozenset(error.failed_file_ids)
