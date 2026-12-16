@@ -10790,6 +10790,8 @@ Get which Agent Knowledge Base capabilities this deployment offers
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /knowledge-fs/query-stream
+**Validate the presented capability headers and query before forwarding a single stream request**
+
 #### Request Body
 
 | Required | Schema |
@@ -33796,6 +33798,7 @@ JSON serialization preserves its public economy or high_quality value.
 | ---- | ---- | ----------- | -------- |
 | activeDocumentIds | [ string ] |  | No |
 | activeEntityIds | [ string ] |  | No |
+| filters | [KnowledgeFSRetrievalMetadataFilters](#knowledgefsretrievalmetadatafilters) |  | No |
 | knowledgeSpaceId | string |  | Yes |
 | mode | string, <br>**Available values:** "auto", "deep", "fast", "research" |  | No |
 | query | string |  | No |
@@ -35697,10 +35700,13 @@ granted when the caller holds the dataset permission it maps to (see
 
 #### KnowledgeFSQueryCreatePayload
 
+Public interactive query. Filters narrow one request and confer no permission.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | activeDocumentIds | [ string ] |  | No |
 | activeEntityIds | [ string ] |  | No |
+| filters | [KnowledgeFSRetrievalMetadataFilters](#knowledgefsretrievalmetadatafilters) |  | No |
 | mode | string, <br>**Available values:** "auto", "deep", "fast", "research" |  | No |
 | query | string |  | No |
 | queryImages | [ [KnowledgeFSQueryImageReference](#knowledgefsqueryimagereference) ] |  | No |
@@ -35915,6 +35921,39 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | ---- | ---- | ----------- | -------- |
 | document_id | string |  | Yes |
 | revision | integer |  | Yes |
+
+#### KnowledgeFSRetrievalCustomMetadataCondition
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| comparisonOperator | string, <br>**Available values:** "<", "=", ">", "after", "before", "contains", "empty", "end with", "in", "is", "is not", "not contains", "not empty", "not in", "start with", "≠", "≤", "≥" | *Enum:* `"<"`, `"="`, `">"`, `"after"`, `"before"`, `"contains"`, `"empty"`, `"end with"`, `"in"`, `"is"`, `"is not"`, `"not contains"`, `"not empty"`, `"not in"`, `"start with"`, `"≠"`, `"≤"`, `"≥"` | Yes |
+| fieldType | string, <br>**Available values:** "number", "string", "time" | *Enum:* `"number"`, `"string"`, `"time"` | Yes |
+| name | string |  | Yes |
+| value | string<br>integer<br>number |  | No |
+
+#### KnowledgeFSRetrievalCustomMetadataFilter
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| conditions | [ [KnowledgeFSRetrievalCustomMetadataCondition](#knowledgefsretrievalcustommetadatacondition) ] |  | No |
+| logicalOperator | string, <br>**Available values:** "and", "or", <br>**Default:** and | *Enum:* `"and"`, `"or"` | No |
+
+#### KnowledgeFSRetrievalMetadataFilters
+
+Accept workflow field names and public aliases, emitting only supplied filters on admission.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| createdAfter | string |  | No |
+| createdBefore | string |  | No |
+| customMetadata | [KnowledgeFSRetrievalCustomMetadataFilter](#knowledgefsretrievalcustommetadatafilter) |  | No |
+| documentTypes | [ string ] |  | No |
+| entities | [ string ] |  | No |
+| freshnessStatuses | [ string ] |  | No |
+| languages | [ string ] |  | No |
+| nodeKinds | [ string, <br>**Available values:** "chunk", "image", "section", "summary", "table" ] |  | No |
+| sourceIds | [ string ] |  | No |
+| tags | [ string ] |  | No |
 
 #### KnowledgeFSRetrievalMode
 
