@@ -25,7 +25,7 @@ Authoring operations SHALL scope to active Workflow and Chatflow apps in the act
 
 ### Requirement: Initialize mode-specific starter drafts and guard concurrent or empty saves
 
-First-time draft initialization SHALL serialize concurrent requests per app, creating an empty starter canvas for Workflow and a connected `Start -> LLM -> Answer` starter graph for Chatflow. Every subsequent draft save SHALL verify that the caller holds the latest draft revision and reject stale revisions as out-of-sync conflicts. Clearing a draft to an empty graph SHALL be rejected unless explicitly confirmed by the caller.
+First-time draft initialization SHALL serialize concurrent requests per app, creating an empty canvas for Workflow and a `Start -> LLM -> Answer` graph for Chatflow. Draft saves SHALL verify the latest graph revision and reject stale graphs as out-of-sync conflicts, while dedicated feature-only and variable-only updates SHALL persist without checking or advancing the graph revision. Clearing a canvas to an empty graph SHALL require explicit confirmation.
 
 #### Scenario: First open initializes mode-specific starter graphs without duplicating concurrent creations
 
@@ -36,8 +36,8 @@ First-time draft initialization SHALL serialize concurrent requests per app, cre
 #### Scenario: Saved draft canvas edits survive reload and control draft runs
 
 - **GIVEN** an initialized Workflow draft whose configuration produces an initial result
-- **WHEN** an editor updates a node on the canvas, saves the draft, reloads the editor, and runs a draft test (while another stale tab attempts to save an older revision)
-- **THEN** the reloaded editor retains the saved configuration, the draft test returns the updated result, and the stale save is rejected as out of sync without overwriting the newer draft
+- **WHEN** an editor updates a node on the canvas, saves the draft, reloads the editor, and runs a draft test (while another stale tab attempts to save an older graph revision, or updates features or conversation variables alone without advancing the graph revision before a non-collaborative save with the matching graph revision)
+- **THEN** the reloaded editor retains the saved configuration, the draft test returns the updated result, the stale graph save is rejected as out of sync, and the matching-graph non-collaborative save replaces concurrent feature and conversation-variable edits while preserving untouched environment variables (whereas collaborative graph saves preserve both)
 
 #### Scenario: Clearing a canvas to an empty graph requires explicit confirmation
 
@@ -85,7 +85,7 @@ Workflow apps SHALL support file upload, text-to-speech, and content moderation 
 
 ### Requirement: Manage environment variables and preserve masked secrets
 
-Workflows and Chatflows SHALL support uniquely named environment variables of types `string`, `number`, `secret`, and `llm` within the maximum variable size limit, rejecting file types. Secret values SHALL be encrypted at rest, masked on read, blanked on DSL export unless secret export is requested, and preserved unchanged when saving back a masked placeholder (or re-importing a matching blanked secret) while applying name or description changes.
+Workflows and Chatflows SHALL support uniquely named `string`, `number`, `secret`, and `llm` environment variables within the variable size limit, rejecting file types. Secret values SHALL be encrypted at rest, masked server-side in read responses and in editor and inspector views, blanked on DSL export unless secret export is requested, and preserved unchanged when saving a masked placeholder (or re-importing a matching blanked secret) while updating name or description.
 
 #### Scenario: Updating environment variables preserves masked secrets and rejects duplicate names or invalid placeholders
 
