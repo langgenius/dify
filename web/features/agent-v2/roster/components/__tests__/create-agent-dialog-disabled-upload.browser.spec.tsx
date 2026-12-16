@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { resetAutoAvatarGeneratorCache } from '@/app/components/base/auto-avatar/runtime'
 import { autoAvatarLibraryRoutes, browserEmojiCatalogRoutes } from '@/test/auto-avatar'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
@@ -47,7 +46,6 @@ const fake = setupFakeApi(() => ({
 
 beforeEach(async () => {
   await page.viewport(1280, 900)
-  resetAutoAvatarGeneratorCache()
 })
 
 afterEach(() => {

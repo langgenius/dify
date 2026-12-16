@@ -3,7 +3,6 @@ import { zWorkflowAgentComposerResponse } from '@dify/contracts/api/console/apps
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { resetAutoAvatarGeneratorCache } from '@/app/components/base/auto-avatar/runtime'
 import { SaveInlineAgentToRosterDialog } from '@/app/components/workflow/nodes/agent-v2/components/save-inline-agent-to-roster-dialog'
 import { autoAvatarLibraryRoutes, browserEmojiCatalogRoutes } from '@/test/auto-avatar'
 import { TEST_AGENT_ID, TEST_APP_ID } from '@/test/console/ids'
@@ -124,7 +123,6 @@ const inlineAgent: AgentComposerAgentResponse = {
 
 beforeEach(async () => {
   await page.viewport(1280, 900)
-  resetAutoAvatarGeneratorCache()
 })
 
 afterEach(() => {

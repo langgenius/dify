@@ -246,32 +246,35 @@ export async function createAutoAvatarGenerator(): Promise<AutoAvatarGenerator> 
   }
 }
 
-let cachedGeneratorPromise: Promise<AutoAvatarGenerator | null> | null = null
-let lastLoadFailed = false
+type CachedGeneratorEntry = {
+  promise: Promise<AutoAvatarGenerator | null>
+  failed: boolean
+}
+
+const generatorCacheByFetch = new WeakMap<typeof globalThis.fetch, CachedGeneratorEntry>()
 
 /**
  * Return the cached browser generator, loading static assets lazily on first call.
+ * Keyed on `globalThis.fetch` so the singleton persists for the browser session while
+ * automatically isolating environments that swap the fetch transport.
  * Pass `retryOnFailure: true` on explicit user triggers (e.g. clicking Regenerate)
  * to retry after an earlier asset fetch failure.
  */
 export function getAutoAvatarGenerator(
   options: { retryOnFailure?: boolean } = {},
 ): Promise<AutoAvatarGenerator | null> {
-  if (options.retryOnFailure && lastLoadFailed) {
-    cachedGeneratorPromise = null
-    lastLoadFailed = false
-  }
-  if (!cachedGeneratorPromise) {
-    cachedGeneratorPromise = createAutoAvatarGenerator().catch(() => {
-      lastLoadFailed = true
-      return null
-    })
-  }
-  return cachedGeneratorPromise
-}
+  // oxlint-disable-next-line no-restricted-properties -- Key the static-asset singleton cache on the active fetch transport.
+  const fetchFn = globalThis.fetch
+  const existing = generatorCacheByFetch.get(fetchFn)
+  if (existing && !(options.retryOnFailure && existing.failed)) return existing.promise
 
-/** Clear the cached browser generator and failure flag (intended for test isolation). */
-export function resetAutoAvatarGeneratorCache(): void {
-  cachedGeneratorPromise = null
-  lastLoadFailed = false
+  const entry: CachedGeneratorEntry = {
+    failed: false,
+    promise: createAutoAvatarGenerator().catch(() => {
+      entry.failed = true
+      return null
+    }),
+  }
+  generatorCacheByFetch.set(fetchFn, entry)
+  return entry.promise
 }

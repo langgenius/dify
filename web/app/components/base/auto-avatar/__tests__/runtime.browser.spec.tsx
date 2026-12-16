@@ -2,11 +2,7 @@ import type { AutoAvatarSpec } from '../spec'
 import { installFakeApi, route } from '@/test/fake-api'
 import { basePath } from '@/utils/var'
 import { renderAutoAvatarDataUrl, renderAutoAvatarPngFile } from '../render'
-import {
-  createAutoAvatarGenerator,
-  getAutoAvatarGenerator,
-  resetAutoAvatarGeneratorCache,
-} from '../runtime'
+import { createAutoAvatarGenerator, getAutoAvatarGenerator } from '../runtime'
 
 const travelConsultantGrid =
   '0000000000000000000000000033000033000000000000330000330000000000000000000000000000000011000011000000000000110000110000000000111111111111000000001111111111110000000011000000001100000000110111111011000000001101111110110000000011000000001100000000110000000011000000001100000000110000000011111111111100000000111111111111000000000000000000000000000022222222222200000000222222222222000000002222222222220000'
@@ -30,10 +26,6 @@ async function loadRealStaticBytes(path: string): Promise<ArrayBuffer> {
   if (!response.ok) throw new Error(`Failed to load ${path}: HTTP ${response.status}`)
   return await response.arrayBuffer()
 }
-
-beforeEach(() => {
-  resetAutoAvatarGeneratorCache()
-})
 
 describe('Agent Faces browser ONNX runtime', () => {
   it('serializes concurrent ONNX WASM inferences with cell-for-cell Python parity and encodes PNG dimensions', async () => {

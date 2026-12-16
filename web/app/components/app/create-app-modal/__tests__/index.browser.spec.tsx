@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
-import { resetAutoAvatarGeneratorCache } from '@/app/components/base/auto-avatar/runtime'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { autoAvatarLibraryRoutes, browserEmojiCatalogRoutes } from '@/test/auto-avatar'
@@ -101,7 +100,6 @@ const submitShortcut = () => userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`)
 
 beforeEach(async () => {
   await page.viewport(1440, 1000)
-  resetAutoAvatarGeneratorCache()
   mocks.track.mockReset().mockReturnValue({ promise: Promise.resolve() })
   mocks.flush.mockReset().mockReturnValue({ promise: Promise.resolve() })
   setAnalyticsConsent('granted')

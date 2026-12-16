@@ -1,7 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { resetAutoAvatarGeneratorCache } from '@/app/components/base/auto-avatar/runtime'
 import { AgentScope } from '@/features/agent-v2/analytics'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { CreateAgentDialog } from '../create-agent-dialog'
@@ -63,7 +62,6 @@ function Owner({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
 describe('CreateAgentDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    resetAutoAvatarGeneratorCache()
     const unexpectedFetch = globalThis.fetch
     vi.stubGlobal(
       'fetch',

@@ -5,7 +5,6 @@ import { useRef, useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { renderAutoAvatarPngFile } from '@/app/components/base/auto-avatar/render'
-import { resetAutoAvatarGeneratorCache } from '@/app/components/base/auto-avatar/runtime'
 import { generateFromLibrary } from '@/app/components/base/auto-avatar/spec'
 import {
   autoAvatarLibraryRoutes,
@@ -116,7 +115,6 @@ const nameInput = () => page.getByRole('textbox', { name: 'app.newApp.name' })
 
 beforeEach(async () => {
   await page.viewport(1280, 900)
-  resetAutoAvatarGeneratorCache()
 })
 
 afterEach(() => {

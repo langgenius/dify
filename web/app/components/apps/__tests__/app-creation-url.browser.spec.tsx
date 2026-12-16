@@ -6,7 +6,6 @@ import { NuqsAdapter } from 'nuqs/adapters/react'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { resetAutoAvatarGeneratorCache } from '@/app/components/base/auto-avatar/runtime'
 import appMessages from '@/i18n/locales/en-US/app.json'
 import billing from '@/i18n/locales/en-US/billing.json'
 import common from '@/i18n/locales/en-US/common.json'
@@ -56,7 +55,6 @@ async function setup(
       createAppDetailFixture({ id: 'created-app', mode: body.mode, maintainer: 'user-1' }),
     )
   api.features.mockReset().mockResolvedValue(createFeaturesFixture(features ?? undefined))
-  resetAutoAvatarGeneratorCache()
   onTestFinished(
     installFakeApi({
       routes: autoAvatarLibraryRoutes(),

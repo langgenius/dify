@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { resetAutoAvatarGeneratorCache } from '@/app/components/base/auto-avatar/runtime'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { autoAvatarLibraryRoutes, browserEmojiCatalogRoutes } from '@/test/auto-avatar'
@@ -76,7 +75,6 @@ const createButton = () => dialog().getByRole('button', { name: 'common.operatio
 
 beforeEach(async () => {
   await page.viewport(1280, 900)
-  resetAutoAvatarGeneratorCache()
 })
 
 afterEach(() => {
