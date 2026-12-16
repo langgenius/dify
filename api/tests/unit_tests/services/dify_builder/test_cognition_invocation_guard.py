@@ -155,6 +155,11 @@ def test_worker_policy_refusal_keeps_actionable_reason_in_typed_stream() -> None
             "feature_unavailable",
             "Workspace Builder configuration requires administrator attention",
         ),
+        (
+            "unmapped_policy_reason",
+            "bad_request",
+            "Workspace Builder configuration requires administrator attention",
+        ),
     ],
 )
 def test_policy_and_invocation_errors_keep_distinct_codes_on_http_and_stream(
@@ -196,3 +201,17 @@ def test_policy_and_invocation_errors_keep_distinct_codes_on_http_and_stream(
         "reason_code": reason,
         "recoverable": True,
     }
+
+
+def test_cognition_policy_error_omits_non_conforming_reason_code_on_http() -> None:
+    from services.dify_builder.wiring import dify_builder_error_response
+
+    http_mapped = dify_builder_error_response(CognitionPolicyDeniedError("invalid reason!"))
+    assert http_mapped == (
+        {
+            "code": "bad_request",
+            "message": "Workspace Builder configuration requires administrator attention",
+            "recoverable": True,
+        },
+        400,
+    )
