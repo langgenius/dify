@@ -48,6 +48,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 const webappLog: AgentLogConversationItemResponse = {
   conversation_id: 'conversation-1',
   id: 'conversation-1',
+  is_sub_agent: false,
   message_count: 1,
   source: {
     app_id: 'app-1',

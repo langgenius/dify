@@ -99,6 +99,20 @@ stable target IDs; display names grant no authority. URL, inner key, Parent
 scope and idempotency keys are never tool arguments. The layer borrows the
 server's configured inner-API transport and uses the actual backend run ID.
 
+When calling `call_agent` with `selector="temporary"`, the Parent can supply
+an optional `task_name` such as `Quote comparison`. Thinking and Call logs use
+the trimmed name, limited to 64 characters. A blank name leaves the Call
+unnamed. Continuations inherit the original name. Configured Agent targets
+ignore this field.
+
+Both configured Dify children and temporary children can call
+`deliver_agent_call_file` with a workspace `path` or a stored `reference`.
+To name a single output, pass `variable_name="report"` and `variable_type="file"`.
+To deliver an array, call the tool once per member with the same name,
+`variable_type="array[file]"` and an explicit zero-based `variable_index`
+from 0 to 9999. Names are trimmed and limited to 128 characters. Omit all
+three fields for an unnamed file. The returned receipt is unchanged.
+
 Questions and ready results enter the next model request, sharing one delivery
 ledger with explicit waits. A question is counted as seen only after its
 trusted update or wait result reached a successful model request. A proactive

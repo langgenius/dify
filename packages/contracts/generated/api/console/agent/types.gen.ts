@@ -1388,10 +1388,12 @@ export type AgentLogSourceGroupResponse = {
 
 export type AgentLogConversationItemResponse = {
   account_id?: string | null
+  caller_agent_name?: string | null
   conversation_id: string
   created_at?: number | null
   end_user_id?: string | null
   id: string
+  is_sub_agent: boolean
   message_count: number
   operation_rate?: number | null
   source?: AgentLogSourceResponse | null
@@ -1406,6 +1408,7 @@ export type ConsoleCallLogDetail = {
   call_id: string
   context_id?: string | null
   created_at: string
+  error_message?: string | null
   files?: Array<ConsoleCallLogFile>
   has_more?: boolean
   input?: JsonValue
@@ -1422,6 +1425,7 @@ export type ConsoleCallLogDetail = {
   target_execution?: NativeCallLogResponse | null
   target_id: string
   target_kind: TargetKind
+  task_name?: string | null
   third_party_trace?: AgentCallTraceLink | null
   usage?: AgentCallUsageView | null
 }
@@ -2140,12 +2144,15 @@ export type AgentLogExportFilters = {
 export type LogExportStage = 'preparing' | 'uploading' | 'writing'
 
 export type ConsoleCallLogFile = {
+  availability: CallLogFileAvailability
   download_url?: string | null
   mime_type: string
   name: string
   reference: string
   size: number
   source_url?: string | null
+  variable_name?: string | null
+  variable_type?: CallFileVariableType | null
 }
 
 export type JsonValue = unknown
@@ -2235,6 +2242,7 @@ export type CallLogSummary = {
   status_details: CallLogStatusDetails
   target_id: string
   target_kind: TargetKind
+  task_name?: string | null
 }
 
 export type CallStatus =
@@ -2783,6 +2791,10 @@ export type AgentModerationIoConfig = {
   preset_response?: string | null
   [key: string]: unknown
 }
+
+export type CallLogFileAvailability = 'available' | 'deleted' | 'permission_denied'
+
+export type CallFileVariableType = 'array[file]' | 'file'
 
 export type CallLogMessageRole = 'parent' | 'subagent'
 

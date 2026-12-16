@@ -20,7 +20,7 @@ from services.agent_calls.contracts import (
     PrincipalKind,
     TargetKind,
 )
-from services.agent_calls.files import CallFile, CallFileError, RunFileOwner
+from services.agent_calls.files import CallFile, CallFileError, CallFileSlot, RunFileOwner
 
 from .repository import (
     _call,
@@ -30,6 +30,7 @@ from .repository import (
     _parent,
     _parent_is_active,
     _read_parent_config,
+    _scope_filters,
     _scope_from_row,
 )
 from .workflow_logs import find_logged_run
@@ -339,8 +340,8 @@ class AgentCallFileRepository:
         session.flush()
         return file
 
-    def publish_child(self, owner: RunFileOwner, file_id: str) -> CallFile:
-        """Only a child can publish its own stored upload to the Call that started it."""
+    def publish_child(self, owner: RunFileOwner, file_id: str, *, slot: CallFileSlot | None = None) -> CallFile:
+        """Atomically publish a live child's own upload and its optional output position."""
         if owner.child_call_id is None:
             raise CallFileError("permission_denied")
         with self._sessions.begin() as session:
@@ -353,10 +354,25 @@ class AgentCallFileRepository:
             )
             if file is None:
                 raise CallFileError("permission_denied")
-            return self._link(session, call, file)
+            return self._link(session, call, file, slot)
 
     @staticmethod
-    def _link(session: Session, call: AgentCall, file: ToolFile) -> CallFile:
+    def _bind_slot(call: AgentCall, file_id: str, slot: CallFileSlot) -> None:
+        """Bind a position under the Call lock. A retry cannot replace another file or change a group's type."""
+        slots = call.output_file_slots or []
+        for previous in slots:
+            if previous["variable_name"] == slot.variable_name:
+                if previous["variable_type"] != slot.variable_type:
+                    raise CallFileError("file_variable_type_conflict")
+                if previous["variable_index"] == slot.variable_index:
+                    if previous["file_id"] != file_id:
+                        raise CallFileError("file_position_conflict")
+                    return
+        call.output_file_slots = [*slots, {**slot.model_dump(mode="json"), "file_id": file_id}]
+
+    @staticmethod
+    def _link(session: Session, call: AgentCall, file: ToolFile, slot: CallFileSlot | None) -> CallFile:
+        """Record one physical delivery and any named uses in the same owner-checked transaction."""
         linked = session.scalar(
             select(AgentCallFile).where(
                 AgentCallFile.tenant_id == call.tenant_id,
@@ -376,6 +392,8 @@ class AgentCallFileRepository:
                 source_url=file.original_url,
             )
             session.add(linked)
+        if slot is not None:
+            AgentCallFileRepository._bind_slot(call, file.id, slot)
         return describe_delivery(linked)
 
     def publish_external(
@@ -388,6 +406,7 @@ class AgentCallFileRepository:
         mime_type: str,
         size: int,
         source_url: str | None,
+        slot: CallFileSlot | None = None,
     ) -> CallFile:
         """Attach only the original transport's verified output before the Call is settled."""
         with self._sessions.begin() as session:
@@ -412,7 +431,7 @@ class AgentCallFileRepository:
                 size=size,
                 source_url=source_url,
             )
-            return self._link(session, call, file)
+            return self._link(session, call, file, slot)
 
     def list_delivered(self, scope: ParentScope, call_id: str) -> tuple[CallFile, ...]:
         """Project metadata from the exact Parent/Call pair."""
@@ -577,7 +596,6 @@ class AgentCallFileRepository:
         ownership before returning storage metadata to the download adapter.
         """
         with self._sessions() as session:
-            _parent(session, scope, lock=False)
             return self._log_delivery_content(
                 session,
                 scope.tenant_id,
@@ -585,11 +603,23 @@ class AgentCallFileRepository:
                 scope.root_run_id,
                 call_id,
                 file_id,
-                AgentCallParentRun.id == scope.parent_run_id,
+                *_scope_filters(scope),
             )
 
-    @staticmethod
+    def scoped_log_deliveries(
+        self, scope: ParentScope, *, account_id: str, call_id: str, file_ids: frozenset[str]
+    ) -> dict[str, OwnedFileContent | None]:
+        """Return only authorized deliveries. A missing ToolFile leaves a deletion marker."""
+        if not file_ids or scope.principal_kind != PrincipalKind.ACCOUNT or scope.principal_id != account_id:
+            return {}
+        with self._sessions() as session:
+            return self._log_deliveries(
+                session, scope.tenant_id, account_id, scope.root_run_id, call_id, file_ids, *_scope_filters(scope)
+            )
+
+    @classmethod
     def _log_delivery_content(
+        cls,
         session: Session,
         tenant_id: str,
         account_id: str,
@@ -598,34 +628,54 @@ class AgentCallFileRepository:
         file_id: str,
         *parent_filters: ColumnElement[bool],
     ) -> OwnedFileContent:
+        """Recheck the selected file even when a previous log read offered a link."""
+        deliveries = cls._log_deliveries(
+            session, tenant_id, account_id, root_run_id, call_id, frozenset({file_id}), *parent_filters
+        )
+        if file_id not in deliveries:
+            raise CallFileError("permission_denied")
+        content = deliveries[file_id]
+        if content is None:
+            raise CallFileError("file_deleted")
+        return content
+
+    @staticmethod
+    def _log_deliveries(
+        session: Session,
+        tenant_id: str,
+        account_id: str,
+        root_run_id: str,
+        call_id: str,
+        file_ids: frozenset[str],
+        *parent_filters: ColumnElement[bool],
+    ) -> dict[str, OwnedFileContent | None]:
         """Require the original Account and exact file association independently of log access."""
-        delivery = session.scalar(
-            select(AgentCallFile)
+        rows = session.execute(
+            select(AgentCallFile, ToolFile.file_key)
+            .select_from(AgentCallFile)
             .join(AgentCall, (AgentCall.id == AgentCallFile.call_id) & (AgentCall.tenant_id == AgentCallFile.tenant_id))
             .join(
                 AgentCallParentRun,
                 (AgentCallParentRun.id == AgentCall.parent_run_id)
                 & (AgentCallParentRun.tenant_id == AgentCall.tenant_id),
             )
+            .outerjoin(ToolFile, ToolFile.id == AgentCallFile.file_id)
             .where(
                 AgentCallFile.tenant_id == tenant_id,
                 AgentCallFile.call_id == call_id,
-                AgentCallFile.file_id == file_id,
+                AgentCallFile.file_id.in_(file_ids),
                 AgentCall.root_run_id == root_run_id,
                 AgentCallParentRun.root_run_id == root_run_id,
                 AgentCallParentRun.principal_kind == PrincipalKind.ACCOUNT,
                 AgentCallParentRun.principal_id == account_id,
+                ToolFile.id.is_(None) | ((ToolFile.tenant_id == tenant_id) & (ToolFile.user_id == account_id)),
                 *parent_filters,
             )
         )
-        if delivery is None:
-            raise CallFileError("permission_denied")
-        file = session.scalar(select(ToolFile).where(ToolFile.tenant_id == tenant_id, ToolFile.id == file_id))
-        if file is None:
-            raise CallFileError("file_deleted")
-        if file.user_id != account_id:
-            raise CallFileError("permission_denied")
-        return OwnedFileContent(describe_delivery(delivery), file.file_key)
+        return {
+            delivery.file_id: OwnedFileContent(describe_delivery(delivery), key) if key is not None else None
+            for delivery, key in rows
+        }
 
     def workflow_output_tool_ids(
         self, scope: ParentScope, native_run_id: str, candidates: frozenset[str]

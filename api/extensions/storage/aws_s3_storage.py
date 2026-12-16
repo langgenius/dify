@@ -103,10 +103,20 @@ class AwsS3Storage(BaseStorage):
     @override
     def exists(self, filename):
         try:
-            self.client.head_object(Bucket=self.bucket_name, Key=filename)
-            return True
+            return self.exists_for_read(filename)
         except ClientError:
             return False
+
+    @override
+    def exists_for_read(self, filename: str) -> bool:
+        """Distinguish missing objects from access, throttling and bucket failures."""
+        try:
+            self.client.head_object(Bucket=self.bucket_name, Key=filename)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
+                return False
+            raise
+        return True
 
     @override
     def delete(self, filename: str):

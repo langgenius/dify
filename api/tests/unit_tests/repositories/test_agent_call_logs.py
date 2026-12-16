@@ -5,6 +5,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
+from dify_agent.protocol import RunFailedEvent, RunFailedEventData, RunFailureType
 from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -31,14 +32,16 @@ from services.agent_calls.contracts import (
     TargetKind,
     TerminalResult,
 )
-from services.agent_calls.log_privacy import sanitize_log_payload
+from services.agent_calls.log_privacy import partial_log_output, sanitize_log_payload
 from services.agent_calls.logs import (
     AgentCallLogs,
     AgentCallThinking,
     CallLogMessageType,
     CallLogStatus,
     CallReplyState,
+    call_error_message,
 )
+from services.agent_calls.native_execution import _terminal
 from services.agent_calls.service import AgentCallService
 
 
@@ -82,6 +85,124 @@ def logs(sqlite_session_factory: sessionmaker[Session]) -> _Logs:
     )
     writer.register_parent(ParentRegistration(scope, naive_utc_now() + timedelta(minutes=3)))
     return _Logs(writer, AgentCallLogs(SQLAlchemyAgentCallLogs(sqlite_session_factory)), sqlite_session_factory, scope)
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected", "phrase"),
+    [
+        ("InvokeTimeoutError", "native_model_provider_timeout", "timed out"),
+        ("InvokeRateLimitError", "native_model_rate_limited", "rate limit"),
+        ("AgentLLMQuotaExceededError", "native_model_quota_exceeded", "quota"),
+        ("InvokeAuthorizationError", "native_model_authorization_failed", "not authorized"),
+        ("InvokeServerUnavailableError", "native_model_unavailable", "unavailable"),
+        ("AgentLLMModelNotFoundError", "native_model_not_found", "not be found"),
+        ("InvokeConnectionError", "native_model_connection_failed", "connect"),
+        ("InvokeBadRequestError", "native_model_request_invalid", "invalid"),
+        ("binding_lost", "native_binding_lost", "workspace"),
+        ("InvokeTimeoutError: private-marker", "native_execution_failed", None),
+        ("external_task_failed", "native_execution_failed", None),
+        (None, "native_execution_failed", None),
+    ],
+)
+def test_readable_failure_uses_only_known_native_codes(
+    logs: _Logs, reason: str | None, expected: str, phrase: str | None
+) -> None:
+    """A diagnostic that looks like a timeout cannot supply a public reason or error message."""
+    call_id = logs.start()
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    run_id = _id()
+    logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, run_id)
+    event = RunFailedEvent(
+        id="1-0",
+        run_id=run_id,
+        data=RunFailedEventData(error="TimeoutError: Bearer private-marker\nTraceback: /secret", reason=reason),
+    )
+    logs.writer.finish_call(logs.scope, call_id, permit.dispatch_token, _terminal(event))
+    detail = logs.reader.detail(logs.scope, call_id)
+    assert detail.status_details.reason == expected
+    assert "private-marker" not in detail.model_dump_json()
+    message = call_error_message(detail)
+    if phrase is None:
+        assert message is None
+    else:
+        assert message
+        assert phrase in message
+        assert "private-marker" not in message
+        assert "Traceback" not in message
+
+
+# spec: agent-v2-conversation-runtime/keep-partial-results-visible-on-failure
+def test_failed_native_partial_output_has_stable_cutoff_and_does_not_become_a_reply(logs: _Logs) -> None:
+    """Select only the failed Call's own visible text, independently of message pagination."""
+    call_id = logs.start()
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    token = permit.dispatch_token
+    logs.writer.record_started(logs.scope, call_id, token, _id())
+    for index, text in enumerate(("Batch ", "B-120", " found.")):
+        logs.writer.append_child_message(
+            logs.scope, call_id, token, f"native-progress:{index}", MessageKind.PROGRESS, {"text": text}
+        )
+    logs.writer.append_child_message(logs.scope, call_id, token, "other", MessageKind.PROGRESS, {"text": "unrelated"})
+    terminal = TerminalResult("failed", CallStatus.FAILED, reason="native_model_provider_timeout")
+    logs.writer.finish_call(logs.scope, call_id, token, terminal)
+    logs.writer.append_child_message(
+        logs.scope, call_id, token, "native-progress:late", MessageKind.PROGRESS, {"text": "late"}
+    )
+    logs.writer.finish_call(logs.scope, call_id, token, terminal)
+    for offset in (0, 2, 4):
+        page = logs.reader.detail(logs.scope, call_id, after_sequence=offset, limit=1)
+        assert page.messages[0].sequence == offset + 1
+        assert page.output == {"text": "Batch B-120 found."}
+        assert page.reply_state == CallReplyState.NO_REPLY
+        assert call_error_message(page) == "Model provider request timed out. The Agent execution terminated."
+    assert logs.writer.get_call(logs.scope, call_id).output_data is None
+    output, _ = partial_log_output([(1, {"text": "a" * 16384}), (2, {"text": "b"})])
+    assert output == {"text": "a" * 16384 + "[truncated]"}
+
+
+@pytest.mark.parametrize("fragments", [("Bea", "rer private-marker"), ("Bearer private-", "marker")])
+def test_failed_call_redacts_a_split_credential_on_separate_message_pages(
+    logs: _Logs, fragments: tuple[str, str]
+) -> None:
+    call_id = logs.start()
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    token = permit.dispatch_token
+    logs.writer.record_started(logs.scope, call_id, token, _id())
+    for index, text in enumerate(("Report ", *fragments, " complete")):
+        logs.writer.append_child_message(
+            logs.scope, call_id, token, f"native-progress:{index}", MessageKind.PROGRESS, {"text": text}
+        )
+    logs.writer.finish_call(logs.scope, call_id, token, TerminalResult("failed", CallStatus.FAILED))
+    page = logs.reader.detail(logs.scope, call_id, after_sequence=2, limit=1)
+    assert page.output == {"text": "Report Bearer [redacted] complete"}
+    assert page.messages[0].payload == {"text": "[redacted]"}
+    assert "marker" not in page.model_dump_json()
+    assert logs.reader.detail(logs.scope, call_id).messages[-1].payload == {"text": " complete"}
+
+
+# spec: agent-v2-conversation-runtime/distinguish-a-wait-ending-from-execution-failure
+def test_wait_end_and_run_budget_are_not_model_timeouts(logs: _Logs) -> None:
+    call_id = logs.start()
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    run_id = _id()
+    logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, run_id)
+    logs.writer.request_stop(logs.scope, call_id, reason="deadline_exceeded")
+    assert call_error_message(logs.reader.detail(logs.scope, call_id)) is None
+    event = RunFailedEvent(
+        id="1-0",
+        run_id=run_id,
+        data=RunFailedEventData(
+            error="private-marker", error_type=RunFailureType.AGENT_RUN_LIMIT_EXCEEDED, reason="InvokeTimeoutError"
+        ),
+    )
+    logs.writer.finish_call(logs.scope, call_id, permit.dispatch_token, _terminal(event))
+    detail = logs.reader.detail(logs.scope, call_id)
+    assert detail.status_details.reason == "native_agent_run_limit_exceeded"
+    assert call_error_message(detail) == "The Agent reached its execution limit."
 
 
 def test_live_updates_project_new_messages_and_keep_operational_values_separate(logs: _Logs) -> None:

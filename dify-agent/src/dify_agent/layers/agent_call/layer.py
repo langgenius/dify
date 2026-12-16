@@ -64,6 +64,13 @@ class _Start(_Arguments):
         description='Target Agent UUID from configured call_agents, or "temporary" when temporary sub-agents are enabled.'
     )
     input: JsonValue = Field(description="Task prompt or structured JSON input for the sub-agent.")
+    task_name: str | None = Field(
+        default=None,
+        description=(
+            'For selector "temporary" only, optionally summarize this assignment in a short display name '
+            '(up to 64 characters), e.g. "Quote comparison".'
+        ),
+    )
     material_ids: list[str] = Field(
         default_factory=list,
         description="Optional list of authorized file references (e.g. dify-file-ref:...) to pass to the sub-agent.",
@@ -512,9 +519,14 @@ class Capability(AbstractCapability[Deps]):
         candidates = {candidate.target_id: candidate for candidate in config.candidates}
         if isinstance(arguments, _Start):
             body.pop("selector")
+            body.pop("task_name", None)
             if arguments.selector == "temporary":
                 if not config.allow_temporary:
                     return {"kind": "rejected", "reason": "temporary_agents_disabled"}
+                # The API needs the complete label to redact credentials before applying the display limit.
+                task_name = (arguments.task_name or "").replace("\x00", "").strip()
+                if task_name:
+                    body["task_name"] = task_name
                 body["target_kind"] = "temporary"
                 body["target_id"] = str(uuid5(NAMESPACE_URL, _request_key(ctx, action)))
             else:

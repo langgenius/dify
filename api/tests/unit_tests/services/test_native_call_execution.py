@@ -20,6 +20,7 @@ from pydantic_ai.messages import PartStartEvent, TextPart
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
+from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
 from repositories.agent_calls.scheduling import SqlAlchemyNativeCallScheduling
@@ -38,6 +39,7 @@ from services.agent_calls.contracts import (
     Target,
     TargetKind,
 )
+from services.agent_calls.logs import AgentCallLogs
 from services.agent_calls.native_execution import (
     NativeAgentCallWorker,
     NativeBindingPendingError,
@@ -128,6 +130,51 @@ def harness(sqlite_session_factory: sessionmaker[Session]) -> _Harness:
     calls.register_parent(ParentRegistration(scope, naive_utc_now() + timedelta(minutes=1)))
     receipt = calls.admit(scope, AdmissionRequest("one", Target(TargetKind.DIFY, _id()), "only explicit input"))
     return _Harness(calls, worker, backend, scope, receipt.call_id)
+
+
+def test_replayed_larger_native_page_appends_only_new_deltas(
+    harness: _Harness, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """A retry before cursor persistence can see more events, including identical text at different IDs."""
+    worker, backend = harness.worker, harness.backend
+    poll = worker.start(harness.call_id)
+    assert poll is not None
+    deltas = [
+        PydanticAIStreamRunEvent(
+            id=event_id,
+            run_id=backend.run_id,
+            data=PartStartEvent(index=0, part=TextPart(content=text)),
+            agent_message_delta=text,
+        )
+        for event_id, text in (("9-0", "First "), ("9-1", "part "), ("10-0", "part "), ("10-1", "last"))
+    ]
+    backend.pages[poll.cursor] = RunEventsResponse(run_id=backend.run_id, events=deltas[:2], next_cursor="9-1")
+    assert worker.observe(poll) == NativePoll(harness.call_id, "9-1")
+    # Simulate a committed first message followed by a crash before the cursor advanced.
+    backend.pages[poll.cursor] = RunEventsResponse(run_id=backend.run_id, events=deltas[:3], next_cursor="10-0")
+    assert worker.observe(poll) == NativePoll(harness.call_id, "10-0")
+    assert worker.observe(poll) == NativePoll(harness.call_id, "10-0")
+    # A slower reader of the first event must not add a stale prefix after the retry.
+    backend.pages[poll.cursor] = RunEventsResponse(run_id=backend.run_id, events=deltas[:1], next_cursor="9-0")
+    assert worker.observe(poll) == NativePoll(harness.call_id, "9-0")
+    terminal = RunFailedEvent(
+        id="11-0", run_id=backend.run_id, data=RunFailedEventData(error="failed", reason="InvokeTimeoutError")
+    )
+    backend.pages[poll.cursor] = RunEventsResponse(
+        run_id=backend.run_id, events=[*deltas, terminal], next_cursor=terminal.id
+    )
+    backend.checkpoint_unavailable = True
+    assert worker.observe(poll) == poll
+    backend.checkpoint_unavailable = False
+    assert worker.observe(poll) is None
+
+    detail = AgentCallLogs(SQLAlchemyAgentCallLogs(sqlite_session_factory)).detail(harness.scope, harness.call_id)
+    assert [message.payload for message in detail.messages] == [
+        {"text": "First part "},
+        {"text": "part "},
+        {"text": "last"},
+    ]
+    assert detail.output == {"text": "First part part last"}
 
 
 def test_one_submit_and_replayed_progress_before_authoritative_output(harness: _Harness) -> None:

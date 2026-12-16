@@ -77,6 +77,7 @@ class AgentCallRuntimeRequest(BaseModel):
     previous_call_id: str | None = None
     idempotency_key: str | None = Field(default=None, max_length=255)
     input: JsonValue = None
+    task_name: str | None = Field(default=None, description="Optional display name for a new temporary assignment.")
     material_ids: tuple[str, ...] = Field(default=(), max_length=100)
     output_format: OutputFormat | None = None
     after_sequence: int = Field(default=0, ge=0)
@@ -139,6 +140,7 @@ def _operate(
                     args.material_ids,
                     args.previous_call_id,
                     output_format=args.output_format,
+                    task_name=args.task_name,
                 ),
             )
             return {

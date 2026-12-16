@@ -1,16 +1,18 @@
 """Read the scoped, redacted ledger of actual Agent Call exchanges."""
 
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.workflow.file_reference import build_file_reference
 from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage
 from services.agent_calls.contracts import CallNotFoundError, CallStatus, MessageKind, ParentScope, TargetKind
-from services.agent_calls.log_privacy import log_reason, sanitize_log_payload
+from services.agent_calls.files import CallFileSlot
+from services.agent_calls.log_privacy import log_reason, partial_log_output, sanitize_log_payload
 from services.agent_calls.logs import (
     CallLogAuthorization,
     CallLogDetail,
@@ -44,6 +46,36 @@ def _utc(timestamp: datetime | None) -> datetime | None:
 def _content(safe: JsonValue, legacy: JsonValue) -> JsonValue:
     """Reapply redaction when reading prior or newly projected history."""
     return sanitize_log_payload(legacy if safe is None else safe)
+
+
+def _output(session: Session, call: AgentCall) -> tuple[JsonValue, frozenset[int]]:
+    """Keep the recorded result, or show a failed Native Call's visible text up to its terminal cutoff.
+
+    The fallback is independent of the current message page. It cannot turn a
+    progress update into a terminal reply or change the result sent to the Parent.
+    """
+    output = _content(call.log_output, call.output_data)
+    if (
+        output is not None
+        or call.status != CallStatus.FAILED
+        or call.target_kind not in (TargetKind.DIFY, TargetKind.TEMPORARY)
+        or not call.terminal_message_sequence
+    ):
+        return output, frozenset()
+    progress = (
+        select(AgentCallMessage.sequence, AgentCallMessage.log_payload)
+        .where(
+            AgentCallMessage.tenant_id == call.tenant_id,
+            AgentCallMessage.call_id == call.id,
+            AgentCallMessage.kind == MessageKind.PROGRESS,
+            AgentCallMessage.message_key.startswith("native-progress:"),
+            AgentCallMessage.sequence <= call.terminal_message_sequence,
+        )
+        .order_by(AgentCallMessage.sequence)
+        .execution_options(yield_per=32)
+    )
+    with session.execute(progress).tuples() as entries:
+        return partial_log_output(entries)
 
 
 def _safe_path(value: JsonValue) -> str | None:
@@ -109,6 +141,7 @@ def _summary(
         call_id=row.id,
         target_kind=target_kind,
         target_id=row.target_id,
+        task_name=row.task_name if target_kind == TargetKind.TEMPORARY else None,
         context_id=row.context_id,
         previous_call_id=row.previous_call_id,
         created_at=created,
@@ -133,7 +166,7 @@ def _summary(
     )
 
 
-def _message(row: AgentCallMessage, target_kind: TargetKind) -> CallLogMessage:
+def _message(row: AgentCallMessage, target_kind: TargetKind, hidden: frozenset[int]) -> CallLogMessage:
     """Map a single actual exchange to its stable role and event type."""
     payload = _content(row.log_payload, row.payload)
     role = CallLogMessageRole.SUBAGENT
@@ -143,6 +176,8 @@ def _message(row: AgentCallMessage, target_kind: TargetKind) -> CallLogMessage:
             kind = CallLogMessageType.SUPPLEMENT
         case MessageKind.PROGRESS:
             kind = CallLogMessageType.PROGRESS
+            if row.sequence in hidden:
+                payload = {"text": "[redacted]"}
         case MessageKind.NEEDS_INPUT:
             kind = CallLogMessageType.NEEDS_INPUT
             discriminator = payload.get("kind") if isinstance(payload, dict) else None
@@ -161,14 +196,50 @@ def _message(row: AgentCallMessage, target_kind: TargetKind) -> CallLogMessage:
     return CallLogMessage(sequence=row.sequence, role=role, type=kind, payload=payload, created_at=created)
 
 
-def _file(row: AgentCallFile) -> CallLogFile:
+class _StoredFileSlot(CallFileSlot):
+    """A declared use still requires a matching delivery on the exact Call."""
+
+    file_id: str
+
+
+def _file(row: AgentCallFile, slot: CallFileSlot | None = None) -> CallLogFile:
+    """Project only safe delivery metadata, with the declared output type when available."""
     return CallLogFile(
         reference=build_file_reference(record_id=row.file_id),
         name=str(sanitize_log_payload(row.name)),
         mime_type=row.mime_type,
         size=row.size,
         source_url=_safe_path(row.source_url),
+        variable_name=str(sanitize_log_payload(slot.variable_name)) if slot else None,
+        variable_type=slot.variable_type if slot else None,
     )
+
+
+def _output_files(call: AgentCall, rows: Iterable[AgentCallFile]) -> list[CallLogFile]:
+    """Resolve positions only against this Call's deliveries, preserving group and array order.
+
+    A physical file can occur more than once. Unbound files remain accessible even
+    when a recorded slot is incomplete or its matching delivery no longer exists.
+    """
+    delivered = {row.file_id: row for row in rows}
+    groups: dict[str, list[_StoredFileSlot]] = {}
+    bound: set[str] = set()
+    for item in call.output_file_slots or ():
+        try:
+            slot = _StoredFileSlot.model_validate(item)
+        except ValidationError:
+            pass
+        else:
+            if slot.file_id in delivered:
+                groups.setdefault(slot.variable_name, []).append(slot)
+                bound.add(slot.file_id)
+    ordered = [
+        _file(delivered[position.file_id], position)
+        for group in groups.values()
+        for position in sorted(group, key=lambda entry: entry.variable_index)
+    ]
+    ordered.extend(_file(row) for file_id, row in delivered.items() if file_id not in bound)
+    return ordered
 
 
 def _same_source(first: ParentScope, scope: ParentScope) -> bool:
@@ -271,6 +342,7 @@ class SQLAlchemyAgentCallLogs:
                     authorization = _action(_content(auth_row.log_payload, auth_row.payload))
             last_sequence = session.scalar(select(func.max(AgentCallMessage.sequence)).where(*owned)) or 0
             summary = _summary(call, authorization=authorization, last_sequence=last_sequence)
+            output, hidden = _output(session, call)
             files = session.scalars(
                 select(AgentCallFile)
                 .where(AgentCallFile.tenant_id == scope.tenant_id, AgentCallFile.call_id == call.id)
@@ -280,9 +352,9 @@ class SQLAlchemyAgentCallLogs:
             return CallLogDetail(
                 **summary.model_dump(),
                 input=_content(call.log_input, call.input_data),
-                output=_content(call.log_output, call.output_data),
-                messages=[_message(event, kind) for event in page],
-                files=[_file(file) for file in files],
+                output=output,
+                messages=[_message(event, kind, hidden) for event in page],
+                files=_output_files(call, files),
                 has_more=len(events) > limit,
                 next_sequence=page[-1].sequence if page else after_sequence,
             )

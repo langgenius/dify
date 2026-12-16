@@ -2780,6 +2780,7 @@ export type ConsoleCallLogDetail = {
   call_id: string
   context_id?: string | null
   created_at: string
+  error_message?: string | null
   files?: Array<ConsoleCallLogFile>
   has_more?: boolean
   input?: JsonValue
@@ -2796,6 +2797,7 @@ export type ConsoleCallLogDetail = {
   target_execution?: NativeCallLogResponse | null
   target_id: string
   target_kind: TargetKind
+  task_name?: string | null
   third_party_trace?: AgentCallTraceLink | null
   usage?: AgentCallUsageView | null
 }
@@ -4013,12 +4015,15 @@ export type WorkflowRunForLogResponse = {
 }
 
 export type ConsoleCallLogFile = {
+  availability: CallLogFileAvailability
   download_url?: string | null
   mime_type: string
   name: string
   reference: string
   size: number
   source_url?: string | null
+  variable_name?: string | null
+  variable_type?: CallFileVariableType | null
 }
 
 export type CallLogTraceResponse = {
@@ -4106,6 +4111,7 @@ export type CallLogSummary = {
   status_details: CallLogStatusDetails
   target_id: string
   target_kind: TargetKind
+  task_name?: string | null
 }
 
 export type CallStatus =
@@ -4898,6 +4904,10 @@ export type WorkflowAppLogEvaluationNodeInfoResponse = {
   title: string
   type: string
 }
+
+export type CallLogFileAvailability = 'available' | 'deleted' | 'permission_denied'
+
+export type CallFileVariableType = 'array[file]' | 'file'
 
 export type CallLogMessageRole = 'parent' | 'subagent'
 

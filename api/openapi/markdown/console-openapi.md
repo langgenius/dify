@@ -4933,9 +4933,9 @@ Search identities in the visible logs of a Workflow app
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-call-node-executions
-**Expose addresses only from the admitted app's logged Workflow run**
+**Expose only node addresses in the admitted app's published log**
 
-List Agent node executions with Call logs in the specified Workflow log
+List Agent node executions with Calls in a Workflow log or published Chatflow turn
 
 #### Parameters
 
@@ -4953,6 +4953,8 @@ List Agent node executions with Call logs in the specified Workflow log
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-calls/{call_id}/files/{file_id}
+Download a delivered Call file from a Workflow log or a published Chatflow turn
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -4972,6 +4974,8 @@ List Agent node executions with Call logs in the specified Workflow log
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflow-app-logs/{workflow_run_id}/node-executions/{node_execution_id}/agent-calls
+List or inspect direct Calls from a Workflow log or a published Chatflow turn
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -23890,10 +23894,12 @@ authorizes execution. Names/descriptions are author guidance, not authority.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | account_id | string |  | No |
+| caller_agent_name | string | Current display name of the Agent that directly delegated this conversation. Null for direct runs or when the calling Agent's name is unavailable. | No |
 | conversation_id | string |  | Yes |
 | created_at | integer |  | No |
 | end_user_id | string |  | No |
 | id | string |  | Yes |
+| is_sub_agent | boolean | True only for a conversation delegated by a parent agent to a configured Dify Agent. | Yes |
 | message_count | integer |  | Yes |
 | operation_rate | number |  | No |
 | source | [AgentLogSourceResponse](#agentlogsourceresponse) |  | No |
@@ -27028,6 +27034,12 @@ Button styles for user actions.
 | ---- | ---- | ----------- | -------- |
 | CallAgentFixKind | string |  |  |
 
+#### CallFileVariableType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallFileVariableType | string |  |  |
+
 #### CallLogAuthorization
 
 Retained provider action with an optional verified help path.
@@ -27037,6 +27049,12 @@ Retained provider action with an optional verified help path.
 | path | string |  | No |
 | path_available | boolean |  | Yes |
 | reason | string |  | No |
+
+#### CallLogFileAvailability
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CallLogFileAvailability | string |  |  |
 
 #### CallLogLocation
 
@@ -27138,6 +27156,7 @@ Independent lifecycle facts; business replies are only in Input, Output and Mess
 | status_details | [CallLogStatusDetails](#calllogstatusdetails) |  | Yes |
 | target_id | string |  | Yes |
 | target_kind | [TargetKind](#targetkind) |  | Yes |
+| task_name | string | Temporary assignment name, limited by the server to 64 Unicode code points. | No |
 
 #### CallLogSurface
 
@@ -27945,6 +27964,7 @@ The connection requirements changed. Refresh and confirm again.
 | call_id | string |  | Yes |
 | context_id | string |  | No |
 | created_at | dateTime |  | Yes |
+| error_message | string | A safe explanation of the selected failed Call when its cause is known. | No |
 | files | [ [ConsoleCallLogFile](#consolecalllogfile) ] |  | No |
 | has_more | boolean |  | No |
 | input | [JsonValue](#jsonvalue) |  | No |
@@ -27961,21 +27981,25 @@ The connection requirements changed. Refresh and confirm again.
 | target_execution | [NativeCallLogResponse](#nativecalllogresponse) |  | No |
 | target_id | string |  | Yes |
 | target_kind | [TargetKind](#targetkind) |  | Yes |
+| task_name | string | Temporary assignment name, limited by the server to 64 Unicode code points. | No |
 | third_party_trace | [AgentCallTraceLink](#agentcalltracelink) |  | No |
 | usage | [AgentCallUsageView](#agentcallusageview) |  | No |
 
 #### ConsoleCallLogFile
 
-An optional Console address that still requires current file authorization.
+Availability for the current viewer. A download checks access again.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| availability | [CallLogFileAvailability](#calllogfileavailability) |  | Yes |
 | download_url | string |  | No |
 | mime_type | string |  | Yes |
 | name | string |  | Yes |
 | reference | string |  | Yes |
 | size | integer |  | Yes |
 | source_url | string |  | No |
+| variable_name | string |  | No |
+| variable_type | [CallFileVariableType](#callfilevariabletype) |  | No |
 
 #### ConsoleCallLogsResponse
 

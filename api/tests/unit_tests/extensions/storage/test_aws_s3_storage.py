@@ -7,6 +7,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from extensions.storage.aws_s3_storage import AwsS3Storage
+from extensions.storage.oracle_oci_storage import OracleOCIStorage
 
 
 @pytest.fixture
@@ -24,6 +25,28 @@ def test_exists_returns_false_for_s3_client_errors(s3_storage: tuple[AwsS3Storag
     storage, client = s3_storage
     client.head_object.side_effect = ClientError({"Error": {"Code": code}}, "HeadObject")
     assert not storage.exists("logs/export.csv")
+
+
+@pytest.mark.parametrize("provider", [AwsS3Storage, OracleOCIStorage])
+def test_read_probe_distinguishes_missing_object_from_provider_failure(
+    s3_storage: tuple[AwsS3Storage, MagicMock], provider: type[AwsS3Storage] | type[OracleOCIStorage]
+) -> None:
+    """Metadata probes for downloads must preserve ambiguous failures without changing legacy checks."""
+    storage, client = s3_storage
+    if provider is OracleOCIStorage:
+        with patch("extensions.storage.oracle_oci_storage.boto3.client", return_value=client):
+            storage = OracleOCIStorage()
+    key = "logs/export.csv"
+    assert storage.exists_for_read(key)
+    for code in ("404", "NoSuchKey", "NotFound"):
+        client.head_object.side_effect = ClientError({"Error": {"Code": code}}, "HeadObject")
+        assert not storage.exists_for_read(key)
+    for code in ("403", "AccessDenied", "SlowDown", "503", "NoSuchBucket"):
+        client.head_object.side_effect = ClientError({"Error": {"Code": code}}, "HeadObject")
+        with pytest.raises(ClientError):
+            storage.exists_for_read(key)
+        assert not storage.exists(key)
+    client.get_object.assert_not_called()
 
 
 def test_generate_presigned_url(s3_storage: tuple[AwsS3Storage, MagicMock]) -> None:

@@ -15,7 +15,7 @@ from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import agent_inner_api_only
 from extensions.ext_application_services import application_services
 from services.agent_calls.contracts import AgentCallError, CallMessage, CallStatus, MessageKind, ParentScope
-from services.agent_calls.files import CallFileError, RunFileOwner
+from services.agent_calls.files import CallFileError, CallFileSlot, CallFileVariableType, RunFileOwner
 from services.agent_calls.service import AgentCallService
 
 
@@ -42,6 +42,18 @@ class NativeChildRuntimeRequest(BaseModel):
     completed_work: str = Field(default="", max_length=4096)
     artifacts: list[JsonValue] = Field(default_factory=list, max_length=100)
     reference: str | None = Field(default=None, max_length=512)
+    variable_name: str | None = None
+    variable_type: CallFileVariableType | None = None
+    variable_index: int | None = Field(default=None, strict=True, ge=0, le=9999)
+
+    def file_slot(self) -> CallFileSlot | None:
+        """Validate named output positions only for file handoffs. Omitted fields keep legacy deliveries unnamed."""
+        fields = self.model_dump(include=set(CallFileSlot.model_fields), exclude_none=True)
+        if not fields:
+            return None
+        if self.action != _Action.PUBLISH_ARTIFACT:
+            raise BadRequest("File variables require a file handoff.")
+        return CallFileSlot.model_validate(fields)
 
 
 register_schema_models(inner_api_ns, NativeChildRuntimeRequest)
@@ -55,6 +67,7 @@ class NativeChildRuntimeApi(Resource):
         """Bind the request to the original native dispatch before accessing its questions, replies or files."""
         try:
             args = NativeChildRuntimeRequest.model_validate(inner_api_ns.payload)
+            slot = args.file_slot()
         except ValidationError:
             raise BadRequest("Invalid Native child operation.") from None
         call_id, dispatch_token = str(args.call_id), str(args.dispatch_token)
@@ -97,8 +110,11 @@ class NativeChildRuntimeApi(Resource):
             if args.action == _Action.PUBLISH_ARTIFACT:
                 if args.reference is None:
                     raise BadRequest("A child file requires its stored reference.")
-                file = services.agent_call_files.publish_child(
-                    RunFileOwner(work.scope, str(args.run_id), call_id), args.reference
+                owner = RunFileOwner(work.scope, str(args.run_id), call_id)
+                file = (
+                    services.agent_call_files.publish_child(owner, args.reference)
+                    if slot is None
+                    else services.agent_call_files.publish_child(owner, args.reference, slot=slot)
                 )
                 return {"kind": "published", "file": file.visible_metadata()}
         except CallFileError as exc:

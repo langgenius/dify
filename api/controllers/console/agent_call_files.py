@@ -1,6 +1,7 @@
 """Download one Agent Call file through the owning application's Console logs."""
 
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from itertools import chain
 from urllib.parse import quote
 from uuid import UUID
 
@@ -29,7 +30,16 @@ register_response_schema_models(console_ns, BinaryFileResponse)
 
 
 def _file_response(file: CallFile, stream: Iterator[bytes]) -> Response:
-    response = Response(stream, mimetype="application/octet-stream")
+    """Start lazy storage reads before committing the HTTP status and stream the remaining bytes unchanged."""
+    try:
+        first = next(stream, None)
+    except FileNotFoundError as exc:
+        raise NotFound("file_deleted") from exc
+    except PermissionError as exc:
+        raise Forbidden("permission_denied") from exc
+    response = Response(chain((first,), stream) if first is not None else stream, mimetype="application/octet-stream")
+    if isinstance(stream, Generator):
+        response.call_on_close(stream.close)
     response.headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(file.name, safe='')}"
     response.headers["Content-Length"] = str(file.size)
     response.headers["Cache-Control"] = "private, no-store"

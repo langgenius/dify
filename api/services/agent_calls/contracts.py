@@ -215,6 +215,7 @@ class AdmissionRequest:
     material_ids: tuple[str, ...] = ()
     previous_call_id: str | None = None
     output_format: OutputFormat | None = None
+    task_name: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)

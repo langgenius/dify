@@ -1,11 +1,50 @@
 """Detached records for the files an Agent Call has actually received."""
 
 from dataclasses import dataclass, field
-from typing import Protocol
+from enum import StrEnum
+from typing import Protocol, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
 from .contracts import AgentCallError, DispatchInput, ParentScope
+
+
+class CallFileVariableType(StrEnum):
+    FILE = "file"
+    ARRAY = "array[file]"
+
+
+class CallLogFileAvailability(StrEnum):
+    AVAILABLE = "available"
+    PERMISSION_DENIED = "permission_denied"
+    DELETED = "deleted"
+
+
+class CallFileSlot(BaseModel):
+    """One declared position in a child output. An unnamed delivery has no slot."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    variable_name: str = Field(min_length=1, max_length=128)
+    variable_type: CallFileVariableType
+    variable_index: int = Field(default=0, strict=True, ge=0, le=9999)
+
+    @field_validator("variable_name")
+    @classmethod
+    def _valid_name(cls, value: str) -> str:
+        """Reject control characters before writing the trimmed display name to the log."""
+        if any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("Invalid output variable name")
+        return value
+
+    @model_validator(mode="after")
+    def _valid_position(self) -> Self:
+        """Require explicit array order and reserve position zero for scalar files."""
+        if self.variable_type == CallFileVariableType.ARRAY and "variable_index" not in self.model_fields_set:
+            raise ValueError("An array file requires a position")
+        if self.variable_type == CallFileVariableType.FILE and self.variable_index != 0:
+            raise ValueError("A scalar file must use position zero")
+        return self
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +117,7 @@ class ExternalCallFileWriter(Protocol):
         mime_type: str,
         content: bytes,
         source_url: str | None,
+        slot: CallFileSlot | None = None,
     ) -> CallFile:
         """Persist one validated, correlated provider file before offering the result."""
         ...

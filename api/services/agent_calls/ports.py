@@ -96,7 +96,10 @@ class AgentCallRepository(Protocol):
     def continuation_snapshot(self, scope: ParentScope, request: AdmissionRequest, now: datetime) -> str: ...
     def admit(
         self, scope: ParentScope, request: AdmissionRequest, decision: PolicyDecision, now: datetime
-    ) -> AdmissionReceipt: ...
+    ) -> AdmissionReceipt:
+        """Persist a normalized start or inherit the verified prior temporary Call's name under the context lock."""
+        ...
+
     def inspect_queued(self, scope: ParentScope, call_id: str, now: datetime) -> QueuedCall | None: ...
     def claim_dispatch(
         self, scope: ParentScope, queued: QueuedCall, decision: PolicyDecision, now: datetime
@@ -173,6 +176,17 @@ class AgentCallRepository(Protocol):
         payload: JsonValue,
         now: datetime,
     ) -> CallMessage: ...
+    def append_native_progress(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        deltas: tuple[tuple[str, str], ...],
+        now: datetime,
+    ) -> None:
+        """Commit the unseen suffix of an ordered Native event page under the Call's dispatch lock."""
+        ...
+
     def record_started(
         self, scope: ParentScope, call_id: str, dispatch_token: str, execution_ref: str, now: datetime
     ) -> None: ...

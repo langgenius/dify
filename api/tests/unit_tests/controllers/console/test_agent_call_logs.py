@@ -33,9 +33,10 @@ from models.agent_call import (
 from models.enums import ConversationFromSource, InvokeFrom, WorkflowRunTriggeredFrom
 from models.external_agent import ExternalAgentHead, ExternalAgentInvocation
 from models.external_agent_trace import ExternalAgentTraceRecord, ExternalAgentTraceStep
-from models.model import AppMode, Conversation, Message
+from models.model import App, AppMode, Conversation, EndUser, Message
 from models.tools import ToolFile
 from models.workflow import (
+    Workflow,
     WorkflowAppLog,
     WorkflowAppLogCreatedFrom,
     WorkflowNodeExecutionModel,
@@ -54,6 +55,8 @@ from tests.helpers.unit.rbac_fakes import RBACDomain
 from tests.unit_tests.controllers.console.agent.test_api_access import Harness
 
 pytest_plugins = ("tests.unit_tests.controllers.console.agent.test_api_access",)
+
+_TIMEOUT_MESSAGE = "Model provider request timed out. The Agent execution terminated."
 
 
 @pytest.fixture
@@ -142,6 +145,13 @@ def _call(parent: AgentCallParentRun, *, target_id: str, result: str, context_id
     )
 
 
+def _record_provider_timeout(call: AgentCall) -> None:
+    """Mark a terminal native Call as failed while retaining any delivered output."""
+    call.status = CallStatus.FAILED
+    call.terminal_reason = "native_model_provider_timeout"
+    call.last_execution_state = "failed"
+
+
 def _context(parent: AgentCallParentRun, call: AgentCall) -> AgentCallContext:
     assert call.context_id is not None
     return AgentCallContext(
@@ -181,6 +191,103 @@ def _message(harness: Harness, app_id: str, conversation_id: str, message_id: st
         from_source=ConversationFromSource.CONSOLE,
         from_account_id=harness.account_id,
     )
+
+
+# spec: agent-v2-conversation-runtime/show-only-the-selected-call-failure
+def test_agent_log_error_belongs_only_to_the_admitted_failed_call(
+    harness: Harness, grant_log_permissions: set[tuple[str, str]]
+) -> None:
+    """Only a reader of the selected Call can see its failure, independently of message pagination."""
+    agent_id, app_id = harness.create_agent(name="Parent")
+    conversation = _conversation(harness, app_id)
+    message_id = _id()
+    root_id = agent_app_call_root_id(app_id, message_id)
+    parent = _parent(
+        harness,
+        parent_id=root_id,
+        app_id=app_id,
+        agent_id=agent_id,
+        root_run_id=root_id,
+        surface=ParentSurface.AGENT_APP,
+        conversation_id=conversation.id,
+        source_message_id=message_id,
+    )
+    target_id = _id()
+    failed = _call(parent, target_id=target_id, result="Partial reply")
+    _record_provider_timeout(failed)
+    failed.terminal_message_sequence = 1
+    external = _call(parent, target_id=_id(), result="Retained artifact")
+    external.target_kind = TargetKind.EXTERNAL
+    external.status = CallStatus.FAILED
+    external.last_execution_state = "failed"
+    external.terminal_reason = "external_task_failed"
+    succeeded = _call(parent, target_id=target_id, result="Recovered reply", context_id=failed.context_id)
+    succeeded.previous_call_id = failed.id
+    legacy = _call(parent, target_id=target_id, result="")
+    legacy.status = CallStatus.FAILED
+    legacy.output_data = None
+    active = _call(parent, target_id=target_id, result="")
+    active.status = CallStatus.RUNNING
+    active.terminal_at = None
+    active.output_data = None
+    active.wait_ended_at = naive_utc_now()
+    active.wait_ended_reason = "deadline_exceeded"
+    stopped = _call(parent, target_id=target_id, result="Partial work before cancellation")
+    stopped.status = CallStatus.STOPPED
+    stopped.stop_requested_reason = "deadline_exceeded"
+    calls = (failed, external, succeeded, legacy, active, stopped)
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, agent_id).created_by = _id()
+        session.add_all([conversation, _message(harness, app_id, conversation.id, message_id), parent, *calls])
+        session.add_all(_context(parent, call) for call in calls if call is not succeeded)
+        session.add(
+            AgentCallMessage(
+                id=_id(),
+                tenant_id=parent.tenant_id,
+                call_id=failed.id,
+                sequence=1,
+                message_key=_id(),
+                message_key_digest=_id(),
+                fingerprint=_id(),
+                kind=MessageKind.PROGRESS,
+                payload={"text": "Observed progress", "token": "private"},
+            )
+        )
+
+    path = f"/console/api/agent/{agent_id}/logs/{conversation.id}/messages/{message_id}/agent-calls"
+
+    def read(call: AgentCall, after: int = 0) -> TestResponse:
+        """Fetch one actual detail through Console authorization."""
+        return harness.client.get(
+            path, headers=harness.headers, query_string={"call_id": call.id, "after_sequence": after}
+        )
+
+    grant_log_permissions.add(("agent_log_manage", agent_id))
+    listing = harness.client.get(path, headers=harness.headers, query_string={"historical": "false"}).get_json()[
+        "page"
+    ]["items"]
+    assert {item["call_id"] for item in listing} == {call.id for call in calls}
+    assert all("error_message" not in item for item in listing)
+    detail = read(failed).get_json()["detail"]
+    assert detail["error_message"] == _TIMEOUT_MESSAGE
+    assert detail["status_details"]["reason"] == "native_model_provider_timeout"
+    assert detail["output"] == "Partial reply"
+    assert detail["messages"][0]["payload"] == {"text": "Observed progress", "token": "[redacted]"}
+    next_page = read(failed, after=1).get_json()["detail"]
+    assert next_page["messages"] == []
+    assert next_page["error_message"] == _TIMEOUT_MESSAGE
+    external_detail = read(external).get_json()["detail"]
+    assert external_detail["error_message"] == "The external Agent reported that the task failed."
+    assert external_detail["output"] == "Retained artifact"
+    continuation = read(succeeded).get_json()["detail"]
+    assert continuation["previous_location"]["call_id"] == failed.id
+    assert "error_message" not in continuation
+    for other in (legacy, active, stopped):
+        assert "error_message" not in read(other).get_json()["detail"]
+    grant_log_permissions.clear()
+    denied = read(failed)
+    assert denied.status_code == HTTPStatus.FORBIDDEN
+    assert _TIMEOUT_MESSAGE.encode() not in denied.data
 
 
 @pytest.mark.parametrize("capture_content", [False, True])
@@ -281,12 +388,14 @@ def test_console_trace_checks_target_grant_and_frozen_content_capture_on_every_r
     detail = get().get_json()["detail"]
     assert detail["output"] == "Actual business reply"
     assert detail["internal_trace"]["state"] == "permission_denied"
+    assert "error_message" not in detail
     assert get(view=trace_view).status_code == HTTPStatus.FORBIDDEN
     assert get(view=raw_view, step_key=step_key).status_code == HTTPStatus.FORBIDDEN
 
     grant_log_permissions.add(("agent_log_manage", external_agent_id))
     assert get().get_json()["detail"]["internal_trace"]["state"] == "available"
     trace = get(view=trace_view, revision=2).get_json()["trace"]
+    assert "error_message" not in trace
     assert trace["invocation_id"] == call.id
     assert trace["steps"][0]["key"] == step_key
     assert "raw_data" not in trace["steps"][0]
@@ -390,6 +499,7 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
         native_run_id=native_b,
     )
     handoff_bc = _call(parent_b, target_id=agent_c, result="Private B to C exchange")
+    _record_provider_timeout(handoff_bc)
     handoff_bc.execution_ref = native_c
     log_b = _message(harness, app_b, conversation_b.id, handoff_ab.id)
     log_b.message_metadata = json.dumps(
@@ -485,6 +595,7 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
     assert detail_response.status_code == HTTPStatus.OK
     detail = detail_response.get_json()["detail"]
     assert detail["output"] == "A and B exchanged this"
+    assert "error_message" not in detail
     assert detail["usage"]["total_tokens"] == 23
     assert "target_execution" not in detail
     assert detail["previous_location"]["call_id"] == first_ab.id
@@ -509,9 +620,12 @@ def test_parent_handoff_and_native_child_logs_share_identity_and_reevaluate_inde
     assert target["target_execution"] == detail["target_execution"]
     assert target["target_execution"]["usage"] == detail["usage"]
     assert [item["call_id"] for item in target["page"]["items"]] == [handoff_bc.id]
+    assert "error_message" not in target["page"]["items"][0]
     descendant = harness.client.get(b_path, query_string={"call_id": handoff_bc.id}, headers=harness.headers).get_json()
     assert descendant["detail"]["output"] == "Private B to C exchange"
+    assert descendant["detail"]["error_message"] == _TIMEOUT_MESSAGE
     [delivered] = descendant["detail"]["files"]
+    assert delivered["availability"] == "available"
     assert delivered["download_url"] == nested_file
     assert harness.client.get(delivered["download_url"], headers=harness.headers).get_data() == b"only"
     branch_usage = usage_summary()
@@ -600,6 +714,8 @@ def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_
 
     parents = [parent(node) for node in (published_node, published_node, other_node, debug_node, non_agent_node)]
     calls = [_call(owner, target_id=target_id, result=f"Attempt {index}") for index, owner in enumerate(parents)]
+    _record_provider_timeout(calls[0])
+    _record_provider_timeout(calls[3])
     with harness.sessions.begin() as session:
         session.add_all(
             [
@@ -667,6 +783,10 @@ def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_
         path, query_string={"limit": 1, "after_call_id": first["page"]["next_call_id"]}, headers=harness.headers
     ).get_json()
     assert {page["page"]["items"][0]["call_id"] for page in (first, second)} == {calls[0].id, calls[1].id}
+    failed = harness.client.get(path, query_string={"call_id": calls[0].id}, headers=harness.headers)
+    assert failed.get_json()["detail"]["error_message"] == _TIMEOUT_MESSAGE
+    other = harness.client.get(path, query_string={"call_id": calls[1].id}, headers=harness.headers)
+    assert "error_message" not in other.get_json()["detail"]
     assert harness.client.get(path, query_string={"call_id": calls[2].id}, headers=harness.headers).status_code == 404
     assert (
         harness.client.get(path.replace(published_node.id, debug_node.id), headers=harness.headers).status_code == 404
@@ -689,6 +809,8 @@ def test_workflow_node_attempts_are_scoped_and_full_workflow_navigation_has_its_
     grant_log_permissions.add(("app_view_layout", app.id))
     result = harness.client.get(last_run, headers=harness.headers).get_json()
     assert [item["call_id"] for item in result["page"]["items"]] == [calls[3].id]
+    draft_detail = harness.client.get(last_run, query_string={"call_id": calls[3].id}, headers=harness.headers)
+    assert draft_detail.get_json()["detail"]["error_message"] == _TIMEOUT_MESSAGE
     assert harness.client.get(last_run.replace("agent-node", "other-node"), headers=harness.headers).status_code == 404
 
 
@@ -829,6 +951,7 @@ def chatflow_log(
     target_id, target_app = harness.create_agent(name="Delegate")
     target = _conversation(harness, target_app)
     failed = _call(first.parent, target_id=target_id, result="Partial answer", context_id=target.id)
+    _record_provider_timeout(failed)
     failed.terminal_message_sequence = 1
     failed.execution_ref = _id()
     progress = AgentCallMessage(
@@ -898,6 +1021,7 @@ def test_chatflow_agent_calls_stay_in_the_selected_turn(
     harness: Harness,
     grant_log_permissions: set[tuple[str, str]],
     chatflow_log: _ChatflowLog,
+    chatflow_entry: InvokeFrom,
 ) -> None:
     log = chatflow_log
     first, second = log.first, log.second
@@ -922,8 +1046,214 @@ def test_chatflow_agent_calls_stay_in_the_selected_turn(
     assert detail["input"] == "Ask the subagent"
     assert detail["output"] == "Partial answer"
     assert detail["messages"][0]["payload"] == {"text": "Checking"}
+    assert detail["error_message"] == _TIMEOUT_MESSAGE
     assert "target_execution" not in detail
+    if chatflow_entry != InvokeFrom.EXPLORE:
+        [file] = detail["files"]
+        assert file["availability"] == "permission_denied"
+        assert "download_url" not in file
+        assert harness.client.get(log.download, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
     grant_log_permissions.add(("agent_log_manage", log.failed.target_id))
     target = harness.client.get(detail_path, headers=harness.headers).get_json()["detail"]["target_execution"]
     assert target["message_id"] == log.failed.id
     assert target["execution_id"] == log.failed.execution_ref
+
+
+# spec: agent-v2-conversation-runtime/recheck-chatflow-attachment-access
+def test_chatflow_attachment_rechecks_permissions_and_availability(
+    harness: Harness, grant_log_permissions: set[tuple[str, str]], chatflow_log: _ChatflowLog
+) -> None:
+    log = chatflow_log
+    detail_path = f"{log.first.calls}?call_id={log.failed.id}"
+    grant = ("app_log_and_annotation", log.first.run.app_id)
+    grant_log_permissions.add(grant)
+    response = harness.client.get(detail_path, headers=harness.headers)
+    assert response.status_code == HTTPStatus.OK
+    [file] = response.get_json()["detail"]["files"]
+    assert file["availability"] == "available"
+    assert file["download_url"] == log.download
+    assert harness.client.get(log.download, headers=harness.headers).get_data() == b"first"
+    grant_log_permissions.remove(grant)
+    for path in (log.first.discovery, log.first.calls, detail_path, log.download):
+        assert harness.client.get(path, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
+    grant_log_permissions.add(grant)
+    with harness.sessions.begin() as session:
+        session.get_one(ToolFile, log.file.id).user_id = _id()
+    [restricted] = harness.client.get(detail_path, headers=harness.headers).get_json()["detail"]["files"]
+    assert restricted["availability"] == "permission_denied"
+    assert "download_url" not in restricted
+    assert harness.client.get(log.download, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
+    with harness.sessions.begin() as session:
+        session.get_one(ToolFile, log.file.id).user_id = harness.account_id
+    storage.delete(log.file.file_key)
+    [deleted] = harness.client.get(detail_path, headers=harness.headers).get_json()["detail"]["files"]
+    assert deleted["availability"] == "deleted"
+    assert "download_url" not in deleted
+    assert harness.client.get(log.download, headers=harness.headers).status_code == HTTPStatus.NOT_FOUND
+
+
+# spec: agent-v2-conversation-runtime/reject-unrelated-chatflow-calls
+def test_chatflow_rejects_other_turns_and_deleted_conversations(
+    harness: Harness, grant_log_permissions: set[tuple[str, str]], chatflow_log: _ChatflowLog
+) -> None:
+    log = chatflow_log
+    first, second = log.first, log.second
+    grant_log_permissions.add(("app_log_and_annotation", first.run.app_id))
+    assert harness.client.get(log.download, headers=harness.headers).status_code == HTTPStatus.OK
+    wrong_node = first.calls.replace(first.node.id, second.node.id)
+    wrong_call = f"{second.calls}?call_id={log.failed.id}"
+    wrong_run = log.download.replace(first.run.id, second.run.id)
+    assert harness.client.get(wrong_node, headers=harness.headers).status_code == HTTPStatus.NOT_FOUND
+    assert harness.client.get(wrong_call, headers=harness.headers).status_code == HTTPStatus.NOT_FOUND
+    assert harness.client.get(wrong_run, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
+    with harness.sessions.begin() as session:
+        session.get_one(Conversation, first.message.conversation_id).is_deleted = True
+    for path in (first.discovery, first.calls, f"{first.calls}?call_id={log.failed.id}", second.discovery):
+        assert harness.client.get(path, headers=harness.headers).status_code == HTTPStatus.NOT_FOUND
+    assert harness.client.get(log.download, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
+
+
+@pytest.mark.parametrize(
+    "broken_link",
+    [
+        "workspace",
+        "application",
+        "conversation",
+        "debug_conversation",
+        "unknown_source",
+        "sender",
+        "missing_message",
+        "ambiguous_turn",
+        "debug_run",
+        "draft_run",
+        "draft_definition",
+        "wrong_mode",
+    ],
+)
+# spec: agent-v2-conversation-runtime/reject-unrelated-chatflow-calls
+def test_published_chatflow_requires_one_live_message_even_with_a_workflow_log(
+    harness: Harness, grant_log_permissions: set[tuple[str, str]], chatflow_log: _ChatflowLog, broken_link: str
+) -> None:
+    turn = chatflow_log.first
+    grant_log_permissions.add(("app_log_and_annotation", turn.run.app_id))
+    with harness.sessions.begin() as session:
+        run = session.get_one(WorkflowRun, turn.run.id)
+        message = session.get_one(Message, turn.message.id)
+        conversation = session.get_one(Conversation, message.conversation_id)
+        session.add(
+            WorkflowAppLog(
+                tenant_id=run.tenant_id,
+                app_id=run.app_id,
+                workflow_id=run.workflow_id,
+                workflow_run_id=run.id,
+                created_from=WorkflowAppLogCreatedFrom.SERVICE_API,
+                created_by_role=CreatorUserRole.ACCOUNT,
+                created_by=harness.account_id,
+            )
+        )
+        match broken_link:
+            case "workspace":
+                run.tenant_id = _id()
+            case "application":
+                message.app_id = _id()
+            case "conversation":
+                conversation.app_id = _id()
+            case "debug_conversation":
+                conversation.invoke_from = InvokeFrom.DEBUGGER
+            case "unknown_source":
+                conversation.invoke_from = None
+            case "sender":
+                message.from_account_id = _id()
+            case "missing_message":
+                message.workflow_run_id = None
+            case "ambiguous_turn":
+                session.get_one(Message, chatflow_log.second.message.id).workflow_run_id = run.id
+            case "debug_run":
+                run.triggered_from = WorkflowRunTriggeredFrom.DEBUGGING
+            case "draft_run":
+                run.version = Workflow.VERSION_DRAFT
+            case "draft_definition":
+                session.get_one(Workflow, run.workflow_id).version = Workflow.VERSION_DRAFT
+            case "wrong_mode":
+                session.get_one(App, run.app_id).mode = AppMode.CHAT
+    for path in (turn.discovery, turn.calls, f"{turn.calls}?call_id={chatflow_log.failed.id}"):
+        assert harness.client.get(path, headers=harness.headers).status_code == HTTPStatus.NOT_FOUND
+    assert harness.client.get(chatflow_log.download, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
+
+
+@pytest.mark.parametrize("wrong_owner", ["node", "actor", "version", "tool", "principal", "nested", "attempt"])
+# spec: agent-v2-conversation-runtime/reject-unrelated-chatflow-calls
+def test_chatflow_download_requires_the_same_direct_agent_attempt_as_the_log(
+    harness: Harness, grant_log_permissions: set[tuple[str, str]], chatflow_log: _ChatflowLog, wrong_owner: str
+) -> None:
+    turn = chatflow_log.first
+    grant_log_permissions.add(("app_log_and_annotation", turn.run.app_id))
+    with harness.sessions.begin() as session:
+        node = session.get_one(WorkflowNodeExecutionModel, turn.node.id)
+        parent = session.get_one(AgentCallParentRun, turn.parent.id)
+        match wrong_owner:
+            case "node":
+                node.node_type = "llm"
+            case "actor":
+                node.created_by = _id()
+            case "version":
+                node.workflow_id = _id()
+            case "tool":
+                node.triggered_from = WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL
+            case "principal":
+                parent.principal_id = _id()
+            case "nested":
+                parent.parent_call_id = chatflow_log.later.id
+            case "attempt":
+                parent.parent_node_execution_id = chatflow_log.second.node.node_execution_id
+    assert harness.client.get(turn.discovery, headers=harness.headers).get_json() == {"data": []}
+    detail = harness.client.get(turn.calls, query_string={"call_id": chatflow_log.failed.id}, headers=harness.headers)
+    assert detail.status_code == HTTPStatus.NOT_FOUND
+    assert harness.client.get(chatflow_log.download, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
+
+
+# spec: agent-v2-conversation-runtime/read-calls-for-one-published-chatflow-turn
+def test_chatflow_keeps_a_published_turn_when_the_obsolete_definition_is_removed(
+    harness: Harness, grant_log_permissions: set[tuple[str, str]], chatflow_log: _ChatflowLog
+) -> None:
+    turn = chatflow_log.first
+    grant_log_permissions.add(("app_log_and_annotation", turn.run.app_id))
+    with harness.sessions.begin() as session:
+        session.get_one(App, turn.run.app_id).workflow_id = _id()
+        session.delete(session.get_one(Workflow, turn.run.workflow_id))
+        node = session.get_one(WorkflowNodeExecutionModel, turn.node.id)
+        assert node.node_execution_id is not None
+        node.node_execution_id = UUID(node.node_execution_id).hex.upper()
+    assert (
+        harness.client.get(turn.discovery, headers=harness.headers).get_json()["data"][0]["node_execution_id"]
+        == turn.node.id
+    )
+    assert harness.client.get(chatflow_log.download, headers=harness.headers).get_data() == b"first"
+
+
+@pytest.mark.parametrize("chatflow_entry", [InvokeFrom.SERVICE_API, InvokeFrom.WEB_APP])
+# spec: agent-v2-conversation-runtime/reject-unrelated-chatflow-calls
+def test_chatflow_end_user_change_requires_a_transferred_web_guest(
+    harness: Harness,
+    grant_log_permissions: set[tuple[str, str]],
+    chatflow_log: _ChatflowLog,
+    chatflow_entry: InvokeFrom,
+) -> None:
+    turn = chatflow_log.first
+    grant_log_permissions.add(("app_log_and_annotation", turn.run.app_id))
+    other = make_end_user(end_user_id=_id(), tenant_id=harness.tenant_id, app_id=turn.run.app_id, session_id=_id())
+    with harness.sessions.begin() as session:
+        session.add(other)
+        session.get_one(Conversation, turn.message.conversation_id).from_end_user_id = other.id
+    detail = f"{turn.calls}?call_id={chatflow_log.failed.id}"
+    for path in (turn.discovery, turn.calls, detail):
+        assert harness.client.get(path, headers=harness.headers).status_code == HTTPStatus.NOT_FOUND
+    with harness.sessions.begin() as session:
+        session.get_one(EndUser, other.id).account_id = harness.account_id
+    response = harness.client.get(detail, headers=harness.headers)
+    if chatflow_entry == InvokeFrom.WEB_APP:
+        assert response.status_code == HTTPStatus.OK
+        assert response.get_json()["detail"]["files"][0]["availability"] == "permission_denied"
+    else:
+        assert response.status_code == HTTPStatus.NOT_FOUND
+    assert harness.client.get(chatflow_log.download, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN

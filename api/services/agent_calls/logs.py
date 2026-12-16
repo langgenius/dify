@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, JsonValue
 
 from .contracts import CallStatus, InvalidAgentCallError, ParentScope, TargetKind
+from .files import CallFileVariableType
 
 logger = logging.getLogger(__name__)
 
@@ -101,12 +102,19 @@ class CallLogFile(BaseModel):
     mime_type: str
     size: int
     source_url: str | None = None
+    variable_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    variable_type: CallFileVariableType | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CallLogSummary(BaseModel):
     call_id: str
     target_kind: TargetKind
     target_id: str
+    task_name: str | None = Field(
+        default=None,
+        description="Temporary assignment name, limited by the server to 64 Unicode code points.",
+        exclude_if=lambda value: value is None,
+    )
     context_id: str | None = None
     previous_call_id: str | None = None
     created_at: datetime
@@ -114,6 +122,56 @@ class CallLogSummary(BaseModel):
     status: CallLogStatus
     reply_state: CallReplyState
     status_details: CallLogStatusDetails
+
+
+_NATIVE_FAILURE_MESSAGES = {
+    "native_model_provider_timeout": "Model provider request timed out. The Agent execution terminated.",
+    "native_model_rate_limited": "The model provider rate limit was reached.",
+    "native_model_quota_exceeded": "The available model quota was exhausted.",
+    "native_model_authorization_failed": "The model request was not authorized.",
+    "native_model_unavailable": "The model provider is unavailable.",
+    "native_model_not_found": "The configured model could not be found.",
+    "native_model_connection_failed": "The Agent could not connect to the model provider.",
+    "native_model_request_invalid": "The model provider rejected the request as invalid.",
+    "native_agent_run_limit_exceeded": "The Agent reached its execution limit.",
+    "native_binding_lost": "The Agent lost access to its execution workspace.",
+}
+
+_EXTERNAL_FAILURE_MESSAGES = {
+    "external_task_failed": "The external Agent reported that the task failed.",
+    "external_task_rejected": "The external Agent rejected the task.",
+    "authentication_failed": "The external Agent could not authenticate the request.",
+    "permission_denied": "The external Agent denied access to the task.",
+    "credential_unavailable": "The credentials for the external Agent are unavailable.",
+    "rate_limited": "The external Agent's rate limit was reached.",
+    "network_failure": "The connection to the external Agent failed.",
+    "deadline_exceeded": "The request to the external Agent timed out.",
+    "invalid_response": "The external Agent returned an invalid response.",
+    "remote_request_failed": "The request to the external Agent failed.",
+    "external_file_handoff_unconfirmed": "Delivery of the external Agent's files could not be confirmed.",
+    "external_file_store_failed": "A file returned by the external Agent could not be saved.",
+    "file_fetch_failed": "A file returned by the external Agent could not be retrieved.",
+    "file_io_deadline_exceeded": "The external Agent's file transfer timed out.",
+    "file_too_large": "A file returned by the external Agent exceeded the size limit.",
+    "file_total_too_large": "The external Agent's files exceeded the total size limit.",
+    "too_many_files": "The external Agent returned too many files.",
+}
+
+
+def call_error_message(detail: CallLogSummary) -> str | None:
+    """Explain only an admitted Call's confirmed failure. Never interpolate diagnostics or a wait/stop reason."""
+    if detail.status != CallLogStatus.FAILED or detail.status_details.lifecycle_status != CallStatus.FAILED:
+        return None
+    reason = detail.status_details.reason
+    if not reason:
+        return None
+    if reason == "output_format_invalid":
+        return "The Agent's output did not match the requested format."
+    if detail.target_kind == TargetKind.EXTERNAL:
+        return _EXTERNAL_FAILURE_MESSAGES.get(reason)
+    if detail.target_kind in (TargetKind.DIFY, TargetKind.TEMPORARY):
+        return _NATIVE_FAILURE_MESSAGES.get(reason)
+    return None
 
 
 class CallLogExchange(CallLogSummary):

@@ -121,6 +121,10 @@ class Storage:
     def exists(self, filename):
         return self.storage_runner.exists(filename)
 
+    def exists_for_read(self, filename: str) -> bool:
+        """Probe an authorized object without reading bytes or treating a failed check as deletion."""
+        return self.storage_runner.exists_for_read(filename)
+
     def delete(self, filename: str) -> None:
         """Delete a stored object idempotently."""
         self.storage_runner.delete(filename)

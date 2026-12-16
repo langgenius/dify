@@ -365,6 +365,8 @@ def _request_fingerprint(request: AdmissionRequest) -> str:
     }
     if request.output_format is not None:
         payload["output_format"] = request.output_format.value
+    if request.task_name is not None:
+        payload["task_name"] = request.task_name
     return _fingerprint(payload)
 
 
@@ -1117,6 +1119,14 @@ def _matches_output_format(value: JsonValue, expected: str | None) -> bool:
             return False
 
 
+def _native_event_position(event_id: str) -> tuple[int, int] | None:
+    """Order Redis stream IDs and in-memory sequence numbers. Other event IDs only support exact matching."""
+    first, separator, second = event_id.partition("-")
+    if first.isdecimal() and (not separator or second.isdecimal()):
+        return int(first), int(second or 0)
+    return None
+
+
 def _message_fingerprint(kind: MessageKind, payload: JsonValue, material_ids: tuple[str, ...]) -> str:
     return _fingerprint(
         {"kind": kind.value, "payload": payload, **({"material_ids": list(material_ids)} if material_ids else {})}
@@ -1459,8 +1469,8 @@ class SqlAlchemyAgentCallRepository:
     @staticmethod
     def _previous_context(
         session: Session, scope: ParentScope, request: AdmissionRequest, *, lock: bool
-    ) -> AgentCallContext:
-        """Authorize stable ownership across App rounds without granting current-run controls."""
+    ) -> tuple[AgentCallContext, AgentCall]:
+        """Return the authorized context and its verified predecessor for a continuation."""
         previous = session.scalar(
             select(AgentCall).where(AgentCall.id == request.previous_call_id, AgentCall.tenant_id == scope.tenant_id)
         )
@@ -1491,7 +1501,7 @@ class SqlAlchemyAgentCallRepository:
             or context.snapshot_id != previous.snapshot_id
         ):
             raise AdmissionDeniedError("snapshot_unavailable")
-        return context
+        return context, previous
 
     def continuation_snapshot(self, scope: ParentScope, request: AdmissionRequest, now: datetime) -> str:
         """Return an owned viable previous snapshot without claiming or creating any Call."""
@@ -1499,7 +1509,7 @@ class SqlAlchemyAgentCallRepository:
             raise InvalidAgentCallError("previous_call_required")
         with self._sessions() as session:
             _require_active(_parent(session, scope, lock=False), self._now(now))
-            context = self._previous_context(session, scope, request, lock=False)
+            context, _ = self._previous_context(session, scope, request, lock=False)
             if context.snapshot_id is None:
                 raise AdmissionDeniedError("snapshot_unavailable")
             return context.snapshot_id
@@ -1551,6 +1561,7 @@ class SqlAlchemyAgentCallRepository:
             context: AgentCallContext | None = None
             claim_generation: int | None = None
             if request.previous_call_id is None:
+                task_name = request.task_name
                 context = _new_context(
                     session,
                     scope,
@@ -1561,7 +1572,8 @@ class SqlAlchemyAgentCallRepository:
                 )
                 claim_generation = 1
             else:
-                context = self._previous_context(session, scope, request, lock=True)
+                context, previous = self._previous_context(session, scope, request, lock=True)
+                task_name = previous.task_name
                 now = self._now(now)
                 _require_active(parent, now)
                 if decision.snapshot_id != context.snapshot_id:
@@ -1591,6 +1603,7 @@ class SqlAlchemyAgentCallRepository:
                     context_id=context.id if context is not None else None,
                     context_generation=claim_generation,
                     previous_call_id=request.previous_call_id,
+                    task_name=task_name if request.target.kind == TargetKind.TEMPORARY else None,
                     target_kind=request.target.kind.value,
                     target_id=request.target.id,
                     snapshot_id=snapshot_id,
@@ -2157,6 +2170,54 @@ class SqlAlchemyAgentCallRepository:
             if call.terminal_at is None:
                 _require_claim(call, context)
             return _append_message(session, call, message_key, kind, payload, now)
+
+    def append_native_progress(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        dispatch_token: str,
+        deltas: tuple[tuple[str, str], ...],
+        now: datetime,
+    ) -> None:
+        """Append at most one coalesced message for a nonempty page of one Native run.
+
+        A retry may start at the old cursor after a message committed. Use the
+        previous end ID to trim the page, retaining the normal fingerprint check
+        for an exact replay ending at the same ID.
+        """
+        with self._sessions.begin() as session:
+            _, call, context = _call(session, scope, call_id, lock=True)
+            _require_dispatch(call, dispatch_token)
+            if call.target_kind not in (TargetKind.DIFY, TargetKind.TEMPORARY) or call.execution_ref is None:
+                raise InvalidCallStateError("native_execution_unavailable")
+            if call.terminal_at is None:
+                _require_claim(call, context)
+            prefix = "native-progress:"
+            end_id = deltas[-1][0]
+            key = prefix + end_id
+            previous = session.scalar(
+                select(AgentCallMessage.message_key)
+                .where(
+                    AgentCallMessage.tenant_id == call.tenant_id,
+                    AgentCallMessage.call_id == call.id,
+                    AgentCallMessage.kind == MessageKind.PROGRESS,
+                    AgentCallMessage.message_key.startswith(prefix),
+                    AgentCallMessage.message_key != key,
+                )
+                .order_by(AgentCallMessage.sequence.desc())
+                .limit(1)
+            )
+            if previous is not None:
+                anchor = previous.removeprefix(prefix)
+                start = next((index + 1 for index, (event_id, _) in enumerate(deltas) if event_id == anchor), 0)
+                if not start:
+                    # A slower observer may finish a shorter page after its lease expired.
+                    prior, end = _native_event_position(anchor), _native_event_position(end_id)
+                    if prior is not None and end is not None and end < prior:
+                        return
+                deltas = deltas[start:]
+            text = "".join(fragment for _, fragment in deltas)
+            _append_message(session, call, key, MessageKind.PROGRESS, {"text": text}, now)
 
     def record_started(
         self, scope: ParentScope, call_id: str, dispatch_token: str, execution_ref: str, now: datetime
