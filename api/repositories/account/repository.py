@@ -195,6 +195,31 @@ class SQLAlchemyAccountRepository(
                 ).scalar_one_or_none()
             return account
 
+    def profile_seat_status(self, account_id: str, *, workspace_id: str | None) -> TenantAccountJoinStatus | None:
+        """Resolve an authenticated profile editor's seat without selecting or updating a workspace.
+
+        An explicit workspace limits the lookup to that identity. Otherwise prefer the current normal
+        membership, even if disabled, then an active fallback as in load_identity. No match returns None.
+        """
+        stmt = (
+            select(TenantAccountJoin.status)
+            .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
+            .where(TenantAccountJoin.account_id == account_id, Tenant.status == TenantStatus.NORMAL)
+        )
+        if workspace_id is not None:
+            stmt = stmt.where(TenantAccountJoin.tenant_id == workspace_id)
+        else:
+            stmt = stmt.order_by(
+                case(
+                    (TenantAccountJoin.current.is_(True), 0),
+                    (TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE, 1),
+                    else_=2,
+                ),
+                TenantAccountJoin.id,
+            )
+        with self._session_factory() as session:
+            return session.scalar(stmt.limit(1))
+
     def load_identity(self, account_id: str, *, now: datetime) -> Account | None:
         """Resolve the current workspace and materialize the Flask identity before closing its Session.
 

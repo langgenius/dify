@@ -218,6 +218,13 @@ def test_load_identity_preserves_current_disabled_workspace_and_prefers_active_o
         for row in session.scalars(select(TenantAccountJoin).where(TenantAccountJoin.account_id == account_id)):
             row.current = False
 
+    assert repository.profile_seat_status(account_id, workspace_id=None) is TenantAccountJoinStatus.ACTIVE
+    assert repository.profile_seat_status(account_id, workspace_id=disabled_id) is TenantAccountJoinStatus.DISABLED
+    with sqlite_session_factory() as session:
+        assert not any(
+            session.scalars(select(TenantAccountJoin.current).where(TenantAccountJoin.account_id == account_id))
+        )
+
     fallback = repository.load_identity(account_id, now=now)
     assert fallback is not None
     assert fallback.current_tenant_id == active_id
@@ -255,6 +262,8 @@ def test_load_identity_fallback_with_only_disabled_workspace_does_not_persist_cu
         account_id, archived_id, disabled_id = account.id, archived_ws.id, disabled_ws.id
 
     repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+    assert repository.profile_seat_status(account_id, workspace_id=archived_id) is None
+    assert repository.profile_seat_status(account_id, workspace_id=None) is TenantAccountJoinStatus.DISABLED
     loaded = repository.load_identity(account_id, now=now)
     assert loaded is not None
     assert loaded.current_tenant_id == disabled_id

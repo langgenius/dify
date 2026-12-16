@@ -363,6 +363,8 @@ Get the Console Account profile. A session without an active workspace returns 4
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PATCH] /account/profile
+**Update personal preferences without a workspace; require an active seat for all other fields**
+
 #### Request Body
 
 | Required | Schema |

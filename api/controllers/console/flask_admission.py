@@ -107,6 +107,7 @@ def console_account_admission[T, **P, R](
     require_feature: Callable[[], bool] | None = None,
     require_change_email_enabled: bool = False,
     require_initialized: bool = True,
+    require_active_account: bool = False,
     require_valid_enterprise_license: bool = False,
     require_owner_transfer_enabled: bool = False,
     billing_resource: str | None = None,
@@ -124,7 +125,7 @@ def console_account_admission[T, **P, R](
 
     Checks run in a fixed order: setup, login/CSRF (and active workspace seat unless
     ``allow_disabled_workspace_member=True`` or ``require_active_workspace=False``), optional
-    account initialization, edition, license, feature and billing/rate-limit checks, role/RBAC
+    account initialization and active status, edition, license, feature and billing/rate-limit checks, role/RBAC
     checks, then context construction.
 
     With ``require_active_workspace=False`` an account without a current workspace (or with a
@@ -151,6 +152,8 @@ def console_account_admission[T, **P, R](
                     raise AccountNotInitializedError()
                 account = signed_in
                 tenant_id = current_tenant_id or ""
+            if require_active_account and account.status != AccountStatus.ACTIVE:
+                raise Unauthorized("Active account required.")
             if allowed_roles is not None and not dify_config.RBAC_ENABLED and account.role not in allowed_roles:
                 raise Forbidden()
             if rbac_checks is not None:
