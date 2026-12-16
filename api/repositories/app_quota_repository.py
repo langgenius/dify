@@ -1,10 +1,11 @@
 """Authoritative Cloud Apps quota usage, locking, status updates, and entity creation."""
 
+from collections.abc import Sequence
 from uuid import uuid4
 
 from sqlalchemy import ColumnElement, and_, func, literal, select, update
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 
 from domain.app_quota import AppQuotaAllowance, ResourceKind
@@ -20,6 +21,7 @@ from models.agent import (
 )
 from models.enums import AppStatus
 from models.model import App, AppMode, IconType
+from services.app_retention_adjustment_service import AppRetentionCandidateMetadata
 from services.errors.base import NoPermissionError
 
 APP_QUOTA_EXCEEDED_MESSAGE = "The number of apps has reached the limit of your subscription."
@@ -374,7 +376,7 @@ def set_agent_quota_status(
     agent_id: str,
     status: AgentStatus,
 ) -> bool:
-    """Toggle quota state only on a non-archived Roster Agent. Return True only on transition."""
+    """Toggle quota state only on a non-archived native Roster Agent. Return True only on transition."""
     if status not in (AgentStatus.ACTIVE, AgentStatus.DISABLED):
         raise ValueError("Quota transitions cannot archive an Agent")
     source = AgentStatus.ACTIVE if status == AgentStatus.DISABLED else AgentStatus.DISABLED
@@ -390,3 +392,52 @@ def set_agent_quota_status(
         .values(status=status, updated_at=Agent.updated_at)
     )
     return isinstance(result, CursorResult) and bool(result.rowcount)
+
+
+def load_app_retention_candidate_metadata(
+    session_factory: sessionmaker[Session],
+    *,
+    tenant_id: str,
+    app_ids: Sequence[str],
+    agent_ids: Sequence[str],
+) -> dict[tuple[str, str], AppRetentionCandidateMetadata]:
+    """Batch-load Dify display metadata for Billing-ordered App and Roster Agent candidate IDs."""
+    if not app_ids and not agent_ids:
+        return {}
+
+    metadata: dict[tuple[str, str], AppRetentionCandidateMetadata] = {}
+    with session_factory() as session:
+        if app_ids:
+            apps = session.scalars(select(App).where(_ordinary_app(tenant_id), App.id.in_(tuple(app_ids)))).all()
+            for app in apps:
+                metadata[(ResourceKind.APP.value, str(app.id))] = AppRetentionCandidateMetadata(
+                    name=app.name,
+                    mode=str(app.mode),
+                    icon_type=str(app.icon_type) if app.icon_type is not None else None,
+                    icon=app.icon,
+                    icon_background=app.icon_background,
+                    last_run_at=app.last_run_at,
+                    updated_at=app.updated_at,
+                    created_at=app.created_at,
+                )
+        if agent_ids:
+            agents = session.scalars(
+                select(Agent).where(
+                    Agent.tenant_id == tenant_id,
+                    Agent.scope == AgentScope.ROSTER,
+                    Agent.agent_kind != AgentKind.EXTERNAL_A2A,
+                    Agent.id.in_(tuple(agent_ids)),
+                )
+            ).all()
+            for agent in agents:
+                metadata[(ResourceKind.ROSTER_AGENT.value, str(agent.id))] = AppRetentionCandidateMetadata(
+                    name=agent.name,
+                    mode="agent",
+                    icon_type=str(agent.icon_type) if agent.icon_type is not None else None,
+                    icon=agent.icon,
+                    icon_background=agent.icon_background,
+                    last_run_at=agent.last_run_at,
+                    updated_at=agent.updated_at,
+                    created_at=agent.created_at,
+                )
+    return metadata

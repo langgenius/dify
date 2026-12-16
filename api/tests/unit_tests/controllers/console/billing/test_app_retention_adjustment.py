@@ -1,0 +1,451 @@
+"""Unit tests for the owner-only Console App retention adjustment HTTP controller and hydration."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from inspect import unwrap
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+from uuid import UUID
+
+import pytest
+from flask import Flask
+from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.exceptions import NotFound
+
+from controllers.console import flask_admission
+from controllers.console.billing.app_retention_adjustment import (
+    AppRetentionAdjustmentAlreadyConfirmedHTTPError,
+    AppRetentionAdjustmentApi,
+    AppRetentionAdjustmentExpiredHTTPError,
+    AppRetentionAdjustmentForbiddenHTTPError,
+    AppRetentionAdjustmentStaleHTTPError,
+    AppRetentionAdjustmentUnavailableHTTPError,
+    AppRetentionSelectionInvalidHTTPError,
+    AppRetentionSelectionLimitExceededHTTPError,
+    ConfirmAppRetentionAdjustmentApi,
+    ConfirmAppRetentionAdjustmentPayload,
+)
+from controllers.console.billing.error import BillingOperationFailedError, BillingUnavailableError
+from machinery.context import RequestContext
+from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
+from models.enums import AppStatus
+from models.model import AppMode
+from repositories.app_quota_repository import load_app_retention_candidate_metadata
+from services.app_retention_adjustment_service import (
+    AppRetentionAdjustmentFeatureDisabledError,
+    AppRetentionAdjustmentService,
+    AppRetentionAdjustmentView,
+    AppRetentionCandidateMetadata,
+    AppRetentionCandidateView,
+)
+from services.billing_client import billing
+from tests.helpers.unit.model_factories import make_app, make_tenant
+
+TENANT_ID = "11111111-1111-1111-1111-111111111111"
+ADJUSTMENT_ID = "00000000-0000-0000-0000-000000000010"
+APP_ID = "00000000-0000-0000-0000-000000000101"
+AGENT_ID = "00000000-0000-0000-0000-000000000201"
+MISSING_APP_ID = "00000000-0000-0000-0000-000000000199"
+
+
+def _sample_billing_reply(*, confirmed: bool = False) -> billing.AppRetentionAdjustmentReply:
+    return billing.AppRetentionAdjustmentReply(
+        can_confirm=not confirmed,
+        status="confirmed" if confirmed else "open",
+        adjustment_id=ADJUSTMENT_ID,
+        window_started_at=datetime(2026, 12, 3, 10, 0, 0, tzinfo=UTC),
+        deadline_at=datetime(2026, 12, 10, 10, 0, 0, tzinfo=UTC),
+        confirmed_at=datetime(2026, 12, 5, 10, 0, 0, tzinfo=UTC) if confirmed else None,
+        limit=5,
+        total_count=2,
+        active_count=1,
+        disabled_count=1,
+        selected_app_ids=[APP_ID],
+        selected_agent_ids=[],
+        candidates=[
+            billing.AppRetentionCandidate(kind="app", id=APP_ID, status="normal", enabled=True),
+            billing.AppRetentionCandidate(kind="agent", id=AGENT_ID, status="disabled", enabled=False),
+        ],
+    )
+
+
+def _sample_view(*, confirmed: bool = False) -> AppRetentionAdjustmentView:
+    return AppRetentionAdjustmentView(
+        can_confirm=not confirmed,
+        status="confirmed" if confirmed else "open",
+        adjustment_id=ADJUSTMENT_ID,
+        window_started_at=datetime(2026, 12, 3, 10, 0, 0, tzinfo=UTC),
+        deadline_at=datetime(2026, 12, 10, 10, 0, 0, tzinfo=UTC),
+        confirmed_at=datetime(2026, 12, 5, 10, 0, 0, tzinfo=UTC) if confirmed else None,
+        limit=5,
+        total_count=2,
+        active_count=1,
+        disabled_count=1,
+        selected_app_ids=(APP_ID,),
+        selected_agent_ids=(),
+        candidates=(
+            AppRetentionCandidateView(
+                kind="app",
+                id=APP_ID,
+                name="Workflow App",
+                mode="workflow",
+                icon_type="emoji",
+                icon="🤖",
+                icon_background="#FFEAD5",
+                status="normal",
+                enabled=True,
+                last_run_at=datetime(2026, 12, 2, 10, 0, 0, tzinfo=UTC),
+                updated_at=datetime(2026, 12, 1, 10, 0, 0, tzinfo=UTC),
+                created_at=datetime(2026, 11, 1, 10, 0, 0, tzinfo=UTC),
+            ),
+            AppRetentionCandidateView(
+                kind="agent",
+                id=AGENT_ID,
+                name="Roster Agent",
+                mode="agent",
+                icon_type="emoji",
+                icon="✨",
+                icon_background=None,
+                status="disabled",
+                enabled=False,
+                last_run_at=None,
+                updated_at=datetime(2026, 12, 1, 10, 0, 0, tzinfo=UTC),
+                created_at=datetime(2026, 11, 1, 10, 0, 0, tzinfo=UTC),
+            ),
+        ),
+    )
+
+
+class TestAppRetentionAdjustmentController:
+    @pytest.fixture
+    def app(self) -> Flask:
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        return app
+
+    @pytest.fixture
+    def request_context(self) -> RequestContext:
+        return RequestContext(
+            request_id="req-1",
+            trace_id="trace-1",
+            account_id="owner-1",
+            active_workspace_id=TENANT_ID,
+        )
+
+    @pytest.fixture
+    def service(self) -> MagicMock:
+        return MagicMock()
+
+    @pytest.fixture(autouse=True)
+    def mock_application_services(self, service: MagicMock) -> Iterator[None]:
+        with patch(
+            "controllers.console.billing.app_retention_adjustment.application_services",
+            return_value=SimpleNamespace(app_retention_adjustment=service),
+        ):
+            yield
+
+    def test_get_returns_serialized_adjustment_and_preset_ordered_candidates(
+        self,
+        app: Flask,
+        request_context: RequestContext,
+        service: MagicMock,
+    ) -> None:
+        service.get_adjustment.return_value = _sample_view()
+        resource = AppRetentionAdjustmentApi()
+        method = unwrap(resource.get)
+
+        with app.test_request_context("/billing/app-retention-adjustment"):
+            result = method(resource, request_context)
+
+        service.get_adjustment.assert_called_once_with(request_context)
+        assert result["can_confirm"] is True
+        assert result["status"] == "open"
+        assert result["adjustment_id"] == ADJUSTMENT_ID
+        assert result["deadline_at"] == "2026-12-10T10:00:00Z"
+        assert result["selected_app_ids"] == [APP_ID]
+        assert result["selected_agent_ids"] == []
+        assert len(result["candidates"]) == 2
+        assert result["candidates"][0]["kind"] == "app"
+        assert result["candidates"][0]["name"] == "Workflow App"
+        assert result["candidates"][0]["status"] == "normal"
+        assert result["candidates"][0]["enabled"] is True
+        assert result["candidates"][1]["kind"] == "agent"
+        assert result["candidates"][1]["name"] == "Roster Agent"
+        assert result["candidates"][1]["status"] == "disabled"
+        assert result["candidates"][1]["enabled"] is False
+
+    def test_get_maps_forbidden_and_not_found(
+        self,
+        app: Flask,
+        request_context: RequestContext,
+        service: MagicMock,
+    ) -> None:
+        resource = AppRetentionAdjustmentApi()
+        method = unwrap(resource.get)
+
+        service.get_adjustment.side_effect = billing.BillingAppRetentionAdjustmentUpstreamError(
+            "forbidden", status_code=403, reason="APP_RETENTION_ADJUSTMENT_FORBIDDEN"
+        )
+        with app.test_request_context("/billing/app-retention-adjustment"):
+            with pytest.raises(AppRetentionAdjustmentForbiddenHTTPError):
+                method(resource, request_context)
+
+        service.get_adjustment.side_effect = AppRetentionAdjustmentFeatureDisabledError()
+        with app.test_request_context("/billing/app-retention-adjustment"):
+            with pytest.raises(NotFound):
+                method(resource, request_context)
+
+    def test_post_confirm_forwards_uuids_and_returns_confirmed_view(
+        self,
+        app: Flask,
+        request_context: RequestContext,
+        service: MagicMock,
+    ) -> None:
+        service.confirm_adjustment.return_value = _sample_view(confirmed=True)
+        resource = ConfirmAppRetentionAdjustmentApi()
+        method = unwrap(resource.post)
+        payload = ConfirmAppRetentionAdjustmentPayload(
+            adjustment_id=UUID(ADJUSTMENT_ID),
+            app_ids=[UUID(APP_ID)],
+            agent_ids=[UUID(AGENT_ID)],
+        )
+
+        with app.test_request_context("/billing/app-retention-adjustment/confirm", method="POST"):
+            result = method(resource, payload, request_context)
+
+        service.confirm_adjustment.assert_called_once_with(
+            request_context,
+            adjustment_id=ADJUSTMENT_ID,
+            app_ids=[APP_ID],
+            agent_ids=[AGENT_ID],
+        )
+        assert result["can_confirm"] is False
+        assert result["status"] == "confirmed"
+        assert result["confirmed_at"] == "2026-12-05T10:00:00Z"
+
+    @pytest.mark.parametrize(
+        ("upstream_error", "http_error"),
+        [
+            (AppRetentionAdjustmentFeatureDisabledError(), NotFound),
+            (
+                billing.BillingAppRetentionAdjustmentUpstreamError(
+                    "forbidden", status_code=403, reason="APP_RETENTION_ADJUSTMENT_FORBIDDEN"
+                ),
+                AppRetentionAdjustmentForbiddenHTTPError,
+            ),
+            (
+                billing.BillingAppRetentionAdjustmentUpstreamError(
+                    "stale", status_code=409, reason="APP_RETENTION_ADJUSTMENT_STALE"
+                ),
+                AppRetentionAdjustmentStaleHTTPError,
+            ),
+            (
+                billing.BillingAppRetentionAdjustmentUpstreamError(
+                    "confirmed", status_code=409, reason="APP_RETENTION_ADJUSTMENT_ALREADY_CONFIRMED"
+                ),
+                AppRetentionAdjustmentAlreadyConfirmedHTTPError,
+            ),
+            (
+                billing.BillingAppRetentionAdjustmentUpstreamError(
+                    "expired", status_code=409, reason="APP_RETENTION_ADJUSTMENT_EXPIRED"
+                ),
+                AppRetentionAdjustmentExpiredHTTPError,
+            ),
+            (
+                billing.BillingAppRetentionAdjustmentUpstreamError(
+                    "unavailable", status_code=409, reason="APP_RETENTION_ADJUSTMENT_UNAVAILABLE"
+                ),
+                AppRetentionAdjustmentUnavailableHTTPError,
+            ),
+            (
+                billing.BillingAppRetentionAdjustmentUpstreamError(
+                    "invalid", status_code=422, reason="APP_RETENTION_SELECTION_INVALID"
+                ),
+                AppRetentionSelectionInvalidHTTPError,
+            ),
+            (
+                billing.BillingAppRetentionAdjustmentUpstreamError(
+                    "limit", status_code=422, reason="APP_RETENTION_SELECTION_LIMIT_EXCEEDED"
+                ),
+                AppRetentionSelectionLimitExceededHTTPError,
+            ),
+            (billing.BillingAppRetentionAdjustmentUpstreamUnavailableError(), BillingUnavailableError),
+            (billing.BillingAppRetentionAdjustmentUpstreamInvalidResponseError(), BillingOperationFailedError),
+        ],
+    )
+    def test_post_confirm_maps_billing_errors_to_stable_http_errors(
+        self,
+        app: Flask,
+        request_context: RequestContext,
+        service: MagicMock,
+        upstream_error: Exception,
+        http_error: type[Exception],
+    ) -> None:
+        service.confirm_adjustment.side_effect = upstream_error
+        resource = ConfirmAppRetentionAdjustmentApi()
+        method = unwrap(resource.post)
+        payload = ConfirmAppRetentionAdjustmentPayload(
+            adjustment_id=UUID(ADJUSTMENT_ID),
+            app_ids=[UUID(APP_ID)],
+            agent_ids=[],
+        )
+
+        with app.test_request_context("/billing/app-retention-adjustment/confirm", method="POST"):
+            with pytest.raises(http_error):
+                method(resource, payload, request_context)
+
+
+def test_app_retention_adjustment_service_hydrates_in_billing_order_and_invalidates_cache() -> None:
+    reply = billing.AppRetentionAdjustmentReply(
+        can_confirm=True,
+        status="open",
+        adjustment_id=ADJUSTMENT_ID,
+        window_started_at=datetime(2026, 12, 3, 10, 0, 0, tzinfo=UTC),
+        deadline_at=datetime(2026, 12, 10, 10, 0, 0, tzinfo=UTC),
+        confirmed_at=None,
+        limit=5,
+        total_count=3,
+        active_count=2,
+        disabled_count=1,
+        selected_app_ids=[APP_ID],
+        selected_agent_ids=[AGENT_ID],
+        candidates=[
+            billing.AppRetentionCandidate(kind="agent", id=AGENT_ID, status="active", enabled=True),
+            billing.AppRetentionCandidate(kind="app", id=MISSING_APP_ID, status="disabled", enabled=False),
+            billing.AppRetentionCandidate(kind="app", id=APP_ID, status="normal", enabled=True),
+        ],
+    )
+    get_gateway = MagicMock(return_value=reply)
+    confirm_gateway = MagicMock(return_value=_sample_billing_reply(confirmed=True))
+    invalidate = MagicMock()
+    now = datetime(2026, 12, 1, 10, 0, 0, tzinfo=UTC)
+    metadata_loader = MagicMock(
+        return_value={
+            ("app", APP_ID): AppRetentionCandidateMetadata(
+                name="Workflow App",
+                mode="workflow",
+                icon_type="emoji",
+                icon="🤖",
+                icon_background="#FFEAD5",
+                last_run_at=now,
+                updated_at=now,
+                created_at=now,
+            ),
+            ("agent", AGENT_ID): AppRetentionCandidateMetadata(
+                name="Roster Agent",
+                mode="agent",
+                icon_type="emoji",
+                icon="✨",
+                icon_background=None,
+                last_run_at=None,
+                updated_at=now,
+                created_at=now,
+            ),
+        }
+    )
+    context = RequestContext(request_id="req-1", trace_id=None, account_id="owner-1", active_workspace_id=TENANT_ID)
+
+    disabled = AppRetentionAdjustmentService(
+        is_enabled=lambda: False,
+        get_adjustment=get_gateway,
+        confirm_adjustment=confirm_gateway,
+        load_candidate_metadata=metadata_loader,
+        invalidate_billing_cache=invalidate,
+    )
+    with pytest.raises(AppRetentionAdjustmentFeatureDisabledError):
+        disabled.get_adjustment(context)
+    with pytest.raises(AppRetentionAdjustmentFeatureDisabledError):
+        disabled.confirm_adjustment(context, adjustment_id=ADJUSTMENT_ID, app_ids=[APP_ID], agent_ids=[])
+
+    enabled = AppRetentionAdjustmentService(
+        is_enabled=lambda: True,
+        get_adjustment=get_gateway,
+        confirm_adjustment=confirm_gateway,
+        load_candidate_metadata=metadata_loader,
+        invalidate_billing_cache=invalidate,
+    )
+    view = enabled.get_adjustment(context)
+    get_gateway.assert_called_once_with(TENANT_ID, "owner-1")
+    # Preserves Billing's order (agent first, app second) and drops concurrently deleted items.
+    assert [(c.kind, c.id, c.name, c.status, c.enabled) for c in view.candidates] == [
+        ("agent", AGENT_ID, "Roster Agent", "active", True),
+        ("app", APP_ID, "Workflow App", "normal", True),
+    ]
+
+    confirmed_view = enabled.confirm_adjustment(context, adjustment_id=ADJUSTMENT_ID, app_ids=[APP_ID], agent_ids=[])
+    confirm_gateway.assert_called_once_with(
+        tenant_id=TENANT_ID,
+        account_id="owner-1",
+        adjustment_id=ADJUSTMENT_ID,
+        app_ids=[APP_ID],
+        agent_ids=[],
+    )
+    invalidate.assert_called_once_with(TENANT_ID)
+    assert confirmed_view.status == "confirmed"
+    assert [c.id for c in confirmed_view.candidates] == [APP_ID, AGENT_ID]
+
+
+def test_load_app_retention_candidate_metadata_batches_apps_and_native_agents(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(make_tenant(tenant_id=TENANT_ID, name="Workspace"))
+        session.add(
+            make_app(
+                app_id=APP_ID,
+                tenant_id=TENANT_ID,
+                name="Workflow App",
+                mode=AppMode.WORKFLOW,
+                status=AppStatus.NORMAL,
+            )
+        )
+        session.add(
+            Agent(
+                id=AGENT_ID,
+                tenant_id=TENANT_ID,
+                name="Roster Agent",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.ROSTER,
+                agent_kind=AgentKind.DIFY_AGENT,
+                status=AgentStatus.DISABLED,
+            )
+        )
+
+    loaded = load_app_retention_candidate_metadata(
+        sqlite_session_factory,
+        tenant_id=TENANT_ID,
+        app_ids=[APP_ID, MISSING_APP_ID],
+        agent_ids=[AGENT_ID],
+    )
+    assert set(loaded.keys()) == {("app", APP_ID), ("agent", AGENT_ID)}
+    assert loaded[("app", APP_ID)].name == "Workflow App"
+    assert loaded[("app", APP_ID)].mode == "workflow"
+    assert loaded[("agent", AGENT_ID)].name == "Roster Agent"
+    assert loaded[("agent", AGENT_ID)].mode == "agent"
+
+
+def test_non_cloud_edition_returns_404_before_role_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    called = False
+
+    monkeypatch.setattr(flask_admission, "setup_required", lambda fn: fn)
+    monkeypatch.setattr(flask_admission, "login_required", lambda fn: fn)
+    monkeypatch.setattr(flask_admission, "account_initialization_required", lambda fn: fn)
+
+    @flask_admission.console_account_admission(
+        require_feature=lambda: False,
+        allowed_roles=frozenset(),
+    )
+    def gated(_self: object, _context: RequestContext) -> dict[str, bool]:
+        nonlocal called
+        called = True
+        return {"ok": True}
+
+    with app.test_request_context("/billing/app-retention-adjustment"):
+        with pytest.raises(NotFound):
+            gated(object())
+
+    assert called is False

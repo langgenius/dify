@@ -104,6 +104,7 @@ from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfi
 from repositories.app.workflow_comment_repository import WorkflowCommentRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
+from repositories.app_quota_repository import load_app_retention_candidate_metadata
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from repositories.app_statistic_query_repository import AppStatisticQueryRepository
 from repositories.conversation.message_file_preview_repository import MessageFilePreviewQueryRepository
@@ -186,6 +187,8 @@ from services.app_generate_service import AppGenerateService
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
 from services.app_preview_details_service import AppPreviewDetails
 from services.app_preview_query_service import AppPreviewQueryService
+from services.app_quota_service import AppQuotaService
+from services.app_retention_adjustment_service import AppRetentionAdjustmentService
 from services.app_scoped_end_user_query_service import AppScopedEndUserQueryService
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.app_site_service import AppSiteService
@@ -466,6 +469,7 @@ class ApplicationServices:
     app_statistics: AppStatisticQuery
     app_tracing_configs: AppTracingConfigService
     agent_tracing_configs: AgentTracingConfigService
+    app_retention_adjustment: AppRetentionAdjustmentService
     billing_portal: BillingPortalService
     compliance_downloads: ComplianceDownloadService
     conversation_names: ConversationNameService
@@ -1112,6 +1116,18 @@ def build_application_services(
             owners=agent_app_repository,
             settings=apps.console,
             configs=tracing_configs,
+        ),
+        app_retention_adjustment=AppRetentionAdjustmentService(
+            is_enabled=FeatureService.has_app_subscription_limits,
+            get_adjustment=BillingService.get_app_retention_adjustment,
+            confirm_adjustment=BillingService.confirm_app_retention_adjustment,
+            load_candidate_metadata=lambda *, tenant_id, app_ids, agent_ids: load_app_retention_candidate_metadata(
+                database_client,
+                tenant_id=tenant_id,
+                app_ids=app_ids,
+                agent_ids=agent_ids,
+            ),
+            invalidate_billing_cache=AppQuotaService.invalidate_billing_cache,
         ),
         billing_portal=BillingPortalService(
             accounts=accounts,

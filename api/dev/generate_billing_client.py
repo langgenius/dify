@@ -92,6 +92,8 @@ ALLOWED_OPERATIONS: dict[Service, tuple[AllowedOperation, ...]] = {
         AllowedOperation("POST", "/v1/education", "BILLING"),
         AllowedOperation("GET", "/v1/education/autocomplete", "BILLING"),
         AllowedOperation("POST", "/v1/compliance/download", "BILLING"),
+        AllowedOperation("GET", "/v1/app-retention-adjustment", "BILLING"),
+        AllowedOperation("POST", "/v1/app-retention-adjustment/confirm", "BILLING"),
         AllowedOperation("GET", "/v1/quota/info", "BILLING_QUOTA"),
         AllowedOperation("POST", "/v1/quota/reserve", "BILLING_QUOTA"),
         AllowedOperation("POST", "/v1/quota/commit", "BILLING_QUOTA"),
