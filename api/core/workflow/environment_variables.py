@@ -9,6 +9,7 @@ from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from factories import variable_factory
 from graphon.variables import FloatVariable, IntegerVariable, SecretVariable, StringVariable, VariableBase
 from graphon.variables.exc import VariableError
+from graphon.variables.types import SegmentType
 
 _environment_variables_adapter = TypeAdapter(dict[str, dict[str, object]])
 
@@ -17,6 +18,26 @@ class _TokenDecryptor(Protocol):
     def __call__(self, *, tenant_id: str, token: str) -> str:
         """Return plaintext for a token owned by the tenant or raise on failure."""
         ...
+
+
+def secret_environment_variable_names(serialized_variables: str | None) -> frozenset[str]:
+    """Return the names of environment variables stored as secrets without decrypting them.
+
+    Preconditions: ``serialized_variables`` is the persisted environment-variable mapping,
+    or None for a workflow without variables.
+    Postconditions: returns the stored names whose mapping declares the secret value type;
+    malformed serialized data yields an empty set and no ciphertext is decrypted.
+    """
+    try:
+        variables = _environment_variables_adapter.validate_json(serialized_variables or "{}")
+    except ValidationError:
+        return frozenset()
+    names: set[str] = set()
+    for key, mapping in variables.items():
+        name = mapping.get("name") or key
+        if mapping.get("value_type") == SegmentType.SECRET.value and isinstance(name, str):
+            names.add(name)
+    return frozenset(names)
 
 
 def load_environment_variables(

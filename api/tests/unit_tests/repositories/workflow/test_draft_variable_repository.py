@@ -631,6 +631,38 @@ def test_environment_variables_are_listed_in_the_inspector_shape(database: _Data
     assert (variable.edited, variable.visible, variable.editable) == (False, True, True)
 
 
+def test_legacy_secret_environment_variable_draft_values_are_masked_on_read(database: _Database) -> None:
+    from core.workflow.variable_prefixes import ENVIRONMENT_VARIABLE_NODE_ID
+
+    workflow = make_workflow(tenant_id=SCOPE.workspace_id, app_id=SCOPE.owner_id, graph=_GRAPH)
+    workflow.set_environment_variables(
+        [
+            variable_factory.build_environment_variable_from_mapping(
+                {"id": "environment-1", "name": "api_key", "value_type": "secret", "value": "hunter2"}
+            ),
+            variable_factory.build_environment_variable_from_mapping(
+                {"id": "environment-2", "name": "region", "value_type": "string", "value": "eu"}
+            ),
+        ],
+        encrypt_secret=lambda token: f"ciphertext:{token}",
+    )
+    with database.session_factory.begin() as session:
+        session.add(workflow)
+    secret_id = database.add_node_variable(
+        StringSegment(value="hunter2"), name="api_key", node_id=ENVIRONMENT_VARIABLE_NODE_ID, editable=False
+    )
+    region_id = database.add_node_variable(
+        StringSegment(value="eu"), name="region", node_id=ENVIRONMENT_VARIABLE_NODE_ID, editable=False
+    )
+
+    listed = {item.name: item for item in database.store.list_node(SCOPE, ENVIRONMENT_VARIABLE_NODE_ID)}
+    assert listed["api_key"].value == encrypter.full_mask_token()
+    assert listed["region"].value == "eu"
+
+    assert database.store.get(SCOPE, secret_id).value == encrypter.full_mask_token()
+    assert database.store.get(SCOPE, region_id).value == "eu"
+
+
 def test_secret_environment_variables_are_masked_without_decrypting_ciphertext(
     database: _Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:

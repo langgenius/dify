@@ -19,6 +19,7 @@ from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from core.app.workflow.layers.observability import ObservabilityLayer
 from core.credit_usage import CreditUsageAppType
+from core.helper import encrypter
 from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_factory import (
@@ -63,6 +64,7 @@ from graphon.nodes.base.node import Node
 from graphon.nodes.container_effects import ContainerAwaitRequest
 from graphon.runtime import ReadOnlyRuntimeStateWrapper, RuntimeState, VariablePool
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_into_variable_pool
+from graphon.variables import SecretVariable
 from libs.workflow_template_values import template_value_selectors
 from models.agent_config_entities import AgentSoulConfig
 from models.workflow import Workflow
@@ -280,7 +282,9 @@ class WorkflowEntry:
         Postconditions: Load draft values and explicit inputs before constructing
         the node. Built-in Agent V2 accepts earlier selector keys and shares one
         debug input per selector across task, routes and value-bearing manual
-        knowledge filters. Unresolved inputs fail before node construction.
+        knowledge filters. Unresolved inputs fail before node construction. For a
+        Start node, secret environment variables are replaced by the fixed mask in
+        the pool before the node flattens it, so its outputs never expose plaintext.
         :param workflow: Workflow instance
         :param node_id: node id
         :param user_id: user id
@@ -294,6 +298,17 @@ class WorkflowEntry:
         node_type = node_config_data.type
         if node_type in {BuiltinNodeTypes.LOOP, BuiltinNodeTypes.ITERATION}:
             raise ValueError("Loop and Iteration nodes must use their engine-backed debug endpoints")
+
+        # A Start node flattens the whole variable pool into its outputs, which the
+        # debugger persists, returns and traces. Mask secret environment variables
+        # before that so single-step debugging never carries their plaintext.
+        if node_type == BuiltinNodeTypes.START:
+            for variable in workflow.environment_variables:
+                if isinstance(variable, SecretVariable):
+                    variable_pool.add(
+                        [ENVIRONMENT_VARIABLE_NODE_ID, variable.name],
+                        variable.model_copy(update={"value": encrypter.full_mask_token()}),
+                    )
         node_version = str(node_config_data.version)
         node_cls = resolve_workflow_node_class(
             node_type=node_type,

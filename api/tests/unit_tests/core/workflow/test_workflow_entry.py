@@ -17,6 +17,7 @@ from configs import dify_config
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.credit_usage import CreditUsageAppType
+from core.helper import encrypter
 from core.helper.code_executor.code_executor import CodeLanguage
 from core.repositories.human_input_repository import (
     HumanInputFormRepository,
@@ -93,6 +94,11 @@ from tests.unit_tests.core.workflow.test_workflow_tool_container_handler import 
 from tests.workflow_test_utils import build_test_graph_init_params
 
 """Unit coverage for Dify's in-memory ResponseStreamFilter boundary behavior."""
+
+
+def _decrypt_test_secret(*, tenant_id: str, token: str) -> str:
+    del tenant_id
+    return token.removeprefix("ciphertext:")
 
 
 @pytest.fixture(params=["agent"])
@@ -341,6 +347,73 @@ def test_single_step_agent_legacy_input_overrides_saved_draft(
     )
 
     assert pool.flatten()[f"{producer}.context_json"] == value
+
+
+def test_single_step_start_node_masks_secret_environment_variable_outputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(encrypter, "decrypt_token", _decrypt_test_secret)
+    workflow = make_workflow(
+        graph={
+            "nodes": [{"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}],
+            "edges": [],
+        }
+    )
+    workflow.set_environment_variables(
+        [
+            SecretVariable(id="env-secret", name="API_KEY", value="plain-secret-value"),
+            StringVariable(id="env-string", name="REGION", value="eu"),
+        ],
+        encrypt_secret=lambda token: f"ciphertext:{token}",
+    )
+    pool = VariablePool.from_bootstrap(environment_variables=workflow.environment_variables)
+
+    node, generator = WorkflowEntry.single_step_run(
+        workflow=workflow,
+        node_id="start",
+        user_id="user",
+        user_inputs={},
+        variable_pool=pool,
+        knowledge_retrieval=make_knowledge_retriever(),
+        execution_driver=None,
+    )
+    events = list(generator)
+
+    outputs = next(event for event in events if isinstance(event, NodeRunSucceededEvent)).node_run_result.outputs
+    assert outputs["env.API_KEY"] == encrypter.full_mask_token()
+    assert outputs["env.REGION"] == "eu"
+    assert "plain-secret-value" not in json.dumps(outputs)
+
+
+def test_single_step_non_start_node_keeps_secret_environment_variable_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(encrypter, "decrypt_token", _decrypt_test_secret)
+    workflow = make_workflow(
+        graph={
+            "nodes": [{"id": "answer", "data": {"type": "answer", "title": "Answer", "answer": "ok"}}],
+            "edges": [],
+        }
+    )
+    workflow.set_environment_variables(
+        [SecretVariable(id="env-secret", name="API_KEY", value="plain-secret-value")],
+        encrypt_secret=lambda token: f"ciphertext:{token}",
+    )
+    pool = VariablePool.from_bootstrap(environment_variables=workflow.environment_variables)
+
+    WorkflowEntry.single_step_run(
+        workflow=workflow,
+        node_id="answer",
+        user_id="user",
+        user_inputs={},
+        variable_pool=pool,
+        knowledge_retrieval=make_knowledge_retriever(),
+        execution_driver=None,
+    )
+
+    secret = pool.get([ENVIRONMENT_VARIABLE_NODE_ID, "API_KEY"])
+    assert secret is not None
+    assert secret.value == "plain-secret-value"
 
 
 def test_response_stream_excludes_frame_variable_values() -> None:

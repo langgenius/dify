@@ -20,6 +20,7 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from sqlalchemy.sql.elements import ClauseElement
 from typing_extensions import TypedDict
 
+from core.helper import encrypter
 from core.repositories.celery_workflow_node_execution_repository import CeleryWorkflowNodeExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.human_input_adapter import (
@@ -64,7 +65,7 @@ from graphon.nodes.http_request import HTTP_REQUEST_CONFIG_FILTER_KEY, HttpReque
 from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
-from graphon.variables import ObjectSegment, SecretSegment, StringVariable
+from graphon.variables import ObjectSegment, SecretSegment, SecretVariable, StringSegment, StringVariable
 from graphon.variables.input_entities import VariableEntityType
 from libs.datetime_utils import naive_utc_now
 from models import Account as _workflow_human_input_delivery_Account
@@ -4096,6 +4097,65 @@ class TestWorkflowServiceCases:
             assert execution.outputs_dict == {"output": masked_group if grouped else credential.log}
             assert credential.value not in json.dumps(execution.outputs_dict)
             assert trace.call_args.kwargs["outputs"] == execution.outputs_dict
+
+        def test_start_node_single_step_masks_secret_environment_variables(
+            self,
+            service: WorkflowService,
+            sqlite_engine: _workflow_service_Engine,
+            sqlite_session: Session,
+            monkeypatch: pytest.MonkeyPatch,
+        ) -> None:
+            def decrypt_test_secret(*, tenant_id: str, token: str) -> str:
+                del tenant_id
+                return token.removeprefix("ciphertext:")
+
+            monkeypatch.setattr(encrypter, "decrypt_token", decrypt_test_secret)
+            app = make_app(mode=AppMode.WORKFLOW)
+            account = make_account()
+            workflow = make_workflow(
+                graph={
+                    "nodes": [{"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}],
+                    "edges": [],
+                }
+            )
+            workflow.set_environment_variables(
+                [
+                    SecretVariable(id="env-secret", name="API_KEY", value="plain-secret-value"),
+                    StringVariable(id="env-string", name="REGION", value="eu"),
+                ],
+                encrypt_secret=lambda token: f"ciphertext:{token}",
+            )
+
+            with (
+                patch("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine)),
+                patch("services.workflow_service.enqueue_draft_node_execution_trace") as trace,
+            ):
+                execution = service.run_draft_workflow_node(
+                    app_model=app,
+                    draft_workflow=workflow,
+                    node_id="start",
+                    user_inputs={},
+                    account=account,
+                    knowledge_retrieval=make_knowledge_retriever(),
+                )
+
+            assert execution.outputs_dict is not None
+            assert execution.outputs_dict["env.API_KEY"] == encrypter.full_mask_token()
+            assert execution.outputs_dict["env.REGION"] == "eu"
+            assert "plain-secret-value" not in json.dumps(execution.outputs_dict)
+            assert trace.call_args.kwargs["outputs"] == execution.outputs_dict
+
+            sqlite_session.expire_all()
+            stored = sqlite_session.scalars(
+                select(WorkflowDraftVariable).where(WorkflowDraftVariable.node_id == "env")
+            ).all()
+            stored_by_name = {variable.name: variable for variable in stored}
+            api_key = stored_by_name["API_KEY"].get_value(session=sqlite_session)
+            assert isinstance(api_key, StringSegment)
+            assert api_key.value == encrypter.full_mask_token()
+            region = stored_by_name["REGION"].get_value(session=sqlite_session)
+            assert isinstance(region, StringSegment)
+            assert region.value == "eu"
 
         @pytest.mark.parametrize(
             "repository_type",

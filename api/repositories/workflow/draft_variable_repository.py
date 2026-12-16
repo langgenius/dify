@@ -14,8 +14,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.file_access import FileAccessControllerProtocol
 from core.helper import encrypter
-from core.workflow.environment_variables import load_environment_variables
+from core.workflow.environment_variables import load_environment_variables, secret_environment_variable_names
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable, environment_variable_value_type
+from core.workflow.variable_prefixes import ENVIRONMENT_VARIABLE_NODE_ID
 from domain.workflow.draft_variables import DraftVariableGroup
 from enums import WorkflowKind
 from extensions.ext_storage import Storage
@@ -108,7 +109,7 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
     @override
     def get(self, scope: DraftVariableScope, variable_id: str) -> DraftVariableDetail:
         with self._session_factory() as session:
-            return _detail(_require(session, scope, variable_id), session)
+            return _detail_for_scope(_require(session, scope, variable_id), session, scope)
 
     @override
     def update(self, scope: DraftVariableScope, variable_id: str, patch: DraftVariablePatch) -> DraftVariableDetail:
@@ -133,7 +134,7 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
             variable.last_edited_at = naive_utc_now()
             session.flush()
             _lock_introduced_upload_files(session, scope.workspace_id, variable, previous)
-            return _detail(variable, session)
+            return _detail_for_scope(variable, session, scope)
 
     @override
     def reset(self, scope: DraftVariableScope, variable_id: str, *, workflow_id: str) -> DraftVariableDetail | None:
@@ -156,7 +157,7 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
             else:
                 session.flush()
                 _lock_introduced_upload_files(session, scope.workspace_id, variable, previous)
-                detail = _detail(variable, session)
+                detail = _detail_for_scope(variable, session, scope)
         self._remove_stored_files(removed_files)
         return detail
 
@@ -362,13 +363,42 @@ def _environment_value_type(variable: VariableBase, *, stored_number_types: bool
 
 
 def _list_node(session: Session, scope: DraftVariableScope, node_id: str) -> tuple[DraftVariableDetail, ...]:
+    secret_env_names = (
+        _secret_environment_variable_names(session, scope) if node_id == ENVIRONMENT_VARIABLE_NODE_ID else frozenset()
+    )
     variables = session.scalars(
         select(WorkflowDraftVariable)
         .options(orm.selectinload(WorkflowDraftVariable.variable_file))
         .where(*_scope_criteria(scope), WorkflowDraftVariable.node_id == node_id)
         .order_by(WorkflowDraftVariable.created_at.desc())
     ).all()
-    return tuple(_detail(variable, session) for variable in variables)
+    return tuple(_detail(variable, session, secret_env_names=secret_env_names) for variable in variables)
+
+
+def _secret_environment_variable_names(session: Session, scope: DraftVariableScope) -> frozenset[str]:
+    """Names of the owner's secret environment variables, read without decrypting them."""
+    serialized = session.scalar(
+        select(Workflow._environment_variables)
+        .where(
+            Workflow.tenant_id == scope.workspace_id,
+            Workflow.app_id == scope.owner_id,
+            Workflow.version == Workflow.VERSION_DRAFT,
+        )
+        .limit(1)
+    )
+    return secret_environment_variable_names(serialized)
+
+
+def _detail_for_scope(
+    variable: WorkflowDraftVariable, session: Session, scope: DraftVariableScope
+) -> DraftVariableDetail:
+    """Detail of a scoped variable, masking values of the draft's secret environment variables."""
+    secret_env_names = (
+        _secret_environment_variable_names(session, scope)
+        if variable.node_id == ENVIRONMENT_VARIABLE_NODE_ID
+        else frozenset()
+    )
+    return _detail(variable, session, secret_env_names=secret_env_names)
 
 
 def _require(
@@ -462,8 +492,18 @@ def _summary(variable: WorkflowDraftVariable) -> DraftVariableSummary:
     )
 
 
-def _detail(variable: WorkflowDraftVariable, session: Session) -> DraftVariableDetail:
+def _detail(
+    variable: WorkflowDraftVariable,
+    session: Session,
+    *,
+    secret_env_names: frozenset[str] = frozenset(),
+) -> DraftVariableDetail:
     summary = _summary(variable)
+    value = _decoded_value(variable, session)
+    full_content = _offloaded_content(variable)
+    if variable.node_id == ENVIRONMENT_VARIABLE_NODE_ID and variable.name in secret_env_names:
+        value = encrypter.full_mask_token()
+        full_content = None
     return DraftVariableDetail(
         id=summary.id,
         type=summary.type,
@@ -474,8 +514,8 @@ def _detail(variable: WorkflowDraftVariable, session: Session) -> DraftVariableD
         edited=summary.edited,
         visible=summary.visible,
         is_truncated=summary.is_truncated,
-        value=_decoded_value(variable, session),
-        full_content=_offloaded_content(variable),
+        value=value,
+        full_content=full_content,
     )
 
 
