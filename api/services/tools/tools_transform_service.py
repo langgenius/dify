@@ -29,6 +29,7 @@ from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.utils.encryption import create_provider_encrypter, create_tool_provider_encrypter
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from core.tools.workflow_as_tool.tool import WorkflowTool
+from enums import AppStatus
 from extensions.ext_database import db
 from models.tools import ApiToolProvider, BuiltinToolProvider, MCPToolProvider, WorkflowToolProvider
 
@@ -222,6 +223,7 @@ class ToolTransformService:
         provider_controller: WorkflowToolProviderController,
         labels: list[str] | None = None,
         workflow_app_id: str | None = None,
+        workflow_app_status: AppStatus | None = None,
     ):
         """
         convert provider controller to user provider
@@ -242,6 +244,7 @@ class ToolTransformService:
             tools=[],
             labels=labels or [],
             workflow_app_id=workflow_app_id,
+            workflow_app_status=workflow_app_status,
         )
 
     @staticmethod

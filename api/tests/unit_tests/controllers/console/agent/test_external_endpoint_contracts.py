@@ -41,6 +41,7 @@ from controllers.console.agent.external_observability import (
     ExternalAgentTraceDeliveryRetryApi,
     ExternalAgentTracingConfigApi,
 )
+from enums import AppStatus
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
@@ -227,6 +228,7 @@ def test_reference_http_contract_returns_latest_app_icons_and_refreshable_image_
         "app_id": app_id,
         "name": "Test App",
         "mode": "workflow",
+        "status": "normal",
         "node_ids": ["node-1", "node-2"],
         "icon_type": "emoji",
         "icon": "🔎",
@@ -245,6 +247,102 @@ def test_reference_http_contract_returns_latest_app_icons_and_refreshable_image_
     assert isinstance(row["icon_url"], str)
     assert file_id in row["icon_url"]
     assert client.get(path).get_json()["apps"][0]["icon_url"] != row["icon_url"]
+
+
+def test_reference_http_contract_includes_disabled_apps_with_status_and_reference_count(
+    endpoint_domain: EndpointDomain,
+) -> None:
+    """Disabled referencing apps stay visible in references and reference_count with status='disabled'."""
+    app, context, agent_id, _, sessions = endpoint_domain
+    normal_app_id, normal_workflow_id = str(uuid4()), str(uuid4())
+    disabled_app_id, disabled_workflow_id = str(uuid4()), str(uuid4())
+    with sessions.begin() as session:
+        session.add_all(
+            [
+                make_app(
+                    app_id=normal_app_id,
+                    tenant_id=context.active_workspace_id,
+                    name="Normal Workflow",
+                    mode=AppMode.WORKFLOW,
+                    status=AppStatus.NORMAL,
+                ),
+                make_app(
+                    app_id=disabled_app_id,
+                    tenant_id=context.active_workspace_id,
+                    name="Disabled Workflow",
+                    mode=AppMode.WORKFLOW,
+                    status=AppStatus.DISABLED,
+                ),
+                Workflow(
+                    id=normal_workflow_id,
+                    tenant_id=context.active_workspace_id,
+                    app_id=normal_app_id,
+                    type=WorkflowType.WORKFLOW,
+                    version=Workflow.VERSION_DRAFT,
+                    graph="{}",
+                    _features="{}",
+                    created_by=context.account_id,
+                ),
+                Workflow(
+                    id=disabled_workflow_id,
+                    tenant_id=context.active_workspace_id,
+                    app_id=disabled_app_id,
+                    type=WorkflowType.WORKFLOW,
+                    version=Workflow.VERSION_DRAFT,
+                    graph="{}",
+                    _features="{}",
+                    created_by=context.account_id,
+                ),
+                WorkflowAgentNodeBinding(
+                    tenant_id=context.active_workspace_id,
+                    app_id=normal_app_id,
+                    workflow_id=normal_workflow_id,
+                    workflow_version=Workflow.VERSION_DRAFT,
+                    node_id="node-normal",
+                    agent_id=agent_id,
+                    binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                    node_job_config=WorkflowNodeJobConfig(),
+                ),
+                WorkflowAgentNodeBinding(
+                    tenant_id=context.active_workspace_id,
+                    app_id=disabled_app_id,
+                    workflow_id=disabled_workflow_id,
+                    workflow_version=Workflow.VERSION_DRAFT,
+                    node_id="node-disabled",
+                    agent_id=agent_id,
+                    binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                    node_job_config=WorkflowNodeJobConfig(),
+                ),
+            ]
+        )
+
+    references_handler = inspect.unwrap(vars(ExternalAgentReferencesApi)["get"])
+    list_handler = inspect.unwrap(vars(ExternalAgentsApi)["get"])
+    assert isinstance(references_handler, AdmittedHandler)
+    assert isinstance(list_handler, AdmittedHandler)
+
+    def references_get(agent_id: UUID) -> dict[str, object]:
+        return wire(references_handler(ExternalAgentReferencesApi(), context, agent_id=agent_id))
+
+    def list_get() -> dict[str, object]:
+        return wire(list_handler(ExternalAgentsApi(), context))
+
+    app.add_url_rule("/external-agents/<uuid:agent_id>/references", view_func=references_get)
+    app.add_url_rule("/external-agents", view_func=list_get)
+    client = app.test_client()
+
+    refs_resp = client.get(f"/external-agents/{agent_id}/references")
+    assert refs_resp.status_code == 200
+    assert {item["app_id"]: item["status"] for item in refs_resp.get_json()["apps"]} == {
+        normal_app_id: "normal",
+        disabled_app_id: "disabled",
+    }
+
+    list_resp = client.get("/external-agents")
+    assert list_resp.status_code == 200
+    [listed_agent] = list_resp.get_json()["items"]
+    assert listed_agent["id"] == agent_id
+    assert listed_agent["reference_count"] == 2
 
 
 def test_external_list_http_preserves_repeated_uuid_tags_and_current_labels(endpoint_domain: EndpointDomain) -> None:

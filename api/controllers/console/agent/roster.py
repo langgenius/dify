@@ -13,6 +13,7 @@ from controllers.common.rbac import AgentId, RBACCheck, Workspace
 from controllers.common.schema import (
     query_params_from_model,
     query_params_from_request,
+    register_enum_models,
     register_response_schema_models,
     register_schema_models,
 )
@@ -35,9 +36,6 @@ from controllers.console.app.app import (
     AppPagination as GenericAppPagination,
 )
 from controllers.console.app.app import (
-    AppPartial as GenericAppPartial,
-)
-from controllers.console.app.app import (
     UpdateAppPayload as GenericUpdateAppPayload,
 )
 from controllers.console.app.response import app_detail_response
@@ -49,7 +47,7 @@ from controllers.console.wraps import (
     rbac_permission_required,
     validate_request,
 )
-from enums import IconType
+from enums import AppStatus, IconType
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.agent_fields import (
@@ -67,6 +65,7 @@ from fields.agent_fields import (
     AgentStatisticSummaryEnvelopeResponse,
 )
 from fields.api_key_fields import ApiKeyItem, ApiKeyList
+from fields.app_fields import AppPartialBase
 from fields.base import ResponseModel
 from fields.log_export_fields import MAX_LOG_FILTER_IDS
 from libs.external_api import error_responses
@@ -181,6 +180,7 @@ class AgentAppCopyPayload(BaseModel):
 class AgentAppPublishedReferenceResponse(BaseModel):
     app_id: str
     app_name: str
+    app_status: AppStatus
     app_icon_type: str | None = None
     app_icon: str | None = None
     app_icon_background: str | None = None
@@ -312,7 +312,7 @@ class AgentLogIdentitySearchResponse(ResponseModel):
     data: list[AgentLogIdentityOptionResponse]
 
 
-class AgentAppPartial(GenericAppPartial):
+class AgentAppPartial(AppPartialBase):
     permission_keys: list[str]
     app_id: str | None = None
     backing_app_id: str | None = None
@@ -374,6 +374,7 @@ class AgentAppPagination(GenericAppPagination):
     )
 
 
+register_enum_models(console_ns, AppStatus)
 register_schema_models(
     console_ns,
     AgentAppCreatePayload,
@@ -444,6 +445,7 @@ def _agent_app_list_response(page: AgentAppListPage) -> dict[str, object]:
     }
     for item, record in zip(payload["data"], page.data, strict=True):
         item.pop("bound_agent_id", None)
+        item.pop("status", None)
         if record.agent_id:
             item.update(
                 app_id=record.app.id,
@@ -459,7 +461,14 @@ def _agent_app_list_response(page: AgentAppListPage) -> dict[str, object]:
                 published_references=[
                     {
                         key: reference[key]
-                        for key in ("app_id", "app_name", "app_icon_type", "app_icon", "app_icon_background")
+                        for key in (
+                            "app_id",
+                            "app_name",
+                            "app_status",
+                            "app_icon_type",
+                            "app_icon",
+                            "app_icon_background",
+                        )
                     }
                     for reference in record.published_references
                 ],

@@ -8,7 +8,12 @@ from pydantic import BaseModel, Field, TypeAdapter, computed_field, field_valida
 from pydantic_core import PydanticCustomError
 
 from controllers.common.fields import SimpleResultMessageResponse
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.schema import (
+    query_params_from_model,
+    register_enum_models,
+    register_response_schema_models,
+    register_schema_models,
+)
 from controllers.console import console_ns
 from controllers.console.explore.error import (
     InstalledAppInvalidCursorError,
@@ -25,6 +30,7 @@ from graphon.file import helpers as file_helpers
 from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
 from machinery.context import RequestContext
+from models.enums import AppStatus
 from models.model import AppMode, IconType
 from services.entities.app_list_entities import AppListSortBy
 from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
@@ -124,6 +130,7 @@ class InstalledAppInfoResponse(ResponseModel):
     name: str
     description: str
     mode: AppMode
+    status: AppStatus
     icon_type: IconType | None
     icon: str | None
     icon_background: str | None
@@ -165,6 +172,7 @@ def _installed_app_response_data(
     )
 
 
+register_enum_models(console_ns, AppStatus)
 register_schema_models(
     console_ns,
     InstalledAppUpdatePayload,

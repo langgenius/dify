@@ -906,6 +906,7 @@ class TestAppResponseModelsCases:
 
         assert serialized["description"] == "Prompt snippet"
         assert serialized["mode"] == "chat"
+        assert serialized["status"] == "normal"
         assert serialized["icon_url"] == "signed:icon-key"
         assert serialized["created_at"] == int(app_obj.created_at.timestamp())
         assert serialized["updated_at"] == int(app_obj.updated_at.timestamp())
@@ -1042,7 +1043,9 @@ class TestAppResponseModelsCases:
         assert serialized["has_more"] is True
         assert len(serialized["data"]) == 2
         assert serialized["data"][0]["icon_url"] == "signed:first-icon"
+        assert serialized["data"][0]["status"] == "normal"
         assert serialized["data"][1]["icon_url"] is None
+        assert serialized["data"][1]["status"] == "normal"
 
     @staticmethod
     @pytest.mark.parametrize(

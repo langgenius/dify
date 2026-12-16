@@ -14,7 +14,12 @@ from configs import dify_config
 from controllers.common.errors import InvalidArgumentError, NotFoundError
 from controllers.common.fields import ApiBaseUrlResponse, SimpleResultResponse, UsageCheckResponse
 from controllers.common.rbac import DatasetId, RBACCheck, Workspace, enforce_rbac_checks
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.schema import (
+    query_params_from_model,
+    register_enum_models,
+    register_response_schema_models,
+    register_schema_models,
+)
 from controllers.console import console_ns
 from controllers.console.apikey import API_KEY_DELETE_ROLES, api_key_create_errors, api_key_errors
 from controllers.console.app.error import ProviderNotInitializeError
@@ -36,6 +41,7 @@ from controllers.console.wraps import (
 from core.entities.knowledge_entities import IndexingEstimate
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.rag.index_processor.constant.query_type import QueryType
+from enums import AppStatus
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from fields.api_key_fields import ApiKeyItem, ApiKeyList, build_masked_api_key_list
@@ -359,6 +365,7 @@ class RelatedAppResponse(ResponseModel):
     name: str
     description: str
     mode: AppMode = Field(validation_alias="mode_compatible_with_agent")
+    status: AppStatus
     icon_type: IconType | None
     icon: str | None
     icon_background: str | None
@@ -398,6 +405,7 @@ class AutoDisableLogsResponse(ResponseModel):
     count: int
 
 
+register_enum_models(console_ns, AppStatus)
 register_schema_models(
     console_ns,
     DatasetCreatePayload,

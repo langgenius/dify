@@ -38,6 +38,7 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig
+from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, IconType, UploadFile
 from models.provider import TenantDefaultModel
 from models.workflow import Workflow, WorkflowType
@@ -511,13 +512,21 @@ def test_get_recent_apps_uses_one_tenant_scoped_projection_query(sqlite_session:
     sqlite_session.add(account)
     sqlite_session.flush()
 
-    def create_app(*, name: str, tenant_id: str, updated_at: datetime, mode: AppMode = AppMode.CHAT) -> App:
+    def create_app(
+        *,
+        name: str,
+        tenant_id: str,
+        updated_at: datetime,
+        mode: AppMode = AppMode.CHAT,
+        status: AppStatus = AppStatus.NORMAL,
+    ) -> App:
         app = App(
             id=str(uuid4()),
             tenant_id=tenant_id,
             name=name,
             description="",
             mode=mode,
+            status=status,
             icon_type=IconType.EMOJI,
             icon="🚀",
             icon_background="#FFFFFF",
@@ -531,7 +540,12 @@ def test_get_recent_apps_uses_one_tenant_scoped_projection_query(sqlite_session:
         app.updated_at = updated_at
         return app
 
-    newest = create_app(name="Newest", tenant_id=tenant_id, updated_at=datetime(2026, 7, 3))
+    newest = create_app(
+        name="Newest",
+        tenant_id=tenant_id,
+        updated_at=datetime(2026, 7, 3),
+        status=AppStatus.DISABLED,
+    )
     legacy_agent = AppModelConfig(
         app_id=newest.id,
         agent_mode='{"enabled": true, "strategy": "react"}',
@@ -542,6 +556,7 @@ def test_get_recent_apps_uses_one_tenant_scoped_projection_query(sqlite_session:
         tenant_id=tenant_id,
         updated_at=datetime(2026, 7, 2),
         mode=AppMode.WORKFLOW,
+        status=AppStatus.NORMAL,
     )
     second.icon_type = None
     second.icon = None
@@ -589,9 +604,11 @@ def test_get_recent_apps_uses_one_tenant_scoped_projection_query(sqlite_session:
     finally:
         event.remove(bind, "before_cursor_execute", record_sql)
 
-    assert [(app.name, app.mode, app.icon_type, app.author_name, app.maintainer) for app in recent_apps] == [
-        ("Newest", AppMode.CHAT, IconType.EMOJI, "Recent Apps Author", account.id),
-        ("Second", AppMode.WORKFLOW, None, None, None),
+    assert [
+        (app.name, app.mode, app.status, app.icon_type, app.author_name, app.maintainer) for app in recent_apps
+    ] == [
+        ("Newest", AppMode.CHAT, AppStatus.DISABLED, IconType.EMOJI, "Recent Apps Author", account.id),
+        ("Second", AppMode.WORKFLOW, AppStatus.NORMAL, None, None, None),
     ]
     select_statements = [statement for statement in statements if statement.lstrip().upper().startswith("SELECT")]
     assert len(select_statements) == 1

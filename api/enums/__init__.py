@@ -40,6 +40,13 @@ class DeploymentEdition(StrEnum):
     CLOUD = "CLOUD"
 
 
+class AppStatus(StrEnum):
+    """App Status Enum"""
+
+    NORMAL = "normal"
+    DISABLED = "disabled"
+
+
 class IconType(StrEnum):
     """Supported App and Site icon representations."""
 

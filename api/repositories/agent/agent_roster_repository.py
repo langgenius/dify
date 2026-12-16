@@ -143,6 +143,7 @@ def load_published_references_by_agent_id(
                 app_icon=reference.app.icon,
                 app_icon_background=reference.app.icon_background,
                 app_mode=str(reference.app.mode),
+                app_status=reference.app.status,
                 app_updated_at=to_timestamp(reference.app.updated_at),
                 workflow_id=reference.workflow_id,
                 workflow_version=reference.workflow_version,

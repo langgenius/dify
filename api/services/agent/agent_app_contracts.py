@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import TypedDict
 
+from enums import AppStatus
 from services.entities.app_entities import AgentAppPublicationCounts, AppRecord
 
 
@@ -15,6 +16,7 @@ class AgentReferencingWorkflow(TypedDict):
     app_icon: str | None
     app_icon_background: str | None
     app_mode: str
+    app_status: AppStatus
     app_updated_at: int | None
     workflow_id: str
     workflow_version: str
