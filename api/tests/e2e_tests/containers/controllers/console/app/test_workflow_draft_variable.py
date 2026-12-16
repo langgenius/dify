@@ -6,9 +6,11 @@ from flask.testing import FlaskClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.helper import encrypter
 from core.workflow.variable_prefixes import CONVERSATION_VARIABLE_NODE_ID, ENVIRONMENT_VARIABLE_NODE_ID
 from factories.variable_factory import segment_to_variable
-from graphon.variables.segments import StringSegment
+from graphon.variables import VariableBase
+from graphon.variables.segments import SecretSegment, StringSegment
 from models import Workflow
 from models.model import AppMode
 from models.workflow import WorkflowDraftVariable
@@ -25,8 +27,8 @@ def _create_draft_workflow(
     tenant_id: str,
     account_id: str,
     *,
-    environment_variables: list | None = None,
-    conversation_variables: list | None = None,
+    environment_variables: list[VariableBase] | None = None,
+    conversation_variables: list[VariableBase] | None = None,
 ) -> Workflow:
     workflow = Workflow.new(
         tenant_id=tenant_id,
@@ -84,16 +86,17 @@ def _create_system_variable(
     return variable
 
 
-def _build_environment_variable(name: str, value: str):
+def _build_environment_variable(name: str, value: str, *, secret: bool = False) -> VariableBase:
+    segment = SecretSegment(value=value) if secret else StringSegment(value=value)
     return segment_to_variable(
-        segment=StringSegment(value=value),
+        segment=segment,
         selector=[ENVIRONMENT_VARIABLE_NODE_ID, name],
         name=name,
         description=f"Environment variable {name}",
     )
 
 
-def _build_conversation_variable(name: str, value: str):
+def _build_conversation_variable(name: str, value: str) -> VariableBase:
     return segment_to_variable(
         segment=StringSegment(value=value),
         selector=[CONVERSATION_VARIABLE_NODE_ID, name],
@@ -405,7 +408,10 @@ def test_environment_variable_collection_get(
         app.id,
         tenant.id,
         account.id,
-        environment_variables=[_build_environment_variable("api_key", "secret-value")],
+        environment_variables=[
+            _build_environment_variable("region", "eu"),
+            _build_environment_variable("api_key", "secret-value", secret=True),
+        ],
     )
 
     response = test_client_with_containers.get(
@@ -416,5 +422,7 @@ def test_environment_variable_collection_get(
     assert response.status_code == 200
     payload = response.get_json()
     assert payload is not None
-    assert payload["items"][0]["name"] == "api_key"
-    assert payload["items"][0]["value"] == "secret-value"
+    assert [(item["name"], item["value_type"], item["value"]) for item in payload["items"]] == [
+        ("region", "string", "eu"),
+        ("api_key", "secret", encrypter.full_mask_token()),
+    ]
