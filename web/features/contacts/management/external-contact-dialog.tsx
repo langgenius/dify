@@ -229,7 +229,7 @@ function ExternalContactForm({
           )}
           {(uploadedAvatar || avatarError) && (
             <Button
-              size="small"
+              size="sm"
               disabled={busy}
               onClick={() => {
                 setUploadedAvatar(undefined)

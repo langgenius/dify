@@ -9,12 +9,15 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { PROMPT_EDITOR_INSERT_QUICKLY } from '@/app/components/base/prompt-editor/plugins/update-block'
 import { TextLink } from '@/app/components/base/text-link'
-import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
+import {
+  editorCollaborationEnabledAtom,
+  editorResourceKindAtom,
+} from '@/app/components/workflow/editor-resource/state'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor/editor-support-vars'
 import ToggleExpandBtn from '@/app/components/workflow/nodes/_base/components/toggle-expand-btn'
 import useToggleExpend from '@/app/components/workflow/nodes/_base/hooks/use-toggle-expend'
@@ -110,6 +113,8 @@ const Editor = ({
 }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const { eventEmitter } = useEventEmitterContextContext()
+  const titleId = useId()
+  const registerPromptFlush = useStore((s) => s.registerPromptFlush)
   const controlPromptEditorRerenderKey = useStore((s) => s.controlPromptEditorRerenderKey)
 
   const isShowHistory = !isChatModel && isChatApp
@@ -136,6 +141,7 @@ const Editor = ({
 
   const getVarType = useWorkflowVariableType()
   const resourceKind = useAtomValue(editorResourceKindAtom)
+  const collaborationEnabled = useAtomValue(editorCollaborationEnabledAtom)
   const setShowInputFieldPanel = useStore((s) => s.setShowInputFieldPanel)
 
   return (
@@ -163,6 +169,7 @@ const Editor = ({
           <div className={cn('flex items-center justify-between ps-3 pe-2 pt-1', headerClassName)}>
             <div className="flex gap-2">
               <div
+                id={titleId}
                 className={cn(
                   'text-xs/4 font-semibold text-text-secondary uppercase',
                   titleClassName,
@@ -322,6 +329,7 @@ const Editor = ({
               >
                 <PromptEditor
                   key={controlPromptEditorRerenderKey}
+                  aria-labelledby={titleId}
                   placeholder={placeholder}
                   placeholderClassName={placeholderClassName}
                   instanceId={instanceId}
@@ -329,6 +337,8 @@ const Editor = ({
                   className={cn('min-h-14', inputClassName)}
                   style={isExpand ? { height: editorExpandHeight - 5 } : {}}
                   value={value}
+                  batchChanges={collaborationEnabled}
+                  registerPromptFlush={registerPromptFlush}
                   contextBlock={{
                     show: justVar ? false : isShowContext,
                     selectable: !hasSetBlockStatus?.context,

@@ -11,6 +11,7 @@ import { useStore as useReactFlowStore } from 'reactflow'
 import ReasoningPanel from '@/app/components/base/chat/chat/answer/reasoning-panel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ResizeHandle from '@/app/components/base/resize-handle'
+import { TestRunGuidanceCard } from '@/app/components/evaluation/test-run-guidance-card'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { ENABLE_HITL_IM } from '@/config'
@@ -23,6 +24,7 @@ import TracingPanel from '../run/tracing-panel'
 import { useStore } from '../store/workflow'
 import { WorkflowRunningStatus } from '../types'
 import { formatWorkflowRunIdentifier } from '../utils/common'
+import { isTriggerWorkflow } from '../utils/workflow-entry'
 import HumanInputFilledFormList from './human-input-filled-form-list'
 import HumanInputFormList from './human-input-form-list'
 import InputsPanel from './inputs-panel'
@@ -30,7 +32,9 @@ import { getPreviewPanelMaxWidth } from './panel-width'
 import TestConnections, { TestConnectionSetup } from './test-connections'
 import { useTestConnections } from './test-connections/use-test-connections'
 
-type WorkflowPreviewProps = Pick<ResultPanelProps, 'renderFailureActions'>
+type WorkflowPreviewProps = Pick<ResultPanelProps, 'renderFailureActions'> & {
+  evaluationHref?: string
+}
 type WorkflowRunningData = Shape['workflowRunningData']
 
 function resolveAutoTabForRunningData(workflowRunningData: WorkflowRunningData) {
@@ -46,7 +50,7 @@ function resolveAutoTabForRunningData(workflowRunningData: WorkflowRunningData) 
   return undefined
 }
 
-const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
+const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPreviewProps) => {
   const { t } = useTranslation(['common', 'runLog', 'workflow'])
   const panelId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
@@ -63,6 +67,12 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
   const panelWidth = useStore((s) => s.previewPanelWidth)
   const setPreviewPanelWidth = useStore((s) => s.setPreviewPanelWidth)
   const hasSelectedNode = useReactFlowStore((s) => s.getNodes().some((node) => node.data.selected))
+  const isTriggerMode = useReactFlowStore((s) => isTriggerWorkflow(s.getNodes()))
+  // Evaluation rejects trigger-started workflows, so do not send them there.
+  const evaluationGuidanceHref =
+    !isTriggerMode && workflowRunningData?.result.status === WorkflowRunningStatus.Succeeded
+      ? evaluationHref
+      : undefined
   const maxPanelWidth = getPreviewPanelMaxWidth(workflowCanvasWidth, hasSelectedNode)
   const showDebugAndPreviewPanel = useStore((s) => s.showDebugAndPreviewPanel)
   const humanInputFormDataList = useStore((s) => s.workflowRunningData?.humanInputFormDataList)
@@ -145,7 +155,7 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
   )
 
   const handleOpenTracingTab = useCallback(() => {
-    switchTab('TRACING')
+    setCurrentTab('TRACING')
   }, [])
 
   return (
@@ -326,6 +336,9 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
                     <div>{t(($) => $['operation.copy'], { ns: 'common' })}</div>
                   </Button>
                 )}
+              {evaluationGuidanceHref && (
+                <TestRunGuidanceCard href={evaluationGuidanceHref} className="mx-4 mt-2 mb-4" />
+              )}
             </div>
           )}
           {currentTab === 'DETAIL' && (
@@ -356,6 +369,11 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
               onOpenTracingTab={handleOpenTracingTab}
               renderFailureActions={renderFailureActions}
             />
+          )}
+          {currentTab === 'DETAIL' && evaluationGuidanceHref && (
+            <div className="px-4 pb-4">
+              <TestRunGuidanceCard href={evaluationGuidanceHref} />
+            </div>
           )}
           {currentTab === 'DETAIL' && !workflowRunningData?.result && (
             <div className="flex h-full items-center justify-center bg-components-panel-bg">

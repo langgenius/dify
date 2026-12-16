@@ -38,6 +38,7 @@ from pydantic_ai.messages import (
     ToolCallPart,
     ToolReturnPart,
 )
+from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
 from clients.agent_backend import (
@@ -731,13 +732,17 @@ def test_extract_variable_selector_to_variable_mapping_uses_frontend_agent_task_
         node_data={
             "agent_task": (
                 "Review {{#previous-node.report#}}, ignore {{#sys.query#}}, "
-                "ignore [§node_output:legacy-node.output:LEGACY§], then use {{#previous-node.report#}} again."
+                "ignore {{#env.token#}} {{#conversation.state#}} {{#rag.result#}} {{#current.value#}} "
+                "{{#last_run.value#}} {{#error_message.text#}} {{#$output.text#}} "
+                "ignore [§node_output:legacy-node.output:LEGACY§], then use {{#previous-node.report#}} again "
+                "and {{#other-node.report#}}."
             )
         },
     )
 
     assert mapping == {
-        "agent-node.previous-node.report": ["previous-node", "report"],
+        "agent-node.#previous-node.report#": ["previous-node", "report"],
+        "agent-node.#other-node.report#": ["other-node", "report"],
     }
 
 
@@ -825,8 +830,9 @@ def test_agent_node_structured_output_type_failure_stops_the_node():
 @pytest.mark.parametrize(("first_used", "skip_middle"), [(2, False), (3, False), (2, True)])
 @pytest.mark.parametrize("final_status", ["succeeded", "failed", "cancelled"])
 def test_output_retry_continues_latest_snapshot_and_cumulative_limit(
-    first_used: int, skip_middle: bool, final_status: str
+    first_used: int, skip_middle: bool, final_status: str, mocker: MockerFixture
 ) -> None:
+    """Retries reuse the last snapshot and quota, and only the first request is serialized for node inputs."""
     identity = '["builtin","search","search"]'
     digest = tool_call_digest(identity)
 
@@ -893,10 +899,13 @@ def test_output_retry_continues_latest_snapshot_and_cumulative_limit(
             }
         ],
     )
+    serialize = mocker.spy(CreateRunRequest, "model_dump")
     terminal = list(node._run())[-1]
     assert isinstance(terminal, StreamCompletedEvent)
     result = terminal.node_run_result
     assert len(client.requests) == retry_count + 1
+    serialize.assert_called_once()
+    assert serialize.call_args.args[0] is client.requests[0]
     assert client.requests[0].session_snapshot == initial_snapshot
     assert "initial_tool_call_limits" not in client.requests[0].model_dump(mode="json")
     for attempt, request in enumerate(client.requests[1:], start=1):
@@ -2063,13 +2072,14 @@ def test_agent_node_rejects_invalid_route_selection_without_custom_outputs(outpu
 @pytest.mark.parametrize(
     ("enabled", "count", "expected"),
     [
-        (False, 2, {}),
+        (False, 2, {"agent-node.#previous.report#": ["previous", "report"]}),
         (
             True,
             2,
             {
-                "agent-node.previous.report": ["previous", "report"],
-                "agent-node.env.threshold": ["env", "threshold"],
+                "agent-node.#previous.report#": ["previous", "report"],
+                "agent-node.#env.threshold#": ["env", "threshold"],
+                "agent-node.#sys.query#": ["sys", "query"],
             },
         ),
     ],
@@ -2079,10 +2089,14 @@ def test_agent_route_conditions_load_variables_only_when_routing_is_enabled(enab
         graph_config={},
         node_id="agent-node",
         node_data={
+            "agent_task": "{{#previous.report#}}",
             "agent_output_routes": {
                 "enabled": enabled,
-                "routes": [{"id": str(i), "name": "{{#previous.report#}} {{#env.threshold#}}"} for i in range(count)],
-            }
+                "routes": [
+                    {"id": str(i), "name": "{{#previous.report#}} {{#env.threshold#}} {{#sys.query#}} {{# space.x #}}"}
+                    for i in range(count)
+                ],
+            },
         },
     )
     assert mapping == expected

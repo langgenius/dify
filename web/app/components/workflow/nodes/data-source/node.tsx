@@ -16,7 +16,7 @@ const Node = ({ data }: NodeProps<DataSourceNodeType>) => {
     <div className="relative mb-1 px-3 py-1">
       <div className="pointer-events-auto absolute inset-e-3 -top-8 z-40">
         <InstallPluginButton
-          size="small"
+          size="sm"
           extraIdentifiers={[data.plugin_id, data.provider_name].filter(Boolean)}
           className="font-medium! text-text-accent!"
           uniqueIdentifier={uniqueIdentifier}

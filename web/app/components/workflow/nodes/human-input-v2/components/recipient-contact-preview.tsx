@@ -38,7 +38,7 @@ export function RecipientContactPreview({
 
   return (
     <Popover>
-      <PopoverTrigger render={children} openOnHover delay={300} closeDelay={150} />
+      <PopoverTrigger render={children} openOnHover />
       {contact && (
         <PopoverContent
           finalFocus={returnFocus}
@@ -121,7 +121,7 @@ export function RecipientContactPreview({
                 </div>
                 {onReplace && (
                   <PopoverClose
-                    render={<Button size="small" className="self-start" />}
+                    render={<Button size="sm" className="self-start" />}
                     onClick={onReplace}
                   >
                     {t(($) => $['nodes.humanInputV2.recipients.useThisInstead'], {

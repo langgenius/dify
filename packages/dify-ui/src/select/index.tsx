@@ -90,13 +90,13 @@ const selectTriggerVariants = cva(
     variants: {
       size: {
         // The text sits 4px further in than the icon: 8px around the control, 4px more for text.
-        small: 'h-6 gap-px rounded-md py-1 ps-2 pe-1 system-xs-regular',
-        medium: 'h-8 gap-0.5 rounded-lg py-2 ps-3 pe-2 system-sm-regular',
-        large: 'h-9 gap-0.5 rounded-[10px] py-2 ps-4 pe-3 system-md-regular',
+        sm: 'h-6 gap-px rounded-md py-1 ps-2 pe-1 system-xs-regular',
+        md: 'h-8 gap-0.5 rounded-lg py-2 ps-3 pe-2 system-sm-regular',
+        lg: 'h-9 gap-0.5 rounded-[10px] py-2 ps-4 pe-3 system-md-regular',
       },
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
@@ -105,7 +105,7 @@ type SelectSize = NonNullable<NonNullableVariantProps<typeof selectTriggerVarian
 type SelectTriggerProps = BaseSelect.Trigger.Props & {
   /**
    * The height, padding, and type scale of the trigger.
-   * @default 'medium'
+   * @default 'md'
    */
   size?: SelectSize
 }

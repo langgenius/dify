@@ -11,7 +11,7 @@ type Props = {
 
 const AddButton = ({ className, text, onClick }: Props) => {
   return (
-    <Button className={cn('w-full', className)} variant="tertiary" size="medium" onClick={onClick}>
+    <Button className={cn('w-full', className)} variant="tertiary" size="md" onClick={onClick}>
       <span aria-hidden="true" className="i-ri-add-line size-3.5" />
       <div>{text}</div>
     </Button>

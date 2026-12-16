@@ -10,7 +10,7 @@ const AutomaticBtn = ({ onClick }: IAutomaticBtnProps) => {
   const { t } = useTranslation(['appDebug'])
 
   return (
-    <Button variant="secondary-accent" size="small" onClick={onClick}>
+    <Button variant="secondary-accent" size="sm" onClick={onClick}>
       <span aria-hidden="true" className="i-ri-sparkling-fill size-3.5" />
       <span>{t(($) => $['operation.automatic'], { ns: 'appDebug' })}</span>
     </Button>

@@ -483,6 +483,8 @@ export const stylingContractRules = {
             'font-size',
             'font-weight',
             'leading',
+            'outline-offset-0',
+            'outline-state-accent-solid',
             'focus-visible:outline-2',
             'focus-visible:outline-offset-0',
             'focus-visible:outline-solid',

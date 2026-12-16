@@ -36,7 +36,9 @@ export default function TokenTime({
             dateTime={value}
             aria-label={timestamp.toLocaleString(i18n.language)}
             className={
-              soon ? 'text-text-warning focus-visible:outline-2' : 'focus-visible:outline-2'
+              soon
+                ? 'text-text-warning outline-offset-0 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid'
+                : 'outline-offset-0 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid'
             }
           />
         }

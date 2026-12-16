@@ -113,7 +113,7 @@ function UnauthorizedCredentialStatus({
       <Button
         {...triggerProps}
         variant="secondary"
-        size="small"
+        size="sm"
         className={cn('shrink-0', open && 'bg-components-button-secondary-bg-hover')}
       >
         {t(($) => $.notAuthorized, { ns: 'tools' })}
@@ -159,7 +159,7 @@ function UninstalledPluginStatus({
   if (installInfo) {
     return (
       <InstallPluginButton
-        size="small"
+        size="sm"
         uniqueIdentifier={installInfo}
         extraIdentifiers={extraIdentifiers}
         onSuccess={onInstall}

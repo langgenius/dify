@@ -65,7 +65,7 @@ export default function PickerList({
           </p>
           <Button
             variant="ghost-accent"
-            size="small"
+            size="sm"
             loading={query.isFetching}
             onClick={() => {
               void query.refetch({ cancelRefetch: false }).catch(noop)

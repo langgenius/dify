@@ -19,6 +19,7 @@ from services.oauth_device_contracts import (
     ApprovalInProgressError,
     ApprovalOutcomeUnknownError,
     ApprovalSessionConsumedError,
+    ApprovalSupersededError,
     ApprovalTransitionConfirmation,
     AuthorizationPendingError,
     DeviceApprovalContext,
@@ -129,6 +130,8 @@ class OAuthDeviceTokenIssuer(Protocol):
 
     def rollback_token(self, token: IssuedOAuthToken) -> bool: ...
 
+    def token_is_live(self, *, token_id: str, token: str) -> bool: ...
+
 
 class OAuthDeviceSessionRepository(Protocol):
     def list_account_sessions(
@@ -146,6 +149,8 @@ class OAuthDeviceTokenPersistence(Protocol):
     def rotate_token(self, token: OAuthDeviceTokenWrite) -> OAuthDeviceTokenRotation: ...
 
     def rollback_rotation(self, rotation: OAuthDeviceTokenRotation) -> bool: ...
+
+    def is_live(self, *, token_id: str, token_hash: str) -> bool: ...
 
 
 class OAuthDeviceTokenTTLPolicy(Protocol):
@@ -252,6 +257,12 @@ class OAuthDeviceApplicationService:
             raise ExpiredTokenError
         if state.status is DeviceFlowStatus.PENDING:
             raise AuthorizationPendingError
+        # The token is minted at approval, so a later approval for the same device may already have
+        # replaced it. Checked before the approval is consumed, so a failed check leaves it for the
+        # retry; a replacement landing after the check is handled by the client saving in poll order.
+        if self._approval_superseded(state):
+            self._store.consume_on_poll(device_code)
+            raise ApprovalSupersededError
 
         terminal = self._store.consume_on_poll(device_code)
         if terminal is None:
@@ -266,6 +277,12 @@ class OAuthDeviceApplicationService:
 
         self._audit_cross_ip_if_needed(state, poll_ip)
         return poll_payload
+
+    def _approval_superseded(self, state: DeviceFlowStateView) -> bool:
+        payload = state.poll_payload
+        if payload is None or "token" not in payload:
+            return False
+        return not self._tokens.token_is_live(token_id=payload["token_id"], token=payload["token"])
 
     def lookup(self, *, user_code: str) -> DeviceLookup:
         found = self._store.load_by_user_code(user_code.strip().upper())

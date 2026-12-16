@@ -75,7 +75,7 @@ export default function PreferencePage() {
           }}
         >
           <SelectLabel>{t(($) => $['theme.label'], { ns: 'common' })}</SelectLabel>
-          <SelectTrigger size="medium">
+          <SelectTrigger size="md">
             <SelectValue<ThemePreference> />
             <SelectIcon />
           </SelectTrigger>
@@ -100,7 +100,7 @@ export default function PreferencePage() {
           }}
         >
           <SelectLabel>{t(($) => $['language.displayLanguage'], { ns: 'common' })}</SelectLabel>
-          <SelectTrigger size="medium">
+          <SelectTrigger size="md">
             <SelectValue<Locale>
               placeholder={t(($) => $['placeholder.select'], { ns: 'common' })}
             />

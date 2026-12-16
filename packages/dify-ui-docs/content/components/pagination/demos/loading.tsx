@@ -24,7 +24,7 @@ export function PaginationLoadingDemo() {
 
   return (
     <div className="flex w-full flex-col items-center gap-4">
-      <Button size="small" variant="secondary" onClick={() => setLoading((current) => !current)}>
+      <Button size="sm" variant="secondary" onClick={() => setLoading((current) => !current)}>
         {loading ? 'Show loaded bar' : 'Show skeleton'}
       </Button>
       {loading ? (
