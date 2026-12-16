@@ -23,6 +23,8 @@ from core.helper.provider_encryption import ProviderConfigEncrypter
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.exc import PluginDaemonNotFoundError, PluginNotFoundError
 from core.tools.__base.tool_runtime import ToolRuntime
+from core.tools.builtin_tool.provider import BuiltinToolProviderController
+from core.tools.builtin_tool.providers.code.code import CodeToolProvider
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
     ToolEntity,
@@ -185,7 +187,7 @@ def _setup_list_providers_from_api_mocks(
     monkeypatch,
     *,
     tool_database: _ToolDatabase,
-    hardcoded_controller: SimpleNamespace,
+    hardcoded_controller: BuiltinToolProviderController,
     plugin_controller: PluginToolProviderController,
     api_controller: SimpleNamespace,
     workflow_controller: SimpleNamespace,
@@ -207,7 +209,7 @@ def _setup_list_providers_from_api_mocks(
     monkeypatch.setattr(
         ToolManager,
         "list_default_builtin_providers",
-        Mock(return_value=[SimpleNamespace(provider="hardcoded")]),
+        Mock(return_value=[SimpleNamespace(provider="code")]),
     )
     monkeypatch.setattr("core.tools.tool_manager.is_filtered", lambda *args, **kwargs: False)
     monkeypatch.setattr(
@@ -1156,7 +1158,7 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
 ):
     tenant_id = "00000000-0000-0000-0000-000000000001"
-    hardcoded_controller = SimpleNamespace(entity=SimpleNamespace(identity=SimpleNamespace(name="hardcoded")))
+    hardcoded_controller = CodeToolProvider()
     plugin_controller = _plugin_controller()
 
     api_db_provider_good = _api_provider(
@@ -1205,7 +1207,7 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
     providers = ToolManager.list_providers_from_api(user_id="user-1", tenant_id=tenant_id, typ="")
 
     names = {provider.name for provider in providers}
-    assert {"hardcoded", "plugin-provider", "api-provider", "workflow-provider", "mcp-provider"} <= names
+    assert {"code", "plugin-provider", "api-provider", "workflow-provider", "mcp-provider"} <= names
 
 
 @pytest.mark.usefixtures("unbound_session_factory")
