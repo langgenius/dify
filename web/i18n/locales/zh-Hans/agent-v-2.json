@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "有未发布的更改",
   "agentDetail.configure.publishBar.upToDate": "已是最新",
   "agentDetail.configure.publishBar.versionHistory": "打开版本历史",
+  "agentDetail.configure.publishError.notConfigured": "不在「调用 Agent」列表中",
+  "agentDetail.configure.publishError.title": "无法发布",
   "agentDetail.configure.publishImpact.affectedWorkflows": "受影响的工作流",
   "agentDetail.configure.publishImpact.cancel": "取消",
   "agentDetail.configure.publishImpact.descriptionPrefix": "该 Agent 被",

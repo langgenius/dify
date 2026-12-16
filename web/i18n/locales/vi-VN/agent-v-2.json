@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "Thay đổi chưa xuất bản",
   "agentDetail.configure.publishBar.upToDate": "Đã cập nhật",
   "agentDetail.configure.publishBar.versionHistory": "Mở lịch sử phiên bản",
+  "agentDetail.configure.publishError.notConfigured": "Không có trong mục “Gọi tác nhân”",
+  "agentDetail.configure.publishError.title": "Không thể xuất bản",
   "agentDetail.configure.publishImpact.affectedWorkflows": "Quy trình làm việc bị ảnh hưởng",
   "agentDetail.configure.publishImpact.cancel": "Hủy",
   "agentDetail.configure.publishImpact.descriptionPrefix": "Tác nhân này được sử dụng trong",

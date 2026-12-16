@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "Yayınlanmamış değişiklikler",
   "agentDetail.configure.publishBar.upToDate": "Güncel",
   "agentDetail.configure.publishBar.versionHistory": "Sürüm geçmişini aç",
+  "agentDetail.configure.publishError.notConfigured": "“Ajanları çağır” bölümünde yok",
+  "agentDetail.configure.publishError.title": "Yayınlanamıyor",
   "agentDetail.configure.publishImpact.affectedWorkflows": "Etkilenen İş Akışları",
   "agentDetail.configure.publishImpact.cancel": "İptal",
   "agentDetail.configure.publishImpact.descriptionPrefix": "Bu ajan",

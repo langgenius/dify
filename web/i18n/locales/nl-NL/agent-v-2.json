@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "Niet-gepubliceerde wijzigingen",
   "agentDetail.configure.publishBar.upToDate": "Up-to-date",
   "agentDetail.configure.publishBar.versionHistory": "Versiegeschiedenis openen",
+  "agentDetail.configure.publishError.notConfigured": "Niet in ‘Agents aanroepen’",
+  "agentDetail.configure.publishError.title": "Publiceren niet mogelijk",
   "agentDetail.configure.publishImpact.affectedWorkflows": "Beïnvloede workflows",
   "agentDetail.configure.publishImpact.cancel": "Annuleren",
   "agentDetail.configure.publishImpact.descriptionPrefix": "Deze agent wordt gebruikt in",

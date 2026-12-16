@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "अप्रकाशित परिवर्तन",
   "agentDetail.configure.publishBar.upToDate": "अद्यतित",
   "agentDetail.configure.publishBar.versionHistory": "संस्करण इतिहास खोलें",
+  "agentDetail.configure.publishError.notConfigured": "“एजेंट कॉल करें” सेक्शन में नहीं है",
+  "agentDetail.configure.publishError.title": "प्रकाशित नहीं किया जा सकता",
   "agentDetail.configure.publishImpact.affectedWorkflows": "प्रभावित वर्कफ़्लो",
   "agentDetail.configure.publishImpact.cancel": "रद्द करें",
   "agentDetail.configure.publishImpact.descriptionPrefix": "इस एजेंट का उपयोग",

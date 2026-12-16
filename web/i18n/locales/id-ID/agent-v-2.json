@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "Perubahan belum diterbitkan",
   "agentDetail.configure.publishBar.upToDate": "Terbaru",
   "agentDetail.configure.publishBar.versionHistory": "Buka riwayat versi",
+  "agentDetail.configure.publishError.notConfigured": "Tidak ada di bagian “Panggil agen”",
+  "agentDetail.configure.publishError.title": "Tidak dapat menerbitkan",
   "agentDetail.configure.publishImpact.affectedWorkflows": "Alur Kerja yang Terpengaruh",
   "agentDetail.configure.publishImpact.cancel": "Batal",
   "agentDetail.configure.publishImpact.descriptionPrefix": "Agen ini digunakan dalam",

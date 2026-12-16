@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "การเปลี่ยนแปลงที่ยังไม่ได้เผยแพร่",
   "agentDetail.configure.publishBar.upToDate": "เป็นเวอร์ชันล่าสุด",
   "agentDetail.configure.publishBar.versionHistory": "เปิดประวัติเวอร์ชัน",
+  "agentDetail.configure.publishError.notConfigured": "ไม่อยู่ในส่วน “เรียกใช้เอเจนต์”",
+  "agentDetail.configure.publishError.title": "ไม่สามารถเผยแพร่ได้",
   "agentDetail.configure.publishImpact.affectedWorkflows": "เวิร์กโฟลว์ที่ได้รับผลกระทบ",
   "agentDetail.configure.publishImpact.cancel": "ยกเลิก",
   "agentDetail.configure.publishImpact.descriptionPrefix": "เอเจนต์นี้ถูกใช้ใน",

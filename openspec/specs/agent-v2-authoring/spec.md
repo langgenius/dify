@@ -28,6 +28,22 @@ The editor SHALL preserve changes made after a publication begins as draft edits
 - **THEN** the editor reports the failure instead of showing publication success
 - **AND** the newer edits remain in the editor and are eligible for autosave
 
+### Requirement: Identify invalid Agent references on publication
+
+The editor SHALL check prompt references before submitting a publication. If an Agent is missing from Call agents or an external Agent is disabled, the editor SHALL stop publication and show one notice with each affected Agent’s available name and reason. When the editor cannot confirm the current state, it SHALL allow the publication check to proceed and report the same failures if publication is rejected.
+
+#### Scenario: Publish with a prompt reference removed from Call agents
+
+- **GIVEN** a prompt still mentions an Agent removed from Call agents
+- **WHEN** the editor tries to publish
+- **THEN** the failure notice identifies the Agent by its prompt label and says it is missing from Call agents
+
+#### Scenario: Publish with a disabled external Agent
+
+- **GIVEN** an external Agent referenced by the prompt has been disabled
+- **WHEN** the editor tries to publish
+- **THEN** the failure notice identifies the external Agent and says it is disabled
+
 ## Verification References
 
 - [Editor synchronization tests](../../../web/features/agent-v2/agent-editor/__tests__/use-agent-configure-sync.spec.tsx) cover autosave after publication success and failure. For a concurrent save that has already reached the server, see the publication conflict in [Lifecycle](../agent-v2-lifecycle/spec.md).

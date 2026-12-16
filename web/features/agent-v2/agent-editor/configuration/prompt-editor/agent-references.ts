@@ -16,11 +16,16 @@ export function formatPromptAgentReference(id: string, name: string) {
   return `[§agent:${agentId}:${label.trimEnd() || agentId}§]`
 }
 
-export function getPromptAgentReferenceIds(prompt: string): ReadonlySet<string> {
-  const ids = new Set<string>()
+export function getPromptAgentReferences(prompt: string): ReadonlyMap<string, string> {
+  const labels = new Map<string, string>()
   for (const [match] of prompt.matchAll(agentReferenceMatches)) {
     const reference = parseRosterReferenceToken(match)
-    if (reference?.kind === 'agent') ids.add(reference.id)
+    if (reference?.kind === 'agent' && !labels.has(reference.id))
+      labels.set(reference.id, reference.label)
   }
-  return ids
+  return labels
+}
+
+export function getPromptAgentReferenceIds(prompt: string): ReadonlySet<string> {
+  return new Set(getPromptAgentReferences(prompt).keys())
 }

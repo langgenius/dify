@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "Dərc edilməmiş dəyişikliklər",
   "agentDetail.configure.publishBar.upToDate": "Aktualdır",
   "agentDetail.configure.publishBar.versionHistory": "Versiya tarixçəsini aç",
+  "agentDetail.configure.publishError.notConfigured": "«Agentləri çağır» bölməsində yoxdur",
+  "agentDetail.configure.publishError.title": "Dərc etmək mümkün deyil",
   "agentDetail.configure.publishImpact.affectedWorkflows": "Təsirlənən iş axınları",
   "agentDetail.configure.publishImpact.cancel": "Ləğv et",
   "agentDetail.configure.publishImpact.descriptionPrefix": "Bu agent",

@@ -40,6 +40,11 @@ import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import {
+  checkPromptAgentReferences,
+  getCallAgentPublishIssues,
+  showCallAgentPublishError,
+} from './configuration/call-agents/publish-validation'
+import {
   getAgentToolPublishIssue,
   useAgentToolPresentation,
   useAgentToolProviderCatalog,
@@ -113,6 +118,7 @@ export function useAgentConfigureSync({
 }) {
   const { t: tCommon } = useTranslation(['common', 'modelProvider'])
   const { t: tWorkflow } = useTranslation(['workflow'])
+  const { t: tAgent } = useTranslation(['agentV2', 'agentRoster'])
   const describeRequestError = useRequestErrorDescriber()
   const getKnowledgeValidationMessage = useKnowledgeValidationMessage()
   const toolPresentationIdentities = useAtomValue(agentComposerToolPresentationIdentitiesAtom)
@@ -369,13 +375,30 @@ export function useAgentConfigureSync({
     }
 
     const { configSnapshot, draftBaseline, publish = false, silent = true } = command
-    const permissions = getCurrentPermissions()
-    if (
-      publish
-        ? !publishEnabledRef.current || !permissions.canReleaseAndVersion
-        : !enabledRef.current || !permissions.canEdit
-    )
-      return false
+    let permissions = getCurrentPermissions()
+    if (publish) {
+      if (!publishEnabledRef.current || !permissions.canReleaseAndVersion) return false
+
+      // Read after queued Call agents edits, which save separately from the prompt.
+      const soul =
+        queryClient.getQueryData(composerOptions.queryKey)?.agent_soul ?? baseConfigRef.current
+      if (soul) {
+        const issues = await checkPromptAgentReferences({
+          agentId,
+          prompt: draftBaseline.prompt,
+          candidates: soul.call_agents ?? [],
+          canReadReferences: permissions.canEdit,
+          queryClient,
+        })
+        permissions = getCurrentPermissions()
+        if (!publishEnabledRef.current || !permissions.canReleaseAndVersion) return false
+        if (issues.length) {
+          showCallAgentPublishError(issues, tAgent)
+          return false
+        }
+      }
+    } else if (!enabledRef.current || !permissions.canEdit) return false
+
     const savedDraftKey = JSON.stringify(configSnapshot)
     const saveSequence = ++nextSaveSequenceRef.current
     if (enabledRef.current && permissions.canEdit) {
@@ -705,7 +728,10 @@ export function useAgentConfigureSync({
       })
       return { kind: published.publication_kind, draft }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : tCommon(($) => $['api.actionFailed']))
+      const issues = getCallAgentPublishIssues(error, draft.prompt)
+      if (issues.length) showCallAgentPublishError(issues, tAgent)
+      else
+        toast.error(error instanceof Error ? error.message : tCommon(($) => $['api.actionFailed']))
       throw error
     } finally {
       publishInFlightRef.current = false
@@ -719,6 +745,7 @@ export function useAgentConfigureSync({
     getCurrentPermissions,
     runPublishTransaction,
     store,
+    tAgent,
     tCommon,
     toolProviderCatalog,
     toolPresentation.toolDisplayNameById,

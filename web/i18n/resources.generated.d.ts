@@ -762,6 +762,8 @@ export default interface Resources {
     'agentDetail.configure.publishBar.unpublishedChanges': 'Unpublished changes'
     'agentDetail.configure.publishBar.upToDate': 'Up to date'
     'agentDetail.configure.publishBar.versionHistory': 'Open version history'
+    'agentDetail.configure.publishError.notConfigured': 'Not in Call agents'
+    'agentDetail.configure.publishError.title': 'Unable to publish'
     'agentDetail.configure.publishImpact.affectedWorkflows': 'Affected Workflows'
     'agentDetail.configure.publishImpact.cancel': 'Cancel'
     'agentDetail.configure.publishImpact.descriptionPrefix': 'This agent is used in'

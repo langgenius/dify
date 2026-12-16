@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "Modificări nepublicate",
   "agentDetail.configure.publishBar.upToDate": "La zi",
   "agentDetail.configure.publishBar.versionHistory": "Deschide istoricul versiunilor",
+  "agentDetail.configure.publishError.notConfigured": "Nu se află în secțiunea „Apelează agenți”",
+  "agentDetail.configure.publishError.title": "Publicarea nu este posibilă",
   "agentDetail.configure.publishImpact.affectedWorkflows": "Workflow-uri afectate",
   "agentDetail.configure.publishImpact.cancel": "Anulează",
   "agentDetail.configure.publishImpact.descriptionPrefix": "Acest agent este utilizat în",

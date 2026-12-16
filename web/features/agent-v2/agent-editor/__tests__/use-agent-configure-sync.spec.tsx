@@ -6,6 +6,7 @@ import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-compose
 import {
   zAgentAppComposerResponse,
   zCallTargetCardResponse,
+  zCallTargetReferencesResponse,
 } from '@dify/contracts/api/console/agent/zod.gen'
 import { zToolProviderListResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -176,6 +177,7 @@ vi.mock('@/service/marketplace', async (importOriginal) => {
   })
 })
 
+// boundary: isolate Composer reads and publication requests from the Console API.
 vi.mock('@/service/console', async () => {
   const { consoleOperationStub } = await import('@/test/console/operation-hooks')
   const composerGet = consoleOperationStub('agent.byAgentId.composer.get')
@@ -213,6 +215,9 @@ vi.mock('@/service/console', async () => {
               mutationOptions: composerPutMutationOptions,
             },
             callAgents: {
+              references: {
+                get: consoleOperationStub('agent.byAgentId.composer.callAgents.references.get'),
+              },
               byKind: {
                 byTargetId: {
                   card: {
@@ -357,6 +362,35 @@ const previousCallableAgent = { kind: 'dify', agent_id: 'agent-2' } as const
 const keptCallableAgent = { kind: 'dify', agent_id: 'agent-3' } as const
 const replacementCallableAgent = { kind: 'external', id: 'agent-4' } as const
 const replacedCallableAgent = { kind: 'external', agent_id: replacementCallableAgent.id } as const
+
+const reviewAgent = { id: '019b24ee-0119-7de9-842c-e08db29f44ac', kind: 'external' } as const
+
+function renderReviewPrompt(configured: boolean) {
+  return renderUseAgentConfigureSync({
+    composerState: createComposerState(
+      {
+        model: {
+          model: configuredModel.model,
+          model_provider: configuredModel.provider,
+          plugin_id: 'langgenius/openai',
+        },
+        prompt: { system_prompt: `Ask [§agent:${reviewAgent.id}:Review§]` },
+        call_agents: configured ? [{ kind: reviewAgent.kind, agent_id: reviewAgent.id }] : [],
+      },
+      'revision-1',
+    ),
+  })
+}
+
+const referencesKey = consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryKey({
+  input: { params: { agent_id: 'agent-1' } },
+})
+
+function reviewReferences(state: 'available' | 'disabled') {
+  return zCallTargetReferencesResponse.parse({
+    items: [{ target: reviewAgent, name: 'Contract review', state }],
+  })
+}
 
 const replacementAgentCard = zCallTargetCardResponse.parse({
   target: replacementCallableAgent,
@@ -1651,6 +1685,94 @@ describe('useAgentConfigureSync', () => {
     expect(publishAgentMutationFn).not.toHaveBeenCalled()
     expect(trackEventMock).not.toHaveBeenCalled()
     expect(toastMock.error).toHaveBeenCalledWith('modelProvider.modelProvider.selectModel')
+  })
+
+  // spec: agent-v2-authoring/publish-with-a-prompt-reference-removed-from-call-agents
+  it('blocks publication when a prompt still mentions an Agent removed from Call agents', async () => {
+    const { result } = renderReviewPrompt(false)
+
+    await act(async () => {
+      await expect(result.current.publishDraft()).resolves.toBe(false)
+    })
+
+    expect(composerPutMutationFn).not.toHaveBeenCalled()
+    expect(publishAgentMutationFn).not.toHaveBeenCalled()
+    expect(toastMock.error).toHaveBeenCalledExactlyOnceWith(
+      'agentV2.agentDetail.configure.publishError.title',
+      { description: 'Review · agentV2.agentDetail.configure.publishError.notConfigured' },
+    )
+  })
+
+  // spec: agent-v2-authoring/publish-with-a-disabled-external-agent
+  it('blocks publication when a previously available external Agent is now disabled', async () => {
+    const { result, queryClient } = renderReviewPrompt(true)
+    queryClient.setQueryDefaults(referencesKey, {
+      staleTime: Infinity,
+      queryFn: async () => reviewReferences('disabled'),
+    })
+    queryClient.setQueryData(referencesKey, reviewReferences('available'))
+
+    await act(async () => {
+      await expect(result.current.publishDraft()).resolves.toBe(false)
+    })
+
+    expect(composerPutMutationFn).not.toHaveBeenCalled()
+    expect(publishAgentMutationFn).not.toHaveBeenCalled()
+    expect(toastMock.error).toHaveBeenCalledExactlyOnceWith(
+      'agentV2.agentDetail.configure.publishError.title',
+      { description: 'Contract review · agentRoster.external.filters.disabled' },
+    )
+  })
+
+  it('reports a disabled Agent from the publish response when the reference lookup fails', async () => {
+    const { result, queryClient } = renderReviewPrompt(true)
+    const lookup = vi.fn().mockRejectedValue(new Error('Lookup failed'))
+    queryClient.setQueryDefaults(referencesKey, { queryFn: lookup })
+    const failure = createHttpError(new Response(null, { status: 400 }), {
+      code: 'bad_request',
+      status: 400,
+      message: 'An Agent referenced by this configuration is unavailable.',
+      details: {
+        reason: 'invalid_call_agent_references',
+        status: 'invalid',
+        retryable: false,
+        findings: [
+          {
+            reason: 'disabled',
+            reference: { ...reviewAgent, name: 'Contract review' },
+            can_edit: true,
+            fix: { kind: 'agent_config', agent_id: 'agent-1' },
+          },
+        ],
+      },
+    })
+    publishAgentMutationFn.mockRejectedValueOnce(failure)
+
+    await act(async () => {
+      await expect(result.current.publishDraft()).rejects.toBe(failure)
+    })
+
+    expect(lookup).toHaveBeenCalledTimes(1)
+    expect(toastMock.error).toHaveBeenCalledExactlyOnceWith(
+      'agentV2.agentDetail.configure.publishError.title',
+      { description: 'Contract review · agentRoster.external.filters.disabled' },
+    )
+  })
+
+  it('publishes when a previously disabled external Agent is available again', async () => {
+    const { result, queryClient } = renderReviewPrompt(true)
+    queryClient.setQueryDefaults(referencesKey, {
+      staleTime: Infinity,
+      queryFn: async () => reviewReferences('available'),
+    })
+    queryClient.setQueryData(referencesKey, reviewReferences('disabled'))
+
+    await act(async () => {
+      await expect(result.current.publishDraft()).resolves.toMatchObject({ kind: 'update' })
+    })
+
+    expect(publishAgentMutationFn).toHaveBeenCalledTimes(1)
+    expect(toastMock.error).not.toHaveBeenCalled()
   })
 
   it('should toast and skip publish when a configured tool is not installed', async () => {

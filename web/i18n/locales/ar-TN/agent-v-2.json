@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "تغييرات غير منشورة",
   "agentDetail.configure.publishBar.upToDate": "محدث",
   "agentDetail.configure.publishBar.versionHistory": "فتح سجل الإصدارات",
+  "agentDetail.configure.publishError.notConfigured": "غير موجود في قسم «استدعاء الوكلاء»",
+  "agentDetail.configure.publishError.title": "تعذّر النشر",
   "agentDetail.configure.publishImpact.affectedWorkflows": "سير العمل المتأثر",
   "agentDetail.configure.publishImpact.cancel": "إلغاء",
   "agentDetail.configure.publishImpact.descriptionPrefix": "يُستخدم هذا الوكيل في",

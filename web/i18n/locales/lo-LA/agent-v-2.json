@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "ການປ່ຽນແປງທີ່ຍັງບໍ່ໄດ້ເຜີຍແຜ່",
   "agentDetail.configure.publishBar.upToDate": "ເປັນເວີຊັນຫຼ້າສຸດແລ້ວ",
   "agentDetail.configure.publishBar.versionHistory": "ເປີດປະຫວັດເວີຊັນ",
+  "agentDetail.configure.publishError.notConfigured": "ບໍ່ຢູ່ໃນສ່ວນ «ເອີ້ນໃຊ້ຕົວແທນ»",
+  "agentDetail.configure.publishError.title": "ບໍ່ສາມາດເຜີຍແຜ່ໄດ້",
   "agentDetail.configure.publishImpact.affectedWorkflows": "ເວີກໂຟລທີ່ໄດ້ຮັບຜົນກະທົບ",
   "agentDetail.configure.publishImpact.cancel": "ຍົກເລີກ",
   "agentDetail.configure.publishImpact.descriptionPrefix": "ຕົວແທນນີ້ຖືກໃຊ້ໃນ",

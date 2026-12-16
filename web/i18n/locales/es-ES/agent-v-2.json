@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "Cambios sin publicar",
   "agentDetail.configure.publishBar.upToDate": "Actualizado",
   "agentDetail.configure.publishBar.versionHistory": "Abrir historial de versiones",
+  "agentDetail.configure.publishError.notConfigured": "No está en «Llamar a agentes»",
+  "agentDetail.configure.publishError.title": "No se puede publicar",
   "agentDetail.configure.publishImpact.affectedWorkflows": "Flujos de trabajo afectados",
   "agentDetail.configure.publishImpact.cancel": "Cancelar",
   "agentDetail.configure.publishImpact.descriptionPrefix": "Este agente se utiliza en",

@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "Neobjavljene spremembe",
   "agentDetail.configure.publishBar.upToDate": "Posodobljeno",
   "agentDetail.configure.publishBar.versionHistory": "Odpri zgodovino različic",
+  "agentDetail.configure.publishError.notConfigured": "Ni v razdelku »Klicanje agentov«",
+  "agentDetail.configure.publishError.title": "Objava ni mogoča",
   "agentDetail.configure.publishImpact.affectedWorkflows": "Prizadeti poteki dela",
   "agentDetail.configure.publishImpact.cancel": "Prekliči",
   "agentDetail.configure.publishImpact.descriptionPrefix": "Ta agent se uporablja v",

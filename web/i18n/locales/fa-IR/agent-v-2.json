@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "تغییرات منتشرنشده",
   "agentDetail.configure.publishBar.upToDate": "به‌روز",
   "agentDetail.configure.publishBar.versionHistory": "باز کردن تاریخچه نسخه",
+  "agentDetail.configure.publishError.notConfigured": "در بخش «فراخوانی عامل‌ها» نیست",
+  "agentDetail.configure.publishError.title": "امکان انتشار وجود ندارد",
   "agentDetail.configure.publishImpact.affectedWorkflows": "گردش‌های کار تحت تأثیر",
   "agentDetail.configure.publishImpact.cancel": "لغو",
   "agentDetail.configure.publishImpact.descriptionPrefix": "این عامل در",

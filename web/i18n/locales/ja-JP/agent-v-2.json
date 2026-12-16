@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "未公開の変更",
   "agentDetail.configure.publishBar.upToDate": "最新です",
   "agentDetail.configure.publishBar.versionHistory": "バージョン履歴を開く",
+  "agentDetail.configure.publishError.notConfigured": "「エージェントを呼び出す」に含まれていません",
+  "agentDetail.configure.publishError.title": "公開できません",
   "agentDetail.configure.publishImpact.affectedWorkflows": "影響を受けるワークフロー",
   "agentDetail.configure.publishImpact.cancel": "キャンセル",
   "agentDetail.configure.publishImpact.descriptionPrefix": "この Agent は",

@@ -222,6 +222,8 @@
   "agentDetail.configure.publishBar.unpublishedChanges": "Неопубліковані зміни",
   "agentDetail.configure.publishBar.upToDate": "Актуально",
   "agentDetail.configure.publishBar.versionHistory": "Відкрити історію версій",
+  "agentDetail.configure.publishError.notConfigured": "Немає в розділі «Виклик агентів»",
+  "agentDetail.configure.publishError.title": "Не вдалося опублікувати",
   "agentDetail.configure.publishImpact.affectedWorkflows": "Залучені робочі процеси",
   "agentDetail.configure.publishImpact.cancel": "Скасувати",
   "agentDetail.configure.publishImpact.descriptionPrefix": "Цей агент використовується в",
