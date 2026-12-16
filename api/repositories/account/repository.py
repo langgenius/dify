@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import override
 
-from sqlalchemy import case, delete, func, select, update
+from sqlalchemy import and_, case, delete, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.human_input_v2.shared import AccountId
@@ -337,9 +337,9 @@ class SQLAlchemyAccountRepository(AccountRepository, ConsoleAuthAccountRepositor
             )
 
     @override
-    def email_exists(self, email: str) -> bool:
+    def email_in_use(self, email: str, *, account_id: str) -> bool:
         with self._session_factory() as session:
-            return session.scalar(select(Account.id).where(Account.email == email).limit(1)) is not None
+            return _email_in_use(session, email, account_id=account_id)
 
     def set_email(self, account_id: str, email: str) -> None:
         with self._session_factory.begin() as session:
@@ -381,7 +381,7 @@ class SQLAlchemyAccountRepository(AccountRepository, ConsoleAuthAccountRepositor
                 return AccountEmailResetResult(status=AccountEmailResetStatus.ACCOUNT_NOT_FOUND)
             if account.email.lower() != expected_old_email.lower():
                 return AccountEmailResetResult(status=AccountEmailResetStatus.EMAIL_CHANGED)
-            if session.scalar(select(Account.id).where(Account.email == new_email).limit(1)) is not None:
+            if _email_in_use(session, new_email, account_id=account_id):
                 return AccountEmailResetResult(status=AccountEmailResetStatus.EMAIL_IN_USE)
 
             account.email = new_email
@@ -420,3 +420,21 @@ class SQLAlchemyAccountRepository(AccountRepository, ConsoleAuthAccountRepositor
             password_hash=account.password,
             password_salt=account.password_salt,
         )
+
+
+def _email_in_use(session: Session, email: str, *, account_id: str) -> bool:
+    """Match the caller's own current address in any letter case, or another account with the exact
+    address, the same normalized email or, while its normalized_email is not filled yet, a case variant.
+
+    The caller's row is compared in Python so a case-insensitive database collation cannot change the
+    result, and the indexed matches run before the unindexed case-insensitive fallback.
+    """
+    current_email = session.scalar(select(Account.email).where(Account.id == account_id))
+    if current_email is not None and current_email.lower() == email.lower():
+        return True
+    others = select(Account.id).where(Account.id != account_id)
+    indexed_match = or_(Account.email == email, Account.normalized_email == normalize_email(email))
+    if session.scalar(others.where(indexed_match).limit(1)) is not None:
+        return True
+    legacy_case_match = and_(Account.normalized_email.is_(None), func.lower(Account.email) == email.lower())
+    return session.scalar(others.where(legacy_case_match).limit(1)) is not None

@@ -90,7 +90,7 @@ def boundaries(service: AccountChangeEmailService, mocker: MockerFixture) -> dic
         "send_completed": mocker.spy(service._notifications, "send_completed"),
         "record": mocker.spy(service._send_limits, "record"),
         "reset_email": mocker.spy(service._accounts, "reset_email"),
-        "email_exists": mocker.spy(service._accounts, "email_exists"),
+        "email_in_use": mocker.spy(service._accounts, "email_in_use"),
         "is_frozen": mocker.spy(service._email_policy, "is_frozen"),
         "reset_verification_failures": mocker.spy(service._security, "reset_verification_failures"),
         "record_verification_failure": mocker.spy(service._security, "record_verification_failure"),
@@ -297,10 +297,10 @@ def test_email_availability_preserves_suspended_domain_policy(
     boundaries["freeze_type"].return_value = "email_domain_suspended"
 
     with pytest.raises(AccountEmailDomainSuspendedError):
-        service.ensure_available("User@Suspended.Example")
+        service.ensure_available("User@Suspended.Example", account_id="account-1")
 
     boundaries["is_frozen"].assert_called_once_with("user@suspended.example")
-    boundaries["email_exists"].assert_not_called()
+    boundaries["email_in_use"].assert_not_called()
 
 
 def test_reset_rejects_existing_email_without_burning_verified_token(

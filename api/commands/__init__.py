@@ -2,7 +2,7 @@
 CLI command modules extracted from `commands.py`.
 """
 
-from .account import create_tenant, reset_email, reset_password
+from .account import backfill_account_normalized_email, create_tenant, reset_email, reset_password
 from .data_migration import (
     data_migrate,
     export_migration_data,
@@ -63,6 +63,7 @@ __all__ = [
     "add_qdrant_index",
     "archive_workflow_runs",
     "archive_workflow_runs_plan",
+    "backfill_account_normalized_email",
     "backfill_plugin_auto_upgrade",
     "backfill_workflow_run_archive_bundles",
     "clean_expired_messages",

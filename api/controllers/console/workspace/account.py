@@ -647,7 +647,9 @@ class CheckEmailUnique(Resource):
     @model_validate(CheckEmailUniquePayload)
     def post(self, args: CheckEmailUniquePayload, request_context: RequestContext):
         try:
-            application_services().accounts.change_email.ensure_available(args.email)
+            application_services().accounts.change_email.ensure_available(
+                args.email, account_id=request_context.account_id
+            )
         except account_errors.AccountEmailDomainSuspendedError:
             raise EmailDomainSuspendedError() from None
         except account_errors.AccountEmailFrozenError:

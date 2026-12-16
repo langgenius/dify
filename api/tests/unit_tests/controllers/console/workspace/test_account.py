@@ -658,7 +658,7 @@ class TestWorkspaceAccountCases:
                     assert CheckEmailUnique().post() == {"result": "success"}
                 csrf.assert_called_once_with(request, account.id)
 
-            change_email.ensure_available.assert_called_once_with("Case@Test.com")
+            change_email.ensure_available.assert_called_once_with("Case@Test.com", account_id=account.id)
 
         def test_delegates_to_email_availability_policy(self, app: Flask) -> None:
             change_email = MagicMock()
@@ -680,7 +680,7 @@ class TestWorkspaceAccountCases:
                 )
 
             assert response == {"result": "success"}
-            change_email.ensure_available.assert_called_once_with("Case@Test.com")
+            change_email.ensure_available.assert_called_once_with("Case@Test.com", account_id="acc")
 
         def test_maps_suspended_email_domain(self, app: Flask) -> None:
             change_email = MagicMock()
