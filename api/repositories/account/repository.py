@@ -504,9 +504,9 @@ class SQLAlchemyAccountRepository(
             )
 
     @override
-    def email_exists(self, email: str) -> bool:
+    def email_in_use(self, email: str, *, except_account_id: str) -> bool:
         with self._session_factory() as session:
-            return session.scalar(select(Account.id).where(Account.email == email).limit(1)) is not None
+            return _email_held_by_other(session, email, except_account_id=except_account_id)
 
     def set_email(self, account_id: str, email: str) -> None:
         with self._session_factory.begin() as session:
@@ -548,7 +548,7 @@ class SQLAlchemyAccountRepository(
                 return AccountEmailResetResult(status=AccountEmailResetStatus.ACCOUNT_NOT_FOUND)
             if account.email.lower() != expected_old_email.lower():
                 return AccountEmailResetResult(status=AccountEmailResetStatus.EMAIL_CHANGED)
-            if session.scalar(select(Account.id).where(Account.email == new_email).limit(1)) is not None:
+            if _email_held_by_other(session, new_email, except_account_id=account_id):
                 return AccountEmailResetResult(status=AccountEmailResetStatus.EMAIL_IN_USE)
 
             account.email = new_email
@@ -588,3 +588,22 @@ class SQLAlchemyAccountRepository(
             password_hash=account.password,
             password_salt=account.password_salt,
         )
+
+
+def _email_held_by_other(session: Session, email: str, *, except_account_id: str) -> bool:
+    """Match the exact address, its normalized form, or a case variant whose normalized_email is not filled yet."""
+    return (
+        session.scalar(
+            select(Account.id)
+            .where(
+                Account.id != except_account_id,
+                or_(
+                    Account.email == email,
+                    Account.normalized_email == normalize_email(email),
+                    func.lower(Account.email) == email.lower(),
+                ),
+            )
+            .limit(1)
+        )
+        is not None
+    )

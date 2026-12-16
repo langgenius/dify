@@ -21,7 +21,12 @@ from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
 from services.account_email import normalize_email
 from services.account_errors import AvatarFileNotFoundError
-from services.entities.account_entities import AccountInitialization, AccountPasswordDigest, AccountProfileChanges
+from services.entities.account_entities import (
+    AccountEmailResetStatus,
+    AccountInitialization,
+    AccountPasswordDigest,
+    AccountProfileChanges,
+)
 from services.entities.account_login_entities import (
     AccountSessionPreparation,
     PasswordLoginCompletion,
@@ -684,7 +689,7 @@ def test_account_repository_updates_email_and_removes_integrations_atomically(
     integration_id = integration.id
     repository = SQLAlchemyAccountRepository(sqlite_session_factory)
 
-    assert repository.email_exists("new@example.com") is False
+    assert repository.email_in_use("new@example.com", except_account_id="account-1") is False
     result = repository.reset_email(
         "account-1",
         expected_old_email="account@example.com",
@@ -714,3 +719,53 @@ def test_has_active_email_is_case_insensitive_and_excludes_inactive_accounts(
     assert repository.has_active_email(" active@example.COM ") is True
     assert repository.has_active_email("banned@example.com") is False
     assert repository.has_active_email("") is False
+
+
+def _persist_other_account(session: Session, email: str, *, normalized: bool = True) -> None:
+    other = Account(name="Other", email=email, normalized_email=normalize_email(email) if normalized else None)
+    other.id = "account-2"
+    session.add(other)
+    session.commit()
+
+
+@pytest.mark.parametrize(
+    ("other_email", "normalized", "new_email"),
+    [
+        ("taken@example.com", True, "taken@example.com"),
+        ("john.doe@gmail.com", True, "johndoe+work@gmail.com"),
+        ("L231532@example.com", False, "l231532@example.com"),
+    ],
+)
+def test_email_change_rejects_address_held_by_another_account(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    other_email: str,
+    normalized: bool,
+    new_email: str,
+) -> None:
+    _persist_account(sqlite_session)
+    _persist_other_account(sqlite_session, other_email, normalized=normalized)
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+
+    assert repository.email_in_use(new_email, except_account_id="account-1") is True
+    result = repository.reset_email("account-1", expected_old_email="account@example.com", new_email=new_email)
+
+    assert result.status == AccountEmailResetStatus.EMAIL_IN_USE
+    sqlite_session.expire_all()
+    persisted = sqlite_session.get(Account, "account-1")
+    assert persisted is not None
+    assert persisted.email == "account@example.com"
+
+
+def test_email_change_allows_own_equivalent_address(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    _persist_account(sqlite_session)
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+
+    assert repository.email_in_use("Account@Example.com", except_account_id="account-1") is False
+    result = repository.reset_email(
+        "account-1", expected_old_email="account@example.com", new_email="account+new@example.com"
+    )
+
+    assert result.status == AccountEmailResetStatus.UPDATED

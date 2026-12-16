@@ -194,12 +194,12 @@ class AccountChangeEmailService:
         )
         return result.account
 
-    def ensure_available(self, email: str) -> None:
+    def ensure_available(self, email: str, *, account_id: str) -> None:
         normalized_email = email.lower()
         freeze_type = self._email_policy.is_frozen(normalized_email)
         if freeze_type == "email_domain_suspended":
             raise AccountEmailDomainSuspendedError
         if freeze_type:
             raise AccountEmailFrozenError
-        if self._accounts.email_exists(normalized_email):
+        if self._accounts.email_in_use(normalized_email, except_account_id=account_id):
             raise AccountEmailAlreadyInUseError
