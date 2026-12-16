@@ -1,42 +1,47 @@
 'use client'
-import type { FC } from 'react'
-import { useSuspenseQueries } from '@tanstack/react-query'
-import * as React from 'react'
+import type { VectorSpaceLimitationModel } from '@dify/contracts/api/console/features/types.gen'
 import { useTranslation } from 'react-i18next'
-import { consoleQuery } from '@/service/console'
 import { getVectorSpaceQuota } from '../quota'
-import UsageInfo from '../usage-info'
+import { UsageInfo } from '../usage-info'
+import { UsageCard, UsageCardHeader, UsageCardIcon, UsageCardLabel } from './usage-card'
 
-type Props = Readonly<{
+type Props = {
   className?: string
-}>
+  isSandboxPlan: boolean
+  vectorSpace: VectorSpaceLimitationModel | undefined
+}
 
-const VectorSpaceInfo: FC<Props> = ({ className }) => {
+export function VectorSpaceInfo({ className, isSandboxPlan, vectorSpace }: Props) {
   const { t } = useTranslation(['billing'])
-  const [{ data: plan }, { data: vectorSpace }] = useSuspenseQueries({
-    queries: [
-      consoleQuery.features.get.queryOptions({
-        select: (features) => features.billing.subscription.plan,
-      }),
-      consoleQuery.features.vectorSpace.get.queryOptions(),
-    ],
-  })
+  const name = t(($) => $['usagePage.vectorSpace'], { ns: 'billing' })
+
+  if (!vectorSpace) {
+    return (
+      <UsageCard className={className}>
+        <UsageCardIcon className="i-ri-hard-drive-3-line" />
+        <UsageCardHeader>
+          <UsageCardLabel>{name}</UsageCardLabel>
+        </UsageCardHeader>
+        <div className="system-xs-regular text-text-secondary">
+          {t(($) => $['errors.unavailable'], { ns: 'billing' })}
+        </div>
+      </UsageCard>
+    )
+  }
 
   return (
     <UsageInfo
       className={className}
       iconClassName="i-ri-hard-drive-3-line"
-      name={t(($) => $['usagePage.vectorSpace'], { ns: 'billing' })}
+      name={name}
       tooltip={t(($) => $['usagePage.vectorSpaceTooltip'], { ns: 'billing' }) as string}
       quota={getVectorSpaceQuota(vectorSpace)}
       unit="MB"
-      unitPosition="inline"
       storageMode
       storageThreshold={50}
       storageTooltip={t(($) => $['usagePage.storageThresholdTooltip'], { ns: 'billing' }) as string}
-      isSandboxPlan={plan === 'sandbox'}
+      isSandboxPlan={isSandboxPlan}
       usageUnknown={vectorSpace.usage_unknown}
     />
   )
 }
-export default React.memo(VectorSpaceInfo)

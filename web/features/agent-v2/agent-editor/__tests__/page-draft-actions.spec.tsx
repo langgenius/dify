@@ -68,20 +68,31 @@ describe('Build draft actions', () => {
       const user = userEvent.setup()
       createEnvironment({ buildDraft: createBuildDraft() }).render()
       expect(await screen.findByText('Earlier answer')).toBeVisible()
-      if (action === 'restart') {
-        await user.click(restartButton())
-        expect(api.discard).not.toHaveBeenCalled()
-        await confirm(user)
-      } else {
-        await user.click(discardButton())
-        await confirm(user)
-      }
+      await user.click(action === 'restart' ? restartButton() : discardButton())
+      expect(api.discard).not.toHaveBeenCalled()
+      await confirm(user)
       await waitFor(() => expect(promptEditor()).toHaveAttribute('contenteditable', 'true'))
       expect(promptEditor()).toHaveTextContent('Draft instructions')
       expect(screen.queryByText('Earlier answer')).not.toBeInTheDocument()
       expect(api.discard).toHaveBeenCalledWith({ params: { agent_id: 'agent-1' } })
       expect(api.refresh).toHaveBeenCalledWith({ params: { agent_id: 'agent-1' } })
       expect(restartButton()).toBeDisabled()
+    },
+  )
+
+  it.each(['apply', 'discard'] as const)(
+    'does not read the build draft again after %s removes it',
+    async (action) => {
+      const user = userEvent.setup()
+      createEnvironment({ buildDraft: createBuildDraft(), refreshAfterWrites: true }).render()
+      await user.click(action === 'apply' ? applyButton() : discardButton())
+      if (action === 'discard') await confirm(user)
+      await waitFor(() => expect(api.success).toHaveBeenCalledWith('common.api.actionSuccess'))
+      // Resetting the conversation refreshes the agent's other queries.
+      await waitFor(() => expect(api.getAgent).toHaveBeenCalled())
+
+      expect(api.getBuildDraft).not.toHaveBeenCalled()
+      expect(api.error).not.toHaveBeenCalled()
     },
   )
 
@@ -144,6 +155,8 @@ describe('Version restoration', () => {
     await waitFor(() => expect(promptEditor()).toHaveTextContent('Restored instructions'))
     expect(promptEditor()).toHaveAttribute('contenteditable', 'true')
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    // The restore mutation refreshes the composer once; the editor does not fetch it again.
+    expect(api.getComposer).toHaveBeenCalledTimes(1)
   })
 
   it('shows the selected version read-only and restores it through the composer action', async () => {

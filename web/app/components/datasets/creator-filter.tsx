@@ -108,12 +108,8 @@ export function CreatorFilter({ value, onChange }: CreatorFilterProps) {
           <span className="px-1 system-sm-regular text-text-tertiary">{label}</span>
           {selectedCreators.length > 0 && (
             <AvatarGroup size="xs">
-              {selectedCreators.slice(0, 3).map((creator, index, visible) => (
-                <Avatar
-                  key={creator.id}
-                  aria-hidden="true"
-                  style={{ zIndex: visible.length - index }}
-                >
+              {selectedCreators.slice(0, 3).map((creator) => (
+                <Avatar key={creator.id} aria-hidden="true">
                   <AvatarFallback>{getAvatarInitial(creator.name)}</AvatarFallback>
                   <AvatarImage src={creator.avatar_url || undefined} alt="" />
                 </Avatar>
@@ -162,7 +158,7 @@ export function CreatorFilter({ value, onChange }: CreatorFilterProps) {
                 className="mx-2 mt-1 flex items-center justify-between gap-2 rounded-md bg-state-destructive-hover px-2 py-1 system-sm-regular text-text-tertiary"
               >
                 <span>{tCommon(($) => $.error)}</span>
-                <Button size="small" variant="ghost" onClick={() => void refetch()}>
+                <Button size="sm" variant="ghost" onClick={() => void refetch()}>
                   {tCommon(($) => $['operation.retry'])}
                 </Button>
               </div>
@@ -192,7 +188,7 @@ export function CreatorFilter({ value, onChange }: CreatorFilterProps) {
                 <span className="system-sm-regular text-text-tertiary">
                   {tCommon(($) => $.error)}
                 </span>
-                <Button size="small" variant="ghost" onClick={() => void refetch()}>
+                <Button size="sm" variant="ghost" onClick={() => void refetch()}>
                   {tCommon(($) => $['operation.retry'])}
                 </Button>
               </div>

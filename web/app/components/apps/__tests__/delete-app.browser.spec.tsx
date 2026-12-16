@@ -1,6 +1,5 @@
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
@@ -10,6 +9,7 @@ import appMessages from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createDeferred } from '@/test/deferred'
@@ -52,13 +52,21 @@ async function setup(initialApps: AppPartial[], initialStarredApps: AppPartial[]
         get: () => appPage(apps),
         starred: { get: () => appPage(starredApps) },
         byAppId: {
+          get: ({ params }) =>
+            createAppDetailFixture({
+              id: params.app_id,
+              name:
+                apps.find(({ id }) => id === params.app_id)?.name ??
+                starredApps.find(({ id }) => id === params.app_id)?.name ??
+                'App',
+            }),
           delete: ({ params }) => {
             apps = apps.filter(({ id }) => id !== params.app_id)
             starredApps = starredApps.filter(({ id }) => id !== params.app_id)
           },
         },
       },
-      features: { get: () => zGetFeaturesResponse.parse({}) },
+      features: { get: () => createFeaturesFixture() },
       tags: { get: () => [] },
       workspaces: { current: { members: { get: () => ({ accounts: [] }) } } },
     },
@@ -161,48 +169,72 @@ it('keeps the delete dialog pending after its starred source unmounts until both
   }
 })
 
-it.each(['pointer', 'keyboard'] as const)(
-  'restores the %s card action after cancellation and keeps it keyboard-operable',
-  async (interaction) => {
-    const target = app('target', 'Research App')
-    const { screen, queryClient, actions, fake } = await setup([target])
-    try {
-      const trigger = actions('All Apps', target.name)
-      await expect.element(trigger).toBeInTheDocument()
-      if (interaction === 'pointer') {
-        await screen.getByRole('link', { name: target.name }).hover()
-        await trigger.click()
-      } else {
-        trigger.element().focus()
-        await userEvent.keyboard('{Enter}')
-        await expect.element(screen.getByRole('menu')).toBeVisible()
-        await userEvent.keyboard('{End}')
-        await expect
-          .element(screen.getByRole('menuitem', { name: 'Delete', exact: true }))
-          .toHaveFocus()
-      }
-      await expect.element(screen.getByRole('menu')).toBeVisible()
-      const menu = screen.getByRole('menu').element()
-      if (interaction === 'pointer')
-        await screen.getByRole('menuitem', { name: 'Delete', exact: true }).click()
-      else await userEvent.keyboard('{Enter}')
-      await expect.element(screen.getByRole('alertdialog')).toBeVisible()
-      await expect.poll(() => menu.isConnected).toBe(false)
-      await expect.element(screen.getByRole('textbox')).toHaveFocus()
-      const dialog = screen.getByRole('alertdialog').element()
-      await screen.getByRole('button', { name: 'Cancel', exact: true }).click()
-      await expect.poll(() => dialog.isConnected).toBe(false)
-      await expect.element(trigger).toHaveFocus()
-      await expect.element(trigger).toBeVisible()
-      await userEvent.keyboard('{Enter}')
-      await expect.element(screen.getByRole('menu')).toBeVisible()
-      expect(fake.console.apps.byAppId.delete).not.toHaveBeenCalled()
-    } finally {
-      screen.unmount()
-      queryClient.clear()
-    }
-  },
-)
+async function expectCancelledDeleteRestoresTrigger(
+  screen: Awaited<ReturnType<typeof setup>>['screen'],
+  menu: Element,
+  trigger: ReturnType<Awaited<ReturnType<typeof setup>>['actions']>,
+  fake: Awaited<ReturnType<typeof setup>>['fake'],
+) {
+  await expect.element(screen.getByRole('alertdialog')).toBeVisible()
+  await expect.poll(() => menu.isConnected).toBe(false)
+  await expect.element(screen.getByRole('textbox')).toHaveFocus()
+  const dialog = screen.getByRole('alertdialog').element()
+  await screen.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect.poll(() => dialog.isConnected).toBe(false)
+  await expect.element(trigger).toHaveFocus()
+  await expect.element(trigger).toBeVisible()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(screen.getByRole('menu')).toBeVisible()
+  expect(fake.console.apps.byAppId.delete).not.toHaveBeenCalled()
+}
+
+async function withTargetAppSetup(
+  run: (
+    ctx: Awaited<ReturnType<typeof setup>> & { target: ReturnType<typeof app> },
+  ) => Promise<void>,
+) {
+  const target = app('target', 'Research App')
+  const ctx = await setup([target])
+  try {
+    await run({ ...ctx, target })
+  } finally {
+    ctx.screen.unmount()
+    ctx.queryClient.clear()
+  }
+}
+
+it('restores the pointer card action after cancellation', async () => {
+  await withTargetAppSetup(async ({ screen, actions, fake, target }) => {
+    const trigger = actions('All Apps', target.name)
+    await expect.element(trigger).toBeInTheDocument()
+    await screen.getByRole('link', { name: target.name }).hover()
+    await trigger.click()
+    await expect.element(screen.getByRole('menu')).toBeVisible()
+    const menu = screen.getByRole('menu').element()
+    await screen.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+    await expectCancelledDeleteRestoresTrigger(screen, menu, trigger, fake)
+  })
+})
+
+it('restores the keyboard card action after cancellation and keeps it keyboard-operable', async () => {
+  await withTargetAppSetup(async ({ screen, actions, fake, target }) => {
+    const trigger = actions('All Apps', target.name)
+    await expect.element(trigger).toBeInTheDocument()
+    trigger.element().focus()
+    await userEvent.keyboard('{Enter}')
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Open Sidebar Web App', exact: true }))
+      .toHaveFocus()
+    await userEvent.keyboard('{End}')
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Delete', exact: true }))
+      .toHaveFocus()
+    await expect.element(screen.getByRole('menu')).toBeVisible()
+    const menu = screen.getByRole('menu').element()
+    await userEvent.keyboard('{Enter}')
+    await expectCancelledDeleteRestoresTrigger(screen, menu, trigger, fake)
+  })
+})
 
 it('hands focus from the card context menu to deletion and restores the card link on cancel', async () => {
   const target = app('target', 'Research App')

@@ -140,17 +140,17 @@ function hold(resource: OverviewResource) {
     gate.resolve()
   }
 }
-async function renderOverview({
-  deploymentEdition = 'COMMUNITY',
-  searchParams = '',
-  settle = true,
-  spacePermissions = ['knowledge_space_document_write'],
-}: {
+type RenderOverviewOptions = {
   deploymentEdition?: 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE'
   searchParams?: string
-  settle?: boolean
   spacePermissions?: KnowledgeFsProductPermission[]
-} = {}) {
+}
+
+async function renderUnsettledOverview({
+  deploymentEdition = 'COMMUNITY',
+  searchParams = '',
+  spacePermissions = ['knowledge_space_document_write'],
+}: RenderOverviewOptions = {}) {
   const onUrlUpdate = vi.fn()
   const { wrapper: Wrapper, queryClient } = createConsoleQueryWrapper({
     knowledgeFsFeatures: { upload_enabled: true },
@@ -173,11 +173,16 @@ async function renderOverview({
       </Wrapper>
     </NavigationProvider>,
   )
-  if (settle) await expect.poll(() => queryClient.isFetching()).toBe(0)
   const refetch = async (path: () => readonly unknown[]) => {
     await queryClient.invalidateQueries({ queryKey: path() })
   }
   return { ...view, queryClient, onUrlUpdate, refetch }
+}
+
+async function renderOverview(options: RenderOverviewOptions = {}) {
+  const rendered = await renderUnsettledOverview(options)
+  await expect.poll(() => rendered.queryClient.isFetching()).toBe(0)
+  return rendered
 }
 const overviewKeys = {
   attention: () => consoleQuery.knowledgeFs.spaces.byControlSpaceId.overview.attention.get.key(),
@@ -204,6 +209,7 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
     vi.restoreAllMocks()
   })
 
+  // spec: knowledge-spaces/time-range
   it('refreshes the metrics queries when a user switches the overview range', async () => {
     const { onUrlUpdate } = await renderOverview()
     const sevenDayRadio = page.getByRole('radio', {
@@ -246,6 +252,7 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
     ).toHaveBeenLastCalledWith(thirtyDays)
   })
 
+  // spec: knowledge-spaces/figures-and-chart
   it('renders ratio fields from the API contract as percentages', async () => {
     await renderOverview()
     await expect.element(page.getByText('84%')).toBeInTheDocument()
@@ -283,7 +290,7 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
       ['activity', 'attention', 'inventory', 'outcomes', 'stats', 'tasks'] as const
     ).map((resource) => [resource, hold(resource)] as const)
     const release = Object.fromEntries(releases)
-    await renderOverview({ settle: false })
+    await renderUnsettledOverview()
     await expect
       .element(page.getByRole('radiogroup', { name: 'knowledgeOverview.overview.timeRange' }))
       .toBeInTheDocument()
@@ -309,6 +316,9 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
   })
 
   it('shows an activity error with a retry action instead of an empty state', async () => {
+    // A completed task makes the page invalidate activity once React commits the task list, which
+    // can land after the error is shown and replace it before the retry click.
+    queryData.tasks = []
     server.failing.add('activity')
     await renderOverview()
     await expect.element(page.getByText('knowledgeSpace.tasksErrorDescription')).toBeInTheDocument()
@@ -323,6 +333,7 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
       .not.toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/more-findings-than-one-page
   it('renders specific attention findings and clamps the page when polling removes issues', async () => {
     queryData.attention.data = Array.from({ length: 6 }, (_, index) => ({
       action: {
@@ -359,6 +370,7 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
       .toBeDisabled()
   })
 
+  // spec: knowledge-spaces/models-are-not-configured
   it('explains model blockers and ignores retired permission-readiness responses', async () => {
     queryData.attention.data = [
       {
@@ -422,6 +434,7 @@ describe('KnowledgeOverviewPage metrics and readiness', () => {
       .not.toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/a-section-fails-to-load
   it('shows explicit section errors instead of healthy or zero-value fallbacks', async () => {
     server.failing.add('attention')
     server.failing.add('inventory')

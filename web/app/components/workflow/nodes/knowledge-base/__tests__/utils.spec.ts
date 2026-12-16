@@ -7,8 +7,10 @@ import {
   ModelStatusEnum,
   ModelTypeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
 import { withSelectorKey } from '@/test/i18n-mock'
-import { ChunkStructureEnum, IndexMethodEnum, RetrievalSearchMethodEnum } from '../types'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
+import { ChunkStructureEnum } from '../types'
 import {
   getKnowledgeBaseValidationIssue,
   getKnowledgeBaseValidationMessage,

@@ -16,13 +16,17 @@ from dify_agent.protocol.knowledge_fs import (
     KnowledgeFsError,
     KnowledgeFsPrepareRequest,
 )
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
 from core.app.file_access import FileAccessScope
 from enums import DeploymentEdition
+from models.account import TenantAccountJoin
 from models.agent import (
     Agent,
+    AgentConfigDraft,
+    AgentConfigDraftType,
     AgentConfigSnapshot,
     AgentScope,
     AgentSource,
@@ -31,14 +35,15 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
-from models.enums import AppStatus
+from models.enums import AppStatus, EndUserType
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
-from models.model import App, AppMode
-from models.workflow import Workflow
+from models.model import App, AppMode, EndUser
+from repositories.agent.agent_config_repository import AgentConfigRepository
+from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
+from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from services.agent import knowledge_gateway as gateway
+from services.agent.config_assets_store import AgentConfigTargetError
 from services.agent.knowledge_citations import knowledge_sources_from_tool_part
-from services.agent.knowledge_spaces import collect_workflow_agent_knowledge_space_ids
-from services.agent_config_service import AgentConfigTarget, AgentConfigVersionKind
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.errors import KnowledgeFSWorkflowQueryImageReference
 from services.knowledge_fs.query_images import KnowledgeFSQueryImageMetadata
@@ -154,8 +159,50 @@ def request(
 
 
 @pytest.fixture
-def authorized_gateway(monkeypatch: pytest.MonkeyPatch) -> tuple[gateway.AgentKnowledgeGateway, FakeRuntime]:
-    monkeypatch.setattr(gateway.AgentKnowledgeGateway, "_authorize_context", staticmethod(lambda _: SOUL))
+def authorized_configs(sqlite_session_factory: sessionmaker[Session]) -> AgentConfigRepository:
+    """Persist an admitted Agent and both config kinds used by the gateway tests."""
+    snapshot = AgentConfigSnapshot(tenant_id="tenant", agent_id="agent", version=1, config_snapshot=SOUL)
+    snapshot.id = "snapshot"
+    draft = AgentConfigDraft(
+        tenant_id="tenant", agent_id="agent", draft_type=AgentConfigDraftType.DRAFT, config_snapshot=SOUL
+    )
+    draft.id = "snapshot"
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                App(
+                    id="app",
+                    tenant_id="tenant",
+                    name="Agent",
+                    mode=AppMode.AGENT,
+                    status=AppStatus.NORMAL,
+                    enable_site=True,
+                    enable_api=True,
+                    max_active_requests=0,
+                ),
+                Agent(
+                    id="agent",
+                    tenant_id="tenant",
+                    name="Agent",
+                    app_id="app",
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.AGENT_APP,
+                ),
+                TenantAccountJoin(tenant_id="tenant", account_id="account"),
+                snapshot,
+                draft,
+            ]
+        )
+    return AgentConfigRepository(session_factory=sqlite_session_factory)
+
+
+@pytest.fixture
+def authorized_gateway(
+    monkeypatch: pytest.MonkeyPatch,
+    authorized_configs: AgentConfigRepository,
+    sqlite_session_factory: sessionmaker[Session],
+) -> tuple[gateway.AgentKnowledgeGateway, FakeRuntime]:
+    """Use real owner and config reads while recording external capability requests."""
     apply_config_overrides(
         monkeypatch,
         DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
@@ -163,7 +210,17 @@ def authorized_gateway(monkeypatch: pytest.MonkeyPatch) -> tuple[gateway.AgentKn
         KNOWLEDGE_FS_BASE_URL="http://kfs:8000",
     )
     runtime = FakeRuntime()
-    return gateway.AgentKnowledgeGateway(cast(KnowledgeFSRuntime, runtime)), runtime
+    return (
+        gateway.AgentKnowledgeGateway(
+            contexts=AgentKnowledgeRepository(session_factory=sqlite_session_factory),
+            configs=authorized_configs,
+            load_runtime=lambda: cast(KnowledgeFSRuntime, runtime),
+            validate_query_images=SQLAlchemyQueryImageFileRepository(
+                session_maker=sqlite_session_factory
+            ).check_references,
+        ),
+        runtime,
+    )
 
 
 @pytest.mark.parametrize(
@@ -180,11 +237,7 @@ def test_disabled_feature_blocks_agent_commands_before_capability_issuance(
 ) -> None:
     service, runtime = authorized_gateway
     apply_config_overrides(monkeypatch, KNOWLEDGE_FS_ENABLED=False)
-    monkeypatch.setattr(
-        gateway.AgentKnowledgeGateway,
-        "_authorize_context",
-        staticmethod(lambda _: pytest.fail("disabled KnowledgeFS must not read Agent configuration")),
-    )
+    context = context.model_copy(update={"tenant_id": "unavailable"})
     prepared_request = (
         request("search", context=context, query="hello") if command == "search" else request("spaces", context=context)
     )
@@ -287,8 +340,8 @@ def test_space_subset_changed_config_and_receipt_scope_fail_closed(
 
 
 def test_classic_bindings_do_not_block_knowledge_fs_authorization(
-    monkeypatch: pytest.MonkeyPatch,
     authorized_gateway: tuple[gateway.AgentKnowledgeGateway, FakeRuntime],
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     soul = AgentSoulConfig.model_validate(
         {
@@ -306,7 +359,8 @@ def test_classic_bindings_do_not_block_knowledge_fs_authorization(
             }
         }
     )
-    monkeypatch.setattr(gateway.AgentKnowledgeGateway, "_authorize_context", staticmethod(lambda _: soul))
+    with sqlite_session_factory.begin() as session:
+        session.get_one(AgentConfigSnapshot, "snapshot").config_snapshot = soul
     service, runtime = authorized_gateway
 
     result = service.prepare(request("search", query="hello"))
@@ -337,7 +391,7 @@ def test_preview_query_images_use_current_account_authorization_without_app_gran
     validate = RecordingCallable(
         result=[KnowledgeFSQueryImageMetadata(upload_file_id=image_id, byte_size=10, mime_type="image/png")]
     )
-    monkeypatch.setattr(gateway, "validate_query_image_references", validate)
+    monkeypatch.setattr(service, "_validate_query_images", validate)
     preview = CONTEXT.model_copy(update={"agent_config_version_kind": "draft", "invoke_from": "debugger"})
     result = service.prepare(request("search", context=preview, image_file_ids=[image_id]))
     assert [call.kwargs for call in validate.calls] == [
@@ -387,63 +441,165 @@ def test_published_query_images_use_file_scope_and_keep_grants_out_of_public_pay
     assert "private-image-grant" not in repr(result)
 
 
-@pytest.mark.parametrize("sqlite_session", [(App, Agent, WorkflowAgentNodeBinding)], indirect=True)
 def test_real_context_scope_rejects_foreign_tenant_wrong_agent_and_changed_workflow(
-    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    sqlite_session_factory: sessionmaker[Session], authorized_configs: AgentConfigRepository
 ) -> None:
-    sqlite_session.add_all(
-        [
-            App(
-                id="app",
-                tenant_id="tenant",
-                name="Agent",
-                mode=AppMode.AGENT,
-                status=AppStatus.NORMAL,
-                enable_site=True,
-                enable_api=True,
-                max_active_requests=0,
-            ),
-            Agent(
-                id="agent",
-                tenant_id="tenant",
-                name="Agent",
-                app_id="app",
-                scope=AgentScope.ROSTER,
-                source=AgentSource.AGENT_APP,
-            ),
-        ]
+    service = gateway.AgentKnowledgeGateway(
+        contexts=AgentKnowledgeRepository(session_factory=sqlite_session_factory),
+        configs=authorized_configs,
+        load_runtime=lambda: pytest.fail("Context authorization must not load the runtime"),
+        validate_query_images=SQLAlchemyQueryImageFileRepository(session_maker=sqlite_session_factory).check_references,
     )
-    sqlite_session.flush()
-    monkeypatch.setattr(gateway.session_factory, "create_session", lambda: nullcontext(sqlite_session))
-    monkeypatch.setattr(gateway, "_account_belongs_to_tenant", lambda *_args, **_kwargs: True)
-    target = AgentConfigTarget(
-        tenant_id="tenant",
-        agent_id="agent",
-        version_id="snapshot",
-        kind=AgentConfigVersionKind.SNAPSHOT,
-        writable=False,
-        version=AgentConfigSnapshot(tenant_id="tenant", agent_id="agent", version=1, config_snapshot=SOUL),
-        agent_soul=SOUL,
-    )
-    monkeypatch.setattr(gateway.AgentConfigService, "resolve_target", lambda *_args, **_kwargs: target)
-    assert gateway.AgentKnowledgeGateway._authorize_context(request()) == SOUL
+    assert service._authorize_context(request()) == SOUL
+    with pytest.raises(AgentConfigTargetError):
+        service._authorize_context(request(context=CONTEXT.model_copy(update={"agent_config_version_id": "unknown"})))
     for changes in (
         {"tenant_id": "foreign"},
         {"agent_id": "foreign-agent"},
         {"agent_mode": "workflow_run", "workflow_id": "wf", "node_id": "node"},
     ):
         with pytest.raises(KnowledgeFsError):
-            gateway.AgentKnowledgeGateway._authorize_context(request(context=CONTEXT.model_copy(update=changes)))
-    monkeypatch.setattr(gateway, "_account_belongs_to_tenant", lambda *_args, **_kwargs: False)
+            service._authorize_context(request(context=CONTEXT.model_copy(update=changes)))
+    with sqlite_session_factory.begin() as session:
+        membership = session.scalars(select(TenantAccountJoin)).one()
+        session.delete(membership)
     with pytest.raises(KnowledgeFsError, match="membership"):
-        gateway.AgentKnowledgeGateway._authorize_context(request())
-    monkeypatch.setattr(gateway, "_account_belongs_to_tenant", lambda *_args, **_kwargs: True)
-    agent = sqlite_session.get(Agent, "agent")
-    assert agent is not None
-    agent.status = AgentStatus.ARCHIVED
-    sqlite_session.flush()
+        service._authorize_context(request())
+    with sqlite_session_factory.begin() as session:
+        session.add(TenantAccountJoin(tenant_id="tenant", account_id="account"))
+        session.get_one(Agent, "agent").status = AgentStatus.ARCHIVED
     with pytest.raises(KnowledgeFsError, match="unavailable"):
-        gateway.AgentKnowledgeGateway._authorize_context(request())
+        service._authorize_context(request())
+
+
+@pytest.mark.usefixtures("authorized_configs")
+def test_execution_admission_closes_its_session_before_config_reads(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Complete admission before opening the exact version read; rejected owners never read config."""
+    admission_sessions: list[Session] = []
+    config_sessions: list[Session] = []
+
+    def admission_session() -> Session:
+        session = sqlite_session_factory()
+        admission_sessions.append(session)
+        return session
+
+    def config_session() -> Session:
+        assert admission_sessions
+        assert all(not session.in_transaction() for session in admission_sessions)
+        session = sqlite_session_factory()
+        config_sessions.append(session)
+        return session
+
+    service = gateway.AgentKnowledgeGateway(
+        contexts=AgentKnowledgeRepository(session_factory=admission_session),
+        configs=AgentConfigRepository(session_factory=config_session),
+        load_runtime=lambda: pytest.fail("Context authorization must not load the runtime"),
+        validate_query_images=SQLAlchemyQueryImageFileRepository(session_maker=sqlite_session_factory).check_references,
+    )
+    assert service._authorize_context(request()) == SOUL
+    assert len(admission_sessions) == len(config_sessions) == 1
+    assert not config_sessions[0].in_transaction()
+
+    context = CONTEXT.model_copy(update={"user_id": "unavailable", "agent_config_version_id": "missing"})
+    with pytest.raises(KnowledgeFsError, match="Workspace membership is unavailable.") as error:
+        service._authorize_context(request(context=context))
+    assert error.value.code == "KNOWLEDGE_CONTEXT_INVALID"
+    assert error.value.status_code == 403
+    assert len(admission_sessions) == 2
+    assert not admission_sessions[-1].in_transaction()
+    assert len(config_sessions) == 1
+
+    with pytest.raises(KnowledgeFsError, match="Complete Agent execution context is required."):
+        service._authorize_context(request(context=CONTEXT.model_copy(update={"user_id": None})))
+    assert len(admission_sessions) == 2
+
+
+def test_execution_admission_requires_tenant_and_app_scoped_end_user(
+    authorized_gateway: tuple[gateway.AgentKnowledgeGateway, FakeRuntime],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Only a matching application end user can issue a published capability."""
+    service, runtime = authorized_gateway
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                EndUser(
+                    id="local-user", tenant_id="tenant", app_id="app", type=EndUserType.BROWSER, session_id="local"
+                ),
+                EndUser(
+                    id="foreign-user", tenant_id="foreign", app_id="app", type=EndUserType.BROWSER, session_id="foreign"
+                ),
+                EndUser(
+                    id="other-app-user",
+                    tenant_id="tenant",
+                    app_id="other",
+                    type=EndUserType.BROWSER,
+                    session_id="other",
+                ),
+            ]
+        )
+
+    context = CONTEXT.model_copy(update={"user_from": "end-user", "user_id": "local-user"})
+    service.prepare(request(context=context))
+    assert len(runtime.app_capabilities.issue_calls) == 1
+    for user_id in ("foreign-user", "other-app-user", "missing-user"):
+        with pytest.raises(KnowledgeFsError, match="Application user is unavailable.") as error:
+            service.prepare(request(context=context.model_copy(update={"user_id": user_id})))
+        assert error.value.code == "KNOWLEDGE_CONTEXT_INVALID"
+        assert error.value.status_code == 403
+    assert len(runtime.app_capabilities.issue_calls) == 1
+
+
+def test_execution_admission_requires_the_workflow_binding_snapshot(
+    authorized_gateway: tuple[gateway.AgentKnowledgeGateway, FakeRuntime],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Workflow capability issuance requires the persisted node's bound Agent and exact version."""
+    service, runtime = authorized_gateway
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                App(
+                    id="workflow-app",
+                    tenant_id="tenant",
+                    name="Workflow",
+                    mode=AppMode.WORKFLOW,
+                    status=AppStatus.NORMAL,
+                    enable_site=True,
+                    enable_api=True,
+                    max_active_requests=0,
+                ),
+                WorkflowAgentNodeBinding(
+                    tenant_id="tenant",
+                    app_id="workflow-app",
+                    workflow_id="workflow",
+                    workflow_version="published",
+                    node_id="node",
+                    binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                    agent_id="agent",
+                    current_snapshot_id="snapshot",
+                    node_job_config=WorkflowNodeJobConfig(),
+                ),
+            ]
+        )
+    context = CONTEXT.model_copy(
+        update={"app_id": "workflow-app", "agent_mode": "workflow_run", "workflow_id": "workflow", "node_id": "node"}
+    )
+    service.prepare(request(context=context))
+    assert len(runtime.app_capabilities.issue_calls) == 1
+    for changes in (
+        {"app_id": "app"},
+        {"workflow_id": "other"},
+        {"node_id": "other"},
+        {"agent_config_version_id": "other"},
+    ):
+        with pytest.raises(KnowledgeFsError, match="Workflow Agent binding changed.") as error:
+            service.prepare(request(context=context.model_copy(update=changes)))
+        assert error.value.code == "KNOWLEDGE_CONTEXT_INVALID"
+        assert error.value.status_code == 403
+    assert len(runtime.app_capabilities.issue_calls) == 1
 
 
 def test_only_trusted_tool_metadata_produces_sources() -> None:
@@ -459,50 +615,6 @@ def test_only_trusted_tool_metadata_produces_sources() -> None:
     assert sources[0].knowledge_fs_citation == CITATION
     assert sources[0].content == "evidence"
     assert sources[0].score is None
-
-
-def test_workflow_space_union_reads_frozen_snapshots_not_graph_soul(sqlite_session: Session) -> None:
-    other_space = KnowledgeFsBinding(id="other", control_space_id="00000000-0000-4000-8000-000000000009", name="other")
-    other_soul = AgentSoulConfig.model_validate({"knowledge": {"spaces": [other_space.model_dump()]}})
-
-    def binding(node_id: str, agent_id: str, snapshot_id: str, workflow_version: str) -> WorkflowAgentNodeBinding:
-        return WorkflowAgentNodeBinding(
-            tenant_id="tenant",
-            app_id="app",
-            workflow_id="workflow",
-            workflow_version=workflow_version,
-            node_id=node_id,
-            binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
-            agent_id=agent_id,
-            current_snapshot_id=snapshot_id,
-            node_job_config=WorkflowNodeJobConfig(),
-        )
-
-    sqlite_session.add_all(
-        [
-            AgentConfigSnapshot(
-                id="snapshot-1", tenant_id="tenant", agent_id="agent-1", version=1, config_snapshot=SOUL
-            ),
-            AgentConfigSnapshot(
-                id="snapshot-2", tenant_id="tenant", agent_id="agent-2", version=1, config_snapshot=SOUL
-            ),
-            # A newer snapshot of agent-1 that the published binding does not point at.
-            AgentConfigSnapshot(
-                id="snapshot-1-newer", tenant_id="tenant", agent_id="agent-1", version=2, config_snapshot=other_soul
-            ),
-            AgentConfigSnapshot(
-                id="snapshot-draft", tenant_id="tenant", agent_id="agent-3", version=1, config_snapshot=other_soul
-            ),
-            binding("node-1", "agent-1", "snapshot-1", "published"),
-            binding("node-2", "agent-2", "snapshot-2", "published"),
-            # The draft copy of the same workflow binds a different Agent.
-            binding("node-1", "agent-3", "snapshot-draft", "draft"),
-        ]
-    )
-    sqlite_session.flush()
-
-    workflow = Workflow(tenant_id="tenant", app_id="app", id="workflow", version="published")
-    assert collect_workflow_agent_knowledge_space_ids(session=sqlite_session, workflow=workflow) == (SPACE,)
 
 
 def test_investigation_capture_reauthorizes_agent_and_keeps_stable_id(

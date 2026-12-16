@@ -15,34 +15,51 @@ from typing import ClassVar, Final, override
 
 from flask import request
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import Forbidden, NotFound, ServiceUnavailable
 
 from configs import dify_config
 from constants.oauth_bearer import Scope, TokenType
-from controllers.common.rbac import PlainApp, RBACCheck, RBACPermission, Workspace, enforce_rbac_checks
+from controllers.common.rbac import (
+    PlainApp,
+    RBACCheck,
+    RBACPermission,
+    ResourceLocator,
+    Workspace,
+    enforce_rbac_checks,
+)
 from controllers.openapi._audit import emit_wrong_surface
 from controllers.openapi._errors import (
     AppModeMismatch,
     MemberLicenseExceeded,
     MemberLimitExceeded,
     PluginInstallForbidden,
+    PrivateAppAccessDenied,
     ServiceApiDisabled,
     SkillsDisabled,
     WebAppAccessRequiresEE,
 )
 from controllers.openapi._models import Hint
+from controllers.openapi._transfer import require_file_transfers
 from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.loaders import load_app, load_caller, load_workspace, load_workspace_role
-from controllers.openapi.auth.subjects import AccountSubject, ResourceAccessSubject, Subject
-from enums import DeploymentEdition
+from controllers.openapi.auth.loaders import (
+    load_app,
+    load_caller,
+    load_workspace,
+    load_workspace_role,
+    route_has_app,
+    route_has_workspace,
+)
+from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
+from enums import CloudPlan, DeploymentEdition
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from models import AppMode
 from models.account import TenantAccountRole, TenantPluginInstallPermission
-from models.enums import CreatorUserRole
 from services.enterprise.enterprise_service import EnterpriseService, WebAppAccessMode
 from services.entities.feature_entities import LicenseStatus
 from services.errors.workspace import WorkspaceInvitationQuotaError, WorkspaceMemberLicenseQuotaError
 from services.feature_service import FeatureService
+from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
 from services.plugin.plugin_permission_service import PluginPermissionService
 from services.system_feature_service import SystemFeatureService
 
@@ -66,12 +83,21 @@ class Requirement(ABC):
     @abstractmethod
     def run(self, subject: Subject, ctx: Context, session: Session) -> None: ...
 
+    def admits(self, token_type: TokenType) -> bool:
+        """Whether a token of this kind can ever pass, before any request: true unless the requirement refuses the
+        kind itself."""
+        return True
+
 
 class CheckSubject(Requirement):
     rank = Rank.FIRST
 
     def __init__(self, *, allowed: Sequence[type[Subject]]) -> None:
         self.allowed = tuple(allowed)
+
+    @override
+    def admits(self, token_type: TokenType) -> bool:
+        return any(subject.subject_type == token_type.subject for subject in self.allowed)
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
@@ -95,6 +121,13 @@ def assert_license_valid() -> None:
 # The routes live in `app_info`, which imports this module, so the op ids are spelled out; a test pins them.
 SET_SERVICE_API_OP: Final = "set.service_api"
 SET_AGENT_SERVICE_API_OP: Final = "set.service_api.agent"
+# The web-access routes live in `app_webapp`, which imports this module, so their op ids are defined here.
+SET_WEBAPP_ACCESS_OP: Final = "set.webapp_access"
+SET_AGENT_WEBAPP_ACCESS_OP: Final = "set.webapp_access.agent"
+PRIVATE_APP_ACCESS_HINT: Final = (
+    f"An editor of the app can let this login in with {SET_WEBAPP_ACCESS_OP}, "
+    f"or {SET_AGENT_WEBAPP_ACCESS_OP} for an agent app."
+)
 
 
 class CheckAppApiEnabled(Requirement):
@@ -114,15 +147,20 @@ class CheckWorkspaceMember(Requirement):
 
     Which workspace that is follows from the route — the app's on an app-scoped
     one, the path or query parameter otherwise — so this one requirement serves
-    both. It cannot be inferred and left implicit: `GET /apps` takes its
-    workspace from the query string, and `GET /workspaces/<workspace_id>` has
-    the path parameter but gets no membership check.
+    both. A request that addresses no workspace (`get.console_app` without
+    `workspace_id`) is not checked. An external SSO login belongs to no
+    workspace, so a workspace it names is refused as a non-member's is.
     """
 
     rank = Rank.EARLY
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        if not route_has_workspace(ctx):
+            return
+        if isinstance(subject, ExternalSsoSubject):
+            if not route_has_app(ctx):
+                raise NotFound("workspace not found")
         if subject.caller_role is not CreatorUserRole.ACCOUNT:
             return
         load_workspace_role(ctx)
@@ -131,6 +169,11 @@ class CheckWorkspaceMember(Requirement):
 class CheckScope(Requirement):
     def __init__(self, scope: Scope) -> None:
         self.scope = scope
+
+    @override
+    def admits(self, token_type: TokenType) -> bool:
+        scopes = token_type.subject.scopes
+        return Scope.FULL in scopes or self.scope in scopes
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
@@ -224,6 +267,51 @@ class CheckAppQuota(Requirement):
             raise Forbidden("The number of apps has reached the limit of your subscription.")
 
 
+class CheckKnowledgeRateLimit(Requirement):
+    """The cloud knowledge-base request rate limit the service API applies to
+    dataset and document writes. Inert outside Cloud."""
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        if not FeatureService.has_knowledge_subscription_limits():
+            return
+        try:
+            enforce_knowledge_rate_limit(load_workspace(ctx).id)
+        except KnowledgeRateLimitExceededError as error:
+            raise Forbidden(str(error)) from error
+
+
+class CheckVectorSpaceQuota(Requirement):
+    """The cloud vector-space capacity gate the service API applies before
+    creating or replacing a document."""
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        if not FeatureService.has_knowledge_subscription_limits():
+            return
+        workspace_id = load_workspace(ctx).id
+        vector_space = application_services().feature_queries.get_workspace_vector_space(workspace_id)
+        if vector_space.usage_unknown:
+            if FeatureService.get_workspace_plan(workspace_id) == CloudPlan.SANDBOX:
+                raise ServiceUnavailable("Unable to verify vector space usage right now. Please try again later.")
+        if 0 < vector_space.limit <= vector_space.size:
+            raise Forbidden("The capacity of the vector space has reached the limit of your subscription.")
+
+
+class CheckDocumentsUploadQuota(Requirement):
+    """The cloud documents-upload quota the service API applies before creating a document."""
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        if not FeatureService.has_knowledge_subscription_limits():
+            return
+        documents = FeatureService.get_features(
+            load_workspace(ctx).id, exclude_vector_space=True
+        ).documents_upload_quota
+        if 0 < documents.limit <= documents.size:
+            raise Forbidden("The number of documents has reached the limit of your subscription.")
+
+
 class CheckWorkspaceRole(Requirement):
     """The workspace-role gate that predates RBAC. Inert wherever RBAC is on;
     a route that needs a check there declares a `CheckRBACPermission` beside this.
@@ -281,6 +369,16 @@ class CheckSkillEnabled(Requirement):
             raise SkillsDisabled()
 
 
+class CheckFileTransfersEnabled(Requirement):
+    """Ranked ahead of membership and permission checks so every caller gets 503 while file transfers are off."""
+
+    rank = Rank.EARLY
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        require_file_transfers()
+
+
 class CheckAppAccess(Requirement):
     """Run-scope comes from the declaration site, so it is not re-checked here.
 
@@ -321,7 +419,7 @@ class CheckAppAccess(Requirement):
             raise Forbidden("cannot resolve user for private app check")
         app_id = load_app(ctx).id
         if not EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp(user_id=user_id, app_id=app_id):
-            raise Forbidden("user_not_allowed_for_private_app")
+            raise PrivateAppAccessDenied(hint=PRIVATE_APP_ACCESS_HINT)
 
 
 class ResolveCaller(Requirement):
@@ -347,14 +445,18 @@ def _role_gate(roles: Roles) -> tuple[Requirement, ...]:
 
 
 def workspace_write_guards(
-    permission: RBACPermission, *, roles: Roles, extra: tuple[Requirement, ...] = ()
+    permission: RBACPermission,
+    *,
+    roles: Roles,
+    extra: tuple[Requirement, ...] = (),
+    locator: ResourceLocator | None = None,
 ) -> tuple[Requirement, ...]:
-    """Guards for an account-only write to the workspace."""
+    """Guards for an account-only write to the workspace or one of its resources."""
     return (
         CheckSubject(allowed=(AccountSubject,)),
         CheckScope(Scope.WORKSPACE_WRITE),
         CheckWorkspaceMember(),
-        CheckRBACPermission(RBACCheck(permission, Workspace())),
+        CheckRBACPermission(RBACCheck(permission, locator or Workspace())),
         *_role_gate(roles),
         *extra,
     )

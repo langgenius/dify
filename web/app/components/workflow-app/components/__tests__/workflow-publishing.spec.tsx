@@ -1,14 +1,14 @@
-import type { WorkflowAgentComposerResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
 import type { Features } from '@/app/components/base/features/types'
-import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store'
+import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store/workflow'
 import type { Edge, Node } from '@/app/components/workflow/types'
-import { zWorkflowAgentComposerResponse } from '@dify/contracts/api/console/apps/zod.gen'
 import { ORPCError } from '@orpc/client'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { FeaturesProvider } from '@/app/components/base/features/context'
+import { CollectionType } from '@/app/components/tools/types'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import {
   createEdge,
@@ -18,16 +18,21 @@ import {
 import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import agentDefault from '@/app/components/workflow/nodes/agent-v2/default'
 import codeDefault from '@/app/components/workflow/nodes/code/default'
+import { ToolCredentialSource } from '@/app/components/workflow/nodes/tool/types'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import {
+  createConsoleQueryClient,
   createConsoleQueryWrapper,
   seedAppDetail,
   seedAppDslVersion,
 } from '@/test/console/query-data'
+import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
@@ -53,6 +58,10 @@ const api = vi.hoisted(() => ({
   published:
     vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.workflows.publish.get>(),
 }))
+
+// boundary: observe successful publications at the Amplitude integration.
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
+
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
   useParams: () => ({ appId: 'app-1' }),
@@ -64,9 +73,11 @@ vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
     await import('@/test/console/service-responses')
+  const { createAgentFixture } = await import('@/test/fixtures/agent')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'features.get': async () => createFeaturesFixture({ workflow_max_tree_depth: 30 }),
       'apps.byAppId.workflows.publish.post': api.publish,
       'apps.byAppId.get': api.app,
       'workspaces.current.toolProvider.workflow.get.get': api.toolDetail,
@@ -78,19 +89,25 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.triggers.get': async () => ({ data: [] }),
       'enterprise.appDeploy.deploymentService.listAppEnvironments': async () => ({ data: [] }),
       'codeBasedExtension.get': async () => undefined,
+      'workspaces.current.toolProvider.workflow.create.post': api.createTool,
+      // Refetched by the invalidation fallback after a publish.
+      'agent.byAgentId.get': async () => createAgentFixture(),
+      'agent.byAgentId.referencingWorkflows.get': async () => ({ data: [] }),
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'apps.byAppId.workflows.draft.post': api.save,
-      'workspaces.current.toolProvider.workflow.create.post': api.createTool,
       'apps.byAppId.workflows.draft.variables.get': async () => ({ items: [], total: 0 }),
       'apps.byAppId.workflow.comments.get': async () => ({ data: [] }),
     }),
   }
 })
 
+const publishReceipt = { result: 'success', created_at: 1704067200 }
+
 beforeEach(() => {
+  vi.mocked(trackEvent).mockClear()
   api.save.mockReset().mockResolvedValue({ result: 'success', hash: 'saved-hash', updated_at: 2 })
-  api.publish.mockReset().mockResolvedValue({ result: 'success', created_at: 1704067200 })
+  api.publish.mockReset().mockResolvedValue(publishReceipt)
   api.published.mockReset().mockResolvedValue(createWorkflowResponseFixture())
   api.app.mockReset()
   api.createTool.mockReset().mockResolvedValue({ result: 'success' })
@@ -181,6 +198,8 @@ function renderEditor({
   initialStoreState = {},
   permissions = Object.values(AppACLPermission),
   seedQueries,
+  workflowKind = 'standard',
+  withInvalidation = false,
 }: {
   mode?: 'workflow' | 'advanced-chat'
   graph?: { nodes: Node[]; edges: Edge[] }
@@ -188,14 +207,24 @@ function renderEditor({
   initialStoreState?: Partial<Shape>
   seedQueries?: (queryClient: QueryClient) => void
   permissions?: NonNullable<ReturnType<typeof createAppDetailFixture>['permission_keys']>
+  workflowKind?: ReturnType<typeof createAppDetailFixture>['workflow_kind']
+  /** Runs the app's mutation invalidation fallback on the test client. */
+  withInvalidation?: boolean
 } = {}) {
   const { queryClient } = createConsoleQueryWrapper({
+    ...(withInvalidation && {
+      queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
+    }),
     systemFeatures: {
       deployment_edition: 'CLOUD',
       enable_marketplace: false,
       webapp_auth: { enabled: false },
     },
-    features: { billing: { subscription: { plan: 'sandbox' } } },
+    features: {
+      billing: { subscription: { plan: 'sandbox' } },
+      evaluation_enabled: false,
+      evaluation_upgrade_available: false,
+    },
     workspacePermissionKeys: ['tool.manage'],
   })
   const app = createAppDetailFixture({
@@ -203,6 +232,7 @@ function renderEditor({
     name: 'Workflow app',
     mode,
     permission_keys: permissions,
+    workflow_kind: workflowKind,
   })
   seedAppDetail(queryClient, app)
   api.app.mockResolvedValue(app)
@@ -282,6 +312,16 @@ it('does not offer chat features in a workflow and disables publishing an empty 
   expect(trigger()).toBeDisabled()
 })
 
+it('disables republishing an evaluation workflow when Evaluation is unavailable', async () => {
+  const user = userEvent.setup()
+  renderEditor({ workflowKind: 'evaluation' })
+
+  expect(await openPublisher(user)).toBeDisabled()
+  expect(
+    screen.queryByRole('button', { name: 'workflow.common.switchToStandardWorkflow' }),
+  ).not.toBeInTheDocument()
+})
+
 it('saves once when opening the publisher and does not save again when closing it', async () => {
   const user = userEvent.setup()
   renderEditor()
@@ -316,11 +356,97 @@ it('waits for the current graph to save before publishing and updates the public
     params: { app_id: 'app-1' },
     body: { marked_name: '', marked_comment: '' },
   })
+  expect(trackEvent).toHaveBeenCalledWith('app_published_time', {
+    action_mode: 'app',
+    app_id: 'app-1',
+    app_name: 'Workflow app',
+    app_mode: 'workflow',
+    has_external_agent: false,
+    has_end_user_auth: false,
+  })
   expect(store.getState()).toMatchObject({
     publishedAt: 1704067200000,
     lastPublishedHasUserInput: true,
   })
 })
+
+it.each([
+  {
+    description: 'a bound agent and App user tool in the new snapshot',
+    bindingEpoch: 'binding-1',
+    toolCredentialSources: [ToolCredentialSource.EndUser],
+    refreshed: true,
+    hasExternalAgent: true,
+    hasEndUserAuth: true,
+  },
+  {
+    description: 'an unbound agent and tools with Workspace or reused credentials',
+    bindingEpoch: null,
+    toolCredentialSources: [ToolCredentialSource.Workspace, ToolCredentialSource.ReuseNode],
+    refreshed: true,
+    hasExternalAgent: false,
+    hasEndUserAuth: false,
+  },
+  {
+    description: 'a bound agent and App user tool only in the previous snapshot',
+    bindingEpoch: 'binding-1',
+    toolCredentialSources: [ToolCredentialSource.EndUser],
+    refreshed: false,
+    hasExternalAgent: false,
+    hasEndUserAuth: false,
+  },
+])(
+  'tracks the Chatflow publication with $description',
+  async ({ bindingEpoch, toolCredentialSources, refreshed, hasExternalAgent, hasEndUserAuth }) => {
+    const snapshot = createWorkflowResponseFixture({
+      created_at: publishReceipt.created_at,
+      graph: {
+        edges: [],
+        nodes: [
+          {
+            id: 'external-1',
+            data: {
+              type: BlockEnum.Agent,
+              version: '2',
+              agent_node_kind: 'external_a2a',
+              agent_binding: {
+                binding_type: 'roster_agent',
+                agent_id: 'agent-1',
+                binding_epoch: bindingEpoch,
+              },
+            },
+          },
+          ...toolCredentialSources.map((credentialSource) => ({
+            id: `tool-${credentialSource}`,
+            data: { type: BlockEnum.Tool, credential_source: credentialSource },
+          })),
+        ],
+      },
+    })
+    if (refreshed) {
+      api.publish.mockImplementationOnce(async () => {
+        api.published.mockResolvedValue({ ...snapshot, id: 'workflow-new' })
+        return publishReceipt
+      })
+    } else {
+      api.published.mockResolvedValue(snapshot)
+    }
+
+    const user = userEvent.setup()
+    renderEditor({ mode: 'advanced-chat' })
+    await user.click(await openPublisher(user))
+    await waitFor(() =>
+      expect(trackEvent).toHaveBeenCalledWith('app_published_time', {
+        action_mode: 'app',
+        app_id: 'app-1',
+        app_name: 'Workflow app',
+        app_mode: 'chatflow',
+        has_external_agent: hasExternalAgent,
+        has_end_user_auth: hasEndUserAuth,
+      }),
+    )
+  },
+)
 
 it('keeps publishing available for retry when saving the draft fails', async () => {
   const user = userEvent.setup()
@@ -348,13 +474,63 @@ it('rejects an incomplete code node through the real checklist', async () => {
   expect(api.publish).not.toHaveBeenCalled()
 })
 
+it('rejects checklist warnings without changing the current App user authorization errors', async () => {
+  const user = userEvent.setup()
+  const error = vi.spyOn(toast, 'error')
+  const graph = validGraph()
+  graph.nodes.push(
+    createNode({
+      id: 'tool-1',
+      data: {
+        type: BlockEnum.Tool,
+        provider_type: CollectionType.builtIn,
+        provider_id: 'provider-1',
+        provider_name: 'provider-1',
+        tool_name: 'search',
+        tool_parameters: {},
+        tool_configurations: {},
+      },
+    }),
+  )
+  graph.edges.push(createEdge({ source: 'code', target: 'tool-1' }))
+  const { store } = renderEditor({
+    graph,
+    seedQueries(queryClient) {
+      seedToolProviders(queryClient, {
+        builtInTools: [
+          createToolProviderFixture({
+            id: 'provider-1',
+            name: 'provider-1',
+            allow_delete: true,
+            is_team_authorization: false,
+          }),
+        ],
+      })
+    },
+  })
+  act(() => {
+    store.getState().setNodeAppUserAuthDraft('tool-1', 'provider-1', 'provider-1', {
+      oauthEnabled: true,
+      apiKeyEnabled: false,
+      description: '',
+    })
+    store.getState().setNodeAuthorizationTab('tool-1', 'provider-1', 'provider-1', 'app-user-auth')
+  })
+  const errorsBeforePublish = structuredClone(store.getState().nodeAuthDrafts['tool-1']?.errors)
+  expect(errorsBeforePublish).toBeDefined()
+  await user.click(await openPublisher(user))
+  await waitFor(() => expect(error).toHaveBeenCalledWith('workflow.panel.checklistTip'))
+  expect(store.getState().nodeAuthDrafts['tool-1']?.errors).toEqual(errorsBeforePublish)
+  expect(api.save).toHaveBeenCalledOnce()
+  expect(api.publish).not.toHaveBeenCalled()
+})
+
 it('shows the server advisory instead of a success toast after publishing', async () => {
   const user = userEvent.setup()
   const warning = vi.spyOn(toast, 'warning')
   const success = vi.spyOn(toast, 'success')
   api.publish.mockResolvedValueOnce({
-    result: 'success',
-    created_at: 1704067200,
+    ...publishReceipt,
     warning: '"Answer" ← "Producer"',
   })
   renderEditor()
@@ -452,16 +628,13 @@ it('publishes the workflow with legacy image input as a tool and reports one suc
   await user.click(within(drawer).getByRole('button', { name: 'common.operation.save' }))
   await waitFor(() => expect(api.createTool).toHaveBeenCalledOnce())
   expect(api.publish).toHaveBeenCalledOnce()
-  expect(api.createTool).toHaveBeenCalledWith(
-    {
-      body: expect.objectContaining({
-        name: 'workflow_tool',
-        workflow_app_id: 'app-1',
-        parameters: [{ name: '__image', description: '', form: 'llm' }],
-      }),
-    },
-    { context: { silent: true } },
-  )
+  expect(api.createTool).toHaveBeenCalledWith({
+    body: expect.objectContaining({
+      name: 'workflow_tool',
+      workflow_app_id: 'app-1',
+      parameters: [{ name: '__image', description: '', form: 'llm' }],
+    }),
+  })
   await waitFor(() =>
     expect(
       screen.queryByRole('dialog', { name: 'navigation.common.workflowAsTool' }),
@@ -473,116 +646,69 @@ it('publishes the workflow with legacy image input as a tool and reports one suc
   expect(await screen.findByText('workflow.common.workflowAsToolReady')).toBeInTheDocument()
 })
 
-it.each(['roster_agent', 'inline_agent'] as const)(
-  'refreshes roster caches only when the published workflow references a roster agent: %s',
-  async (bindingType) => {
-    const user = userEvent.setup()
-    const graph = validGraph()
-    graph.nodes.push(
-      createNode({
-        id: 'agent-node',
-        position: { x: 150, y: 200 },
-        data: {
-          ...agentDefault.defaultValue,
-          type: BlockEnum.Agent,
-          title: 'Agent step',
-          agent_binding:
-            bindingType === 'roster_agent'
-              ? { binding_type: bindingType, agent_id: 'agent-1' }
-              : {
-                  binding_type: bindingType,
-                  agent_id: 'agent-1',
-                  current_snapshot_id: 'snapshot-1',
-                },
-        },
-      }),
-    )
-    graph.edges.splice(
-      0,
-      1,
-      createEdge({
-        source: 'start',
-        target: 'agent-node',
-        sourceHandle: 'source',
-        targetHandle: 'target',
-        data: { sourceType: BlockEnum.Start, targetType: BlockEnum.Agent },
-      }),
-      createEdge({
-        source: 'agent-node',
-        target: 'code',
-        sourceHandle: 'source',
-        targetHandle: 'target',
-        data: { sourceType: BlockEnum.Agent, targetType: BlockEnum.Code },
-      }),
-    )
-    const listKey = consoleQuery.agent.get.queryKey({ input: {} })
-    const referencesKey = consoleQuery.agent.byAgentId.referencingWorkflows.get.queryKey({
-      input: { params: { agent_id: 'agent-1' } },
-    })
-    const { queryClient } = renderEditor({
-      graph,
-      seedQueries(client) {
-        client.setQueryData(listKey, {
-          data: [],
-          total: 0,
-          page: 1,
-          limit: 20,
-          has_more: false,
-          publication_counts: { drafts: 0, published: 0 },
-        })
-        client.setQueryData(referencesKey, { data: [] })
-        client.setQueryData(
-          consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
-          createAgentFixture(),
-        )
-        if (bindingType === 'inline_agent') {
-          client.setQueryData(
-            consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey({
-              input: { params: { app_id: 'app-1', node_id: 'agent-node' } },
-            }),
-            zWorkflowAgentComposerResponse.parse({
-              variant: 'workflow',
-              agent_soul: {
-                schema_version: 1,
-                prompt: { system_prompt: 'Follow the request' },
-                model: {
-                  model_provider: 'langgenius/openai/openai',
-                  model: 'gpt-4o-mini',
-                  plugin_id: 'langgenius/openai',
-                },
-              },
-              node_job: {},
-              save_options: [],
-              soul_lock: { locked: false },
-              agent: {
-                id: 'agent-1',
-                name: 'Inline agent',
-                description: '',
-                scope: 'workflow_only',
-                status: 'active',
-              },
-              binding: {
-                binding_type: 'inline_agent',
-                agent_id: 'agent-1',
-                current_snapshot_id: 'snapshot-1',
-                id: 'binding-1',
-                node_id: 'agent-node',
-                workflow_id: 'workflow-1',
-              },
-            } satisfies WorkflowAgentComposerResponse),
-          )
-        }
+it('refreshes roster caches after publishing a workflow with a roster agent node', async () => {
+  const user = userEvent.setup()
+  const graph = validGraph()
+  graph.nodes.push(
+    createNode({
+      id: 'agent-node',
+      position: { x: 150, y: 200 },
+      data: {
+        ...agentDefault.defaultValue,
+        type: BlockEnum.Agent,
+        title: 'Agent step',
+        agent_binding: { binding_type: 'roster_agent', agent_id: 'agent-1' },
       },
-    })
-    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false)
-    expect(queryClient.getQueryState(referencesKey)?.isInvalidated).toBe(false)
-    await user.click(await openPublisher(user))
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'workflow.common.published' })).toBeDisabled(),
-    )
-    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(bindingType === 'roster_agent')
-    expect(queryClient.getQueryState(referencesKey)?.isInvalidated).toBe(
-      bindingType === 'roster_agent',
-    )
-  },
-)
+    }),
+  )
+  graph.edges.splice(
+    0,
+    1,
+    createEdge({
+      source: 'start',
+      target: 'agent-node',
+      sourceHandle: 'source',
+      targetHandle: 'target',
+      data: { sourceType: BlockEnum.Start, targetType: BlockEnum.Agent },
+    }),
+    createEdge({
+      source: 'agent-node',
+      target: 'code',
+      sourceHandle: 'source',
+      targetHandle: 'target',
+      data: { sourceType: BlockEnum.Agent, targetType: BlockEnum.Code },
+    }),
+  )
+  const listKey = consoleQuery.agent.get.queryKey({ input: {} })
+  const referencesKey = consoleQuery.agent.byAgentId.referencingWorkflows.get.queryKey({
+    input: { params: { agent_id: 'agent-1' } },
+  })
+  const { queryClient } = renderEditor({
+    graph,
+    withInvalidation: true,
+    seedQueries(client) {
+      client.setQueryData(listKey, {
+        data: [],
+        total: 0,
+        page: 1,
+        limit: 20,
+        has_more: false,
+        publication_counts: { drafts: 0, published: 0 },
+      })
+      client.setQueryData(referencesKey, { data: [] })
+      client.setQueryData(
+        consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
+        createAgentFixture(),
+      )
+    },
+  })
+  expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false)
+  expect(queryClient.getQueryState(referencesKey)?.isInvalidated).toBe(false)
+  await user.click(await openPublisher(user))
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'workflow.common.published' })).toBeDisabled(),
+  )
+  // The publish refreshes the agent domain, which reads the workflow's agent references.
+  await waitFor(() => expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true))
+  expect(queryClient.getQueryState(referencesKey)?.isInvalidated).toBe(true)
+})

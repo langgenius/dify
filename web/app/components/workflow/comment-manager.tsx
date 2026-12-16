@@ -1,12 +1,12 @@
-import { useEventListener } from 'ahooks'
+import { useEffect, useEffectEvent } from 'react'
 import { useReactFlow } from 'reactflow'
-import { useWorkflowStore } from './store'
+import { useWorkflowStore } from './store/workflow'
 
 const CommentManager = () => {
   const workflowStore = useWorkflowStore()
   const { screenToFlowPosition } = useReactFlow()
 
-  useEventListener('click', (e) => {
+  const handleClick = useEffectEvent((e: MouseEvent) => {
     const { controlMode, pendingComment, isCommentPlacing } = workflowStore.getState()
     const target = e.target as HTMLElement
     const isInDropdown = target.closest('[data-mention-dropdown]')
@@ -38,7 +38,7 @@ const CommentManager = () => {
     }
   })
 
-  useEventListener('contextmenu', () => {
+  const handleContextMenu = useEffectEvent(() => {
     const { isCommentPlacing } = workflowStore.getState()
     if (!isCommentPlacing) return
     workflowStore.setState({
@@ -46,6 +46,17 @@ const CommentManager = () => {
       isCommentQuickAdd: false,
     })
   })
+
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => handleClick(e)
+    const onContextMenu = () => handleContextMenu()
+    window.addEventListener('click', onClick)
+    window.addEventListener('contextmenu', onContextMenu)
+    return () => {
+      window.removeEventListener('click', onClick)
+      window.removeEventListener('contextmenu', onContextMenu)
+    }
+  }, [])
 
   return null
 }

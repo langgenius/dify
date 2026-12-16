@@ -2,14 +2,19 @@ import type { AgentStrategyParameter } from '@dify/contracts/api/console/workspa
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { WorkflowContext } from '@/app/components/workflow/context'
 import { renderEditor as render } from '@/app/components/workflow/editor-resource/__tests__/render'
-import { createWorkflowStore } from '@/app/components/workflow/store'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { createProvider, createStrategy } from '../../../agent/__tests__/strategy-fixture'
 import { AgentStrategy } from '../agent-strategy'
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }))
 vi.mock('@/service/base', () => ({ request }))
+vi.mock('@/service/marketplace', async (importOriginal) => {
+  const { withMarketplaceResponses } = await import('@/test/marketplace-service')
+  return withMarketplaceResponses(await importOriginal(), {
+    pluginsByIdentifiers: async () => ({ data: { plugins: [], total: 0 } }),
+  })
+})
 vi.mock(
   '@/app/components/header/account-setting/model-provider-page/hooks',
   async (importOriginal) => ({
@@ -22,17 +27,10 @@ vi.mock(
 vi.mock('@/app/components/workflow/hooks/use-workflow-variables', () => ({
   useWorkflowVariableType: () => vi.fn(),
 }))
-vi.mock('@/app/components/plugins/marketplace/hooks', () => ({
-  useMarketplacePlugins: () => ({ queryPluginsWithDebounced: vi.fn(), plugins: [] }),
+vi.mock('@/app/components/plugins/marketplace/query', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/app/components/plugins/marketplace/query')>()),
+  useMarketplacePlugins: () => ({ data: undefined }),
 }))
-vi.mock('@/service/use-plugins', () => ({
-  useFetchPluginsInMarketPlaceByIds: () => ({
-    isLoading: false,
-    data: { data: { plugins: [] } },
-    refetch: vi.fn(),
-  }),
-}))
-
 const strategy = {
   agent_strategy_provider_name: 'langgenius/agent/provider',
   agent_strategy_name: 'react',
@@ -114,13 +112,18 @@ it.each([
 
 it('preserves a one-sided numeric constraint through fallback input and blur', async () => {
   const user = userEvent.setup()
-  const { onChange } = renderForm([createParameter({ min: 0, max: null })])
-  const input = screen.getByRole('spinbutton')
+  const { onChange } = renderForm([createParameter({ min: 5, max: null })])
+  const input = screen.getByRole('textbox', { name: 'Count' })
   await user.clear(input)
-  await user.type(input, '-2')
+  await user.type(input, '2')
   await user.tab()
-  expect(input).toHaveValue(0)
-  expect(onChange).toHaveBeenLastCalledWith({ count: '0' })
+  expect(input).toHaveValue('5')
+  expect(onChange).toHaveBeenLastCalledWith({ count: '5' })
+
+  await user.clear(input)
+  await user.type(input, '1000')
+  await user.tab()
+  expect(onChange).toHaveBeenLastCalledWith({ count: '1000' })
 })
 
 it('does not select a boolean value when the declaration default is null', () => {

@@ -14,6 +14,12 @@ import {
 } from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a modal dialog.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Dialog](https://base-ui.com/react/components/dialog)
+ */
 const Dialog = BaseDialog.Root
 const DialogPortal = BaseDialog.Portal
 const DialogClose = BaseDialog.Close
@@ -100,10 +106,20 @@ function DialogPopup({ className, ...props }: DialogPopupProps) {
 }
 
 type DialogContentProps = Omit<DialogPopupProps, 'children'> & {
+  /**
+   * The dialog content, rendered inside the popup.
+   */
   children: React.ReactNode
+  /**
+   * Props for the backdrop rendered behind the popup.
+   */
   backdropProps?: DialogBackdropProps
 }
 
+/**
+ * A centered modal dialog surface bundled with a portal and backdrop.
+ * Renders a `<div>` element.
+ */
 function DialogContent({ children, className, backdropProps, ...props }: DialogContentProps) {
   return (
     <DialogPortal>
@@ -127,6 +143,11 @@ function DialogContent({ children, className, backdropProps, ...props }: DialogC
 
 type DialogHeaderProps = React.ComponentProps<'div'>
 
+/**
+ * The top section of the dialog that holds its title and description, and reserves space for
+ * a `DialogHeaderCloseButton` placed inside it.
+ * Renders a `<div>` element.
+ */
 function DialogHeader({ className, ...props }: DialogHeaderProps) {
   return (
     <div
@@ -140,9 +161,17 @@ function DialogHeader({ className, ...props }: DialogHeaderProps) {
 }
 
 type DialogHeaderCloseButtonProps = Omit<DialogCloseProps, 'render' | 'children' | 'className'> & {
+  /**
+   * Names the close button for assistive technology.
+   */
   'aria-label': string
 }
 
+/**
+ * An icon close button positioned in the corner of `DialogHeader`, which reserves space for it
+ * automatically.
+ * Renders a `<button>` element.
+ */
 function DialogHeaderCloseButton({
   'aria-label': ariaLabel,
   ...props
@@ -157,7 +186,7 @@ function DialogHeaderCloseButton({
           size="lg"
           className="absolute inset-e-5 top-5"
         >
-          <span aria-hidden className="i-ri-close-line size-4.5" />
+          <span aria-hidden className="i-dify-ui-ri-close-line size-4.5" />
         </IconButton>
       }
     />
@@ -166,6 +195,10 @@ function DialogHeaderCloseButton({
 
 type DialogBodyProps = React.ComponentProps<'div'>
 
+/**
+ * The scrollable section between the dialog header and footer.
+ * Renders a `<div>` element.
+ */
 function DialogBody({ className, ...props }: DialogBodyProps) {
   return (
     <div
@@ -180,6 +213,10 @@ function DialogBody({ className, ...props }: DialogBodyProps) {
 
 type DialogFooterProps = React.ComponentProps<'div'>
 
+/**
+ * The bottom section of the dialog that aligns its actions to the end.
+ * Renders a `<div>` element.
+ */
 function DialogFooter({ className, ...props }: DialogFooterProps) {
   return (
     <div

@@ -1,4 +1,4 @@
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import Breadcrumbs from './breadcrumbs'
@@ -47,4 +47,4 @@ const Header = ({
   )
 }
 
-export default React.memo(Header)
+export default memo(Header)

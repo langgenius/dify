@@ -1,6 +1,7 @@
 import type { SourceSyncPolicy } from '../source-models'
 import type { SourceApi } from './source-server'
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
+import { createDeferred } from '@/test/deferred'
 import { SourcesPage } from '../page'
 import { clearSourceClients, renderSources as render, settle } from './source-browser-env'
 import { firecrawlDatasourcePlugin, notionDatasourcePlugin, source } from './source-fixtures'
@@ -123,6 +124,47 @@ describe('Sources: edit-metadata', () => {
     },
   )
 
+  it('keeps typing in the web source name while the provider declaration loads', async () => {
+    const plugins = createDeferred<[typeof firecrawlDatasourcePlugin]>()
+    fake.console.rag.pipelines.datasourcePlugins.get.mockReturnValue(plugins.promise)
+    sourceResponses.data = {
+      pages: [
+        {
+          items: [
+            source({
+              connectionId: 'connection-1',
+              metadata: {
+                datasourceParameterMode: 'exact',
+                parameters: { url: 'https://docs.example.com/' },
+                providerName: 'Firecrawl',
+              },
+              type: 'web',
+              uri: 'https://docs.example.com/',
+            }),
+          ],
+        },
+      ],
+    }
+
+    await render(<SourcesPage knowledgeSpaceId="space-1" />)
+    await page
+      .getByRole('button', {
+        name: 'knowledgeSources.sourceActions:{"name":"Product documentation"}',
+      })
+      .click()
+    await page.getByRole('menuitem', { name: 'common.operation.edit' }).click()
+    await expect.element(page.getByRole('status', { name: 'common.loading' })).toBeVisible()
+    const nameInput = page.getByRole('textbox', { name: 'knowledgeSources.sourceName' })
+    await nameInput.fill('Renamed')
+    plugins.resolve([firecrawlDatasourcePlugin])
+    await expect
+      .element(page.getByRole('status', { name: 'common.loading' }))
+      .not.toBeInTheDocument()
+    await expect.element(nameInput).toHaveFocus()
+    await userEvent.keyboard(' documentation')
+    await expect.element(nameInput).toHaveValue('Renamed documentation')
+  })
+
   it.each(['missing required parameter', 'out-of-range parameter'] as const)(
     'saves metadata without previewing despite a provider constraint: %s',
     async (invalidParameter) => {
@@ -209,6 +251,7 @@ describe('Sources: edit-metadata', () => {
     },
   )
 
+  // spec: knowledge-sources/source-list-refreshes-while-the-editor-is-open
   it('keeps the opening edit snapshot when the source refreshes in the background', async () => {
     pluginResponses.data = [firecrawlDatasourcePlugin]
     const manualPolicy: SourceSyncPolicy = {
@@ -391,7 +434,9 @@ describe('Sources: edit-metadata', () => {
       await page.getByRole('button', { name: /knowledgeSources.sourceActions/ }).click()
       await page.getByRole('menuitem', { name: 'common.operation.edit' }).click()
       const dialog = page.getByRole('dialog')
-      await expect.element(dialog.getByText('knowledgeSpace.providerLoadFailed')).toBeVisible()
+      await expect
+        .element(dialog.getByRole('alert').filter({ hasText: 'knowledgeSpace.providerLoadFailed' }))
+        .toBeVisible()
       connectionResponses.nextPageError = false
       await dialog.getByRole('button', { name: 'common.operation.retry' }).click()
       await expect
@@ -400,7 +445,7 @@ describe('Sources: edit-metadata', () => {
         )
         .toBeVisible()
       await expect
-        .element(dialog.getByText('knowledgeSpace.providerLoadFailed'))
+        .element(dialog.getByRole('alert').filter({ hasText: 'knowledgeSpace.providerLoadFailed' }))
         .not.toBeInTheDocument()
     },
   )

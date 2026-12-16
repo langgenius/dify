@@ -15,7 +15,7 @@ import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { formatForDisplay } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useQuery } from '@tanstack/react-query'
 import { Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -28,6 +28,7 @@ import Link from '@/next/link'
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { KnowledgeSpaceIcon } from '../components/knowledge-space-icon'
 import {
   newKnowledgeDetailPath,
@@ -37,6 +38,7 @@ import {
   newKnowledgeQualityPath,
   newKnowledgeRetrievalTestPath,
   newKnowledgeSettingsPath,
+  newKnowledgeTidyPath,
 } from '../routes'
 import { KnowledgeFsApiAccessDialog } from './api-access-dialog'
 import { KnowledgeSpaceProvider } from './provider'
@@ -54,6 +56,7 @@ const knowledgeSpacePageTitle = (
   if (section === 'sources') return t(($) => $.sources)
   if (section === 'documents') return t(($) => $.documents)
   if (section === 'retrieval') return t(($) => $['retrievalTest.title'])
+  if (section === 'tidy') return t(($) => $['tidy.name'])
   if (section === 'quality') return t(($) => $.quality)
   if (section === 'settings') return tCommon(($) => $['datasetMenus.settings'])
 
@@ -76,10 +79,12 @@ export function KnowledgeSpaceShell({
   children: ReactNode
   knowledgeSpaceId: string
 }) {
+  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['knowledgeSpace', 'dataset'])
   const { t: tDataset } = useTranslation(['dataset'])
   const { t: tCommon } = useTranslation(['common', 'navigation'])
   const { t: tApp } = useTranslation(['app'])
+  const describeRequestError = useRequestErrorDescriber()
   const [sidebarExpanded, setSidebarExpanded] = useState(true)
   // Keep the dialog mounted after first use so closing transitions and its API-key handoff survive.
   const [apiAccessDialogOpen, setApiAccessDialogOpen] = useState<boolean>()
@@ -87,8 +92,9 @@ export function KnowledgeSpaceShell({
   const knowledgeSpaceQuery = useQuery({
     ...consoleQuery.knowledgeFs.spaces.byControlSpaceId.get.queryOptions({
       input: { params: { control_space_id: knowledgeSpaceId } },
-      context: { silent: true },
     }),
+    // Any failure replaces the space with its own error page, even over cached data.
+    meta: { errorToast: false },
     refetchInterval: (query) => (query.state.data?.state === 'provisioning' ? 1000 : false),
     retry: (failureCount, error) => {
       const status = getHttpErrorStatus(error)
@@ -150,7 +156,12 @@ export function KnowledgeSpaceShell({
             {t(($) => (notFound ? $.notFoundTitle : $.detailErrorTitle))}
           </h1>
           <p className="mt-2 max-w-md body-sm-regular text-text-tertiary">
-            {t(($) => (notFound ? $.notFoundDescription : $.detailErrorDescription))}
+            {notFound
+              ? t(($) => $.notFoundDescription)
+              : describeRequestError(
+                  knowledgeSpaceQuery.error,
+                  t(($) => $.detailErrorDescription),
+                )}
           </p>
           <div className="mt-5 flex gap-2">
             <Link href={newKnowledgeListPath} className={buttonVariants()}>
@@ -171,6 +182,8 @@ export function KnowledgeSpaceShell({
   const overviewPath = newKnowledgeOverviewPath(knowledgeSpaceId)
   const documentsPath = newKnowledgeDocumentsPath(knowledgeSpaceId)
   const retrievalTestPath = newKnowledgeRetrievalTestPath(knowledgeSpaceId)
+  const tidyPath = newKnowledgeTidyPath(knowledgeSpaceId)
+  const tidyActive = pathname === tidyPath
   const qualityPath = newKnowledgeQualityPath(knowledgeSpaceId)
   const settingsPath = newKnowledgeSettingsPath(knowledgeSpaceId)
   const overviewActive = pathname === overviewPath
@@ -184,7 +197,7 @@ export function KnowledgeSpaceShell({
     'flex h-8 shrink-0 items-center gap-2 rounded-lg pr-1 pl-3 system-sm-medium'
   const navItemClassName = cn(
     navItemLayoutClassName,
-    'outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+    'text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid aria-[current=page]:bg-components-menu-item-bg-active aria-[current=page]:font-semibold aria-[current=page]:text-text-accent',
   )
   const navIcon = (className: string) => (
     <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
@@ -317,9 +330,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                overviewActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(overviewActive ? 'i-ri-layout-grid-fill' : 'i-ri-layout-grid-line')}
@@ -332,9 +342,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                sourcesActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(sourcesActive ? 'i-ri-book-open-fill' : 'i-ri-book-open-line')}
@@ -347,9 +354,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                documentsActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(documentsActive ? 'i-ri-file-text-fill' : 'i-ri-file-text-line')}
@@ -362,9 +366,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                retrievalTestActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(retrievalTestActive ? 'i-ri-search-eye-fill' : 'i-ri-search-eye-line')}
@@ -377,13 +378,22 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                qualityActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(qualityActive ? 'i-ri-shield-check-fill' : 'i-ri-shield-check-line')}
               {sidebarExpanded && t(($) => $.quality)}
+            </Link>
+            <Link
+              href={tidyPath}
+              aria-label={t(($) => $['tidy.name'])}
+              aria-current={tidyActive ? 'page' : undefined}
+              className={cn(
+                navItemClassName,
+                sidebarExpanded ? 'justify-start' : 'justify-center px-0',
+              )}
+            >
+              {navIcon(tidyActive ? 'i-ri-sparkling-fill' : 'i-ri-sparkling-line')}
+              {sidebarExpanded && t(($) => $['tidy.name'])}
             </Link>
             <Link
               href={settingsPath}
@@ -392,9 +402,6 @@ export function KnowledgeSpaceShell({
               className={cn(
                 navItemClassName,
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
-                settingsActive
-                  ? 'bg-components-menu-item-bg-active font-semibold text-text-accent'
-                  : 'text-text-secondary',
               )}
             >
               {navIcon(settingsActive ? 'i-ri-equalizer-2-fill' : 'i-ri-equalizer-2-line')}

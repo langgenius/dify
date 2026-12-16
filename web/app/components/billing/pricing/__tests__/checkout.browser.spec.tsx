@@ -1,11 +1,9 @@
-import type { consoleClient } from '@/service/console'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createDeferred } from '@/test/deferred'
-import { setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { PricingContent } from '../content'
 
 const fake = setupFakeApi(() => ({
@@ -51,18 +49,14 @@ async function setup(options: Parameters<typeof createConsoleQueryWrapper>[0]) {
 // leaving the component runner. The billing service still supplies the destination.
 const destination = (hash: string) => new URL(`#${hash}`, initialUrl).href
 
-it.each([
-  ['year', true],
-  ['month', false],
-] as const)(
+it.each(['year', 'month'] as const)(
   'takes paid subscribers directly to Team checkout for %s billing',
-  async (interval, activated) => {
+  async (interval) => {
     const url = destination('team-checkout')
     fake.console.billing.subscription.get.mockResolvedValue({ url })
     await setup({
       features: {
         billing: { subscription: { plan: 'professional', interval: 'year' } },
-        education: { enabled: true, activated },
       },
     })
     await expect.element(page.getByText('billing.plansCommon.currentPlan')).toBeVisible()
@@ -79,9 +73,7 @@ it.each([
 )
 
 it('offers education pricing before Team checkout and serializes the selected purchase', async () => {
-  const request =
-    createDeferred<Awaited<ReturnType<typeof consoleClient.billing.subscription.get>>>()
-  fake.console.billing.subscription.get.mockReturnValue(request.promise)
+  const request = hold(fake.console.billing.subscription.get)
   await setup({
     features: { education: { enabled: true, activated: false } },
     educationStatus: { is_student: true, can_redeem_discount: true },
@@ -100,8 +92,43 @@ it('offers education pricing before Team checkout and serializes the selected pu
   const url = destination('team-education-notice')
   request.resolve({ url })
   await expect.poll(() => window.location.href).toBe(url)
-  await expect.element(dialog).not.toBeInTheDocument()
+  await expect
+    .element(dialog.getByRole('button', { name: 'education.educationPricingConfirm.continue' }))
+    .toBeDisabled()
 })
+
+it.each([
+  { action: 'education.educationPricingConfirm.cancel', query: { plan: 'team', interval: 'year' } },
+  {
+    action: 'education.educationPricingConfirm.continue',
+    query: { plan: 'professional', interval: 'year' },
+  },
+] as const)(
+  'keeps the education pricing choice open after $action fails',
+  async ({ action, query }) => {
+    fake.console.billing.subscription.get.mockRejectedValue(
+      apiError({ status: 500, message: 'checkout failed' }),
+    )
+    await setup({
+      features: { education: { enabled: true, activated: false } },
+      educationStatus: { is_student: true, can_redeem_discount: true },
+    })
+    await page.getByRole('button', { name: 'billing.plansCommon.upgradeToTeam' }).click()
+    const dialog = page.getByRole('dialog', { name: 'education.educationPricingConfirm.title' })
+    await expect.element(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: action }).click()
+    await expect
+      .poll(() => fake.console.billing.subscription.get)
+      .toHaveBeenCalledExactlyOnceWith({ query })
+    for (const name of [
+      'education.educationPricingConfirm.cancel',
+      'education.educationPricingConfirm.continue',
+    ]) {
+      await expect.element(dialog.getByRole('button', { name })).toBeEnabled()
+    }
+    await expect.element(dialog).toBeVisible()
+  },
+)
 
 it.each([
   ['professional', 'month', 'year'],
@@ -142,8 +169,7 @@ it.each([
 it.each(['month', 'year'] as const)(
   'opens the portal once for the current %s subscription',
   async (interval) => {
-    const request = createDeferred<Awaited<ReturnType<typeof consoleClient.billing.invoices.get>>>()
-    fake.console.billing.invoices.get.mockReturnValue(request.promise)
+    const request = hold(fake.console.billing.invoices.get)
     await setup({ features: { billing: { subscription: { plan: 'professional', interval } } } })
     const manage = page.getByRole('button', { name: 'billing.plansCommon.manageSubscription' })
     await manage.click()

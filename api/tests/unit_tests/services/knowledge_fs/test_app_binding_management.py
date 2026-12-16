@@ -28,12 +28,12 @@ from services.knowledge_fs.app_binding_management import (
     KnowledgeFSAppBindingManagementService,
 )
 from services.knowledge_fs.batch_capability import KnowledgeFSBatchCapabilityBroker
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import (
     DifyKnowledgeFSProductRBACPort,
     KnowledgeFSProductNotFoundError,
 )
 from services.knowledge_fs.product_dto import KnowledgeFSAppBindingPayload
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_remote import UnavailableKnowledgeFSProductRemote
 from services.knowledge_fs.product_service import KnowledgeFSProductService
 

@@ -1,5 +1,4 @@
 import type { KeyboardEvent } from 'react'
-import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   Popover,
@@ -80,9 +79,10 @@ export function CommentInput({
     <>
       {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape bubbling from the marker after it handles its own keys. */}
       <div
-        className={cn('absolute z-40', disabled && 'pointer-events-none opacity-80')}
+        className="absolute z-3 data-disabled:pointer-events-none data-disabled:opacity-80"
         style={{ left: canvasPosition.x, top: canvasPosition.y }}
         data-comment-input
+        data-disabled={disabled || undefined}
         onKeyDown={cancelOnEscape}
       >
         <IconButton
@@ -137,6 +137,7 @@ export function CommentInput({
       </div>
       {/* Open while the draft lasts: it ends from Escape inside it, or from the canvas
             (see `CommentManager`), never from a press or key elsewhere on the page. */}
+      {/* oxlint-disable-next-line dify/no-always-open-overlay -- Canvas comment draft stays open while mounted and dismisses only via Escape or canvas actions. */}
       <Popover open onOpenChange={(_open, eventDetails) => eventDetails.cancel()}>
         <PopoverPortal>
           <PopoverPositioner anchor={markerRef} {...commentDraftPlacement} {...popupBounds}>
@@ -144,8 +145,9 @@ export function CommentInput({
               aria-label={addLabel}
               initialFocus={disabled ? false : inputRef}
               // Shown where it was placed, at once, like the preview it replaces.
-              className={cn('w-80 transition-none', disabled && 'pointer-events-none opacity-80')}
+              className="w-80 transition-none data-disabled:pointer-events-none data-disabled:opacity-80"
               data-comment-input
+              data-disabled={disabled || undefined}
               onKeyDown={disabled ? undefined : cancelOnEscape}
             >
               <CommentComposerFrame className="shadow-lg">
@@ -156,7 +158,7 @@ export function CommentInput({
                   onSubmit={onSubmit}
                   placeholder={addLabel}
                   // Focused as it mounts, so typing right after placing it is kept.
-                  autoFocus={!disabled}
+                  focusOnMount={!disabled}
                   disabled={disabled}
                   loading={submitting}
                 />

@@ -1,6 +1,7 @@
 'use client'
 import type { UpdateFromMarketPlacePayload } from '../types'
 import { AlertDialog, AlertDialogContent } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -13,27 +14,26 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useIsMutating, useMutation } from '@tanstack/react-query'
-import * as React from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge/index'
 import Card from '@/app/components/plugins/card'
 import { pluginManifestToCardPluginProps } from '@/app/components/plugins/install-plugin/utils'
 import { toast } from '@/app/notifications'
-import { consoleClient } from '@/service/console'
-import { usePluginTaskList, useRemoveAutoUpgrade } from '@/service/use-plugins'
+import { consoleQuery } from '@/service/console'
+import { usePluginTaskList } from '@/service/use-plugins'
 import useGetIcon from '../install-plugin/base/use-get-icon'
 import { TaskStatus } from '../types'
 import DowngradeWarningContent from './downgrade-warning'
 
 const i18nPrefix = 'upgrade'
 
-type Props = Readonly<{
+type Props = {
   payload: UpdateFromMarketPlacePayload
   pluginId: string
   onRefresh: () => void | Promise<void>
   onSuccess: () => void
   warnAboutAutoUpdate?: boolean
-}>
+}
 
 const updateMutationKey = (payload: UpdateFromMarketPlacePayload) => [
   'plugin-marketplace-update',
@@ -50,19 +50,28 @@ const UpdateFromMarketplaceContent = ({
 }: Props) => {
   const { originalPackageInfo, targetPackageInfo } = payload
   const { t } = useTranslation(['common', 'plugin'])
-  const upgradeButtonLabelId = React.useId()
+  const upgradeButtonLabelId = useId()
   const { getIconUrl } = useGetIcon()
   const icon = getIconUrl(originalPackageInfo.payload.icon)
 
   const { handleInstallTaskStart } = usePluginTaskList(payload.category)
-  const exclude = useRemoveAutoUpgrade()
+  const exclude = useMutation(
+    consoleQuery.workspaces.current.plugin.autoUpgrade.exclude.post.mutationOptions(),
+  )
+  const upgradeFromMarketplace = useMutation(
+    consoleQuery.workspaces.current.plugin.upgrade.marketplace.post.mutationOptions(),
+  )
   const upgrade = useMutation({
     mutationKey: updateMutationKey(payload),
+    // The nested exclude and upgrade mutations report their own request failures.
+    meta: { errorToast: false },
     // Keep exclusion and task creation in one submission. The task list owns installation progress.
     mutationFn: async (excludeFromAutoUpdate: boolean) => {
       if (excludeFromAutoUpdate)
-        await exclude.mutateAsync({ plugin_id: pluginId, category: payload.category })
-      const response = await consoleClient.workspaces.current.plugin.upgrade.marketplace.post({
+        await exclude.mutateAsync({
+          body: { plugin_id: pluginId, category: payload.category },
+        })
+      const response = await upgradeFromMarketplace.mutateAsync({
         body: {
           original_plugin_unique_identifier: originalPackageInfo.id,
           new_plugin_unique_identifier: targetPackageInfo.id,
@@ -81,7 +90,11 @@ const UpdateFromMarketplaceContent = ({
     },
     onSuccess: async (response) => {
       if (response.all_installed) await onRefresh()
-      else handleInstallTaskStart(response)
+      else
+        handleInstallTaskStart(response, {
+          identifier: targetPackageInfo.id,
+          declaration: { category: payload.category, icon: '' },
+        })
     },
   })
   const handleConfirm = () => upgrade.mutate(false, { onSuccess })
@@ -121,11 +134,9 @@ const UpdateFromMarketplaceContent = ({
                 })}
                 className="w-full"
                 titleLeft={
-                  <>
-                    <Badge className="mx-1" size="s" variant="warning">
-                      {`${originalPackageInfo.payload.version} -> ${targetPackageInfo.version}`}
-                    </Badge>
-                  </>
+                  <Badge className="mx-1" tone="warning">
+                    {`${originalPackageInfo.payload.version} -> ${targetPackageInfo.version}`}
+                  </Badge>
                 }
               />
             </div>

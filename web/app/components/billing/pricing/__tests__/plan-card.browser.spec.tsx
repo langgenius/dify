@@ -1,9 +1,7 @@
-import type { consoleClient } from '@/service/console'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createDeferred } from '@/test/deferred'
-import { setupFakeApi } from '@/test/fake-api'
+import { hold, setupFakeApi } from '@/test/fake-api'
 import { CloudPlanCard } from '../plan-card'
 import { PlanFeatureInfotip } from '../plan-card/features'
 
@@ -77,9 +75,7 @@ it.each(['professional', 'sandbox'] as const)(
     }
     const ready = colors()
     // boundary: keep checkout pending to observe the actual loading button.
-    const request =
-      createDeferred<Awaited<ReturnType<typeof consoleClient.billing.subscription.get>>>()
-    fake.console.billing.subscription.get.mockReturnValue(request.promise)
+    const request = hold(fake.console.billing.subscription.get)
     try {
       await action.click()
       await expect.element(action).toHaveAttribute('aria-disabled', 'true')
