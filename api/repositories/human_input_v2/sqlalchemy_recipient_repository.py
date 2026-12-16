@@ -12,6 +12,7 @@ from core.human_input_v2.shared.values import ContactId, NormalizedEmail, Recipi
 from models.human_input_v2 import HumanInputRecipient, RecipientSnapshot, RecipientSources, RecipientSubjectType
 
 from .recipient_repository import (
+    BackstageRecipientSubject,
     ContactRecipientSubject,
     EmailRecipientSubject,
     EndUserRecipientSubject,
@@ -24,6 +25,8 @@ from .recipient_repository import (
 
 def _subject_columns(subject: RecipientSubject) -> tuple[RecipientSubjectType, str]:
     match subject:
+        case BackstageRecipientSubject(app_id):
+            return RecipientSubjectType.BACKSTAGE, app_id
         case ContactRecipientSubject(contact_id):
             return RecipientSubjectType.CONTACT, contact_id
         case EmailRecipientSubject(email):
@@ -37,6 +40,8 @@ def _subject_columns(subject: RecipientSubject) -> tuple[RecipientSubjectType, s
 def _to_recipient(record: HumanInputRecipient) -> Recipient:
     subject: RecipientSubject
     match record.subject_type:
+        case RecipientSubjectType.BACKSTAGE:
+            subject = BackstageRecipientSubject(record.subject_value)
         case RecipientSubjectType.CONTACT:
             subject = ContactRecipientSubject(ContactId(record.subject_value))
         case RecipientSubjectType.EMAIL:

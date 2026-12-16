@@ -46,8 +46,12 @@ def test_trigger_prepare_without_initiator() -> None:
 @pytest.mark.parametrize("version", ["1", "2"])
 @pytest.mark.parametrize("state", list(HumanInputFormStatus))
 def test_versioned_outcome_projection(
-    sqlite_session_factory: sessionmaker[Session], version: str, state: HumanInputFormStatus
+    sqlite_session_factory: sessionmaker[Session],
+    version: str,
+    state: HumanInputFormStatus,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr("core.db.session_factory.session_factory.create_session", Mock(side_effect=AssertionError))
     now = naive_utc_now()
     with sqlite_session_factory.begin() as session:
         form = SQLAlchemyFormRepository(session, TenantId("tenant"), "app").create_form(
@@ -84,13 +88,14 @@ def test_versioned_outcome_projection(
         if state == HumanInputFormStatus.SUBMITTED
         else None
     )
-    projection = project_prepared(PreparedForm(replace(form, status=state, submission=submission), None))
+    projection = project_prepared(PreparedForm(replace(form, status=state, submission=submission), None), deliveries=())
     assert projection["session_id"] == (form.id if version == "1" else f"hitlv2:{form.id}")
     assert projection["status"] == state.value
     assert projection["form_token"] is None
     if state == HumanInputFormStatus.WAITING:
         assert projection["event"]["form_version"] == version
         assert projection["event"]["node_id"] == "review"
+        assert projection["event"]["approval_channels"] == []
     elif state == HumanInputFormStatus.TIMEOUT:
         assert projection["edge_source_handle"] == "__timeout"
         assert projection["outputs"]["__rendered_content"] == "Hello"
@@ -138,7 +143,7 @@ def test_file_outputs_round_trip_as_graphon_segments(sqlite_session_factory: ses
         normalized_submission_data={"file": FileSegment(value=file), "files": ArrayFileSegment(value=[file])},
     )
     projection = project_prepared(
-        PreparedForm(replace(form, status=HumanInputFormStatus.SUBMITTED, submission=submission), None)
+        PreparedForm(replace(form, status=HumanInputFormStatus.SUBMITTED, submission=submission), None), deliveries=()
     )
     wire = TypeAdapter(dict[str, JsonValue]).dump_json(projection)
     decoded = TypeAdapter(dict[str, JsonValue]).validate_json(wire)

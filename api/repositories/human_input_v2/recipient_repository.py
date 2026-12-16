@@ -33,7 +33,16 @@ class EndUserRecipientSubject:
     end_user_id: str
 
 
-type RecipientSubject = ContactRecipientSubject | EmailRecipientSubject | EndUserRecipientSubject
+@dataclass(frozen=True, slots=True)
+class BackstageRecipientSubject:
+    """Workspace administrators of the frozen App, checked again at submission."""
+
+    app_id: str
+
+
+type RecipientSubject = (
+    ContactRecipientSubject | EmailRecipientSubject | EndUserRecipientSubject | BackstageRecipientSubject
+)
 
 
 @dataclass(frozen=True, slots=True)

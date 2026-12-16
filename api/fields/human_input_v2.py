@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal, assert_never
 
-from pydantic import Field
+from pydantic import Field, WithJsonSchema
 
 from core.human_input import ButtonStyle
 from core.human_input_v2.resolved_form import (
@@ -17,8 +17,11 @@ from core.human_input_v2.resolved_form import (
     ResolvedForm as FormSnapshot,
 )
 from core.workflow.nodes.human_input.enums import ValueSourceType
+from factories.human_input_v2_form_presentation import build_service_api_form_presentation
 from fields.base import ResponseModel
 from graphon.file.enums import FileTransferMethod, FileType
+from libs.helper import to_timestamp
+from repositories.human_input_v2.form_repository import Form
 
 
 class HumanInputStringSourceResponse(ResponseModel):
@@ -77,6 +80,29 @@ class HumanInputActionResponse(ResponseModel):
     id: str
     title: str
     button_style: ButtonStyle
+
+
+class HumanInputFormDefinitionResponse(ResponseModel):
+    form_content: str
+    inputs: list[HumanInputResponse]
+    resolved_default_values: dict[str, str]
+    user_actions: list[HumanInputActionResponse]
+    expiration_time: Annotated[int, WithJsonSchema({"format": "int64", "type": "integer"})] | None = None
+
+
+def build_service_api_form_definition(form: Form) -> HumanInputFormDefinitionResponse:
+    """Project an authorized frozen form into public fields only, using the earlier expiration."""
+    presentation = build_service_api_form_presentation(form.resolved_form)
+    return HumanInputFormDefinitionResponse.model_validate(
+        {
+            "form_content": presentation.form_content,
+            "inputs": presentation.inputs,
+            "resolved_default_values": presentation.resolved_default_values,
+            "user_actions": presentation.user_actions,
+            "expiration_time": to_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
+        },
+        from_attributes=True,
+    )
 
 
 class ResolvedMarkdownResponse(ResponseModel):

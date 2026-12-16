@@ -1,7 +1,7 @@
 """AppDeploy HITL application boundary reusing the ordinary v2 lifecycle."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -12,17 +12,26 @@ from configs import dify_config
 from core.app.entities.task_entities import HumanInputRequiredResponse
 from core.db.session_factory import session_factory
 from core.human_input_v2.shared.values import AccountId, TenantId
+from core.workflow.human_input_policy import HumanInputSurface, disposition_for_surface
 from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
-from factories.human_input_v2_form_presentation import build_form_presentation, render_filled_content
+from factories.human_input_v2_form_presentation import (
+    build_form_presentation,
+    build_service_api_form_presentation,
+    render_filled_content,
+)
 from graphon.runtime import VariablePool
 from libs.datetime_utils import ensure_naive_utc, to_utc_timestamp
 from libs.helper import to_timestamp
+from models.human_input import RecipientType
 from models.model import App, EndUser
 from models.utils.file_input_compat import restore_input_files
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
+from repositories.human_input_v2.delivery_repository import Delivery, DeliveryTargetType, SubmissionAuthType
+from repositories.human_input_v2.form_repository import Form
+from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.entities.file_grant_entities import FileGrantOwnerRequest, FileGrantOwnerResult
@@ -146,9 +155,9 @@ class AppDeployHumanInputService:
             except AppNotFoundError as exc:
                 raise LookupError("App not found") from exc
         if existing is not None:
-            return project_prepared(
-                recover_initiator_prepared_form(form=existing, session_factory=session_factory.create_session)
-            )
+            deliveries = load_replay_deliveries(tenant_id, [existing]).get(existing.id, [])
+            prepared = recover_initiator_prepared_form(form=existing, deliveries=deliveries)
+            return project_prepared(prepared, deliveries=deliveries)
         if payload.form_version == "1":
             legacy = HumanInputNodeDataFull.model_validate(payload.node_data)
             converted = build_human_input_node_data_migration_service().migrate(
@@ -206,7 +215,8 @@ class AppDeployHumanInputService:
             or prepared.form.form_version != payload.form_version
         ):
             raise ValueError("Human Input execution ownership does not match")
-        return project_prepared(prepared)
+        deliveries = load_replay_deliveries(tenant_id, [prepared.form]).get(prepared.form.id, [])
+        return project_prepared(prepared, deliveries=deliveries)
 
     def expire(self, app_id: str, run_id: str) -> None:
         """Expire the stopped run's existing waiting Enterprise forms for a known App.
@@ -240,8 +250,43 @@ def resolve_service_api_end_user_id(*, tenant_id: TenantId, app_id: str, user: s
         )
 
 
-def project_prepared(prepared: PreparedForm) -> dict[str, JsonValue]:
-    """Project a persisted v2 outcome into the D1 contract without changing state."""
+def _legacy_recipient(delivery: Delivery) -> RecipientType:
+    """Map a persisted endpoint, not its authentication method, to the legacy approval channel."""
+    match delivery.target_snapshot.type:
+        case DeliveryTargetType.BACKSTAGE:
+            return RecipientType.BACKSTAGE
+        case DeliveryTargetType.EMAIL:
+            return RecipientType.EMAIL_EXTERNAL
+        case DeliveryTargetType.IM_USER:
+            return RecipientType.INSTANT_MESSAGE
+        case DeliveryTargetType.INITIATOR:
+            return (
+                RecipientType.STANDALONE_WEB_APP
+                if delivery.auth_type == SubmissionAuthType.WEB_APP
+                else RecipientType.CONSOLE
+            )
+
+
+def load_replay_deliveries(tenant_id: TenantId, forms: Sequence[Form]) -> dict[str, list[Delivery]]:
+    """Read authorized Enterprise forms' channels or initiator facts before recovering any tokens."""
+    all_targets = []
+    initiator_only = []
+    for form in forms:
+        if form.status == HumanInputFormStatus.WAITING:
+            if form.form_version == "1":
+                all_targets.append(form.id)
+            else:
+                initiator_only.append(form.id)
+        elif form.form_version == "1" and form.status == HumanInputFormStatus.SUBMITTED:
+            initiator_only.append(form.id)
+    with session_factory.create_session() as session:
+        return SQLAlchemyDeliveryRepository(session).list_replay_deliveries(
+            tenant_id=tenant_id, all_targets=all_targets, initiator_only=initiator_only
+        )
+
+
+def project_prepared(prepared: PreparedForm, *, deliveries: Sequence[Delivery]) -> dict[str, JsonValue]:
+    """Project authorized form and delivery snapshots without I/O or inventing missing channels."""
     form = prepared.form
     resolved = form.resolved_form
     assert form.owner_ref is not None
@@ -251,7 +296,23 @@ def project_prepared(prepared: PreparedForm) -> dict[str, JsonValue]:
     outputs: dict[str, JsonValue] = {}
     edge = None
     if form.status == HumanInputFormStatus.WAITING:
-        presentation = build_form_presentation(resolved)
+        channels: list[str] = []
+        if form.form_version == "1":
+            presentation = build_service_api_form_presentation(resolved)
+            disposition = disposition_for_surface(
+                [
+                    (
+                        _legacy_recipient(d),
+                        token or "" if d.target_snapshot.type == DeliveryTargetType.INITIATOR else "",
+                    )
+                    for d in deliveries
+                ],
+                surface=HumanInputSurface.SERVICE_API,
+            )
+            token = disposition.form_token
+            channels = [channel.value for channel in disposition.approval_channels]
+        else:
+            presentation = build_form_presentation(resolved)
         event = HumanInputRequiredResponse.Data(
             form_version=form.form_version,
             form_id=form.id,
@@ -262,6 +323,7 @@ def project_prepared(prepared: PreparedForm) -> dict[str, JsonValue]:
             actions=presentation.user_actions,
             display_in_ui=token is not None,
             form_token=token,
+            approval_channels=channels,
             resolved_default_values=presentation.resolved_default_values,
             expiration_time=to_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
         ).model_dump(mode="json")

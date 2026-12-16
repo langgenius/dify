@@ -7,6 +7,7 @@ from typing import Literal, TypedDict
 from sqlalchemy.orm import Session, sessionmaker
 
 import contexts
+from core.human_input_v2.shared.values import TenantId
 from core.workflow.node_execution_process_data import (
     WORKFLOW_TOOL_INVOCATION_ID_KEY,
     WORKFLOW_TOOL_ROOT_APP_ID_KEY,
@@ -20,7 +21,9 @@ from models import (
     WorkflowRunTriggeredFrom,
 )
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
+from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from services.human_input_v2.form_service import recover_delivery_token
 from services.workflow_node_execution_trace_service import (
     WorkflowNodeExecutionTrace,
     assemble_workflow_node_execution_traces,
@@ -289,6 +292,7 @@ class WorkflowRunService:
         *,
         workflow_run_id: str,
     ) -> WorkflowRunPauseDetails | None:
+        """Return native pause details first, or live AppDeploy grants in the caller's active workspace."""
         with self._session_factory() as session:
             pause_record = self._workflow_runs.get_pause_record(
                 session,
@@ -296,7 +300,33 @@ class WorkflowRunService:
                 workflow_run_id=workflow_run_id,
             )
         if pause_record is None:
-            return None
+            # AppDeploy has no local WorkflowRun. Only a persisted backstage delivery can grant access.
+            with self._session_factory() as session:
+                grants = SQLAlchemyFormRepository.list_backstage_grants(
+                    session,
+                    tenant_id=TenantId(context.active_workspace_id),
+                    account_id=context.account_id,
+                    workflow_run_id=workflow_run_id,
+                )
+            if len({form.app_id for form, _, _ in grants}) != 1 or len({form.id for form, _, _ in grants}) != len(
+                grants
+            ):
+                return None
+            nodes = tuple(
+                WorkflowRunPausedNode(
+                    node_id=form.owner_ref["node_id"],
+                    node_title=form.resolved_form.title,
+                    form_id=form.id,
+                    # Console chooses its reader by storage version, not the original graph version.
+                    form_version="2",
+                    form_token=recover_delivery_token(
+                        form.tenant_id, snapshot.protected_form_token, token_hash
+                    ).get_secret_value(),
+                )
+                for form, snapshot, token_hash in grants
+                if form.owner_ref and form.owner_ref.get("node_id")
+            )
+            return WorkflowRunPauseDetails(paused_at=None, paused_nodes=nodes) if nodes else None
         if pause_record.status != WorkflowExecutionStatus.PAUSED or pause_record.pause is None:
             return WorkflowRunPauseDetails(paused_at=None, paused_nodes=())
 

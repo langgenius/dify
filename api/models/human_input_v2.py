@@ -62,6 +62,7 @@ from libs.uuid_utils import uuidv7
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials as _ChannelEncryptedCredentials
 from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
 from repositories.human_input_v2.delivery_repository import (
+    BackstageSnapshot,
     DeliveryTargetType,
     EmailTargetSnapshot,
     IMUserTargetSnapshot,
@@ -1202,6 +1203,7 @@ class HumanInputForm(DefaultFieldsDCMixin, TypeBase):
 
 
 class RecipientSubjectType(StrEnum):
+    BACKSTAGE = "backstage"
     CONTACT = "contact"
     EMAIL = "email"
     END_USER = "end_user"
@@ -1285,7 +1287,7 @@ class HumanInputDelivery(DefaultFieldsDCMixin, TypeBase):
     target_snapshot: Mapped[TargetSnapshot] = mapped_column(
         FrozenPydanticModelColumn(
             _TARGET_SNAPSHOT_ADAPTER,
-            model_types=(IMUserTargetSnapshot, EmailTargetSnapshot, InitiatorSnapshot),
+            model_types=(IMUserTargetSnapshot, EmailTargetSnapshot, InitiatorSnapshot, BackstageSnapshot),
         ),
         nullable=False,
     )

@@ -10,6 +10,10 @@ from repositories.human_input_v2.form_repository import Form
 from repositories.workflow.factory import WorkflowRepositoryFactory
 
 
+class HumanInputRunStoppedError(Exception):
+    """The run owner committed Stop before the form store expired the approval."""
+
+
 class HumanInputRunGateway(Protocol):
     """Authorize a persisted pause, publish resume, and stop an owned execution."""
 

@@ -62,7 +62,7 @@ class DifyHumanInputRuntime(HumanInputRuntime):
         )
         if isinstance(initialization, PreparedForm):
             return initialization
-        has_successful_delivery = False
+        has_successful_delivery = initialization.backstage_delivered
         form_token = None
         results = self._delivery_service.deliver_many(
             form=initialization.form,
