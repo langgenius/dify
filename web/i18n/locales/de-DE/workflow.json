@@ -323,6 +323,7 @@
   "nodes.agent.outputVars.switch": "ID der ausgewählten Ausgaberoute.",
   "nodes.agent.outputVars.text": "Von Agenten generierte Inhalte",
   "nodes.agent.roster.label": "Agent",
+  "nodes.agent.task.unsupportedVariables": "Entfernen Sie {{variables}} aus der Agentenaufgabe. Sie können nur auf Ausgaben vorgelagerter Knoten verweisen. Der Agent erhält sys.query und sys.files automatisch. Um sys.user_id zu übergeben, verwenden Sie einen Knoten vom Typ „Vorlage“ und verweisen Sie auf dessen Ausgabe.",
   "nodes.agent.toolNotAuthorizedTooltip": "{{tool}} ist nicht autorisiert",
   "nodes.agent.toolNotInstallTooltip": "{{tool}} ist nicht installiert",
   "nodes.answer.answer": "Antwort",

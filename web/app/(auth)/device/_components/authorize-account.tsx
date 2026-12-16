@@ -89,10 +89,10 @@ const AuthorizeAccount = ({
         </div>
       )}
       <div className="flex gap-3">
-        <Button variant="primary" size="large" className="flex-1" onClick={approve} loading={busy}>
+        <Button variant="primary" size="lg" className="flex-1" onClick={approve} loading={busy}>
           {t(($) => $['authorize.approve'])}
         </Button>
-        <Button variant="secondary" size="large" className="flex-1" onClick={deny} loading={busy}>
+        <Button variant="secondary" size="lg" className="flex-1" onClick={deny} loading={busy}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </Button>
       </div>

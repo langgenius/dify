@@ -1,7 +1,8 @@
+import type { Ref } from 'react'
 import type { Connection, NodeProps } from 'reactflow'
 import type { CommonNodeType } from '../../../../types'
 import type { HumanInputNodeType } from '../../../human-input/types'
-import { useRef, useState } from 'react'
+import { createRef, useImperativeHandle, useRef, useState } from 'react'
 import ReactFlow, { useReactFlow, useStoreApi } from 'reactflow'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
@@ -19,7 +20,6 @@ import '../../../../style.css'
 beforeEach(() => {
   onTestFinished(guardUnexpectedFetch())
 })
-let flow: ReturnType<typeof useStoreApi>
 
 function HandleNode({ id, data }: NodeProps<CommonNodeType>) {
   return (
@@ -78,12 +78,15 @@ function Canvas({
   initialZoom = 1,
   showEdge = false,
   humanInput = false,
+  flowRef,
 }: {
   initialZoom?: number
   showEdge?: boolean
   humanInput?: boolean
+  flowRef?: Ref<ReturnType<typeof useStoreApi>>
 }) {
-  flow = useStoreApi()
+  const flow = useStoreApi()
+  useImperativeHandle(flowRef, () => flow, [flow])
   const containerRef = useRef<HTMLDivElement>(null)
   const { setViewport } = useReactFlow()
   const [connection, setConnection] = useState<Connection | null>(null)
@@ -232,7 +235,9 @@ it('adds and connects the intended human input branch at 25% zoom', async () => 
   // The production branch rows are closer than 24 screen pixels at this zoom.
   // Native hit testing must route clicks and drags to the selected branch, not its neighbor.
   await page.viewport(1100, 700)
-  const screen = await render(<Canvas initialZoom={0.25} humanInput />)
+  const flowRef = createRef<ReturnType<typeof useStoreApi>>()
+  const screen = await render(<Canvas initialZoom={0.25} humanInput flowRef={flowRef} />)
+  const flow = flowRef.current!
   const sourceNode = screen.getByRole('group', { name: 'Human input node' })
   await expect.element(sourceNode).toBeInTheDocument()
   await expect.element(screen.getByRole('group', { name: 'Target node' })).toBeInTheDocument()

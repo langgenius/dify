@@ -73,7 +73,7 @@ export function AccessPointUrl({
   const disabledOpenButton = (
     <Button
       variant="secondary"
-      size="small"
+      size="sm"
       className="h-6 gap-1 px-1.5"
       disabled
       focusableWhenDisabled={Boolean(openDisabledReason)}
@@ -189,7 +189,7 @@ export function AccessPointUrl({
               target="_blank"
               rel="noopener noreferrer"
               className={cn(
-                buttonVariants({ variant: 'secondary', size: 'small' }),
+                buttonVariants({ variant: 'secondary', size: 'sm' }),
                 'h-6 gap-1 px-1.5',
               )}
             >

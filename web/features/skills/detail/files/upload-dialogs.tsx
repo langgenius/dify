@@ -60,7 +60,7 @@ function UploadRowShell({
 
 function DecisionButton({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
   return (
-    <Button size="small" variant="secondary" onClick={onClick}>
+    <Button size="sm" variant="secondary" onClick={onClick}>
       {children}
     </Button>
   )
@@ -200,11 +200,11 @@ export function SkillUploadReviewDialog({
           )}
         </DialogBody>
         <DialogFooter>
-          <DialogClose render={<Button size="large" />}>
+          <DialogClose render={<Button size="lg" />}>
             {tCommon(($) => $['operation.cancel'])}
           </DialogClose>
           <Button
-            size="large"
+            size="lg"
             variant="primary"
             disabled={unresolvedCount > 0 || readyCount === 0}
             onClick={onUpload}
@@ -278,11 +278,11 @@ export function SkillUploadFailuresDialog({
           ))}
         </DialogBody>
         <DialogFooter>
-          <DialogClose render={<Button size="large" />}>
+          <DialogClose render={<Button size="lg" />}>
             {tCommon(($) => $['operation.cancel'])}
           </DialogClose>
           <Button
-            size="large"
+            size="lg"
             variant="primary"
             disabled={retryableItems.length === 0}
             onClick={onRetry}

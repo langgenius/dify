@@ -114,7 +114,7 @@ const Item = ({
             onClick={(e) => e.stopPropagation()}
           />
           <Button
-            size="small"
+            size="sm"
             variant="primary"
             onClick={(e) => {
               e.stopPropagation()
@@ -128,7 +128,7 @@ const Item = ({
             {t(($) => $['operation.save'], { ns: 'common' })}
           </Button>
           <Button
-            size="small"
+            size="sm"
             onClick={(e) => {
               e.stopPropagation()
               setRenaming(false)
@@ -177,7 +177,7 @@ const Item = ({
             !credential.not_allowed_to_use &&
             !isBorrowed && (
               <Button
-                size="small"
+                size="sm"
                 disabled={disabled || !canUseCredential}
                 onClick={(e) => {
                   e.stopPropagation()

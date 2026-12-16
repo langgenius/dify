@@ -71,7 +71,7 @@ export function DocumentMetadataPicker({
     >
       <PopoverTrigger
         render={
-          <Button variant="tertiary" size="small" className="w-full" disabled={disabled}>
+          <Button variant="tertiary" size="sm" className="w-full" disabled={disabled}>
             <span aria-hidden className="i-ri-add-line size-3.5" />
             <span className="truncate">
               {t(($) => $['metadata.addMetadata'], { ns: 'dataset' })}
@@ -149,7 +149,7 @@ export function DocumentMetadataPicker({
                     t(($) => $.documentLoadErrorDescription, { ns: 'knowledgeCitation' }),
                   )}
                 </span>
-                <Button onClick={onRetry} size="small" variant="ghost">
+                <Button onClick={onRetry} size="sm" variant="ghost">
                   {tCommon(($) => $['operation.retry'])}
                 </Button>
               </div>

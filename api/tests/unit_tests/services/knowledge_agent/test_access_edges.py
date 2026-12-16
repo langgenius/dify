@@ -94,6 +94,7 @@ def _personal_token(world: World, name: str = "CI") -> tuple[str, str]:
 # -- Dynamic client registration ---------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/per-address-limit
 def test_client_registration_is_rate_limited_per_address_for_an_hour(world: World) -> None:
     body = {"client_name": "Agent", "redirect_uris": ["http://127.0.0.1/callback"]}
     for _ in range(DCR_PER_IP_PER_HOUR):
@@ -112,6 +113,7 @@ def test_client_registration_is_rate_limited_per_address_for_an_hour(world: Worl
     assert world.redis.expiries["authorization_server:dcr:unknown"] == DCR_RATE_WINDOW_SECONDS
 
 
+# spec: knowledge-agent-access/per-address-limit
 def test_the_rate_window_is_not_extended_by_later_registrations(world: World) -> None:
     body = {"redirect_uris": ["http://127.0.0.1/callback"]}
     world.service.register_client(body, ip_address="10.0.0.7")
@@ -120,6 +122,7 @@ def test_the_rate_window_is_not_extended_by_later_registrations(world: World) ->
     assert world.redis.expiries["authorization_server:dcr:10.0.0.7"] == 12
 
 
+# spec: knowledge-agent-access/per-address-limit
 def test_refused_registrations_still_count_against_the_limit(world: World) -> None:
     for _ in range(DCR_PER_IP_PER_HOUR):
         with pytest.raises(OAuthError, match="redirect_uris"):
@@ -178,6 +181,7 @@ def test_a_counter_left_without_an_expiry_is_given_one_and_reports_the_time_left
     assert world.redis.ttl("authorization_server:dcr:10.0.0.7") == 90
 
 
+# spec: knowledge-agent-access/deployment-ceiling
 def test_registration_stops_deployment_wide_at_the_hourly_ceiling_whatever_the_address(world: World) -> None:
     assert DCR_GLOBAL_PER_HOUR == 20 * DCR_PER_IP_PER_HOUR
     body = {"redirect_uris": ["http://127.0.0.1/callback"]}
@@ -253,6 +257,7 @@ def test_the_used_marker_is_reserved_before_the_code_is_deleted(world: World, re
     assert redis.expiries[used[0]] == CODE_REPLAY_MEMORY_SECONDS
 
 
+# spec: knowledge-agent-access/authorization-code-replayed
 def test_a_concurrent_second_redemption_cannot_slip_between_the_code_and_its_marker(
     world: World, redis: InterleavingRedis
 ) -> None:
@@ -293,6 +298,7 @@ def test_a_failed_redemption_burns_the_code_without_leaving_a_replay_marker(worl
 # -- Ownership ---------------------------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/someone-else-s-connection
 def test_only_the_owner_changes_a_connection_and_only_owner_or_admin_disconnects_it(world: World) -> None:
     service = world.service
     grant_id, token = _personal_token(world)
@@ -348,6 +354,7 @@ def test_connections_of_another_workspace_are_not_found(world: World) -> None:
 # -- Expiry ------------------------------------------------------------------------------------
 
 
+# spec: knowledge-agent-access/connection-ended-while-being-edited
 def test_updating_an_expired_connection_is_a_clean_not_found(world: World) -> None:
     """Regression: this unpacked an empty list of views and surfaced as an unhandled error."""
     grant_id, _ = _personal_token(world, "Old")
@@ -398,6 +405,7 @@ def test_blocked_knowledge_bases_are_only_those_the_member_can_read(world: World
     assert (world.tenant, world.member) in world.spaces.checks
 
 
+# spec: knowledge-agent-access/connection-ended-while-being-edited
 def test_a_connection_revoked_while_its_bases_are_being_checked_is_not_written_to(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -431,6 +439,7 @@ def _refresh(world: World, tokens: dict[str, str], client_id: str) -> dict[str, 
     )
 
 
+# spec: knowledge-agent-access/refresh-rotates-both-tokens
 def test_a_rotated_access_token_is_refused_even_if_its_cache_entry_comes_back(
     world: World, redis: InterleavingRedis
 ) -> None:

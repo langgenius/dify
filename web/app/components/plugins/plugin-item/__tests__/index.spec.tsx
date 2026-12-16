@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { PluginPageContext } from '../../plugin-page/context'
 import { PluginCategoryEnum, PluginSource } from '../../types'
 import PluginItem from '../index'
@@ -57,16 +58,17 @@ function PluginPageBoundary({ children }: { children: ReactNode }) {
   )
 }
 
-const render = (ui: ReactElement) => {
+const render = createNuqsTestRenderer((ui: ReactElement) => {
   const wrap = (element: ReactElement) => <PluginPageBoundary>{element}</PluginPageBoundary>
   const rendered = renderWithConsoleQuery(wrap(ui), {
+    features: { plugin_github_install_enabled: true },
     accountProfileMeta: {
       currentVersion: mockLangGeniusVersionInfo().current_version,
     },
     systemFeatures: { enable_marketplace: mockEnableMarketplace() },
   })
   return { ...rendered, rerender: (element: ReactElement) => rendered.rerender(wrap(element)) }
-}
+})
 
 const createPluginDeclaration = (
   overrides: Partial<PluginDeclaration> = {},
