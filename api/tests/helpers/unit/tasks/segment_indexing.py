@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import override
+from typing import Never, override
 
 from dify_vdb_qdrant.qdrant_vector import QdrantConfig, QdrantVector
 from sqlalchemy.orm import Session
@@ -31,15 +31,15 @@ class SegmentEmbeddings(Embeddings):
         return [[1.0, 0.0] for _ in texts]
 
     @override
-    def embed_query(self, text: str) -> list[float]:
+    def embed_query(self, text: str) -> Never:
         raise AssertionError("Segment indexing must not embed queries")
 
     @override
-    def embed_multimodal_documents(self, multimodel_documents: list[dict[str, object]]) -> list[list[float]]:
+    def embed_multimodal_documents(self, multimodel_documents: object) -> Never:
         raise AssertionError("Text segments have no attachments")
 
     @override
-    def embed_multimodal_query(self, multimodel_document: dict[str, object]) -> list[float]:
+    def embed_multimodal_query(self, multimodel_document: object) -> Never:
         raise AssertionError("Segment indexing must not embed queries")
 
 
