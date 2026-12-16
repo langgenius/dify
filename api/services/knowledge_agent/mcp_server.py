@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
-from typing import Any, Protocol, TypedDict
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -39,6 +39,9 @@ from services.knowledge_fs.tidy.contracts import (
     TidyFindingKind,
     TidyFindingStatus,
 )
+
+if TYPE_CHECKING:
+    from services.knowledge_fs.errors import KnowledgeFSProductRequestRejectedError
 
 logger = logging.getLogger(__name__)
 
@@ -980,7 +983,7 @@ _REJECTED_BY_STATUS = {
 }
 
 
-def _rejected_message(exc: Any) -> str:
+def _rejected_message(exc: KnowledgeFSProductRequestRejectedError) -> str:
     """What a refusal by the knowledge service means for the caller's next step.
 
     Built only from what the service's public error contract exposes: the status, its public error
