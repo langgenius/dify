@@ -369,6 +369,7 @@ class RetrievalService:
                                 None,
                                 False,
                                 session=rerank_session,
+                                dataset_document_filters={dataset.id: document_ids_filter},
                             )
                             if dataset.is_multimodal:
                                 model_manager = ModelManager.for_tenant(tenant_id=dataset.tenant_id)
@@ -449,6 +450,7 @@ class RetrievalService:
                                 None,
                                 False,
                                 session=rerank_session,
+                                dataset_document_filters={dataset.id: document_ids_filter},
                             )
                             all_documents.extend(
                                 data_post_processor.invoke(
@@ -899,6 +901,7 @@ class RetrievalService:
                         weights,
                         False,
                         session=rerank_session,
+                        dataset_document_filters={dataset.id: document_ids_filter},
                     )
                     all_documents_item = data_post_processor.invoke(
                         query=rerank_query,

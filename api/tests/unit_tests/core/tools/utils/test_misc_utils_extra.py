@@ -572,7 +572,9 @@ def test_multi_dataset_retriever_run_orders_segments_and_returns_resources(sqlit
         result = tool.run(session=sqlite_session, query="hello")
 
     assert result == "signed one\nquestion:signed two answer:answer two"
-    rerank_runner_class.assert_called_once_with(model_instance, session=sqlite_session)
+    rerank_runner_class.assert_called_once_with(
+        model_instance, session=sqlite_session, dataset_document_filters={dataset_one.id: None, dataset_two.id: None}
+    )
     assert retriever_mock.call_count == 2
     assert callback.documents == [second_doc, first_doc]
     assert callback.resources is not None

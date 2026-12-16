@@ -18,9 +18,17 @@ from core.rag.models.document import Document
 from core.rag.rerank.rerank_type import RerankMode
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from extensions.storage.storage_type import StorageType
+from graphon.model_runtime.entities.rerank_entities import RerankDocument, RerankResult
 from models.dataset import ChildChunk, Dataset, DocumentSegment, DocumentSegmentSummary, SegmentAttachmentBinding
 from models.dataset import Document as DatasetDocument
-from models.enums import CreatorUserRole, DataSourceType, DocumentCreatedFrom, SegmentStatus, SummaryStatus
+from models.enums import (
+    CreatorUserRole,
+    DataSourceType,
+    DocumentCreatedFrom,
+    IndexingStatus,
+    SegmentStatus,
+    SummaryStatus,
+)
 from models.model import UploadFile
 
 
@@ -374,6 +382,86 @@ class TestRetrievalServiceInternals:
         used_session = keyword_instance.search.call_args.kwargs["session"]
         assert isinstance(used_session, Session)
         assert used_session.bind is vector_engine
+
+    @pytest.mark.parametrize(
+        ("include_text", "document_filter"),
+        [(False, ["allowed"]), (True, ["allowed"]), (True, None)],
+        ids=["images-only", "mixed", "archived-document"],
+    )
+    def test_text_query_reranks_only_in_scope_images(
+        self,
+        sqlite_session: Session,
+        vector_engine: Engine,
+        internal_flask_app: MagicMock,
+        include_text: bool,
+        document_filter: list[str] | None,
+    ) -> None:
+        """Keep ranked image indexes aligned after dropping filtered and duplicate candidates."""
+        dataset = _dataset()
+        dataset.is_multimodal = True
+        sqlite_session.add(dataset)
+        for doc_id in ("allowed", "filtered"):
+            document = _dataset_document(document_id=doc_id, doc_form="text_model")
+            document.indexing_status = IndexingStatus.COMPLETED
+            document.archived = document_filter is None and doc_id == "filtered"
+            segment = _segment(segment_id=f"segment-{doc_id}", document_id=doc_id, index_node_id=doc_id)
+            upload = _upload_file(file_id=f"image-{doc_id}")
+            binding = SegmentAttachmentBinding(
+                tenant_id=dataset.tenant_id,
+                dataset_id=dataset.id,
+                document_id=document.id,
+                segment_id=segment.id,
+                attachment_id=upload.id,
+            )
+            sqlite_session.add_all([document, segment, upload, binding])
+        sqlite_session.commit()
+
+        image = Document(page_content="diagram", metadata={"doc_id": "image-allowed", "doc_type": DocType.IMAGE})
+        filtered = Document(page_content="other", metadata={"doc_id": "image-filtered", "doc_type": DocType.IMAGE})
+        text = Document(page_content="guide", metadata={"doc_id": "text"})
+        candidates = [text, filtered, image, image] if include_text else [filtered, image]
+        results: list[Document] = []
+        errors: list[str] = []
+        with (
+            patch("core.rag.datasource.retrieval_service.Vector") as vector,
+            patch("core.rag.datasource.retrieval_service.ModelManager.for_tenant") as manager,
+            patch("core.rag.rerank.rerank_model.storage.load_once", return_value=b"png") as load,
+        ):
+            vector.return_value.search_by_vector.return_value = candidates
+            manager.return_value.check_model_support_vision.return_value = True
+            model = manager.return_value.get_model_instance.return_value
+            model.provider_model_bundle.configuration.tenant_id = dataset.tenant_id
+            model.invoke_rerank.return_value = RerankResult(model="model", docs=[])
+            model.invoke_multimodal_rerank.return_value = RerankResult(
+                model="model",
+                docs=[RerankDocument(index=1 if include_text else 0, text="diagram", score=0.93)],
+            )
+            RetrievalService.embedding_search(
+                flask_app=internal_flask_app,
+                dataset_id=dataset.id,
+                query="show wiring",
+                top_k=4,
+                score_threshold=0.7,
+                reranking_model={"reranking_provider_name": "provider", "reranking_model_name": "model"},
+                all_documents=results,
+                retrieval_method=RetrievalMethod.SEMANTIC_SEARCH,
+                exceptions=errors,
+                document_ids_filter=document_filter,
+            )
+
+        assert errors == []
+        assert [doc.metadata["doc_id"] for doc in results] == ["image-allowed"]
+        assert results[0].metadata["score"] == pytest.approx(0.93)
+        load.assert_called_once_with("files/image-allowed")
+        model.invoke_rerank.assert_not_called()
+        expected_docs = [{"content": "guide", "content_type": DocType.TEXT}] if include_text else []
+        expected_docs.append({"content": "cG5n", "content_type": DocType.IMAGE})
+        model.invoke_multimodal_rerank.assert_called_once_with(
+            query={"content": "show wiring", "content_type": DocType.TEXT},
+            docs=expected_docs,
+            score_threshold=0.7,
+            top_n=len(candidates),
+        )
 
     @patch("core.rag.datasource.retrieval_service.Vector")
     @patch("core.rag.datasource.retrieval_service.RetrievalService._get_dataset")
