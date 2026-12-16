@@ -116,7 +116,7 @@ function MetadataEditor({ value, close }: { value?: Filter; close: () => void })
       </PopoverTitle>
       {rows.length > 1 && (
         <Button
-          size="small"
+          size="sm"
           variant="secondary"
           className="self-start"
           onClick={() => setLogicalOperator(logicalOperator === 'and' ? 'or' : 'and')}
@@ -203,7 +203,7 @@ function MetadataEditor({ value, close }: { value?: Filter; close: () => void })
         {fields.isPending ? (
           t(($) => $.loading, { ns: 'common' })
         ) : fields.isError ? (
-          <Button size="small" onClick={() => void fields.refetch()}>
+          <Button size="sm" onClick={() => void fields.refetch()}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         ) : (
@@ -223,12 +223,12 @@ function MetadataEditor({ value, close }: { value?: Filter; close: () => void })
           )
         )}
         <PopoverClose
-          render={<Button size="small" variant="ghost" className="ms-auto" />}
+          render={<Button size="sm" variant="ghost" className="ms-auto" />}
           onClick={() => apply(undefined)}
         >
           {t(($) => $['operation.clear'], { ns: 'common' })}
         </PopoverClose>
-        <Button size="small" variant="primary" type="submit" disabled={!available}>
+        <Button size="sm" variant="primary" type="submit" disabled={!available}>
           {t(($) => $['operation.confirm'], { ns: 'common' })}
         </Button>
       </div>

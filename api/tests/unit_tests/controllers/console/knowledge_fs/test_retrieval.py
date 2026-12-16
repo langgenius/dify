@@ -145,7 +145,8 @@ def test_query_filters_survive_admission_and_stream_only_on_the_requested_turn(
             ],
         },
     }
-    for turn in ({"filters": {**filters, "tags": [" policy ", "policy"]}}, {}):
+    turns: tuple[dict[str, object], ...] = ({"filters": {**filters, "tags": [" policy ", "policy"]}}, {})
+    for turn in turns:
         admission = console.client.post(f"{SPACE_PATH}/queries/admission", json={**request, **turn})
         assert admission.status_code == 200
         admitted = admission.get_json()

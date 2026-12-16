@@ -59,7 +59,8 @@ def test_packed_search_reuses_client_and_keeps_exact_provider_windows(bridge: Fl
         patch(f"services.knowledge_fs.{kind}_store._execute_window") as execute,
     ):
         matches = [[{"id": str(IDS[i]), **({"score": 0.5} if kind == "vector" else {})}] for i in (0, 2048, 4096, 6144)]
-        execute.side_effect = [{"points": [], "matches": batch} for batch in matches]
+        responses: list[dict[str, object]] = [{"points": [], "matches": batch} for batch in matches]
+        execute.side_effect = responses
         response = bridge.post(f"/{kind}s", headers=HEADERS, json=search(kind, packed(IDS[:7000])))
         assert response.status_code == 200
         assert response.json == {"points": [], "matches": [], "match_batches": matches}
