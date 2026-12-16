@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { BuilderModelError } from '../session/errors'
 import type { useDifyBuilderModel } from './use-model'
 import { Button } from '@langgenius/dify-ui/button'
@@ -20,6 +21,7 @@ type ModelStatusProps = Pick<
   id: string
   code?: BuilderModelError['code']
   retryFormId?: string
+  modelSelector?: ReactNode
 }
 
 export const DifyBuilderModelStatus = ({
@@ -30,6 +32,7 @@ export const DifyBuilderModelStatus = ({
   retry,
   code,
   retryFormId,
+  modelSelector,
 }: ModelStatusProps) => {
   const locale = useDifyBuilderLocale()
   const { t } = useTranslation(['common', 'difyBuilder', 'requestErrors'], {
@@ -57,8 +60,8 @@ export const DifyBuilderModelStatus = ({
       <p id={id} role={isError || code ? 'alert' : 'status'} className="system-xs-regular">
         {getMessage()}
       </p>
-      {!isLoading && (isError || showRetry || showConfigure) && (
-        <div className="flex gap-2">
+      {!isLoading && (isError || showRetry || showConfigure || modelSelector) && (
+        <div className="flex flex-wrap items-center gap-2">
           {isError && (
             <Button size="sm" onClick={() => void retry()}>
               {t(($) => $['operation.retry'], { ns: 'common' })}
@@ -69,6 +72,7 @@ export const DifyBuilderModelStatus = ({
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           )}
+          {modelSelector}
           {!isError && showConfigure && (
             <Button size="sm" onClick={() => void setSettings('provider')}>
               {t(($) => $.configureModel, { ns: 'difyBuilder' })}

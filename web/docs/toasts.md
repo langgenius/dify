@@ -49,6 +49,16 @@ A success toast is appropriate when the result is not on screen: a background jo
 - When choosing the business error, preserve the actionable reason. Use [`useRequestErrorMessage`]`(error, fallback)`, `useRequestErrorDescriber()` or `describeRequestError(error, { t, fallback })`: a known code gets its translated text, upstream detail stays, and the caller's translated `fallback` replaces the server's text only for codes the catalog does not know. Add a `requestErrors` entry when the backend documents a new code. Opting a request out of the toast must not hide details such as name conflicts, quota limits, unsupported file types, or permission requirements.
 - Client-side validation belongs at the field through the [form contract], never in a toast.
 
+### App Builder
+
+Show each action error once, below the conversation and above the entire action area. Use the same order for HTTP responses and session events.
+
+1. Show the error message.
+1. Place recovery actions directly below the message. Offer only actions the user can take, such as retrying an unsent prompt, switching models, or configuring a provider.
+1. Show the active controls, such as the plan approval card, interaction form, or message composer.
+
+Show field validation errors directly below the affected field. Do not repeat them in the shared error area or a toast.
+
 ## Existing Code
 
 Many existing calls predate these rules and are migrated in batches. Do not copy them into new code, and do not remove an error toast without confirming the query cache covers that failure.

@@ -223,23 +223,24 @@ export const DifyBuilderPanelFooter = ({
             </SkeletonContainer>
           }
         >
-          {interactionPending && (
-            <AnimatedInteractionDock
-              key={interactionKey}
-              focusTargetRef={focusTargetRef}
-              visible={interactionVisible}
-            >
-              <DifyBuilderInteractionDock
-                activeInteraction={activeInteraction}
-                busy={dockBusy}
-                decision={decision}
-                interactionPending={Boolean(interactionRef)}
-                recheckReady={recheckReady}
-                submitInteraction={submitInteraction}
-              />
-            </AnimatedInteractionDock>
-          )}
-          <DifyBuilderComposer attachmentsOnly={interactionVisible} hideStop={formVisible} />
+          <DifyBuilderComposer attachmentsOnly={interactionVisible} hideStop={formVisible}>
+            {interactionPending && (
+              <AnimatedInteractionDock
+                key={interactionKey}
+                focusTargetRef={focusTargetRef}
+                visible={interactionVisible}
+              >
+                <DifyBuilderInteractionDock
+                  activeInteraction={activeInteraction}
+                  busy={dockBusy}
+                  decision={decision}
+                  interactionPending={Boolean(interactionRef)}
+                  recheckReady={recheckReady}
+                  submitInteraction={submitInteraction}
+                />
+              </AnimatedInteractionDock>
+            )}
+          </DifyBuilderComposer>
         </Suspense>
       </div>
     </footer>

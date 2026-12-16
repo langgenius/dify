@@ -195,7 +195,8 @@ text replaces the server's reason (quota, name conflict, model not ready).
 
 **Evidence.**
 
-- `web/docs/toasts.md`.
+- `web/docs/toasts.md`, including the shared inline error area above App Builder controls
+  in `web/features/dify-builder/panel/footer.tsx` and `web/features/dify-builder/composer/index.tsx`.
 - `c3221f578a4` fix(web): keep error feedback at business boundaries (#45151).
 - `a5d95213de6` refactor(web): report request errors from the query cache instead of the fetch
   layer (#47220); `38dc09c73d8` refactor(web): remove the silent request option (#47228);
@@ -207,7 +208,9 @@ text replaces the server's reason (quota, name conflict, model not ready).
 - `d4b93ecb3db` fix(web): show the server's message in workflow and app error handlers (#47242);
   `188802b10dc` fix(web): show why a chat answer failed and keep its conversation (#47592).
 
-**Test case.** `web/features/new-rag/tidy/__tests__/page.spec.tsx` › "leaves a failure of a
+**Test case.** `web/features/dify-builder/model/__tests__/selector.browser.spec.tsx` › "keeps the
+model error and recovery actions above plan approval".
+`web/features/new-rag/tidy/__tests__/page.spec.tsx` › "leaves a failure of a
 cancelled confirmation in the dialog, not on the page";
 `web/features/new-rag/settings/__tests__/save-error.spec.ts`;
 `web/features/agent-v2/agent-editor/__tests__/use-agent-configure-build-draft.spec.tsx` › "stays

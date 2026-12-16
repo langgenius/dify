@@ -11,7 +11,7 @@ import { createDeferred } from '@/test/deferred'
 import { createDifyBuilderRuntime } from '@/test/fixtures/dify-builder'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { builderModel, createBuilderQueryClient } from '../../__tests__/model-fixtures'
-import DifyBuilderComposer from '../../composer'
+import { DifyBuilderPanelFooter } from '../../panel/footer'
 import {
   difyBuilderSessionBusyAtom,
   difyBuilderSessionLastErrorAtom,
@@ -24,12 +24,12 @@ const initialModel: SessionModel = { ...builderModel, completion_params: { tempe
 async function renderComposer({
   error,
   draft = '',
-  attachmentsOnly = false,
+  decision,
   workspacePermissionKeys = [],
 }: {
   error?: BuilderModelError
   draft?: string
-  attachmentsOnly?: boolean
+  decision?: SessionView['decision']
   workspacePermissionKeys?: string[]
 } = {}) {
   onTestFinished(guardUnexpectedFetch())
@@ -60,8 +60,9 @@ async function renderComposer({
   const view: SessionView = {
     session_id: 'session-1',
     version: 1,
-    phase: 'understand',
-    run_status: 'waiting_input',
+    phase: decision ? 'plan' : 'understand',
+    run_status: decision ? 'waiting_confirmation' : 'waiting_input',
+    decision,
     canvas_read_only: false,
     interrupted: false,
     reply_language: '',
@@ -94,7 +95,9 @@ async function renderComposer({
     <Wrapper>
       <NuqsTestingAdapter>
         <Provider store={store}>
-          <DifyBuilderComposer attachmentsOnly={attachmentsOnly} />
+          <div className="isolate">
+            <DifyBuilderPanelFooter focusTargetRef={{ current: null }} />
+          </div>
         </Provider>
       </NuqsTestingAdapter>
     </Wrapper>,
@@ -118,6 +121,9 @@ it('retries only the failed prompt and never resends it automatically', async ()
     .element(screen.getByRole('button', { name: 'difyBuilder.configureModel' }))
     .not.toBeInTheDocument()
   await expect.element(retry).toBeVisible()
+  expect(retry.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    prompt.element().getBoundingClientRect().top,
+  )
   await prompt.fill('A different request')
   await expect.element(retry).not.toBeInTheDocument()
   await prompt.fill(draft)
@@ -152,18 +158,30 @@ it('lets users switch a disallowed model without resending or losing their draft
   expect(sendMessage).not.toHaveBeenCalled()
 })
 
-it('keeps model errors visible during an interaction and gates provider settings by permission', async () => {
+it('keeps the model error and recovery actions above plan approval', async () => {
   const { screen } = await renderComposer({
     error: { code: 'builder_model_unavailable' },
-    attachmentsOnly: true,
+    decision: {
+      title: 'Apply this workflow plan?',
+      default_option_id: 'approve_plan',
+      options: [{ id: 'approve_plan', label: 'Approve plan', is_default: true }],
+      submit: { id: 'confirm', label: 'Submit', kind: 'primary' },
+    },
     workspacePermissionKeys: ['plugin.model_config'],
   })
-  await expect
-    .element(screen.getByRole('alert'))
-    .toHaveTextContent('requestErrors.code.builder_model_unavailable')
-  await expect
-    .element(screen.getByRole('button', { name: 'difyBuilder.configureModel' }))
-    .toBeVisible()
+  const approval = screen.getByRole('region', { name: 'Apply this workflow plan?' })
+  const alert = screen.getByRole('alert')
+  await expect.element(alert).toHaveTextContent('requestErrors.code.builder_model_unavailable')
+  await expect.element(approval).toBeVisible()
+  for (const action of [
+    screen.getByRole('button', { name: 'difyBuilder.configureModel' }),
+    screen.getByRole('button', { name: /difyBuilder.switchModel/ }),
+  ]) {
+    await expect.element(action).toBeVisible()
+    const { top, bottom } = action.element().getBoundingClientRect()
+    expect(top).toBeGreaterThanOrEqual(alert.element().getBoundingClientRect().bottom)
+    expect(bottom).toBeLessThanOrEqual(approval.element().getBoundingClientRect().top)
+  }
   await expect
     .element(screen.getByRole('button', { name: 'common.operation.retry' }))
     .not.toBeInTheDocument()
