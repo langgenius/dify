@@ -64,7 +64,7 @@ def _delete_committed_blobs(session: Session) -> None:
 
     Preconditions: SQLAlchemy invokes this for a Session that may contain module-owned pending deletions.
     Postconditions: nested commits do nothing. An outer commit consumes the holder and logs failed or
-    skipped storage deletes by key because metadata is already durable. Deadline skips identify the owning task.
+    skipped storage deletes by key because metadata is already durable. Log deletion also records the tenant and task.
     """
     # A released savepoint also emits after_commit. Its outer transaction can
     # still roll back, so only the outermost commit may publish this effect.
@@ -94,9 +94,19 @@ def _delete_committed_blobs(session: Session) -> None:
                     pass
                 except Exception:
                     # Orphan storage maintenance can discover the unowned blob by key.
-                    logger.exception(
-                        "Committed upload deletion left an orphaned blob, file_id=%s key=%s", file.id, file.key
-                    )
+                    if context is None:
+                        logger.exception(
+                            "Committed upload deletion left an orphaned blob, file_id=%s key=%s", file.id, file.key
+                        )
+                    else:
+                        logger.exception(
+                            "Committed upload deletion left an orphaned blob, tenant=%s task=%s file_id=%s key=%s",
+                            context.tenant_id,
+                            context.task_id,
+                            file.id,
+                            file.key,
+                            extra={"tenant_id": context.tenant_id, "task_id": context.task_id},
+                        )
 
 
 def _discard_rolled_back_blobs(session: Session, rolled_back: SessionTransaction) -> None:

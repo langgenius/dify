@@ -1638,7 +1638,7 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
 # spec: app-log-deletion/a-future-end-time-does-not-extend-a-running-task
 # spec: app-log-deletion/file-cleanup-fails-after-log-deletion
 def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob_error(
-    sqlite_session_factory: sessionmaker[Session],
+    sqlite_session_factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
 ) -> None:
     t0 = datetime(2026, 5, 12, 12, 0, 0)
     blob_store = _InMemoryBlobStore()
@@ -1726,6 +1726,12 @@ def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob
     assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (5, 5, 0)
     assert not blob_store.fail_once_keys
     assert blob_store.blobs == {"tools/tied-0.txt"}
+    [failure] = [record for record in caplog.records if "left an orphaned blob" in record.getMessage()]
+    assert f"tenant={_TENANT_ID} task={task.task_id}" in failure.getMessage()
+    assert "file_id=" in failure.getMessage()
+    assert "key=tools/tied-0.txt" in failure.getMessage()
+    assert vars(failure)["tenant_id"] == _TENANT_ID
+    assert vars(failure)["task_id"] == task.task_id
     with sqlite_session_factory() as session:
         for cid in tied_ids:
             assert session.get(Conversation, cid) is None

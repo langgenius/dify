@@ -437,9 +437,11 @@ def collect_workflow_run_cleanup_artifacts(
 def delete_storage_blobs(
     keys: Sequence[str],
     *,
+    tenant_id: str,
+    task_id: str,
     delete_blob: Callable[[str], None],
 ) -> None:
-    """Delete exclusive storage objects post-commit; ignore missing keys and log unexpected errors."""
+    """Delete exclusive keys from a committed batch. Ignore missing objects and log other failures by task and key."""
     for key in keys:
         if not key:
             continue
@@ -448,7 +450,14 @@ def delete_storage_blobs(
         except FileNotFoundError:
             continue
         except Exception as exc:
-            logger.warning("Failed to delete log-deletion storage object key=%s: %s", key, exc)
+            logger.warning(
+                "Failed to delete log-deletion storage object: tenant=%s task=%s key=%s: %s",
+                tenant_id,
+                task_id,
+                key,
+                exc,
+                extra={"tenant_id": tenant_id, "task_id": task_id},
+            )
 
 
 def run_post_commit_log_deletion_cleanup(
@@ -466,7 +475,7 @@ def run_post_commit_log_deletion_cleanup(
     files across batches and checks their owners separately.
     """
     if blob_keys:
-        delete_storage_blobs(blob_keys, delete_blob=delete_blob)
+        delete_storage_blobs(blob_keys, tenant_id=tenant_id, task_id=task_id, delete_blob=delete_blob)
 
     if workspace_ids and enqueue_agent_resource_collection is not None:
         try:
@@ -495,7 +504,7 @@ def reclaim_log_deletion_files(
 
     Roll back failed checks before reporting a timeout or propagating other errors.
     The reclaimer publishes blob deletions only after metadata commits and
-    identifies skipped deletes by their original tenant and task.
+    identifies failed or skipped deletes by their original tenant and task.
     """
     context = FileReclamationContext(tenant_id=tenant_id, task_id=task_id, deadline=deadline)
     try:
