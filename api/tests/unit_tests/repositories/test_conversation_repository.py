@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.workspace import AgentWorkspaceNotFoundError
+from domain.app_quota import ResourceKind
 from fields.conversation_fields import Conversation as CompletionResponse
 from fields.conversation_fields import ConversationResponseSource, ConversationWithSummary
 from graphon.enums import WorkflowExecutionStatus
@@ -30,6 +31,7 @@ from models.agent import (
     AgentWorkspaceOwnerType,
 )
 from models.enums import (
+    AppStatus,
     ConversationFromSource,
     ConversationStatus,
     CreatorUserRole,
@@ -55,7 +57,7 @@ from models.model import (
 from models.web import PinnedConversation
 from models.workflow import WorkflowRun, WorkflowType
 from repositories.conversation_repository import ConversationRepository
-from services.app.console_service import ConsoleAppNotFoundError
+from services.app.console_service import ConsoleAppNotFoundError, ConsoleResourceQuotaDisabledError
 from services.entities.conversation_entities import (
     ConsoleChatConversationRecord,
     ConsoleCompletionConversationDetail,
@@ -1095,9 +1097,7 @@ def test_scope_rejects_unavailable_or_hidden_app(
         elif change == "tenant":
             app.tenant_id = str(uuid4())
         elif change == "status":
-            session.execute(
-                text("UPDATE apps SET status = :status WHERE id = :id"), {"status": "disabled", "id": app.id}
-            )
+            app.status = AppStatus.DISABLED
         elif change == "mode":
             app.mode = AppMode.COMPLETION
         else:
@@ -1112,8 +1112,12 @@ def test_scope_rejects_unavailable_or_hidden_app(
                     status=AgentStatus.ARCHIVED,
                 )
             )
-    with pytest.raises(ConsoleAppNotFoundError) as error:
+    expected = ConsoleResourceQuotaDisabledError if change == "status" else ConsoleAppNotFoundError
+    with pytest.raises(expected) as error:
         _scope(sqlite_session_factory, console_data)
+    if isinstance(error.value, ConsoleResourceQuotaDisabledError):
+        assert error.value.resource_type == ResourceKind.APP
+        return
     assert str(error.value) == (
         "App mode is not in the supported list: ['advanced-chat', 'agent', 'agent-chat', 'chat']"
         if change == "mode"
@@ -1136,9 +1140,7 @@ def test_page_rechecks_app_after_scope_resolution(
         elif change == "tenant":
             app.tenant_id = str(uuid4())
         elif change == "status":
-            session.execute(
-                text("UPDATE apps SET status = :status WHERE id = :id"), {"status": "disabled", "id": app.id}
-            )
+            app.status = AppStatus.DISABLED
         elif change == "mode":
             app.mode = AppMode.ADVANCED_CHAT
         else:
@@ -1151,8 +1153,12 @@ def test_page_rechecks_app_after_scope_resolution(
                     backing_app_id=app.id,
                 )
             )
-    with pytest.raises(ConsoleAppNotFoundError) as error:
+    expected = ConsoleResourceQuotaDisabledError if change == "status" else ConsoleAppNotFoundError
+    with pytest.raises(expected) as error:
         ConversationRepository(session_factory=sqlite_session_factory).get_console_page(scope=scope, filters=_FILTERS)
+    if isinstance(error.value, ConsoleResourceQuotaDisabledError):
+        assert error.value.resource_type == ResourceKind.APP
+        return
     assert str(error.value) == (
         "App mode changed from 'chat' to 'advanced-chat' after admission." if change == "mode" else "App not found."
     )
@@ -1660,7 +1666,7 @@ def test_detail_and_mark_reject_unavailable_app_without_writing(
         elif change == "tenant":
             app.tenant_id = str(uuid4())
         elif change == "status":
-            session.execute(text("UPDATE apps SET status = 'disabled' WHERE id = :id"), {"id": app.id})
+            app.status = AppStatus.DISABLED
         elif change == "mode":
             app.mode = AppMode.COMPLETION
         else:
@@ -1676,7 +1682,7 @@ def test_detail_and_mark_reject_unavailable_app_without_writing(
             )
     repository = ConversationRepository(session_factory=sqlite_session_factory)
     query = repository.get_console_detail if operation == "detail" else repository.mark_console_read
-    with pytest.raises(ConsoleAppNotFoundError):
+    with pytest.raises(ConsoleResourceQuotaDisabledError if change == "status" else ConsoleAppNotFoundError):
         query(data.context, data.app_id, data.conversation_id, kind="chat")
     with sqlite_session_factory() as session:
         stored = session.get_one(Conversation, data.conversation_id)
@@ -1953,7 +1959,7 @@ def test_delete_rejects_unavailable_or_hidden_app_without_retiring_conversation(
         elif change == "tenant":
             app.tenant_id = str(uuid4())
         elif change == "status":
-            session.execute(text("UPDATE apps SET status = 'disabled' WHERE id = :id"), {"id": app.id})
+            app.status = AppStatus.DISABLED
         elif change == "mode":
             app.mode = AppMode.CHAT if kind == "completion" else AppMode.COMPLETION
         else:
@@ -1968,7 +1974,7 @@ def test_delete_rejects_unavailable_or_hidden_app_without_retiring_conversation(
                     status=AgentStatus.ARCHIVED,
                 )
             )
-    with pytest.raises(ConsoleAppNotFoundError):
+    with pytest.raises(ConsoleResourceQuotaDisabledError if change == "status" else ConsoleAppNotFoundError):
         ConversationRepository(session_factory=sqlite_session_factory).delete_console(
             deletion_data.context, deletion_data.app_id, deletion_data.conversation_id, kind=kind
         )

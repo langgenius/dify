@@ -9,17 +9,11 @@ Invariants:
 import logging
 from collections.abc import Callable
 from datetime import datetime
-from enum import StrEnum
 from typing import Protocol
 
+from domain.app_quota import ResourceKind
+
 logger = logging.getLogger(__name__)
-
-
-class ResourceKind(StrEnum):
-    """Quota-pool resource discriminator for recency keys and updates."""
-
-    APP = "app"
-    ROSTER_AGENT = "agent"
 
 
 class AppRunRecencyRecorder(Protocol):

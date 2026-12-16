@@ -18,15 +18,18 @@ from models.enums import AppStatus
 from models.model import App, AppMode
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft
+from repositories.agent.console_visibility import read_console_agent_projection
 
 
-def find_roster_package_source(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App] | None:
-    """Load the tenant's active app-backed roster Agent and matching normal App for export.
+def find_roster_package_source(
+    session: Session, *, tenant_id: str, agent_id: str, app_id: str | None = None, include_disabled: bool = False
+) -> tuple[Agent, App] | None:
+    """Load the tenant's non-archived app-backed roster Agent and matching normal App for export.
 
     A distinct backing App identifies an incompatible package source. Return
     None for an unavailable source. The caller owns the loaded rows and session.
     """
-    row = session.execute(
+    stmt = (
         select(Agent, App)
         .join(App, (App.id == Agent.app_id) & (App.tenant_id == Agent.tenant_id))
         .where(
@@ -34,13 +37,16 @@ def find_roster_package_source(session: Session, *, tenant_id: str, agent_id: st
             Agent.tenant_id == tenant_id,
             Agent.scope == AgentScope.ROSTER,
             Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-            Agent.status == AgentStatus.ACTIVE,
+            Agent.status != AgentStatus.ARCHIVED if include_disabled else Agent.status == AgentStatus.ACTIVE,
             or_(Agent.backing_app_id == Agent.app_id, Agent.backing_app_id.is_(None)),
             App.mode == AppMode.AGENT,
             App.status == AppStatus.NORMAL,
         )
         .limit(1)
-    ).one_or_none()
+    )
+    if app_id is not None:
+        stmt = stmt.where(App.id == app_id)
+    row = session.execute(stmt).one_or_none()
     return (row[0], row[1]) if row is not None else None
 
 
@@ -59,35 +65,27 @@ def get_app_backing_agent(session: Session, *, tenant_id: str, app_id: str) -> A
     return session.scalar(stmt.limit(1))
 
 
-def get_roster_agent_app(session: Session, *, tenant_id: str, agent_id: str) -> App | None:
-    """Return the normal Agent App for a non-archived app-backed roster Agent, or None.
+def get_roster_agent_app(
+    session: Session, *, tenant_id: str, agent_id: str, include_disabled: bool = False
+) -> App | None:
+    """Return an active app-backed Roster Agent's normal App; deletion may include a disabled owner.
 
     Both records must belong to the given tenant. The caller owns the Session
     and its transaction; this query never creates or changes either record.
     """
-    agent = session.scalar(
-        select(Agent)
+    stmt = (
+        select(App)
+        .join(Agent, (Agent.app_id == App.id) & (Agent.tenant_id == App.tenant_id))
         .where(
-            Agent.tenant_id == tenant_id,
-            Agent.id == agent_id,
             Agent.scope == AgentScope.ROSTER,
             Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-            Agent.app_id.is_not(None),
-            Agent.status != AgentStatus.ARCHIVED,
-        )
-        .limit(1)
-    )
-    if agent is None or agent.app_id is None:
-        return None
-    return session.scalar(
-        select(App)
-        .where(
-            App.tenant_id == tenant_id,
-            App.id == agent.app_id,
             App.mode == AppMode.AGENT,
             App.status == AppStatus.NORMAL,
         )
         .limit(1)
+    )
+    return read_console_agent_projection(
+        session, stmt, tenant_id=tenant_id, agent_id=agent_id, include_disabled=include_disabled
     )
 
 

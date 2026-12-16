@@ -10,6 +10,7 @@ from machinery.context import RequestContext
 from models.model import App, AppMode, TraceAppConfig
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository, trace_settings_from_column
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.app_tracing_config_service import (
     AppTraceSettings,
     AppTracingConfigAppNotFoundError,
@@ -17,7 +18,11 @@ from services.app_tracing_config_service import (
     AppTracingConfigRecord,
 )
 from services.tracing.delivery import StoredTraceDestination
-from tests.helpers.unit.repositories.app.console_visibility import UNADDRESSABLE_IN_WORKSPACE, MakeUnaddressable
+from tests.helpers.unit.repositories.app.console_visibility import (
+    UNADDRESSABLE_IN_WORKSPACE,
+    MakeUnaddressable,
+    disable,
+)
 
 _APP_ID = "11111111-1111-1111-1111-111111111111"
 _WORKSPACE_ID = "22222222-2222-2222-2222-222222222222"
@@ -153,8 +158,9 @@ def test_all_operations_reject_apps_console_cannot_address(
         lambda: repository.delete(workspace_id=workspace_id, app_id=_APP_ID, tracing_provider=_PROVIDER),
     )
 
+    error = ConsoleResourceQuotaDisabledError if make_unaddressable is disable else AppTracingConfigAppNotFoundError
     for operation in operations:
-        with pytest.raises(AppTracingConfigAppNotFoundError):
+        with pytest.raises(error):
             operation()
 
 

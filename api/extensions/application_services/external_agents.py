@@ -32,7 +32,6 @@ from repositories.external_agents.observability_repository import (
     ExternalObservabilityRepository,
 )
 from repositories.external_agents.runtime_repository import ExternalRuntimeRepository
-from services.app_quota_service import AppQuotaService
 from services.external_agents.contracts import ExternalAgentLimits
 from services.external_agents.execution_usage import ExternalExecutionUsageQuery
 from services.external_agents.file_profile import FILE_MODES, FileLimits, supported_input_file_types
@@ -422,8 +421,6 @@ def build_external_agent_services(
             clock=clock.now,
             new_id=ids.new_id,
             limits=limits,
-            resolve_app_quota=AppQuotaService.resolve_quota,
-            invalidate_billing_cache=AppQuotaService.invalidate_billing_cache,
         ),
         tests=ExternalTestService(
             assets=assets,

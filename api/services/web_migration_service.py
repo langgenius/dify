@@ -24,6 +24,7 @@ from services.web_passport_service import (
     WebPassportTokenGateway,
     WebPassportUnauthorizedError,
 )
+from services.webapp_access_query_service import WebAppQuotaDisabledError
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,7 @@ class ConnectionClaimFailure:
         | ConnectionClaimUnavailableError
         | GuestMigrationNotReadyError
         | WebPassportUnauthorizedError
+        | WebAppQuotaDisabledError
         | WebPassportNotFoundError
         | WebPassportAuthenticationRequiredError
         | WebPassportAccessDeniedError
@@ -204,6 +206,7 @@ class WebMigrationService:
                 source = self._source(token)
                 self._passports.authorize_account(app_code=source.app_code, access_token=access_token)
             except (
+                WebAppQuotaDisabledError,
                 EndUserBusyError,
                 ConnectionConflictError,
                 ConnectionIdentityError,
@@ -248,6 +251,7 @@ class WebMigrationService:
                 EndUserBusyError,
                 ConnectionClaimUnavailableError,
                 GuestMigrationNotReadyError,
+                WebAppQuotaDisabledError,
                 ConnectionIdentityError,
                 ConnectionConflictError,
                 WebPassportUnauthorizedError,

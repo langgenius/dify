@@ -7,7 +7,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
-from domain.app_quota import AppQuotaAllowance
+from domain.app_quota import AppQuotaAllowance, ResourceKind
 from libs.uuid_utils import uuidv7
 from models.account import Tenant
 from models.agent import (
@@ -20,7 +20,6 @@ from models.agent import (
 )
 from models.enums import AppStatus
 from models.model import App, AppMode, IconType
-from services.app.run_recency import ResourceKind
 from services.errors.base import NoPermissionError
 
 APP_QUOTA_EXCEEDED_MESSAGE = "The number of apps has reached the limit of your subscription."
@@ -45,6 +44,7 @@ def count_app_quota_resources(session: Session, *, tenant_id: str) -> int:
         .where(
             Agent.tenant_id == tenant_id,
             Agent.scope == AgentScope.ROSTER,
+            Agent.agent_kind != AgentKind.EXTERNAL_A2A,
             Agent.status != AgentStatus.ARCHIVED,
         )
         .scalar_subquery()
@@ -279,7 +279,8 @@ def create_roster_agent_record(
     updated_by: str | None = None,
 ) -> Agent:
     """Persist a Roster Agent after enforcing Cloud Apps quota inside the caller's transaction."""
-    admit_app_quota_growth(session, tenant_id=tenant_id, quota=quota)
+    if agent_kind != AgentKind.EXTERNAL_A2A:
+        admit_app_quota_growth(session, tenant_id=tenant_id, quota=quota)
 
     agent = Agent(
         id=agent_id or str(uuidv7()),
@@ -383,6 +384,7 @@ def set_agent_quota_status(
             Agent.tenant_id == tenant_id,
             Agent.id == agent_id,
             Agent.scope == AgentScope.ROSTER,
+            Agent.agent_kind != AgentKind.EXTERNAL_A2A,
             Agent.status == source,
         )
         .values(status=status, updated_at=Agent.updated_at)

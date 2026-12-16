@@ -637,11 +637,15 @@ def test_mutation_paid_plan_admission_precedes_payload_validation(
     identity = AccountWithTenant(account, TENANT_ID)
     method = mutation.__name__.upper()
 
-    def mutation_route() -> Response:
-        mutation(object())
+    def mutation_route(**path_args: UUID) -> Response:
+        mutation(object(), **path_args)
         raise AssertionError("An invalid payload must not reach the mutation body")
 
-    app.add_url_rule("/mutation", view_func=mutation_route, methods=[method])
+    app.extensions["application_services"] = account_application_services
+    app_target = mutation is AppNetworkAccessGroupApi.put
+    app.add_url_rule(
+        "/mutation/<uuid:app_id>" if app_target else "/mutation", view_func=mutation_route, methods=[method]
+    )
 
     with (
         patch(
@@ -659,7 +663,9 @@ def test_mutation_paid_plan_admission_precedes_payload_validation(
         ) as is_paid_plan,
     ):
         response = app.test_client().open(
-            "/mutation", method=method, json={"name": "", "description": "", "allowed_cidrs": []}
+            f"/mutation/{APP_ID}" if app_target else "/mutation",
+            method=method,
+            json={"name": "", "description": "", "allowed_cidrs": []},
         )
 
     assert response.status_code == (422 if paid else 403)

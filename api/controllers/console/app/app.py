@@ -65,7 +65,6 @@ from services.agent.errors import RosterAgentPackageExportFailedError
 from services.app.console_service import (
     AppExportAgentNotFoundError,
     AppExportPaidPlanRequiredError,
-    ConsoleAppNotFoundError,
     CreatorsPlatformDisabledError,
     InvalidAppAccessModesError,
     InvalidAppExportError,
@@ -323,10 +322,6 @@ class AppResource(Resource):
     def dispatch_request(self, *args, **kwargs):
         try:
             return super().dispatch_request(*args, **kwargs)
-        except AppExportAgentNotFoundError as error:
-            raise NotFound(str(error)) from error
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
         except (InvalidAppExportError, InvalidAppAccessModesError) as error:
             raise BadRequest(str(error)) from error
         except (AppExportPaidPlanRequiredError, NoPermissionError) as error:
@@ -527,9 +522,12 @@ class AppExportApi(AppResource):
     )
     def get(self, context: RequestContext, app_id: uuid.UUID):
         query = validate_request(AppExportQuery)
-        exported = application_services().apps.console.export(
-            context, str(app_id), AppExportOptions(**query.model_dump())
-        )
+        try:
+            exported = application_services().apps.console.export(
+                context, str(app_id), AppExportOptions(**query.model_dump())
+            )
+        except AppExportAgentNotFoundError as error:
+            raise NotFound(str(error)) from error
         if isinstance(exported, str):
             return AppExportResponse(data=exported).model_dump(mode="json")
         try:

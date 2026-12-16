@@ -24,6 +24,7 @@ from extensions.ext_application_services import ApplicationServices
 from libs.external_api import ExternalApi
 from machinery.context import AppRequestContext, ServiceApiAccountRequestContext, ServiceApiEndUserContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
+from models.agent import Agent, AgentScope, AgentSource, AgentStatus
 from models.enums import ApiTokenType, EndUserType
 from models.model import ApiToken, App, AppMode, EndUser
 from models.resource_access_token import (
@@ -140,6 +141,34 @@ def admission_app(
     finally:
         user_logged_in.disconnect(record_login, sender=app)
         session_proxy.remove()
+
+
+@pytest.mark.parametrize(
+    "admission_app", [(AppMode.AGENT, kind, WhereisUserArg.JSON) for kind in ("app", "resource")], indirect=True
+)
+@pytest.mark.parametrize("route", ["scalar", "legacy"])
+def test_disabled_roster_agent_denies_existing_api_key_before_provisioning(
+    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session], route: str
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            Agent(
+                tenant_id=admission_app.tenant_id,
+                app_id=admission_app.app_id,
+                name="Agent",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                status=AgentStatus.DISABLED,
+            )
+        )
+    response = admission_app.flask.test_client().post(
+        f"/{route}", headers={"Authorization": f"Bearer {admission_app.token}"}, json={"user": "new-user"}
+    )
+    assert response.status_code == 403
+    assert admission_app.logins == []
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(EndUser.id)) is None
+        assert session.get_one(App, admission_app.app_id).enable_api
 
 
 def _publish(

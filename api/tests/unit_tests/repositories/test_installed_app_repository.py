@@ -155,6 +155,21 @@ def installed_app(sqlite_session_factory: sessionmaker[Session]) -> InstalledApp
     return installation
 
 
+def test_quota_disablement_does_not_remove_an_installation(
+    sqlite_session_factory: sessionmaker[Session], installed_app: InstalledApp
+) -> None:
+    repository = SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.get_one(App, installed_app.app_id).status = AppStatus.DISABLED
+    assert repository.resolve(installed_app_id=installed_app.id, tenant_id=installed_app.tenant_id) is None
+    with sqlite_session_factory.begin() as session:
+        assert session.get_one(InstalledApp, installed_app.id).is_pinned
+        session.get_one(App, installed_app.app_id).status = AppStatus.NORMAL
+    assert repository.resolve(installed_app_id=installed_app.id, tenant_id=installed_app.tenant_id) == _reference(
+        installed_app
+    )
+
+
 def _reference(installation: InstalledApp) -> InstalledAppRef:
     return InstalledAppRef(
         id=installation.id,

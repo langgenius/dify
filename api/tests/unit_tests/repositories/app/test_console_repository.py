@@ -17,11 +17,11 @@ from machinery.context import RequestContext
 from models.account import Account, AccountStatus
 from models.account_webapp import AccountWebApp
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
-from models.enums import CustomizeTokenStrategy, EndUserType
+from models.enums import AppStatus, CustomizeTokenStrategy, EndUserType
 from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconType, Site
 from models.workflow import Workflow, WorkflowType
 from repositories.app.console_repository import ConsoleAppRepository
-from services.app.console_service import ConsoleAppNotFoundError
+from services.app.console_service import ConsoleAppNotFoundError, ConsoleResourceQuotaDisabledError
 from services.app_tracing_config_service import AppTraceSettings
 from services.consumer_service import ConsumerIdentity
 from services.entities.app_entities import (
@@ -141,25 +141,14 @@ def test_related_apps_materializes_scoped_records_and_closes_session(sqlite_engi
         event.remove(sqlite_engine, "checkin", checkin)
 
 
+@pytest.mark.parametrize("status", [AppStatus.NORMAL, AppStatus.DISABLED])
 def test_rbac_maintainer_lookup_requires_owning_workspace(
-    repository: ConsoleAppRepository, sqlite_session: Session
+    repository: ConsoleAppRepository, sqlite_session: Session, status: AppStatus
 ) -> None:
-    app = persist_app(sqlite_session, maintainer=ACTOR)
+    app = persist_app(sqlite_session, maintainer=ACTOR, status=status)
     assert repository.get_maintainer_id(WORKSPACE, app.id) == ACTOR
     assert repository.get_maintainer_id("other-workspace", app.id) is None
     assert repository.get_maintainer_id(WORKSPACE, "missing") is None
-
-
-@pytest.mark.parametrize("normal", [True, False])
-def test_authorization_maintainer_requires_normal_app(
-    repository: ConsoleAppRepository, sqlite_session: Session, normal: bool
-) -> None:
-    app = persist_app(sqlite_session, maintainer=ACTOR)
-    if not normal:
-        sqlite_session.execute(text("UPDATE apps SET status = 'disabled' WHERE id = :id"), {"id": app.id})
-        sqlite_session.commit()
-    assert repository.get_maintainer_id(WORKSPACE, app.id) == ACTOR
-    assert repository.get_maintainer_id(WORKSPACE, app.id, normal_only=True) == (ACTOR if normal else None)
 
 
 @pytest.mark.parametrize(
@@ -201,7 +190,7 @@ def test_all_single_app_operations_preserve_visibility(
                 )
             )
         sqlite_session.commit()
-    with pytest.raises(ConsoleAppNotFoundError):
+    with pytest.raises(ConsoleResourceQuotaDisabledError if visibility == "disabled" else ConsoleAppNotFoundError):
         operation(repository, context, app.id)
     assert sqlite_session.scalar(select(App.id).where(App.id == app.id)) is not None
     assert sqlite_session.scalar(select(func.count()).select_from(AppStar)) == 0

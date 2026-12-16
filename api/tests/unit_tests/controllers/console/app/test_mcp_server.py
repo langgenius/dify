@@ -1,16 +1,18 @@
 import datetime as _mcp_server_response_datetime
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime as _mcp_server_admission_datetime
 from inspect import unwrap
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
-from flask import Flask
+from flask import Blueprint, Flask
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Conflict, Forbidden, NotFound, UnprocessableEntity
 
 from controllers.common.rbac import PlainApp, RBACCheck
+from controllers.console import api as console_api
 from controllers.console import console_ns, flask_admission
 from controllers.console.app import mcp_server
 from controllers.console.app import mcp_server as module
@@ -21,18 +23,23 @@ from controllers.console.app.mcp_server import (
     AppMCPServerResponse,
 )
 from controllers.console.wraps import RBACPermission
+from extensions.ext_application_services import ApplicationServices
+from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
+from models.enums import AppStatus
+from repositories.app.mcp_server_repository import AppMCPServerRepository
 from services.app.mcp_server_service import (
     AppMCPServerAlreadyExistsError,
     AppMCPServerAppNotFoundError,
     AppMCPServerNotFoundError,
     AppMCPServerRecord,
+    AppMCPServerService,
     AppMCPServerStatus,
 )
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.model_factories import make_account
+from tests.helpers.unit.model_factories import make_account, make_app
 
 """App MCP Server routes retain their role and RBAC policy under unified admission."""
 
@@ -59,7 +66,46 @@ def admission(method: Callable[..., object]) -> Callable[..., object]:
     return unwrap(method, stop=lambda view: "inject_request_context" in view.__code__.co_qualname)
 
 
+@pytest.mark.usefixtures("app_query_services")
 class TestMcpServerAdmissionCases:
+    @staticmethod
+    @pytest.mark.parametrize("method", [AppMCPServerController.get, *MUTATIONS])
+    def test_disabled_app_is_rejected_by_the_mcp_operation(
+        application_service_graph: ApplicationServices,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        method: Callable[..., object],
+    ) -> None:
+        account = make_account(role=TenantAccountRole.OWNER)
+        apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
+        monkeypatch.setattr(
+            flask_admission, "current_account_with_tenant", lambda: AccountWithTenant(account, "workspace")
+        )
+        with sqlite_session_factory.begin() as session:
+            session.add(
+                make_app(app_id=str(_MCP_SERVER_ADMISSION_APP_ID), tenant_id="workspace", status=AppStatus.DISABLED)
+            )
+        servers = AppMCPServerService(servers=AppMCPServerRepository(session_factory=sqlite_session_factory))
+        services = replace(application_service_graph, app_mcp_servers=servers)
+        monkeypatch.setattr(module, "application_services", lambda: services)
+        resource = (
+            AppMCPServerRefreshController if method is AppMCPServerRefreshController.post else AppMCPServerController
+        )
+        monkeypatch.setattr(resource, method.__name__, admission(method))
+        blueprint = Blueprint("mcp_console", __name__)
+        api = ExternalApi(blueprint)
+        api.error_handlers = console_api.error_handlers.copy()
+        api.add_resource(resource, "/apps/<uuid:app_id>/mcp")
+        http_app = Flask(__name__)
+        http_app.register_blueprint(blueprint)
+        response = http_app.test_client().open(
+            f"/apps/{_MCP_SERVER_ADMISSION_APP_ID}/mcp",
+            method=method.__name__.upper(),
+            json={"id": SERVER_ID, "parameters": {}},
+        )
+        assert response.status_code == 403
+        assert response.get_json()["code"] == "app_disabled"
+
     @staticmethod
     @pytest.mark.parametrize("method", MUTATIONS)
     @pytest.mark.parametrize("role", [TenantAccountRole.NORMAL, TenantAccountRole.DATASET_OPERATOR])

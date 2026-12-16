@@ -24,6 +24,7 @@ from models.agent import (
     AgentKind,
     AgentScope,
     AgentSource,
+    AgentStatus,
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import CreatorUserRole, CustomizeTokenStrategy
@@ -198,6 +199,41 @@ def exporter(
         ),
         storage,
     )
+
+
+def test_only_bound_download_can_read_disabled_agent(
+    source: _Source,
+    exporter: tuple[RosterAgentPackageExporter, _Storage],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    service, storage = exporter
+    with sqlite_session_factory.begin() as session:
+        agent = session.get_one(Agent, source.agent_id)
+        agent.status = AgentStatus.DISABLED
+        app_id = agent.app_id
+        assert app_id is not None
+
+    with pytest.raises(AgentNotFoundError):
+        service.export(tenant_id=source.tenant_id, app_id=app_id, agent_id=source.agent_id, version_id=None)
+    with pytest.raises(AgentNotFoundError):
+        service.export_for_download(
+            tenant_id=source.tenant_id, app_id=str(uuid4()), agent_id=source.agent_id, version_id=None
+        )
+    assert storage.reads == []
+    with (
+        service.export_for_download(
+            tenant_id=source.tenant_id, app_id=app_id, agent_id=source.agent_id, version_id=source.published_id
+        ) as exported,
+        RosterAgentPackageReader().read(exported.archive) as prepared,
+    ):
+        assert prepared.apps["app.yaml"].package.soul.config_note == "published"
+
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Agent, source.agent_id).status = AgentStatus.ARCHIVED
+    with pytest.raises(AgentNotFoundError):
+        service.export_for_download(
+            tenant_id=source.tenant_id, app_id=app_id, agent_id=source.agent_id, version_id=None
+        )
 
 
 @pytest.mark.parametrize("explicit_version", [False, True])

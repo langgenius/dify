@@ -21,6 +21,7 @@ from sqlalchemy.engine import Dialect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from domain.app_quota import AppQuotaAllowance
 from models.account import Tenant
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
 from models.enums import AppStatus, AppTriggerStatus, AppTriggerType
@@ -28,9 +29,11 @@ from models.model import App, AppMode
 from models.trigger import AppTrigger
 from repositories.app_quota_repository import (
     count_app_quota_resources,
+    create_roster_agent_record,
     set_agent_quota_status,
     set_app_quota_status,
 )
+from services.errors.base import NoPermissionError
 
 API = Path(__file__).resolve().parents[3]
 MIGRATION = API / "migrations/versions/2026_12_03_1500-d4e8a91c2b3f_reserve_disabled_roster_names.py"
@@ -155,6 +158,27 @@ def _make_tenant(*, tenant_id: str, name: str) -> Tenant:
     return tenant
 
 
+def test_only_external_agent_can_be_added_to_a_full_workspace(sqlite_session: Session) -> None:
+    tenant_id = str(uuid4())
+    sqlite_session.add(_make_tenant(tenant_id=tenant_id, name="Full"))
+    sqlite_session.add(_make_app(tenant_id=tenant_id, mode=AppMode.WORKFLOW))
+    sqlite_session.commit()
+    quota = AppQuotaAllowance(limit=1)
+    with pytest.raises(NoPermissionError):
+        create_roster_agent_record(
+            sqlite_session, tenant_id=tenant_id, name="Native", source=AgentSource.ROSTER, quota=quota
+        )
+    create_roster_agent_record(
+        sqlite_session,
+        tenant_id=tenant_id,
+        name="External",
+        source=AgentSource.ROSTER,
+        agent_kind=AgentKind.EXTERNAL_A2A,
+        quota=quota,
+    )
+    assert count_app_quota_resources(sqlite_session, tenant_id=tenant_id) == 1
+
+
 def test_app_quota_count_adds_apps_and_roster_agents_accurately(sqlite_session: Session) -> None:
     tenant_id = str(uuid4())
     other_tenant_id = str(uuid4())
@@ -187,8 +211,8 @@ def test_app_quota_count_adds_apps_and_roster_agents_accurately(sqlite_session: 
     unbacked_roster_agent = Agent(
         id=str(uuid4()),
         tenant_id=tenant_id,
-        name="Unbacked External",
-        agent_kind=AgentKind.EXTERNAL_A2A,
+        name="Unbacked Native",
+        agent_kind=AgentKind.DIFY_AGENT,
         scope=AgentScope.ROSTER,
         source=AgentSource.ROSTER,
         app_id=None,
@@ -196,6 +220,15 @@ def test_app_quota_count_adds_apps_and_roster_agents_accurately(sqlite_session: 
         status=AgentStatus.DISABLED,
     )
 
+    external = Agent(
+        id=str(uuid4()),
+        tenant_id=tenant_id,
+        name="External",
+        agent_kind=AgentKind.EXTERNAL_A2A,
+        scope=AgentScope.ROSTER,
+        source=AgentSource.ROSTER,
+        status=AgentStatus.ACTIVE,
+    )
     # Excluded Agents: workflow_only Agent pointing at parent workflow_app + hidden runtime App,
     # archived Roster Agent, and other tenant's Roster Agent
     workflow_only_agent = Agent(
@@ -238,6 +271,7 @@ def test_app_quota_count_adds_apps_and_roster_agents_accurately(sqlite_session: 
             other_tenant_app,
             backed_roster_agent,
             unbacked_roster_agent,
+            external,
             workflow_only_agent,
             archived_roster_agent,
             other_tenant_agent,
@@ -247,7 +281,7 @@ def test_app_quota_count_adds_apps_and_roster_agents_accurately(sqlite_session: 
 
     # Acceptance: 1 ordinary Workflow App + 1 disabled legacy agent-chat + 2 Roster Agents = 4 slots.
     assert count_app_quota_resources(sqlite_session, tenant_id=tenant_id) == 4
-    for excluded in (workflow_only_agent, archived_roster_agent, other_tenant_agent):
+    for excluded in (external, workflow_only_agent, archived_roster_agent, other_tenant_agent):
         assert not set_agent_quota_status(
             sqlite_session, tenant_id=tenant_id, agent_id=excluded.id, status=AgentStatus.DISABLED
         )

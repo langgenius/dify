@@ -18,6 +18,8 @@ from controllers.console.agent.roster import (
 )
 from controllers.console.app import completion as completion_controller
 from controllers.console.app.error import CompletionRequestError
+from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from graphon.model_runtime.errors.invoke import InvokeError
 from models.account import Account, TenantAccountRole
 from models.model import App, AppMode, IconType
 from services.app_generate_service import AppGenerateService
@@ -285,16 +287,16 @@ def test_drain_streaming_generate_response_raises_when_stream_ends_early() -> No
             completion_controller.AppUnavailableError,
         ),
         (
-            completion_controller.ProviderTokenNotInitError("not initialized"),
+            ProviderTokenNotInitError("not initialized"),
             completion_controller.ProviderNotInitializeError,
         ),
-        (completion_controller.QuotaExceededError(), completion_controller.ProviderQuotaExceededError),
+        (QuotaExceededError(), completion_controller.ProviderQuotaExceededError),
         (
-            completion_controller.ModelCurrentlyNotSupportError(),
+            ModelCurrentlyNotSupportError(),
             completion_controller.ProviderModelCurrentlyNotSupportError,
         ),
         (completion_controller.InvokeRateLimitError("rate limited"), completion_controller.InvokeRateLimitHttpError),
-        (completion_controller.InvokeError("invoke failed"), completion_controller.CompletionRequestError),
+        (InvokeError("invoke failed"), completion_controller.CompletionRequestError),
         (RuntimeError("unexpected"), InternalServerError),
     ],
 )

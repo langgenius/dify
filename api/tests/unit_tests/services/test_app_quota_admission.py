@@ -5,7 +5,6 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -20,6 +19,10 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import CheckAppQuota
 from controllers.openapi.auth.subjects import AccountSubject
 from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
+from events.app_event import app_draft_workflow_was_synced
+from extensions.application_services.agent import build_agent_app_repository
+from extensions.application_services.app import build_roster_agent_package_importer
+from extensions.ext_storage import storage
 from libs.oauth_bearer import AuthContext
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
@@ -35,6 +38,7 @@ from models.base import TypeBase
 from models.model import App, AppMode, AppModelConfig
 from models.workflow import Workflow, WorkflowType
 from repositories.agent.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.app_quota_repository import (
     admit_app_quota_growth,
     count_app_quota_resources,
@@ -350,16 +354,19 @@ def test_app_lifecycle_gateway_and_workflow_tool_plan_enforce_projected_quota(
         assert count_app_quota_resources(session, tenant_id=tenant_id) == 1
 
     # Workflow tool planning counts missing tools plus the new root App.
+    exporter = RosterAgentPackageExporter(
+        storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+    )
     transfers = AppTransferGateway(
         session_factory=sqlite_session_factory,
         dsl_factory=AppDslService,
         packages=AppPackageService(),
-        agent_packages=MagicMock(spec=RosterAgentPackageExporter),
-        agent_importer=MagicMock(),
-        recommended_packages=RecommendedAppPackageService(
-            sources=_EmptyRecommendedSources(),
-            exporter=MagicMock(spec=RosterAgentPackageExporter),
+        agent_packages=exporter,
+        agent_importer=build_roster_agent_package_importer(
+            database_client=sqlite_session_factory,
+            repository=build_agent_app_repository(database_client=sqlite_session_factory),
         ),
+        recommended_packages=RecommendedAppPackageService(sources=_EmptyRecommendedSources(), exporter=exporter),
     )
     missing_tool = PackagedWorkflowTool(
         id="w_000001",
@@ -433,8 +440,8 @@ def test_dsl_import_overwrite_and_pending_confirm_enforce_quota(
                 yaml_content=_minimal_workflow_dsl("Blocked Root"),
             )
 
-    # Overwrite of an existing App is zero-growth and succeeds even while over limit.
-    with sqlite_session_factory() as session:
+    # Overwrite is zero-growth. Other suites may have registered Webhook handlers that require a full Flask app.
+    with sqlite_session_factory() as session, app_draft_workflow_was_synced.muted():
         overwrite = AppDslService(session).import_app(
             account=account,
             import_mode=ImportMode.YAML_CONTENT,

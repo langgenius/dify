@@ -1,7 +1,7 @@
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import event, text
+from sqlalchemy import event
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -9,6 +9,7 @@ from enums import AppStatus
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
 from models.model import App, AppMode, IconType
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.network_access_group_service import NetworkAccessGroupAppQueryError, NetworkAccessGroupAppRecord
 
 _WORKSPACE_ID = "11111111-1111-1111-1111-111111111111"
@@ -24,11 +25,13 @@ def _app(
     *,
     workspace_id: str = _WORKSPACE_ID,
     mode: AppMode = AppMode.WORKFLOW,
+    status: AppStatus = AppStatus.NORMAL,
 ) -> App:
     return App(
         id=app_id,
         tenant_id=workspace_id,
         name=f"App {app_id}",
+        status=status,
         description="",
         mode=mode,
         icon_type=IconType.EMOJI,
@@ -51,13 +54,8 @@ def test_get_manageable_app_returns_detached_projection_and_enforces_workspace_a
             [
                 _app(_APP_ID),
                 _app(_OTHER_APP_ID, workspace_id=_OTHER_WORKSPACE_ID),
-                _app(_DISABLED_APP_ID),
+                _app(_DISABLED_APP_ID, status=AppStatus.DISABLED),
             ]
-        )
-        session.commit()
-        session.execute(
-            text("UPDATE apps SET status = 'disabled' WHERE id = :app_id"),
-            {"app_id": _DISABLED_APP_ID},
         )
         session.commit()
 
@@ -75,7 +73,9 @@ def test_get_manageable_app_returns_detached_projection_and_enforces_workspace_a
     )
     assert repository.get_manageable_app(workspace_id=_OTHER_WORKSPACE_ID, app_id=_APP_ID) is None
     assert repository.get_manageable_app(workspace_id=_WORKSPACE_ID, app_id=_OTHER_APP_ID) is None
-    assert repository.get_manageable_app(workspace_id=_WORKSPACE_ID, app_id=_DISABLED_APP_ID) is None
+    assert repository.get_manageable_app(workspace_id=_OTHER_WORKSPACE_ID, app_id=_DISABLED_APP_ID) is None
+    with pytest.raises(ConsoleResourceQuotaDisabledError):
+        repository.get_manageable_app(workspace_id=_WORKSPACE_ID, app_id=_DISABLED_APP_ID)
     assert repository.get_manageable_app(workspace_id=_WORKSPACE_ID, app_id=_UNREQUESTED_APP_ID) is None
 
 
@@ -87,14 +87,9 @@ def test_list_apps_returns_normal_and_disabled_apps_in_the_requested_workspace(
             [
                 _app(_APP_ID),
                 _app(_OTHER_APP_ID, workspace_id=_OTHER_WORKSPACE_ID),
-                _app(_DISABLED_APP_ID),
+                _app(_DISABLED_APP_ID, status=AppStatus.DISABLED),
                 _app(_UNREQUESTED_APP_ID),
             ]
-        )
-        session.commit()
-        session.execute(
-            text("UPDATE apps SET status = 'disabled' WHERE id = :app_id"),
-            {"app_id": _DISABLED_APP_ID},
         )
         session.commit()
 

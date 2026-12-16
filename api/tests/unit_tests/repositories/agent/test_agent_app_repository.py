@@ -19,10 +19,12 @@ from models.agent import (
     AgentSource,
     AgentStatus,
 )
+from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_runtime_app import resolve_agent_runtime_app
 from services.agent.agent_app_contracts import AgentAppNotFoundError
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.entities.agent_entities import AgentSoulConfig
 from services.entities.app_entities import AppListParams
 from services.evaluation_service import EvaluationService
@@ -107,6 +109,18 @@ def test_runtime_app_creation_commits_all_records_and_reuses_them(
         assert not app.enable_api
         assert not app.enable_site
         assert agent.scope == AgentScope.WORKFLOW_ONLY
+
+
+@pytest.mark.usefixtures("_inline_agent")
+def test_disabled_workflow_cannot_materialize_inline_runtime(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            make_app(app_id="workflow-app", tenant_id="tenant-1", mode=AppMode.WORKFLOW, status=AppStatus.DISABLED)
+        )
+    with pytest.raises(ConsoleResourceQuotaDisabledError, match="Agent disabled"):
+        resolve_runtime_app(sqlite_session_factory, Resolver.REPOSITORY)
+    with sqlite_session_factory() as session:
+        assert session.get_one(Agent, "inline-agent").backing_app_id is None
 
 
 @pytest.fixture(params=["config-insert", "commit"])

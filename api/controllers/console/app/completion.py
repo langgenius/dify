@@ -1,5 +1,4 @@
 import json
-import logging
 from collections.abc import Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from http import HTTPStatus
@@ -10,7 +9,7 @@ from flask import Response, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
+from werkzeug.exceptions import BadRequest, NotFound
 
 import services
 from controllers.common.fields import SimpleResultResponse
@@ -26,6 +25,7 @@ from controllers.console.app.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
 )
+from controllers.console.app.invocation_errors import app_invocation_errors
 from controllers.console.app.wraps import get_app_model, with_session
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
@@ -40,14 +40,8 @@ from controllers.console.wraps import (
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.entities.app_invoke_entities import InvokeFrom
-from core.errors.error import (
-    ModelCurrentlyNotSupportError,
-    ProviderTokenNotInitError,
-    QuotaExceededError,
-)
 from core.helper.trace_id_helper import get_external_trace_id
 from extensions.ext_application_services import application_services
-from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
@@ -68,7 +62,6 @@ from services.agent.errors import AgentNotFoundError
 from services.app_task_service import AppTaskService
 from services.errors.llm import InvokeRateLimitError
 
-logger = logging.getLogger(__name__)
 _AGENT_EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
 
 
@@ -188,7 +181,7 @@ class CompletionMessageApi(Resource):
         streaming = req_data.response_mode != "blocking"
         args["auto_generate_name"] = False
 
-        try:
+        with _chat_generation_errors():
             response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
@@ -200,26 +193,6 @@ class CompletionMessageApi(Resource):
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
-            raise NotFound("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
-            raise ConversationCompletedError() from caught_error
-        except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
-            logger.exception("App model config broken.")
-            raise AppUnavailableError() from caught_error
-        except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description) from ex
-        except QuotaExceededError as caught_error:
-            raise ProviderQuotaExceededError() from caught_error
-        except ModelCurrentlyNotSupportError as caught_error:
-            raise ProviderModelCurrentlyNotSupportError() from caught_error
-        except InvokeError as e:
-            raise CompletionRequestError(e.description) from e
-        except ValueError as e:
-            raise e
-        except Exception as e:
-            logger.exception("internal server error.")
-            raise InternalServerError() from e
 
 
 @console_ns.route("/apps/<uuid:app_id>/completion-messages/<string:task_id>/stop")
@@ -297,7 +270,8 @@ class AgentChatMessageApi(Resource):
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid request parameters")
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent or conversation not found")
     @console_account_admission(
-        allowed_roles=_AGENT_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())]
+        allowed_roles=_AGENT_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())],
     )
     def post(self, context: RequestContext, agent_id: UUID) -> Response:
         """Start the admitted Agent's debug conversation and preflight its stream before responding."""
@@ -340,7 +314,8 @@ class AgentBuildChatFinalizeApi(Resource):
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid request parameters")
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent, build draft, or conversation not found")
     @console_account_admission(
-        allowed_roles=_AGENT_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())]
+        allowed_roles=_AGENT_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())],
     )
     def post(self, context: RequestContext, agent_id: UUID) -> tuple[dict[str, str], HTTPStatus]:
         """Drain the admitted account's Build turn to the first message-end event."""
@@ -495,43 +470,22 @@ def _generate_chat_message(
 
 @contextmanager
 def _chat_generation_errors() -> Generator[None]:
-    """Translate the existing generation errors before an HTTP stream has started."""
-    try:
-        yield
-    except AgentConsoleConversationMissingError as exc:
-        raise AgentChatConversationNotFoundError from exc
-    except AgentConsolePreviewDisabledError as exc:
-        raise AgentPreviewUnavailableError from exc
-    except AgentConsoleBlockingUnsupportedError as exc:
-        raise BadRequest("Agent App only supports streaming response mode.") from exc
-    except services.errors.conversation.ConversationNotExistsError as caught_error:
-        raise NotFound("Conversation Not Exists.") from caught_error
-    except services.errors.conversation.ConversationCompletedError as caught_error:
-        raise ConversationCompletedError() from caught_error
-    except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
-        logger.exception("App model config broken.")
-        raise AppUnavailableError() from caught_error
-    except ProviderTokenNotInitError as ex:
-        raise ProviderNotInitializeError(ex.description) from ex
-    except QuotaExceededError as caught_error:
-        raise ProviderQuotaExceededError() from caught_error
-    except ModelCurrentlyNotSupportError as caught_error:
-        raise ProviderModelCurrentlyNotSupportError() from caught_error
-    except InvokeRateLimitError as ex:
-        raise InvokeRateLimitHttpError(ex.description) from ex
-    except AgentAppNotFoundError as exc:
-        raise AgentNotFoundError from exc
-    except AgentNotFoundError:
-        raise
-    except CompletionRequestError:
-        raise
-    except InvokeError as e:
-        raise CompletionRequestError(e.description) from e
-    except ValueError as e:
-        raise e
-    except Exception as e:
-        logger.exception("internal server error.")
-        raise InternalServerError() from e
+    """Translate conversation failures before an HTTP stream has started."""
+    with app_invocation_errors():
+        try:
+            yield
+        except AgentConsoleConversationMissingError as exc:
+            raise AgentChatConversationNotFoundError from exc
+        except AgentConsolePreviewDisabledError as exc:
+            raise AgentPreviewUnavailableError from exc
+        except AgentConsoleBlockingUnsupportedError as exc:
+            raise BadRequest("Agent App only supports streaming response mode.") from exc
+        except services.errors.conversation.ConversationNotExistsError as caught_error:
+            raise NotFound("Conversation Not Exists.") from caught_error
+        except services.errors.conversation.ConversationCompletedError as caught_error:
+            raise ConversationCompletedError() from caught_error
+        except InvokeRateLimitError as error:
+            raise InvokeRateLimitHttpError(error.description) from error
 
 
 def _generate_chat_message_response(

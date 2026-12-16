@@ -27,6 +27,7 @@ from werkzeug.test import TestResponse
 from yarl import URL
 
 from constants import COOKIE_NAME_ACCESS_TOKEN, HEADER_NAME_CSRF_TOKEN
+from controllers.console import api as console_api
 from controllers.console.agent import log_export as log_export_controller
 from controllers.console.agent.api_access import AgentApiAccessApi, AgentApiStatusApi
 from controllers.console.agent.build_session import (
@@ -61,6 +62,7 @@ from controllers.console.agent.log_export import (
     AgentLogExportTaskApi,
 )
 from controllers.console.agent.roster import (
+    AgentApiKeyListApi,
     AgentAppApi,
     AgentAppCopyApi,
     AgentAppListApi,
@@ -274,6 +276,7 @@ def harness(
         manager.init_app(app)
         blueprint = Blueprint("console", __name__, url_prefix="/console/api")
         api = ExternalApi(blueprint)
+        api.error_handlers = console_api.error_handlers.copy()
         workflow_composer = "/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
         snippet_composer = "/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer"
         api.add_resource(WorkflowAgentComposerApi, workflow_composer)
@@ -307,6 +310,7 @@ def harness(
         api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
         api.add_resource(AgentApiAccessApi, "/agent/<uuid:agent_id>/api-access")
         api.add_resource(AgentApiStatusApi, "/agent/<uuid:agent_id>/api-enable")
+        api.add_resource(AgentApiKeyListApi, "/agent/<uuid:agent_id>/api-keys")
         api.add_resource(AgentAppListApi, "/agent")
         api.add_resource(AgentInviteOptionsApi, "/agent/invite-options")
         api.add_resource(AgentLogsApi, "/agent/<uuid:agent_id>/logs")
@@ -423,6 +427,57 @@ def test_setting_access_is_committed_before_event_and_notifies_only_on_change(ha
         assert app is not None
         assert app.updated_by == harness.account_id
         assert not app.enable_api
+
+
+def test_quota_disabled_agent_retains_key_management(harness: Harness) -> None:
+    agent_id, app_id = harness.create_agent(published=True)
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, agent_id).status = AgentStatus.DISABLED
+        session.add(ApiToken(type=ApiTokenType.APP, token="existing", app_id=app_id, tenant_id=harness.tenant_id))
+
+    response = harness.client.get(f"/console/api/agent/{agent_id}/api-keys", headers=harness.headers)
+    assert response.status_code == HTTPStatus.OK
+    assert len(response.get_json()["data"]) == 1
+
+
+def test_quota_disabled_agent_is_not_reported_as_missing(harness: Harness) -> None:
+    agent_id, _ = harness.create_agent()
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, agent_id).status = AgentStatus.DISABLED
+
+    response = harness.get(agent_id)
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    assert response.get_json() == {
+        "code": "agent_disabled",
+        "message": "Agent disabled by quota.",
+        "status": HTTPStatus.FORBIDDEN,
+    }
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "payload"),
+    [
+        ("chat-messages", {"inputs": {}, "query": "Hello", "response_mode": "streaming"}),
+        ("audio-to-text", {}),
+        ("text-to-audio", {"text": "Hello"}),
+    ],
+)
+def test_agent_invocation_preserves_quota_denial(harness: Harness, endpoint: str, payload: dict[str, object]) -> None:
+    agent_id, _ = harness.create_agent(published=True)
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, agent_id).status = AgentStatus.DISABLED
+
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        response = harness.client.post(
+            f"/console/api/agent/{agent_id}/{endpoint}", headers=harness.headers, json=payload
+        )
+
+    assert response.status_code == HTTPStatus.FORBIDDEN, response.get_json()
+    assert response.get_json()["code"] == "agent_disabled"
+    with harness.sessions() as session:
+        assert (
+            session.scalar(select(AgentDebugConversation.id).where(AgentDebugConversation.agent_id == agent_id)) is None
+        )
 
 
 def test_unpublished_cannot_enable_and_foreign_agents_are_not_found(harness: Harness) -> None:

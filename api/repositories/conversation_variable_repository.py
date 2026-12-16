@@ -13,7 +13,7 @@ from machinery.context import RequestContext
 from models import App, AppMode, ConversationVariable
 from models.enums import AppStatus, ConversationFromSource
 from models.model import Conversation, EndUser
-from repositories.app.console_repository import find_console_app
+from repositories.app.console_visibility import find_console_app
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.conversation_variable_query import (
     CONVERSATION_VARIABLE_LIMIT,

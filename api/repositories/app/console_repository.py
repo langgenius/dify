@@ -48,6 +48,8 @@ from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconTyp
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.app.availability import available_app
+from repositories.app.console_visibility import find_console_app
 from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import load_app_parameter_config
 from repositories.app_quota_repository import backfill_deleted_app_slot, create_app_record, releases_available_slot
@@ -119,29 +121,10 @@ class StageTargetEvaluationCleanup(Protocol):
         ...
 
 
-def find_console_app(session: Session, *, workspace_id: str, app_id: str, include_disabled: bool = False) -> App | None:
-    """Find a visible workspace App. Only deletion may include disabled Apps; hidden workflow Apps stay hidden."""
-    statuses = (AppStatus.NORMAL, AppStatus.DISABLED) if include_disabled else (AppStatus.NORMAL,)
-    app = session.scalar(
-        select(App)
-        .where(
-            App.id == app_id,
-            App.tenant_id == workspace_id,
-            App.status.in_(statuses),
-        )
-        .limit(1)
-    )
-    if app is not None:
-        binding = app.agent_app_binding_with_session(session=session, include_archived=True)
-        if binding is not None and binding.scope == AgentScope.WORKFLOW_ONLY:
-            return None
-    return app
-
-
 def require_console_app(
     session: Session, context: RequestContext, app_id: str, *, include_disabled: bool = False
 ) -> App:
-    """Resolve an admitted workspace App or raise not found, preserving the normal-only default."""
+    """Resolve a visible workspace App, allowing disabled targets only for authorized management operations."""
     app = find_console_app(
         session, workspace_id=context.active_workspace_id, app_id=app_id, include_disabled=include_disabled
     )
@@ -473,10 +456,8 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 )
             )
 
-    def get_maintainer_id(self, workspace_id: str, resource_id: str, *, normal_only: bool = False) -> str | None:
+    def get_maintainer_id(self, workspace_id: str, resource_id: str) -> str | None:
         statement = select(App.maintainer).where(App.id == resource_id, App.tenant_id == workspace_id)
-        if normal_only:
-            statement = statement.where(App.status == AppStatus.NORMAL)
         with self._session_factory() as session:
             return session.scalar(statement)
 
@@ -674,9 +655,9 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 self.unstar_app(app=app, account_id=context.account_id, session=session)
 
     @override
-    def get_reference(self, context: RequestContext, app_id: str) -> AppReference:
+    def get_reference(self, context: RequestContext, app_id: str, *, for_export: bool = False) -> AppReference:
         with self._session_factory() as session:
-            app = require_console_app(session, context, app_id)
+            app = require_console_app(session, context, app_id, include_disabled=for_export)
             return AppReference(
                 id=app.id, name=app.name, mode=app.mode, bound_agent_id=app.bound_agent_id_with_session(session=session)
             )
@@ -859,10 +840,6 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         return set(starred_app_ids)
 
     @staticmethod
-    def get_console_app_by_id(app_id: str, workspace_id: str, session: Session) -> App | None:
-        return find_console_app(session, workspace_id=workspace_id, app_id=app_id)
-
-    @staticmethod
     def get_visible_app_by_id(
         app_id: str,
         session: Session,
@@ -870,9 +847,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         tenant_id: str,
     ) -> App | None:
         """Find a visible normal app within the admitted tenant."""
-        statement = apply_openapi_gate(
-            select(App).where(App.id == app_id, App.tenant_id == tenant_id, App.status == AppStatus.NORMAL)
-        )
+        statement = apply_openapi_gate(select(App).where(App.id == app_id, App.tenant_id == tenant_id, available_app()))
         return session.scalar(statement)
 
     @staticmethod

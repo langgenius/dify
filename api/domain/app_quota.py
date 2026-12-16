@@ -1,6 +1,14 @@
 """Pure domain value object for resolved Cloud Apps quota policy."""
 
 from dataclasses import dataclass
+from enum import StrEnum
+
+
+class ResourceKind(StrEnum):
+    """The two resource kinds counted against the Apps quota."""
+
+    APP = "app"
+    ROSTER_AGENT = "agent"
 
 
 @dataclass(frozen=True, slots=True)

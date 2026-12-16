@@ -24,8 +24,10 @@ from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from libs import helper
 from models.enums import EndUserType
 from models.model import App, AppMCPServer, AppMode, EndUser
+from repositories.app.availability import available_app
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from services.app.mcp_server_service import AppMCPServerStatus
+from services.app_definition_query_service import AppExecutionUnavailableError
 from services.enterprise.base import MCPTokenError
 from services.enterprise.enterprise_service import EnterpriseService
 from services.errors.app import TriggerWorkflowServiceModeUnavailableError
@@ -190,7 +192,9 @@ class MCPAppApi(Resource):
             raise MCPServerNotFoundError()
 
         app = session.scalar(
-            select(App).where(App.id == mcp_server.app_id, App.tenant_id == mcp_server.tenant_id).limit(1)
+            select(App)
+            .where(App.id == mcp_server.app_id, App.tenant_id == mcp_server.tenant_id, available_app())
+            .limit(1)
         )
         if not app:
             raise MCPServerNotFoundError()
@@ -481,6 +485,8 @@ def handle_mcp_request(
             case _:
                 return create_error_response(mcp_types.METHOD_NOT_FOUND, f"Method not found: {request_type.__name__}")
 
+    except AppExecutionUnavailableError as exc:
+        raise MCPServerNotFoundError from exc
     except TriggerWorkflowServiceModeUnavailableError as e:
         return create_error_response(
             mcp_types.INVALID_REQUEST,

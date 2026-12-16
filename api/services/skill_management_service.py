@@ -96,6 +96,7 @@ from models.skill import (
 from models.tools import ToolFile
 from repositories.agent.agent_runtime_app import create_hidden_backing_app
 from repositories.agent.agent_skill_bindings import copy_agent_bindings, publish_agent_bindings
+from repositories.agent.console_visibility import find_console_agent
 from repositories.app_quota_repository import create_workflow_only_agent_record
 from repositories.tag_repository import replace_skill_tag_bindings
 from services.file_upload_policy import is_file_size_within_limit
@@ -2681,7 +2682,7 @@ class SkillManagementService:
         if len(set(skill_ids)) != len(skill_ids):
             raise SkillManagementServiceError("duplicate_skill_binding", "skill binding list contains duplicates")
         with self._session_scope() as session:
-            agent = session.scalar(select(Agent).where(Agent.id == agent_id, Agent.tenant_id == tenant_id))
+            agent = find_console_agent(session, tenant_id=tenant_id, agent_id=agent_id, include_archived=True)
             if agent is None:
                 raise SkillManagementServiceError("agent_not_found", "agent not found", status_code=404)
             skills = list(session.scalars(select(Skill).where(Skill.tenant_id == tenant_id, Skill.id.in_(skill_ids))))

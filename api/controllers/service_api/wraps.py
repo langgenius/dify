@@ -25,6 +25,7 @@ from extensions.ext_database import db
 from libs.login import current_user
 from models import Account, Tenant, TenantAccountJoin, TenantStatus
 from models.model import ApiToken, EndUser
+from repositories.app.availability import app_allows_use
 from services.api_token_service import (
     ApiTokenCache,
     ApiTokenInvalidError,
@@ -32,7 +33,7 @@ from services.api_token_service import (
     fetch_token_with_single_flight,
     record_token_usage,
 )
-from services.app_definition_query_service import ServiceApiEndUserAuthError
+from services.app_definition_query_service import AppExecutionUnavailableError, ServiceApiEndUserAuthError
 from services.app_service import AppService
 from services.auth.resource_access_token_contracts import is_resource_access_token
 from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
@@ -124,7 +125,7 @@ def validate_app_token[**P, R](
             if not app_model:
                 raise Forbidden("The app no longer exists.")
 
-            if app_model.status != "normal":
+            if not app_allows_use(db.session, app_model):
                 raise Forbidden("The app's status is abnormal.")
 
             if not app_model.enable_api:
@@ -170,7 +171,10 @@ def validate_app_token[**P, R](
                     raise Unauthorized("Tenant owner account not found or tenant is not active.")
                 _release_request_session_connection()
 
-            return view_func(*args, **kwargs)
+            try:
+                return view_func(*args, **kwargs)
+            except AppExecutionUnavailableError as exc:
+                raise Forbidden("The app's status is abnormal.") from exc
 
         document_app_token_contract(decorated_view, fetch_user_arg)
         return decorated_view

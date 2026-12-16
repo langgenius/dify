@@ -7,9 +7,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError, TimeoutError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.public_runtime import published_app_filter
 from models.enums import AppStatus
 from models.model import App, EndUser, Site
+from repositories.app.availability import available_app
+from repositories.public_web_app import read_public_web_app
 from services.entities.authentication_entities import WebAppSessionRecord
 from services.web_authentication_service import WebAppSessionQuery
 from services.webapp_access_query_service import WebAppAccessQuery, WebAppAccessUnavailableError
@@ -23,19 +24,8 @@ class WebAppAccessQueryRepository(WebAppAccessQuery, WebAppSessionQuery):
     def find_app_id_by_code(self, app_code: str) -> str | None:
         try:
             with self._session_factory() as session:
-                app_id = session.scalar(
-                    select(App.id)
-                    .join(Site, Site.app_id == App.id)
-                    .where(
-                        Site.code == app_code,
-                        Site.status == AppStatus.NORMAL,
-                        App.status == AppStatus.NORMAL,
-                        App.enable_site.is_(True),
-                        published_app_filter(),
-                    )
-                    .limit(1)
-                )
-                return app_id if app_id is not None else None
+                app = read_public_web_app(session, Site.code == app_code)
+                return app.app_id if app else None
         except (DBAPIError, TimeoutError) as e:
             raise WebAppAccessUnavailableError from e
 
@@ -47,21 +37,7 @@ class WebAppAccessQueryRepository(WebAppAccessQuery, WebAppSessionQuery):
             return False
         try:
             with self._session_factory() as session:
-                return (
-                    session.scalar(
-                        select(App.id)
-                        .join(Site, Site.app_id == App.id)
-                        .where(
-                            App.id == canonical_id,
-                            Site.status == AppStatus.NORMAL,
-                            App.status == AppStatus.NORMAL,
-                            App.enable_site.is_(True),
-                            published_app_filter(),
-                        )
-                        .limit(1)
-                    )
-                    is not None
-                )
+                return read_public_web_app(session, App.id == canonical_id) is not None
         except (DBAPIError, TimeoutError) as e:
             raise WebAppAccessUnavailableError from e
 
@@ -82,7 +58,7 @@ class WebAppAccessQueryRepository(WebAppAccessQuery, WebAppSessionQuery):
                 Site.code == app_code,
                 App.id == app_id,
                 App.enable_site.is_(True),
-                App.status == AppStatus.NORMAL,
+                available_app(),
                 Site.status == AppStatus.NORMAL,
                 EndUser.id == end_user_id,
                 EndUser.tenant_id == App.tenant_id,

@@ -71,6 +71,7 @@ from controllers.console.app.workflow import (
 )
 from controllers.console.app.workflow_app_log import WorkflowAppLogQuery
 from controllers.console.app.workflow_draft_variable import EnvironmentVariableUpdatePayload
+from core.errors.error import ProviderTokenNotInitError, QuotaExceededError
 from fields import app_fields
 from fields.app_model_config_response import AppModelConfigResponse
 from libs.login import AccountWithTenant
@@ -88,8 +89,8 @@ from models.workflow import Workflow, WorkflowType
 from repositories.app.response import app_record
 from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.app.console_service import (
+    AppExportAgentNotFoundError,
     AppExportPaidPlanRequiredError,
-    ConsoleAppNotFoundError,
     CreatorsPlatformDisabledError,
     InvalidAppExportError,
 )
@@ -266,7 +267,7 @@ class TestAppApisCases:
         ) -> None:
             api = completion_module.CompletionMessageApi()
             method = unwrap(api.post)
-            generation = _CompletionGenerationFake(error=completion_module.ProviderTokenNotInitError("x"))
+            generation = _CompletionGenerationFake(error=ProviderTokenNotInitError("x"))
             monkeypatch.setattr(
                 completion_module,
                 "application_services",
@@ -291,7 +292,7 @@ class TestAppApisCases:
         ) -> None:
             api = completion_module.CompletionMessageApi()
             method = unwrap(api.post)
-            generation = _CompletionGenerationFake(error=completion_module.QuotaExceededError())
+            generation = _CompletionGenerationFake(error=QuotaExceededError())
             monkeypatch.setattr(
                 completion_module,
                 "application_services",
@@ -1499,6 +1500,16 @@ class TestConsoleAppApiCases:
         assert archive.closed
 
     @staticmethod
+    def test_export_preserves_agent_missing_error(
+        app: Flask, boundary: AppBoundary, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            boundary, "export", lambda *_args: (_ for _ in ()).throw(AppExportAgentNotFoundError("Agent not found"))
+        )
+        with app.test_request_context("/"), pytest.raises(NotFound, match="Agent not found"):
+            invoke(controller.AppExportApi, controller.AppExportApi.get, app_id=_CONSOLE_APP_API_APP_ID)
+
+    @staticmethod
     def test_export_closes_archive_when_send_file_fails(
         app: Flask, boundary: AppBoundary, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1533,7 +1544,6 @@ class TestConsoleAppApiCases:
     @pytest.mark.parametrize(
         ("error", "expected"),
         [
-            (ConsoleAppNotFoundError(), AppNotFoundError),
             (InvalidAppExportError("invalid version"), BadRequest),
             (AppExportPaidPlanRequiredError("paid plan required"), Forbidden),
         ],

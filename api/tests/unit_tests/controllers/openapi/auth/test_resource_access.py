@@ -24,7 +24,8 @@ from extensions.application_services.resource_access_token import build_resource
 from extensions.ext_application_services import ApplicationServices
 from libs.oauth_bearer import Scope, TokenType
 from models.account import Tenant, TenantStatus
-from models.enums import EndUserType
+from models.agent import Agent, AgentScope, AgentSource, AgentStatus
+from models.enums import AppStatus, EndUserType
 from models.model import App, AppMode, AppStar, EndUser
 from models.resource_access_token import (
     ResourceAccessToken,
@@ -166,14 +167,30 @@ def test_token_revocation_is_immediate(resource_fixture: ResourceFixture, sqlite
         call(flask_app, app_id)
 
 
-def test_disabled_app_is_rejected(resource_fixture: ResourceFixture, sqlite_session: Session) -> None:
-    flask_app, app_id, _, _, _ = resource_fixture
-    app = sqlite_session.get(App, app_id)
-    assert app is not None
-    app.enable_api = False
+@pytest.mark.parametrize("restriction", ["api", "app", "roster"])
+def test_disabled_app_is_rejected(resource_fixture: ResourceFixture, sqlite_session: Session, restriction: str) -> None:
+    flask_app, app_id, _, tenant_id, end_user = resource_fixture
+    app = sqlite_session.get_one(App, app_id)
+    if restriction == "roster":
+        app.mode = AppMode.AGENT
+        sqlite_session.add(
+            Agent(
+                tenant_id=tenant_id,
+                name="Agent",
+                app_id=app_id,
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                status=AgentStatus.DISABLED,
+            )
+        )
+    elif restriction == "app":
+        app.status = AppStatus.DISABLED
+    else:
+        app.enable_api = False
     sqlite_session.commit()
     with pytest.raises(Forbidden):
         call(flask_app, app_id)
+    end_user.assert_not_called()
 
 
 def test_app_discovery_rejects_token_with_no_remaining_bindings(

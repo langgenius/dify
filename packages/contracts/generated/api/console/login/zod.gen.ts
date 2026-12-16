@@ -28,6 +28,18 @@ export const zErrorResponse = z.object({
 })
 
 /**
+ * WebappDisabledError
+ *
+ * App unavailable
+ */
+export const zWebappDisabledError = zErrorResponse.and(
+  z.object({
+    code: z.literal('webapp_disabled'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * WebLoginUnavailableError
  *
  * Web App login is temporarily unavailable. Please retry.

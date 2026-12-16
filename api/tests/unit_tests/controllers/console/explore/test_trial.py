@@ -96,7 +96,7 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.dataset import Dataset
-from models.enums import CreatorUserRole, CustomizeTokenStrategy, TagType
+from models.enums import AppStatus, CreatorUserRole, CustomizeTokenStrategy, TagType
 from models.model import App as _trial_agent_config_App
 from models.model import AppMode as _trial_agent_config_AppMode
 from models.model import AppModelConfig, IconType, RecommendedApp, Site, Tag, TagBinding
@@ -110,7 +110,11 @@ from repositories.trial_app_repository import TrialAppRepository
 from services.account_errors import AccountNotFoundError
 from services.agent.app_composer import redact_published_agent_composer
 from services.agent.errors import AgentVersionNotFoundError
-from services.app_definition_query_service import AppDefinitionQueryService, AppDefinitionUnavailableError
+from services.app_definition_query_service import (
+    AppDefinitionQueryService,
+    AppDefinitionUnavailableError,
+    AppExecutionUnavailableError,
+)
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
 from services.app_preview_query_service import AppPreviewQueryService
 from services.app_service import AppResponseView
@@ -1963,6 +1967,22 @@ class TestTrialGenerationCases:
         assert harness.runtime.calls == []
 
     @staticmethod
+    @pytest.mark.parametrize("same_workspace", [False, True], ids=["catalog-visitor", "source-workspace"])
+    def test_disabled_trial_returns_404_before_generation(
+        harness: _TrialGenerationHarness, same_workspace: bool
+    ) -> None:
+        if same_workspace:
+            source_workspace = Tenant(name="Source workspace")
+            source_workspace.id = harness.target.tenant_id
+            harness.account._current_tenant = source_workspace
+        assert (harness.account.current_tenant_id == harness.target.tenant_id) is same_workspace
+        with harness.factory.begin() as session:
+            session.get_one(_trial_generation_App, harness.target.id).status = AppStatus.DISABLED
+        _trial_generation_assert_error(harness.post("completion-messages"), 404, "app_not_found")
+        assert not harness.runtime.calls
+        assert harness.usage() is None
+
+    @staticmethod
     @pytest.mark.parametrize("count", [0, 2])
     def test_usage_increments_existing_record_and_ignores_other_account(
         harness: _TrialGenerationHarness, count: int
@@ -2092,6 +2112,7 @@ class TestTrialGenerationCases:
             (InvokeError("provider rejected request"), 400, "completion_request_error"),
             (InvokeRateLimitError("too many requests"), 429, "rate_limit_error"),
             (AppInvokeQuotaExceededError("active requests exceeded"), 429, "rate_limit_error"),
+            (AppExecutionUnavailableError("App unavailable"), 404, "app_not_found"),
             (AppDefinitionUnavailableError("app removed"), 400, "app_unavailable"),
             (AccountNotFoundError("account removed"), 401, "unauthorized"),
             (AppModelConfigBrokenError(), 400, "app_unavailable"),

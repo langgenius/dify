@@ -30,7 +30,7 @@ from controllers.openapi.plugins import PluginInstallApi
 from core.plugin.entities.plugin import PluginDependencyType
 from extensions.ext_application_services import application_services
 from machinery.context import AppRequestContext, RequestContext
-from services.app.console_service import ConsoleAppNotFoundError
+from services.app.console_service import ConsoleResourceLookupError
 from services.dsl_source import YamlUrlFetchError
 from services.entities.app_entities import AppExportOptions
 from services.entities.dsl_entities import DraftGuardedImportParams, Import, ImportStatus
@@ -69,8 +69,8 @@ def _prepared_yaml(context: RequestContext, body: AppDslImportPayload) -> str:
             app_id=body.app_id,
             draft_hash=body.draft_hash,
         )
-    except ConsoleAppNotFoundError as error:
-        raise NotFound(str(error)) from error
+    except ConsoleResourceLookupError as error:
+        raise NotFound("App not found") from error
     except DraftChangedError as error:
         raise DraftChanged() from error
     except DslRefusedError as error:
@@ -189,8 +189,8 @@ class AppDslCheckApi(Resource):
             issues = application_services().apps.dsl_imports.check(ctx, body.yaml_content, body.app_id)
         except DslNotCheckableError as error:
             raise BadRequest(str(error)) from error
-        except ConsoleAppNotFoundError as error:
-            raise NotFound(str(error)) from error
+        except ConsoleResourceLookupError as error:
+            raise NotFound("App not found") from error
         response = DslCheckResponse(
             valid=not any(i.code.severity is IssueSeverity.ERROR for i in issues),
             issues=[DslIssueRow.of(i) for i in issues],

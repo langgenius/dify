@@ -11,7 +11,7 @@ from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
+from domain.app_quota import UNLIMITED_APP_QUOTA
 from libs.helper import escape_like_pattern
 from libs.uuid_utils import uuidv7
 from machinery.context import RequestContext
@@ -32,7 +32,6 @@ from models.model import App, Tag, TagBinding, UploadFile
 from models.workflow import Workflow
 from repositories.app_quota_repository import create_roster_agent_record
 from repositories.tag_repository import TagRepository
-from services.errors.base import NoPermissionError
 from services.external_agents.contracts import (
     AssetPage,
     ConnectionRevision,
@@ -527,8 +526,6 @@ class ExternalAssetRepository:
         metadata: dict[str, Any],
         operation_key: str,
         fingerprint: str,
-        quota: AppQuotaAllowance = UNLIMITED_APP_QUOTA,
-        quota_error: Exception | None = None,
     ) -> OperationResult:
         try:
             with self._sessions.begin() as session:
@@ -536,8 +533,6 @@ class ExternalAssetRepository:
                 existing = self._existing_operation(session, context, "create", operation_key, fingerprint)
                 if existing:
                     return existing
-                if quota_error is not None:
-                    raise quota_error
                 proof = self._proof(session, context.active_workspace_id, context.account_id, evidence_id, lock=True)
                 if proof.agent_id is not None:
                     raise ExternalAgentInvalidInputError("Existing-asset evidence cannot create another asset.")
@@ -547,25 +542,22 @@ class ExternalAssetRepository:
                 self._validate_icon(
                     session, context.active_workspace_id, metadata.get("icon_type"), metadata.get("icon")
                 )
-                try:
-                    agent = create_roster_agent_record(
-                        session,
-                        agent_id=agent_id,
-                        tenant_id=context.active_workspace_id,
-                        name=name,
-                        description=metadata.get("description", proof.agent_card.get("description", "")) or "",
-                        role=metadata.get("role", "") or "",
-                        agent_kind=AgentKind.EXTERNAL_A2A,
-                        source=AgentSource.ROSTER,
-                        created_by=context.account_id,
-                        updated_by=context.account_id,
-                        icon_type=AgentIconType(metadata["icon_type"]) if metadata.get("icon_type") else None,
-                        icon=metadata.get("icon"),
-                        icon_background=metadata.get("icon_background"),
-                        quota=quota,
-                    )
-                except NoPermissionError as error:
-                    raise ExternalAgentForbiddenError(str(error)) from error
+                agent = create_roster_agent_record(
+                    session,
+                    agent_id=agent_id,
+                    tenant_id=context.active_workspace_id,
+                    name=name,
+                    description=metadata.get("description", proof.agent_card.get("description", "")) or "",
+                    role=metadata.get("role", "") or "",
+                    agent_kind=AgentKind.EXTERNAL_A2A,
+                    source=AgentSource.ROSTER,
+                    created_by=context.account_id,
+                    updated_by=context.account_id,
+                    icon_type=AgentIconType(metadata["icon_type"]) if metadata.get("icon_type") else None,
+                    icon=metadata.get("icon"),
+                    icon_background=metadata.get("icon_background"),
+                    quota=UNLIMITED_APP_QUOTA,
+                )
                 head = ExternalAgentHead(
                     agent_id=agent_id,
                     tenant_id=context.active_workspace_id,

@@ -50,6 +50,7 @@ from services.agent.package_store import (
     AgentPackageSourceMissingError,
     AgentPackageVersionMissingError,
     RosterAgentPackageImportStore,
+    RosterAgentPackageSource,
     RosterAgentPackageStore,
 )
 from services.agent.roster_package_entities import (
@@ -89,8 +90,22 @@ class RosterAgentPackageExporter:
         self._storage = storage_backend
         self._dependency_provider = dependency_provider or DependenciesAnalysisService.generate_dependencies
 
-    def export(self, *, tenant_id: str, agent_id: str, version_id: UUID | None) -> RosterAgentPackageExport:
-        app, resources = self.collect(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
+    def export(
+        self, *, tenant_id: str, agent_id: str, version_id: UUID | None, app_id: str | None = None
+    ) -> RosterAgentPackageExport:
+        app, resources = self.collect(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id, app_id=app_id)
+        return self._build_archive(app=app, resources=resources)
+
+    def export_for_download(
+        self, *, tenant_id: str, app_id: str, agent_id: str, version_id: UUID | None
+    ) -> RosterAgentPackageExport:
+        """Download the admitted App's bound Agent even when disabled, but never when archived."""
+        app, resources = self._collect(
+            tenant_id,
+            lambda: self._store.load_download_source(
+                tenant_id=tenant_id, app_id=app_id, agent_id=agent_id, version_id=version_id
+            ),
+        )
         return self._build_archive(app=app, resources=resources)
 
     def export_yaml(self, *, tenant_id: str, agent_id: str, version_id: UUID) -> str:
@@ -118,15 +133,25 @@ class RosterAgentPackageExporter:
         return serialize_app_dsl(app.to_yaml_data(), dependencies)
 
     def collect(
-        self, *, tenant_id: str, agent_id: str, version_id: UUID | None
+        self, *, tenant_id: str, agent_id: str, version_id: UUID | None, app_id: str | None = None
     ) -> tuple[AgentAppDsl, AgentPackageResourceExporter]:
         """Collect a detached source and prepare package-local resource references.
 
         An absent version selects the shared draft, with an active snapshot
         fallback. All storage and plugin operations run after the store's read.
         """
+        return self._collect(
+            tenant_id,
+            lambda: self._store.load_package_source(
+                tenant_id=tenant_id, app_id=app_id, agent_id=agent_id, version_id=version_id
+            ),
+        )
+
+    def _collect(
+        self, tenant_id: str, load_source: Callable[[], RosterAgentPackageSource]
+    ) -> tuple[AgentAppDsl, AgentPackageResourceExporter]:
         try:
-            source = self._store.load_package_source(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
+            source = load_source()
         except AgentPackageSourceMissingError as exc:
             raise AgentNotFoundError() from exc
         except AgentPackageVersionMissingError as exc:

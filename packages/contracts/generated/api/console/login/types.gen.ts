@@ -10,9 +10,9 @@ export type WebAppAccountSessionResponse = {
   redirect_url: string | null
 }
 
-export type WebLoginUnavailableError = ErrorResponse & {
-  code: 'web_login_unavailable'
-  status: 503
+export type WebappDisabledError = ErrorResponse & {
+  code: 'webapp_disabled'
+  status: 403
 }
 
 export type ErrorResponse = {
@@ -23,6 +23,11 @@ export type ErrorResponse = {
   message: string
   params?: string
   status: number
+}
+
+export type WebLoginUnavailableError = ErrorResponse & {
+  code: 'web_login_unavailable'
+  status: 503
 }
 
 export type LoginPayload = {
@@ -108,6 +113,7 @@ export type GetLoginData = {
 }
 
 export type GetLoginErrors = {
+  403: WebappDisabledError | ErrorResponse
   503: WebLoginUnavailableError | ErrorResponse
   default: ErrorResponse
 }

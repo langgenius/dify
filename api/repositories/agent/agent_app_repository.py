@@ -90,12 +90,13 @@ from repositories.agent.agent_workspace_repository import (
     has_owned_home_snapshot,
     validate_binding_generation,
 )
+from repositories.agent.console_visibility import find_console_agent
 from repositories.app.console_repository import (
     ConsoleAppRepository,
     StageTargetEvaluationCleanup,
     console_app_actor,
-    find_console_app,
 )
+from repositories.app.console_visibility import find_console_app
 from repositories.app.response import app_record
 from repositories.app_quota_repository import create_app_record, lock_tenant_app_quota
 from repositories.file.upload_file_repository import (
@@ -635,7 +636,11 @@ class AgentAppRepository:
         with self._session_factory.begin() as session:
             if backfill:
                 lock_tenant_app_quota(session, tenant_id=context.active_workspace_id)
-            app = self._resolve_roster_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
+            app = get_roster_agent_app(
+                session, tenant_id=context.active_workspace_id, agent_id=agent_id, include_disabled=True
+            )
+            if app is None:
+                raise AgentAppNotFoundError
             ResourceAccessTokenCleanupRepository(session=session).delete_resource_relations(
                 tenant_id=context.active_workspace_id,
                 resource_type=ResourceAccessTokenResourceType.APP,
@@ -721,11 +726,7 @@ class AgentAppRepository:
     def refresh_build_conversation(self, *, tenant_id: str, agent_id: str, account_id: str) -> AgentBuildRefresh:
         """Replace the active Agent's account-owned conversation and retire its Build binding in one commit."""
         with self._session_factory.begin() as session:
-            agent = session.scalar(
-                select(Agent)
-                .where(Agent.tenant_id == tenant_id, Agent.id == agent_id, Agent.status != AgentStatus.ARCHIVED)
-                .with_for_update()
-            )
+            agent = find_console_agent(session, tenant_id=tenant_id, agent_id=agent_id, for_update=True)
             if agent is None:
                 raise AgentBuildAgentNotFoundError
             app_id = ensure_workflow_agent_backing_app(
@@ -949,8 +950,8 @@ class AgentAppRepository:
     ) -> AgentPublication:
         """Publish only the validated configuration and atomically commit all associated rows."""
         with self._session_factory.begin() as session:
-            agent = session.scalar(
-                select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).with_for_update()
+            agent = find_console_agent(
+                session, tenant_id=tenant_id, agent_id=agent_id, include_archived=True, for_update=True
             )
             if agent is None:
                 raise AgentComposerAgentMissingError
@@ -1035,6 +1036,7 @@ class AgentAppRepository:
     def get_build_draft(self, *, tenant_id: str, agent_id: str, account_id: str) -> AgentBuildDraft:
         """Return the existing account-owned draft and its stored Soul without creating or changing rows."""
         with self._session_factory() as session:
+            self._require_build_agent(session, tenant_id=tenant_id, agent_id=agent_id, for_update=False)
             draft = find_agent_draft(
                 session,
                 tenant_id=tenant_id,
@@ -1054,10 +1056,9 @@ class AgentAppRepository:
     @staticmethod
     def _require_build_agent(session: Session, *, tenant_id: str, agent_id: str, for_update: bool) -> Agent:
         """Load the tenant's Agent, optionally taking the parent lock used by draft writers."""
-        stmt = select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
-        if for_update:
-            stmt = stmt.with_for_update()
-        agent = session.scalar(stmt)
+        agent = find_console_agent(
+            session, tenant_id=tenant_id, agent_id=agent_id, include_archived=True, for_update=for_update
+        )
         if agent is None:
             raise AgentBuildAgentNotFoundError
         return agent
@@ -1328,11 +1329,7 @@ class AgentAppRepository:
         """Discard only this account's draft. An existing Agent with no such draft is a no-op."""
         with self._session_factory.begin() as session:
             # Preserve the legacy discard behavior for archived Agents.
-            agent = session.scalar(
-                select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).with_for_update()
-            )
-            if agent is None:
-                raise AgentBuildAgentNotFoundError
+            agent = self._require_build_agent(session, tenant_id=tenant_id, agent_id=agent_id, for_update=True)
             draft = find_agent_draft(
                 session,
                 tenant_id=tenant_id,

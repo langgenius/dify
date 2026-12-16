@@ -82,8 +82,14 @@ class AgentPackageVersionMissingError(Exception):
 
 
 class RosterAgentPackageStore(Protocol):
+    def load_download_source(
+        self, *, tenant_id: str, app_id: str, agent_id: str, version_id: UUID | None
+    ) -> RosterAgentPackageSource:
+        """Load an authorized download, allowing disabled owners only for the matching App."""
+        ...
+
     def load_package_source(
-        self, *, tenant_id: str, agent_id: str, version_id: UUID | None
+        self, *, tenant_id: str, agent_id: str, version_id: UUID | None, app_id: str | None = None
     ) -> RosterAgentPackageSource:
         """Load the tenant's active roster Agent and selected configuration for an archive.
 
