@@ -62,7 +62,6 @@ describe('DeployedEnvironmentAccessPoints', () => {
         input: { params: { app_id: 'app-1', environment_id: 'staging' } },
       }),
       {
-        enabled: true,
         data: [
           {
             node_id: 'hook',
@@ -94,7 +93,6 @@ describe('DeployedEnvironmentAccessPoints', () => {
       .getAllByRole('switch')
       .filter((control) => control.getAttribute('aria-checked') === 'true')
     expect(checked.map((control) => control.getAttribute('aria-label'))).toEqual([
-      'navigation.settings.trigger',
       'Published webhook',
     ])
   })

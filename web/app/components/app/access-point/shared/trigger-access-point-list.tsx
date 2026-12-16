@@ -75,7 +75,6 @@ export function TriggerAccessPointRow({
   webhookUrl,
   environmentName,
   enabled,
-  inactive = false,
   paused = false,
   canManageAccessPoint,
   triggerPlugins,
@@ -87,7 +86,6 @@ export function TriggerAccessPointRow({
   webhookUrl?: string
   environmentName?: string
   enabled: boolean
-  inactive?: boolean
   paused?: boolean
   canManageAccessPoint: boolean
   triggerPlugins: TriggerWithProvider[]
@@ -95,13 +93,12 @@ export function TriggerAccessPointRow({
 }) {
   const { t } = useTranslation(['agentV2', 'appOverview', 'deployments'])
   const [expanded, setExpanded] = useState(false)
-  const effectiveEnabled = enabled && !inactive
-  const isPaused = effectiveEnabled && paused
+  const isPaused = enabled && paused
   const statusLabel = isPaused
     ? t(($) => $['studio.suspended'], {
         ns: 'deployments',
       })
-    : effectiveEnabled
+    : enabled
       ? t(($) => $['agentDetail.access.status.inService'], {
           ns: 'agentV2',
         })
@@ -130,15 +127,12 @@ export function TriggerAccessPointRow({
           'flex shrink-0 items-center gap-1 system-xs-semibold-uppercase',
           isPaused
             ? 'text-util-colors-warning-warning-600'
-            : effectiveEnabled
+            : enabled
               ? 'text-text-secondary'
               : 'text-text-tertiary',
         )}
       >
-        <StatusDot
-          size="small"
-          status={isPaused ? 'warning' : effectiveEnabled ? 'success' : 'disabled'}
-        />
+        <StatusDot size="small" status={isPaused ? 'warning' : enabled ? 'success' : 'disabled'} />
         {statusLabel}
       </span>
       <Switch
