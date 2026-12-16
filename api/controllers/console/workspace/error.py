@@ -75,6 +75,12 @@ class CurrentWorkspaceArchivedError(BaseHTTPException):
     code = 409
 
 
+class ActiveWorkspaceAlreadyExistsError(BaseHTTPException):
+    error_code = "active_workspace_already_exists"
+    description = "An active workspace already exists for this account."
+    code = HTTPStatus.CONFLICT
+
+
 class RepeatPasswordNotMatchError(BaseHTTPException):
     error_code = "repeat_password_not_match"
     description = "New password and repeat password does not match."

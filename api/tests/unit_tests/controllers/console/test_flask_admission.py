@@ -5,6 +5,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import datetime
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 from flask.testing import FlaskClient
@@ -23,9 +24,16 @@ from libs.passport import PassportService
 from libs.token import generate_csrf_token
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from services.account.adapters import RedisInvitationTokenStore
+from services.account.oauth_service import OAuthProviderGateway
 from services.billing_client import billing, saas
+from services.email_code_login_challenge import (
+    EmailCodeLoginChallengeResult,
+    EmailCodeLoginChallengeStatus,
+    EmailCodeLoginChallengeStore,
+)
 from services.entities.account_activation_entities import InvitationToken
 from services.entities.account_login_entities import LoginMode
+from services.entities.account_oauth_entities import OAuthAuthorizationRequest, OAuthIdentity
 from services.workspace import gateways
 from services.workspace.contracts import CreatedWorkspace
 from tests.helpers.billing_builders import subscription_info
@@ -51,6 +59,11 @@ def cloud_console(
         lambda **_: saas.CheckAccountInFreezeReply(data=False, freezeType=""),
     )
     monkeypatch.setattr(billing, "subscription_get_subscription_info", lambda **_: subscription_info())
+    monkeypatch.setattr(
+        billing,
+        "subscription_batch_get_subscription_plan",
+        lambda **_: billing.BatchGetSubscriptionPlanReply(data={}),
+    )
     quota = billing.QuotaFeatureInfo(usage=0, limit=0, reset_date=0)
     monkeypatch.setattr(
         billing,
@@ -521,6 +534,11 @@ def test_disabled_member_profile_exposes_status_and_blocks_workspace_routes_with
     monkeypatch.setattr(billing, "subscription_get_subscription_info", lambda **_: subscription_info())
     monkeypatch.setattr(
         billing,
+        "subscription_batch_get_subscription_plan",
+        lambda **_: billing.BatchGetSubscriptionPlanReply(data={}),
+    )
+    monkeypatch.setattr(
+        billing,
         "quota_get_quota_info",
         lambda **_: billing.QuotaGetInfoReply(trigger_event=quota, api_rate_limit=quota),
     )
@@ -681,3 +699,237 @@ def test_workspace_list_and_switch_use_account_level_admission_without_mutating_
     assert uninit_list.status_code == 400, uninit_list.json
     assert uninit_list.get_json()["code"] == "account_not_initialized"
     assert account_domain.workspaces.list_ids_for_account(uninitialized.id) == ()
+
+
+# spec: workspace-lifecycle/disabled-only-members-can-still-sign-in-to-reach-workspace-recovery
+# spec: workspace-lifecycle/account-without-a-usable-workspace-creates-a-sandbox-and-switches-to-it
+@pytest.mark.parametrize("login_method", ["password", "email_code", "oauth"])
+@pytest.mark.parametrize("allow_create_workspace", [True, False], ids=["creation-allowed", "creation-disabled"])
+def test_disabled_only_member_signs_in_via_all_methods_and_recovers_with_sandbox(
+    cloud_console: tuple[DifyApp, AccountDomain],
+    sqlite_session_factory: sessionmaker[Session],
+    config_overrides: Callable[..., None],
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+    monkeypatch: pytest.MonkeyPatch,
+    login_method: str,
+    allow_create_workspace: bool,
+) -> None:
+    """Password, email-code, and OAuth sign-in issue a session without auto-provisioning for disabled-only members."""
+    app, account_domain = cloud_console
+    config_overrides(
+        ALLOW_CREATE_WORKSPACE=allow_create_workspace,
+        ENABLE_EMAIL_CODE_LOGIN=True,
+        ENABLE_SOCIAL_OAUTH_LOGIN=True,
+        GITHUB_CLIENT_ID="github-client",
+        GITHUB_CLIENT_SECRET="github-secret",
+    )
+    redis, commands = redis_transport
+    commands.side_effect = RedisCommandEmulator()
+
+    class _FakeRedisLock:
+        def acquire(self) -> bool:
+            return True
+
+        def reacquire(self) -> bool:
+            return True
+
+        def release(self) -> None:
+            return None
+
+    monkeypatch.setattr(redis, "lock", lambda *_args, **_kwargs: _FakeRedisLock())
+    account = account_domain.accounts.create_account(
+        "disabled-only@example.com", "Disabled Member", "en-US", password=PASSWORD
+    )
+    with sqlite_session_factory.begin() as session:
+        restricted_ws = Tenant(name="Downgraded Team")
+        session.add(restricted_ws)
+        session.flush()
+        session.add(
+            TenantAccountJoin(
+                tenant_id=restricted_ws.id,
+                account_id=account.id,
+                role=TenantAccountRole.EDITOR,
+                current=True,
+                status=TenantAccountJoinStatus.DISABLED,
+            )
+        )
+        restricted_id = restricted_ws.id
+
+    browser = app.test_client()
+    if login_method == "password":
+        sign_in = _password_login(browser, account.email)
+        assert sign_in.status_code == 200, sign_in.json
+        assert sign_in.get_json()["result"] == "success"
+    elif login_method == "email_code":
+        services = app.extensions["application_services"]
+        monkeypatch.setattr(services.accounts.authentication, "_turnstile_enabled", False)
+        monkeypatch.setattr(
+            EmailCodeLoginChallengeStore,
+            "verify",
+            classmethod(
+                lambda _cls, **_kwargs: EmailCodeLoginChallengeResult(status=EmailCodeLoginChallengeStatus.VERIFIED)
+            ),
+        )
+        sign_in = browser.post(
+            "/console/api/email-code-login/validity",
+            json={
+                "email": account.email,
+                "code": b64encode(b"123456").decode(),
+                "token": str(uuid4()),
+            },
+        )
+        assert sign_in.status_code == 200, sign_in.json
+        assert sign_in.get_json()["result"] == "success"
+    else:
+        services = app.extensions["application_services"]
+
+        class _FakeOAuthProvider(OAuthProviderGateway):
+            def get_authorization_url(self, request: OAuthAuthorizationRequest) -> str:
+                del request
+                return "https://github.com/login/oauth/authorize"
+
+            def get_identity(self, code: str) -> OAuthIdentity:
+                assert code == "oauth-code"
+                return OAuthIdentity(
+                    id="gh-user-1",
+                    name="Disabled Member",
+                    email=account.email,
+                )
+
+        monkeypatch.setitem(services.accounts.oauth._providers, "github", _FakeOAuthProvider())
+        sign_in = browser.get("/console/api/oauth/authorize/github?code=oauth-code")
+        assert sign_in.status_code == 302
+        assert "signin?" not in (sign_in.headers.get("Location") or "")
+
+    csrf_cookie = browser.get_cookie("csrf_token")
+    assert csrf_cookie is not None
+    browser.environ_base["HTTP_X_CSRF_TOKEN"] = csrf_cookie.value
+
+    # Sign-in must not have silently provisioned a new workspace.
+    assert account_domain.workspaces.list_ids_for_account(account.id) == (restricted_id,)
+
+    # Account enters the disabled recovery state cleanly.
+    profile = browser.get(PROFILE_PATH)
+    assert profile.status_code == 200, profile.json
+    profile_body = profile.get_json()
+    assert profile_body["current_workspace_id"] == restricted_id
+    assert profile_body["current_workspace_name"] == "Downgraded Team"
+    assert profile_body["current_workspace_member_status"] == "disabled"
+
+    listed = browser.get("/console/api/workspaces")
+    assert listed.status_code == 200, listed.json
+    assert [(item["id"], item["member_status"], item["current"]) for item in listed.get_json()["workspaces"]] == [
+        (restricted_id, "disabled", False)
+    ]
+
+    # Self-create Sandbox respects deployment creation policy.
+    created = browser.post("/console/api/workspaces", json={"name": "  Recovery Sandbox  "})
+    if not allow_create_workspace:
+        assert created.status_code == 400, created.json
+        assert created.get_json()["code"] == "not_allowed_create_workspace"
+        assert account_domain.workspaces.list_ids_for_account(account.id) == (restricted_id,)
+        return
+
+    assert created.status_code == 201, created.json
+    created_body = created.get_json()
+    assert created_body["result"] == "success"
+    new_tenant = created_body["tenant"]
+    assert new_tenant["name"] == "Recovery Sandbox"
+    assert new_tenant["role"] == "owner"
+    assert new_tenant["status"] == "normal"
+    new_workspace_id = new_tenant["id"]
+    assert new_workspace_id != restricted_id
+
+    # A second self-create attempt is rejected once an active workspace exists.
+    duplicate = browser.post("/console/api/workspaces", json={"name": "Second Sandbox"})
+    assert duplicate.status_code == 409, duplicate.json
+    assert duplicate.get_json()["code"] == "active_workspace_already_exists"
+    assert set(account_domain.workspaces.list_ids_for_account(account.id)) == {restricted_id, new_workspace_id}
+
+    # Profile, workspace list, and workspace-scoped routes immediately reflect the new active Sandbox.
+    listed_after = browser.get("/console/api/workspaces")
+    assert listed_after.status_code == 200, listed_after.json
+    assert {item["id"]: (item["member_status"], item["current"]) for item in listed_after.get_json()["workspaces"]} == {
+        restricted_id: ("disabled", False),
+        new_workspace_id: ("active", True),
+    }
+
+    profile_after = browser.get(PROFILE_PATH)
+    assert profile_after.status_code == 200, profile_after.json
+    profile_after_body = profile_after.get_json()
+    assert profile_after_body["current_workspace_id"] == new_workspace_id
+    assert profile_after_body["current_workspace_name"] == "Recovery Sandbox"
+    assert profile_after_body["current_workspace_member_status"] == "active"
+    assert browser.get("/console/api/workspaces/current/members").status_code == 200
+
+
+def test_self_create_sandbox_admission_and_validation_guards(
+    cloud_console: tuple[DifyApp, AccountDomain],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """POST /workspaces enforces authentication, CSRF, account status, input validation, and archived recovery."""
+    app, account_domain = cloud_console
+
+    # Unauthenticated request is rejected with 401.
+    anon = app.test_client()
+    assert anon.post("/console/api/workspaces", json={"name": "Sandbox"}).status_code == 401
+
+    # Uninitialized account is rejected with 400 account_not_initialized.
+    uninit = account_domain.accounts.create_account(
+        "uninit-create@example.com", "Uninit", "en-US", status=AccountStatus.UNINITIALIZED.value
+    )
+    uninit_res = _browser_session(app, uninit.id).post("/console/api/workspaces", json={"name": "Sandbox"})
+    assert uninit_res.status_code == 400, uninit_res.json
+    assert uninit_res.get_json()["code"] == "account_not_initialized"
+
+    # Closed account is rejected with 400 not_allowed_create_workspace.
+    closed = account_domain.accounts.create_account(
+        "closed-create@example.com", "Closed", "en-US", status=AccountStatus.CLOSED.value
+    )
+    closed_res = _browser_session(app, closed.id).post("/console/api/workspaces", json={"name": "Sandbox"})
+    assert closed_res.status_code == 400, closed_res.json
+    assert closed_res.get_json()["code"] == "not_allowed_create_workspace"
+
+    # Banned account is rejected with 401.
+    banned = account_domain.accounts.create_account(
+        "banned-create@example.com", "Banned", "en-US", status=AccountStatus.BANNED.value
+    )
+    assert _browser_session(app, banned.id).post("/console/api/workspaces", json={"name": "Sandbox"}).status_code == 401
+
+    # Active account with only an archived workspace can recover; missing CSRF and blank/long names are rejected.
+    archived_owner = account_domain.accounts.create_account("archived-create@example.com", "Archived", "en-US")
+    with sqlite_session_factory.begin() as session:
+        archived_ws = Tenant(name="Old Archived", status=TenantStatus.ARCHIVE)
+        session.add(archived_ws)
+        session.flush()
+        session.add(
+            TenantAccountJoin(
+                tenant_id=archived_ws.id,
+                account_id=archived_owner.id,
+                role=TenantAccountRole.OWNER,
+                current=True,
+                status=TenantAccountJoinStatus.ACTIVE,
+            )
+        )
+        archived_ws_id = archived_ws.id
+
+    no_csrf = app.test_client()
+    no_csrf.set_cookie("access_token", PassportService().issue({"user_id": archived_owner.id}))
+    assert no_csrf.post("/console/api/workspaces", json={"name": "Sandbox"}).status_code == 401
+
+    browser = _browser_session(app, archived_owner.id)
+    for invalid_name in ("", "   ", "x" * 256):
+        invalid_res = browser.post("/console/api/workspaces", json={"name": invalid_name})
+        assert invalid_res.status_code == 422, (invalid_name, invalid_res.status_code, invalid_res.json)
+
+    created = browser.post("/console/api/workspaces", json={"name": "Recovered Sandbox"})
+    assert created.status_code == 201, created.json
+    new_ws_id = created.get_json()["tenant"]["id"]
+    with sqlite_session_factory() as session:
+        current_rows = session.scalars(
+            select(TenantAccountJoin.tenant_id).where(
+                TenantAccountJoin.account_id == archived_owner.id, TenantAccountJoin.current.is_(True)
+            )
+        ).all()
+        assert current_rows == [new_ws_id]
+        assert archived_ws_id != new_ws_id
