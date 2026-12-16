@@ -129,7 +129,7 @@ export function TriggerAccessPointRow({
         className={cn(
           'flex shrink-0 items-center gap-1 system-xs-semibold-uppercase',
           isPaused
-            ? 'text-util-colors-orange-orange-700'
+            ? 'text-util-colors-warning-warning-600'
             : effectiveEnabled
               ? 'text-text-secondary'
               : 'text-text-tertiary',
