@@ -118,9 +118,14 @@ type.
 - `33fe3ac7ac3` fix(knowledge-fs): satisfy the repository style guards and cover the agent-access
   backend — "Multi-value string Literals become StrEnums (same wire values); console schemas now
   refer to named enums."
+- `85cda47c70a` feat: knowledge pipeline (#25360) — publishing queued the index action `add`, but
+  the pipeline index task compared the action with the bare strings `upgrade` and `update`, so
+  moving a published knowledge base to High Quality built no vectors.
 
 **Test case.** `uv run --project api python scripts/check_no_new_multi_string_literal.py`
-(CI "Run No New Multi String Literal Guard").
+(CI "Run No New Multi String Literal Guard");
+`api/tests/unit_tests/tasks/test_deal_dataset_index_update_task.py` ›
+`test_add_indexes_every_enabled_chunk_of_a_dataset_moved_to_high_quality`.
 
 ### DIFY-ARCH-05 — Do not defeat the type checker: no getattr dispatch, no cast, no constructor bypass
 

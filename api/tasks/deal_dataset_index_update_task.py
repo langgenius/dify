@@ -14,14 +14,26 @@ from models.dataset import Dataset, DocumentSegment
 from models.dataset import Document as DatasetDocument
 from repositories.knowledge.dataset_read_repository import get_dataset_doc_form
 from repositories.knowledge.segment_query_repository import get_segment_attachment_files, get_segment_child_chunks
+from services.knowledge.datasets.contracts import DatasetIndexAction
 
 
 @shared_task(queue="dataset")
 def deal_dataset_index_update_task(dataset_id: str, action: str):
     """
-    Async deal dataset from index
-    :param dataset_id: dataset_id
-    :param action: action
+    Bring the vector index of a knowledge pipeline dataset in line with its new index settings.
+
+    :param dataset_id: id of the dataset whose new settings are already committed
+    :param action: a ``DatasetIndexAction`` value. ``add`` (the dataset moved to High Quality) adds
+        vectors and keeps what the index already holds. It expects the documents it loads to have no
+        vectors yet, as after Economical indexing; where they do, a store that rejects duplicate ids,
+        such as pgvector, fails their load. ``update`` (its embedding model changed) first deletes
+        the dataset's whole index, also when it has no documents. Other values change nothing.
+
+    Both load the enabled segments of every completed, enabled and unarchived document, after
+    marking those documents ``indexing``. Each of them then ends ``completed``, or ``error`` with
+    the message when its own load failed. A missing dataset or any other failure is logged and
+    ends the task; documents already marked ``indexing`` then stay ``indexing``.
+
     Usage: deal_dataset_index_update_task.delay(dataset_id, action)
     """
     logging.info(click.style(f"Start deal dataset index update: {dataset_id}", fg="green"))
@@ -35,74 +47,7 @@ def deal_dataset_index_update_task(dataset_id: str, action: str):
                 raise Exception("Dataset not found")
             index_type = get_dataset_doc_form(dataset, session=session) or IndexStructureType.PARAGRAPH_INDEX
             index_processor = IndexProcessorFactory(index_type).init_index_processor()
-            if action == "upgrade":
-                dataset_documents = session.scalars(
-                    select(DatasetDocument).where(
-                        DatasetDocument.dataset_id == dataset_id,
-                        DatasetDocument.indexing_status == "completed",
-                        DatasetDocument.enabled.is_(True),
-                        DatasetDocument.archived.is_(False),
-                    )
-                ).all()
-
-                if dataset_documents:
-                    dataset_documents_ids = [doc.id for doc in dataset_documents]
-                    session.execute(
-                        update(DatasetDocument)
-                        .where(DatasetDocument.id.in_(dataset_documents_ids))
-                        .values({DatasetDocument.indexing_status: "indexing"})
-                    )
-                    session.commit()
-
-                    for dataset_document in dataset_documents:
-                        try:
-                            # add from vector index
-                            segments = session.scalars(
-                                select(DocumentSegment)
-                                .where(
-                                    DocumentSegment.document_id == dataset_document.id,
-                                    DocumentSegment.enabled.is_(True),
-                                )
-                                .order_by(DocumentSegment.position.asc())
-                            ).all()
-                            if segments:
-                                documents = []
-                                for segment in segments:
-                                    document = Document(
-                                        page_content=segment.content,
-                                        metadata={
-                                            "doc_id": segment.index_node_id,
-                                            "doc_hash": segment.index_node_hash,
-                                            "document_id": segment.document_id,
-                                            "dataset_id": segment.dataset_id,
-                                        },
-                                    )
-
-                                    documents.append(document)
-                                # save vector index
-                                # clean keywords
-                                index_processor.clean(
-                                    dataset,
-                                    None,
-                                    with_keywords=True,
-                                    delete_child_chunks=False,
-                                    session=session,
-                                )
-                                index_processor.load(dataset, documents, with_keywords=False, session=session)
-                            session.execute(
-                                update(DatasetDocument)
-                                .where(DatasetDocument.id == dataset_document.id)
-                                .values({DatasetDocument.indexing_status: "completed"})
-                            )
-                            session.commit()
-                        except Exception as e:
-                            session.execute(
-                                update(DatasetDocument)
-                                .where(DatasetDocument.id == dataset_document.id)
-                                .values({DatasetDocument.indexing_status: "error", DatasetDocument.error: str(e)})
-                            )
-                            session.commit()
-            elif action == "update":
+            if action in (DatasetIndexAction.ADD, DatasetIndexAction.UPDATE):
                 dataset_documents = session.scalars(
                     select(DatasetDocument).where(
                         DatasetDocument.dataset_id == dataset_id,
@@ -122,10 +67,11 @@ def deal_dataset_index_update_task(dataset_id: str, action: str):
                     )
                     session.commit()
 
-                    # clean index
-                    index_processor.clean(
-                        dataset, None, with_keywords=False, delete_child_chunks=False, session=session
-                    )
+                    if action == DatasetIndexAction.UPDATE:
+                        # replace the vectors of the previous embedding model; add keeps the collection
+                        index_processor.clean(
+                            dataset, None, with_keywords=False, delete_child_chunks=False, session=session
+                        )
 
                     for dataset_document in dataset_documents:
                         # update from vector index
@@ -203,7 +149,7 @@ def deal_dataset_index_update_task(dataset_id: str, action: str):
                                 .values({DatasetDocument.indexing_status: "error", DatasetDocument.error: str(e)})
                             )
                             session.commit()
-                else:
+                elif action == DatasetIndexAction.UPDATE:
                     # clean collection
                     index_processor.clean(
                         dataset, None, with_keywords=False, delete_child_chunks=False, session=session
