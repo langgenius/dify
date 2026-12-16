@@ -101,7 +101,7 @@ export default function AccountAboutDialog({
             href="https://github.com/langgenius/dify/releases"
             target="_blank"
             rel="noopener noreferrer"
-            className={buttonVariants({ size: 'small' })}
+            className={buttonVariants({ size: 'sm' })}
           >
             {t(($) => $['about.changeLog'], { ns: 'common' })}
           </Link>
@@ -110,7 +110,7 @@ export default function AccountAboutDialog({
               href={langGeniusVersionInfo.release_notes}
               target="_blank"
               rel="noopener noreferrer"
-              className={buttonVariants({ variant: 'primary', size: 'small' })}
+              className={buttonVariants({ variant: 'primary', size: 'sm' })}
             >
               {t(($) => $['about.updateNow'], { ns: 'common' })}
             </Link>

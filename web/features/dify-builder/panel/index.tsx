@@ -144,7 +144,7 @@ const DifyBuilderPanelContent = ({ minimumEditorWidth }: DifyBuilderPanelProps) 
               {conversationHasMore && (
                 <div className="flex justify-center px-4 pt-3">
                   <Button
-                    size="small"
+                    size="sm"
                     variant="secondary"
                     loading={conversationLoading}
                     onClick={() => void handleLoadOlderConversation()}

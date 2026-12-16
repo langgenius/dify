@@ -164,7 +164,7 @@ function DeleteSkillDialog({
                   <InputGroupAddon align="inline-end">
                     <Button
                       variant="tertiary"
-                      size="small"
+                      size="sm"
                       onClick={() => setConfirmDeleteInput(skill.display_name)}
                     >
                       {tCommon(($) => $['operation.fill'])}

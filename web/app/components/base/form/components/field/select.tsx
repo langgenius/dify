@@ -3,6 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -74,6 +75,7 @@ const SelectField = ({
           <SelectValue<string> placeholder={placeholderText}>
             {(nextValue) => getDisplayLabel(nextValue, options, placeholderText)}
           </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent className={cn('bg-components-panel-bg-blur', popupProps?.className)}>
           {popupProps?.title && (

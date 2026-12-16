@@ -7,6 +7,7 @@ import type { consoleQuery as ConsoleQuery } from '@/service/console'
 import { MutationCache, MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
@@ -214,6 +215,26 @@ const createWorkflowComposerState = (
 
 // Scenario: base URL selection and warnings.
 describe('consoleQuery transport context', () => {
+  it.each([undefined, 4000])(
+    'decodes workspace features with a Workflow Agent text limit of %s',
+    async (limit) => {
+      const { workflow_agent_text_variable_character_limit: _defaultLimit, ...legacyFeatures } =
+        createFeaturesFixture()
+      const response = {
+        ...legacyFeatures,
+        ...(limit === undefined ? {} : { workflow_agent_text_variable_character_limit: limit }),
+      }
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(response))
+      const consoleQuery = await loadConsoleQueryWithFetch()
+      const queryClient = createQueryClient()
+
+      await expect(queryClient.query(consoleQuery.features.get.queryOptions())).resolves.toEqual(
+        response,
+      )
+      expect(fetch).toHaveBeenCalledOnce()
+    },
+  )
+
   it('uploads icon files as multipart data and forwards progress through the Console transport', async () => {
     const file = new File(['GIF89a'], 'icon.gif', { type: 'image/gif' })
     const response = { id: 'uploaded-icon', name: file.name, size: file.size }
@@ -1154,9 +1175,12 @@ describe('consoleQuery app mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.apps.starred.get.key(),
     })
-    // Recent apps and the quota refresh through the fallback, which is never awaited.
+    // Recent apps, quota, and log export results refresh through the fallback, which is never awaited.
     expect(invalidateQueries).toHaveBeenCalledTimes(2)
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['features'])
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual([
+      'features',
+      'workspaces.current.logExports',
+    ])
 
     invalidationResolvers.forEach((resolve) => resolve())
     await synchronization
@@ -1868,7 +1892,7 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(queryClient.getQueryData(composerQueryKey)).toEqual(savedComposerState)
   })
 
-  it('should clear deleted agent queries and declare tag catalogs for the fallback', async () => {
+  it('should clear deleted agent queries and declare tag catalogs and log export results for the fallback', async () => {
     const consoleQuery = await loadConsoleQuery()
     const queryClient = createQueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
@@ -1915,7 +1939,7 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.inviteOptions.get.key(),
     })
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['tags'])
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['tags', 'workspaces.current.logExports'])
     expect(queryClient.getQueryData(deletedAgentDetailQueryKey)).toBeUndefined()
     expect(queryClient.getQueryData(deletedAgentComposerQueryKey)).toBeUndefined()
     expect(queryClient.getQueryData(otherAgentDetailQueryKey)).toEqual(otherAgent)

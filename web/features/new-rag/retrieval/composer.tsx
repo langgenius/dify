@@ -131,7 +131,7 @@ export function RetrievalComposer() {
                     <ProgressCircle
                       value={item.progress}
                       color="white"
-                      size="large"
+                      size="lg"
                       aria-label={`${t(($) => $.uploading, { ns: 'custom' })} ${item.file.name}`}
                     />
                   ) : (

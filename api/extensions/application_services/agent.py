@@ -9,15 +9,18 @@ from sqlalchemy.orm import Session, sessionmaker
 from clients.agent_backend.factory import create_home_snapshot_client, create_workspace_client
 from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
 from configs import dify_config
+from core.helper.encrypter import encrypt_token
 from core.tools.signature import get_signed_file_uri_for_plugin
 from core.tools.tool_engine import ToolEngine
 from enums import CloudPlan, DeploymentEdition
+from extensions.ext_storage import storage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from models.model import AppMode
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_config_repository import AgentConfigRepository
+from repositories.agent.agent_difyctl_pat_repository import AgentDifyctlPatRepository
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
@@ -47,6 +50,7 @@ from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.config_assets_store import AgentConfigFileReader
 from services.agent.config_service import AgentConfigService
 from services.agent.console_runtime import AgentConsoleRuntime
+from services.agent.difyctl_pat_service import AgentDifyctlPatService, PersonalAccessTokenIssuer
 from services.agent.file_request_service import AgentFileRequestService
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.invite_options_store import AgentInviteOptionsStore
@@ -67,6 +71,7 @@ from services.agent.tool_runtime_gateway import AgentToolRuntimeGateway
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerCreatedApp, WorkflowComposerStore
+from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app.console_gateway import (
     AgentAppDetailPresentationGateway,
     inherit_agent_webapp_access,
@@ -87,6 +92,7 @@ from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.model_provider.service import ModelProviderService
 from services.rbac.agent_list_gateway import AgentListVisibilityGateway
 from services.rbac.members import MemberService
+from services.skill_management_service import SkillManagementService
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
 
@@ -208,6 +214,15 @@ def build_workflow_composer(
     )
 
 
+def build_workspace_skill_reader(*, database_client: Callable[[], Session]) -> WorkspaceSkillReader:
+    """Bind the Agent's scoped Skill metadata to storage and the editor's stateless ZIP codec."""
+    return WorkspaceSkillReader(
+        store=AgentConfigRepository(session_factory=database_client),
+        load_archive=storage.load_once,
+        codec=SkillManagementService,
+    )
+
+
 def build_agent_app_services(
     *,
     database_client: sessionmaker[Session],
@@ -215,6 +230,7 @@ def build_agent_app_services(
     apps: AgentAppRepository,
     app_generation: AppGenerateService,
     config_files: AgentConfigFileReader,
+    workspace_skills: WorkspaceSkillReader,
 ) -> AgentAppServices:
     """Wire Agent App use cases to the shared repositories and their post-commit effects."""
     configs = AgentConfigRepository(session_factory=database_client)
@@ -253,7 +269,7 @@ def build_agent_app_services(
             generate=app_generation.generate,
             collect_resources=enqueue_agent_resource_collection,
         ),
-        config_assets=AgentConfigService(configs=configs, files=config_files),
+        config_assets=AgentConfigService(configs=configs, files=config_files, workspace_skills=workspace_skills),
         knowledge=AgentKnowledgeGateway(
             configs=configs,
             contexts=knowledge_store,
@@ -360,3 +376,16 @@ def build_agent_invite_options_service(
 def build_agent_observability(*, database_client: sessionmaker[Session]) -> AgentObservability:
     """Wire Agent runtime observability for both roster and workflow-only Agents."""
     return SQLAlchemyAgentObservabilityRepository(session_factory=database_client)
+
+
+def build_agent_difyctl_pat_service(
+    *,
+    database_client: sessionmaker[Session],
+    personal_access_tokens: PersonalAccessTokenIssuer,
+) -> AgentDifyctlPatService:
+    """Wire managed ``difyctl`` PAT lifecycle to tenant-scoped storage, PAT issuance, and token encryption."""
+    return AgentDifyctlPatService(
+        store=AgentDifyctlPatRepository(session_factory=database_client, now=naive_utc_now),
+        personal_access_tokens=personal_access_tokens,
+        encrypt_token=encrypt_token,
+    )

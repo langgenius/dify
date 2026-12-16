@@ -466,7 +466,7 @@ function ConnectedSourceConfigurationFields({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="small"
+                      size="sm"
                       className="size-5 px-0"
                       aria-label={resourceName(resource)}
                       aria-expanded={expanded.has(resource.key)}
@@ -510,7 +510,7 @@ function ConnectedSourceConfigurationFields({
                   <Button
                     key={scope}
                     type="button"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     loading={loadingMore}
                     onClick={() => void requestPreview({ append: true, ...request })}
@@ -527,7 +527,7 @@ function ConnectedSourceConfigurationFields({
       <SourceSyncPolicyField
         disabled={disabled}
         draft={draft}
-        size="medium"
+        size="md"
         onDraftChange={handleDraftChange}
       />
     </div>

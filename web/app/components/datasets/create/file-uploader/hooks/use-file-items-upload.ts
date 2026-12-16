@@ -1,3 +1,4 @@
+import type { PostFilesUploadData } from '@dify/contracts/api/console/files/types.gen'
 import type { CustomFile as File, FileItem } from '@/models/datasets'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -7,6 +8,7 @@ import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { PROGRESS_COMPLETE, PROGRESS_ERROR, PROGRESS_NOT_STARTED } from '../constants'
 
 type UseFileItemsUploadOptions = {
+  source: NonNullable<PostFilesUploadData['body']['source']>
   fileList: FileItem[]
   batchCountLimit: number
   prepareFileList: (files: FileItem[]) => void
@@ -15,6 +17,7 @@ type UseFileItemsUploadOptions = {
 }
 
 export const useFileItemsUpload = ({
+  source,
   fileList,
   batchCountLimit,
   prepareFileList,
@@ -28,7 +31,7 @@ export const useFileItemsUpload = ({
   const uploadFileItem = (fileItem: FileItem): Promise<FileItem> =>
     consoleClient.files.upload
       .post(
-        { body: { file: fileItem.file, source: 'datasets' } },
+        { body: { file: fileItem.file, source } },
         {
           context: {
             onUploadProgress: ({ loaded, total }) => {

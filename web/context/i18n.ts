@@ -101,13 +101,12 @@ export const getEnterpriseDocUrl = (path: string, docLanguage: DocLanguage): str
 }
 
 export const useDocLink = (
-  options?: string | { baseUrl?: string; product?: DocsProduct },
+  baseUrl?: string,
 ): ((path?: DocPathWithoutLang, pathMap?: DocPathMap) => string) => {
-  const { baseUrl, product } = typeof options === 'string' ? { baseUrl: options } : (options ?? {})
   const locale = useLocale()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
-  const docsProduct = product ?? getCurrentDocsProduct(deploymentEdition)
-  const useEnterpriseDocs = deploymentEdition === 'ENTERPRISE' && !baseUrl && !product
+  const docsProduct = getCurrentDocsProduct(deploymentEdition)
+  const useEnterpriseDocs = deploymentEdition === 'ENTERPRISE' && !baseUrl
   let baseDocUrl = baseUrl || (useEnterpriseDocs ? enterpriseDocBaseUrl : defaultDocBaseUrl)
   baseDocUrl = baseDocUrl.endsWith('/') ? baseDocUrl.slice(0, -1) : baseDocUrl
   return useCallback(

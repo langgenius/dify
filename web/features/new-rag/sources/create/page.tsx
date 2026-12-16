@@ -13,11 +13,13 @@ import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
@@ -201,12 +203,15 @@ function ProviderFieldControl({
             {label}
             {field.required && <span className="ms-0.5 text-text-destructive">*</span>}
           </SelectLabel>
-          <SelectTrigger aria-describedby={descriptionId} size="large">
-            {value === 'true'
-              ? t(($) => $.booleanTrue, { ns: 'knowledgeSources' })
-              : value === 'false'
-                ? t(($) => $.booleanFalse, { ns: 'knowledgeSources' })
-                : '—'}
+          <SelectTrigger aria-describedby={descriptionId} size="lg">
+            <SelectValue>
+              {value === 'true'
+                ? t(($) => $.booleanTrue, { ns: 'knowledgeSources' })
+                : value === 'false'
+                  ? t(($) => $.booleanFalse, { ns: 'knowledgeSources' })
+                  : '—'}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={null}>
@@ -1166,7 +1171,7 @@ function AddSourcePageContent({
                     <SourceSyncPolicyField
                       disabled={websiteSetupLocked}
                       draft={providerDraft}
-                      size="medium"
+                      size="md"
                       triggerClassName="w-full sm:w-75.25"
                       onDraftChange={updateSourceDraft}
                     />
@@ -1227,7 +1232,7 @@ function AddSourcePageContent({
           {sourceType === 'websiteCrawl' && !websiteReady && (
             <SourceSyncPolicyField
               draft={providerDraft}
-              size="medium"
+              size="md"
               triggerClassName="w-full sm:w-75.25"
               onDraftChange={updateSourceDraft}
             />

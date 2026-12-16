@@ -86,7 +86,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                           <AppToaster timeout={5000} limit={3} />
                           <SystemFeaturesBootstrapBoundary>
                             <HotkeysProvider platform={hotkeyPlatform}>
-                              <TooltipProvider delay={300} closeDelay={200}>
+                              <TooltipProvider>
                                 <AppAccessBoundary>{children}</AppAccessBoundary>
                               </TooltipProvider>
                             </HotkeysProvider>

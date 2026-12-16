@@ -67,7 +67,7 @@ function PageActions({ entry }: { entry: NavigationEntry }) {
         href={url}
         rel="alternate"
         type="text/markdown"
-        className={cn(buttonVariants({ variant: 'ghost', size: 'small' }), pageActionClassName)}
+        className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), pageActionClassName)}
       >
         <span
           aria-hidden="true"
@@ -77,7 +77,7 @@ function PageActions({ entry }: { entry: NavigationEntry }) {
       </a>
       <Button
         variant="ghost"
-        size="small"
+        size="sm"
         data-copied={state === 'copied' ? '' : undefined}
         className={pageActionClassName}
         onPointerEnter={prefetch}

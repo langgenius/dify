@@ -140,7 +140,7 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
 
           {isLoading || (isFetching && workflows.length === 0) ? (
             <div className="flex h-[120px] items-center justify-center">
-              <Spinner size="large" aria-label={tCommon(($) => $.loading)} />
+              <Spinner size="lg" aria-label={tCommon(($) => $.loading)} />
             </div>
           ) : !workflows.length && keyword ? (
             <div className="flex h-[120px] items-center justify-center system-sm-regular text-text-tertiary">
@@ -204,7 +204,7 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
 
                   {isFetchingNextPage && (
                     <div className="flex justify-center px-3 py-2">
-                      <Spinner size="small" aria-label={tCommon(($) => $.loading)} />
+                      <Spinner size="sm" aria-label={tCommon(($) => $.loading)} />
                     </div>
                   )}
                   {hasNextPage && (

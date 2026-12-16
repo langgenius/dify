@@ -12,7 +12,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from events.app_event import app_model_config_was_updated
-from extensions.application_services.agent import build_agent_app_repository, build_agent_app_services
+from extensions.application_services.agent import (
+    build_agent_app_repository,
+    build_agent_app_services,
+    build_workspace_skill_reader,
+)
 from machinery.context import RequestContext
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
 from models.enums import AppStatus
@@ -115,6 +119,7 @@ def test_feature_save_is_atomic(
     agent_app: App, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], rbac_domain: RBACDomain
 ) -> None:
     service = build_agent_app_services(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
         database_client=sqlite_session_factory,
         rbac_members=rbac_domain.rbac.members,
@@ -155,6 +160,7 @@ def test_feature_validation_failure_does_not_write(
     agent_app: App, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], rbac_domain: RBACDomain
 ) -> None:
     service = build_agent_app_services(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
         database_client=sqlite_session_factory,
         rbac_members=rbac_domain.rbac.members,
@@ -192,6 +198,7 @@ def test_features_require_owned_active_agent_app(
         agent.status = AgentStatus.ARCHIVED
     sqlite_session.commit()
     service = build_agent_app_services(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
         database_client=sqlite_session_factory,
         rbac_members=rbac_domain.rbac.members,

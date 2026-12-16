@@ -13,15 +13,17 @@ from controllers.common.schema import register_response_schema_models
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission
+from enums.account import TenantAccountRole
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
-from services.agent.difyctl_pat_service import (
+from services.agent.difyctl_pat_store import (
     AgentDifyctlPatHealth,
-    AgentDifyctlPatService,
     AgentDifyctlPatStatus,
+    DifyctlPatAgentArchivedError,
+    DifyctlPatAgentNotFoundError,
 )
 from services.agent.errors import AgentArchivedError, AgentNotFoundError
 from services.personal_access_token_service import PersonalAccessTokenSigningKeyUnavailableError
@@ -60,7 +62,10 @@ class AgentDifyctlPatApi(Resource):
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
     def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Return masked ``difyctl`` PAT status for an Agent."""
-        status = AgentDifyctlPatService().get_status(context, str(agent_id))
+        try:
+            status = application_services().agent_difyctl_pat.get_status(context, str(agent_id))
+        except DifyctlPatAgentNotFoundError as exc:
+            raise AgentNotFoundError() from exc
         return _serialize_status(status)
 
     @console_ns.doc("issue_agent_difyctl_pat")
@@ -76,7 +81,11 @@ class AgentDifyctlPatApi(Resource):
     def post(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Issue or rotate the Agent's managed ``difyctl`` PAT."""
         try:
-            status = AgentDifyctlPatService().issue_or_rotate(context, str(agent_id))
+            status = application_services().agent_difyctl_pat.issue_or_rotate(context, str(agent_id))
+        except DifyctlPatAgentNotFoundError as exc:
+            raise AgentNotFoundError() from exc
+        except DifyctlPatAgentArchivedError as exc:
+            raise AgentArchivedError() from exc
         except PersonalAccessTokenSigningKeyUnavailableError as exc:
             raise ServiceUnavailable("Personal access token signing key is unavailable.") from exc
         return _serialize_status(status)
@@ -93,5 +102,10 @@ class AgentDifyctlPatApi(Resource):
     )
     def delete(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Unbind and revoke the Agent's managed ``difyctl`` PAT."""
-        status = AgentDifyctlPatService().disable_and_revoke(context, str(agent_id))
+        try:
+            status = application_services().agent_difyctl_pat.disable_and_revoke(context, str(agent_id))
+        except DifyctlPatAgentNotFoundError as exc:
+            raise AgentNotFoundError() from exc
+        except DifyctlPatAgentArchivedError as exc:
+            raise AgentArchivedError() from exc
         return _serialize_status(status)

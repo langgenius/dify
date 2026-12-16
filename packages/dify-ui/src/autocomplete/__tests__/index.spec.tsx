@@ -8,6 +8,7 @@ import {
   Autocomplete,
   AutocompleteClear,
   AutocompleteEmpty,
+  AutocompleteIcon,
   AutocompleteInput,
   AutocompleteInputGroup,
   AutocompleteItem,
@@ -156,6 +157,29 @@ describe('Autocomplete wrappers', () => {
         .toHaveAttribute('type', 'button')
     })
 
+    it('should omit type when clear and trigger render as non-native buttons', async () => {
+      const screen = await renderAutocomplete({
+        children: (
+          <AutocompleteInputGroup>
+            <AutocompleteInput aria-label="Search suggestions" />
+            <AutocompleteClear nativeButton={false} render={<span />} />
+            <AutocompleteTrigger data-testid="trigger" nativeButton={false} render={<span />} />
+          </AutocompleteInputGroup>
+        ),
+      })
+
+      const clear = screen.getByRole('button', { name: 'Clear autocomplete' })
+      const trigger = screen.getByTestId('trigger')
+
+      expect(clear.element().tagName).toBe('SPAN')
+      await expect.element(clear).toHaveAttribute('role', 'button')
+      await expect.element(clear).not.toHaveAttribute('type')
+
+      expect(trigger.element().tagName).toBe('SPAN')
+      await expect.element(trigger).toHaveAttribute('aria-label', 'Open autocomplete suggestions')
+      await expect.element(trigger).not.toHaveAttribute('type')
+    })
+
     it('should preserve explicit labels and custom children', async () => {
       const screen = await renderAutocomplete({
         children: (
@@ -200,6 +224,62 @@ describe('Autocomplete wrappers', () => {
       await expect
         .element(screen.getByRole('button', { name: 'Trigger from label' }))
         .not.toHaveAttribute('aria-label')
+    })
+
+    it('should render AutocompleteIcon with default chevron, support custom children, and react to open trigger state', async () => {
+      const screen = await renderWithSafeViewport(
+        <React.Fragment>
+          <Autocomplete items={['workflow', 'dataset']} defaultValue="">
+            <AutocompleteInputGroup>
+              <AutocompleteInput aria-label="Search suggestions" />
+              <AutocompleteTrigger aria-label="Toggle suggestions">
+                <AutocompleteIcon />
+              </AutocompleteTrigger>
+            </AutocompleteInputGroup>
+            <AutocompletePortal>
+              <AutocompletePositioner>
+                <AutocompletePopup>
+                  <AutocompleteList>
+                    <AutocompleteItem value="workflow">Workflow</AutocompleteItem>
+                  </AutocompleteList>
+                </AutocompletePopup>
+              </AutocompletePositioner>
+            </AutocompletePortal>
+          </Autocomplete>
+          <Autocomplete items={['workflow']} defaultValue="">
+            <AutocompleteInputGroup>
+              <AutocompleteInput aria-label="Custom icon search" />
+              <AutocompleteTrigger aria-label="Custom toggle">
+                <AutocompleteIcon>
+                  <span data-testid="custom-autocomplete-icon">+</span>
+                </AutocompleteIcon>
+              </AutocompleteTrigger>
+            </AutocompleteInputGroup>
+          </Autocomplete>
+        </React.Fragment>,
+      )
+
+      const trigger = screen.getByRole('button', { name: 'Toggle suggestions' })
+      const triggerElement = trigger.element()
+      const icon = triggerElement.querySelector(
+        '[data-dify-autocomplete-icon]',
+      ) as HTMLElement | null
+
+      expect(icon).not.toBeNull()
+      expect(icon).toHaveAttribute('aria-hidden', 'true')
+      expect(icon?.querySelector('.i-dify-ui-ri-arrow-down-s-line')).not.toBeNull()
+
+      const restingColor = getComputedStyle(icon!).color
+      await trigger.click()
+      await expect.poll(() => triggerElement.hasAttribute('data-popup-open')).toBe(true)
+      await expect.poll(() => getComputedStyle(icon!).color).not.toBe(restingColor)
+
+      await userEvent.keyboard('{Escape}')
+      await expect.poll(() => triggerElement.hasAttribute('data-popup-open')).toBe(false)
+
+      const customTrigger = screen.getByRole('button', { name: 'Custom toggle' }).element()
+      expect(customTrigger.querySelector('.i-dify-ui-ri-arrow-down-s-line')).toBeNull()
+      await expect.element(screen.getByTestId('custom-autocomplete-icon')).toBeVisible()
     })
   })
 
