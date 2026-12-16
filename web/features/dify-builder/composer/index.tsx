@@ -17,8 +17,10 @@ import { useDifyBuilderLocale } from '../i18n/use-builder-locale'
 import DifyBuilderModelSelector from '../model/selector'
 import { DifyBuilderModelStatus } from '../model/status'
 import { useDifyBuilderModel } from '../model/use-model'
+import { isModelStatusErrorCode } from '../session/errors'
 import {
   difyBuilderMaterialControlAtom,
+  difyBuilderRetryableMessageAtom,
   difyBuilderSessionErrorCodeAtom,
   difyBuilderSessionViewAtom,
   difyBuilderTaskControlAtom,
@@ -27,11 +29,13 @@ import {
   difyBuilderCanAddMaterialAtom,
   difyBuilderCanComposeAtom,
   difyBuilderCanControlTaskAtom,
+  difyBuilderCanRetryFailedMessageAtom,
   difyBuilderCanSendDraftAtom,
   difyBuilderCanvasReadyAtom,
   difyBuilderControlTaskAtom,
   difyBuilderDraftAtom,
   difyBuilderInteractionBusyAtom,
+  difyBuilderRetryFailedMessageAtom,
   difyBuilderRunActiveAtom,
   difyBuilderRuntimeAtom,
   difyBuilderSendDraftAtom,
@@ -251,9 +255,23 @@ const DifyBuilderComposerContent = ({
   const modelState = useDifyBuilderModel()
   const { model } = modelState
   const hasModel = model !== null
-  const rejected = useAtomValue(difyBuilderSessionErrorCodeAtom) === 'model_unavailable'
+  const errorCode = useAtomValue(difyBuilderSessionErrorCodeAtom)
+  const retryableMessage = useAtomValue(difyBuilderRetryableMessageAtom)
+  const canRetryFailedMessage = useAtomValue(difyBuilderCanRetryFailedMessageAtom)
+  const retryFailedMessage = useSetAtom(difyBuilderRetryFailedMessageAtom)
+  const canSendDraft = useAtomValue(difyBuilderCanSendDraftAtom)
+  const interactionBusy = useAtomValue(difyBuilderInteractionBusyAtom)
   const statusId = useId()
-  const showStatus = showAttachments && (!hasModel || rejected)
+  const hasModelStatusError = isModelStatusErrorCode(errorCode)
+  const showStatus = (showAttachments && !hasModel) || hasModelStatusError
+  let onRetryPrompt: (() => Promise<unknown>) | undefined
+  if (errorCode === 'model_invocation_failed') {
+    if (retryableMessage?.sessionId === view?.session_id) {
+      if (canRetryFailedMessage) onRetryPrompt = () => retryFailedMessage()
+    } else if (canSendDraft && model) {
+      onRetryPrompt = () => sendDraft(model)
+    }
+  }
   const control = useAtomValue(difyBuilderTaskControlAtom)
   const operation = useAtomValue(difyBuilderTaskControlOperationAtom)
   const runActive = useAtomValue(difyBuilderRunActiveAtom)
@@ -293,11 +311,19 @@ const DifyBuilderComposerContent = ({
       .filter(Boolean)
       .join(' ') || undefined
 
-  if (!showAttachments && !showAction) return null
+  if (!showAttachments && !showAction && !showStatus) return null
 
   return (
     <>
-      {showStatus && <DifyBuilderModelStatus {...modelState} id={statusId} rejected={rejected} />}
+      {showStatus && (
+        <DifyBuilderModelStatus
+          {...modelState}
+          id={statusId}
+          errorCode={errorCode}
+          onRetryPrompt={onRetryPrompt}
+          retryPromptBusy={interactionBusy}
+        />
+      )}
       {controlStatus && (
         <p id={controlStatusId} aria-live="polite" className="sr-only">
           {controlStatus}
@@ -312,78 +338,80 @@ const DifyBuilderComposerContent = ({
           {attachmentStatus}
         </p>
       )}
-      <form
-        aria-label={t(($) => $.messagePlaceholder, { ns: 'difyBuilder' })}
-        className={cn(
-          'mx-4',
-          showAttachments &&
-            'overflow-hidden rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur shadow-lg backdrop-blur-[5px] focus-within:border-components-input-border-active-prompt-1',
-          attachmentsOnly && 'mt-2',
-        )}
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (!model || !filesReady) return
-          const acceptedFiles = filesStore.getState().files
-          if (
-            acceptedFiles.length > 5 ||
-            acceptedFiles.some(
-              (file) =>
-                file.progress !== 100 ||
-                file.transferMethod !== TransferMethod.local_file ||
-                !file.uploadedId,
+      {(showAttachments || showAction) && (
+        <form
+          aria-label={t(($) => $.messagePlaceholder, { ns: 'difyBuilder' })}
+          className={cn(
+            'mx-4',
+            showAttachments &&
+              'overflow-hidden rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur shadow-lg backdrop-blur-[5px] focus-within:border-components-input-border-active-prompt-1',
+            attachmentsOnly && 'mt-2',
+          )}
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!model || !filesReady) return
+            const acceptedFiles = filesStore.getState().files
+            if (
+              acceptedFiles.length > 5 ||
+              acceptedFiles.some(
+                (file) =>
+                  file.progress !== 100 ||
+                  file.transferMethod !== TransferMethod.local_file ||
+                  !file.uploadedId,
+              )
             )
-          )
-            return
-          const attachments = acceptedFiles.flatMap((file) =>
-            file.uploadedId ? [{ upload_file_id: file.uploadedId }] : [],
-          )
-          void (
-            attachments.length
-              ? sendDraft(model, { attachments, ...(attachmentsOnly ? { text: '' } : {}) })
-              : sendDraft(model)
-          ).then((accepted) => {
-            if (accepted && filesStore.getState().files === acceptedFiles)
-              filesStore.getState().setFiles([])
-          })
-        }}
-      >
-        <div className={cn('flex flex-col items-end justify-end', showAttachments && 'p-1.5')}>
-          {!!files.length && (
-            <div className="max-h-36 w-full overflow-y-auto p-1">
-              <DraftFileList files={files} fileConfig={fileConfig} editable={!material} />
-            </div>
-          )}
-          {!attachmentsOnly && (
-            <DifyBuilderPromptInput
-              descriptionId={descriptionId}
-              conversationCleared={view?.conversation_cleared}
-            />
-          )}
-          <div className="flex h-8 w-full shrink-0 items-center justify-between gap-2 ps-1">
-            <div className="flex min-w-0 items-center">
-              {!attachmentsOnly && <DifyBuilderModelSelector {...modelState} />}
-            </div>
-            <div className="flex items-center gap-3">
-              {showAttachments && (
-                <FileUploaderInChatInput
-                  fileConfig={fileConfig}
-                  readonly={!canAddMaterial || !runtime?.fileUploadConfig}
-                />
-              )}
-              {showAction && (
-                <DifyBuilderComposerAction
-                  hasModel={hasModel}
-                  filesReady={filesReady}
-                  hasFiles={files.length > 0}
-                  attachmentsOnly={attachmentsOnly}
-                  hideStop={hideStop}
-                  descriptionId={descriptionId}
-                />
-              )}
+              return
+            const attachments = acceptedFiles.flatMap((file) =>
+              file.uploadedId ? [{ upload_file_id: file.uploadedId }] : [],
+            )
+            void (
+              attachments.length
+                ? sendDraft(model, { attachments, ...(attachmentsOnly ? { text: '' } : {}) })
+                : sendDraft(model)
+            ).then((accepted) => {
+              if (accepted && filesStore.getState().files === acceptedFiles)
+                filesStore.getState().setFiles([])
+            })
+          }}
+        >
+          <div className={cn('flex flex-col items-end justify-end', showAttachments && 'p-1.5')}>
+            {!!files.length && (
+              <div className="max-h-36 w-full overflow-y-auto p-1">
+                <DraftFileList files={files} fileConfig={fileConfig} editable={!material} />
+              </div>
+            )}
+            {!attachmentsOnly && (
+              <DifyBuilderPromptInput
+                descriptionId={descriptionId}
+                conversationCleared={view?.conversation_cleared}
+              />
+            )}
+            <div className="flex h-8 w-full shrink-0 items-center justify-between gap-2 ps-1">
+              <div className="flex min-w-0 items-center">
+                {!attachmentsOnly && <DifyBuilderModelSelector {...modelState} />}
+              </div>
+              <div className="flex items-center gap-3">
+                {showAttachments && (
+                  <FileUploaderInChatInput
+                    fileConfig={fileConfig}
+                    readonly={!canAddMaterial || !runtime?.fileUploadConfig}
+                  />
+                )}
+                {showAction && (
+                  <DifyBuilderComposerAction
+                    hasModel={hasModel}
+                    filesReady={filesReady}
+                    hasFiles={files.length > 0}
+                    attachmentsOnly={attachmentsOnly}
+                    hideStop={hideStop}
+                    descriptionId={descriptionId}
+                  />
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      </form>
+        </form>
+      )}
     </>
   )
 }

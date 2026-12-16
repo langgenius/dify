@@ -40,6 +40,7 @@ from services.dify_builder import app_naming, progress_bus, session_lock
 from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError
 from services.dify_builder.attachment_extraction import AttachmentExtractionStatus
 from services.dify_builder.dify_port import WorkflowServiceDifyPort
+from services.dify_builder.errors import describe_cognition_policy_error
 from services.dify_builder.execution_policy_service import check_app_permissions
 from services.dify_builder.progress_snapshot import ProgressSnapshot
 from services.dify_builder.repository import SqlDifyBuilderRepository
@@ -293,12 +294,15 @@ def session_view_to_dict(view: SessionView) -> dict[str, object]:
 
 def dify_builder_error_response(exc: Exception) -> tuple[dict, int] | None:
     if isinstance(exc, CognitionPolicyDeniedError):
-        return {
-            "code": "model_unavailable",
-            "message": "Workspace Builder configuration requires administrator attention",
-            "reason_code": exc.reason,
-            "recoverable": True,
-        }, 400
+        spec = describe_cognition_policy_error(exc.reason)
+        body: dict[str, object] = {
+            "code": spec.code.value,
+            "message": spec.message,
+            "recoverable": spec.recoverable,
+        }
+        if _REASON_CODE.fullmatch(spec.reason_code):
+            body["reason_code"] = spec.reason_code
+        return body, 400
     if isinstance(exc, BuilderExecutionPolicyError):
         reason = exc.reason_code
         if reason in {"native_owner_mismatch", "execution_owner_mismatch"}:

@@ -2,6 +2,11 @@ import type { ConsolePolicies, ConsoleQuery } from './types'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 const TEXT_GENERATION_MODEL_TYPE = 'llm'
+const MODEL_AVAILABILITY_ERROR_CODES = new Set([
+  'model_unavailable',
+  'model_not_allowed',
+  'model_availability_unknown',
+])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
@@ -14,19 +19,23 @@ const readErrorCodeFromPayload = (payload: unknown): string | null => {
   return null
 }
 
-const isModelUnavailableError = async (error: unknown): Promise<boolean> => {
+const isModelAvailabilityError = async (error: unknown): Promise<boolean> => {
   if (error instanceof Response) {
     try {
       const payload = (await error.clone().json()) as unknown
-      return readErrorCodeFromPayload(payload) === 'model_unavailable'
+      const code = readErrorCodeFromPayload(payload)
+      return code !== null && MODEL_AVAILABILITY_ERROR_CODES.has(code)
     } catch {
       return false
     }
   }
   if (!isRecord(error)) return false
-  if (readErrorCodeFromPayload(error) === 'model_unavailable') return true
-  if (isRecord(error.data) && readErrorCodeFromPayload(error.data) === 'model_unavailable')
-    return true
+  const topLevelCode = readErrorCodeFromPayload(error)
+  if (topLevelCode !== null && MODEL_AVAILABILITY_ERROR_CODES.has(topLevelCode)) return true
+  if (isRecord(error.data)) {
+    const nestedCode = readErrorCodeFromPayload(error.data)
+    if (nestedCode !== null && MODEL_AVAILABILITY_ERROR_CODES.has(nestedCode)) return true
+  }
   return false
 }
 
@@ -53,7 +62,7 @@ export function difyBuilderPolicies(consoleQuery: ConsoleQuery): ConsolePolicies
         _onMutateResult: unknown,
         context: { client: Parameters<typeof invalidateQueryKeys>[0] },
       ) => {
-        if (!(await isModelUnavailableError(error))) return
+        if (!(await isModelAvailabilityError(error))) return
         await invalidateQueryKeys(context.client, [
           consoleQuery.workspaces.current.defaultModel.get.queryKey({
             input: { query: { model_type: TEXT_GENERATION_MODEL_TYPE } },

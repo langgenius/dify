@@ -333,6 +333,59 @@ def test_create_returns_recoverable_model_error(
     )
 
 
+@pytest.mark.parametrize(
+    ("reason", "expected_code", "expected_message"),
+    [
+        ("model_not_allowed", "model_not_allowed", "Selected model is not allowed by workspace policy"),
+        ("model_unavailable", "model_unavailable", "Builder model is unavailable"),
+        ("model_availability_unknown", "model_availability_unknown", "Unable to verify Builder model availability"),
+        ("model_invocation_failed", "model_invocation_failed", "Builder model call failed"),
+        ("builder_disabled", "feature_unavailable", "App Builder is disabled for this workspace"),
+    ],
+)
+def test_create_and_message_distinguish_cognition_policy_error_codes(
+    mocker: pytest_mock.MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    reason: str,
+    expected_code: str,
+    expected_message: str,
+) -> None:
+    from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError
+
+    service = _route_service()
+    mocker.patch.object(service, "prepare_build_session")
+    installed_mock(service.prepare_build_session).side_effect = CognitionPolicyDeniedError(reason)
+    monkeypatch.setattr(mod, "build_service", lambda: service)
+
+    create_result = mod._create({"scenario": "build", "app_id": "a1", "goal_text": "Build it"}, _actor())
+    assert create_result == (
+        {
+            "code": expected_code,
+            "message": expected_message,
+            "reason_code": reason,
+            "recoverable": True,
+        },
+        400,
+    )
+
+    mocker.patch.object(service, "submit_message_command")
+    installed_mock(service.submit_message_command).side_effect = CognitionPolicyDeniedError(reason)
+    msg_result = mod._message(
+        _SESSION_ID,
+        {"text": "Retry this", "base_version": 1, "client_turn_id": "turn-1"},
+        _actor(),
+    )
+    assert msg_result == (
+        {
+            "code": expected_code,
+            "message": expected_message,
+            "reason_code": reason,
+            "recoverable": True,
+        },
+        400,
+    )
+
+
 def test_action_returns_admission_receipt_and_resolves_action_id(
     mocker: pytest_mock.MockerFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:

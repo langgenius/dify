@@ -9,15 +9,19 @@ import DifyBuilderComposer from '../composer'
 import { useDifyBuilderLocale } from '../i18n/use-builder-locale'
 import { useBuilderText } from '../i18n/use-builder-text'
 import { DifyBuilderInteractionDock } from '../interactions/interaction-dock'
+import { isModelStatusErrorCode } from '../session/errors'
 import {
   difyBuilderLifecycleControlAtom,
   difyBuilderMaterialControlAtom,
+  difyBuilderRetryableMessageAtom,
   difyBuilderSessionBusyAtom,
+  difyBuilderSessionErrorCodeAtom,
   difyBuilderTaskControlAtom,
   isUnknownFixControl,
 } from '../session/state'
 import {
   difyBuilderActiveInteractionAtom,
+  difyBuilderCanRetryFailedMessageAtom,
   difyBuilderCanvasReadyAtom,
   difyBuilderCanvasRefreshFailedAtom,
   difyBuilderCanvasRefreshingAtom,
@@ -32,6 +36,7 @@ import {
   difyBuilderPendingFixAtom,
   difyBuilderRecheckReadyAtom,
   difyBuilderRetryCanvasRefreshAtom,
+  difyBuilderRetryFailedMessageAtom,
   difyBuilderRunActiveAtom,
   difyBuilderSessionIdAtom,
   difyBuilderSubmitActionAtom,
@@ -123,11 +128,15 @@ export const DifyBuilderPanelFooter = ({
   const pendingFix = useAtomValue(difyBuilderPendingFixAtom)
   const lifecycleControl = useAtomValue(difyBuilderLifecycleControlAtom)
   const materialControl = useAtomValue(difyBuilderMaterialControlAtom)
+  const errorCode = useAtomValue(difyBuilderSessionErrorCodeAtom)
+  const retryableMessage = useAtomValue(difyBuilderRetryableMessageAtom)
+  const canRetryFailedMessage = useAtomValue(difyBuilderCanRetryFailedMessageAtom)
   const sessionId = useAtomValue(difyBuilderSessionIdAtom)
   const viewVersion = useAtomValue(difyBuilderViewVersionAtom)
   const submitInteraction = useSetAtom(difyBuilderSubmitActionAtom)
   const checkLifecycleControl = useSetAtom(difyBuilderCheckLifecycleControlAtom)
   const checkMaterial = useSetAtom(difyBuilderCheckMaterialAtom)
+  const retryFailedMessage = useSetAtom(difyBuilderRetryFailedMessageAtom)
   const interactionPending = Boolean(interactionRef || decision)
   const interactionSubmitted = Boolean(
     localInteractionResponse?.sessionId === sessionId &&
@@ -152,6 +161,10 @@ export const DifyBuilderPanelFooter = ({
       ? `${sessionId}:choice:${viewVersion}`
       : 'composer'
 
+  const hasSavedMessageRetry =
+    Boolean(sessionId && retryableMessage?.sessionId === sessionId) &&
+    !isModelStatusErrorCode(errorCode)
+
   return (
     <footer className="relative z-10 shrink-0 pb-2">
       <div
@@ -164,6 +177,25 @@ export const DifyBuilderPanelFooter = ({
           className="mx-4 mb-2 rounded-lg bg-state-destructive-hover px-2 py-1.5 system-xs-regular wrap-anywhere text-text-destructive"
         >
           {error}
+        </div>
+      )}
+      {hasSavedMessageRetry && (
+        <div
+          role="status"
+          className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-lg bg-state-warning-hover px-2 py-1.5 text-text-secondary"
+        >
+          <span className="system-xs-regular">
+            {t(($) => $.retryFailedMessage, { ns: 'difyBuilder' })}
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={commandBusy}
+            disabled={!canRetryFailedMessage}
+            onClick={() => void retryFailedMessage()}
+          >
+            {t(($) => $['operation.retry'], { ns: 'common' })}
+          </Button>
         </div>
       )}
       {isUnknownFixControl(lifecycleControl) && (

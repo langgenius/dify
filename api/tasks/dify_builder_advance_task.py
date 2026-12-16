@@ -45,7 +45,7 @@ from services.dify_builder.application.handlers_edit import edit_registry
 from services.dify_builder.application.handlers_fix import fix_registry
 from services.dify_builder.application.runner import Env, Runner
 from services.dify_builder.dify_port import WorkflowServiceDifyPort
-from services.dify_builder.errors import HashMismatchError
+from services.dify_builder.errors import HashMismatchError, describe_cognition_policy_error
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.revision import executable_graph_revision
 from services.dify_builder.service import DifyBuilderService, _phase_for
@@ -354,11 +354,13 @@ def advance_session(session_id: str, action_dict: dict, actor_dict: dict, token:
         action.execution_generation = fence.generation
         completed = (repo, dify, actor)
     except CognitionPolicyDeniedError as error:
+        spec = describe_cognition_policy_error(error.reason)
         terminal_error = {
             "kind": "error",
-            "error": "model_unavailable",
-            "reason_code": error.reason,
-            "recoverable": True,
+            "code": spec.code.value,
+            "error": spec.message,
+            "reason_code": spec.reason_code,
+            "recoverable": spec.recoverable,
             "session_id": session_id,
             "command_id": action.command_id if action is not None else action_dict.get("command_id"),
         }

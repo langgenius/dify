@@ -38,6 +38,7 @@ export type SessionCommandOptions = (
   prepareDraft?: boolean
   initialAttachments?: DifyBuilderAttachmentPayload[]
   trace?: { kind: string; payload: unknown }
+  onFailure?: (detail: { reconciled: boolean; httpStatus?: number }) => void
 }
 
 export type SessionStreamOutcome = {

@@ -139,3 +139,60 @@ def test_worker_policy_refusal_keeps_actionable_reason_in_typed_stream() -> None
     )
     assert event["reason_code"] == "builder_disabled"
     assert event["recoverable"] is True
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected_code", "expected_message"),
+    [
+        ("model_invocation_failed", "model_invocation_failed", "Builder model call failed"),
+        ("model_not_allowed", "model_not_allowed", "Selected model is not allowed by workspace policy"),
+        ("model_unavailable", "model_unavailable", "Builder model is unavailable"),
+        ("model_availability_unknown", "model_availability_unknown", "Unable to verify Builder model availability"),
+        ("builder_disabled", "feature_unavailable", "App Builder is disabled for this workspace"),
+        ("feature_unavailable", "feature_unavailable", "App Builder is unavailable for this workspace"),
+        (
+            "policy_permission_denied",
+            "feature_unavailable",
+            "Workspace Builder configuration requires administrator attention",
+        ),
+    ],
+)
+def test_policy_and_invocation_errors_keep_distinct_codes_on_http_and_stream(
+    reason: str,
+    expected_code: str,
+    expected_message: str,
+) -> None:
+    from services.dify_builder.errors import describe_cognition_policy_error
+    from services.dify_builder.wiring import _error_event, dify_builder_error_response
+
+    spec = describe_cognition_policy_error(reason)
+    http_mapped = dify_builder_error_response(CognitionPolicyDeniedError(reason))
+    assert http_mapped == (
+        {
+            "code": expected_code,
+            "message": expected_message,
+            "reason_code": reason,
+            "recoverable": True,
+        },
+        400,
+    )
+
+    stream_event = _error_event(
+        {
+            "session_id": "s1",
+            "command_id": "cmd-1",
+            "code": spec.code.value,
+            "error": spec.message,
+            "reason_code": spec.reason_code,
+            "recoverable": spec.recoverable,
+        },
+        "failed",
+    )
+    assert stream_event == {
+        "session_id": "s1",
+        "command_id": "cmd-1",
+        "code": expected_code,
+        "message": expected_message,
+        "reason_code": reason,
+        "recoverable": True,
+    }
