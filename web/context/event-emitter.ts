@@ -5,17 +5,9 @@ import { createContext, useContextSelector } from 'use-context-selector'
 
 type Subscription<T> = (val: T) => void
 
-function useEmitterSubscription<T>(subscriptions: Set<Subscription<T>>, callback: Subscription<T>) {
+function useEmitterSubscription<T>(emitter: EventEmitter<T> | null, callback: Subscription<T>) {
   const onEvent = useEffectEvent(callback)
-  useEffect(() => {
-    const subscription: Subscription<T> = (val) => {
-      onEvent(val)
-    }
-    subscriptions.add(subscription)
-    return () => {
-      subscriptions.delete(subscription)
-    }
-  }, [subscriptions])
+  useEffect(() => emitter?.subscribe((val) => onEvent(val)), [emitter])
 }
 
 export class EventEmitter<T> {
@@ -27,12 +19,18 @@ export class EventEmitter<T> {
     }
   }
 
+  subscribe(subscription: Subscription<T>) {
+    this.subscriptions.add(subscription)
+    return () => {
+      this.subscriptions.delete(subscription)
+    }
+  }
+
   useSubscription: (callback: Subscription<T>) => void
 
   constructor() {
-    const subscriptions = this.subscriptions
     const useSubscription = (callback: Subscription<T>) => {
-      useEmitterSubscription(subscriptions, callback)
+      useEmitterSubscription(this, callback)
     }
     this.useSubscription = useSubscription
   }
@@ -57,3 +55,8 @@ export const EventEmitterContext = createContext<{
 })
 
 export const useEventEmitterContextContext = () => useContextSelector(EventEmitterContext, (v) => v)
+
+export function useEventEmitterSubscription(callback: Subscription<EventEmitterValue>) {
+  const { eventEmitter } = useEventEmitterContextContext()
+  useEmitterSubscription(eventEmitter, callback)
+}
