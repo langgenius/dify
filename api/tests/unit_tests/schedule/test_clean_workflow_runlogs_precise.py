@@ -407,3 +407,34 @@ def test_delete_batch_only_deletes_conversations_without_remaining_messages(
         assert session.execute(
             select(ConversationVariable.conversation_id, ConversationVariable.data)
         ).tuples().all() == [(active_conversation_id, CONVERSATION_VARIABLE_DATA)]
+
+
+def test_clean_workflow_runlogs_precise_filters_by_run_types(
+    cleanup_module: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_calls: list[dict[str, object]] = []
+
+    class _FakeRepo:
+        def get_runs_batch_by_time_range(self, **kwargs: object) -> list[WorkflowRun]:
+            captured_calls.append(kwargs)
+            return []
+
+    monkeypatch.setattr(cleanup_module.dify_config, "WORKFLOW_LOG_CLEANUP_RUN_TYPES", "workflow, rag-pipeline")
+    monkeypatch.setattr(cleanup_module.dify_config, "WORKFLOW_LOG_CLEANUP_SPECIFIC_WORKFLOW_IDS", "")
+    monkeypatch.setattr(
+        cleanup_module.WorkflowRepositoryFactory,
+        "create_api_workflow_run_repository",
+        lambda _sf: _FakeRepo(),
+    )
+    monkeypatch.setattr(cleanup_module, "sessionmaker", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(cleanup_module, "db", type("_Db", (), {"engine": object()})())
+
+    cleanup_module.clean_workflow_runlogs_precise()
+
+    assert len(captured_calls) == 1
+    assert captured_calls[0]["run_types"] == [WorkflowType.WORKFLOW, WorkflowType.RAG_PIPELINE]
+
+    monkeypatch.setattr(cleanup_module.dify_config, "WORKFLOW_LOG_CLEANUP_RUN_TYPES", "invalid-type")
+    with pytest.raises(ValueError, match="invalid-type"):
+        cleanup_module._get_run_types()

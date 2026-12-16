@@ -1889,6 +1889,10 @@ class WorkflowLogConfig(BaseSettings):
     WORKFLOW_LOG_CLEANUP_SPECIFIC_WORKFLOW_IDS: str = Field(
         default="", description="Comma-separated list of workflow IDs to clean logs for"
     )
+    WORKFLOW_LOG_CLEANUP_RUN_TYPES: str = Field(
+        default="",
+        description="Comma-separated list of workflow run types to clean logs for (e.g. 'workflow,rag-pipeline').",
+    )
 
 
 class SwaggerUIConfig(BaseSettings):
