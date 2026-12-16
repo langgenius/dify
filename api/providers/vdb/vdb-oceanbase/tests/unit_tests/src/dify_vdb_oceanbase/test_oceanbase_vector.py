@@ -13,7 +13,7 @@ import pytest
 from pydantic import ValidationError
 from pyobvector import VECTOR, VecIndexType, cosine_distance, inner_product, l2_distance
 from pyobvector.client.index_param import IndexParams
-from sqlalchemy import Column, TextClause
+from sqlalchemy import Column, MetaData, String, Table, TextClause
 from sqlalchemy.exc import SQLAlchemyError
 
 from core.rag.datasource.vdb.vector_integration_test_support import FakeModule
@@ -24,31 +24,12 @@ if TYPE_CHECKING:
     from dify_vdb_oceanbase.oceanbase_vector import (
         OceanBaseDistanceFunc,
         OceanBaseInsertValue,
-        OceanBaseRawSqlRow,
+        OceanBaseMappedRow,
         OceanBaseVector,
         OceanBaseVectorConfig,
     )
 
-
-@dataclass
-class _FakeColumn:
-    name: str
-
-
-@dataclass
-class _FakeTable:
-    columns: list[_FakeColumn]
-
-
-class _RaisingColumnsTable:
-    @property
-    def columns(self) -> list[_FakeColumn]:
-        raise RuntimeError("x")
-
-
-class _FakeMetadata:
-    def __init__(self, tables: dict[str, _FakeTable | _RaisingColumnsTable] | None = None) -> None:
-        self.tables: dict[str, _FakeTable | _RaisingColumnsTable] = tables if tables is not None else {}
+type _RawSqlRow = "OceanBaseMappedRow | Sequence[str | int | None]"
 
 
 @dataclass
@@ -66,14 +47,14 @@ class _ParamRow:
 class _FakeRawSqlResult:
     def __init__(
         self,
-        rows: Sequence["OceanBaseRawSqlRow"] = (),
+        rows: Sequence[_RawSqlRow] = (),
         *,
         fetchone_result: tuple[str] | None = None,
     ) -> None:
         self._rows = list(rows)
         self._fetchone_result = fetchone_result
 
-    def __iter__(self) -> Iterator["OceanBaseRawSqlRow"]:
+    def __iter__(self) -> Iterator[_RawSqlRow]:
         return iter(self._rows)
 
     def fetchone(self) -> tuple[str] | None:
@@ -161,10 +142,11 @@ class _FakeObVecClient:
         self,
         *,
         table_exists: bool = False,
-        tables: dict[str, _FakeTable | _RaisingColumnsTable] | None = None,
+        metadata_obj: MetaData | None = None,
         raw_sql_responses: Sequence[_FakeRawSqlResult | Exception] = (),
     ) -> None:
-        self.metadata_obj = _FakeMetadata(tables)
+        self._metadata_obj = metadata_obj if metadata_obj is not None else MetaData()
+        self.metadata_error: Exception | None = None
         self.engine = _FakeSqlEngine()
         self.table_exists = table_exists
         self.raw_sql_responses: list[_FakeRawSqlResult | Exception] = list(raw_sql_responses)
@@ -186,6 +168,12 @@ class _FakeObVecClient:
         self.delete_error: Exception | None = None
         self.ann_error: Exception | None = None
         self.drop_error: Exception | None = None
+
+    @property
+    def metadata_obj(self) -> MetaData:
+        if self.metadata_error is not None:
+            raise self.metadata_error
+        return self._metadata_obj
 
     def check_table_exists(self, table_name: str) -> bool:
         self.checked_tables.append(table_name)
@@ -270,7 +258,7 @@ def _build_fake_pyobvector_module() -> FakeModule:
     class ObVecClient:
         def __init__(self, **kwargs: str | int) -> None:
             self.init_kwargs = kwargs
-            self.metadata_obj = _FakeMetadata()
+            self.metadata_obj = MetaData()
             self.engine = _FakeSqlEngine()
 
         def check_table_exists(self, table_name: str) -> bool:
@@ -454,10 +442,9 @@ def test_check_hybrid_search_support_uses_version_comment(oceanbase_module: Modu
 
 
 def test_init_get_type_and_field_loading(oceanbase_module: ModuleType) -> None:
-    fake_client = _FakeObVecClient(
-        table_exists=True,
-        tables={"collection_1": _FakeTable([_FakeColumn("id"), _FakeColumn("text")])},
-    )
+    metadata = MetaData()
+    Table("collection_1", metadata, Column("id", String(36)), Column("text", String(255)))
+    fake_client = _FakeObVecClient(table_exists=True, metadata_obj=metadata)
 
     vector = oceanbase_module.OceanBaseVector("collection_1", _config(oceanbase_module), client=fake_client)
 
@@ -468,12 +455,11 @@ def test_init_get_type_and_field_loading(oceanbase_module: ModuleType) -> None:
 
 def test_load_collection_fields_handles_missing_table_and_exception(oceanbase_module: ModuleType) -> None:
     vector, client = _build_vector(oceanbase_module)
-    client.metadata_obj.tables = {}
 
     vector._load_collection_fields()
     assert vector._fields == []
 
-    client.metadata_obj.tables = {"collection_1": _RaisingColumnsTable()}
+    client.metadata_error = RuntimeError("x")
     vector._load_collection_fields()
     assert vector._fields == []
 
@@ -718,7 +704,7 @@ def test_search_by_full_text_paths(oceanbase_module: ModuleType) -> None:
 
     assert vector.search_by_full_text("query") == []
 
-    client.metadata_obj.tables["collection_1"] = _FakeTable([_FakeColumn("id"), _FakeColumn("text")])
+    Table("collection_1", client.metadata_obj, Column("id", String(36)), Column("text", String(255)))
     vector._load_collection_fields()
     client.engine.full_text_rows = [("text-1", '{"doc_id":"1"}', 0.9)]
 
