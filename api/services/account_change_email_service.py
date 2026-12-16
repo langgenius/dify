@@ -201,5 +201,5 @@ class AccountChangeEmailService:
             raise AccountEmailDomainSuspendedError
         if freeze_type:
             raise AccountEmailFrozenError
-        if self._accounts.email_in_use(normalized_email, except_account_id=account_id):
+        if self._accounts.email_in_use(normalized_email, account_id=account_id):
             raise AccountEmailAlreadyInUseError

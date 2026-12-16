@@ -689,7 +689,7 @@ def test_account_repository_updates_email_and_removes_integrations_atomically(
     integration_id = integration.id
     repository = SQLAlchemyAccountRepository(sqlite_session_factory)
 
-    assert repository.email_in_use("new@example.com", except_account_id="account-1") is False
+    assert repository.email_in_use("new@example.com", account_id="account-1") is False
     result = repository.reset_email(
         "account-1",
         expected_old_email="account@example.com",
@@ -747,7 +747,7 @@ def test_email_change_rejects_address_held_by_another_account(
     _persist_other_account(sqlite_session, other_email, normalized=normalized)
     repository = SQLAlchemyAccountRepository(sqlite_session_factory)
 
-    assert repository.email_in_use(new_email, except_account_id="account-1") is True
+    assert repository.email_in_use(new_email, account_id="account-1") is True
     result = repository.reset_email("account-1", expected_old_email="account@example.com", new_email=new_email)
 
     assert result.status == AccountEmailResetStatus.EMAIL_IN_USE
@@ -757,15 +757,40 @@ def test_email_change_rejects_address_held_by_another_account(
     assert persisted.email == "account@example.com"
 
 
-def test_email_change_allows_own_equivalent_address(
+def test_email_change_allows_own_provider_alias(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
-    _persist_account(sqlite_session)
+    account = Account(name="Gmail", email="john.doe@gmail.com", normalized_email=normalize_email("john.doe@gmail.com"))
+    account.id = "account-1"
+    sqlite_session.add(account)
+    sqlite_session.commit()
     repository = SQLAlchemyAccountRepository(sqlite_session_factory)
 
-    assert repository.email_in_use("Account@Example.com", except_account_id="account-1") is False
+    assert repository.email_in_use("johndoe+new@gmail.com", account_id="account-1") is False
     result = repository.reset_email(
-        "account-1", expected_old_email="account@example.com", new_email="account+new@example.com"
+        "account-1", expected_old_email="john.doe@gmail.com", new_email="johndoe+new@gmail.com"
     )
 
     assert result.status == AccountEmailResetStatus.UPDATED
+
+
+def test_email_change_rejects_own_current_address_and_keeps_integrations(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    _persist_account(sqlite_session)
+    sqlite_session.add(
+        AccountIntegrate(
+            account_id="account-1", provider="google", open_id="google-user", encrypted_token="encrypted-token"
+        )
+    )
+    sqlite_session.commit()
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+
+    assert repository.email_in_use("account@example.com", account_id="account-1") is True
+    result = repository.reset_email(
+        "account-1", expected_old_email="account@example.com", new_email="account@example.com"
+    )
+
+    assert result.status == AccountEmailResetStatus.EMAIL_IN_USE
+    sqlite_session.expire_all()
+    assert sqlite_session.query(AccountIntegrate).filter_by(account_id="account-1").count() == 1
