@@ -18,9 +18,8 @@ import { consoleQuery } from '@/service/console'
 import OAuthClientSettings from '../authorize/oauth-client-settings'
 import OAuthVisibilityDialog from '../authorize/oauth-visibility-dialog'
 import { useOAuthClient } from '../hooks/use-oauth-client'
-import { CredentialTypeEnum } from '../types'
 import WorkspaceConnectionSelector from '../workspace-auth/workspace-connection-selector'
-import { createAppUserAuthDraft, validateAppUserAuth } from './draft'
+import { createAppUserAuthDraft, isTestCredentialMethodEnabled, validateAppUserAuth } from './draft'
 
 type AppUserAuthProps = {
   pluginPayload: PluginPayload
@@ -121,7 +120,7 @@ const AppUserAuth = ({
     updateDraft({ client: type ? { type } : undefined })
   }
   const testCredentials = authorization.credentials.filter((credential) =>
-    credential.credential_type === CredentialTypeEnum.OAUTH2 ? oauthEnabled : apiKeyEnabled,
+    isTestCredentialMethodEnabled(credential, { oauthEnabled, apiKeyEnabled }),
   )
   const selectedTestCredential = testCredentials.find(
     (credential) => credential.id === draft.testCredentialId,
