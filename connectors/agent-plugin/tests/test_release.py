@@ -75,6 +75,15 @@ class Build(unittest.TestCase):
         release = build.parse_checksums(checksums("1.22.0"), "1.22.0")
         return build.build(self.skill, release, version, self.tmp / "out")
 
+    def test_conflicting_checksums_are_refused(self):
+        twice = checksums("1.22.0") + f"{'0' * 64}  {difyctl_setup.asset_name('1.22.0', 'linux-x64')}\n"
+        with self.assertRaisesRegex(ValueError, "twice"):
+            build.parse_checksums(twice, "1.22.0")
+
+    def test_other_assets_in_the_checksums_file_are_ignored(self):
+        extra = checksums("1.22.0") + f"{'0' * 64}  difyctl-v1.22.0-freebsd-x64\n"
+        self.assertEqual(build.parse_checksums(extra, "1.22.0").sha256, SHA)
+
     def test_built_plugin(self):
         plugin = self.built()
         self.assertEqual(plugin, self.tmp / "out" / "connectors" / "agent-plugin")
@@ -129,6 +138,10 @@ class VersionRule(unittest.TestCase):
         for published, tag, action, version in cases:
             got = self.plan(Kind.FIX, published, tag)
             self.assertEqual((got.action, got.version), (action, version), (published, tag))
+
+    def test_dry_runs_build_before_the_first_plugin_release(self):
+        got = resolve.plan(Kind.FIX, None, "1.21.0", dry_run=True)
+        self.assertEqual((got.action, got.version), (Action.PUBLISH, "1.21.0"))
 
     def test_rollback_moves_the_version_forward(self):
         self.assertEqual(self.plan(Kind.ROLLBACK, "1.23.0+1").version, "1.23.0+2")

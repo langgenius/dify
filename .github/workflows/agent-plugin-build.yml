@@ -32,6 +32,9 @@ on:
       difyctl_tag:
         description: Dify release whose difyctl the plugin installs
         value: ${{ jobs.resolve.outputs.difyctl_tag }}
+      source_commit:
+        description: Commit the plugin was built from (the earlier published commit, for a rollback)
+        value: ${{ jobs.resolve.outputs.source_commit }}
       stable_head:
         description: Head of agent-plugin-stable when the run started, or empty
         value: ${{ jobs.resolve.outputs.stable_head }}
@@ -54,6 +57,7 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       difyctl_tag: ${{ steps.resolve.outputs.difyctl_tag }}
       rollback_commit: ${{ steps.resolve.outputs.rollback_commit }}
+      source_commit: ${{ steps.resolve.outputs.source_commit }}
       stable_head: ${{ steps.resolve.outputs.stable_head }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

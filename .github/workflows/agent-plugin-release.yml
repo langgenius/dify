@@ -55,16 +55,8 @@ jobs:
       STABLE_HEAD: ${{ needs.build.outputs.stable_head }}
       VERSION: ${{ needs.build.outputs.version }}
       DIFYCTL_TAG: ${{ needs.build.outputs.difyctl_tag }}
+      SOURCE_COMMIT: ${{ needs.build.outputs.source_commit }}
     steps:
-      - name: Check that main has not moved (runs by hand)
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          main_head="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)"
-          if [ "$main_head" != "$GITHUB_SHA" ]; then
-            echo "::error::main moved since this run started; start a new run"
-            exit 1
-          fi
-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: agent-plugin
@@ -85,9 +77,17 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit --quiet -m "Publish agent plugin $VERSION" \
-            -m "Dify release: ${DIFYCTL_TAG:-unchanged (rollback)}" \
-            -m "Source: $GITHUB_SHA" \
+            -m "Dify release: $DIFYCTL_TAG" \
+            -m "Source: $SOURCE_COMMIT" \
             -m "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            # Checked last, right before the push, to keep the window for a new commit on main small.
+            main_head="$(git ls-remote origin refs/heads/main | cut -f1)"
+            if [ "$main_head" != "$GITHUB_SHA" ]; then
+              echo "::error::main moved since this run started; start a new run"
+              exit 1
+            fi
+          fi
           # No force: if the branch moved since the build started, the push is rejected and nothing changes.
           git push origin "HEAD:refs/heads/$STABLE_BRANCH"
           echo "Published $VERSION to $STABLE_BRANCH" >> "$GITHUB_STEP_SUMMARY"

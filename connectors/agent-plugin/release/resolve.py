@@ -20,6 +20,7 @@ REPOSITORY = "langgenius/dify"
 STABLE_BRANCH = "agent-plugin-stable"
 MAIN_REF = "refs/heads/main"
 MANIFEST = "connectors/agent-plugin/.claude-plugin/plugin.json"
+RELEASE_FILE = "connectors/agent-plugin/scripts/difyctl_release.json"
 # The first Dify release that ships the plugin. Publishing an older release is refused.
 FIRST_PLUGIN_RELEASE = (1, 22, 0)
 RELEASE_TAG = re.compile(r"(\d+)\.(\d+)\.(\d+)")
@@ -69,7 +70,7 @@ def fmt(release, fixes=0):
     return f"{core}+{fixes}" if fixes else core
 
 
-def plan(kind, published, tag=None):
+def plan(kind, published, tag=None, dry_run=False):
     """What a run of this kind does, given the published version (or None) and a release tag."""
     if kind is Kind.CHECK:
         return Plan(Action.PUBLISH, tag, "pull request check")
@@ -79,6 +80,8 @@ def plan(kind, published, tag=None):
         return Plan(Action.PUBLISH, fmt(published.release, published.fixes + 1), "rollback")
     release = parse_tag(tag)
     if release < FIRST_PLUGIN_RELEASE:
+        if dry_run:
+            return Plan(Action.PUBLISH, tag, f"dry run: {tag} predates {fmt(FIRST_PLUGIN_RELEASE)}, so this run only builds and tests")
         action = Action.SKIP if kind is Kind.RELEASE else Action.REFUSE
         return Plan(action, None, f"{tag} is older than {fmt(FIRST_PLUGIN_RELEASE)}, the first release with the plugin")
     if published is None or release > published.release:
@@ -185,11 +188,15 @@ def main():
         published = parse_published(history[0][1]) if history else None
         tag = a.release_tag if kind is Kind.RELEASE else (None if kind is Kind.ROLLBACK else newest_release(env["GITHUB_REPOSITORY"]))
         rollback_commit = ""
+        source_commit = env["GITHUB_SHA"]
         if kind is Kind.ROLLBACK:
             rollback_commit = next((c for c, v in history if v == a.rollback_to), "")
             if not rollback_commit:
                 raise ValueError(f"{a.rollback_to} was never published on {STABLE_BRANCH}")
-        decision = plan(kind, published, tag)
+            # A rollback brings back that version's difyctl too.
+            tag = json.loads(sh("git", "show", f"{rollback_commit}:{RELEASE_FILE}"))["version"]
+            source_commit = rollback_commit
+        decision = plan(kind, published, tag, a.dry_run)
         allowed, why = may_publish(kind, {
             "repository": env["GITHUB_REPOSITORY"], "ref": env["GITHUB_REF"], "sha": env["GITHUB_SHA"],
             "action": payload.get("action"), "event_tag": (payload.get("release") or {}).get("tag_name"),
@@ -202,13 +209,14 @@ def main():
     build = decision.action is Action.PUBLISH
     write("GITHUB_OUTPUT", [f"build={str(build).lower()}", f"publish={str(build and allowed).lower()}",
                             f"version={decision.version or ''}", f"difyctl_tag={tag or ''}",
-                            f"rollback_commit={rollback_commit}", f"stable_head={stable_head or ''}"])
+                            f"rollback_commit={rollback_commit}", f"source_commit={source_commit}",
+                            f"stable_head={stable_head or ''}"])
     write("GITHUB_STEP_SUMMARY", [
         "### Agent plugin", "",
         f"- Run: {kind.value}, {decision.action.value} ({decision.reason})",
         f"- New version: {decision.version or 'none'}",
-        f"- difyctl from Dify release: {tag or 'unchanged (rollback)'}",
-        f"- Source commit: {env['GITHUB_SHA']}",
+        f"- difyctl from Dify release: {tag}",
+        f"- Source commit: {source_commit}",
         f"- Published now: {fmt(published.release, published.fixes) if published else 'nothing yet'}",
         f"- Publishes: {'yes' if build and allowed else 'no'} ({why})",
     ])

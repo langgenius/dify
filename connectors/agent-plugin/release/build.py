@@ -34,8 +34,12 @@ def parse_checksums(text, version):
     by_name = {}
     for line in text.splitlines():
         parts = line.split()
-        if len(parts) == 2:
-            by_name[parts[1].lstrip("*")] = parts[0].lower()
+        if len(parts) != 2:
+            continue
+        name, digest = parts[1].lstrip("*"), parts[0].lower()
+        if by_name.get(name, digest) != digest:
+            raise ValueError(f"the checksums file lists {name} twice with different checksums")
+        by_name[name] = digest
     hashes = {}
     for target in difyctl_setup.TARGETS:
         name = difyctl_setup.asset_name(version, target)
