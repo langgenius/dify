@@ -6022,7 +6022,7 @@ Tool provider types a workflow tool node can call; values match the node's provi
 | credential_form | [ [CredentialFormField](#credentialformfield) ] |  | No |
 | description | string |  | Yes |
 | events | [ [TriggerEventRow](#triggereventrow) ] |  | No |
-| hints | [ [Hint](#hint) ] |  | No |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
 | label | string |  | Yes |
 | parameter_form | [ [CredentialFormField](#credentialformfield) ] |  | No |
 | plugin_id | string |  | No |
