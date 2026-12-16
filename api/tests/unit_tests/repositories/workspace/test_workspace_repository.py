@@ -1034,9 +1034,9 @@ class TestWorkspaceRepositoryCases:
             join.status = TenantAccountJoinStatus.DISABLED
 
         records = seeded.list_for_account("a1")
-        assert [(row.id, row.member_status) for row in records] == [
-            ("w1", TenantAccountJoinStatus.ACTIVE),
-            ("w2", TenantAccountJoinStatus.DISABLED),
+        assert [(row.id, row.member_status, row.current) for row in records] == [
+            ("w1", TenantAccountJoinStatus.ACTIVE, True),
+            ("w2", TenantAccountJoinStatus.DISABLED, False),
         ]
         memberships = seeded.list_memberships("a1")
         assert [(row.id, row.member_status) for row in memberships] == [
@@ -1046,10 +1046,39 @@ class TestWorkspaceRepositoryCases:
         ]
         plans = Mock()
         plans.resolve_many.return_value = {"w1": "team", "w2": "sandbox"}
+        # Account-scoped context (empty active_workspace_id) marks the active current workspace.
         summaries = WorkspaceQueryService(workspaces=seeded, plans=plans).list_for_account(
-            RequestContext("request", None, "a1", "w1")
+            RequestContext("request", None, "a1", "")
         )
-        assert [(row.id, row.member_status) for row in summaries] == [
-            ("w1", TenantAccountJoinStatus.ACTIVE),
-            ("w2", TenantAccountJoinStatus.DISABLED),
+        assert [(row.id, row.member_status, row.current) for row in summaries] == [
+            ("w1", TenantAccountJoinStatus.ACTIVE, True),
+            ("w2", TenantAccountJoinStatus.DISABLED, False),
         ]
+
+        # A disabled workspace is never marked current even when TenantAccountJoin.current is True.
+        with sqlite_session_factory.begin() as session:
+            join_w1 = session.scalar(
+                select(TenantAccountJoin).where(
+                    TenantAccountJoin.tenant_id == "w1",
+                    TenantAccountJoin.account_id == "a1",
+                )
+            )
+            join_w2 = session.scalar(
+                select(TenantAccountJoin).where(
+                    TenantAccountJoin.tenant_id == "w2",
+                    TenantAccountJoin.account_id == "a1",
+                )
+            )
+            assert join_w1 is not None
+            assert join_w2 is not None
+            join_w1.status = TenantAccountJoinStatus.DISABLED
+            join_w2.status = TenantAccountJoinStatus.ACTIVE
+
+        for active_workspace_id in ("", "w1"):
+            restricted_summaries = WorkspaceQueryService(workspaces=seeded, plans=plans).list_for_account(
+                RequestContext("request", None, "a1", active_workspace_id)
+            )
+            assert [(row.id, row.member_status, row.current) for row in restricted_summaries] == [
+                ("w1", TenantAccountJoinStatus.DISABLED, False),
+                ("w2", TenantAccountJoinStatus.ACTIVE, False),
+            ]

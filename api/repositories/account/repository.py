@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import override
 from uuid import UUID
 
-from sqlalchemy import case, delete, func, literal, or_, select, update
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.file_access import DatabaseFileAccessController
@@ -104,13 +104,14 @@ class SQLAlchemyAccountRepository(
 
     @override
     def get_profile(self, account_id: str, *, workspace_id: str | None = None) -> AccountProfile | None:
-        """Scope profile, membership existence, and optional workspace seat status to one read.
+        """Scope profile, membership existence, and optional current workspace metadata to one read.
 
         Preconditions: ``account_id`` identifies the target Account; ``workspace_id`` is either
         ``None`` (account-only profile) or the resolved current workspace ID.
         Postconditions: archived tenants count toward ``has_owned_tenant`` / ``has_tenant``, while
-        ``current_workspace_member_status`` reflects ``TenantAccountJoin.status`` for the specified
-        normal workspace (or ``None`` if omitted or unmatched). No Billing lookup or state mutation occurs.
+        ``current_workspace_id``, ``current_workspace_name``, and ``current_workspace_member_status``
+        reflect the specified normal workspace (or ``None`` if omitted or unmatched). No Billing lookup
+        or state mutation occurs.
         """
         memberships = (
             select(TenantAccountJoin.id)
@@ -118,35 +119,60 @@ class SQLAlchemyAccountRepository(
             .where(TenantAccountJoin.account_id == Account.id)
             .correlate(Account)
         )
-        current_workspace_status = (
-            select(TenantAccountJoin.status)
-            .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
-            .where(
-                TenantAccountJoin.account_id == Account.id,
-                TenantAccountJoin.tenant_id == workspace_id,
-                Tenant.status == TenantStatus.NORMAL,
-            )
-            .correlate(Account)
-            .scalar_subquery()
-            if workspace_id is not None
-            else literal(None)
-        )
         with self._session_factory() as session:
-            row = session.execute(
-                select(
-                    Account,
-                    memberships.where(TenantAccountJoin.role == TenantAccountRole.OWNER).exists(),
-                    memberships.exists(),
-                    current_workspace_status,
-                ).where(Account.id == account_id)
-            ).one_or_none()
-            if row is None:
-                return None
-            account, has_owned_tenant, has_tenant, member_status = row._tuple()
+            if workspace_id is not None:
+                current_workspace = (
+                    select(
+                        TenantAccountJoin.account_id.label("account_id"),
+                        Tenant.id.label("workspace_id"),
+                        Tenant.name.label("workspace_name"),
+                        TenantAccountJoin.status.label("member_status"),
+                    )
+                    .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
+                    .where(
+                        TenantAccountJoin.account_id == account_id,
+                        TenantAccountJoin.tenant_id == workspace_id,
+                        Tenant.status == TenantStatus.NORMAL,
+                    )
+                    .subquery()
+                )
+                row = session.execute(
+                    select(
+                        Account,
+                        memberships.where(TenantAccountJoin.role == TenantAccountRole.OWNER).exists(),
+                        memberships.exists(),
+                        current_workspace.c.workspace_id,
+                        current_workspace.c.workspace_name,
+                        current_workspace.c.member_status,
+                    )
+                    .outerjoin(current_workspace, current_workspace.c.account_id == Account.id)
+                    .where(Account.id == account_id)
+                ).one_or_none()
+                if row is None:
+                    return None
+                account, has_owned_tenant, has_tenant, resolved_workspace_id, workspace_name, member_status = (
+                    row._tuple()
+                )
+            else:
+                account_row = session.execute(
+                    select(
+                        Account,
+                        memberships.where(TenantAccountJoin.role == TenantAccountRole.OWNER).exists(),
+                        memberships.exists(),
+                    ).where(Account.id == account_id)
+                ).one_or_none()
+                if account_row is None:
+                    return None
+                account, has_owned_tenant, has_tenant = account_row._tuple()
+                resolved_workspace_id = None
+                workspace_name = None
+                member_status = None
             return AccountProfile.from_account(
                 self._to_snapshot(account),
                 has_owned_tenant=has_owned_tenant,
                 has_tenant=has_tenant,
+                current_workspace_id=resolved_workspace_id,
+                current_workspace_name=workspace_name,
                 current_workspace_member_status=(
                     TenantAccountJoinStatus(member_status) if member_status is not None else None
                 ),
@@ -175,7 +201,8 @@ class SQLAlchemyAccountRepository(
         Preconditions: ``account_id`` is a verified session subject and ``now`` is a naive UTC timestamp.
         Postconditions: an existing current normal membership is preserved even when its seat is disabled
         so Console can expose the disabled status without logging out the account. When no current normal
-        membership exists, fallback prefers an active seat before falling back to a disabled seat.
+        membership exists, fallback prefers an active seat (persisting ``current`` and ``last_opened_at``)
+        and only binds a disabled seat in memory without marking it ``current`` or updating ``last_opened_at``.
         """
         with self._session_factory(expire_on_commit=False) as session:
             account = session.get(Account, account_id)
@@ -189,6 +216,7 @@ class SQLAlchemyAccountRepository(
                     TenantAccountJoin.current.is_(True),
                     Tenant.status == TenantStatus.NORMAL,
                 )
+                .order_by(TenantAccountJoin.id.asc())
                 .limit(1)
             )
             if membership is None:
@@ -213,8 +241,9 @@ class SQLAlchemyAccountRepository(
                 if membership is None:
                     session.commit()
                     return None
-                membership.current = True
-                membership.last_opened_at = now
+                if membership.status == TenantAccountJoinStatus.ACTIVE:
+                    membership.current = True
+                    membership.last_opened_at = now
                 session.commit()
             account.set_tenant_id_with_session(membership.tenant_id, session=session)
             return account
