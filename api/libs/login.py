@@ -207,7 +207,7 @@ def login_required_allowing_disabled_member[T, **P, R](
 ) -> Callable[Concatenate[T, P], R | Response]:
     """Require authentication and CSRF while admitting a disabled seat in the current workspace.
 
-    Preconditions: reserved for bootstrap and workspace-switching endpoints (such as
+    Preconditions: reserved for bootstrap and account-scoped endpoints (such as
     ``GET /account/profile``, ``GET /workspaces``, and ``POST /workspaces/switch``).
     Postconditions: preserves normal 401 and CSRF enforcement without rejecting a disabled seat.
     """

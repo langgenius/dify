@@ -149,6 +149,7 @@ class WorkspaceRecord(NamedTuple):
     created_at: datetime
     last_opened_at: datetime | None
     member_status: TenantAccountJoinStatus = TenantAccountJoinStatus.ACTIVE
+    current: bool = False
 
 
 class WorkspaceSummary(NamedTuple):

@@ -280,7 +280,7 @@ class WorkspaceActivationApi(Resource):
 @console_ns.route("/workspaces")
 class TenantListApi(Resource):
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[TenantListResponse.__name__])
-    @console_account_admission(allow_disabled_workspace_member=True)
+    @console_account_admission(require_active_workspace=False)
     def get(self, request_context: RequestContext):
         workspaces = application_services().workspaces.queries.list_for_account(request_context)
         return dump_response(TenantListResponse, {"workspaces": workspaces}), HTTPStatus.OK
@@ -315,10 +315,10 @@ class CurrentWorkspaceSummaryApi(Resource):
 
 @console_ns.route("/workspaces/switch")
 class SwitchWorkspaceApi(Resource):
-    @error_responses(AccountNotLinkTenantError)
+    @error_responses(AccountNotLinkTenantError, WorkspaceMemberDisabledHttpError)
     @console_ns.expect(console_ns.models[SwitchWorkspacePayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SwitchWorkspaceResponse.__name__])
-    @console_account_admission(allow_disabled_workspace_member=True)
+    @console_account_admission(require_active_workspace=False)
     def post(self, context: RequestContext):
         args = SwitchWorkspacePayload.model_validate(console_ns.payload or {})
         try:

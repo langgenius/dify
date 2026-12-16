@@ -4,6 +4,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from typing import Protocol
 
 from enums import CloudPlan
+from enums.account import TenantAccountJoinStatus
 from machinery.context import RequestContext
 from services.errors.file import UnsupportedFileTypeError
 from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError
@@ -203,6 +204,7 @@ class WorkspaceQueryService:
         self._plans = plans
 
     def list_for_account(self, context: RequestContext) -> tuple[WorkspaceSummary, ...]:
+        """List normal workspaces for the account, marking only an active current workspace as ``current``."""
         records = tuple(self._workspaces.list_for_account(context.account_id))
 
         # The repository closes its read Session before plan resolution
@@ -217,7 +219,10 @@ class WorkspaceQueryService:
                 status=record.status,
                 created_at=record.created_at,
                 last_opened_at=record.last_opened_at,
-                current=record.id == context.active_workspace_id,
+                current=(
+                    (record.id == context.active_workspace_id if context.active_workspace_id else record.current)
+                    and record.member_status == TenantAccountJoinStatus.ACTIVE
+                ),
                 member_status=record.member_status,
             )
             for record in records

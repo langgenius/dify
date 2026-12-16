@@ -292,6 +292,13 @@ class TestWorkspaceCases:
         return services
 
     @staticmethod
+    def test_workspace_list_and_switch_declare_account_only_admission() -> None:
+        from extensions.ext_login import ACCOUNT_ONLY_ADMISSION_ATTR
+
+        assert getattr(controller.TenantListApi.get, ACCOUNT_ONLY_ADMISSION_ATTR, False) is True
+        assert getattr(controller.SwitchWorkspaceApi.post, ACCOUNT_ONLY_ADMISSION_ATTR, False) is True
+
+    @staticmethod
     def test_workspace_list_serialization(workspaces: WorkspaceMocks) -> None:
         workspaces.queries.list_for_account.return_value = (
             WorkspaceSummary("workspace-1", "Test", "team", "normal", NOW, None, True, TenantAccountJoinStatus.ACTIVE),

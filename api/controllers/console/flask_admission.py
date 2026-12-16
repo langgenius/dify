@@ -122,11 +122,13 @@ def console_account_admission[T, **P, R](
     """Declare Console account admission and inject a stable RequestContext.
 
     Checks run in a fixed order: setup, login/CSRF (and active workspace seat unless
-    ``allow_disabled_workspace_member=True``), optional account initialization, edition,
-    license, feature and billing/rate-limit checks, role/RBAC checks, then context construction.
+    ``allow_disabled_workspace_member=True`` or ``require_active_workspace=False``), optional
+    account initialization, edition, license, feature and billing/rate-limit checks, role/RBAC
+    checks, then context construction.
 
-    With ``require_active_workspace=False`` an account without a current workspace is admitted
-    with an empty ``active_workspace_id``; role and RBAC checks cannot be combined with it.
+    With ``require_active_workspace=False`` an account without a current workspace (or with a
+    disabled seat in its current workspace) is admitted via the account-only loader with an empty
+    ``active_workspace_id``; role and RBAC checks cannot be combined with it.
     """
     if not require_active_workspace and (allowed_roles is not None or rbac_checks is not None):
         raise ValueError("Workspace role checks require an active workspace.")
@@ -185,7 +187,7 @@ def console_account_admission[T, **P, R](
             admitted = enforce_edition(admitted)
         if require_initialized and require_active_workspace:
             admitted = account_initialization_required(admitted)
-        if allow_disabled_workspace_member:
+        if allow_disabled_workspace_member or not require_active_workspace:
             admitted = login_required_allowing_disabled_member(admitted)
         else:
             admitted = login_required(admitted)
