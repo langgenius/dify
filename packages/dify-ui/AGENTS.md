@@ -53,5 +53,5 @@ metadata when an export is added or removed; run the docs tests and production b
 [Styling]: ../dify-ui-docs/content/guides/styling/index.mdx
 [Testing and development]: ../dify-ui-docs/content/contributing/testing/index.mdx
 [documentation content]: ../dify-ui-docs/content
-[package index]: README.md
 [documentation site AGENTS.md]: ../dify-ui-docs/AGENTS.md
+[package index]: README.md
