@@ -12,7 +12,7 @@ from httpx import HTTPStatusError, Request, Response
 from pydantic import BaseModel, ConfigDict, RootModel
 
 from core.mcp.error import MCPAuthError, MCPConnectionError
-from core.mcp.session.base_session import BaseSession, RequestResponder
+from core.mcp.session.base_session import BaseSession, RequestHTTPStatusError, RequestResponder
 from core.mcp.types import (
     CancelledNotification,
     ClientNotification,
@@ -85,8 +85,8 @@ class MockSession(BaseSession[MockRequest, MockNotification, MockResult, Receive
         self.handled_incoming.append(req)
 
 
-ReadStream = queue.Queue[SessionMessage | Exception]
-WriteStream = queue.Queue[SessionMessage]
+ReadStream = queue.Queue[SessionMessage | Exception | None]
+WriteStream = queue.Queue[SessionMessage | None]
 Streams = tuple[ReadStream, WriteStream]
 
 
@@ -642,3 +642,143 @@ def test_send_request_session_timeout_retry_6(streams: Streams) -> None:
     with patch.object(session, "check_receiver_status", side_effect=[None, RuntimeError("timeout_broken")]):
         with pytest.raises(RuntimeError, match="timeout_broken"):
             session.send_request(request, MockResult)
+
+
+@pytest.mark.timeout(5)
+def test_send_request_unblocks_when_receive_loop_closes(streams: Streams) -> None:
+    read_stream, write_stream = streams
+    session = MockSession(
+        read_stream, write_stream, ReceiveRequest, ReceiveNotification, read_timeout_seconds=timedelta(seconds=5)
+    )
+    request = MockRequest(method="test", params=MockRequestParams(name="world"))
+
+    import threading
+
+    def close_reader() -> None:
+        write_stream.get(timeout=2)
+        read_stream.put(None)
+
+    t = threading.Thread(target=close_reader, daemon=True)
+    t.start()
+
+    start = time.monotonic()
+    with session:
+        with pytest.raises(MCPConnectionError) as exc:
+            session.send_request(request, MockResult)
+    elapsed = time.monotonic() - start
+    t.join(timeout=1)
+
+    assert elapsed < 1.0
+    assert exc.value.args[0].message == "No response received"
+
+
+@pytest.mark.timeout(5)
+def test_send_request_unblocks_on_receive_loop_exception(streams: Streams) -> None:
+    read_stream, write_stream = streams
+    session = MockSession(
+        read_stream, write_stream, ReceiveRequest, ReceiveNotification, read_timeout_seconds=timedelta(seconds=5)
+    )
+    request = MockRequest(method="test", params=MockRequestParams(name="world"))
+
+    def fail_incoming(_item: object) -> None:
+        raise ValueError("stream failure")
+
+    session._handle_incoming = fail_incoming  # type: ignore[method-assign]
+
+    import threading
+
+    def send_error_event() -> None:
+        write_stream.get(timeout=2)
+        read_stream.put(RuntimeError("stream failure"))
+
+    t = threading.Thread(target=send_error_event, daemon=True)
+    t.start()
+
+    start = time.monotonic()
+    with pytest.raises(ValueError, match="stream failure"):
+        with session:
+            session.send_request(request, MockResult)
+    elapsed = time.monotonic() - start
+    t.join(timeout=1)
+
+    assert elapsed < 1.0
+
+
+@pytest.mark.timeout(5)
+def test_send_request_raises_immediately_when_receiver_closed(streams: Streams) -> None:
+    read_stream, write_stream = streams
+    session = MockSession(
+        read_stream, write_stream, ReceiveRequest, ReceiveNotification, read_timeout_seconds=timedelta(seconds=5)
+    )
+    request = MockRequest(method="test", params=MockRequestParams(name="world"))
+
+    with session:
+        read_stream.put(None)
+        assert session._receiver_future is not None
+        session._receiver_future.result(timeout=2)
+
+        start = time.monotonic()
+        with pytest.raises(MCPConnectionError) as exc:
+            session.send_request(request, MockResult)
+        elapsed = time.monotonic() - start
+
+    assert elapsed < 1.0
+    assert exc.value.args[0].message == "No response received"
+
+
+@pytest.mark.timeout(5)
+def test_send_request_empty_timeout_exits_when_receiver_stops(streams: Streams) -> None:
+    read_stream, write_stream = streams
+    session = MockSession(
+        read_stream, write_stream, ReceiveRequest, ReceiveNotification, read_timeout_seconds=timedelta(seconds=0.05)
+    )
+    request = MockRequest(method="test", params=MockRequestParams(name="world"))
+
+    with session:
+        calls = {"n": 0}
+
+        def mark_closed() -> None:
+            calls["n"] += 1
+            if calls["n"] >= 2:
+                session._receive_loop_closed = True
+
+        with patch.object(session, "check_receiver_status", mark_closed):
+            with pytest.raises(MCPConnectionError) as exc:
+                session.send_request(request, MockResult)
+
+    assert exc.value.args[0].message == "No response received"
+
+
+@pytest.mark.timeout(5)
+def test_receive_loop_targeted_http_status_error_routing(streams: Streams) -> None:
+    read_stream, write_stream = streams
+    session = MockSession(read_stream, write_stream, ReceiveRequest, ReceiveNotification)
+
+    with session:
+        session._request_id = 2
+        stream_0: queue.Queue = queue.Queue()
+        stream_1: queue.Queue = queue.Queue()
+        session._response_streams[0] = stream_0
+        session._response_streams[1] = stream_1
+
+        response_401 = Response(status_code=401, request=Request("POST", "http://test"))
+        err_401 = RequestHTTPStatusError(
+            HTTPStatusError("Unauthorized", request=response_401.request, response=response_401),
+            request_id=0,
+        )
+        read_stream.put(err_401)
+
+        response_503 = Response(status_code=503, request=Request("POST", "http://test"))
+        err_503 = RequestHTTPStatusError(
+            HTTPStatusError("Service Unavailable", request=response_503.request, response=response_503),
+            request_id=0,
+        )
+        read_stream.put(err_503)
+
+        got_first = stream_0.get(timeout=2)
+        got_second = stream_0.get(timeout=2)
+        assert got_first is err_401
+        assert isinstance(got_second, JSONRPCError)
+        assert got_second.id == 0
+        assert got_second.error.code == 503
+        assert stream_1.empty()
