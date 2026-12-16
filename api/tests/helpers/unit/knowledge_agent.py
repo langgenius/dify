@@ -100,7 +100,7 @@ from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
 from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
 from services.knowledge_fs.tidy.application import TidyService
-from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingPage, TidySummary
+from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingPage, TidySettings, TidySummary
 from services.oauth_device_contracts import OAuthDeviceTokenWrite
 from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
 from tests.helpers.unit.knowledge_fs_console import RecordingRemote
@@ -304,6 +304,7 @@ class _FacadeAnswers(TypedDict, total=False):
     get_document_outline: DocumentOutline
     list_document_chunks: DocumentChunkPage
     open_knowledge_fs_node: JsonValue
+    get_tidy_settings: TidySettings
     get_tidy_summary: TidySummary
     list_tidy_findings: TidyFindingPage
 
@@ -483,6 +484,16 @@ class FakeKnowledgeTidy(TidyService):
             control_space_id=control_space_id,
         )
         return self._facade.answers["get_tidy_summary"]
+
+    @override
+    def get_settings(self, *, context: RequestContext, control_space_id: str) -> TidySettings:
+        self._facade._record(
+            "get_tidy_settings",
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            control_space_id=control_space_id,
+        )
+        return self._facade.answers["get_tidy_settings"]
 
     @override
     def list_findings(

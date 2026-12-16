@@ -23,7 +23,7 @@
       "path": {
         "description": "Folder to list (default /knowledge).",
         "maxLength": 4096,
-        "pattern": "^/(?:sources|knowledge|evidence)(?:/[^/\\s]+)*$",
+        "pattern": "^/knowledge(?:/[^/\\s]+)*$",
         "type": "string"
       }
     },
@@ -100,7 +100,7 @@
       "path": {
         "description": "Limit to a path from browse (default /knowledge).",
         "maxLength": 4096,
-        "pattern": "^/(?:sources|knowledge|evidence)(?:/[^/\\s]+)*$",
+        "pattern": "^/knowledge(?:/[^/\\s]+)*$",
         "type": "string"
       },
       "pattern": {
@@ -263,7 +263,7 @@
       "path": {
         "description": "File path from browse.",
         "maxLength": 4096,
-        "pattern": "^/(?:sources|knowledge|evidence)(?:/[^/\\s]+)+$",
+        "pattern": "^/knowledge(?:/[^/\\s]+)+$",
         "type": "string"
       }
     },

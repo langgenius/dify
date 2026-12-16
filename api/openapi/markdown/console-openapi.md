@@ -9684,14 +9684,15 @@ match. Invalid IDs fail before the service and do not start a task.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /features
-**Get workspace features and availability of Console EndUser entry points**
+**Get workspace features and Console-only limits and settings**
 
 Get feature availability and limits for the current workspace
 Preconditions: an admitted Console account has an active workspace, and
 trusted deployment configuration supplies the EndUser feature flags.
 Postconditions: preserve workspace features and report the independent
-workflow tool configuration and Web App Account login gates. Issue no
-credentials and change no state. Feature-query failures propagate unchanged.
+workflow tool configuration and Web App Account login gates and the text
+limit enforced by Workflow Agent. Issue no credentials and change no state.
+Feature-query failures propagate unchanged.
 
 #### Responses
 
@@ -27563,6 +27564,7 @@ Expose Console feature entry points only after account admission.
 | trigger_event | [Quota](#quota) |  | Yes |
 | webapp_account_login_enabled | boolean | Whether Account login is enabled for Web Apps and the personal Web App portal. | Yes |
 | webapp_copyright_enabled | boolean |  | Yes |
+| workflow_agent_text_variable_character_limit | integer | Maximum characters retained from each text variable referenced in a Workflow Agent task. | Yes |
 | workflow_collaboration_enabled | boolean |  | Yes |
 | workflow_collaboration_upgrade_available | boolean |  | Yes |
 | workflow_max_tree_depth | integer | Maximum nodes per workflow branch on Cloud; null uses the Web deployment limit. | Yes |
