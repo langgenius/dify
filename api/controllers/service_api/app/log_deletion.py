@@ -117,7 +117,10 @@ class ServiceWorkflowLogDeletionRequest(BaseModel):
 
 
 class ServiceAgentLogDeletionRequest(BaseModel):
-    """Strict no-default filter payload for New Agent webapp log deletion."""
+    """Filter this Agent's non-debug conversations across all sources.
+
+    Include conversations from users in either list. Pass [] for both lists to include all users.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -125,11 +128,11 @@ class ServiceAgentLogDeletionRequest(BaseModel):
     end: AwareDatetime = Field(..., description="Inclusive UTC ISO-8601 end timestamp.")
     end_user_session_ids: list[str] = Field(
         ...,
-        description="Explicit external end-user session IDs (pass [] for unrestricted).",
+        description="External end-user session IDs. For Service API conversations, use the values supplied as 'user'.",
     )
     account_ids: list[UUID] = Field(
         ...,
-        description="Explicit workspace account UUIDs (pass [] for unrestricted).",
+        description="Workspace account UUIDs for conversations started by members, including those in Explore.",
     )
 
 
@@ -665,8 +668,13 @@ class ServiceWorkflowLogDeletionCancelApi(Resource):
 
 
 # ---------------------------------------------------------------------------
-# New Agent Log Deletions (Agent-owned webapp conversations only)
+# New Agent Log Deletions
 # ---------------------------------------------------------------------------
+
+_AGENT_LOG_SCOPE = (
+    "This includes the Agent's own live conversations from the Web App, Service API, and Explore. "
+    "Studio debug sessions and runs of workflows that call this Agent are excluded."
+)
 
 
 @service_api_ns.route("/agent-log-deletions/preview")
@@ -675,7 +683,7 @@ class ServiceAgentLogDeletionPreviewApi(Resource):
     @service_api_ns.doc("preview_agent_log_deletions")
     @service_api_ns.doc(
         summary="Preview Agent Log Deletion",
-        description="Count eligible live Agent-owned webapp conversations and messages (excludes host workflow runs).",
+        description=f"Count matching conversations and messages. {_AGENT_LOG_SCOPE}",
         tags=["Log Deletions"],
     )
     @service_api_ns.expect(service_api_ns.models[ServiceAgentLogDeletionRequest.__name__])
@@ -697,7 +705,10 @@ class ServiceAgentLogDeletionListApi(Resource):
     @service_api_ns.doc("create_agent_log_deletion")
     @service_api_ns.doc(
         summary="Create Agent Log Deletion Task",
-        description=f"Submit an asynchronous task to delete live Agent web app logs.\n\n{_FILE_CLEANUP_NOTICE}",
+        description=(
+            f"Schedule deletion of matching conversations and their messages. {_AGENT_LOG_SCOPE}\n\n"
+            f"{_FILE_CLEANUP_NOTICE}"
+        ),
         tags=["Log Deletions"],
     )
     @service_api_ns.expect(service_api_ns.models[ServiceAgentLogDeletionRequest.__name__])

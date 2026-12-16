@@ -1155,7 +1155,11 @@ def test_post_commit_storage_failure_keeps_discoverable_blob(
     with sqlite_session_factory() as reader:
         assert reader.get(UploadFile, upload.id) is None
     assert blobs == {upload.key}
-    assert upload.key in caplog.text
+    [failure] = [record for record in caplog.records if "left an orphaned blob" in record.getMessage()]
+    assert (
+        failure.getMessage() == f"Committed upload deletion left an orphaned blob, file_id={upload.id} key={upload.key}"
+    )
+    assert "task_id" not in vars(failure)
 
 
 def test_mixed_case_preview_survives_reclamation(sqlite_session_factory: sessionmaker[Session]) -> None:

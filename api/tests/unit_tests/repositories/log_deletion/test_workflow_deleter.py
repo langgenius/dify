@@ -982,7 +982,7 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
 
 
 def test_workflow_deletion_handles_post_commit_cleanup_errors_and_protects_blobs_on_lease_loss_or_cancel(
-    sqlite_session_factory: sessionmaker[Session],
+    sqlite_session_factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
 ) -> None:
     t0 = datetime(2026, 5, 10, 12, 0, 0)
     blob_store = _InMemoryBlobStore()
@@ -1072,6 +1072,12 @@ def test_workflow_deletion_handles_post_commit_cleanup_errors_and_protects_blobs
     assert completed.status is LogDeletionStatus.COMPLETED
     assert completed.attempt == 1
     assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (2, 2, 0)
+    [failure] = [
+        record for record in caplog.records if "Failed to delete log-deletion storage object" in record.getMessage()
+    ]
+    assert f"tenant={_TENANT_ID} task={task.task_id} key={pause_key_1}" in failure.getMessage()
+    assert vars(failure)["tenant_id"] == _TENANT_ID
+    assert vars(failure)["task_id"] == task.task_id
     assert pause_key_2 in blob_store.deleted
     assert "upload_files/post-commit-reclaim.txt" in blob_store.deleted
     assert collector.collected == [(_TENANT_ID, (ws_id,))]

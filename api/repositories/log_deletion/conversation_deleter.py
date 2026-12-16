@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, override
 
-from sqlalchemy import and_, delete, exists, func, or_, select, update
+from sqlalchemy import String, and_, delete, exists, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -23,9 +23,9 @@ from domain.log_deletion import (
     LogDeletionFilters,
     ensure_naive_utc_datetime,
 )
-from graphon.file import FileTransferMethod
+from graphon.file import FileTransferMethod, FileType
 from models.agent import AgentDebugConversation
-from models.enums import ConversationFromSource, MessageStatus
+from models.enums import ConversationFromSource, MessageFileBelongsTo, MessageStatus
 from models.execution_extra_content import ExecutionExtraContent
 from models.external_agent import ExternalAgentContextSlot
 from models.human_input import (
@@ -274,9 +274,9 @@ def delete_conversations_batch_in_session(
         )
 
     # 1. Lock target live conversations in deterministic ID order.
-    existing_conversation_ids = list(
-        session.scalars(
-            select(Conversation.id)
+    conversation_modes = dict(
+        session.execute(
+            select(Conversation.id, Conversation.mode)
             .where(
                 Conversation.app_id == app_id,
                 Conversation.is_deleted.is_(False),
@@ -286,7 +286,10 @@ def delete_conversations_batch_in_session(
             .with_for_update()
             .execution_options(populate_existing=True)
         )
+        .tuples()
+        .all()
     )
+    existing_conversation_ids = list(conversation_modes)
     if not existing_conversation_ids:
         return ConversationBatchCleanupResult(
             deleted_conversations=0,
@@ -469,15 +472,36 @@ def delete_conversations_batch_in_session(
             )
         )
 
-    # The originating conversation identifies candidates. Other owners can refer to them by URL or in JSON.
-    candidate_tool_file_ids = tuple(
-        session.scalars(
-            select(ToolFile.id).where(
+    conversation_files = select(ToolFile.id).where(
+        ToolFile.tenant_id == tenant_id,
+        ToolFile.conversation_id.in_(deletable_conversation_ids),
+    )
+    # BaseAppRunner saves model images without a conversation ID. Match its exact attachment
+    # format so that tool outputs linking to existing files do not establish ownership.
+    model_message_ids = [
+        msg_id
+        for cid in deletable_conversation_ids
+        if conversation_modes[cid] in (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION)
+        for msg_id in message_ids_by_conv[cid]
+    ]
+    if model_message_ids:
+        model_images = (
+            select(ToolFile.id)
+            .join(MessageFile, MessageFile.upload_file_id == ToolFile.id)
+            .where(
+                MessageFile.message_id.in_(model_message_ids),
+                MessageFile.belongs_to == MessageFileBelongsTo.ASSISTANT,
+                MessageFile.transfer_method == FileTransferMethod.TOOL_FILE,
+                MessageFile.type == FileType.IMAGE,
+                MessageFile.url == "/files/tools/" + ToolFile.id.cast(String),
                 ToolFile.tenant_id == tenant_id,
-                ToolFile.conversation_id.in_(deletable_conversation_ids),
+                ToolFile.user_id == MessageFile.created_by,
+                ToolFile.conversation_id.is_(None),
             )
         )
-    )
+        candidate_tool_file_ids = tuple(session.scalars(conversation_files.union(model_images)))
+    else:
+        candidate_tool_file_ids = tuple(session.scalars(conversation_files))
 
     # 6. Detach application-level annotations (preserve rows, clear conversation/message FKs).
     annotation_filter: ColumnElement[bool] = MessageAnnotation.conversation_id.in_(deletable_conversation_ids)

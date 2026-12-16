@@ -146,6 +146,14 @@ Dify SHOULD reclaim uploads and tool files from deleted logs. It SHALL keep file
 - **WHEN** cleanup removes the matching conversation and its file links
 - **THEN** the shared file stays available to its other users
 
+#### Scenario: Reclaim images generated in a model reply
+
+- **GIVEN** a model reply in a chat, legacy agent chat, or completion app contains two generated images
+- **AND** another conversation uses one of those images as an attachment
+- **WHEN** cleanup deletes the original conversation
+- **THEN** the image used only by the deleted conversation is eligible for reclamation
+- **AND** the other image remains available in the retained conversation
+
 #### Scenario: Reuse an upload in two finished runs
 
 - **GIVEN** two runs of the same application used the same uploaded PDF and both have finished

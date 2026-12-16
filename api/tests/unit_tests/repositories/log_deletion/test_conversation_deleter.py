@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from time import monotonic
 from uuid import uuid4
 
 import pytest
@@ -1126,6 +1127,95 @@ def test_conversation_deletion_checks_form_ownership_after_run_removal(
         assert (session.get(HumanInputForm, form_id) is not None) == shared
 
 
+@pytest.mark.parametrize(
+    ("mode", "model_output"),
+    [
+        (AppMode.CHAT, True),
+        (AppMode.AGENT_CHAT, True),
+        (AppMode.COMPLETION, True),
+        (AppMode.ADVANCED_CHAT, False),
+        (AppMode.AGENT, False),
+    ],
+)
+# spec: app-log-deletion/reclaim-images-generated-in-a-model-reply
+# spec: app-log-deletion/keep-a-file-used-elsewhere
+def test_conversation_deletion_reclaims_only_exclusive_model_images(
+    sqlite_session_factory: sessionmaker[Session], mode: AppMode, model_output: bool
+) -> None:
+    """Model images lack a conversation ID. Only owned outputs may reach the post-commit reference check."""
+    start = datetime(2026, 5, 10)
+    blobs = _InMemoryBlobStore()
+    with sqlite_session_factory.begin() as session:
+        _seed_app(session, mode=mode)
+        user = _seed_end_user(session, session_id="visitor")
+        origin = _seed_conversation(session, mode=mode, created_at=start, from_end_user_id=user.id)
+        reply = _seed_message(session, conversation_id=origin.id, created_at=start, from_end_user_id=user.id)
+        survivor = _seed_conversation(session, mode=mode, created_at=start, from_end_user_id=user.id)
+        retained = _seed_message(session, conversation_id=survivor.id, created_at=start, from_end_user_id=user.id)
+
+        def attach(message: Message, image: ToolFile, owner: MessageFileBelongsTo) -> MessageFile:
+            """Stage an attachment in the format used by the multimodal model runner."""
+            attachment = MessageFile(
+                message_id=message.id,
+                type=FileType.IMAGE,
+                transfer_method=FileTransferMethod.TOOL_FILE,
+                belongs_to=owner,
+                upload_file_id=image.id,
+                url=f"/files/tools/{image.id}",
+                created_by_role=CreatorUserRole.END_USER,
+                created_by=user.id,
+            )
+            session.add(attachment)
+            return attachment
+
+        images = [
+            ToolFile(
+                tenant_id=_TENANT_ID,
+                user_id=user.id,
+                conversation_id=None,
+                file_key=f"tools/{name}.png",
+                mimetype="image/png",
+            )
+            for name in ("exclusive", "shared", "input", "other-conversation", "other-user", "other-tenant", "tool")
+        ]
+        exclusive, shared, user_input, other_conversation, other_user, other_tenant, tool = images
+        other_conversation.conversation_id = survivor.id
+        other_user.user_id = str(uuid4())
+        other_tenant.tenant_id = _OTHER_TENANT_ID
+        session.add_all(images)
+        blobs.blobs.update(image.file_key for image in images)
+        for image in (exclusive, shared, other_conversation, other_user, other_tenant):
+            attach(reply, image, MessageFileBelongsTo.ASSISTANT)
+        attach(reply, user_input, MessageFileBelongsTo.USER)
+        attach(reply, tool, MessageFileBelongsTo.ASSISTANT).url = f"/files/tools/{tool.id}.png"
+        attach(retained, shared, MessageFileBelongsTo.USER)
+        session.flush()
+
+        result = delete_conversations_batch_in_session(
+            session, tenant_id=_TENANT_ID, app_id=_APP_ID, conversation_ids=[origin.id], upper_bound=start
+        )
+        assert result.deleted_conversations == 1
+        assert not result.candidate_upload_file_ids
+        assert not blobs.deleted
+        if not model_output:
+            assert not result.candidate_tool_file_ids
+            return
+        assert set(result.candidate_tool_file_ids) == {exclusive.id, shared.id}
+
+    reclaim = build_log_deletion_file_cleanup(session_factory=sqlite_session_factory, delete_blob=blobs.delete)
+    reclaim(
+        tenant_id=_TENANT_ID,
+        task_id=str(uuid4()),
+        upload_file_ids=result.candidate_upload_file_ids,
+        tool_file_ids=result.candidate_tool_file_ids,
+        deadline=monotonic() + 45,
+    )
+    with sqlite_session_factory() as session:
+        assert set(session.scalars(select(ToolFile.id))) == {image.id for image in images if image is not exclusive}
+        assert session.scalars(select(MessageFile.upload_file_id)).all() == [shared.id]
+    assert blobs.deleted == [exclusive.file_key]
+
+
 # spec: app-log-deletion/keep-a-file-used-elsewhere
 def test_conversation_deletion_preserves_tool_files_reused_without_a_direct_message_file_id(
     sqlite_session_factory: sessionmaker[Session],
@@ -1548,7 +1638,7 @@ def test_conversation_deletion_skips_active_executions_and_filters_by_identity_a
 # spec: app-log-deletion/a-future-end-time-does-not-extend-a-running-task
 # spec: app-log-deletion/file-cleanup-fails-after-log-deletion
 def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob_error(
-    sqlite_session_factory: sessionmaker[Session],
+    sqlite_session_factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
 ) -> None:
     t0 = datetime(2026, 5, 12, 12, 0, 0)
     blob_store = _InMemoryBlobStore()
@@ -1636,6 +1726,12 @@ def test_conversation_deletion_tied_timestamps_cutoff_cancel_lease_loss_and_blob
     assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (5, 5, 0)
     assert not blob_store.fail_once_keys
     assert blob_store.blobs == {"tools/tied-0.txt"}
+    [failure] = [record for record in caplog.records if "left an orphaned blob" in record.getMessage()]
+    assert f"tenant={_TENANT_ID} task={task.task_id}" in failure.getMessage()
+    assert "file_id=" in failure.getMessage()
+    assert "key=tools/tied-0.txt" in failure.getMessage()
+    assert vars(failure)["tenant_id"] == _TENANT_ID
+    assert vars(failure)["task_id"] == task.task_id
     with sqlite_session_factory() as session:
         for cid in tied_ids:
             assert session.get(Conversation, cid) is None
