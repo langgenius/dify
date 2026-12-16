@@ -13,10 +13,11 @@ import { seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
 import { setupFakeApi } from '@/test/fake-api'
-import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
 import { createTestQueryClient } from '@/test/query-client'
 import { AppACLPermission } from '@/utils/permission'
 import AccessPoint from '..'
+import { EnvironmentWebAppCard } from '../deployed-environment-access-points/environment-web-app-card'
 import { seedAccessPointQueries } from './access-point-query-fixtures'
 
 const builtInName = 'workflow.nodes.common.memories.builtIn'
@@ -146,3 +147,52 @@ it.each(['CLOUD', 'COMMUNITY'] as const)(
     ).not.toHaveBeenCalled()
   },
 )
+
+it('rules out access control for trigger-only Web Apps without treating suspension as unavailability', async () => {
+  const queryClient = createTestQueryClient()
+  seedSystemFeatures(queryClient, { webapp_auth: { enabled: true } })
+  seedAccessPointQueries(queryClient, TEST_APP_ID, ['staging'])
+  queryClient.setQueryData(
+    consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: TEST_APP_ID } } }),
+    createAppDetailFixture({ id: TEST_APP_ID, mode: 'workflow', site: createAppSiteFixture() }),
+  )
+  const card = (servesTriggers: boolean) => (
+    <QueryClientTestProvider queryClient={queryClient}>
+      <EnvironmentWebAppCard
+        appId={TEST_APP_ID}
+        environmentId="staging"
+        canManageAccessPoint
+        paused
+        servesTriggers={servesTriggers}
+      />
+    </QueryClientTestProvider>
+  )
+  const screen = await render(card(true))
+  const accessControl = screen.getByRole('button', {
+    name: /app\.accessControlDialog\.accessItems\.specific/,
+  })
+
+  await expect
+    .element(screen.getByRole('region', { name: 'agentV2.agentDetail.access.webApp.title' }))
+    .not.toHaveAttribute('aria-busy', 'true')
+  await expect.element(accessControl).not.toBeInTheDocument()
+  await expect
+    .element(screen.getByRole('status', { name: 'common.loading' }))
+    .not.toBeInTheDocument()
+  await expect.element(screen.getByRole('button', { name: 'common.operation.copy' })).toBeDisabled()
+  await expect
+    .element(screen.getByRole('button', { name: 'deployments.studio.accessPoint.open' }))
+    .toBeDisabled()
+  // An existing URL is environment data, even when the serving workflow cannot use it.
+  await expect
+    .element(screen.getByText('https://staging.example.com/environment/workflow/site-code'))
+    .toBeVisible()
+
+  await screen.rerender(card(false))
+
+  // A suspended, supported Web App can still be configured, as in Built-in.
+  await expect.element(accessControl).toBeEnabled()
+  await expect
+    .element(screen.getByRole('button', { name: 'navigation.settings.settings' }))
+    .toBeEnabled()
+})
