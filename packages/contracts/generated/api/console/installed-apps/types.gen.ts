@@ -1376,6 +1376,7 @@ export type PostInstalledAppsByInstalledAppIdCompletionMessagesErrors = {
     | ErrorResponse
   403: AccessDeniedError | ErrorResponse
   404: InstalledAppNotFoundError | ErrorResponse
+  429: RateLimitError | ErrorResponse
   503: WebAppAccessUnavailableError | ErrorResponse
   default: ErrorResponse
 }

@@ -277,6 +277,7 @@ export const post5 = oc
     not_completion_app: { status: 400, data: zNotCompletionAppError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    rate_limit_error: { status: 429, data: zRateLimitError },
     web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
   })
 
