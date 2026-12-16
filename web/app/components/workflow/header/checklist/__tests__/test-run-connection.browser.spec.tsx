@@ -8,7 +8,7 @@ import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
-import { setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
 import { Workflow } from '../../..'
 import { createEdge, createNode, createStartNode } from '../../../__tests__/fixtures'
@@ -18,7 +18,7 @@ import Panel from '../../../panel'
 import { BlockEnum } from '../../../types'
 import WorkflowChecklist from '../index'
 
-setupFakeApi({
+const fake = setupFakeApi({
   console: {
     apps: {
       byAppId: {
@@ -41,10 +41,21 @@ setupFakeApi({
                         credential_type: 'api-key',
                       },
                     ],
-                    supported_credential_types: ['api-key'],
+                    supported_credential_types: ['api-key', 'oauth2'],
                   }),
                 },
                 schema: { byCredentialType: { get: () => [] } },
+              },
+              oauth: {
+                clientSchema: {
+                  get: () => ({
+                    schema: [],
+                    is_oauth_custom_client_enabled: false,
+                    is_system_oauth_params_exists: true,
+                    client_params: {},
+                    redirect_uri: 'https://example.com/oauth/callback',
+                  }),
+                },
               },
             },
           },
@@ -54,8 +65,7 @@ setupFakeApi({
   },
 })
 
-// spec: credential-management/workflow-checklist-identifies-missing-test-run-connections
-it('opens settings on the authorization source and clears the prompt after a test connection is selected', async () => {
+async function renderChecklist(testCredentialId?: string) {
   await page.viewport(1400, 900)
   const { NavigationProvider } = createTestNavigation({ url: `/app/${TEST_APP_ID}/workflow` })
   const { queryClient } = createConsoleQueryWrapper({
@@ -81,7 +91,12 @@ it('opens settings on the authorization source and clears the prompt after a tes
       ...tool,
       title: 'Search repositories',
       credential_source: 'end_user',
-      end_user_auth: { allowed_credential_types: ['api-key'], purpose: 'Search repositories' },
+      end_user_auth: {
+        allowed_credential_types: ['api-key', 'oauth2'],
+        oauth_client_type: 'default',
+        purpose: 'Search repositories',
+      },
+      test_credential_id: testCredentialId,
     },
   })
   const consumer = createNode({
@@ -116,28 +131,88 @@ it('opens settings on the authorization source and clears the prompt after a tes
   seedToolProviders(queryClient, {
     builtInTools: [createToolProviderFixture({ id: 'github', name: 'github', allow_delete: true })],
   })
-  await screen.getByRole('button', { name: 'workflow.panel.checklist 1' }).click()
   const checklist = screen.getByRole('dialog', { name: 'workflow.panel.checklist(1)' })
+  return {
+    screen,
+    queryClient,
+    checklist,
+    warning: screen.getByRole('button', { name: 'workflow.panel.checklist 1' }),
+    prompt: checklist.getByRole('button', {
+      name: /workflow\.errorMsg\.configureTestRunConnection/,
+    }),
+    panel: screen.getByRole('region', { name: 'Search repositories workflow.panel.nodePanel' }),
+  }
+}
+
+// spec: credential-management/workflow-checklist-identifies-missing-test-run-connections
+it('opens settings on the authorization source and clears the prompt after a test connection is selected', async () => {
+  const { screen, checklist, warning, prompt, panel } = await renderChecklist()
+  await warning.click()
   await expect.element(checklist.getByText('Search repositories')).toBeVisible()
   await expect
     .element(checklist.getByText('workflow.panel.checklistDescription'))
     .not.toBeInTheDocument()
-  await checklist
-    .getByRole('button', { name: /workflow\.errorMsg\.configureTestRunConnection/ })
-    .click()
-  const panel = screen.getByRole('region', { name: 'Search repositories workflow.panel.nodePanel' })
+  await prompt.click()
   const description = panel.getByRole('textbox', {
     name: 'plugin.auth.appUser.connectionDescription',
   })
   await description.fill('')
-  await screen.getByRole('button', { name: 'workflow.panel.checklist 1' }).click()
+  await warning.click()
   await expect.element(checklist.getByText('plugin.auth.appUser.descriptionRequired')).toBeVisible()
-  await checklist
-    .getByRole('button', { name: /workflow\.errorMsg\.configureTestRunConnection/ })
-    .click()
+  await prompt.click()
   await description.fill('Search repositories')
   await panel.getByRole('button', { name: 'plugin.auth.appUser.testConnectionPlaceholder' }).click()
   await screen.getByRole('button', { name: /^Studio key/ }).click()
   await screen.getByRole('button', { name: 'workflow.panel.checklist' }).click()
+  await expect.element(screen.getByText('workflow.panel.checklistResolved')).toBeVisible()
+})
+
+// spec: credential-management/workflow-checklist-identifies-missing-test-run-connections
+it('restores the prompt while the selected connection method is disabled', async () => {
+  const { screen, warning, prompt, panel } = await renderChecklist()
+  await warning.click()
+  await prompt.click()
+  await panel.getByRole('button', { name: 'plugin.auth.appUser.testConnectionPlaceholder' }).click()
+  await screen.getByRole('button', { name: /^Studio key/ }).click()
+  const resolved = screen.getByRole('button', { name: 'workflow.panel.checklist' })
+  await expect.element(resolved).toBeVisible()
+
+  const apiKey = panel.getByRole('checkbox', { name: 'plugin.auth.connection.apiKey' })
+  await apiKey.click()
+  await expect.element(warning).toBeVisible()
+  await warning.click()
+  await prompt.click()
+  await apiKey.click()
+  await expect.element(panel.getByRole('button', { name: /^Studio key/ })).toBeVisible()
+  await resolved.click()
+  await expect.element(screen.getByText('workflow.panel.checklistResolved')).toBeVisible()
+})
+
+// spec: credential-management/workflow-checklist-identifies-missing-test-run-connections
+it('prompts on the source node when its saved connection was removed', async () => {
+  const { screen, warning, prompt, panel } = await renderChecklist('removed-key')
+  await expect.element(warning).toBeVisible()
+  await warning.click()
+  await prompt.click()
+  await panel.getByRole('button', { name: /plugin\.auth\.appUser\.testConnectionRemoved/ }).click()
+  await screen.getByRole('button', { name: /^Studio key/ }).click()
+  await screen.getByRole('button', { name: 'workflow.panel.checklist' }).click()
+  await expect.element(screen.getByText('workflow.panel.checklistResolved')).toBeVisible()
+})
+
+it('does not report a saved connection as removed while its lookup is pending or after it fails', async () => {
+  const lookup = hold(
+    fake.console.workspaces.current.toolProvider.builtin.byProvider.credential.info.get,
+  )
+  const { screen, queryClient } = await renderChecklist('test-key')
+  await lookup.arrived
+  const resolved = screen.getByRole('button', { name: 'workflow.panel.checklist' })
+  await expect.element(resolved).toBeVisible()
+
+  lookup.reject(apiError({ status: 503, message: 'Credential lookup unavailable' }))
+  const queryKey =
+    consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.info.get.key()
+  await expect.poll(() => queryClient.isFetching({ queryKey })).toBe(0)
+  await resolved.click()
   await expect.element(screen.getByText('workflow.panel.checklistResolved')).toBeVisible()
 })

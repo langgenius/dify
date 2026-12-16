@@ -76,6 +76,7 @@ vi.mock(import('@/app/components/workflow/hooks/use-checklist'), async (importOr
   useChecklist: () => ({
     needWarningNodes: mockChecklistItems,
     displayItems: mockChecklistItems,
+    testConnections: new Map(),
     maxDepth: 3,
   }),
 }))

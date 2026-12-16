@@ -163,8 +163,10 @@ Tool nodes MAY configure per-end-user authentication (supporting API keys, OAuth
 - **WHEN** a member opens the workflow checklist
 - **THEN** the checklist prompts the member to configure a Test Run Connection on the source node only, even when other nodes reuse its authentication
 - **AND** selecting the prompt opens that node's settings
-- **AND** selecting a connection clears the prompt
-- **AND** a missing test connection alone does not prevent publishing
+- **AND** selecting an available connection clears the prompt
+- **AND** the prompt returns if the selected connection is removed or its authentication method is disabled
+- **AND** re-enabling the method restores the selection and clears the prompt if the connection is still available
+- **AND** a missing or incompatible test connection alone does not prevent publishing
 
 #### Scenario: Workflow publish rejects end-user tool authentication with triggers in all editions
 
