@@ -19,7 +19,7 @@ from tests.helpers.builder_migration import (
 
 _VERSIONS = Path(__file__).resolve().parents[4] / "migrations/versions"
 _MAIN_HEAD = "d6b9e2f1a407"
-_PUBLISHED_MAIN_HEAD = "b7e4c9a21f58"
+_PUBLISHED_MAIN_HEAD = "0e655babba65"
 _AGENT_CALL_REVISION = "a3093tr1207"
 # KnowledgeFS revisions run in this order after main's head, without merge revisions.
 _KNOWLEDGE_FS_CHAIN = [

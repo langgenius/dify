@@ -87,7 +87,7 @@ def test_agent_call_migration_compiles_upgrade_and_downgrade(dialect: str) -> No
     assert "CREATE INDEX tool_file_agent_run_idx" in statements
     result_revision_type = "UUID" if dialect == "postgresql" else "CHAR(36)"
     assert f"result_revision {result_revision_type} NOT NULL" in statements
-    assert migration.down_revision == "b7e4c9a21f58"
+    assert migration.down_revision == "0e655babba65"
     assert task_names.down_revision == _AGENT_CALL_REVISION
     assert file_slots.down_revision == _TASK_NAME_REVISION
     assert questions.down_revision == _FILE_SLOTS_REVISION
