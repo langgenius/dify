@@ -1,0 +1,110 @@
+"""A workflow or chatflow as a folder: export it, edit the files, check them before saving."""
+
+from __future__ import annotations
+
+from http import HTTPStatus
+from io import BytesIO
+from typing import Final
+
+from flask import send_file
+from flask_restx import Resource
+from werkzeug.exceptions import NotFound
+
+from configs import dify_config
+from constants.oauth_bearer import Scope
+from constants.personal_access_token import PersonalAccessTokenPolicy
+from controllers.common.fields import BinaryFileResponse
+from controllers.common.rbac import RBACPermission
+from controllers.openapi import openapi_ns
+from controllers.openapi._archive import FolderUpload
+from controllers.openapi._contract import Example, Kind, endpoint
+from controllers.openapi._errors import AppFolderInvalid, AppFolderTooLarge
+from controllers.openapi._models import AppPackageCheckPayload, AppPackageCheckResponse, FolderChangeRow, FolderIssueRow
+from controllers.openapi.auth.requirements import EDITOR_ROLES, account_app_guards
+from extensions.ext_application_services import application_services
+from machinery.context import RequestContext
+from services.app.console_service import ConsoleAppNotFoundError
+from services.workflow.graph_check import GRAPH_MODES
+
+_FOLDER_MEDIA_TYPE: Final = "application/zip"
+
+_READ_GUARDS: Final = account_app_guards(
+    RBACPermission.APP_IMPORT_EXPORT_DSL, scope=Scope.APPS_READ, roles=EDITOR_ROLES, modes=GRAPH_MODES
+)
+
+_FOLDER: Final = FolderUpload(
+    payload=AppPackageCheckPayload,
+    noun="app folder",
+    max_entries=lambda: dify_config.AGENT_PACKAGE_MAX_ENTRIES,
+    max_bytes=lambda: dify_config.AGENT_PACKAGE_MAX_BYTES,
+    invalid=AppFolderInvalid,
+    too_large=AppFolderTooLarge,
+)
+
+
+@openapi_ns.route("/apps/<string:app_id>/package")
+class AppPackageExportApi(Resource):
+    """The app's draft as a folder, zipped: ``app.yaml``, and each Agent's skills and files as plain files.
+
+    Values the server makes (resource ids, checksums, tool accounts, webhook URLs) and the web page's settings
+    are left out. Steps bound to a roster Agent stay links, and workflows called as tools stay references.
+    """
+
+    @endpoint(
+        context="workspace",
+        op="export.console_app.package",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
+        kind=Kind.FILE,
+        summary="Download a workflow or chatflow as an editable folder, zipped",
+        examples=(Example(title="Export the draft as a folder", input={"app_id": "<app_id>"}),),
+        requirements=_READ_GUARDS,
+        returns=(HTTPStatus.OK, BinaryFileResponse, "The folder as a zip"),
+    )
+    def get(self, ctx: RequestContext, app_id: str):
+        try:
+            exported = application_services().apps.package_folders.export_folder(ctx, app_id)
+        except ConsoleAppNotFoundError as error:
+            raise NotFound(str(error)) from error
+        return send_file(
+            BytesIO(exported.content),
+            mimetype=_FOLDER_MEDIA_TYPE,
+            as_attachment=True,
+            download_name=exported.filename,
+        )
+
+
+@openapi_ns.route("/apps/<string:app_id>/package:check")
+class AppPackageCheckApi(Resource):
+    """Check an edited app folder without saving it.
+
+    Errors are what saving would refuse: folder problems, invalid skills, graph errors. Warnings (missing
+    accounts or models) are what the release check refuses. ``changes`` lists what saving would change.
+    """
+
+    @endpoint(
+        context="workspace",
+        op="check.console_app.package",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
+        kind=Kind.OBJECT,
+        summary="Check an edited app folder without saving: every problem, and what saving would change",
+        examples=(
+            Example(
+                title="Check an edited folder", input={"app_id": "<app_id>", "files": {"app.yaml": "./app/app.yaml"}}
+            ),
+        ),
+        requirements=(*_READ_GUARDS, _FOLDER.cap()),
+        body=AppPackageCheckPayload,
+        returns=(HTTPStatus.OK, AppPackageCheckResponse, "Check result"),
+    )
+    def post(self, ctx: RequestContext, app_id: str, *, body: AppPackageCheckPayload):
+        folder = _FOLDER.files(body.files)
+        try:
+            result = application_services().apps.package_folders.check_folder(ctx, app_id, folder)
+        except ConsoleAppNotFoundError as error:
+            raise NotFound(str(error)) from error
+        response = AppPackageCheckResponse(
+            valid=result.valid,
+            changes=[FolderChangeRow.of(change) for change in result.changes],
+            issues=[FolderIssueRow.of(issue) for issue in result.issues],
+        )
+        return response, HTTPStatus.OK

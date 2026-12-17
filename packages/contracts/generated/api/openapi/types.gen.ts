@@ -327,6 +327,19 @@ export type AppMode =
   | 'rag-pipeline'
   | 'workflow'
 
+export type AppPackageCheckPayload = {
+  files: {
+    [key: string]: Blob | File | Array<Blob | File>
+  }
+}
+
+export type AppPackageCheckResponse = {
+  changes: Array<FolderChangeRow>
+  hints?: Array<Hint>
+  issues: Array<FolderIssueRow>
+  valid: boolean
+}
+
 export type AppSettingsInfo = {
   description?: string | null
   icon?: string | null
@@ -339,6 +352,8 @@ export type AppSettingsInfo = {
 export type BinaryFileResponse = Blob | File
 
 export type ButtonStyle = 'accent' | 'default' | 'ghost' | 'primary'
+
+export type ChangeKind = 'added' | 'changed' | 'removed'
 
 export type ChatAppInfo = {
   description?: string | null
@@ -873,6 +888,20 @@ export type FileType = 'audio' | 'custom' | 'document' | 'image' | 'video'
 
 export type FileUploadPayload = {
   file: Blob | File
+}
+
+export type FolderChangeRow = {
+  kind: ChangeKind
+  subject: string
+}
+
+export type FolderIssueRow = {
+  code: string
+  loc: Array<string | number>
+  message: string
+  node_id: string | null
+  path: string | null
+  severity: string
 }
 
 export type FormInputConfig =
@@ -1503,6 +1532,7 @@ export type NodeTypeRow = {
 
 export type OpenApiErrorCode =
   | 'agent_not_published'
+  | 'app_folder_invalid'
   | 'app_mode_mismatch'
   | 'app_unavailable'
   | 'bad_gateway'
@@ -3594,6 +3624,53 @@ export type GetAppsByAppIdJobsByJobIdWaitResponses = {
 
 export type GetAppsByAppIdJobsByJobIdWaitResponse =
   GetAppsByAppIdJobsByJobIdWaitResponses[keyof GetAppsByAppIdJobsByJobIdWaitResponses]
+
+export type GetAppsByAppIdPackageData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/package'
+}
+
+export type GetAppsByAppIdPackageErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdPackageError =
+  GetAppsByAppIdPackageErrors[keyof GetAppsByAppIdPackageErrors]
+
+export type GetAppsByAppIdPackageResponses = {
+  200: BinaryFileResponse
+}
+
+export type GetAppsByAppIdPackageResponse =
+  GetAppsByAppIdPackageResponses[keyof GetAppsByAppIdPackageResponses]
+
+export type PostAppsByAppIdPackageCheckData = {
+  body: AppPackageCheckPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/package:check'
+}
+
+export type PostAppsByAppIdPackageCheckErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdPackageCheckError =
+  PostAppsByAppIdPackageCheckErrors[keyof PostAppsByAppIdPackageCheckErrors]
+
+export type PostAppsByAppIdPackageCheckResponses = {
+  200: AppPackageCheckResponse
+}
+
+export type PostAppsByAppIdPackageCheckResponse =
+  PostAppsByAppIdPackageCheckResponses[keyof PostAppsByAppIdPackageCheckResponses]
 
 export type GetAppsByAppIdReleaseCheckData = {
   body?: never

@@ -1,0 +1,145 @@
+import io
+from collections.abc import Callable, Mapping
+from typing import Protocol, cast
+
+import pytest
+from flask import Flask, Response
+from flask_restx import Resource
+from werkzeug.datastructures import FileStorage
+from werkzeug.exceptions import NotFound
+
+from configs import dify_config
+from controllers.openapi._errors import AppFolderInvalid, AppFolderTooLarge
+from controllers.openapi._models import AppPackageCheckPayload, AppPackageCheckResponse
+from controllers.openapi.app_package import AppPackageCheckApi, AppPackageExportApi
+from machinery.context import RequestContext
+from services.app.console_service import ConsoleAppNotFoundError
+from services.app.package_folder import ChangeKind, Folder, FolderChange
+from services.app.package_folder_service import FolderCheck, FolderExport, FolderIssue, FolderIssueCode
+from services.workflow.graph_check import IssueCode
+from tests.unit_tests.controllers.conftest import ControllerTestServices
+
+_CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
+_APP_ID = "app-1"
+
+
+class _Endpoint(Protocol):
+    __handler__: Callable[..., object]
+
+
+def _call(api: Resource, view: object, **kwargs: object) -> object:
+    return cast(_Endpoint, view).__handler__(api, _CONTEXT, app_id=_APP_ID, **kwargs)
+
+
+def _check(app: Flask, files: Mapping[str, bytes]) -> AppPackageCheckResponse:
+    body = AppPackageCheckPayload(files={path: FileStorage(stream=io.BytesIO(data)) for path, data in files.items()})
+    with app.test_request_context(method="POST"):
+        response, status = cast(
+            tuple[AppPackageCheckResponse, int], _call(AppPackageCheckApi(), AppPackageCheckApi.post, body=body)
+        )
+    assert status == 200
+    return response
+
+
+def _missing(*_args: object) -> object:
+    raise ConsoleAppNotFoundError()
+
+
+def test_export_sends_the_folder_as_a_zip_attachment(
+    app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def export_folder(context: RequestContext, app_id: str) -> FolderExport:
+        assert (context, app_id) == (_CONTEXT, _APP_ID)
+        return FolderExport(filename="support.zip", content=b"PK zip bytes")
+
+    monkeypatch.setattr(app_query_services.apps.package_folders, "export_folder", export_folder)
+
+    with app.test_request_context():
+        response = cast(Response, _call(AppPackageExportApi(), AppPackageExportApi.get))
+
+    assert response.mimetype == "application/zip"
+    assert response.headers["Content-Disposition"] == "attachment; filename=support.zip"
+    response.direct_passthrough = False
+    assert response.get_data() == b"PK zip bytes"
+
+
+def test_check_hands_the_folder_to_the_service_and_answers_with_its_report(
+    app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[Folder] = []
+
+    def check_folder(context: RequestContext, app_id: str, folder: Folder) -> FolderCheck:
+        assert (context, app_id) == (_CONTEXT, _APP_ID)
+        seen.append(folder)
+        return FolderCheck(
+            changes=[FolderChange(ChangeKind.CHANGED, "step Helper")],
+            issues=[
+                FolderIssue(FolderIssueCode.FOLDER_INVALID, "is not listed in app.yaml", "agents/helper/files/a.txt"),
+                FolderIssue(IssueCode.RESOURCE_UNAVAILABLE, "No account", "app.yaml", "step-1", ("data", "tool")),
+            ],
+        )
+
+    monkeypatch.setattr(app_query_services.apps.package_folders, "check_folder", check_folder)
+
+    response = _check(app, {"app.yaml": b"app: {}\n", "agents/helper/files/a.txt": b"a", ".DS_Store": b"junk"})
+
+    assert seen == [{"app.yaml": b"app: {}\n", "agents/helper/files/a.txt": b"a"}]
+    assert response.model_dump(mode="json") == {
+        "hints": [],
+        "valid": False,
+        "changes": [{"kind": "changed", "subject": "step Helper"}],
+        "issues": [
+            {
+                "code": "folder_invalid",
+                "severity": "error",
+                "path": "agents/helper/files/a.txt",
+                "node_id": None,
+                "loc": [],
+                "message": "is not listed in app.yaml",
+            },
+            {
+                "code": "resource_unavailable",
+                "severity": "warning",
+                "path": "app.yaml",
+                "node_id": "step-1",
+                "loc": ["data", "tool"],
+                "message": "No account",
+            },
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(lambda _app: _call(AppPackageExportApi(), AppPackageExportApi.get), id="export"),
+        pytest.param(lambda app: _check(app, {"app.yaml": b"app: {}\n"}), id="check"),
+    ],
+)
+def test_an_app_outside_the_workspace_answers_404(
+    app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch, call: object
+) -> None:
+    monkeypatch.setattr(app_query_services.apps.package_folders, "export_folder", _missing)
+    monkeypatch.setattr(app_query_services.apps.package_folders, "check_folder", _missing)
+    assert callable(call)
+
+    with app.test_request_context(), pytest.raises(NotFound):
+        call(app)
+
+
+@pytest.mark.usefixtures("app_query_services")
+def test_a_path_outside_the_folder_is_refused_before_the_service(app: Flask) -> None:
+    with pytest.raises(AppFolderInvalid) as caught:
+        _check(app, {"app.yaml": b"app: {}\n", "../escape.txt": b"x"})
+
+    assert [(detail.type, detail.loc) for detail in caught.value.details] == [("unsafe_segment", ["../escape.txt"])]
+
+
+@pytest.mark.usefixtures("app_query_services")
+def test_a_folder_over_the_file_limit_is_refused(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(dify_config, "AGENT_PACKAGE_MAX_ENTRIES", 1)
+
+    with pytest.raises(AppFolderTooLarge) as caught:
+        _check(app, {"app.yaml": b"app: {}\n", "icons/i_000001.png": b"png"})
+
+    assert (caught.value.code, caught.value.description) == (413, "The app folder has more than 1 files")

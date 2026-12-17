@@ -338,6 +338,19 @@ export const zAppListRow = z.object({
 })
 
 /**
+ * AppPackageCheckPayload
+ */
+export const zAppPackageCheckPayload = z.object({
+  files: z.record(
+    z.string(),
+    z.union([
+      z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
+      z.array(z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File)),
+    ]),
+  ),
+})
+
+/**
  * AppSettingsInfo
  */
 export const zAppSettingsInfo = z.object({
@@ -362,6 +375,11 @@ export const zBinaryFileResponse = z.custom<Blob | File>(
  * Button styles for user actions.
  */
 export const zButtonStyle = z.enum(['accent', 'default', 'ghost', 'primary'])
+
+/**
+ * ChangeKind
+ */
+export const zChangeKind = z.enum(['added', 'changed', 'removed'])
 
 /**
  * ChatAppInfo
@@ -1036,6 +1054,26 @@ export const zFileUploadPayload = z.object({
 })
 
 /**
+ * FolderChangeRow
+ */
+export const zFolderChangeRow = z.object({
+  kind: zChangeKind,
+  subject: z.string(),
+})
+
+/**
+ * FolderIssueRow
+ */
+export const zFolderIssueRow = z.object({
+  code: z.string(),
+  loc: z.array(z.union([z.string(), z.int()])),
+  message: z.string(),
+  node_id: z.string().nullable(),
+  path: z.string().nullable(),
+  severity: z.string(),
+})
+
+/**
  * HealthResponse
  *
  * Liveness payload for `GET /openapi/v1/_health` — no auth required.
@@ -1088,6 +1126,16 @@ export const zAppListResponse = z.object({
   limit: z.int(),
   page: z.int(),
   total: z.int(),
+})
+
+/**
+ * AppPackageCheckResponse
+ */
+export const zAppPackageCheckResponse = z.object({
+  changes: z.array(zFolderChangeRow),
+  hints: z.array(zHint).optional(),
+  issues: z.array(zFolderIssueRow),
+  valid: z.boolean(),
 })
 
 /**
@@ -2010,6 +2058,7 @@ export const zNodeTypeListResponse = z.object({
  */
 export const zOpenApiErrorCode = z.enum([
   'agent_not_published',
+  'app_folder_invalid',
   'app_mode_mismatch',
   'app_unavailable',
   'bad_gateway',
@@ -4101,6 +4150,26 @@ export const zGetAppsByAppIdJobsByJobIdWaitQuery = z.object({
  * Job state
  */
 export const zGetAppsByAppIdJobsByJobIdWaitResponse = zJobState
+
+export const zGetAppsByAppIdPackagePath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * The folder as a zip
+ */
+export const zGetAppsByAppIdPackageResponse = zBinaryFileResponse
+
+export const zPostAppsByAppIdPackageCheckBody = zAppPackageCheckPayload
+
+export const zPostAppsByAppIdPackageCheckPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * Check result
+ */
+export const zPostAppsByAppIdPackageCheckResponse = zAppPackageCheckResponse
 
 export const zGetAppsByAppIdReleaseCheckPath = z.object({
   app_id: z.string(),

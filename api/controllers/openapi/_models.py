@@ -45,6 +45,8 @@ from libs.datetime_utils import to_utc_iso
 from libs.helper import EmailStr, UUIDStr, UUIDStrOrEmpty, alphanumeric, to_timestamp, uuid_value
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType
+from services.app.package_folder import ChangeKind, FolderChange
+from services.app.package_folder_service import FolderIssue
 from services.entities.app_entities import SupportedAppType
 from services.entities.dsl_entities import CheckDependenciesResult, Import
 from services.entities.dsl_import_status import ImportMode
@@ -783,6 +785,49 @@ class DslIssueRow(BaseModel):
 class DslCheckResponse(Hinted):
     valid: bool = Field(description="No error-severity issues")
     issues: list[DslIssueRow]
+
+
+class AppPackageCheckPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    files: UploadParts = Field(
+        description="The app folder from export.console_app.package, edited; app.yaml at its root"
+    )
+
+
+class FolderChangeRow(BaseModel):
+    kind: ChangeKind
+    subject: str = Field(description="What would change: a step, connection, setting, Agent, or folder file")
+
+    @classmethod
+    def of(cls, change: FolderChange) -> FolderChangeRow:
+        return cls(kind=change.kind, subject=change.subject)
+
+
+class FolderIssueRow(BaseModel):
+    code: str
+    severity: str = Field(description="error: the folder cannot be saved; warning: the release check refuses it")
+    path: str | None = Field(description="The folder file it is about; absent for the whole package")
+    node_id: str | None
+    loc: list[str | int]
+    message: str
+
+    @classmethod
+    def of(cls, issue: FolderIssue) -> FolderIssueRow:
+        return cls(
+            code=issue.code,
+            severity=issue.severity,
+            path=issue.path,
+            node_id=issue.node_id,
+            loc=list(issue.loc),
+            message=issue.message,
+        )
+
+
+class AppPackageCheckResponse(Hinted):
+    valid: bool = Field(description="No error-severity issues")
+    changes: list[FolderChangeRow] = Field(description="What saving the folder would change; empty when nothing")
+    issues: list[FolderIssueRow]
 
 
 class ReleaseCheckName(StrEnum):

@@ -18,6 +18,7 @@ from repositories.webapp_access_query_repository import WebAppAccessQueryReposit
 from services.app.console_service import ConsoleAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
+from services.app.package_folder_service import AppPackageFolderService
 from services.app.query_service import AppDiscoveryService
 from services.credentials.query import CredentialQuery
 from services.data_source.provider_service import DatasourceProviderService
@@ -97,6 +98,7 @@ class AppQueryTestServices:
     imports: AppImportService
     exports: AppExportService
     dsl_imports: DslImportService
+    package_folders: AppPackageFolderService
     discovery: AppDiscoveryService
 
 
@@ -122,6 +124,7 @@ def app_query_services(
             imports=app_services.imports,
             exports=app_services.exports,
             dsl_imports=app_services.dsl_imports,
+            package_folders=app_services.package_folders,
             discovery=app_services.discovery,
         ),
         webapp_access=WebAppAccessQueryService(

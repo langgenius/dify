@@ -134,6 +134,7 @@ class OpenApiErrorCode(StrEnum):
     SKILL_NAME_CONFLICT = "skill_name_conflict"
     SKILL_NAME_MISMATCH = "skill_name_mismatch"
     SKILL_PACKAGE_INVALID = "skill_package_invalid"
+    APP_FOLDER_INVALID = "app_folder_invalid"
     SKILL_REQUEST_REJECTED = "skill_request_rejected"
     MAX_KEYS_EXCEEDED = "max_keys_exceeded"
     UPLOAD_NOT_FOUND = "upload_not_found"
@@ -683,6 +684,18 @@ class SkillPackageInvalid(OpenApiError):  # noqa: N818
     code = 400
     error_code = OpenApiErrorCode.SKILL_PACKAGE_INVALID
     description = "The skill folder is not a valid skill."
+
+
+class AppFolderInvalid(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.APP_FOLDER_INVALID
+    description = "The app folder has a path the server does not accept."
+
+
+class AppFolderTooLarge(OpenApiError):  # noqa: N818
+    code = 413
+    error_code = OpenApiErrorCode.REQUEST_TOO_LARGE
+    description = "The app folder is over a limit of this server."
 
 
 class SkillPackageTooLarge(OpenApiError):  # noqa: N818

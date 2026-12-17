@@ -1173,6 +1173,38 @@ forbidden_modules =
     sqlalchemy
 allow_indirect_imports = True
 
+[importlinter:contract:app-package-folder-service-boundary]
+name = App package folder service and folder translation are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.app.package_folder
+    services.app.package_folder_service
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:app-package-transport-boundary]
+name = App package folder transport reaches persistence only through the composition root
+type = forbidden
+source_modules =
+    controllers.openapi._archive
+    controllers.openapi.app_package
+forbidden_modules =
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:account-activation-service-boundary]
 name = Account activation application service is framework and persistence neutral
 type = forbidden
