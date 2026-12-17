@@ -97,7 +97,7 @@ workspace filter. This handler is read-only and does not change membership.
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | limit | query |  | No | integer, <br>**Default:** 20 |
-| mode | query | App types the ``app`` usage face (``get app``) lists and filters.  A curated subset of :class:`AppMode`: the real, user-facing app categories. Excludes runtime-only mode tags that are not standalone apps (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the roster-owned ``agent`` type (surfaced through the roster, not this list).  Members reference ``AppMode.*.value`` so the subset relationship is type-checked: dropping a member from ``AppMode`` breaks this at import. This is the single source for the listable set — params, filters, and the generated CLI whitelist all derive from it. | No | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" |
+| mode | query | Only list apps of this type | No | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" |
 | name | query | Filter by a name substring; an app id returns that one app and ignores `mode` | No | string |
 | page | query |  | No | integer, <br>**Default:** 1 |
 | workspace_id | query | Only the apps of this workspace; leave it out to list the apps of every workspace | No | string (uuid) |
@@ -1490,7 +1490,7 @@ when bearer login is off. ``ping``, notifications, ``dify_find`` and ``dify_skil
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | limit | query |  | No | integer, <br>**Default:** 20 |
-| mode | query | App types the ``app`` usage face (``get app``) lists and filters.  A curated subset of :class:`AppMode`: the real, user-facing app categories. Excludes runtime-only mode tags that are not standalone apps (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the roster-owned ``agent`` type (surfaced through the roster, not this list).  Members reference ``AppMode.*.value`` so the subset relationship is type-checked: dropping a member from ``AppMode`` breaks this at import. This is the single source for the listable set — params, filters, and the generated CLI whitelist all derive from it. | No | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" |
+| mode | query | Only list apps of this type | No | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" |
 | name | query |  | No | string |
 | page | query |  | No | integer, <br>**Default:** 1 |
 
@@ -3632,7 +3632,7 @@ mode is a closed enum of listable app types.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | limit | integer, <br>**Default:** 20 |  | No |
-| mode | [SupportedAppType](#supportedapptype) |  | No |
+| mode | [SupportedAppType](#supportedapptype) | Only list apps of this type | No |
 | name | string | Filter by a name substring; an app id returns that one app and ignores `mode` | No |
 | page | integer, <br>**Default:** 1 |  | No |
 | workspace_id | string | Only the apps of this workspace; leave it out to list the apps of every workspace | No |
@@ -4252,15 +4252,11 @@ Something an import could not carry over as written, such as a reference missing
 
 #### EnvVariableValueType
 
-Value types the draft environment-variable ``set`` op accepts.
-
-A curated subset of ``SegmentType``: what the console's environment-variable editor
-allows (``ENVIRONMENT_VARIABLE_SUPPORTED_TYPES`` in controllers/console/app/workflow.py).
-Members reference ``SegmentType.*.value`` so the subset relationship is type-checked.
+Value types a draft environment variable can hold.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| EnvVariableValueType | string, <br>**Available values:** "number", "secret", "string" | Value types the draft environment-variable ``set`` op accepts.  A curated subset of ``SegmentType``: what the console's environment-variable editor allows (``ENVIRONMENT_VARIABLE_SUPPORTED_TYPES`` in controllers/console/app/workflow.py). Members reference ``SegmentType.*.value`` so the subset relationship is type-checked. |  |
+| EnvVariableValueType | string, <br>**Available values:** "number", "secret", "string" | Value types a draft environment variable can hold. |  |
 
 #### ErrorBody
 
@@ -5123,7 +5119,7 @@ Enum class for model type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| OpenApiErrorCode | string, <br>**Available values:** "agent_not_published", "app_mode_mismatch", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "download_link_expired", "draft_changed", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "file_transfers_disabled", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "transfers_busy", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_already_received", "upload_archive_invalid", "upload_field_too_long", "upload_is_a_folder", "upload_is_one_file", "upload_link_expired", "upload_not_a_zip", "upload_not_found", "upload_not_received", "upload_too_large", "version_not_found", "version_not_restorable", "webapp_access_mode_console_only", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled" |  |  |
+| OpenApiErrorCode | string, <br>**Available values:** "agent_not_published", "app_mode_mismatch", "app_not_published", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "download_link_expired", "draft_changed", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "file_transfers_disabled", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "transfers_busy", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_already_received", "upload_archive_invalid", "upload_field_too_long", "upload_is_a_folder", "upload_is_one_file", "upload_link_expired", "upload_not_a_zip", "upload_not_found", "upload_not_received", "upload_too_large", "version_not_found", "version_not_restorable", "webapp_access_mode_console_only", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled" |  |  |
 
 #### OpenApiFormSubmitPayload
 
@@ -5160,7 +5156,7 @@ Strict (extra='forbid').
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | limit | integer, <br>**Default:** 20 |  | No |
-| mode | [SupportedAppType](#supportedapptype) |  | No |
+| mode | [SupportedAppType](#supportedapptype) | Only list apps of this type | No |
 | name | string |  | No |
 | page | integer, <br>**Default:** 1 |  | No |
 
@@ -5656,21 +5652,11 @@ Default configuration for form inputs.
 
 #### SupportedAppType
 
-App types the ``app`` usage face (``get app``) lists and filters.
-
-A curated subset of :class:`AppMode`: the real, user-facing app categories.
-Excludes runtime-only mode tags that are not standalone apps
-(``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the
-roster-owned ``agent`` type (surfaced through the roster, not this list).
-
-Members reference ``AppMode.*.value`` so the subset relationship is
-type-checked: dropping a member from ``AppMode`` breaks this at import.
-This is the single source for the listable set — params, filters, and the
-generated CLI whitelist all derive from it.
+App types you can list and filter by.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| SupportedAppType | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" | App types the ``app`` usage face (``get app``) lists and filters.  A curated subset of :class:`AppMode`: the real, user-facing app categories. Excludes runtime-only mode tags that are not standalone apps (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the roster-owned ``agent`` type (surfaced through the roster, not this list).  Members reference ``AppMode.*.value`` so the subset relationship is type-checked: dropping a member from ``AppMode`` breaks this at import. This is the single source for the listable set — params, filters, and the generated CLI whitelist all derive from it. |  |
+| SupportedAppType | string, <br>**Available values:** "advanced-chat", "agent-chat", "chat", "completion", "workflow" | App types you can list and filter by. |  |
 
 #### TaskStopResponse
 
