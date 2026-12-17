@@ -645,9 +645,11 @@ def test_parse_openapi_to_tool_bundle_inherits_path_level_parameters(app: Flask)
         bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
 
     assert len(bundles) == 1
-    assert [parameter.name for parameter in bundles[0].parameters] == ["user_id", "verbose"]
+    parameters = bundles[0].parameters
+    assert parameters is not None
+    assert [parameter.name for parameter in parameters] == ["user_id", "verbose"]
     # The operation-level declaration wins over the inherited one.
-    assert bundles[0].parameters[1].required is True
+    assert parameters[1].required is True
     # The merged list is what ApiTool consults for path substitution.
     assert [parameter["name"] for parameter in bundles[0].openapi["parameters"]] == ["user_id", "verbose"]
 
