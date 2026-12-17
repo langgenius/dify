@@ -1,5 +1,5 @@
 import json
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from decimal import Decimal
 from unittest.mock import MagicMock
 
@@ -17,6 +17,7 @@ from core.agent.errors import AgentMaxIterationError
 from core.app.entities.app_invoke_entities import CreditUsageCreatedBy
 from core.credit_usage import CreditUsageAppType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
+from graphon.model_runtime.entities.message_entities import PromptMessage
 from libs.datetime_utils import naive_utc_now
 from models.enums import ConversationFromSource, MessageStatus
 from models.model import AppMode, Conversation, Message
@@ -75,16 +76,16 @@ def _trace_scope() -> TraceScope:
 class DummyRunner(CotAgentRunner):
     """Concrete implementation for testing abstract methods."""
 
-    def __init__(self, **kwargs):
+    def __init__(self, **kwargs: object) -> None:
         # Completely bypass BaseAgentRunner __init__ to avoid DB/session usage
         for k, v in kwargs.items():
             setattr(self, k, v)
         # Minimal required defaults
-        self.history_prompt_messages = []
+        self.history_prompt_messages = list[PromptMessage]()
         self.memory = None
 
-    def _organize_prompt_messages(self):
-        return []
+    def _organize_prompt_messages(self) -> list[PromptMessage]:
+        return list[PromptMessage]()
 
 
 @pytest.fixture
@@ -97,9 +98,9 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[DummyRunner
     # Prepare required constructor dependencies for BaseAgentRunner
     application_generate_entity = MagicMock()
     application_generate_entity.model_conf = MagicMock()
-    application_generate_entity.model_conf.stop = []
+    application_generate_entity.model_conf.stop = list[str]()
     application_generate_entity.model_conf.provider = "openai"
-    application_generate_entity.model_conf.parameters = {}
+    application_generate_entity.model_conf.parameters = dict[str, object]()
     application_generate_entity.trace_scope = None
     application_generate_entity.invoke_from = "test"
 
@@ -112,7 +113,7 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[DummyRunner
     model_instance = MagicMock()
     model_instance.model = "test-model"
     model_instance.model_name = "test-model"
-    model_instance.invoke_llm.return_value = []
+    model_instance.invoke_llm.return_value = list[object]()
 
     model_config = MagicMock()
     model_config.model = "test-model"
@@ -134,21 +135,21 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[DummyRunner
     )
 
     # Patch internal methods to isolate behavior
-    runner._repack_app_generate_entity = MagicMock()
-    runner._init_prompt_tools = MagicMock(return_value=({}, []))
-    runner.recalc_llm_max_tokens = MagicMock()
-    runner.create_agent_thought = MagicMock(return_value="thought-id")
-    runner.save_agent_thought = MagicMock()
-    runner.update_prompt_message_tool = MagicMock()
-    runner.agent_callback = None
+    runner._repack_app_generate_entity = MagicMock()  # pyrefly: ignore[method-assign] - test double.
+    runner._init_prompt_tools = MagicMock(return_value=({}, []))  # pyrefly: ignore[method-assign] - test double.
+    runner.recalc_llm_max_tokens = MagicMock()  # pyrefly: ignore[method-assign] - test double.
+    runner.create_agent_thought = MagicMock(return_value="thought-id")  # pyrefly: ignore[method-assign] - test double.
+    runner.save_agent_thought = MagicMock()  # pyrefly: ignore[method-assign] - test double.
+    runner.update_prompt_message_tool = MagicMock()  # pyrefly: ignore[method-assign] - test double.
+    runner.agent_callback = None  # pyrefly: ignore[bad-assignment] - callback unused.
     runner.memory = None
     runner.history_prompt_messages = []
-    runner.session = Session(sqlite_engine)
+    runner.session = Session(sqlite_engine)  # pyrefly: ignore[missing-attribute] - injected test session.
 
     try:
         yield runner
     finally:
-        runner.session.close()
+        runner.session.close()  # pyrefly: ignore[missing-attribute] - injected test session.
 
 
 class TestFillInputs:
@@ -162,25 +163,27 @@ class TestFillInputs:
             ("", {"x": "y"}, ""),
         ],
     )
-    def test_fill_in_inputs(self, runner: DummyRunner, instruction, inputs, expected):
+    def test_fill_in_inputs(
+        self, runner: DummyRunner, instruction: str, inputs: dict[str, object], expected: str
+    ) -> None:
         result = runner._fill_in_inputs_from_external_data_tools(instruction, inputs)
         assert result == expected
 
 
 class TestConvertDictToAction:
-    def test_convert_valid_dict(self, runner: DummyRunner):
+    def test_convert_valid_dict(self, runner: DummyRunner) -> None:
         action_dict = {"action": "test", "action_input": {"a": 1}}
         action = runner._convert_dict_to_action(action_dict)
         assert action.action_name == "test"
         assert action.action_input == {"a": 1}
 
-    def test_convert_missing_keys(self, runner: DummyRunner):
+    def test_convert_missing_keys(self, runner: DummyRunner) -> None:
         with pytest.raises(KeyError):
-            runner._convert_dict_to_action({"invalid": 1})
+            runner._convert_dict_to_action({"invalid": 1})  # pyrefly: ignore[bad-typed-dict-key] - missing keys are the case under test.
 
 
 class TestFormatAssistantMessage:
-    def test_format_assistant_message_multiple_scratchpads(self, runner: DummyRunner):
+    def test_format_assistant_message_multiple_scratchpads(self, runner: DummyRunner) -> None:
         sp1 = AgentScratchpadUnit(
             agent_response="resp1",
             thought="thought1",
@@ -198,7 +201,7 @@ class TestFormatAssistantMessage:
         result = runner._format_assistant_message([sp1, sp2])
         assert "Final Answer:" in result
 
-    def test_format_with_final(self, runner: DummyRunner):
+    def test_format_with_final(self, runner: DummyRunner) -> None:
         scratchpad = AgentScratchpadUnit(
             agent_response="Done",
             thought="",
@@ -211,7 +214,7 @@ class TestFormatAssistantMessage:
         result = runner._format_assistant_message([scratchpad])
         assert "Final Answer" in result
 
-    def test_format_with_action_and_observation(self, runner: DummyRunner):
+    def test_format_with_action_and_observation(self, runner: DummyRunner) -> None:
         scratchpad = AgentScratchpadUnit(
             agent_response="resp",
             thought="thinking",
@@ -228,12 +231,12 @@ class TestFormatAssistantMessage:
 
 
 class TestHandleInvokeAction:
-    def test_handle_invoke_action_tool_not_present(self, runner: DummyRunner):
+    def test_handle_invoke_action_tool_not_present(self, runner: DummyRunner) -> None:
         action = AgentScratchpadUnit.Action(action_name="missing", action_input={})
-        response, meta = runner._handle_invoke_action(runner.session, action, {}, [], trace_scope=None)
+        response, meta = runner._handle_invoke_action(runner.session, action, {}, [], trace_scope=None)  # pyrefly: ignore[missing-attribute] - injected test session.
         assert "there is not a tool named" in response
 
-    def test_tool_with_json_string_args(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_tool_with_json_string_args(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         action = AgentScratchpadUnit.Action(action_name="tool", action_input=json.dumps({"a": 1}))
         tool_instance = MagicMock()
         tool_instances = {"tool": tool_instance}
@@ -243,12 +246,12 @@ class TestHandleInvokeAction:
             return_value=("result", [], MagicMock(to_dict=lambda: {})),
         )
 
-        response, meta = runner._handle_invoke_action(runner.session, action, tool_instances, [], trace_scope=None)
+        response, meta = runner._handle_invoke_action(runner.session, action, tool_instances, [], trace_scope=None)  # pyrefly: ignore[missing-attribute] - injected test session.
         assert response == "result"
 
 
 class TestOrganizeHistoricPromptMessages:
-    def test_empty_history(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_empty_history(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         mocker.patch(
             "core.agent.cot_agent_runner.AgentHistoryPromptTransform.get_prompt",
             return_value=[],
@@ -258,7 +261,7 @@ class TestOrganizeHistoricPromptMessages:
 
 
 class TestRun:
-    def test_run_handles_empty_parser_output(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_handles_empty_parser_output(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -267,12 +270,12 @@ class TestRun:
             return_value=[],
         )
 
-        results = list(runner.run(runner.session, message, "query", {}))
+        results = list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
         assert isinstance(results, list)
-        assert "session" not in runner.create_agent_thought.call_args.kwargs
-        assert all("session" not in call.kwargs for call in runner.save_agent_thought.call_args_list)
+        assert "session" not in runner.create_agent_thought.call_args.kwargs  # pyrefly: ignore[missing-attribute] - mock attribute.
+        assert all("session" not in call.kwargs for call in runner.save_agent_thought.call_args_list)  # pyrefly: ignore[missing-attribute] - mock attribute.
 
-    def test_run_with_action_and_tool_invocation(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_with_action_and_tool_invocation(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -288,12 +291,13 @@ class TestRun:
             return_value=("ok", [], MagicMock(to_dict=lambda: {})),
         )
 
-        runner.agent_callback = None
+        runner.agent_callback = None  # pyrefly: ignore[bad-assignment] - callback unused.
 
         with pytest.raises(AgentMaxIterationError):
-            list(runner.run(runner.session, message, "query", {"tool": MagicMock()}))
+            list(runner.run(runner.session, message, "query", {"tool": MagicMock()}))  # pyrefly: ignore[missing-attribute] - injected test session.
 
-    def test_run_respects_max_iteration_boundary(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_respects_max_iteration_boundary(self, runner: DummyRunner, mocker: MockerFixture) -> None:
+        assert runner.app_config.agent is not None
         runner.app_config.agent.max_iteration = 1
         message = _make_message()
         message.id = "msg-id"
@@ -310,12 +314,12 @@ class TestRun:
             return_value=("ok", [], MagicMock(to_dict=lambda: {})),
         )
 
-        runner.agent_callback = None
+        runner.agent_callback = None  # pyrefly: ignore[bad-assignment] - callback unused.
 
         with pytest.raises(AgentMaxIterationError):
-            list(runner.run(runner.session, message, "query", {"tool": MagicMock()}))
+            list(runner.run(runner.session, message, "query", {"tool": MagicMock()}))  # pyrefly: ignore[missing-attribute] - injected test session.
 
-    def test_run_basic_flow(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_basic_flow(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -324,10 +328,11 @@ class TestRun:
             return_value=[],
         )
 
-        results = list(runner.run(runner.session, message, "query", {"name": "John"}))
+        results = list(runner.run(runner.session, message, "query", {"name": "John"}))  # pyrefly: ignore[missing-attribute] - injected test session.
         assert results
 
-    def test_run_max_iteration_error(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_max_iteration_error(self, runner: DummyRunner, mocker: MockerFixture) -> None:
+        assert runner.app_config.agent is not None
         runner.app_config.agent.max_iteration = 0
         message = _make_message()
         message.id = "msg-id"
@@ -340,28 +345,29 @@ class TestRun:
         )
 
         with pytest.raises(AgentMaxIterationError):
-            list(runner.run(runner.session, message, "query", {}))
+            list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
 
-    def test_run_increase_usage_aggregation(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_increase_usage_aggregation(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
+        assert runner.app_config.agent is not None
         runner.app_config.agent.max_iteration = 2
 
         usage_1 = LLMUsage.empty_usage()
         usage_1.prompt_tokens = 1
         usage_1.completion_tokens = 1
         usage_1.total_tokens = 2
-        usage_1.prompt_price = 1
-        usage_1.completion_price = 1
-        usage_1.total_price = 2
+        usage_1.prompt_price = Decimal(1)
+        usage_1.completion_price = Decimal(1)
+        usage_1.total_price = Decimal(2)
 
         usage_2 = LLMUsage.empty_usage()
         usage_2.prompt_tokens = 1
         usage_2.completion_tokens = 1
         usage_2.total_tokens = 2
-        usage_2.prompt_price = 1
-        usage_2.completion_price = 1
-        usage_2.total_price = 2
+        usage_2.prompt_price = Decimal(1)
+        usage_2.completion_price = Decimal(1)
+        usage_2.total_price = Decimal(2)
 
         action = AgentScratchpadUnit.Action(action_name="tool", action_input={})
 
@@ -373,13 +379,15 @@ class TestRun:
             ],
         )
 
-        def _handle_side_effect(chunks, usage_dict, *, result):
+        def _handle_side_effect(
+            chunks: object, usage_dict: dict[str, object], *, result: object
+        ) -> list[AgentScratchpadUnit.Action]:
             call_index = handle_output.call_count
             usage_dict["usage"] = usage_1 if call_index == 1 else usage_2
             return [action] if call_index == 1 else []
 
         handle_output.side_effect = _handle_side_effect
-        runner.model_instance.invoke_llm = MagicMock(return_value=[])
+        runner.model_instance.invoke_llm = MagicMock(return_value=[])  # pyrefly: ignore[method-assign] - test double.
         mocker.patch(
             "core.agent.cot_agent_runner.ToolEngine.agent_invoke",
             return_value=("ok", [], MagicMock(to_dict=lambda: {})),
@@ -387,9 +395,9 @@ class TestRun:
 
         fake_prompt_tool = MagicMock()
         fake_prompt_tool.name = "tool"
-        runner._init_prompt_tools = MagicMock(return_value=({"tool": MagicMock()}, [fake_prompt_tool]))
+        runner._init_prompt_tools = MagicMock(return_value=({"tool": MagicMock()}, [fake_prompt_tool]))  # pyrefly: ignore[method-assign] - test double.
 
-        results = list(runner.run(runner.session, message, "query", {}))
+        results = list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
         final_usage = results[-1].delta.usage
         assert final_usage is not None
         assert final_usage.prompt_tokens == 2
@@ -399,9 +407,9 @@ class TestRun:
         assert final_usage.completion_price == 2
         assert final_usage.total_price == 4
 
-    def test_run_when_no_action_branch(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_when_no_action_branch(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         events: list[str] = []
-        session = runner.session
+        session = runner.session  # pyrefly: ignore[missing-attribute] - injected test session.
         conversation = _make_conversation()
         message = _make_message(conversation_id=conversation.id)
         session.add_all([conversation, message])
@@ -417,11 +425,11 @@ class TestRun:
         event.listen(session, "after_commit", record_commit)
         event.listen(session, "persistent_to_detached", record_detach)
 
-        def provider_chunks():
+        def provider_chunks() -> Generator[str]:
             events.append("first-chunk")
             yield "chunk"
 
-        runner.model_instance.invoke_llm.return_value = provider_chunks()
+        runner.model_instance.invoke_llm.return_value = provider_chunks()  # pyrefly: ignore[missing-attribute] - mock attribute.
         mocker.patch(
             "core.agent.cot_agent_runner.CotAgentOutputParser.handle_react_stream_output",
             side_effect=lambda chunks, _usage, **_kwargs: list(chunks),
@@ -429,14 +437,14 @@ class TestRun:
 
         results = list(runner.run(session, message, "query", {}))
         assert events == ["commit", "close", "first-chunk"]
-        assert runner.model_instance.invoke_llm.call_args.kwargs["request_metadata"] == {
+        assert runner.model_instance.invoke_llm.call_args.kwargs["request_metadata"] == {  # pyrefly: ignore[missing-attribute] - mock attribute.
             "app_id": "app",
             "app_type": CreditUsageAppType.AGENT,
             "created_by": CreditUsageCreatedBy.APP.value,
         }
         assert results[-1].delta.message.content == ""
 
-    def test_run_usage_missing_key_branch(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_usage_missing_key_branch(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -445,11 +453,11 @@ class TestRun:
             return_value=[],
         )
 
-        runner.model_instance.invoke_llm = MagicMock(return_value=[])
+        runner.model_instance.invoke_llm = MagicMock(return_value=[])  # pyrefly: ignore[method-assign] - test double.
 
-        list(runner.run(runner.session, message, "query", {}))
+        list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
 
-    def test_run_prompt_tool_update_branch(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_prompt_tool_update_branch(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
         trace_scope = _trace_scope()
@@ -469,22 +477,23 @@ class TestRun:
             return_value=("ok", [], MagicMock(to_dict=lambda: {})),
         )
 
+        assert runner.app_config.agent is not None
         runner.app_config.agent.max_iteration = 5
 
         fake_prompt_tool = MagicMock()
         fake_prompt_tool.name = "tool"
 
-        runner._init_prompt_tools = MagicMock(return_value=({"tool": MagicMock()}, [fake_prompt_tool]))
+        runner._init_prompt_tools = MagicMock(return_value=({"tool": MagicMock()}, [fake_prompt_tool]))  # pyrefly: ignore[method-assign] - test double.
 
-        runner.update_prompt_message_tool = MagicMock()
-        runner.agent_callback = None
+        runner.update_prompt_message_tool = MagicMock()  # pyrefly: ignore[method-assign] - test double.
+        runner.agent_callback = None  # pyrefly: ignore[bad-assignment] - callback unused.
 
-        list(runner.run(runner.session, message, "query", {}))
+        list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
 
         runner.update_prompt_message_tool.assert_called_once()
         assert agent_invoke.call_args.kwargs["trace_scope"] is trace_scope
 
-    def test_historic_with_assistant_and_tool_calls(self, runner: DummyRunner):
+    def test_historic_with_assistant_and_tool_calls(self, runner: DummyRunner) -> None:
         from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, ToolPromptMessage
 
         assistant = AssistantPromptMessage(content="thinking")
@@ -497,7 +506,7 @@ class TestRun:
         result = runner._organize_historic_prompt_messages([])
         assert isinstance(result, list)
 
-    def test_historic_final_flush_branch(self, runner: DummyRunner):
+    def test_historic_final_flush_branch(self, runner: DummyRunner) -> None:
         from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 
         assistant = AssistantPromptMessage(content="final")
@@ -508,9 +517,9 @@ class TestRun:
 
 
 class TestInitReactState:
-    def test_init_react_state_resets_state(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_init_react_state_resets_state(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         mocker.patch.object(runner, "_organize_historic_prompt_messages", return_value=["historic"])
-        runner._agent_scratchpad = ["old"]
+        runner._agent_scratchpad = ["old"]  # pyrefly: ignore[bad-assignment] - placeholder scratchpad.
         runner._query = "old"
 
         runner._init_react_state("new-query")
@@ -521,7 +530,7 @@ class TestInitReactState:
 
 
 class TestHandleInvokeActionExtended:
-    def test_tool_with_invalid_json_string_args(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_tool_with_invalid_json_string_args(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         action = AgentScratchpadUnit.Action(action_name="tool", action_input="not-json")
         tool_instance = MagicMock()
         tool_instances = {"tool": tool_instance}
@@ -533,22 +542,26 @@ class TestHandleInvokeActionExtended:
 
         message_file_ids = []
         response, meta = runner._handle_invoke_action(
-            runner.session, action, tool_instances, message_file_ids, trace_scope=None
+            runner.session,  # pyrefly: ignore[missing-attribute] - injected test session.
+            action,
+            tool_instances,
+            message_file_ids,
+            trace_scope=None,
         )
 
         assert response == "ok"
         assert message_file_ids == ["file1"]
-        runner.queue_manager.publish.assert_called()
+        runner.queue_manager.publish.assert_called()  # pyrefly: ignore[missing-attribute] - mock attribute.
 
 
 class TestFillInputsEdgeCases:
-    def test_fill_inputs_with_empty_inputs(self, runner: DummyRunner):
+    def test_fill_inputs_with_empty_inputs(self, runner: DummyRunner) -> None:
         result = runner._fill_in_inputs_from_external_data_tools("Hello {{x}}", {})
         assert result == "Hello {{x}}"
 
-    def test_fill_inputs_with_exception_in_replace(self, runner: DummyRunner):
+    def test_fill_inputs_with_exception_in_replace(self, runner: DummyRunner) -> None:
         class BadValue:
-            def __str__(self):
+            def __str__(self) -> str:
                 raise Exception("fail")
 
         # Should silently continue on exception
@@ -557,7 +570,7 @@ class TestFillInputsEdgeCases:
 
 
 class TestOrganizeHistoricPromptMessagesExtended:
-    def test_user_message_flushes_scratchpad(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_user_message_flushes_scratchpad(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         from graphon.model_runtime.entities.message_entities import UserPromptMessage
 
         user_message = UserPromptMessage(content="Hi")
@@ -572,7 +585,7 @@ class TestOrganizeHistoricPromptMessagesExtended:
         result = runner._organize_historic_prompt_messages([])
         assert result == ["final"]
 
-    def test_tool_message_without_scratchpad_raises(self, runner: DummyRunner):
+    def test_tool_message_without_scratchpad_raises(self, runner: DummyRunner) -> None:
         from graphon.model_runtime.entities.message_entities import ToolPromptMessage
 
         runner.history_prompt_messages = [ToolPromptMessage(content="obs", tool_call_id="1")]
@@ -580,9 +593,9 @@ class TestOrganizeHistoricPromptMessagesExtended:
         with pytest.raises(NotImplementedError):
             runner._organize_historic_prompt_messages([])
 
-    def test_agent_history_transform_invocation(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_agent_history_transform_invocation(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         mock_transform = MagicMock()
-        mock_transform.get_prompt.return_value = []
+        mock_transform.get_prompt.return_value = list[object]()
 
         mocker.patch(
             "core.agent.cot_agent_runner.AgentHistoryPromptTransform",
@@ -595,7 +608,7 @@ class TestOrganizeHistoricPromptMessagesExtended:
 
 
 class TestRunAdditionalBranches:
-    def test_run_with_no_action_final_answer_empty(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_with_no_action_final_answer_empty(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -604,10 +617,10 @@ class TestRunAdditionalBranches:
             return_value=["thinking"],
         )
 
-        results = list(runner.run(runner.session, message, "query", {}))
+        results = list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
         assert any(hasattr(r, "delta") for r in results)
 
-    def test_run_with_final_answer_action_string(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_with_final_answer_action_string(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -618,10 +631,10 @@ class TestRunAdditionalBranches:
             return_value=[action],
         )
 
-        results = list(runner.run(runner.session, message, "query", {}))
+        results = list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
         assert results[-1].delta.message.content == "done"
 
-    def test_run_with_final_answer_action_dict(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_with_final_answer_action_dict(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -632,10 +645,10 @@ class TestRunAdditionalBranches:
             return_value=[action],
         )
 
-        results = list(runner.run(runner.session, message, "query", {}))
+        results = list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
         assert json.loads(results[-1].delta.message.content) == {"a": 1}
 
-    def test_run_with_string_final_answer(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_with_string_final_answer(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -647,5 +660,5 @@ class TestRunAdditionalBranches:
             return_value=[action],
         )
 
-        results = list(runner.run(runner.session, message, "query", {}))
+        results = list(runner.run(runner.session, message, "query", {}))  # pyrefly: ignore[missing-attribute] - injected test session.
         assert results[-1].delta.message.content == "12345"
