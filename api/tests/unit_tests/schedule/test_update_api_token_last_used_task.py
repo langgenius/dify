@@ -3,6 +3,7 @@
 import logging
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -105,11 +106,14 @@ def test_update_api_token_last_used_updates_eligible_tokens_and_releases_connect
         nonlocal checked_out
         checked_out -= 1
 
-    def _execute_redis_command(command: str, *args: object, **kwargs: object) -> object:
-        checked_out_during_redis_ops.append(checked_out)
-        return emulator(command, *args, **kwargs)
+    def _record_checkouts[**P, R](target: Callable[P, R]) -> Callable[P, R]:
+        def _execute(*args: P.args, **kwargs: P.kwargs) -> R:
+            checked_out_during_redis_ops.append(checked_out)
+            return target(*args, **kwargs)
 
-    commands.side_effect = _execute_redis_command
+        return _execute
+
+    commands.side_effect = _record_checkouts(emulator)
 
     event.listen(sqlite_engine, "checkout", _on_checkout)
     event.listen(sqlite_engine, "checkin", _on_checkin)
