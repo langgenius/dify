@@ -22,7 +22,8 @@ import re
 import unicodedata
 import zipfile
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any, Final
 
 import yaml
@@ -241,17 +242,27 @@ def folder_of_package(package: bytes, *, like: Mapping[str, Any] | None = None) 
 
 @dataclass
 class _Packing:
-    """The package members being built, with the next resource number per kind."""
+    """The package members being built, the next resource number per kind, and where each resource came from."""
 
-    members: dict[str, bytes]
-    counts: dict[str, int]
+    members: dict[str, bytes] = field(default_factory=dict)
+    counts: dict[str, int] = field(default_factory=dict)
+    sources: dict[str, str] = field(default_factory=dict)
 
-    def add(self, prefix: str, extension: str, data: bytes) -> tuple[str, str]:
+    def add(self, prefix: str, extension: str, data: bytes, *, source: str) -> tuple[str, str]:
         self.counts[prefix] = self.counts.get(prefix, 0) + 1
         resource_id = f"{prefix}_{self.counts[prefix]:06d}"
         path = f"{resource_id}{extension}"
         self.members[path] = data
+        self.sources[resource_id] = source
         return resource_id, path
+
+
+@dataclass(frozen=True)
+class PackedFolder:
+    """A folder's package, and the folder path of each packaged resource, by resource id."""
+
+    package: bytes
+    sources: Mapping[str, str]
 
 
 def _children(folder: Folder, prefix: str) -> dict[str, dict[str, bytes]]:
@@ -311,7 +322,7 @@ def _pack_agent(
                 problems.append(FolderProblem(f"{path}/{SKILL_ENTRY_FILE}", "does not exist"))
                 continue
             content = zip_folder(tree)
-            resource_id, member = packing.add(_SKILL_ID_PREFIX, ".zip", content)
+            resource_id, member = packing.add(_SKILL_ID_PREFIX, ".zip", content, source=path)
             skills.append(
                 RosterAgentPackageSkill(
                     id=resource_id, path=member, size=len(content), sha256=_digest(content), scope=scope, name=name
@@ -338,7 +349,10 @@ def _pack_agent(
         content = tree[""]
         extension = posixpath.splitext(name)[1].lower()
         resource_id, member = packing.add(
-            _FILE_ID_PREFIX, extension if _FILE_EXTENSION.fullmatch(extension) else _FALLBACK_EXTENSION, content
+            _FILE_ID_PREFIX,
+            extension if _FILE_EXTENSION.fullmatch(extension) else _FALLBACK_EXTENSION,
+            content,
+            source=path,
         )
         files.append(RosterAgentPackageFile(id=resource_id, path=member, size=len(content), sha256=_digest(content)))
         file_ids[name] = resource_id
@@ -353,7 +367,7 @@ def _pack_agent(
     return {"skills": skills, "files": files}
 
 
-def package_of_folder(folder: Folder) -> bytes:
+def package_of_folder(folder: Folder) -> PackedFolder:
     """The App package a folder describes. Raises FolderRefusedError listing every problem found."""
     app = load_app_document(folder)
     problems = [
@@ -376,7 +390,7 @@ def package_of_folder(folder: Folder) -> bytes:
         FolderProblem(f"{AGENTS_DIR}/{name}", "belongs to no Agent in app.yaml")
         for name in sorted(set(_children(folder, AGENTS_DIR)) - set(packages))
     )
-    packing = _Packing(members={}, counts={})
+    packing = _Packing()
     agent_resources = {
         ref: _pack_agent(folder, ref=ref, package=package, packing=packing, problems=problems)
         for ref, package in packages.items()
@@ -387,13 +401,19 @@ def package_of_folder(folder: Folder) -> bytes:
         for ref in packages
         if _segment(ref) != ref
     )
-    icons = []
+    icons: list[PackageIcon] = []
     for name, tree in sorted(_children(folder, ICONS_DIR).items()):
+        path = f"{ICONS_DIR}/{name}"
         if set(tree) != {""}:
-            problems.append(FolderProblem(f"{ICONS_DIR}/{name}", "must be a file"))
+            problems.append(FolderProblem(path, "must be a file"))
             continue
-        icons.append({"id": name.partition(".")[0], "path": name, "size": len(tree[""]), "sha256": _digest(tree[""])})
-        packing.members[name] = tree[""]
+        content = tree[""]
+        try:
+            icons.append(PackageIcon(id=name.partition(".")[0], path=name, size=len(content), sha256=_digest(content)))
+        except ValidationError:
+            problems.append(FolderProblem(path, "must be named i_ and six digits, with an image extension"))
+            continue
+        packing.members[name] = content
     known = {APP_FILE} | {path for path in folder if path.startswith((f"{AGENTS_DIR}/", f"{ICONS_DIR}/"))}
     problems.extend(FolderProblem(path, "is not part of an App folder") for path in sorted(set(folder) - known))
     if problems:
@@ -405,19 +425,107 @@ def package_of_folder(folder: Folder) -> bytes:
             format_version=_APP_FORMAT_VERSION,
             apps=[RosterAgentPackageApp(path=APP_FILE, size=len(body), sha256=_digest(body))],
             agent_resources=agent_resources,
-            icons=[PackageIcon.model_validate(icon) for icon in icons],
+            icons=icons,
         )
     except ValidationError as error:
         raise FolderRefusedError([FolderProblem(APP_FILE, _first_error(error))]) from error
-    return zip_folder(
-        {
-            MANIFEST_FILE: dump_yaml(manifest.model_dump(mode="json", exclude_defaults=True)),
-            APP_FILE: body,
-            **packing.members,
-        }
-    )
+    members = {MANIFEST_FILE: dump_yaml(manifest.model_dump(mode="json", exclude_defaults=True)), APP_FILE: body}
+    return PackedFolder(package=zip_folder({**members, **packing.members}), sources=packing.sources)
 
 
 def _first_error(error: ValidationError) -> str:
     detail = error.errors()[0]
     return f"{'.'.join(str(part) for part in detail['loc'])}: {detail['msg']}"
+
+
+class ChangeKind(StrEnum):
+    ADDED = "added"
+    CHANGED = "changed"
+    REMOVED = "removed"
+
+
+@dataclass(frozen=True)
+class FolderChange:
+    """One thing saving the folder would change; ``subject`` names it the way a person would."""
+
+    kind: ChangeKind
+    subject: str
+
+
+_WORKFLOW_KEY: Final = "workflow"
+_GRAPH_KEY: Final = "graph"
+_NAMED_LISTS: Final = (
+    ("environment_variables", "environment variable"),
+    ("conversation_variables", "conversation variable"),
+)
+
+
+def _mapping(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+@dataclass(frozen=True)
+class _Subject:
+    label: str
+    value: object
+
+
+def _subjects(app: Mapping[str, Any]) -> dict[tuple[str, ...], _Subject]:
+    """Every part of ``app.yaml`` a person would name, keyed by what identifies it, with its label and value."""
+    found: dict[tuple[str, ...], _Subject] = {}
+    workflow = _mapping(app.get(_WORKFLOW_KEY))
+    graph = _mapping(workflow.get(_GRAPH_KEY))
+    nodes = [node for node in graph.get("nodes") or [] if isinstance(node, dict)]
+    titles = {str(node.get("id")): str(_mapping(node.get("data")).get("title") or node.get("id")) for node in nodes}
+    for node in nodes:
+        node_id = str(node.get("id"))
+        found["step", node_id] = _Subject(f"step {titles[node_id]}", node)
+    for edge in graph.get("edges") or []:
+        if not isinstance(edge, dict):
+            continue
+        source, target, handle = str(edge.get("source")), str(edge.get("target")), edge.get("sourceHandle")
+        branch = f" ({handle})" if handle not in (None, "source") else ""
+        label = f"connection {titles.get(source, source)} -> {titles.get(target, target)}{branch}"
+        found["connection", source, str(handle), target] = _Subject(label, edge)
+    for key, value in graph.items():
+        if key not in {"nodes", "edges"}:
+            found["graph", key] = _Subject(f"graph {key}", value)
+    for key, label in _NAMED_LISTS:
+        for variable in workflow.get(key) or []:
+            name = str(_mapping(variable).get("name"))
+            found[key, name] = _Subject(f"{label} {name}", variable)
+    for key, value in workflow.items():
+        if key not in {_GRAPH_KEY, *(name for name, _ in _NAMED_LISTS)}:
+            found[_WORKFLOW_KEY, key] = _Subject(f"workflow {key}", value)
+    for name, package in _mapping(app.get(_AGENT_PACKAGES_KEY)).items():
+        found[_AGENT_PACKAGES_KEY, name] = _Subject(f"Agent {name}", package)
+    for key, value in _mapping(app.get("app")).items():
+        found["app", key] = _Subject(f"app {key}", value)
+    for key, value in app.items():
+        if key not in {_WORKFLOW_KEY, _AGENT_PACKAGES_KEY, "app"}:
+            found[(key,)] = _Subject(key, value)
+    return found
+
+
+def _changes_between[K](before: Mapping[K, _Subject], after: Mapping[K, _Subject]) -> list[FolderChange]:
+    return [
+        *(
+            FolderChange(ChangeKind.CHANGED, subject.label)
+            for key, subject in after.items()
+            if key in before and before[key].value != subject.value
+        ),
+        *(FolderChange(ChangeKind.ADDED, subject.label) for key, subject in after.items() if key not in before),
+        *(FolderChange(ChangeKind.REMOVED, subject.label) for key, subject in before.items() if key not in after),
+    ]
+
+
+def folder_changes(before: Folder, after: Folder) -> list[FolderChange]:
+    """What saving ``after`` over ``before`` would change. Empty means nothing would.
+
+    ``app.yaml`` is compared by its content, so layout and quoting differences are no change.
+    Both folders must have a readable ``app.yaml``.
+    """
+    changes = _changes_between(_subjects(load_app_document(before)), _subjects(load_app_document(after)))
+    files_before = {path: _Subject(path, data) for path, data in before.items() if path != APP_FILE}
+    files_after = {path: _Subject(path, data) for path, data in after.items() if path != APP_FILE}
+    return [*changes, *_changes_between(files_before, files_after)]

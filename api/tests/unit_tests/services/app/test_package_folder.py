@@ -7,9 +7,12 @@ import yaml
 from services.agent.roster_package_entities import PackageSkillScope
 from services.app.package_folder import (
     APP_FILE,
+    ChangeKind,
+    FolderChange,
     FolderProblem,
     FolderRefusedError,
     dump_yaml,
+    folder_changes,
     folder_of_package,
     package_of_folder,
     zip_folder,
@@ -108,7 +111,7 @@ def test_skill_scopes_name_their_folders() -> None:
 
 
 def test_a_folder_packs_into_a_package_the_package_reader_accepts() -> None:
-    package = package_of_folder(_helper_folder())
+    package = package_of_folder(_helper_folder()).package
 
     with AppPackageService().read_package(io.BytesIO(package)) as prepared:
         assert prepared is not None
@@ -129,16 +132,16 @@ def test_a_folder_packs_into_a_package_the_package_reader_accepts() -> None:
 def test_a_folder_survives_a_round_trip_through_its_package() -> None:
     folder = _helper_folder()
 
-    assert folder_of_package(package_of_folder(folder)) == folder
+    assert folder_of_package(package_of_folder(folder).package) == folder
 
 
 def test_packing_the_same_folder_twice_gives_the_same_bytes() -> None:
-    assert package_of_folder(_helper_folder()) == package_of_folder(_helper_folder())
+    assert package_of_folder(_helper_folder()).package == package_of_folder(_helper_folder()).package
     assert zip_folder({"b": b"2", "a": b"1"}) == zip_folder({"a": b"1", "b": b"2"})
 
 
 def test_the_folder_leaves_out_what_the_server_makes() -> None:
-    package = package_of_folder(_helper_folder())
+    package = package_of_folder(_helper_folder()).package
     members = _members(package)
     app = _document(members[APP_FILE])
     app["site"] = {"title": "Support"}
@@ -178,7 +181,7 @@ def test_a_file_whose_kind_differs_from_the_default_keeps_it() -> None:
         bound=["helper"],
     )
 
-    unpacked = _document(folder_of_package(package_of_folder(folder))[APP_FILE])
+    unpacked = _document(folder_of_package(package_of_folder(folder).package)[APP_FILE])
 
     agents = unpacked["agent_packages"]
     assert isinstance(agents, dict)
@@ -194,7 +197,7 @@ def test_agent_folders_are_named_after_their_agents_and_stay_unique() -> None:
             bound=["ref-1", "ref-2"],
         )
     }
-    members = _members(package_of_folder(folder))
+    members = _members(package_of_folder(folder).package)
 
     unpacked = _document(folder_of_package(zip_folder(members))[APP_FILE])
 
@@ -205,7 +208,7 @@ def test_agent_folders_are_named_after_their_agents_and_stay_unique() -> None:
 
 def test_a_renamed_agent_keeps_the_folder_name_the_sent_folder_used() -> None:
     sent = _helper_folder()
-    members = _members(package_of_folder(sent))
+    members = _members(package_of_folder(sent).package)
     app = _document(members[APP_FILE])
     agents = app["agent_packages"]
     assert isinstance(agents, dict)
@@ -334,3 +337,114 @@ def test_multiline_text_is_written_as_readable_lines() -> None:
     assert dump_yaml({"prompt": "line one\nline two\n", "name": "plain"}) == (
         b"prompt: |\n  line one\n  line two\nname: plain\n"
     )
+
+
+def test_packing_names_the_folder_each_resource_came_from() -> None:
+    packed = package_of_folder(_helper_folder())
+
+    assert packed.sources == {
+        "s_000001": "agents/helper/skills/research",
+        "s_000002": "agents/helper/workspace_skills/house-style",
+        "f_000001": "agents/helper/files/guide.txt",
+    }
+
+
+def test_icons_travel_by_their_package_name() -> None:
+    folder = _helper_folder()
+    app = _document(folder[APP_FILE])
+    app["app"] = {"mode": "workflow", "name": "Support", "icon": "i_000001", "icon_type": "image"}
+    folder[APP_FILE] = dump_yaml(app)
+    folder["icons/i_000001.png"] = b"\x89PNG"
+
+    packed = package_of_folder(folder)
+
+    assert _members(packed.package)["i_000001.png"] == b"\x89PNG"
+    assert folder_of_package(packed.package) == folder
+
+
+def test_an_icon_with_another_name_is_refused() -> None:
+    folder = _helper_folder()
+    folder["icons/logo.png"] = b"\x89PNG"
+
+    assert _problems(folder) == [
+        FolderProblem("icons/logo.png", "must be named i_ and six digits, with an image extension")
+    ]
+
+
+def _edited(folder: dict[str, bytes], edit: object) -> dict[str, bytes]:
+    app = _document(folder[APP_FILE])
+    assert callable(edit)
+    edit(app)
+    return {**folder, APP_FILE: dump_yaml(app)}
+
+
+def _graph(app: dict[str, object]) -> dict[str, list[dict[str, object]]]:
+    workflow = app["workflow"]
+    assert isinstance(workflow, dict)
+    graph = workflow["graph"]
+    assert isinstance(graph, dict)
+    return graph
+
+
+def test_the_same_content_written_differently_is_no_change() -> None:
+    folder = _helper_folder()
+    rewritten = {**folder, APP_FILE: yaml.safe_dump(_document(folder[APP_FILE]), sort_keys=True).encode()}
+
+    assert folder_changes(folder, rewritten) == []
+
+
+def test_changes_name_steps_connections_settings_agents_and_files() -> None:
+    before = _helper_folder()
+
+    def edit(app: dict[str, object]) -> None:
+        graph = _graph(app)
+        graph["nodes"][0]["data"]["title"] = "Refund helper"
+        graph["nodes"].append({"id": "end", "data": {"type": "end", "title": "Done"}})
+        graph["edges"].append({"source": "step-helper", "target": "end", "sourceHandle": "source"})
+        workflow = app["workflow"]
+        assert isinstance(workflow, dict)
+        workflow["environment_variables"] = [{"name": "region", "value": "eu"}]
+        app["app"] = {**app["app"], "name": "Refunds"} if isinstance(app["app"], dict) else {}
+
+    after = _edited(before, edit)
+    after["agents/helper/files/guide.txt"] = b"Returns within 60 days.\n"
+    after["agents/helper/files/faq.md"] = b"# FAQ\n"
+    del after["agents/helper/skills/research/scripts/run.py"]
+
+    assert folder_changes(before, after) == [
+        FolderChange(ChangeKind.CHANGED, "step Refund helper"),
+        FolderChange(ChangeKind.CHANGED, "app name"),
+        FolderChange(ChangeKind.ADDED, "step Done"),
+        FolderChange(ChangeKind.ADDED, "connection Refund helper -> Done"),
+        FolderChange(ChangeKind.ADDED, "environment variable region"),
+        FolderChange(ChangeKind.CHANGED, "agents/helper/files/guide.txt"),
+        FolderChange(ChangeKind.ADDED, "agents/helper/files/faq.md"),
+        FolderChange(ChangeKind.REMOVED, "agents/helper/skills/research/scripts/run.py"),
+    ]
+
+
+def test_steps_with_the_same_title_are_compared_by_id() -> None:
+    def two_steps(app: dict[str, object]) -> None:
+        graph = _graph(app)
+        graph["nodes"] = [
+            {"id": "a", "data": {"type": "end", "title": "Done"}},
+            {"id": "b", "data": {"type": "end", "title": "Done"}},
+        ]
+
+    def change_second(app: dict[str, object]) -> None:
+        _graph(app)["nodes"][1]["data"]["outputs"] = []
+
+    before = _edited(_helper_folder(), two_steps)
+
+    assert folder_changes(before, _edited(before, change_second)) == [FolderChange(ChangeKind.CHANGED, "step Done")]
+
+
+def test_a_branch_connection_names_its_branch() -> None:
+    def branch(app: dict[str, object]) -> None:
+        _graph(app)["edges"] = [{"source": "step-helper", "target": "step-helper", "sourceHandle": "true"}]
+
+    before = _helper_folder()
+
+    assert folder_changes(before, _edited(before, branch)) == [
+        FolderChange(ChangeKind.ADDED, "connection Agent helper -> Agent helper (true)")
+    ]
