@@ -601,6 +601,61 @@ class TestRetrieve:
         request, _ = mock_rag_retrieval.requests[-1]
         assert request.reranking_enable is False
 
+    @pytest.mark.parametrize("saved_reranking_enable", [False, True], ids=["as the editor saves it", "enabled"])
+    def test_fetch_dataset_retriever_multiple_mode_enables_reranking_for_weighted_score(
+        self,
+        mock_graph_init_params,
+        mock_graph_runtime_state,
+        mock_rag_retrieval,
+        saved_reranking_enable: bool,
+    ):
+        """Weighted Score is sent with reranking enabled, whatever flag was saved."""
+        node_data = KnowledgeRetrievalNodeData.model_validate(
+            {
+                "title": "Knowledge Retrieval",
+                "type": "knowledge-retrieval",
+                "dataset_ids": [str(uuid.uuid4()), str(uuid.uuid4())],
+                "retrieval_mode": "multiple",
+                "multiple_retrieval_config": {
+                    "top_k": 2,
+                    "reranking_mode": "weighted_score",
+                    "reranking_enable": saved_reranking_enable,
+                    "weights": {
+                        "weight_type": "customized",
+                        "vector_setting": {
+                            "vector_weight": 0.3,
+                            "embedding_provider_name": "langgenius/openai/openai",
+                            "embedding_model_name": "text-embedding-3-small",
+                        },
+                        "keyword_setting": {"keyword_weight": 0.7},
+                    },
+                },
+            }
+        )
+        mock_rag_retrieval.result = KnowledgeRetrievalResult(sources=[], usage=LLMUsage.empty_usage())
+        node = KnowledgeRetrievalNode(
+            node_id=str(uuid.uuid4()),
+            data=node_data,
+            init_params=mock_graph_init_params,
+            runtime_state=mock_graph_runtime_state,
+            retrieval=mock_rag_retrieval,
+        )
+
+        node._retrieve(node_data=node_data, variables={"query": "How many days do I have to request a refund?"})
+
+        request, _ = mock_rag_retrieval.requests[-1]
+        assert request.reranking_enable is True
+        assert request.reranking_mode == "weighted_score"
+        assert request.reranking_model is None
+        assert request.weights == {
+            "vector_setting": {
+                "vector_weight": 0.3,
+                "embedding_provider_name": "langgenius/openai/openai",
+                "embedding_model_name": "text-embedding-3-small",
+            },
+            "keyword_setting": {"keyword_weight": 0.7},
+        }
+
     def test_resolve_metadata_filtering_conditions_templates(
         self,
         mock_graph_init_params,
