@@ -1,22 +1,19 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
-import { RiAddLine } from '@remixicon/react'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import RemoveButton from '@/app/components/workflow/nodes/_base/components/remove-button'
 
-type Props = Readonly<{
+type Props = {
   isString: boolean
   list: Array<string | number | undefined>
   onChange: (list: Array<string | number | undefined>) => void
-}>
+}
 
-const ArrayValueList: FC<Props> = ({ isString = true, list, onChange }) => {
+const ArrayValueList = ({ isString = true, list, onChange }: Props) => {
   const { t } = useTranslation(['workflow'])
 
   const handleValueChange = useCallback(
@@ -78,17 +75,14 @@ const ArrayValueList: FC<Props> = ({ isString = true, list, onChange }) => {
               </NumberFieldGroup>
             </NumberField>
           )}
-          <RemoveButton
-            className="bg-gray-100! p-2! hover:bg-gray-200!"
-            onClick={handleItemRemove(index)}
-          />
+          <RemoveButton onClick={handleItemRemove(index)} />
         </div>
       ))}
       <Button variant="tertiary" className="w-full" onClick={handleItemAdd}>
-        <RiAddLine className="size-4" aria-hidden />
+        <span aria-hidden="true" className="i-ri-add-line size-4" />
         <span>{t(($) => $['chatVariable.modal.addArrayValue'], { ns: 'workflow' })}</span>
       </Button>
     </div>
   )
 }
-export default React.memo(ArrayValueList)
+export default memo(ArrayValueList)

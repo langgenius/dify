@@ -56,9 +56,9 @@ type Props = {
 const queryModeOptions: KnowledgeRetrievalQueryMode[] = ['agent', 'custom']
 
 const optionCardClassName = cn(
-  'flex h-8 flex-1 items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg px-3 py-2 text-center system-sm-regular text-text-secondary transition-colors',
+  'flex h-8 flex-1 items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg px-3 py-2 text-center system-sm-regular text-text-secondary outline-offset-0 outline-state-accent-solid transition-colors',
   'hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover',
-  'focus-visible:ring-1 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+  'focus-visible:outline-1 focus-visible:outline-solid',
   'data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:font-medium data-checked:text-text-primary data-checked:shadow-xs data-checked:shadow-shadow-shadow-3',
 )
 
@@ -509,7 +509,7 @@ export function ClassicKnowledgeSettings({ item, onChange, errors }: Props) {
                     {name}
                   </span>
                   <Button
-                    size="small"
+                    size="sm"
                     aria-label={`${t(($) => $['operation.remove'])} ${name}`}
                     onClick={() => removeFailedDataset(id)}
                   >

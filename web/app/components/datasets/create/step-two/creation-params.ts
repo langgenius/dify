@@ -2,7 +2,6 @@ import type {
   IndexingEstimatePayload,
   NotionInfo,
 } from '@dify/contracts/api/console/datasets/types.gen'
-import type { IndexingType } from './hooks/use-indexing-config'
 import type { StepTwoFile, StepTwoNotionPage } from './types'
 import type { DataSourceProvider } from '@/models/common'
 import type {
@@ -10,6 +9,7 @@ import type {
   CrawlOptions,
   CrawlResultItem,
   DataSourceType,
+  IndexingType,
   ProcessRule,
 } from '@/models/datasets'
 import { groupBy } from 'es-toolkit/compat'

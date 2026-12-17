@@ -1,0 +1,2 @@
+# The client uses QDRANT_API_KEY.
+QDRANT__SERVICE__API_KEY=

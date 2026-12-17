@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getRequestErrorMessage } from '@/service/http-error'
-import EditItem, { EditItemType } from './edit-item'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import EditItem from './edit-item'
+import { EditItemType } from './edit-item/types'
 
 export type AnnotationEditorProps = {
   question: string
@@ -21,6 +22,7 @@ export function AnnotationEditor({
   onSave,
 }: AnnotationEditorProps) {
   const { t } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const [saved, setSaved] = useState({ question, answer })
   return (
     <div className="space-y-6">
@@ -53,7 +55,10 @@ export function AnnotationEditor({
       />
       {error != null && (
         <p role="alert" className="system-sm-regular text-text-destructive">
-          {getRequestErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' })}
+          {describeRequestError(
+            error,
+            t(($) => $['api.actionFailed'], { ns: 'common' }),
+          )}
         </p>
       )}
     </div>

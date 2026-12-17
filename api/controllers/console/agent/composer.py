@@ -39,11 +39,17 @@ from services.agent.errors import (
     InvalidComposerConfigError,
     PlaintextSecretNotAllowedError,
 )
-from services.agent.workflow_composer_gateway import (
+from services.agent.workflow_composer import WorkflowComposerDatasetsMissingError
+from services.agent.workflow_composer_store import (
     WorkflowComposerAppMissingError,
+    WorkflowComposerBindingChangedError,
+    WorkflowComposerCopyRejectedError,
+    WorkflowComposerRosterNameConflictError,
     WorkflowComposerSnippetMissingError,
+    WorkflowComposerSourceSnapshotChangedError,
     WorkflowComposerTarget,
     WorkflowComposerTargetKind,
+    render_workflow_composer_state,
 )
 from services.entities.agent_entities import (
     ComposerSavePayload,
@@ -77,13 +83,59 @@ class SnippetNotFoundError(BaseHTTPException):
 
 @contextmanager
 def _workflow_composer_errors() -> Generator[None]:
-    """Map target admission failures to the existing workflow and snippet responses."""
+    """Map domain failures to the existing workflow and snippet responses."""
     try:
         yield
     except WorkflowComposerAppMissingError as exc:
         raise AppNotFoundError(*exc.args) from exc
     except WorkflowComposerSnippetMissingError as exc:
         raise SnippetNotFoundError from exc
+    except WorkflowComposerRosterNameConflictError as exc:
+        raise AgentNameConflictError from exc
+    except AgentComposerAgentMissingError as exc:
+        raise AgentNotFoundError from exc
+    except AgentComposerSnapshotMissingError as exc:
+        raise AgentVersionNotFoundError from exc
+    except (WorkflowComposerCopyRejectedError, WorkflowComposerDatasetsMissingError) as exc:
+        raise InvalidComposerConfigError(*exc.args) from exc
+    except (WorkflowComposerBindingChangedError, WorkflowComposerSourceSnapshotChangedError) as exc:
+        raise AgentVersionConflictError from exc
+
+
+def _workflow_composer_response(
+    context: RequestContext, *, target: WorkflowComposerTarget, node_id: str, snapshot_id: str | None
+) -> dict[str, object]:
+    """Render detached Composer state after the owned query has committed and closed its session."""
+    with _workflow_composer_errors():
+        state = application_services().workflow_composer_store.get(
+            tenant_id=context.active_workspace_id,
+            target=target,
+            node_id=node_id,
+            account_id=context.account_id,
+            snapshot_id=snapshot_id,
+        )
+    return dump_response(WorkflowAgentComposerResponse, render_workflow_composer_state(state))
+
+
+def _copy_workflow_composer_response(
+    context: RequestContext,
+    *,
+    target: WorkflowComposerTarget,
+    node_id: str,
+    payload: WorkflowComposerCopyFromRosterPayload,
+) -> dict[str, object]:
+    """Copy an admitted draft node's roster source and render its committed inline state."""
+    with _workflow_composer_errors():
+        state = application_services().workflow_composer_store.copy_from_roster(
+            tenant_id=context.active_workspace_id,
+            target=target,
+            node_id=node_id,
+            account_id=context.account_id,
+            source_agent_id=payload.source_agent_id,
+            source_snapshot_id=payload.source_snapshot_id,
+            idempotency_key=payload.idempotency_key,
+        )
+    return dump_response(WorkflowAgentComposerResponse, render_workflow_composer_state(state))
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer")
@@ -100,19 +152,18 @@ class WorkflowAgentComposerApi(Resource):
         self, req_data: WorkflowAgentComposerQuery, context: RequestContext, app_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Return the Composer state for the admitted workflow or snippet node."""
-        with _workflow_composer_errors():
-            result = application_services().workflow_composer.get(
-                context,
-                WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
-                node_id=node_id,
-                snapshot_id=req_data.snapshot_id,
-            )
-        return dump_response(WorkflowAgentComposerResponse, result)
+        return _workflow_composer_response(
+            context,
+            target=WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
+            node_id=node_id,
+            snapshot_id=req_data.snapshot_id,
+        )
 
     @error_responses(
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -160,14 +211,12 @@ class WorkflowAgentComposerCopyFromRosterApi(Resource):
         self, req_data: WorkflowComposerCopyFromRosterPayload, context: RequestContext, app_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Copy the admitted node’s roster Agent into an inline Agent."""
-        with _workflow_composer_errors():
-            result = application_services().workflow_composer.copy_from_roster(
-                context,
-                WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
-                node_id=node_id,
-                payload=req_data,
-            )
-        return dump_response(WorkflowAgentComposerResponse, result)
+        return _copy_workflow_composer_response(
+            context,
+            target=WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
+            node_id=node_id,
+            payload=req_data,
+        )
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/validate")
@@ -223,9 +272,9 @@ class WorkflowAgentComposerImpactApi(Resource):
     ) -> dict[str, object]:
         """Return the number of workflow nodes using the selected snapshot."""
         with _workflow_composer_errors():
-            result = application_services().workflow_composer.impact(
-                context,
-                WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
+            result = application_services().workflow_composer_store.impact(
+                tenant_id=context.active_workspace_id,
+                target=WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
                 snapshot_id=req_data.binding.current_snapshot_id if req_data.binding else None,
             )
         return dump_response(AgentComposerImpactResponse, result)
@@ -237,6 +286,7 @@ class WorkflowAgentComposerSaveToRosterApi(Resource):
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -281,19 +331,18 @@ class SnippetAgentComposerApi(Resource):
         self, req_data: WorkflowAgentComposerQuery, context: RequestContext, snippet_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Return the Composer state for the admitted workflow or snippet node."""
-        with _workflow_composer_errors():
-            result = application_services().workflow_composer.get(
-                context,
-                WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
-                node_id=node_id,
-                snapshot_id=req_data.snapshot_id,
-            )
-        return dump_response(WorkflowAgentComposerResponse, result)
+        return _workflow_composer_response(
+            context,
+            target=WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
+            node_id=node_id,
+            snapshot_id=req_data.snapshot_id,
+        )
 
     @error_responses(
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -339,14 +388,12 @@ class SnippetAgentComposerCopyFromRosterApi(Resource):
         self, req_data: WorkflowComposerCopyFromRosterPayload, context: RequestContext, snippet_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Copy the admitted node’s roster Agent into an inline Agent."""
-        with _workflow_composer_errors():
-            result = application_services().workflow_composer.copy_from_roster(
-                context,
-                WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
-                node_id=node_id,
-                payload=req_data,
-            )
-        return dump_response(WorkflowAgentComposerResponse, result)
+        return _copy_workflow_composer_response(
+            context,
+            target=WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
+            node_id=node_id,
+            payload=req_data,
+        )
 
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer/validate")
@@ -397,9 +444,9 @@ class SnippetAgentComposerImpactApi(Resource):
     ) -> dict[str, object]:
         """Return the number of workflow nodes using the selected snapshot."""
         with _workflow_composer_errors():
-            result = application_services().workflow_composer.impact(
-                context,
-                WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
+            result = application_services().workflow_composer_store.impact(
+                tenant_id=context.active_workspace_id,
+                target=WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
                 snapshot_id=req_data.binding.current_snapshot_id if req_data.binding else None,
             )
         return dump_response(AgentComposerImpactResponse, result)
@@ -411,6 +458,7 @@ class SnippetAgentComposerSaveToRosterApi(Resource):
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,

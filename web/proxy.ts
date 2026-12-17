@@ -1,10 +1,15 @@
-// oxlint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports -- Next.js proxy middleware requires NextRequest directly because @/next/server only re-exports connection.
 import type { NextRequest } from 'next/server'
 import { Buffer } from 'node:buffer'
-// oxlint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports -- Next.js proxy middleware requires NextResponse directly because @/next/server only re-exports connection.
 import { NextResponse } from 'next/server'
 import { env } from '@/env'
 import { getWebAppDocumentResponse } from '@/features/app-access-error/document-response'
+import { CONSENT_PAGE_PATHS } from '@/features/auth-consent/consent-page-paths'
+import {
+  canUseLogExportDownloadFrame,
+  LOG_EXPORT_AUTO_DOWNLOAD_PARAM,
+} from '@/features/log-export/utils'
 
 const NECESSARY_DOMAIN =
   '*.sentry.io http://localhost:* http://127.0.0.1:* https://analytics.google.com googletagmanager.com *.googletagmanager.com https://www.google-analytics.com https://cdn-cookieyes.com https://ungh.cc https://api2.amplitude.com *.amplitude.com'
@@ -19,7 +24,6 @@ const EMBEDDABLE_PATH_SEGMENTS = [
   '/webapp-signin',
   '/workflow',
 ]
-const NON_EMBEDDABLE_PATH_SEGMENTS = ['/device']
 const FRAME_ANCESTORS_NONE = "'none'"
 
 const getHttpOrigin = (value: string | undefined) => {
@@ -51,7 +55,7 @@ const appendFrameAncestors = (response: NextResponse, frameOrigin: string) => {
 const wrapResponseWithFrameProtection = (response: NextResponse, pathname: string) => {
   // Published app routes are intentionally embeddable; all other routes default to clickjacking protection.
   const preventEmbedding =
-    matchesPathSegment(pathname, NON_EMBEDDABLE_PATH_SEGMENTS) ||
+    matchesPathSegment(pathname, CONSENT_PAGE_PATHS) ||
     (env.NEXT_PUBLIC_ALLOW_EMBED !== true && !canEmbedPath(pathname))
 
   if (preventEmbedding) {
@@ -67,6 +71,15 @@ export async function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set(CURRENT_PATHNAME_HEADER, pathname)
   requestHeaders.set(CURRENT_SEARCH_HEADER, search)
+
+  // The download route sets its own same-origin frame policy and signed storage origin.
+  if (
+    /^\/log-exports\/[^/]+\/(?:conversation|workflow|agent)\/[^/]+\/[^/]+\/?$/.test(pathname) &&
+    request.nextUrl.searchParams.get(LOG_EXPORT_AUTO_DOWNLOAD_PARAM) === '1' &&
+    canUseLogExportDownloadFrame(request.headers)
+  ) {
+    return NextResponse.next({ request: { headers: requestHeaders } })
+  }
 
   const isWhiteListEnabled =
     !!env.NEXT_PUBLIC_CSP_WHITELIST && process.env.NODE_ENV === 'production'

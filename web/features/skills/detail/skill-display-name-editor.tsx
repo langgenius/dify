@@ -7,7 +7,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { getRequestErrorMessage } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getSkillErrorCode, getSkillErrorDetailString } from '../error'
 import { runSkillDraftMutation } from './mutations'
 
@@ -28,6 +28,7 @@ export function SkillDisplayNameEditor({
 }) {
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const inputRef = useRef<HTMLInputElement>(null)
   const submittingRef = useRef(false)
   const [displayNameOverride, setDisplayNameOverride] = useState<{
@@ -98,7 +99,10 @@ export function SkillDisplayNameEditor({
         )
       } else {
         toast.error(
-          getRequestErrorMessage(error) ?? t(($) => $['skillManagement.detail.saveFailed']),
+          describeRequestError(
+            error,
+            t(($) => $['skillManagement.detail.saveFailed']),
+          ),
         )
       }
     } finally {
@@ -121,7 +125,7 @@ export function SkillDisplayNameEditor({
         aria-label={tCommon(($) => $['operation.rename'])}
         value={draftName}
         disabled={saving}
-        className="h-6 w-full rounded-md border border-components-input-border-active bg-components-input-bg-active px-1 py-0.5 system-md-semibold text-text-secondary caret-primary-600 shadow-xs outline-hidden focus:ring-0 disabled:cursor-wait"
+        className="h-6 w-full rounded-md border border-components-input-border-active bg-components-input-bg-active px-1 py-0.5 system-md-semibold text-text-secondary caret-primary-600 shadow-xs outline-hidden disabled:cursor-wait"
         onBlur={() => {
           if (draftName.trim()) void saveDisplayName()
           else cancelEditing()
@@ -145,7 +149,7 @@ export function SkillDisplayNameEditor({
     <button
       type="button"
       aria-label={tCommon(($) => $['operation.rename'])}
-      className="w-full cursor-text truncate rounded-md px-1 py-0.5 text-start system-md-semibold text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+      className="w-full cursor-text truncate rounded-md px-1 py-0.5 text-start system-md-semibold text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       onClick={() => {
         setDraftName(displayName)
         onEditingChange(true)

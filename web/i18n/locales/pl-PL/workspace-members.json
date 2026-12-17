@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "Wyślemy tymczasowy kod weryfikacyjny na ten adres e-mail w celu ponownej autoryzacji.",
   "members.transferModal.verifyEmail": "Zweryfikuj swój aktualny adres e-mail",
   "members.transferModal.warning": "Zaraz przekażesz własność „{{workspace}}”. To nastąpi natychmiast i nie można tego cofnąć.",
-  "members.transferModal.warningTip": "Staniesz się członkiem administracji, a nowy właściciel będzie miał pełną kontrolę.",
+  "members.transferModal.warningTip": "Po przekazaniu stracisz uprawnienia właściciela tego obszaru roboczego. Wybrana osoba zostanie nowym właścicielem.",
   "members.transferOwnership": "Przenieś własność",
   "members.you": "(Ty)"
 }

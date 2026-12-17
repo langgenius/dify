@@ -85,6 +85,24 @@ class TestStructuredJSONFormatter:
         assert "stack_trace" in log_dict
         assert "ValueError: Test error" in log_dict["stack_trace"]
 
+    def test_error_with_call_stack_and_without_exception(self) -> None:
+        from core.logging.structured_formatter import StructuredJSONFormatter
+
+        record = logging.LogRecord(
+            name="test",
+            level=logging.ERROR,
+            pathname="test.py",
+            lineno=10,
+            msg="Invalid provider response",
+            args=(),
+            exc_info=None,
+            sinfo='Stack (most recent call last):\n  File "test.py", line 10',
+        )
+
+        output = orjson.loads(StructuredJSONFormatter().format(record))
+
+        assert output["stack_trace"] == record.stack_info
+
     def test_no_stack_trace_for_info(self) -> None:
         from core.logging.structured_formatter import StructuredJSONFormatter
 

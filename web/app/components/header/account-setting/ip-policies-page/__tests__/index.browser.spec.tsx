@@ -89,11 +89,10 @@ async function expectReadableText(content: Element, viewport: HTMLElement) {
       : text.right > bounds.right
         ? text.right - bounds.right + 1
         : 0
-  if (delta !== 0) {
-    const previous = viewport.scrollLeft
-    await page.elementLocator(viewport).wheel({ delta: { x: delta, y: 0 } })
-    await expect.poll(() => viewport.scrollLeft).not.toBe(previous)
-  }
+  const previous = viewport.scrollLeft
+  const needsScroll = delta !== 0
+  if (needsScroll) await page.elementLocator(viewport).wheel({ delta: { x: delta, y: 0 } })
+  await expect.poll(() => viewport.scrollLeft !== previous).toBe(needsScroll)
   await expect
     .poll(
       () => {
@@ -149,7 +148,7 @@ it('keeps policy data readable and keyboard scrollable inside Settings at 320 px
       await expect.element(cells.nth(0)).toHaveTextContent(group.name)
       await expect.element(cells.nth(1)).toHaveTextContent(String(group.allowed_cidrs.length))
       await expect.element(cells.nth(2)).toHaveTextContent(`${group.used_by_count} apps`)
-      await expect.element(cells.nth(3)).toHaveTextContent(updatedLabels[index]!)
+      await expect.element(cells.nth(3)).toHaveTextContent(updatedLabels[index])
       for (let column = 0; column < 4; column++)
         await expectReadableText(cells.nth(column).element(), viewport)
     }

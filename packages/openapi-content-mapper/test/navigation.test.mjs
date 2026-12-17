@@ -1,9 +1,7 @@
-/* oxlint-disable vitest/no-import-node-test, antfu/no-import-dist -- Native integration with the built mapper and editor navigation adapter. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compileRuntime, transformSpec } from '../dist/tooling/transform.js'
 import { backendLocations } from '../vscode/locations.cjs'
-/* oxlint-enable vitest/no-import-node-test, antfu/no-import-dist */
 
 test('backend links survive Markdown-sensitive filenames without entering runtime modules', () => {
   const spec = JSON.stringify({

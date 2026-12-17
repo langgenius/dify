@@ -3,14 +3,15 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useRef } from 'react'
 import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-update'
-import { useWorkflowStore } from '@/app/components/workflow/store'
-import { toastActionError } from '@/app/query-error-toast'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { useWorkflowDraftGraphForCanvas } from './use-workflow-draft-graph-for-canvas'
 
 type RefreshWorkflowDraftOptions = {
   shouldApply?: () => boolean
+  preserveViewport?: boolean
 }
 
 export const useWorkflowRefreshDraft = () => {
@@ -49,8 +50,12 @@ export const useWorkflowRefreshDraft = () => {
           if (options?.shouldApply && !options.shouldApply()) return false
 
           // Ensure we have a valid workflow structure with viewport
-          if (!notUpdateCanvas)
-            handleUpdateWorkflowCanvas(getWorkflowDraftGraphForCanvas(response.graph))
+          if (!notUpdateCanvas) {
+            const graph = getWorkflowDraftGraphForCanvas(response.graph)
+            handleUpdateWorkflowCanvas(
+              options?.preserveViewport ? { ...graph, viewport: undefined } : graph,
+            )
+          }
           setSyncWorkflowDraftHash(response.hash, response.graph)
           setEnvSecrets(
             (response.environment_variables || [])
@@ -76,7 +81,7 @@ export const useWorkflowRefreshDraft = () => {
           if (wasLoaded && !options?.shouldApply) setIsWorkflowDataLoaded(true)
           // Callers only learn that the canvas was not replaced, so the failure is reported here.
           // A collaboration reload (`shouldApply`) retries in the background with a backoff.
-          if (!options?.shouldApply) toastActionError(error)
+          if (!options?.shouldApply) reportRequestError(error)
           return false
         })
         .finally(() => {

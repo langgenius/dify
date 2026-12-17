@@ -1,5 +1,5 @@
-import type { GetWorkflowRunArchivesResponse } from '@dify/contracts/api/console/workflow-run-archives/types.gen'
 import type { ConsolePolicies, ConsoleQuery } from './types'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 export function workflowRunArchivePolicies(
   consoleQuery: ConsoleQuery,
@@ -8,13 +8,13 @@ export function workflowRunArchivePolicies(
     downloads: {
       post: {
         mutationOptions: {
-          onSuccess: (task, _variables, _onMutateResult, context) => {
-            context.client.setQueryData(
-              consoleQuery.workflowRunArchives.downloads.byDownloadId.get.queryKey({
-                input: { params: { download_id: task.download_id } },
-              }),
-              task,
-            )
+          onSuccess: async (task, _variables, _onMutateResult, context) => {
+            const queryKey = consoleQuery.workflowRunArchives.downloads.byDownloadId.get.queryKey({
+              input: { params: { download_id: task.download_id } },
+            })
+            if (context.client.isFetching({ queryKey, exact: true }))
+              await context.client.cancelQueries({ queryKey, exact: true })
+            context.client.setQueryData(queryKey, task)
           },
         },
       },
@@ -23,10 +23,12 @@ export function workflowRunArchivePolicies(
       byMonth: {
         delete: {
           mutationOptions: {
-            onSuccess: (task, _variables, _onMutateResult, context) => {
+            onSuccess: async (task, _variables, _onMutateResult, context) => {
               const queryKey = consoleQuery.workflowRunArchives.get.queryKey()
               const deletionStatus = task.status
-              context.client.setQueryData<GetWorkflowRunArchivesResponse>(queryKey, (data) => {
+              if (context.client.isFetching({ queryKey, exact: true }))
+                await context.client.cancelQueries({ queryKey, exact: true })
+              context.client.setQueryData(queryKey, (data) => {
                 if (!data) return data
 
                 if (deletionStatus === 'completed') {
@@ -68,9 +70,9 @@ export function workflowRunArchivePolicies(
               })
             },
             onSettled: (_data, _error, _variables, _onMutateResult, context) => {
-              void context.client.invalidateQueries({
-                queryKey: consoleQuery.workflowRunArchives.get.queryKey(),
-              })
+              void invalidateQueryKeys(context.client, [
+                consoleQuery.workflowRunArchives.get.queryKey(),
+              ])
             },
           },
         },

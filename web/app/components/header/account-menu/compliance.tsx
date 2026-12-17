@@ -14,6 +14,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import PremiumBadge from '@/app/components/base/premium-badge'
 import { getBillingErrorMessage } from '@/app/components/billing/billing-error'
 import {
   pricingQueryParamName,
@@ -25,8 +26,8 @@ import {
 } from '@/app/components/header/account-setting/query-params'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadUrl } from '@/utils/download'
-import PremiumBadge from '../../base/premium-badge'
 import { MenuItemContent } from './menu-item-content'
 
 const DocName = {
@@ -56,7 +57,7 @@ function ComplianceDocActionVisual({
     return (
       <span
         data-disabled={isPending || undefined}
-        className={buttonVariants({ size: 'small', className: 'shrink-0' })}
+        className={buttonVariants({ size: 'sm', className: 'shrink-0' })}
       >
         <span
           aria-hidden
@@ -104,6 +105,7 @@ type ComplianceDocRowItemProps = {
 
 function ComplianceDocRowItem({ icon, label, docName }: ComplianceDocRowItemProps) {
   const { t } = useTranslation(['billing', 'common'])
+  const describeRequestError = useRequestErrorDescriber()
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({
       enabled: docName !== DocName.GDPR,
@@ -129,7 +131,7 @@ function ComplianceDocRowItem({ icon, label, docName }: ComplianceDocRowItemProp
           toast.error(t(($) => $['compliance.documentNotFound'], { ns: 'common' }))
         else if (code === 'compliance_rate_limit')
           toast.error(t(($) => $['compliance.rateLimit'], { ns: 'common' }))
-        else toast.error(getBillingErrorMessage(error, t))
+        else toast.error(getBillingErrorMessage(error, t, describeRequestError))
       },
     }),
   )

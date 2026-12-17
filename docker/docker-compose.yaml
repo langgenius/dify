@@ -63,6 +63,9 @@ x-shared-api-config: &shared-api-config
       required: false
     - path: ./envs/infrastructure/milvus-standalone.env
       required: false
+    - &knowledge-fs-tenant-binding
+      path: ./envs/knowledge-fs-vectorstores/${VECTOR_STORE-weaviate}.binding.env
+      required: false
     - path: ./envs/core-services/api.env
       required: false
     - path: ./envs/core-services/urls.env
@@ -154,7 +157,7 @@ x-shared-worker-config: &shared-worker-config
 # KNOWLEDGE_FS_WORKER_IMAGE must bundle the KnowledgeFS engine at KNOWLEDGE_FS_BACKGROUND_ENGINE_PATH;
 # standard Dify API images do not, and the worker entrypoint exits without it.
 x-knowledge-fs-celery-worker: &knowledge-fs-celery-worker
-  image: ${KNOWLEDGE_FS_WORKER_IMAGE:-langgenius/dify-api:1.20.0}
+  image: ${KNOWLEDGE_FS_WORKER_IMAGE:-langgenius/dify-api:1.21.0}
   profiles:
     - knowledge-fs-celery
   restart: always
@@ -179,11 +182,22 @@ x-knowledge-fs-celery-worker: &knowledge-fs-celery-worker
       required: false
     - path: ./envs/core-services/urls.env
       required: false
+    - *knowledge-fs-tenant-binding
+    - &knowledge-fs-vector-overrides
+      path: ./envs/knowledge-fs-vectorstores/${VECTOR_STORE-weaviate}/${VECTOR_STORE-weaviate}.env
+      required: false
     - ./.env
+    - &knowledge-fs-vector-defaults
+      path: ./envs/knowledge-fs-vectorstores/${VECTOR_STORE-weaviate}/${VECTOR_STORE-weaviate}.defaults
+      required: false
+    - &knowledge-fs-vector-client
+      path: ./envs/knowledge-fs-vectorstores/${VECTOR_STORE-weaviate}.client.defaults
+      required: false
     - ./envs/core-services/api-worker.defaults
     - ./envs/core-services/urls.defaults
     - ./envs/core-services/worker.defaults
   environment: &knowledge-fs-celery-environment
+    VECTOR_STORE: ${VECTOR_STORE-weaviate}
     MODE: worker
     MIGRATION_ENABLED: "false"
     CELERY_WORKER_POOL: prefork
@@ -300,7 +314,7 @@ services:
   # API service
   api:
     <<: *shared-api-config
-    image: langgenius/dify-api:1.20.0
+    image: langgenius/dify-api:1.21.0
     environment:
       MODE: api
     depends_on:
@@ -338,11 +352,14 @@ services:
   # WebSocket service for workflow collaboration.
   api_websocket:
     <<: *shared-api-config
-    image: langgenius/dify-api:1.20.0
+    image: langgenius/dify-api:1.21.0
     profiles:
       - collaboration
     environment:
       MODE: api
+      KNOWLEDGE_TIDB_BINDING_KEY: ""
+      KNOWLEDGE_TIDB_REDIS_URL: ""
+      KNOWLEDGE_TIDB_REDIS_PREFIX: ""
     # Resolve websocket settings after loading the shared/API service files.
     entrypoint:
       - /bin/bash
@@ -374,7 +391,7 @@ services:
   # The Celery worker for processing all queues (dataset, workflow, mail, etc.)
   worker:
     <<: *shared-worker-config
-    image: langgenius/dify-api:1.20.0
+    image: langgenius/dify-api:1.21.0
     environment:
       MODE: worker
     depends_on:
@@ -410,11 +427,41 @@ services:
       - ssrf_proxy_network
       - default
 
+  # Bounded outbound A2A I/O stays on a dedicated queue and worker pool.
+  worker_external_agents:
+    <<: *shared-worker-config
+    image: langgenius/dify-api:1.21.0
+    profiles:
+      - external-agents
+    environment:
+      # The entrypoint resolves EXTERNAL_AGENTS_QUEUE from the common container
+      # environment, including api-worker.env, just like API and Beat do.
+      MODE: external_agent_worker
+      CELERY_WORKER_POOL: prefork
+      CELERY_WORKER_CONCURRENCY: ${EXTERNAL_AGENTS_WORKER_CONCURRENCY:-4}
+      CELERY_PREFETCH_MULTIPLIER: 1
+    depends_on:
+      init_permissions:
+        condition: service_completed_successfully
+      db_postgres:
+        condition: service_healthy
+        required: false
+      db_mysql:
+        condition: service_healthy
+        required: false
+      redis:
+        condition: service_started
+    volumes:
+      - ./volumes/app/storage:/app/api/storage
+    networks:
+      - ssrf_proxy_network
+      - default
+
   # Dedicated worker for click-time Dataset snapshots and KnowledgeFS upgrade orchestration.
   # Keep this queue out of the generic worker so large file copies cannot starve existing jobs.
   worker_knowledge_fs_upgrade:
     <<: *shared-worker-config
-    image: langgenius/dify-api:1.20.0
+    image: langgenius/dify-api:1.21.0
     profiles:
       - knowledge-fs
     environment:
@@ -444,7 +491,7 @@ services:
   # Celery beat for scheduling periodic tasks.
   worker_beat:
     <<: *shared-worker-beat-config
-    image: langgenius/dify-api:1.20.0
+    image: langgenius/dify-api:1.21.0
     environment:
       MODE: beat
     depends_on:
@@ -477,7 +524,7 @@ services:
 
   # Frontend web application.
   web:
-    image: langgenius/dify-web:1.20.0
+    image: langgenius/dify-web:1.21.0
     restart: always
     env_file:
       - path: ./envs/core-services/web.env
@@ -599,7 +646,7 @@ services:
   # on port 3128, which only allows agent_backend /agent-stub/ and the Dify API
   # /files/* endpoints (see ssrf_proxy/squid-agent.conf.template).
   local_sandbox:
-    image: langgenius/dify-agent-local-sandbox:1.20.0
+    image: langgenius/dify-agent-local-sandbox:1.21.0
     command: ["shellctl", "serve", "--listen", "0.0.0.0:5004", "--require-auth-token"]
     restart: always
     env_file:
@@ -625,7 +672,7 @@ services:
 
   # plugin daemon
   plugin_daemon:
-    image: langgenius/dify-plugin-daemon:0.6.15-local
+    image: langgenius/dify-plugin-daemon:0.6.17-local
     restart: always
     env_file:
       - path: ./envs/core-services/api-worker.env
@@ -679,7 +726,13 @@ services:
     env_file:
       - path: ./envs/core-services/knowledge-fs.env
         required: false
+      # TiDB clients receive only the binding settings. Cloud management keys stay in Dify.
+      - *knowledge-fs-tenant-binding
+      - *knowledge-fs-vector-overrides
+      - *knowledge-fs-vector-defaults
+      - *knowledge-fs-vector-client
     environment:
+      VECTOR_STORE: ${VECTOR_STORE-weaviate}
       DIFY_ROOT_KNOWLEDGE_BACKGROUND_EXECUTION_OVERRIDE: ${KNOWLEDGE_BACKGROUND_EXECUTION-}
       DIFY_ROOT_KNOWLEDGE_DOCUMENT_MATERIALIZATION_MAX_CONCURRENCY_OVERRIDE: ${KNOWLEDGE_DOCUMENT_MATERIALIZATION_MAX_CONCURRENCY-}
       # Canonical values stay in the service env/image. These whitelisted proxies let an explicitly
@@ -755,7 +808,7 @@ services:
 
   # Dify Agent backend service.
   agent_backend:
-    image: langgenius/dify-agent-backend:1.20.0
+    image: langgenius/dify-agent-backend:1.21.0
     restart: always
     env_file:
       - path: ./envs/security.env
@@ -890,6 +943,8 @@ services:
         required: false
       - ./envs/vectorstores/weaviate.defaults
     image: cr.weaviate.io/semitechnologies/weaviate:1.39.13
+    # The bundled GSE tokenizer resolves its Chinese dictionaries relative to this directory.
+    working_dir: /go/pkg/mod
     profiles:
       - weaviate
     restart: always

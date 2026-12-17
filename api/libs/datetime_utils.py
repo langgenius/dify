@@ -3,14 +3,18 @@ import datetime
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, overload
 from zoneinfo import ZoneInfo
 
 
 class _NowFunction(Protocol):
+    @overload
     @abc.abstractmethod
-    def __call__(self, tz: datetime.timezone | None) -> datetime.datetime:
-        pass
+    def __call__(self, tz: None = None) -> datetime.datetime: ...
+
+    @overload
+    @abc.abstractmethod
+    def __call__(self, tz: datetime.tzinfo) -> datetime.datetime: ...
 
 
 # _now_func is a callable with the _NowFunction signature.
@@ -57,6 +61,35 @@ def ensure_naive_utc(dt: datetime.datetime) -> datetime.datetime:
     if dt.tzinfo is None:
         return dt
     return dt.astimezone(datetime.UTC).replace(tzinfo=None)
+
+
+@overload
+def ensure_aware_utc(dt: datetime.datetime) -> datetime.datetime: ...
+@overload
+def ensure_aware_utc(dt: None) -> None: ...
+@overload
+def ensure_aware_utc(dt: datetime.datetime | None) -> datetime.datetime | None: ...
+def ensure_aware_utc(dt: datetime.datetime | None) -> datetime.datetime | None:
+    """A naive value marked as UTC, as databases without zone-aware columns (MySQL, SQLite) return it.
+
+    An aware value is returned as it is; None stays None.
+    """
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=datetime.UTC)
+
+
+@overload
+def to_utc_iso(dt: datetime.datetime) -> str: ...
+@overload
+def to_utc_iso(dt: None) -> None: ...
+def to_utc_iso(dt: datetime.datetime | None) -> str | None:
+    """ISO 8601 text marked as UTC with ``Z``; a naive value is read as UTC, as Dify stores times."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.UTC)
+    return dt.isoformat().replace("+00:00", "Z")
 
 
 def to_utc_timestamp(dt: datetime.datetime) -> int:

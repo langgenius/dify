@@ -26,7 +26,7 @@ from models.account import Account
 from models.agent import AgentIconType
 from models.model import App, AppMode
 from models.tools import WorkflowToolProvider
-from repositories.app.agent_runtime_app import create_backing_agent_for_app
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.app.console_repository import (
     ConsoleAppRepository,
     StageTargetEvaluationCleanup,
@@ -34,12 +34,11 @@ from repositories.app.console_repository import (
     require_console_app,
 )
 from repositories.app.response import app_record
-from services.agent.errors import AgentNameConflictError
+from services.agent.agent_app_contracts import AgentAppDetail, AgentAppNameConflictError
+from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.agent.roster_package_entities import RosterAgentPackageExport
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
-from services.agent.roster_package_importer import RosterAgentPackageImporter
+from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app.access import AppAccessFilter, resolve_app_access_filter
-from services.app.agent_app_contracts import AgentAppDetail
 from services.app.console_service import (
     AppLifecycle,
     AppPermissions,
@@ -271,6 +270,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         dsl_factory: Callable[[Session], AppDslService],
         packages: AppPackageService,
         agent_packages: RosterAgentPackageExporter,
+        workspace_skills: WorkspaceSkillReader,
         agent_importer: RosterAgentPackageImporter,
         recommended_packages: RecommendedAppPackageService,
     ) -> None:
@@ -278,6 +278,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         self._dsl_factory = dsl_factory
         self._packages = packages
         self._agent_packages = agent_packages
+        self._workspace_skills = workspace_skills
         self._agent_importer = agent_importer
         self._recommended_packages = recommended_packages
 
@@ -345,6 +346,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
                 package=package,
                 preserve_agent_bindings=preserve_agent_bindings,
                 draft_hash=params.draft_hash if isinstance(params, DraftGuardedImportParams) else None,
+                list_mode=params.list_mode,
             )
             if result.status in discarded:
                 session.rollback()
@@ -380,7 +382,8 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         result = self._agent_importer.import_package(
             source=source,
             tenant_id=context.active_workspace_id,
-            account=account,
+            account_id=account.id,
+            interface_language=account.interface_language,
         )
         return ImportedAppPackage(result.app_id, result.agent_id, result.warnings)
 
@@ -389,10 +392,13 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         assert params.template_id is not None
         assert params.version_id is not None
         source = self._recommended_packages.get_source(app_id=str(params.template_id), version_id=params.version_id)
+        account = self._import_actor(context)
         result = self._agent_importer.import_template(
             source=source,
+            exporter=self._agent_packages,
             tenant_id=context.active_workspace_id,
-            account=self._import_actor(context),
+            account_id=account.id,
+            interface_language=account.interface_language,
             name=params.name,
             description=params.description,
             icon_type=params.icon_type,
@@ -404,10 +410,12 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
     @override
     def import_agent_package_url(self, context: RequestContext, params: AppImportParams) -> ImportedAppPackage:
         assert params.package_url is not None
+        account = self._import_actor(context)
         result = self._agent_importer.import_package_url(
             url=params.package_url,
             tenant_id=context.active_workspace_id,
-            account=self._import_actor(context),
+            account_id=account.id,
+            interface_language=account.interface_language,
             name=params.name,
             description=params.description,
             icon_type=params.icon_type,
@@ -509,6 +517,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         with self._session_factory() as session:
             app = require_console_app(session, context, app_id)
         return self._packages.export_app(
+            workspace_skills=self._workspace_skills,
             app_model=app,
             include_secret=options.include_secret,
             workflow_id=options.workflow_id,
@@ -590,7 +599,7 @@ class AppLifecycleGateway(AppLifecycle):
             if app.mode == AppMode.AGENT:
                 initial_soul = AppService.prepare_agent_soul(context.active_workspace_id, session=session)
                 try:
-                    create_backing_agent_for_app(
+                    agent = create_backing_agent_for_app(
                         session,
                         tenant_id=context.active_workspace_id,
                         account_id=context.account_id,
@@ -604,7 +613,8 @@ class AppLifecycleGateway(AppLifecycle):
                         initial_soul=initial_soul,
                     )
                 except IntegrityError as exc:
-                    raise AgentNameConflictError() from exc
+                    raise AgentAppNameConflictError from exc
+                return app_record(app, session=session, projection="detail-with-site", bound_agent_id=agent.id)
             return app_record(app, session=session, projection="detail-with-site")
 
     @override

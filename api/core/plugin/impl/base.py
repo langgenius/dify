@@ -8,9 +8,10 @@ from typing import Any, cast
 from urllib.parse import unquote
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from yarl import URL
 
+from clients.plugin.errors import PluginNotImplementedError
 from configs import dify_config
 from core.helper.http_client_pooling import get_pooled_http_client
 from core.plugin.endpoint.exc import EndpointSetupFailedError
@@ -18,6 +19,7 @@ from core.plugin.entities.plugin_daemon import (
     PluginDaemonBasicResponse,
     PluginDaemonError,
     PluginDaemonInnerError,
+    PluginDaemonRawResponse,
     PluginListResponse,
 )
 from core.plugin.impl.exc import (
@@ -118,10 +120,28 @@ def _normalize_plugin_daemon_response_for_type(json_response: Any, type_: type[o
 
 
 class BasePluginClient:
-    def __init__(self, *, plugin_unique_identifier: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        plugin_unique_identifier: str | None = None,
+        httpx_client: httpx.Client | None = None,
+    ) -> None:
+        """
+        :param plugin_unique_identifier: identifier forwarded to the plugin dispatch headers
+        :param httpx_client: real ``httpx.Client`` to use for plugin daemon calls. Callers that
+            need to observe the wire traffic (tests, custom transports) inject one here instead
+            of relying on the module level pooled client.
+        """
         if plugin_unique_identifier == "":
             raise ValueError("Plugin unique identifier must not be empty")
         self._plugin_unique_identifier = plugin_unique_identifier
+        self._httpx_client_override = httpx_client
+
+    @property
+    def _http_client(self) -> httpx.Client:
+        """The client used to talk to the plugin daemon: injected one, else the pooled one."""
+
+        return self._httpx_client_override if self._httpx_client_override is not None else _httpx_client
 
     def _request(
         self,
@@ -151,7 +171,7 @@ class BasePluginClient:
             request_kwargs["content"] = prepared_data
 
         try:
-            response = _httpx_client.request(**request_kwargs)
+            response = self._http_client.request(**request_kwargs)
         except httpx.RequestError as caught_error:
             logger.exception("Request to Plugin Daemon Service failed")
             raise PluginDaemonInnerError(code=-500, message="Request to Plugin Daemon Service failed") from caught_error
@@ -253,19 +273,28 @@ class BasePluginClient:
             stream_kwargs["content"] = prepared_data
 
         try:
-            with _httpx_client.stream(**stream_kwargs) as response:
+            with self._http_client.stream(**stream_kwargs) as response:
+                response.raise_for_status()
+                # httpx.Response.iter_lines() yields already decoded str; decode nothing here.
                 for raw_line in response.iter_lines():
                     if not raw_line:
                         continue
-                    line = raw_line.decode("utf-8") if isinstance(raw_line, bytes) else raw_line
-                    line = line.strip()
+                    line = raw_line.strip()
+                    if line.startswith(":"):
+                        continue
                     if line.startswith("data:"):
                         line = line[5:].strip()
                     if line:
                         yield line
-        except httpx.RequestError as caught_error:
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            description = f"Plugin daemon returned HTTP {status}"
+            if status < 500:
+                raise PluginDaemonClientSideError(description=description) from exc
+            raise PluginDaemonInternalServerError(description=description) from exc
+        except httpx.RequestError as exc:
             logger.exception("Stream request to Plugin Daemon Service failed")
-            raise PluginDaemonInnerError(code=-500, message="Request to Plugin Daemon Service failed") from caught_error
+            raise PluginDaemonInnerError(code=-500, message="Request to Plugin Daemon Service failed") from exc
 
     def _stream_request_with_model[T: BaseModel | dict[str, Any] | list[Any] | bool | str](
         self,
@@ -308,10 +337,18 @@ class BasePluginClient:
         data: bytes | dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
         files: dict[str, Any] | None = None,
-        transformer: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+        transformer: Callable[[PluginDaemonRawResponse], PluginDaemonRawResponse] | None = None,
     ) -> T:
-        """
+        """Request and validate a plugin-daemon response.
+
         Make a request to the plugin daemon inner API and return the response as a model.
+
+        Preconditions: ``type_`` is the expected final payload type; when a transformer
+        is supplied, the response body is a JSON object with a plugin-daemon envelope.
+        Postconditions: responses with transformers are parsed into
+        ``PluginDaemonRawResponse`` once before mutation, then validated as the requested
+        final response; extra JSON fields and the existing data-null error behavior are
+        preserved. Without a transformer, legacy normalization is unchanged.
 
         Nonzero codes expect a JSON-encoded daemon error. An invalid error message raises
         ValueError with the original message and code.
@@ -332,8 +369,10 @@ class BasePluginClient:
 
         try:
             json_response = response.json()
-            if transformer:
-                json_response = transformer(json_response)
+            if transformer is not None:
+                parsed_response = PluginDaemonRawResponse.model_validate(json_response)
+                transformed_response = transformer(parsed_response)
+                json_response = transformed_response.model_dump(mode="json")
             json_response = _normalize_plugin_daemon_response_for_type(json_response, type_)
             # https://stackoverflow.com/questions/59634937/variable-foo-class-is-not-valid-as-type-but-why
             rep = PluginDaemonBasicResponse[type_].model_validate(json_response)  # type: ignore
@@ -377,30 +416,25 @@ class BasePluginClient:
         for line in self._stream_request(method, path, params, headers, data, files):
             try:
                 rep = PluginDaemonBasicResponse[type_].model_validate_json(line)  # type: ignore
-            except (ValueError, TypeError) as caught_error:
-                # TODO modify this when line_data has code and message
-                try:
-                    line_data = json.loads(line)
-                except (ValueError, TypeError) as caught_error_inner:
-                    raise ValueError(line) from caught_error_inner
-                # If the dictionary contains the `error` key, use its value as the argument
-                # for `ValueError`.
-                # Otherwise, use the `line` to provide better contextual information about the error.
-                raise ValueError(line_data.get("error", line)) from caught_error
+            except ValidationError as exc:
+                raise PluginDaemonInternalServerError("Invalid response from plugin daemon") from exc
 
             if rep.code != 0:
                 if rep.code == -500:
                     try:
                         error = PluginDaemonError.model_validate_json(rep.message)
-                    except Exception as e:
+                    except ValidationError as e:
                         raise PluginDaemonInnerError(code=rep.code, message=rep.message) from e
 
-                    logger.error("Error in stream response for plugin %s", rep.__dict__)
-                    self._handle_plugin_daemon_error(error.error_type, error.message)
-                raise ValueError(f"plugin daemon: {rep.message}, code: {rep.code}")
+                    # Plugin error text can contain credentials.
+                    logger.error("Error in plugin daemon stream response: code=%s", rep.code)
+                    try:
+                        self._handle_plugin_daemon_error(error.error_type, error.message)
+                    except (json.JSONDecodeError, ValidationError) as exc:
+                        raise PluginDaemonInternalServerError("Invalid error response from plugin daemon") from exc
+                raise PluginDaemonInnerError(code=rep.code, message=rep.message)
             if rep.data is None:
-                frame = inspect.currentframe()
-                raise ValueError(f"got empty data from plugin daemon: {frame.f_lineno if frame else 'unknown'}")
+                raise PluginDaemonInternalServerError("got empty data from plugin daemon")
             yield rep.data
 
     def _handle_plugin_daemon_error(self, error_type: str, message: str):
@@ -414,6 +448,8 @@ class BasePluginClient:
                 error_object = json.loads(message)
                 invoke_error_type = error_object.get("error_type")
                 match invoke_error_type:
+                    case NotImplementedError.__name__:
+                        raise PluginNotImplementedError(description=message)
                     case InvokeRateLimitError.__name__:
                         raise InvokeRateLimitError(description=error_object.get("message"))
                     case InvokeAuthorizationError.__name__:

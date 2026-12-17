@@ -2,12 +2,38 @@ from collections.abc import Mapping
 from re import fullmatch
 from typing import Any
 
+from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
+from graphon.enums import WorkflowNodeExecutionMetadataKey
+from graphon.node_events import NodeRunResult
+
 WORKFLOW_AGENT_BINDING_ID_KEY = "workflow_agent_binding_id"
 WORKFLOW_TOOL_INVOCATION_ID_KEY = "workflow_tool_invocation_id"
 WORKFLOW_TOOL_ROOT_APP_ID_KEY = "workflow_tool_root_app_id"
 CONTINUE_AGENT_SESSION_KEY = "continue_agent_session"
 AGENT_SESSION_GENERATION_KEY = "agent_session_generation"
 AGENT_SESSION_BRANCH_KEY = "agent_session_branch"
+AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY = "_agent_input_text_truncations_on_failure"
+
+
+def recover_agent_input_text_truncations(result: NodeRunResult) -> NodeRunResult:
+    """Move diagnostics carried through a Graphon failure strategy back into execution metadata.
+
+    A failure strategy preserves Process Data but replaces metadata. Return the
+    original result when no diagnostics were carried, and never mutate the event.
+    """
+    truncations = result.process_data.get(AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY)
+    if not truncations:
+        return result
+
+    process_data = dict(result.process_data)
+    del process_data[AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY]
+    metadata = dict(result.metadata)
+    agent_log = metadata.get(WorkflowNodeExecutionMetadataKey.AGENT_LOG)
+    metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG] = {
+        **(agent_log if isinstance(agent_log, Mapping) else {}),
+        WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY: truncations,
+    }
+    return result.model_copy(update={"process_data": process_data, "metadata": metadata})
 
 
 def read_workflow_agent_session_branch(process_data: Mapping[str, Any] | None) -> str:

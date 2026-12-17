@@ -1,14 +1,15 @@
 import type { DatasetDetailWithPartialMembersResponse as DataSet } from '@dify/contracts/api/console/datasets/types.gen'
 import type { ReactNode } from 'react'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { toast } from '@/app/notifications'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import { createRagPipelineSliceSlice } from '../../store'
+import { prepareNewPipeline } from '../../utils/imported-draft'
 import { usePipelineInit } from '../use-pipeline-init'
 
 const mockFetchWorkflowDraft = vi.fn()
@@ -16,9 +17,21 @@ const mockRequest = vi.hoisted(() => vi.fn<typeof import('@/service/base').reque
 vi.mock('@/service/base', () => ({
   request: mockRequest,
 }))
-vi.mock('@/service/workflow', () => ({
-  fetchPipelineWorkflowDraft: (pipelineId: string) => mockFetchWorkflowDraft(pipelineId),
-}))
+// Validate rejections against the contract, as the console link does.
+vi.mock('@/service/workflow', async () => {
+  const { rag } = await import('@dify/contracts/api/console/rag/orpc.gen')
+  const { validateDefinedErrors } = await import('@/service/console/defined-errors')
+  const validate = validateDefinedErrors({ rag })
+  return {
+    fetchPipelineWorkflowDraft: (pipelineId: string) =>
+      validate({
+        context: {},
+        input: { params: { pipeline_id: pipelineId } },
+        path: ['rag', 'pipelines', 'byPipelineId', 'workflows', 'draft', 'get'],
+        next: () => mockFetchWorkflowDraft(pipelineId),
+      }),
+  }
+})
 
 // Default block/publish/upload config queries are covered by use-pipeline-config.spec.
 vi.mock('../use-pipeline-config', () => ({
@@ -56,9 +69,11 @@ const knowledgeDataset = {
 const renderPipelineInit = ({ dataset }: { dataset?: DataSet } = { dataset: knowledgeDataset }) =>
   renderWorkflowCanvasHook(() => usePipelineInit(), {
     resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
-    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
     wrapper: ({ children }: { children: ReactNode }) => (
-      <DatasetDetailContext.Provider value={{ dataset }}>{children}</DatasetDetailContext.Provider>
+      <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
+        {children}
+      </ContextSelectorProvider>
     ),
   })
 
@@ -66,6 +81,21 @@ describe('usePipelineInit', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockFetchWorkflowDraft.mockResolvedValue(createDraft())
+  })
+
+  it('reuses the imported draft only on the first opening of the new pipeline', async () => {
+    mockFetchWorkflowDraft.mockResolvedValueOnce(createDraft({ hash: 'imported' }))
+    await prepareNewPipeline('test-pipeline-id', async () => true)
+    const first = renderPipelineInit()
+    await waitFor(() => expect(first.result.current.isLoading).toBe(false))
+    expect(first.store.getState().syncWorkflowDraftHash).toBe('imported')
+    expect(mockFetchWorkflowDraft).toHaveBeenCalledOnce()
+    first.unmount()
+
+    const second = renderPipelineInit()
+    await waitFor(() => expect(second.result.current.isLoading).toBe(false))
+    expect(second.store.getState().syncWorkflowDraftHash).toBe('test-hash')
+    expect(mockFetchWorkflowDraft).toHaveBeenCalledTimes(2)
   })
 
   it('shows the dataset name and icon in the pipeline editor', () => {
@@ -165,6 +195,21 @@ describe('usePipelineInit', () => {
     })
   })
 
+  it('reports a missing-draft code the contract does not document for that status', async () => {
+    mockFetchWorkflowDraft.mockRejectedValue(
+      createHttpError(new Response(null, { status: 500 }), {
+        code: 'draft_workflow_not_exist',
+        message: 'Draft workflow not exist.',
+        status: 500,
+      }),
+    )
+    const { result } = renderPipelineInit()
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledOnce())
+    expect(result.current.isLoading).toBe(true)
+    expect(mockRequest).not.toHaveBeenCalled()
+  })
+
   it('shows the server message when the draft fails to load', async () => {
     mockFetchWorkflowDraft.mockRejectedValue(draftUnavailableError())
     const { result } = renderPipelineInit()
@@ -176,7 +221,10 @@ describe('usePipelineInit', () => {
 
   it('shows the server message when creating the template draft fails', async () => {
     mockFetchWorkflowDraft.mockRejectedValueOnce(notExistError())
-    mockRequest.mockResolvedValue(Response.json({ message: 'Draft unavailable' }, { status: 500 }))
+    // The transport rejects a failed response with the decoded backend envelope.
+    mockRequest.mockRejectedValue(
+      createHttpError(new Response(null, { status: 500 }), { message: 'Draft unavailable' }),
+    )
     const { result } = renderPipelineInit()
 
     await waitFor(() => expect(toastError).toHaveBeenCalledExactlyOnceWith('Draft unavailable'))

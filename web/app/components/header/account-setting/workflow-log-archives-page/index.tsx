@@ -35,7 +35,7 @@ import { API_PREFIX } from '@/config'
 import { isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
-import { getRequestErrorMessage } from '@/service/http-error'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
 
 const numberFormatter = new Intl.NumberFormat()
@@ -256,7 +256,7 @@ export default function WorkflowLogArchivesPage() {
               {!isLoading && archiveListQuery.isError && (
                 <tr>
                   <td colSpan={4}>
-                    <div className="sticky start-0 flex min-h-36 max-w-[100cqw] flex-col items-center justify-center gap-2 px-4 py-4 text-center">
+                    <div className="sticky inset-s-0 flex min-h-36 max-w-[100cqw] flex-col items-center justify-center gap-2 px-4 py-4 text-center">
                       <span
                         className="i-ri-error-warning-line size-6 text-text-tertiary"
                         aria-hidden="true"
@@ -326,7 +326,7 @@ function ArchivedLogsUpgradeBanner() {
       </div>
       <button
         type="button"
-        className="flex h-10 w-30 shrink-0 cursor-pointer items-center justify-center rounded-3xl border-none bg-white p-0 system-md-semibold text-text-accent shadow-xs hover:opacity-95"
+        className="flex h-10 w-30 shrink-0 items-center justify-center rounded-3xl border-none bg-components-panel-bg p-0 system-md-semibold text-text-accent shadow-xs hover:opacity-95"
         onClick={() => setPricing('open')}
       >
         {t(($) => $['upgradeBtn.encourageShort'], { ns: 'billing' })}
@@ -352,6 +352,10 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
     consoleQuery.workflowRunArchives.byYear.byMonth.delete.mutationOptions({
       meta: { errorToast: false },
     }),
+  )
+  const deleteErrorMessage = useRequestErrorMessage(
+    deleteArchiveMutation.error,
+    t(($) => $['archives.delete.requestFailed'], { ns: 'appLog' }),
   )
   const isDeletionActive = isDeletingStatus(archive.deletion_status)
   const isDeleting = deleteArchiveMutation.isPending || isDeletionActive
@@ -503,7 +507,7 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
               <TooltipTrigger
                 render={
                   <Button
-                    size="small"
+                    size="sm"
                     variant="secondary"
                     loading={isPreparing}
                     disabled={isDownloadUnavailable}
@@ -544,7 +548,7 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
                 <AlertDialogTrigger
                   render={
                     <Button
-                      size="small"
+                      size="sm"
                       variant="tertiary"
                       tone="destructive"
                       className="shrink-0"
@@ -576,8 +580,7 @@ function WorkflowArchiveMonthRow({ archive }: { archive: WorkflowRunArchiveMonth
                   {deleteArchiveMutation.isError && (
                     <AlertDialogBody>
                       <div role="alert" className="system-sm-regular text-text-destructive">
-                        {getRequestErrorMessage(deleteArchiveMutation.error) ??
-                          t(($) => $['archives.delete.requestFailed'], { ns: 'appLog' })}
+                        {deleteErrorMessage}
                       </div>
                     </AlertDialogBody>
                   )}

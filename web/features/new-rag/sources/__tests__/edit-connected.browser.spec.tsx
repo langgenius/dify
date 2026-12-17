@@ -65,13 +65,15 @@ describe('Sources: edit-connected', () => {
       .click()
     await page.getByRole('menuitem', { name: 'common.operation.edit' }).click()
 
-    const failure = page.getByRole('alert').filter({ hasText: 'Connections unavailable' })
+    // A message without a cataloged code gives way to the editor's own text.
+    const failure = page.getByRole('alert').filter({ hasText: 'knowledgeSpace.providerLoadFailed' })
     await expect.element(failure).toBeVisible()
     await page.getByRole('button', { name: 'common.operation.retry' }).click()
     await expect.element(failure).not.toBeInTheDocument()
     expect(connectionResponses.refresh).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-sources/selection-reduced
   it('submits an online document selection in the source PATCH', async () => {
     pluginResponses.data = [notionDatasourcePlugin]
     serveNotionConnection()

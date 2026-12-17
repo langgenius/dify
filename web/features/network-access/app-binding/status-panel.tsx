@@ -91,7 +91,7 @@ export function AccessControlStatusPanel({
             : t(($) => $['studio.accessControl.entryLabel'], { ns: 'deployments' })}
         </PopoverTitle>
         {!readOnly && (
-          <Button type="button" variant="ghost" size="small" disabled={updating} onClick={onEdit}>
+          <Button type="button" variant="ghost" size="sm" disabled={updating} onClick={onEdit}>
             {t(($) => $['operation.edit'], { ns: 'common' })}
           </Button>
         )}
@@ -182,7 +182,11 @@ export function AccessControlStatusPanel({
                     size="tiny"
                     decorative
                     icon={appIcon}
-                    className="rounded-sm bg-util-colors-orange-orange-100"
+                    fallback={{
+                      content: '🤖',
+                      background: 'var(--color-util-colors-orange-orange-100)',
+                    }}
+                    className="rounded-sm"
                   />
                 ) : (
                   <span

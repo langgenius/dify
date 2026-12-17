@@ -11,10 +11,9 @@ from typing import TYPE_CHECKING, Any, Protocol, Self
 
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from configs import dify_config
-from core.db.session_factory import session_factory
 from core.entities.model_entities import DefaultModelEntity, DefaultModelProviderEntity, DefaultModelSetting
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations, ProviderModelBundle
 from core.entities.provider_entities import (
@@ -99,7 +98,7 @@ class _CacheEntry(Protocol):
 class _ProviderConfigurationCacheSourceSpec[T: _CacheEntry]:
     name: ProviderConfigurationCacheSource
     entry_cls: type[T]
-    load_records: Callable[[str], list[T]]
+    load_records: Callable[[sessionmaker[Session], str], list[T]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -330,6 +329,29 @@ class _LoadBalancingModelConfigCacheEntry:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class ProviderCatalogRecords:
+    """Provider catalogue rows of one workspace, grouped by provider name.
+
+    Preconditions:
+        Every mapping groups records written for the same workspace, keyed by the provider
+        name those records carry. providers is keyed by the canonical ModelProviderID string
+        form, the other mappings by the short provider name. load_balancing_configs holds the
+        entitled rows only, so a workspace without the entitlement passes an empty mapping.
+    Postconditions:
+        Assembling configurations from a value of this type reads no database, so a caller
+        that already holds the rows can rebuild the same catalogue without touching a session.
+    """
+
+    providers: dict[str, list[Provider]]
+    provider_models: dict[str, list[_ProviderModelCacheEntry]]
+    preferred_model_providers: dict[str, _TenantPreferredModelProviderCacheEntry]
+    provider_model_settings: dict[str, list[_ProviderModelSettingCacheEntry]]
+    load_balancing_configs: dict[str, list[_LoadBalancingModelConfigCacheEntry]]
+    provider_model_credentials: dict[str, list[_ProviderModelCredentialCacheEntry]]
+    provider_credentials: dict[str, list[_ProviderCredentialCacheEntry]]
+
+
 class _ProviderConfigurationSourceCache:
     """Redis-backed cache for tenant provider DB cache entries.
 
@@ -421,6 +443,7 @@ def _get_cached_or_load_records[T: _CacheEntry](
     *,
     tenant_id: str,
     cache_source: _ProviderConfigurationCacheSourceSpec[T],
+    session_maker: sessionmaker[Session],
 ) -> list[T]:
     cached_records, cache_version = _ProviderConfigurationSourceCache.get_records(
         tenant_id=tenant_id,
@@ -430,7 +453,7 @@ def _get_cached_or_load_records[T: _CacheEntry](
     if cached_records is not None:
         return cached_records
 
-    records = cache_source.load_records(tenant_id)
+    records = cache_source.load_records(session_maker, tenant_id)
     _ProviderConfigurationSourceCache.set_records(
         tenant_id=tenant_id,
         source=cache_source.name,
@@ -460,8 +483,10 @@ def _load_provider_model_credentials(
     return {credential.id: credential for credential in credentials}
 
 
-def _load_provider_model_cache_entries(tenant_id: str) -> list[_ProviderModelCacheEntry]:
-    with session_factory.create_session() as session:
+def _load_provider_model_cache_entries(
+    session_maker: sessionmaker[Session], tenant_id: str
+) -> list[_ProviderModelCacheEntry]:
+    with session_maker() as session:
         stmt = select(ProviderModel).where(ProviderModel.tenant_id == tenant_id, ProviderModel.is_valid.is_(True))
         provider_models = list(session.scalars(stmt))
         credentials = _load_provider_model_credentials(session=session, provider_models=provider_models)
@@ -474,8 +499,10 @@ def _load_provider_model_cache_entries(tenant_id: str) -> list[_ProviderModelCac
         ]
 
 
-def _load_preferred_model_provider_cache_entries(tenant_id: str) -> list[_TenantPreferredModelProviderCacheEntry]:
-    with session_factory.create_session() as session:
+def _load_preferred_model_provider_cache_entries(
+    session_maker: sessionmaker[Session], tenant_id: str
+) -> list[_TenantPreferredModelProviderCacheEntry]:
+    with session_maker() as session:
         stmt = select(TenantPreferredModelProvider).where(TenantPreferredModelProvider.tenant_id == tenant_id)
         return [
             _TenantPreferredModelProviderCacheEntry.from_record(preferred_model_provider)
@@ -483,8 +510,10 @@ def _load_preferred_model_provider_cache_entries(tenant_id: str) -> list[_Tenant
         ]
 
 
-def _load_provider_model_setting_cache_entries(tenant_id: str) -> list[_ProviderModelSettingCacheEntry]:
-    with session_factory.create_session() as session:
+def _load_provider_model_setting_cache_entries(
+    session_maker: sessionmaker[Session], tenant_id: str
+) -> list[_ProviderModelSettingCacheEntry]:
+    with session_maker() as session:
         stmt = select(ProviderModelSetting).where(ProviderModelSetting.tenant_id == tenant_id)
         return [
             _ProviderModelSettingCacheEntry.from_record(provider_model_setting)
@@ -492,8 +521,10 @@ def _load_provider_model_setting_cache_entries(tenant_id: str) -> list[_Provider
         ]
 
 
-def _load_provider_model_credential_cache_entries(tenant_id: str) -> list[_ProviderModelCredentialCacheEntry]:
-    with session_factory.create_session() as session:
+def _load_provider_model_credential_cache_entries(
+    session_maker: sessionmaker[Session], tenant_id: str
+) -> list[_ProviderModelCredentialCacheEntry]:
+    with session_maker() as session:
         stmt = (
             select(ProviderModelCredential)
             .where(ProviderModelCredential.tenant_id == tenant_id)
@@ -505,8 +536,10 @@ def _load_provider_model_credential_cache_entries(tenant_id: str) -> list[_Provi
         ]
 
 
-def _load_provider_credential_cache_entries(tenant_id: str) -> list[_ProviderCredentialCacheEntry]:
-    with session_factory.create_session() as session:
+def _load_provider_credential_cache_entries(
+    session_maker: sessionmaker[Session], tenant_id: str
+) -> list[_ProviderCredentialCacheEntry]:
+    with session_maker() as session:
         stmt = (
             select(ProviderCredential)
             .where(ProviderCredential.tenant_id == tenant_id)
@@ -518,8 +551,10 @@ def _load_provider_credential_cache_entries(tenant_id: str) -> list[_ProviderCre
         ]
 
 
-def _load_provider_load_balancing_config_cache_entries(tenant_id: str) -> list[_LoadBalancingModelConfigCacheEntry]:
-    with session_factory.create_session() as session:
+def _load_provider_load_balancing_config_cache_entries(
+    session_maker: sessionmaker[Session], tenant_id: str
+) -> list[_LoadBalancingModelConfigCacheEntry]:
+    with session_maker() as session:
         stmt = select(LoadBalancingModelConfig).where(LoadBalancingModelConfig.tenant_id == tenant_id)
         return [
             _LoadBalancingModelConfigCacheEntry.from_record(load_balancing_model_config)
@@ -632,11 +667,19 @@ class ProviderManager:
     # their own tenant_id), so this cache must not collapse to a single shared value.
     _decoding_contexts: dict[str, Any]
     _model_runtime: ModelRuntime
+    _session_maker: sessionmaker[Session]
     _configurations_cache: dict[str, ProviderConfigurations]
 
-    def __init__(self, model_runtime: ModelRuntime):
+    def __init__(self, model_runtime: ModelRuntime, *, session_maker: sessionmaker[Session]):
+        """Create a manager that reads and writes provider records through ``session_maker``.
+
+        Precondition: ``session_maker`` is bound to the database that holds the provider tables.
+        Postcondition: every read and write of this manager runs in a short-lived session created
+        from ``session_maker``; no caller-owned session is used or committed.
+        """
         self._decoding_contexts = {}
         self._model_runtime = model_runtime
+        self._session_maker = session_maker
         self._configurations_cache = {}
 
     def _get_decoding_context(self, tenant_id: str) -> Any:
@@ -661,7 +704,35 @@ class ProviderManager:
         """Invalidate cross-process provider configuration source cache for a tenant."""
         _ProviderConfigurationSourceCache.invalidate_tenant(tenant_id, sources=sources)
 
-    def get_configurations(self, tenant_id: str) -> ProviderConfigurations:
+    def _load_provider_catalog_records(self, tenant_id: str, billing: ProviderCatalogBilling) -> ProviderCatalogRecords:
+        """Read every provider catalogue row of the workspace with this manager's session maker.
+
+        Postconditions:
+            The returned records hold no row of another workspace, and loading them leaves
+            no session open. Load balancing rows are read only for a workspace entitled to
+            them, so a workspace without the entitlement pays no extra read.
+        """
+        provider_model_settings = self._get_all_provider_model_settings(tenant_id)
+        load_balancing_configs = (
+            self._get_all_provider_load_balancing_configs(billing)
+            if any(
+                setting.load_balancing_enabled for settings in provider_model_settings.values() for setting in settings
+            )
+            else {}
+        )
+        return ProviderCatalogRecords(
+            providers=self._get_all_providers(tenant_id),
+            provider_models=self._get_all_provider_models(tenant_id),
+            preferred_model_providers=self._get_all_preferred_model_providers(tenant_id),
+            provider_model_settings=provider_model_settings,
+            load_balancing_configs=load_balancing_configs,
+            provider_model_credentials=self._get_all_provider_model_credentials(tenant_id),
+            provider_credentials=self._get_all_provider_credentials(tenant_id),
+        )
+
+    def get_configurations(
+        self, tenant_id: str, *, records: ProviderCatalogRecords | None = None
+    ) -> ProviderConfigurations:
         """
         Get model provider configurations.
 
@@ -696,14 +767,19 @@ class ProviderManager:
         - Switch selection priority
 
         :param tenant_id:
+        :param records: provider catalogue rows the caller already read; None reads them
+            through this manager's session maker.
         :return:
         """
         cached_configurations = self._configurations_cache.get(tenant_id)
         if cached_configurations is not None:
             return cached_configurations
 
-        # Get all provider records of the workspace
-        provider_name_to_provider_records_dict = self._get_all_providers(tenant_id)
+        billing = ProviderCatalogBilling(tenant_id)
+        catalog = self._load_provider_catalog_records(tenant_id, billing) if records is None else records
+
+        # Use the provider records of the workspace
+        provider_name_to_provider_records_dict = catalog.providers
 
         # append providers with langgenius/openai/openai
         provider_name_list = list(provider_name_to_provider_records_dict.keys())
@@ -714,8 +790,8 @@ class ProviderManager:
                     provider_name
                 ]
 
-        # Get all provider model records of the workspace
-        provider_name_to_provider_model_records_dict = self._get_all_provider_models(tenant_id)
+        # Use the provider model records of the workspace
+        provider_name_to_provider_model_records_dict = catalog.provider_models
         for provider_name in list(provider_name_to_provider_model_records_dict.keys()):
             provider_id = ModelProviderID(provider_name)
             if str(provider_id) not in provider_name_to_provider_model_records_dict:
@@ -727,8 +803,8 @@ class ProviderManager:
         model_provider_factory = ModelProviderFactory(runtime=self._model_runtime)
         provider_entities = model_provider_factory.get_providers()
 
-        # Get All preferred provider types of the workspace
-        provider_name_to_preferred_model_provider_records_dict = self._get_all_preferred_model_providers(tenant_id)
+        # Use the preferred provider types of the workspace
+        provider_name_to_preferred_model_provider_records_dict = catalog.preferred_model_providers
         # Ensure that both the original provider name and its ModelProviderID string representation
         # are present in the dictionary to handle cases where either form might be used
         for provider_name in list(provider_name_to_preferred_model_provider_records_dict.keys()):
@@ -739,25 +815,17 @@ class ProviderManager:
                     provider_name_to_preferred_model_provider_records_dict[provider_name]
                 )
 
-        # Get All provider model settings
-        provider_name_to_provider_model_settings_dict = self._get_all_provider_model_settings(tenant_id)
+        # Use the provider model settings
+        provider_name_to_provider_model_settings_dict = catalog.provider_model_settings
 
-        billing = ProviderCatalogBilling(tenant_id)
-        provider_name_to_provider_load_balancing_model_configs_dict = (
-            self._get_all_provider_load_balancing_configs(billing)
-            if any(
-                setting.load_balancing_enabled
-                for settings in provider_name_to_provider_model_settings_dict.values()
-                for setting in settings
-            )
-            else {}
-        )
+        # Use the load balancing rows of the workspace
+        provider_name_to_provider_load_balancing_model_configs_dict = catalog.load_balancing_configs
 
-        # Get All provider model credentials
-        provider_name_to_provider_model_credentials_dict = self._get_all_provider_model_credentials(tenant_id)
+        # Use the provider model credentials
+        provider_name_to_provider_model_credentials_dict = catalog.provider_model_credentials
 
-        # Get All provider credentials
-        provider_name_to_provider_credentials_dict = self._get_all_provider_credentials(tenant_id)
+        # Use the provider credentials
+        provider_name_to_provider_credentials_dict = catalog.provider_credentials
 
         provider_configurations = ProviderConfigurations(tenant_id=tenant_id)
 
@@ -913,7 +981,7 @@ class ProviderManager:
             TenantDefaultModel.tenant_id == tenant_id,
             TenantDefaultModel.model_type == model_type,
         )
-        with session_factory.create_session() as session:
+        with self._session_maker() as session:
             default_model = session.scalar(stmt)
             if not default_model:
                 return None
@@ -970,7 +1038,7 @@ class ProviderManager:
             TenantDefaultModel.tenant_id == tenant_id,
             TenantDefaultModel.model_type == model_type,
         )
-        with session_factory.create_session() as session, session.begin():
+        with self._session_maker.begin() as session:
             default_model = session.scalar(stmt)
 
             # create or update TenantDefaultModel record
@@ -1001,7 +1069,7 @@ class ProviderManager:
                 )
 
         settings_by_type = {setting.model_type: setting for setting in model_settings}
-        with session_factory.create_session() as session, session.begin():
+        with self._session_maker.begin() as session:
             default_models = session.scalars(
                 select(TenantDefaultModel).where(TenantDefaultModel.tenant_id == tenant_id)
             )
@@ -1034,10 +1102,9 @@ class ProviderManager:
         if model not in [available_model.model for available_model in available_models]:
             raise ValueError(f"Model {model} does not exist.")
 
-    @staticmethod
-    def _get_all_providers(tenant_id: str) -> dict[str, list[Provider]]:
+    def _get_all_providers(self, tenant_id: str) -> dict[str, list[Provider]]:
         provider_name_to_provider_records_dict = defaultdict(list)
-        with session_factory.create_session() as session:
+        with self._session_maker() as session:
             stmt = (
                 select(Provider)
                 .where(Provider.tenant_id == tenant_id, Provider.is_valid.is_(True))
@@ -1049,8 +1116,7 @@ class ProviderManager:
                 provider_name_to_provider_records_dict[str(ModelProviderID(provider.provider_name))].append(provider)
         return provider_name_to_provider_records_dict
 
-    @staticmethod
-    def _get_all_provider_models(tenant_id: str) -> dict[str, list[_ProviderModelCacheEntry]]:
+    def _get_all_provider_models(self, tenant_id: str) -> dict[str, list[_ProviderModelCacheEntry]]:
         """
         Get all provider model records of the workspace.
 
@@ -1060,6 +1126,7 @@ class ProviderManager:
         provider_models = _get_cached_or_load_records(
             tenant_id=tenant_id,
             cache_source=_PROVIDER_MODELS_CACHE_SOURCE,
+            session_maker=self._session_maker,
         )
 
         provider_name_to_provider_model_records_dict = defaultdict(list)
@@ -1067,8 +1134,7 @@ class ProviderManager:
             provider_name_to_provider_model_records_dict[provider_model.provider_name].append(provider_model)
         return provider_name_to_provider_model_records_dict
 
-    @staticmethod
-    def _get_all_preferred_model_providers(tenant_id: str) -> dict[str, _TenantPreferredModelProviderCacheEntry]:
+    def _get_all_preferred_model_providers(self, tenant_id: str) -> dict[str, _TenantPreferredModelProviderCacheEntry]:
         """
         Get All preferred provider types of the workspace.
 
@@ -1078,6 +1144,7 @@ class ProviderManager:
         preferred_provider_types = _get_cached_or_load_records(
             tenant_id=tenant_id,
             cache_source=_PREFERRED_MODEL_PROVIDERS_CACHE_SOURCE,
+            session_maker=self._session_maker,
         )
 
         return {
@@ -1085,8 +1152,7 @@ class ProviderManager:
             for preferred_provider_type in preferred_provider_types
         }
 
-    @staticmethod
-    def _get_all_provider_model_settings(tenant_id: str) -> dict[str, list[_ProviderModelSettingCacheEntry]]:
+    def _get_all_provider_model_settings(self, tenant_id: str) -> dict[str, list[_ProviderModelSettingCacheEntry]]:
         """
         Get All provider model settings of the workspace.
 
@@ -1096,6 +1162,7 @@ class ProviderManager:
         provider_model_settings = _get_cached_or_load_records(
             tenant_id=tenant_id,
             cache_source=_PROVIDER_MODEL_SETTINGS_CACHE_SOURCE,
+            session_maker=self._session_maker,
         )
 
         provider_name_to_provider_model_settings_dict = defaultdict(list)
@@ -1105,8 +1172,9 @@ class ProviderManager:
             )
         return provider_name_to_provider_model_settings_dict
 
-    @staticmethod
-    def _get_all_provider_model_credentials(tenant_id: str) -> dict[str, list[_ProviderModelCredentialCacheEntry]]:
+    def _get_all_provider_model_credentials(
+        self, tenant_id: str
+    ) -> dict[str, list[_ProviderModelCredentialCacheEntry]]:
         """
         Get All provider model credentials of the workspace.
 
@@ -1116,6 +1184,7 @@ class ProviderManager:
         provider_model_credentials = _get_cached_or_load_records(
             tenant_id=tenant_id,
             cache_source=_PROVIDER_MODEL_CREDENTIALS_CACHE_SOURCE,
+            session_maker=self._session_maker,
         )
 
         provider_name_to_provider_model_credentials_dict = defaultdict(list)
@@ -1125,8 +1194,7 @@ class ProviderManager:
             )
         return provider_name_to_provider_model_credentials_dict
 
-    @staticmethod
-    def _get_all_provider_credentials(tenant_id: str) -> dict[str, list[_ProviderCredentialCacheEntry]]:
+    def _get_all_provider_credentials(self, tenant_id: str) -> dict[str, list[_ProviderCredentialCacheEntry]]:
         """
         Get All provider credentials of the workspace.
 
@@ -1136,6 +1204,7 @@ class ProviderManager:
         provider_credentials = _get_cached_or_load_records(
             tenant_id=tenant_id,
             cache_source=_PROVIDER_CREDENTIALS_CACHE_SOURCE,
+            session_maker=self._session_maker,
         )
 
         provider_name_to_provider_credentials_dict = defaultdict(list)
@@ -1143,8 +1212,8 @@ class ProviderManager:
             provider_name_to_provider_credentials_dict[provider_credential.provider_name].append(provider_credential)
         return provider_name_to_provider_credentials_dict
 
-    @staticmethod
     def _get_all_provider_load_balancing_configs(
+        self,
         billing: ProviderCatalogBilling,
     ) -> dict[str, list[_LoadBalancingModelConfigCacheEntry]]:
         """Return entitled load balancing configs; never persist an outage as a negative entitlement."""
@@ -1166,6 +1235,7 @@ class ProviderManager:
         provider_load_balancing_configs = _get_cached_or_load_records(
             tenant_id=tenant_id,
             cache_source=_PROVIDER_LOAD_BALANCING_CONFIGS_CACHE_SOURCE,
+            session_maker=self._session_maker,
         )
 
         provider_name_to_provider_load_balancing_model_configs_dict = defaultdict(list)
@@ -1191,9 +1261,8 @@ class ProviderManager:
                 provider_names.append(str(model_provider_id))
         return provider_names
 
-    @staticmethod
     def get_provider_model_available_credentials(
-        tenant_id: str, provider_name: str, model_name: str, model_type: str
+        self, tenant_id: str, provider_name: str, model_name: str, model_type: str
     ) -> list[CredentialConfiguration]:
         """
         Get provider custom model all credentials.
@@ -1204,7 +1273,7 @@ class ProviderManager:
         :param model_type: model type
         :return:
         """
-        with session_factory.create_session() as session:
+        with self._session_maker() as session:
             stmt = (
                 select(ProviderModelCredential)
                 .where(

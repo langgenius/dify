@@ -2,7 +2,7 @@ import type { WorkflowCommentBasic } from '@dify/contracts/api/console/apps/type
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { useCallback } from 'react'
 import { useReactFlow, useStoreApi } from 'reactflow'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 
 /**
  * Selects a comment the user may not be looking at (thread navigation, the comments panel)

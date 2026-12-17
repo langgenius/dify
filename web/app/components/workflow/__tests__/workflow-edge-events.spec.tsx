@@ -1,18 +1,17 @@
 import type { WorkflowCommentDetail } from '@dify/contracts/api/console/apps/types.gen'
 import type { RefObject } from 'react'
 import type { ReactFlowInstance } from 'reactflow'
-import type { Shape as HooksStoreShape } from '../hooks-store'
+import type { Shape as HooksStoreShape } from '../hooks-store/store'
 import type { WorkflowProps } from '../index'
-import type { Shape } from '../store'
+import type { Shape } from '../store/workflow'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { createRef, useImperativeHandle } from 'react'
 import { useReactFlow } from 'reactflow'
 import { toast } from '@/app/notifications'
-import { EventEmitterContext } from '@/context/event-emitter'
+import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -226,20 +225,22 @@ it('reports a persistent error when the final save fails', async () => {
   expect(toast.error).toHaveBeenCalledWith('workflow.common.draftSaveFailed', { timeout: 0 })
 })
 
-it('reports the server message when the final save fails', async () => {
+it('reports the translated reason when the final save fails', async () => {
   const { saveDraft, unmount } = renderSubject({
     initialStoreState: { isWorkflowDataLoaded: true },
   })
   saveDraft.mockImplementation(async (_skipRefresh, callback) =>
     callback?.onError?.(
       createHttpError(
-        { status: 400, statusText: '', headers: new Headers() },
-        { message: 'Draft is invalid' },
+        { status: 409, statusText: '', headers: new Headers() },
+        { code: 'draft_workflow_not_sync', message: 'Draft is invalid' },
       ),
     ),
   )
   await act(async () => unmount())
-  expect(toast.error).toHaveBeenCalledWith('Draft is invalid', { timeout: 0 })
+  expect(toast.error).toHaveBeenCalledWith('requestErrors.code.draft_workflow_not_sync', {
+    timeout: 0,
+  })
 })
 
 it('cancels the queued debounce and saves exactly once on unmount', async () => {
@@ -351,7 +352,7 @@ it('executes the host action after confirmation', async () => {
 it('applies imported collaboration graphs and announces remote history actions', () => {
   renderSubject()
   act(() => {
-    for (const handler of [...events.graph])
+    for (const handler of Array.from(events.graph))
       handler({
         nodes: [
           createNode({

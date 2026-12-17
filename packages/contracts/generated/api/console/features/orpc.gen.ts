@@ -25,18 +25,25 @@ export const vectorSpace = {
 }
 
 /**
- * Get current workspace features
+ * Get workspace features and Console-only limits and settings
  *
  * Get feature availability and limits for the current workspace
+ * Preconditions: an admitted Console account has an active workspace, and
+ * trusted deployment configuration supplies the EndUser feature flags.
+ * Postconditions: preserve workspace features and report the independent
+ * workflow tool configuration and Web App Account login gates and the text
+ * limit enforced by Workflow Agent. Issue no credentials and change no state.
+ * Feature-query failures propagate unchanged.
  */
 export const get2 = oc
   .route({
-    description: 'Get feature availability and limits for the current workspace',
+    description:
+      'Get feature availability and limits for the current workspace\nPreconditions: an admitted Console account has an active workspace, and\ntrusted deployment configuration supplies the EndUser feature flags.\nPostconditions: preserve workspace features and report the independent\nworkflow tool configuration and Web App Account login gates and the text\nlimit enforced by Workflow Agent. Issue no credentials and change no state.\nFeature-query failures propagate unchanged.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getFeatures',
     path: '/features',
-    summary: 'Get current workspace features',
+    summary: 'Get workspace features and Console-only limits and settings',
     tags: ['console'],
   })
   .output(zGetFeaturesResponse)

@@ -124,12 +124,15 @@ describe('KnowledgeUpgradeDialog', () => {
     await page.viewport(640, 600)
   })
 
+  // spec: knowledge-upgrade/what-the-confirmation-states
   it('offers upgrade details and documentation before requiring an explicit confirmation', async () => {
     await renderDialog()
 
     await expect.element(page.getByText('knowledgeUpgrade.upgrade.dialogDuration')).toBeVisible()
     await expect.element(page.getByText('knowledgeUpgrade.upgrade.dialogLinkedApps')).toBeVisible()
-    const learnMore = page.getByRole('link', { name: 'knowledgeSpace.learnMore' })
+    const learnMore = page.getByRole('link', {
+      name: 'knowledgeSpace.learnMore common.operation.opensInNewTab',
+    })
     await expect
       .element(learnMore)
       .toHaveAttribute(
@@ -165,6 +168,7 @@ describe('KnowledgeUpgradeDialog', () => {
     expect(fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-upgrade/recommendations-are-usable
   it('prefills recommended models and sends them with the upgrade request', async () => {
     fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post.mockResolvedValue(job)
     await renderDialog()
@@ -189,6 +193,7 @@ describe('KnowledgeUpgradeDialog', () => {
     })
   })
 
+  // spec: knowledge-upgrade/the-classic-embedding-model-was-removed
   it('requires a choice when a recommended model is unavailable', async () => {
     fake.console.datasets.byDatasetId.knowledgeFsUpgrades.get.mockResolvedValue({
       can_retry: false,
@@ -233,16 +238,23 @@ describe('KnowledgeUpgradeDialog', () => {
     await expectStarted()
   })
 
-  it('shows a failed upgrade check once, with the server reason in the dialog', async () => {
+  // spec: knowledge-upgrade/upgrade-availability-cannot-be-checked
+  it('shows a failed upgrade check once, with the translated reason in the dialog', async () => {
     fake.console.datasets.byDatasetId.knowledgeFsUpgrades.get.mockRejectedValue(
-      apiError({ status: 500, code: 'INTERNAL', message: 'Upgrade check is unavailable' }),
+      apiError({
+        status: 503,
+        code: 'knowledge_fs_space_not_found',
+        message: 'Upgrade check is unavailable',
+      }),
     )
     await renderDialog()
 
-    await expect.element(page.getByRole('alert')).toHaveTextContent('Upgrade check is unavailable')
-    expect(page.getByText('Upgrade check is unavailable').elements()).toHaveLength(1)
+    const reason = 'requestErrors.code.knowledge_fs_space_not_found'
+    await expect.element(page.getByRole('alert')).toHaveTextContent(reason)
+    expect(page.getByText(reason).elements()).toHaveLength(1)
   })
 
+  // spec: knowledge-upgrade/the-start-request-is-retried-after-a-network-error
   it('reuses the idempotency key for retries and rotates it when the model choice changes', async () => {
     fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post
       .mockRejectedValueOnce(
@@ -256,9 +268,11 @@ describe('KnowledgeUpgradeDialog', () => {
 
     await waitForRecommendedModels()
     await startButton().click()
-    // The dialog shows the server's reason once; the cache adds no toast for it.
-    await expect.element(page.getByRole('alert')).toHaveTextContent('response lost')
-    expect(page.getByText('response lost').elements()).toHaveLength(1)
+    // The dialog shows its own text once for an uncataloged code; the cache adds no toast for it.
+    await expect
+      .element(page.getByRole('alert'))
+      .toHaveTextContent('knowledgeUpgrade.upgrade.startFailed')
+    expect(page.getByText('knowledgeUpgrade.upgrade.startFailed').elements()).toHaveLength(1)
     await startButton().click()
     await expect
       .poll(() => fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post.mock.calls.length)
@@ -279,6 +293,8 @@ describe('KnowledgeUpgradeDialog', () => {
     })
   })
 
+  // spec: knowledge-upgrade/a-model-becomes-unavailable-between-opening-and-starting
+  // spec: knowledge-upgrade/a-rejected-selection-is-changed
   it('keeps the dialog open and marks rejected models when the backend reports them unavailable', async () => {
     fake.console.datasets.byDatasetId.knowledgeFsUpgrades.post.mockRejectedValueOnce(
       apiError({

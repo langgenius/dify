@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { KnowledgeBaseNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -10,10 +9,10 @@ import { DERIVED_MODEL_STATUS_BADGE_I18N } from '@/app/components/header/account
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { normalizeModelProviderModelsResponse } from '@/app/components/header/account-setting/model-provider-page/utils'
 import { renderI18nObject } from '@/i18n/metadata'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { useEmbeddingModelStatus } from './hooks/use-embedding-model-status'
 import { useSettingsDisplay } from './hooks/use-settings-display'
-import { IndexMethodEnum } from './types'
 import {
   getKnowledgeBaseValidationIssue,
   getKnowledgeBaseValidationMessage,
@@ -56,7 +55,7 @@ const RETRIEVAL_WARNING_CODES = new Set<KnowledgeBaseValidationIssueCode>([
   KnowledgeBaseValidationIssueCode.rerankingModelInvalid,
 ])
 
-const Node: FC<NodeProps<KnowledgeBaseNodeType>> = ({ data }) => {
+const Node = ({ data }: NodeProps<KnowledgeBaseNodeType>) => {
   const { t } = useTranslation([
     'common',
     'datasetCreation',
@@ -156,10 +155,7 @@ const Node: FC<NodeProps<KnowledgeBaseNodeType>> = ({ data }) => {
       return t(($) => $['detailPanel.configureModel'], { ns: 'plugin' })
 
     if (embeddingModelStatus !== 'active') {
-      const statusI18nKey =
-        DERIVED_MODEL_STATUS_BADGE_I18N[
-          embeddingModelStatus as keyof typeof DERIVED_MODEL_STATUS_BADGE_I18N
-        ]
+      const statusI18nKey = DERIVED_MODEL_STATUS_BADGE_I18N[embeddingModelStatus]
       if (statusI18nKey) return t(($) => $[statusI18nKey], { ns: 'modelProvider' })
     }
 

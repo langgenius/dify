@@ -1,9 +1,8 @@
 'use client'
 
-import type { FC } from 'react'
 import type { Viewport } from 'reactflow'
 import type { CursorPosition, OnlineUser } from './collaboration/types/collaboration'
-import type { Shape as HooksStoreShape } from './hooks-store'
+import type { Shape as HooksStoreShape } from './hooks-store/store'
 import type { WorkflowHistoryState } from './store/workflow/history-slice'
 import type { ConversationVariable, Edge, EnvironmentVariable, Node } from './types'
 import type { EventEmitterValue } from '@/context/event-emitter'
@@ -20,7 +19,6 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
-import { useEventListener } from 'ahooks'
 import { isEqual } from 'es-toolkit/predicate'
 import { setAutoFreeze } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -47,14 +45,12 @@ import {
   useStoreApi,
 } from 'reactflow'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
-import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
-import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { toast } from '@/app/notifications'
-import { toastRequestError } from '@/app/query-error-toast'
+import { reportRequestError } from '@/app/query-error-toast'
 import { IS_DEV } from '@/config'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
-import { getRequestErrorMessage } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { fetchAllInspectVars } from '@/service/workflow'
 import CandidateNode from './candidate-node'
 import UserCursors from './collaboration/components/user-cursors'
@@ -66,8 +62,10 @@ import { CUSTOM_EDGE, CUSTOM_NODE, WORKFLOW_DATA_UPDATE } from './constants'
 import CustomConnectionLine from './custom-connection-line'
 import CustomEdge from './custom-edge'
 import DatasetsDetailProvider from './datasets-detail-store/provider'
+import { getEditorResourceId } from './editor-resource/resource'
+import { editorResourceAtom } from './editor-resource/state'
 import HelpLine from './help-line'
-import { HooksStoreContextProvider } from './hooks-store'
+import { HooksStoreContextProvider } from './hooks-store/provider'
 import { useCollaborativeWorkflow } from './hooks/use-collaborative-workflow'
 import { useEdgesInteractions } from './hooks/use-edges-interactions'
 import { useLocateNode } from './hooks/use-locate-node'
@@ -81,6 +79,7 @@ import { useNodesReadOnly, useWorkflow, useWorkflowReadOnly } from './hooks/use-
 import { useWorkflowControlScale } from './hooks/use-workflow-control-scale'
 import { useWorkflowRefreshDraft } from './hooks/use-workflow-refresh-draft'
 import { useWorkflowSearch } from './hooks/use-workflow-search'
+import { useWorkflowViewport } from './hooks/use-workflow-viewport'
 import CustomNode from './nodes'
 import useMatchSchemaType from './nodes/_base/components/variable/use-match-schema-type'
 import CustomDataSourceEmptyNode from './nodes/data-source-empty'
@@ -140,7 +139,7 @@ export type WorkflowProps = {
   onlineUsers?: OnlineUser[]
 }
 
-export const Workflow: FC<WorkflowProps> = memo(
+export const Workflow = memo(
   ({
     nodes: originalNodes,
     edges: originalEdges,
@@ -152,12 +151,14 @@ export const Workflow: FC<WorkflowProps> = memo(
     cursors,
     myUserId,
     onlineUsers,
-  }) => {
+  }: WorkflowProps) => {
     const { t } = useTranslation(['common', 'workflow', 'workflowHistory', 'workflowComments'])
+    const describeRequestError = useRequestErrorDescriber()
     const workflowContainerRef = useRef<HTMLDivElement>(null)
     useWorkflowControlScale(workflowContainerRef)
     const workflowStore = useWorkflowStore()
     const reactflow = useReactFlow()
+    const { handleViewportUserInteraction } = useWorkflowViewport()
     const store = useStoreApi()
     const collaborativeWorkflow = useCollaborativeWorkflow()
     const [isMouseOverCanvas, setIsMouseOverCanvas] = useState(false)
@@ -302,6 +303,7 @@ export const Workflow: FC<WorkflowProps> = memo(
     }, [])
 
     const syncWorkflowDraftOnUnmount = useEffectEvent(() => {
+      workflowStore.getState().flushPendingPrompts()
       const { debouncedSyncWorkflowDraft, isWorkflowDataLoaded } = workflowStore.getState()
       if (!isWorkflowDataLoaded) return
 
@@ -317,8 +319,10 @@ export const Workflow: FC<WorkflowProps> = memo(
       handleSyncWorkflowDraft(true, true, {
         onError: (error) => {
           toast.error(
-            getRequestErrorMessage(error) ??
+            describeRequestError(
+              error,
               t(($) => $['common.draftSaveFailed'], { ns: 'workflow' }),
+            ),
             {
               timeout: 0,
             },
@@ -335,6 +339,7 @@ export const Workflow: FC<WorkflowProps> = memo(
     const { handleRefreshWorkflowDraft } = useWorkflowRefreshDraft()
     const handleSyncWorkflowDraftWhenPageClose = useCallback(() => {
       if (document.visibilityState === 'hidden') {
+        workflowStore.getState().flushPendingPrompts()
         // Update the local guard synchronously. Waiting for the server's leader
         // status would leave a window where this hidden tab saves a stale canvas.
         collaborationManager.emitGraphViewState(false)
@@ -367,22 +372,23 @@ export const Workflow: FC<WorkflowProps> = memo(
 
     // Also add beforeunload handler as additional safety net for tab close
     const handleBeforeUnload = useCallback(() => {
+      workflowStore.getState().flushPendingPrompts()
       if (collaborationManager.canRestoreGraphFromCrdt())
         collaborationManager.refreshGraphSynchronously()
       syncWorkflowDraftWhenPageClose()
-    }, [syncWorkflowDraftWhenPageClose])
+    }, [syncWorkflowDraftWhenPageClose, workflowStore])
 
     useEffect(() => {
-      document.addEventListener('visibilitychange', handleSyncWorkflowDraftWhenPageClose)
+      document.addEventListener('visibilitychange', handleSyncWorkflowDraftWhenPageClose, true)
       window.addEventListener('beforeunload', handleBeforeUnload)
 
       return () => {
-        document.removeEventListener('visibilitychange', handleSyncWorkflowDraftWhenPageClose)
+        document.removeEventListener('visibilitychange', handleSyncWorkflowDraftWhenPageClose, true)
         window.removeEventListener('beforeunload', handleBeforeUnload)
       }
     }, [handleSyncWorkflowDraftWhenPageClose, handleBeforeUnload])
 
-    useEventListener('mousemove', (e) => {
+    const handleMouseMove = useEffectEvent((e: MouseEvent) => {
       const containerClientRect = workflowContainerRef.current?.getBoundingClientRect()
 
       if (containerClientRect) {
@@ -399,6 +405,14 @@ export const Workflow: FC<WorkflowProps> = memo(
         setIsMouseOverCanvas(onPane)
       }
     })
+
+    useEffect(() => {
+      const onMouseMove = (e: MouseEvent) => handleMouseMove(e)
+      window.addEventListener('mousemove', onMouseMove, { passive: true })
+      return () => {
+        window.removeEventListener('mousemove', onMouseMove)
+      }
+    }, [])
 
     // Prevent browser zoom interactions from hijacking gestures meant for the workflow canvas
     useEffect(() => {
@@ -511,7 +525,7 @@ export const Workflow: FC<WorkflowProps> = memo(
           setVars(data)
           setIsLoadedVars(true)
         } catch (error) {
-          toastRequestError(error)
+          reportRequestError(error)
         }
       })()
     }, [resource])
@@ -553,7 +567,7 @@ export const Workflow: FC<WorkflowProps> = memo(
       <div
         id="workflow-container"
         className={cn(
-          'relative isolate h-full w-full min-w-240 overflow-hidden',
+          'relative isolate h-full w-full min-w-[var(--workflow-min-width,60rem)] overflow-hidden',
           workflowReadOnly && 'workflow-panel-animation',
           nodeAnimation && 'workflow-node-animation',
         )}
@@ -587,6 +601,9 @@ export const Workflow: FC<WorkflowProps> = memo(
             onPaneContextMenu={handlePaneContextMenu}
             onSelectionContextMenu={handleSelectionContextMenu}
             connectionLineComponent={CustomConnectionLine}
+            onMoveStart={(event) => {
+              if (event) handleViewportUserInteraction()
+            }}
             defaultViewport={viewport}
             fitView={!viewport}
             multiSelectionKeyCode={null}
@@ -627,14 +644,16 @@ export const Workflow: FC<WorkflowProps> = memo(
           <WorkflowCommentLayer />
         </div>
         <div className="workflow-editor-controls pointer-events-none absolute inset-0 isolate">
-          <div className="flex w-12 items-center-safe justify-center p-1 ps-2 [grid-area:toolbar]">
+          <div className="isolate flex w-12 items-center-safe justify-center p-1 ps-2 [grid-area:toolbar]">
             <Control />
           </div>
-          <div className="@container/variable-inspect min-w-100 [grid-area:bottom]">
+          <div className="@container/variable-inspect isolate min-w-100 [grid-area:bottom]">
             <Operator handleRedo={handleHistoryForward} handleUndo={handleHistoryBack} />
           </div>
           {sidePanel ? (
-            <div className="mt-14 mb-1 flex min-h-0 [grid-area:side-panel]">{sidePanel}</div>
+            <div className="isolate mt-14 mb-1 flex min-h-0 [grid-area:side-panel]">
+              {sidePanel}
+            </div>
           ) : null}
         </div>
         {children}

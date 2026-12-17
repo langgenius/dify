@@ -17,7 +17,7 @@ import {
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getRequestErrorMessage } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { DocumentMetadataCreateForm } from './create-form'
 
 const metadataTypeIcon = {
@@ -25,6 +25,10 @@ const metadataTypeIcon = {
   string: 'i-ri-text-snippet',
   time: 'i-ri-time-line',
 } satisfies Record<DocumentMetadataType, string>
+
+function focusSearchInput(input: HTMLInputElement | null) {
+  input?.focus()
+}
 
 type DocumentMetadataPickerProps = {
   allowedExistingName?: string
@@ -53,6 +57,7 @@ export function DocumentMetadataPicker({
 }: DocumentMetadataPickerProps) {
   const { t } = useTranslation(['knowledgeCitation', 'dataset'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const failed = error != null
   const popoverActionsRef = useRef<PopoverActions>(null)
   const [view, setView] = useState<'create' | 'select'>('select')
@@ -66,7 +71,7 @@ export function DocumentMetadataPicker({
     >
       <PopoverTrigger
         render={
-          <Button variant="tertiary" size="small" className="w-full" disabled={disabled}>
+          <Button variant="tertiary" size="sm" className="w-full" disabled={disabled}>
             <span aria-hidden className="i-ri-add-line size-3.5" />
             <span className="truncate">
               {t(($) => $['metadata.addMetadata'], { ns: 'dataset' })}
@@ -103,8 +108,7 @@ export function DocumentMetadataPicker({
               <ComboboxInputGroup>
                 <span aria-hidden className="i-ri-search-line size-4 shrink-0 text-text-tertiary" />
                 <ComboboxInput
-                  // oxlint-disable-next-line jsx-a11y/no-autofocus -- Returning from the create view replaces the focused control in an open popover.
-                  autoFocus
+                  ref={focusSearchInput}
                   aria-label={t(($) => $['metadata.selectMetadata.search'], { ns: 'dataset' })}
                   placeholder={t(($) => $['metadata.selectMetadata.search'], { ns: 'dataset' })}
                 />
@@ -140,10 +144,12 @@ export function DocumentMetadataPicker({
             {failed && !loading && (
               <div className="flex h-20 flex-col items-center justify-center gap-1 px-3 text-center">
                 <span role="status" className="system-xs-regular text-text-tertiary">
-                  {getRequestErrorMessage(error) ??
-                    t(($) => $.documentLoadErrorDescription, { ns: 'knowledgeCitation' })}
+                  {describeRequestError(
+                    error,
+                    t(($) => $.documentLoadErrorDescription, { ns: 'knowledgeCitation' }),
+                  )}
                 </span>
-                <Button onClick={onRetry} size="small" variant="ghost">
+                <Button onClick={onRetry} size="sm" variant="ghost">
                   {tCommon(($) => $['operation.retry'])}
                 </Button>
               </div>

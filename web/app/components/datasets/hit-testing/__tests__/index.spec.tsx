@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -101,10 +102,9 @@ function renderWithProviders(ui: ReactElement) {
       recordsData,
     )
   return renderWithConsoleQuery(
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <DatasetDetailContext.Provider value={{ dataset: mockDataset }}>
+    <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset: mockDataset }}>
       {ui}
-    </DatasetDetailContext.Provider>,
+    </ContextSelectorProvider>,
     { queryClient, accountProfile: { id: 'user-1' }, workspacePermissionKeys: [], features: {} },
   )
 }
@@ -188,7 +188,7 @@ describe('HitTestingPage', () => {
   )
 
   it.each(['vendor', 'external'])(
-    'announces the server reason for a failed %s retrieval once, without a toast',
+    'announces the translated reason for a failed %s retrieval once, without a toast',
     async (provider) => {
       const errorToast = vi.spyOn(toast, 'error')
       mockDataset.provider = provider
@@ -196,6 +196,7 @@ describe('HitTestingPage', () => {
         provider === 'external' ? mockExternalHitTestingMutateAsync : mockHitTestingMutateAsync
       request.mockRejectedValueOnce(
         createHttpError(new Response(null, { status: 400 }), {
+          code: 'invalid_input',
           message: 'The embedding model is not configured',
         }),
       )
@@ -205,9 +206,7 @@ describe('HitTestingPage', () => {
       await user.click(screen.getByRole('button', { name: /input.testing/ }))
 
       await waitFor(() =>
-        expect(screen.getByRole('status')).toHaveTextContent(
-          'The embedding model is not configured',
-        ),
+        expect(screen.getByRole('status')).toHaveTextContent('requestErrors.code.invalid_input'),
       )
       expect(errorToast).not.toHaveBeenCalled()
     },

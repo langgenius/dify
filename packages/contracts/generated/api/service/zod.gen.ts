@@ -70,24 +70,6 @@ export const zAnnotationReplyActionPayload = z.object({
 export const zAnyJsonValue = z.unknown()
 
 /**
- * AgentThought
- */
-export const zAgentThought = z.object({
-  answer: z.string().nullish(),
-  chain_id: z.string().nullish(),
-  created_at: z.int().nullish(),
-  files: z.array(z.string()),
-  id: z.string(),
-  message_id: z.string(),
-  observation: z.string().nullish(),
-  position: z.int(),
-  thought: z.string().nullish(),
-  tool: z.string().nullish(),
-  tool_input: z.string().nullish(),
-  tool_labels: zAnyJsonValue,
-})
-
-/**
  * AppFeedbackResponse
  */
 export const zAppFeedbackResponse = z.object({
@@ -1098,6 +1080,18 @@ export const zConversationVariableTypeMismatchError = zErrorResponse.and(
 )
 
 /**
+ * DatasetConcurrentUpdateError
+ *
+ * The dataset changed while it was being updated. Please retry the request.
+ */
+export const zDatasetConcurrentUpdateError = zErrorResponse.and(
+  z.object({
+    code: z.literal('dataset_concurrent_update'),
+    status: z.literal(409),
+  }),
+)
+
+/**
  * DatasetNameDuplicateError
  *
  * The dataset name already exists. Please modify your dataset name.
@@ -1106,6 +1100,18 @@ export const zDatasetNameDuplicateError = zErrorResponse.and(
   z.object({
     code: z.literal('dataset_name_duplicate'),
     status: z.literal(409),
+  }),
+)
+
+/**
+ * DatasetNotInitializedError
+ *
+ * The dataset is still being initialized or indexing. Please wait a moment.
+ */
+export const zDatasetNotInitializedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('dataset_not_initialized'),
+    status: z.literal(400),
   }),
 )
 
@@ -1130,6 +1136,18 @@ export const zEventStreamResponse = z.string()
  * ExecutionContentType
  */
 export const zExecutionContentType = z.enum(['human_input'])
+
+/**
+ * ExternalHitTestingRecordResponse
+ */
+export const zExternalHitTestingRecordResponse = z
+  .object({
+    content: z.string().nullish(),
+    metadata: z.record(z.string(), z.unknown()).nullish(),
+    score: z.number().nullish(),
+    title: z.string().nullish(),
+  })
+  .strict()
 
 /**
  * FeedbackListQuery
@@ -1306,6 +1324,17 @@ export const zHitTestingDocument = z.object({
 })
 
 /**
+ * HitTestingExternalRetrievalModel
+ *
+ * Optional per-request overrides for an external knowledge provider.
+ */
+export const zHitTestingExternalRetrievalModel = z.object({
+  score_threshold: z.number().nullish(),
+  score_threshold_enabled: z.boolean().nullish(),
+  top_k: z.int().nullish(),
+})
+
+/**
  * HitTestingFile
  */
 export const zHitTestingFile = z.object({
@@ -1370,7 +1399,7 @@ export const zHitTestingRecord = z.object({
  */
 export const zHitTestingResponse = z.object({
   query: zHitTestingQuery,
-  records: z.array(zHitTestingRecord),
+  records: z.array(z.union([zHitTestingRecord, zExternalHitTestingRecordResponse])),
 })
 
 /**
@@ -2328,43 +2357,6 @@ export const zKnowledgeFsQueryImageReference = z.object({
 })
 
 /**
- * KnowledgeFSAdmittedQueryRequest
- */
-export const zKnowledgeFsAdmittedQueryRequest = z.object({
-  activeDocumentIds: z.array(z.string()).max(100).optional(),
-  activeEntityIds: z.array(z.string()).max(100).optional(),
-  knowledgeSpaceId: z.string().min(1),
-  mode: z.enum(['auto', 'deep', 'fast', 'research']).nullish(),
-  query: z.string().max(16000).nullish(),
-  queryImages: z.array(zKnowledgeFsQueryImageReference).max(4).optional(),
-  sessionId: z.string().nullish(),
-})
-
-/**
- * KnowledgeFSQueryAdmissionResponse
- */
-export const zKnowledgeFsQueryAdmissionResponse = z.object({
-  expires_at: z.iso.datetime(),
-  operation_id: z.literal('createQuery'),
-  request: zKnowledgeFsAdmittedQueryRequest,
-  token: z.string(),
-  trace_id: z.string(),
-  url: z.string(),
-})
-
-/**
- * KnowledgeFSQueryCreatePayload
- */
-export const zKnowledgeFsQueryCreatePayload = z.object({
-  activeDocumentIds: z.array(z.string()).max(100).optional(),
-  activeEntityIds: z.array(z.string()).max(100).optional(),
-  mode: z.enum(['auto', 'deep', 'fast', 'research']).nullish(),
-  query: z.string().max(16000).nullish(),
-  queryImages: z.array(zKnowledgeFsQueryImageReference).max(4).optional(),
-  sessionId: z.string().nullish(),
-})
-
-/**
  * KnowledgeFSQueryImageResponse
  *
  * One query image a retrieval run was asked with, enriched for console display.
@@ -2546,6 +2538,109 @@ export const zKnowledgeFsResearchTaskPlanResponse = z.object({
 export const zKnowledgeFsResolvedDocumentReferenceResponse = z.object({
   document_id: z.string(),
   revision: z.int().gte(1),
+})
+
+/**
+ * KnowledgeFSRetrievalCustomMetadataCondition
+ */
+export const zKnowledgeFsRetrievalCustomMetadataCondition = z.object({
+  comparisonOperator: z.enum([
+    '<',
+    '=',
+    '>',
+    'after',
+    'before',
+    'contains',
+    'empty',
+    'end with',
+    'in',
+    'is',
+    'is not',
+    'not contains',
+    'not empty',
+    'not in',
+    'start with',
+    '≠',
+    '≤',
+    '≥',
+  ]),
+  fieldType: z.enum(['number', 'string', 'time']),
+  name: z
+    .string()
+    .min(1)
+    .max(255)
+    .regex(/^[a-z][a-z0-9_]*$/),
+  value: z.union([z.string(), z.int(), z.number()]).nullish(),
+})
+
+/**
+ * KnowledgeFSRetrievalCustomMetadataFilter
+ */
+export const zKnowledgeFsRetrievalCustomMetadataFilter = z.object({
+  conditions: z.array(zKnowledgeFsRetrievalCustomMetadataCondition).max(50).optional(),
+  logicalOperator: z.enum(['and', 'or']).optional().default('and'),
+})
+
+/**
+ * KnowledgeFSRetrievalMetadataFilters
+ *
+ * Accept workflow field names and public aliases, emitting only supplied filters on admission.
+ */
+export const zKnowledgeFsRetrievalMetadataFilters = z.object({
+  createdAfter: z.string().max(64).nullish(),
+  createdBefore: z.string().max(64).nullish(),
+  customMetadata: zKnowledgeFsRetrievalCustomMetadataFilter.nullish(),
+  documentTypes: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  entities: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  freshnessStatuses: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  languages: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  nodeKinds: z
+    .array(z.enum(['chunk', 'image', 'section', 'summary', 'table']))
+    .max(100)
+    .nullish(),
+  sourceIds: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  tags: z.array(z.string().min(1).max(512)).max(100).nullish(),
+})
+
+/**
+ * KnowledgeFSAdmittedQueryRequest
+ */
+export const zKnowledgeFsAdmittedQueryRequest = z.object({
+  activeDocumentIds: z.array(z.string()).max(100).optional(),
+  activeEntityIds: z.array(z.string()).max(100).optional(),
+  filters: zKnowledgeFsRetrievalMetadataFilters.nullish(),
+  knowledgeSpaceId: z.string().min(1),
+  mode: z.enum(['auto', 'deep', 'fast', 'research']).nullish(),
+  query: z.string().max(16000).nullish(),
+  queryImages: z.array(zKnowledgeFsQueryImageReference).max(4).optional(),
+  sessionId: z.string().nullish(),
+})
+
+/**
+ * KnowledgeFSQueryAdmissionResponse
+ */
+export const zKnowledgeFsQueryAdmissionResponse = z.object({
+  expires_at: z.iso.datetime(),
+  operation_id: z.literal('createQuery'),
+  request: zKnowledgeFsAdmittedQueryRequest,
+  token: z.string(),
+  trace_id: z.string(),
+  url: z.string(),
+})
+
+/**
+ * KnowledgeFSQueryCreatePayload
+ *
+ * Public interactive query. Filters narrow one request and confer no permission.
+ */
+export const zKnowledgeFsQueryCreatePayload = z.object({
+  activeDocumentIds: z.array(z.string()).max(100).optional(),
+  activeEntityIds: z.array(z.string()).max(100).optional(),
+  filters: zKnowledgeFsRetrievalMetadataFilters.nullish(),
+  mode: z.enum(['auto', 'deep', 'fast', 'research']).nullish(),
+  query: z.string().max(16000).nullish(),
+  queryImages: z.array(zKnowledgeFsQueryImageReference).max(4).optional(),
+  sessionId: z.string().nullish(),
 })
 
 /**
@@ -4430,7 +4525,7 @@ export const zPreProcessingRule = z.object({
 /**
  * ProcessRuleMode
  *
- * Dataset Process Rule Mode
+ * Dataset process-rule mode.
  */
 export const zProcessRuleMode = z.enum(['automatic', 'custom', 'hierarchical'])
 
@@ -5406,6 +5501,58 @@ export const zTooManyFilesError = zErrorResponse.and(
 )
 
 /**
+ * ToolCallLimitMetadata
+ *
+ * Usage at this call's dispatch boundary and its authoritative disposition.
+ */
+export const zToolCallLimitMetadata = z.object({
+  execution_status: z.enum(['executed', 'not_executed', 'unconfirmed']),
+  limit: z.int().gt(0),
+  reason: z.enum(['call_limit_reached', 'duplicate_tool_call']).nullish(),
+  tool_identity: z.string().min(1),
+  used: z.int().gte(0),
+})
+
+/**
+ * AgentToolActivity
+ *
+ * One native tool call's application-owned, persistable display metadata.
+ *
+ * Native call identity is independent of its display name and the SQL thought
+ * row. Tool inputs, credentials and successful observations remain outside
+ * this sidecar; ``error`` is a bounded failure description for display.
+ * Missing metadata on older thoughts conveys no execution or quota claim.
+ */
+export const zAgentToolActivity = z.object({
+  call_limit: zToolCallLimitMetadata.nullish(),
+  error: z.string().nullish(),
+  id: z.string().min(1),
+  run_id: z.string().min(1),
+  status: z.enum(['cancelled', 'failed', 'not_executed', 'running', 'started', 'succeeded']),
+  tool_call_id: z.string().min(1),
+  tool_name: z.string().min(1),
+})
+
+/**
+ * AgentThought
+ */
+export const zAgentThought = z.object({
+  answer: z.string().nullish(),
+  chain_id: z.string().nullish(),
+  created_at: z.int().nullish(),
+  files: z.array(z.string()),
+  id: z.string(),
+  message_id: z.string(),
+  observation: z.string().nullish(),
+  position: z.int(),
+  thought: z.string().nullish(),
+  tool: z.string().nullish(),
+  tool_activity: zAgentToolActivity.nullish(),
+  tool_input: z.string().nullish(),
+  tool_labels: zAnyJsonValue,
+})
+
+/**
  * ToolIcon
  */
 export const zToolIcon = z.object({
@@ -5807,13 +5954,7 @@ export const zDocumentTextUpdate = z.intersection(
  */
 export const zHitTestingPayload = z.object({
   attachment_ids: z.array(z.uuid()).nullish(),
-  external_retrieval_model: z
-    .object({
-      score_threshold: z.number().optional(),
-      score_threshold_enabled: z.boolean().optional(),
-      top_k: z.int().optional(),
-    })
-    .nullish(),
+  external_retrieval_model: zHitTestingExternalRetrievalModel.nullish(),
   query: z.string().max(250),
   retrieval_model: zRetrievalModel.nullish(),
 })

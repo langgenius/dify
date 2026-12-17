@@ -2,6 +2,7 @@ import type { SegmentResponse } from '@dify/contracts/api/console/datasets/types
 import type { DocumentContextValue } from '../../context'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode } from '@/models/datasets'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { DocumentContext } from '../../context'
@@ -78,7 +79,8 @@ const list = () => ({
 function setup(overrides: Partial<DocumentContextValue> = {}) {
   const queryClient = createConsoleQueryClient()
   renderWithConsoleQuery(
-    <DocumentContext.Provider
+    <ContextSelectorProvider
+      context={DocumentContext}
       value={{
         datasetId: 'ds-1',
         documentId: 'doc-1',
@@ -94,7 +96,7 @@ function setup(overrides: Partial<DocumentContextValue> = {}) {
         onNewSegmentModalChange={vi.fn()}
         importStatus={undefined}
       />
-    </DocumentContext.Provider>,
+    </ContextSelectorProvider>,
     { queryClient },
   )
   return queryClient

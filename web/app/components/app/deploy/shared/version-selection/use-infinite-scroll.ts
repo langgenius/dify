@@ -7,7 +7,7 @@ type FetchNextPageOptions = {
 
 export type InfiniteScrollQuery = {
   error?: unknown
-  fetchNextPage: (options?: FetchNextPageOptions) => Promise<unknown> | unknown
+  fetchNextPage: (options?: FetchNextPageOptions) => unknown
   hasNextPage?: boolean
   isFetching?: boolean
   isFetchingNextPage: boolean

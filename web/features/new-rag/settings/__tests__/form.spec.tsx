@@ -233,6 +233,7 @@ const settings = {
 const externalAccess = {
   agent_enabled: true,
   mcp_enabled: true,
+  personal_agent_enabled: true,
   revision: 2,
   service_api_enabled: true,
   workflow_enabled: true,
@@ -414,7 +415,7 @@ async function editAllSettings(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
     within(picker).getByRole('radio', { name: 'datasetSettings.form.permissionsInvitedMembers' }),
   )
-  await user.click(within(picker).getByRole('button', { name: /Team Member/ }))
+  await user.click(within(picker).getByRole('option', { name: /Team Member/ }))
   await user.keyboard('{Escape}')
   expectNoWrites()
   for (const name of ['knowledgeSpace.apiAgentAccess', 'knowledgeSettings.workflowAccess']) {
@@ -457,7 +458,12 @@ describe('KnowledgeSettingsPage workflows', () => {
     serviceMock.patchExternalAccess.mockImplementation(
       async ({ body }: { body: KnowledgeFsExternalAccessPayload }) => {
         const current = knowledgeQueryMock.externalAccess!
-        const saved = { ...current, ...body, revision: current.revision + 1 }
+        const saved = {
+          ...current,
+          ...body,
+          personal_agent_enabled: body.personal_agent_enabled ?? current.personal_agent_enabled,
+          revision: current.revision + 1,
+        }
         knowledgeQueryMock.externalAccess = saved
         return saved
       },
@@ -516,6 +522,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     )
   })
 
+  // spec: knowledge-space-settings/empty-name
   it('keeps save disabled and shows an inline error when the name is empty', async () => {
     const user = userEvent.setup()
     await renderForm()
@@ -627,11 +634,14 @@ describe('KnowledgeSettingsPage workflows', () => {
       expect(pageSaveButton()).toBeEnabled()
     })
 
-    it('shows the server message when the scan policy save fails', async () => {
+    it('shows the translated error code when the scan policy save fails', async () => {
       const user = userEvent.setup()
       const enable = await renderFormWithFileScan()
       serviceMock.putFileScanPolicy.mockRejectedValue(
-        createHttpError(new Response(null, { status: 400 }), { message: 'Server says why' }),
+        createHttpError(new Response(null, { status: 400 }), {
+          code: 'invalid_input',
+          message: 'Server says why',
+        }),
       )
 
       await user.click(enable)
@@ -639,7 +649,9 @@ describe('KnowledgeSettingsPage workflows', () => {
       await user.click(await screen.findByRole('option', { name: /Office scanner/ }))
       await user.click(pageSaveButton())
 
-      await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith('Server says why'))
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith('requestErrors.code.invalid_input'),
+      )
     })
 
     it('drops the scan policy changes on Cancel', async () => {
@@ -728,6 +740,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expectNoWrites()
   })
 
+  // spec: knowledge-space-settings/name-at-the-length-limit
   it('uses the 40-character knowledge name limit from the design contract', async () => {
     await renderForm()
 
@@ -754,6 +767,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     })
   })
 
+  // spec: knowledge-space-settings/only-the-description-changes
   it('does not submit an unchanged emoji icon when saving a description', async () => {
     const user = userEvent.setup()
     await renderForm()
@@ -830,6 +844,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(screen.getByRole('radio', { name: 'app.iconPicker.color.green' })).toBeChecked()
   })
 
+  // spec: knowledge-space-settings/description-of-2-001-characters
   it('accepts 2000 description characters and blocks 2001 with a field error', async () => {
     const user = userEvent.setup()
     await renderForm()
@@ -872,6 +887,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     })
   })
 
+  // spec: knowledge-space-settings/api-access-is-turned-off
   it('disables API access directly and preserves unrelated channels', async () => {
     const user = userEvent.setup()
     await renderForm()
@@ -884,6 +900,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     await waitFor(() => {
       expect(serviceMock.patchExternalAccess).toHaveBeenCalledWith({
         body: {
+          personal_agent_enabled: true,
           agent_enabled: false,
           mcp_enabled: true,
           service_api_enabled: false,
@@ -940,6 +957,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     await waitFor(() => {
       expect(serviceMock.patchExternalAccess).toHaveBeenCalledWith({
         body: {
+          personal_agent_enabled: true,
           agent_enabled: false,
           mcp_enabled: true,
           service_api_enabled: false,
@@ -979,6 +997,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     await waitFor(() => {
       expect(serviceMock.patchExternalAccess).toHaveBeenCalledWith({
         body: {
+          personal_agent_enabled: true,
           agent_enabled: true,
           mcp_enabled: true,
           service_api_enabled: false,
@@ -990,6 +1009,37 @@ describe('KnowledgeSettingsPage workflows', () => {
     await waitFor(() => expect(workflowAccessSwitch).toHaveAttribute('aria-checked', 'true'))
   })
 
+  // spec: knowledge-space-settings/personal-agents-are-turned-off
+  it('blocks personal agents for this knowledge base without touching the other channels', async () => {
+    const user = userEvent.setup()
+    await renderForm()
+
+    const personalAgentSwitch = screen.getByRole('switch', {
+      name: 'knowledgeSettings.settings.personalAgentLabel',
+    })
+    expect(personalAgentSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(personalAgentSwitch).toHaveAccessibleDescription(
+      'knowledgeSettings.settings.personalAgentDescription',
+    )
+    await user.click(personalAgentSwitch)
+    expectNoWrites()
+    await saveChanges(user)
+
+    await waitFor(() => {
+      expect(serviceMock.patchExternalAccess).toHaveBeenCalledWith({
+        body: {
+          agent_enabled: true,
+          mcp_enabled: true,
+          personal_agent_enabled: false,
+          service_api_enabled: true,
+          workflow_enabled: true,
+        },
+        params: { control_space_id: 'space-1' },
+      })
+    })
+  })
+
+  // spec: knowledge-space-settings/partially-enabled-api-access
   it('shows a partially enabled API channel as on and disables both channels directly', async () => {
     const user = userEvent.setup()
     await renderForm({
@@ -1012,6 +1062,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     await waitFor(() => {
       expect(serviceMock.patchExternalAccess).toHaveBeenCalledWith({
         body: {
+          personal_agent_enabled: true,
           agent_enabled: false,
           mcp_enabled: true,
           service_api_enabled: false,
@@ -1049,6 +1100,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(workflowAccessSwitch).toHaveAttribute('aria-checked', 'true')
   })
 
+  // spec: knowledge-space-settings/saving-a-channel-change-fails
   it('keeps the API access edit and shows an error toast after failure', async () => {
     const user = userEvent.setup()
     serviceMock.patchExternalAccess.mockRejectedValueOnce(new Error('network error'))
@@ -1077,6 +1129,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(serviceMock.patchExternalAccess).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-spaces/the-typed-name-differs-in-case
   it('requires the exact knowledge name before deletion', async () => {
     const user = userEvent.setup()
     await renderForm()
@@ -1108,6 +1161,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(routerMock.replace).toHaveBeenCalledWith('/datasets?view=agent')
   })
 
+  // spec: knowledge-spaces/deletion-is-confirmed-from-settings
   it('refreshes subscribed knowledge-space lists after deletion and returns to knowledge', async () => {
     const user = userEvent.setup()
     serviceMock.getSpaces.mockResolvedValue({ ...spacesListPage(), data: [] })
@@ -1123,6 +1177,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     await waitFor(() => expect(screen.getByLabelText('Knowledge list: all')).toBeEmptyDOMElement())
   })
 
+  // spec: knowledge-spaces/deletion-fails
   it('keeps a failed deletion inline and retries with the same confirmed name', async () => {
     const user = userEvent.setup()
     serviceMock.deleteSpace.mockRejectedValueOnce(new Error('network error'))
@@ -1139,19 +1194,25 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(serviceMock.deleteSpace).toHaveBeenCalledTimes(2)
   })
 
-  it('shows the server message when deletion fails', async () => {
+  it('shows the translated error code when deletion fails', async () => {
     const user = userEvent.setup()
     serviceMock.deleteSpace.mockRejectedValueOnce(
-      createHttpError(new Response(null, { status: 400 }), { message: 'Server says why' }),
+      createHttpError(new Response(null, { status: 400 }), {
+        code: 'invalid_input',
+        message: 'Server says why',
+      }),
     )
     await renderForm()
     await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
     const dialog = await screen.findByRole('alertdialog')
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.fill' }))
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Server says why')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'requestErrors.code.invalid_input',
+    )
   })
 
+  // spec: knowledge-spaces/dismissing-while-the-deletion-is-pending
   it('keeps the deletion dialog modal until the pending deletion settles', async () => {
     const user = userEvent.setup()
     let finishDeletion = () => {}
@@ -1233,6 +1294,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith('Server says why'))
   })
 
+  // spec: knowledge-space-settings/retrieval-settings-are-rejected
   it('shows an error toast for a failed retrieval settings update without submitting basic info', async () => {
     const user = userEvent.setup()
     serviceMock.patchSettings.mockRejectedValueOnce(new Error('settings unavailable'))
@@ -1320,6 +1382,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(toastMock.success).toHaveBeenCalledWith('common.api.actionSuccess')
   })
 
+  // spec: knowledge-space-settings/another-member-saved-first
   it('requires an explicit reload on revision conflict before saving against the latest settings', async () => {
     const user = userEvent.setup()
     serviceMock.patchSettings.mockRejectedValueOnce(
@@ -1409,22 +1472,16 @@ describe('KnowledgeSettingsPage workflows', () => {
       }),
     )
 
-    const search = within(picker).getByRole('searchbox', { name: 'common.operation.search' })
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    try {
-      const searchUser = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-      await searchUser.type(search, 'Team')
-      await act(async () => vi.advanceTimersByTimeAsync(500))
-      expect(within(picker).getByRole('button', { name: /Team Member/ })).toBeInTheDocument()
-      expect(
-        within(picker).queryByRole('button', { name: /Workspace owner/ }),
-      ).not.toBeInTheDocument()
-    } finally {
-      vi.useRealTimers()
-    }
+    const search = within(picker).getByRole('combobox', { name: 'common.operation.search' })
+    await user.type(search, 'team')
+    expect(within(picker).getByRole('option', { name: /Team Member/ })).toBeInTheDocument()
+    expect(
+      within(picker).queryByRole('option', { name: /Workspace owner/ }),
+    ).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'common.operation.add' })).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-space-settings/selected-members-with-nobody-selected
   it('requires a non-owner member for partial access and disables save', async () => {
     const user = userEvent.setup()
     await renderForm({
@@ -1454,6 +1511,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     ).toBeDisabled()
   })
 
+  // spec: knowledge-space-settings/top-k-outside-the-range
   it('clamps retrieval values and shows their supported ranges', async () => {
     const user = userEvent.setup()
     await renderForm()
@@ -1491,6 +1549,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     )
   })
 
+  // spec: knowledge-space-settings/score-threshold
   it('clamps the score threshold to the standard field range', async () => {
     const user = userEvent.setup()
     await renderForm({
@@ -1530,6 +1589,8 @@ describe('KnowledgeSettingsPage workflows', () => {
     )
   })
 
+  // spec: knowledge-space-settings/confirmed-change-is-only-staged
+  // spec: knowledge-space-settings/embedding-model-changed-with-documents-present
   it('keeps a confirmed embedding model as a draft until the unified Save', async () => {
     const user = userEvent.setup()
     await renderForm()
@@ -1622,6 +1683,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(thresholdInput).toHaveValue('0.72')
   })
 
+  // spec: knowledge-space-settings/rerank-model-is-missing
   it('requires a rerank model for a legacy knowledge base and saves it as enabled', async () => {
     const user = userEvent.setup()
     acceptSettingsMigration({
@@ -1698,6 +1760,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith('common.api.actionSuccess'))
   })
 
+  // spec: knowledge-space-settings/reloading-after-a-conflict
   it('blocks a stale draft after the server baseline changes and restores the latest value', async () => {
     const user = userEvent.setup()
     const { queryClient } = await renderForm()
@@ -1859,6 +1922,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     },
   )
 
+  // spec: knowledge-space-settings/a-replacement-model-fails-validation
   it('keeps active-profile controls enabled when a replacement candidate fails validation', async () => {
     await renderForm({
       settings: {
@@ -1876,6 +1940,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     ).not.toHaveAttribute('aria-disabled', 'true')
   })
 
+  // spec: knowledge-space-settings/complete-configuration-before-the-first-document
   it('keeps API access available without showing an idle pending-validation status', async () => {
     await renderForm({
       settings: {
@@ -1895,6 +1960,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-space-settings/model-validation-failed
   it('shows a recovery alert when initial model validation fails', async () => {
     await renderForm({
       settings: {
@@ -1908,6 +1974,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('datasetSettings.form.embeddingModel')
   })
 
+  // spec: knowledge-space-settings/leaving-the-page-with-drafts
   it('does not protect unsaved changes from browser unload', async () => {
     const user = userEvent.setup()
     await renderForm()
@@ -1955,6 +2022,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     )
   })
 
+  // spec: knowledge-space-settings/reasoning-model-is-changed
   it('changes the reasoning model without confirmation and saves its normalized provider only on Save', async () => {
     const user = userEvent.setup()
     await renderForm()
@@ -1988,6 +2056,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     })
   })
 
+  // spec: knowledge-space-settings/save-is-pending-during-the-rebuild
   it('waits for an active profile migration before reporting the settings as saved', async () => {
     const user = userEvent.setup()
     let resolveMigration!: (value: {
@@ -2045,6 +2114,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(screen.queryByText('common.operation.saving')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-space-settings/re-index-fails
   it('shows an error toast when a durable profile migration fails', async () => {
     const user = userEvent.setup()
     acceptSettingsMigration({
@@ -2086,6 +2156,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(toastMock.success).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-space-settings/several-sections-edited
   it('keeps every setting in draft and saves each changed resource once from the bottom action', async () => {
     const user = userEvent.setup()
     await renderForm({ accountProfile: { id: 'owner-1' }, members: [teamMember] })
@@ -2125,6 +2196,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     })
     expect(serviceMock.patchExternalAccess).toHaveBeenCalledExactlyOnceWith({
       body: {
+        personal_agent_enabled: true,
         agent_enabled: false,
         service_api_enabled: false,
         workflow_enabled: false,
@@ -2163,6 +2235,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(save).toBeDisabled()
   })
 
+  // spec: knowledge-space-settings/cancel-discards-every-draft
   it('cancels basic, member, access, model and retrieval drafts together without writing', async () => {
     const user = userEvent.setup()
     await renderForm({ accountProfile: { id: 'owner-1' }, members: [teamMember] })
@@ -2215,10 +2288,8 @@ describe('KnowledgeSettingsPage workflows', () => {
     expectNoWrites()
   })
 
-  // CI has intermittently seen the pre-save name after the success toast in multiple runs.
-  // Tracked in https://github.com/langgenius/dify/issues/45658.
-  // Re-enable after https://github.com/langgenius/dify/pull/45867 fixes the snapshot race.
-  it.skip('locks every section until the whole save finishes', async () => {
+  // spec: knowledge-space-settings/controls-while-saving
+  it('locks every section until the whole save finishes', async () => {
     const user = userEvent.setup()
     let finishSave!: () => void
     const originalSave = serviceMock.patchSpace.getMockImplementation()!
@@ -2286,8 +2357,12 @@ describe('KnowledgeSettingsPage workflows', () => {
 
     finishSave()
     await waitFor(() => expect(toastMock.success).toHaveBeenCalledOnce())
-    expect(name).toBeEnabled()
-    expect(name).toHaveValue('Saving camera specs')
+    // The save lock test waits for the settled form. The transient snapshot is tracked separately.
+    // https://github.com/langgenius/dify/issues/45658
+    await waitFor(() => {
+      expect(name).toBeEnabled()
+      expect(name).toHaveValue('Saving camera specs')
+    })
     expect(serviceMock.patchSpace).toHaveBeenCalledOnce()
   })
 
@@ -2327,6 +2402,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expectNoWrites()
   })
 
+  // spec: knowledge-space-settings/order-of-a-save
   it('saves embedding first, waits for activation and uses the fresh revision for the remaining retrieval draft', async () => {
     const user = userEvent.setup()
     let finishMigration!: () => void
@@ -2418,6 +2494,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     ).toBeDisabled()
   })
 
+  // spec: knowledge-space-settings/a-later-step-fails
   it('retries only the unsaved resource after a partial save and keeps the desired draft', async () => {
     const user = userEvent.setup()
     serviceMock.patchExternalAccess.mockImplementationOnce(async () => {
@@ -2458,6 +2535,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(api).toHaveAttribute('aria-checked', 'false')
   })
 
+  // spec: knowledge-space-settings/cancel-cannot-reach-the-server
   it('retains drafts when Cancel cannot refresh the saved data and discards them after a successful retry', async () => {
     const user = userEvent.setup()
     await renderForm()
@@ -2478,6 +2556,8 @@ describe('KnowledgeSettingsPage workflows', () => {
     expectNoWrites()
   })
 
+  // spec: knowledge-space-settings/background-refresh-without-a-real-change
+  // spec: knowledge-space-settings/nothing-has-changed
   it('accepts a background refresh without conflict after every edit is restored to its saved value', async () => {
     const user = userEvent.setup()
     const { queryClient } = await renderForm()
@@ -2564,6 +2644,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     ).toBeDisabled()
   })
 
+  // spec: knowledge-space-settings/viewer-opens-settings
   it('fully locks the page for a view-only user', async () => {
     await renderForm({
       space: {
@@ -2594,6 +2675,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-space-settings/member-who-may-only-configure-access
   it('lets an access-config-only user update members and external access', async () => {
     const user = userEvent.setup()
     const member = {
@@ -2627,7 +2709,7 @@ describe('KnowledgeSettingsPage workflows', () => {
         name: /datasetSettings\.form\.permissionsOnlyMe/,
       }),
     ).toBeDisabled()
-    await user.click(within(picker).getByRole('button', { name: /Team Member/ }))
+    await user.click(within(picker).getByRole('option', { name: /Team Member/ }))
     await user.click(screen.getByRole('button', { name: 'knowledgeSettings.settings.saveChanges' }))
 
     await waitFor(() =>
@@ -2639,6 +2721,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(serviceMock.patchSpace).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-space-settings/member-who-may-only-delete
   it('shows the destructive action to a delete-only user', async () => {
     await renderForm({
       space: {

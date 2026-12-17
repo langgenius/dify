@@ -4,7 +4,7 @@ import { act, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import { DSL_EXPORT_CHECK } from '@/app/components/workflow/constants'
 import { renderEditorHook as renderHook } from '@/app/components/workflow/editor-resource/__tests__/render'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError, httpErrorFromResponse } from '@/service/http-error'
@@ -82,8 +82,7 @@ vi.mock('@/utils/download', () => ({
 }))
 
 function EventObserver({ children }: { children: ReactNode }) {
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription(mockEmit)
+  useEventEmitterSubscription(mockEmit)
   return children
 }
 
@@ -161,12 +160,12 @@ describe('useDSLByCanEdit', () => {
     expect(toastMocks.call).toHaveBeenCalledWith({ type: 'error', message: 'app.exportFailed' })
   })
 
-  it('shows the server message when the draft sync before export fails', async () => {
+  it('shows the translated reason when the draft sync before export fails', async () => {
     mockDoSyncWorkflowDraft.mockImplementation(async (_options, callback) => {
       callback.onError(
         createHttpError(
-          { status: 400, statusText: '', headers: new Headers() },
-          { message: 'Draft is invalid' },
+          { status: 409, statusText: '', headers: new Headers() },
+          { code: 'draft_workflow_not_sync', message: 'Draft is invalid' },
         ),
       )
       return null
@@ -180,7 +179,7 @@ describe('useDSLByCanEdit', () => {
     })
     expect(toastMocks.call).toHaveBeenCalledExactlyOnceWith({
       type: 'error',
-      message: 'Draft is invalid',
+      message: 'requestErrors.code.draft_workflow_not_sync',
     })
   })
 
