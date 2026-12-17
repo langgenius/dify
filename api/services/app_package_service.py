@@ -34,8 +34,8 @@ from repositories.agent.agent_package_resources import (
 )
 from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY, AgentPackage
 from services.agent.errors import InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError
-from services.agent.package_resource import AgentPackageResourceExporter, AgentPackageResourceImporter
-from services.agent.package_store import package_icon_ids
+from services.agent.package_resource import AgentPackageResourceExporter, AgentPackageResourceImporter, ReusableAssets
+from services.agent.package_store import AgentPackageExportSource, package_icon_ids
 from services.agent.roster_package_entities import (
     AgentPackageResources,
     PackageIcon,
@@ -134,7 +134,14 @@ class PreparedAppPackage(PreparedPackageArchive):
             elif item.icon_type == "image" and item.icon in mapping:
                 item.icon = mapping[item.icon]
 
-    def materialize_agents(self, *, tenant_id: str, account_id: str) -> tuple[dict[str, Any], list[DslImportWarning]]:
+    def materialize_agents(
+        self, *, tenant_id: str, account_id: str, saved_agents: Mapping[str, AgentPackageExportSource] | None
+    ) -> tuple[dict[str, Any], list[DslImportWarning]]:
+        """Store every Agent's skills and files and return the Agents with their destination entries.
+
+        ``saved_agents`` is None for a plain import. For an in-place update it maps package ref to the Agent the
+        package updates: unchanged skills and files are not stored again and shared skills stay links.
+        """
         importer = _package_resource_importer()
         # Validate every Agent before uploading any resource.
         for ref, resources in self.agent_resources.items():
@@ -143,7 +150,12 @@ class PreparedAppPackage(PreparedPackageArchive):
         warnings: list[DslImportWarning] = []
         for ref, resources in self.agent_resources.items():
             agents[ref], resource_warnings = importer.materialize(
-                archive=self, resources=resources, agent_package=agents[ref], tenant_id=tenant_id, account_id=account_id
+                archive=self,
+                resources=resources,
+                agent_package=agents[ref],
+                tenant_id=tenant_id,
+                account_id=account_id,
+                reuse=None if saved_agents is None else ReusableAssets(saved_agents.get(ref), storage),
             )
             warnings.extend(
                 warning.model_copy(update={"path": f"agent_packages.{ref}.{warning.path}"})

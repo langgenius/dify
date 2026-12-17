@@ -3,19 +3,20 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import mimetypes
 import os
 import re
 import zipfile
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 from uuid import uuid4
 
 from configs import dify_config
 from constants import IMAGE_EXTENSIONS
 from libs.datetime_utils import naive_utc_now
-from models.agent_config_entities import AgentSoulConfig
+from models.agent_config_entities import AgentConfigFileRefConfig, AgentSoulConfig
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.config_assets_store import WorkspaceSkillSelection
 from services.agent.dsl_entities import (
@@ -36,6 +37,7 @@ from services.agent.package_store import (
     AgentPackageExportSource,
     AgentPackageFiles,
     AgentPackageResourceStore,
+    PackageFile,
     PackageImportedToolFile,
     PackageImportedUploadFile,
     PackageUploadFile,
@@ -57,6 +59,10 @@ from services.file_upload_policy import file_size_limit
 
 class PackageStorageReader(Protocol):
     def load_stream(self, filename: str) -> Generator[bytes]: ...
+
+
+_TOOL_FILE_KIND: Final = "tool_file"
+_UPLOAD_FILE_KIND: Final = "upload_file"
 
 
 def package_file_extension(filename: str) -> str:
@@ -415,6 +421,57 @@ class PackageStorageWriter(Protocol):
     def save(self, filename: str, data: bytes) -> None: ...
 
 
+class ReusableAssets:
+    """One Agent's saved skills and files during an in-place update, so unchanged ones are not stored again.
+
+    Every Agent an in-place update writes gets one; a new Agent has nothing saved. Its presence also means the
+    update keeps shared skills as links instead of private copies. A skill is the same when the files inside its
+    zip are the same, since zipping it again changes the bytes; a file is the same when its bytes are.
+    """
+
+    def __init__(self, source: AgentPackageExportSource | None, storage_backend: PackageStorageReader) -> None:
+        soul = source.soul if source is not None else AgentSoulConfig()
+        tool_files = source.files.tool_files if source is not None else {}
+        upload_files = source.files.upload_files if source is not None else {}
+        stored: dict[str, Mapping[str, PackageFile | PackageUploadFile]] = {
+            _TOOL_FILE_KIND: tool_files,
+            _UPLOAD_FILE_KIND: upload_files,
+        }
+        self._skills = {
+            ref.name: (ref, tool_files[ref.file_id].storage_key)
+            for ref in soul.config_skills
+            if ref.file_id in tool_files
+        }
+        self._files: dict[tuple[str, str], tuple[AgentConfigFileRefConfig, str]] = {
+            (ref.name, ref.file_kind): (ref, stored[ref.file_kind][ref.file_id].storage_key)
+            for ref in soul.config_files
+            if ref.file_id in stored.get(ref.file_kind, {})
+        }
+        self._storage = storage_backend
+
+    def _read(self, storage_key: str) -> bytes:
+        return b"".join(self._storage.load_stream(storage_key))
+
+    @staticmethod
+    def _tree(archive: bytes) -> dict[str, bytes]:
+        with zipfile.ZipFile(io.BytesIO(archive)) as opened:
+            return {name: opened.read(name) for name in opened.namelist()}
+
+    def skill(self, name: str, archive: bytes) -> dict[str, Any] | None:
+        """The saved skill entry named ``name`` when ``archive`` holds the same files, else None."""
+        saved = self._skills.get(name)
+        if saved is None or self._tree(self._read(saved[1])) != self._tree(archive):
+            return None
+        return saved[0].model_dump(mode="json")
+
+    def file(self, name: str, kind: str, payload: bytes) -> dict[str, Any] | None:
+        """The saved file entry for ``name`` and ``kind`` when it holds exactly ``payload``, else None."""
+        saved = self._files.get((name, kind))
+        if saved is None or self._read(saved[1]) != payload:
+            return None
+        return saved[0].model_dump(mode="json")
+
+
 class AgentPackageResourceImporter:
     """Validate portable resources and write blobs before registering their metadata."""
 
@@ -464,6 +521,7 @@ class AgentPackageResourceImporter:
         agent_package: AgentPackage,
         tenant_id: str,
         account_id: str,
+        reuse: ReusableAssets | None,
     ) -> tuple[AgentPackage, list[DslImportWarning]]:
         return self.materialize_resources(
             read_member=lambda path, limit: self._reader.read_member_bytes(archive, path, max_bytes=limit),
@@ -472,6 +530,7 @@ class AgentPackageResourceImporter:
             agent_package=agent_package,
             tenant_id=tenant_id,
             account_id=account_id,
+            reuse=reuse,
         )
 
     def materialize_resources(
@@ -483,9 +542,13 @@ class AgentPackageResourceImporter:
         agent_package: AgentPackage,
         tenant_id: str,
         account_id: str,
+        reuse: ReusableAssets | None,
     ) -> tuple[AgentPackage, list[DslImportWarning]]:
         """Materialize validated archive members and commit their destination file metadata together.
 
+        ``reuse`` is None for a new Agent from a plain import. For an in-place update it holds the Agent's saved
+        skills and files: unchanged ones keep their entries, shared skills stay links, and an unreadable skill
+        fails the update instead of becoming a missing skill.
         Build destination references only for successfully restored files. Storage writes
         and Soul validation happen before the metadata transaction. Failure may leave
         unreferenced storage objects, but it does not commit partial file metadata.
@@ -502,7 +565,11 @@ class AgentPackageResourceImporter:
 
         skill_descriptions = {item.name: item.description for item in agent_package.workspace_skills}
         skill_descriptions.update({item.name: item.description for item in agent_package.soul.config_skills})
-        for skill_resource in resources.skills:
+        # An in-place update keeps shared skills as links, so only the Agent's own skills are stored.
+        stored_skills = [
+            skill for skill in resources.skills if reuse is None or skill.scope != PackageSkillScope.WORKSPACE
+        ]
+        for skill_resource in stored_skills:
             target_ref = skill_refs_by_package_id.get(skill_resource.id)
             if target_ref is None:
                 target_ref = {}
@@ -531,7 +598,12 @@ class AgentPackageResourceImporter:
                 reason = exc.code
             except InvalidRosterAgentPackageError:
                 reason = "archive_integrity_failed"
-            if normalized is None:
+            if normalized is None and reuse is not None:
+                raise InvalidRosterAgentPackageError(f"Skill {skill_resource.name!r} can't be read: {reason}")
+            kept = reuse.skill(skill_resource.name, normalized.archive_bytes) if reuse and normalized else None
+            if kept is not None:
+                target_ref.update(kept)
+            elif normalized is None:
                 warnings.append(
                     DslImportWarning(
                         code="agent_skill_missing",
@@ -561,47 +633,21 @@ class AgentPackageResourceImporter:
 
         for file_resource in resources.files:
             package_ref = file_refs_by_package_id[file_resource.id]
-            file_kind = package_ref["file_kind"]
-            mime_type = package_ref["mime_type"] or "application/octet-stream"
-            extension = self._extension(package_ref["name"])
             payload = read_member(file_resource.path, file_resource.size)
-            if file_kind == "tool_file":
-                file: PackageImportedToolFile | PackageImportedUploadFile = PackageImportedToolFile(
-                    id=str(uuid4()),
-                    storage_key=f"tools/{tenant_id}/{uuid4().hex}.{extension or 'bin'}",
-                    mime_type=mime_type,
-                    name=package_ref["name"],
-                    size=len(payload),
-                )
-                hash_value = None
-            else:
-                file = PackageImportedUploadFile(
-                    id=str(uuid4()),
-                    storage_key=f"upload_files/{tenant_id}/{uuid4()}.{extension or 'bin'}",
-                    name=package_ref["name"],
-                    size=len(payload),
-                    extension=extension,
-                    mime_type=mime_type,
-                    created_at=naive_utc_now(),
-                    content_hash=hashlib.sha3_256(payload).hexdigest(),
-                )
-                hash_value = file.content_hash
-            self._save_resource(payload=payload, files=files, file=file)
+            kept = reuse.file(package_ref["name"], package_ref["file_kind"], payload) if reuse is not None else None
             package_ref.update(
-                {
-                    "file_id": file.id,
-                    "is_missing": False,
-                    "size": file.size,
-                    "hash": hash_value,
-                    "mime_type": mime_type,
-                }
+                kept
+                if kept is not None
+                else self._store_file(package_ref=package_ref, payload=payload, tenant_id=tenant_id, files=files)
             )
 
         soul = AgentSoulConfig.model_validate(soul_data)
         if files:
             self._store.persist_resources(tenant_id=tenant_id, account_id=account_id, files=files)
-        # Localized Skills must not bind to same-named Skills in the target workspace.
-        return agent_package.model_copy(update={"soul": soul, "workspace_skills": []}), warnings
+        # Localized Skills must not bind to same-named Skills in the target workspace; an in-place update keeps
+        # the Agent's links.
+        shared = agent_package.workspace_skills if reuse is not None else []
+        return agent_package.model_copy(update={"soul": soul, "workspace_skills": shared}), warnings
 
     def materialize_icons(
         self, *, archive: PreparedPackageArchive, icons: list[PackageIcon], tenant_id: str, account_id: str
@@ -648,6 +694,45 @@ class AgentPackageResourceImporter:
         if files:
             self._store.persist_resources(tenant_id=tenant_id, account_id=account_id, files=files)
         return mapping
+
+    def _store_file(
+        self,
+        *,
+        package_ref: Mapping[str, Any],
+        payload: bytes,
+        tenant_id: str,
+        files: list[PackageImportedToolFile | PackageImportedUploadFile],
+    ) -> dict[str, Any]:
+        """Save one Agent file under the destination tenant, add it to ``files`` and return its new entry fields.
+
+        The storage write happens here; the metadata is registered with the rest of ``files`` afterwards.
+        """
+        file_kind = package_ref["file_kind"]
+        mime_type = package_ref["mime_type"] or "application/octet-stream"
+        extension = self._extension(package_ref["name"])
+        if file_kind == _TOOL_FILE_KIND:
+            file: PackageImportedToolFile | PackageImportedUploadFile = PackageImportedToolFile(
+                id=str(uuid4()),
+                storage_key=f"tools/{tenant_id}/{uuid4().hex}.{extension or 'bin'}",
+                mime_type=mime_type,
+                name=package_ref["name"],
+                size=len(payload),
+            )
+            hash_value = None
+        else:
+            file = PackageImportedUploadFile(
+                id=str(uuid4()),
+                storage_key=f"upload_files/{tenant_id}/{uuid4()}.{extension or 'bin'}",
+                name=package_ref["name"],
+                size=len(payload),
+                extension=extension,
+                mime_type=mime_type,
+                created_at=naive_utc_now(),
+                content_hash=hashlib.sha3_256(payload).hexdigest(),
+            )
+            hash_value = file.content_hash
+        self._save_resource(payload=payload, files=files, file=file)
+        return {"file_id": file.id, "is_missing": False, "size": file.size, "hash": hash_value, "mime_type": mime_type}
 
     def _save_resource(
         self,

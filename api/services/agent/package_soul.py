@@ -2,10 +2,29 @@
 
 from collections.abc import Sequence
 
+from pydantic import BaseModel
+
 from models.agent_config_entities import AgentSoulConfig
-from services.agent.dsl_entities import AgentPackage, portable_ref
+from services.agent.dsl_entities import AgentPackage, make_portable_agent_soul, portable_ref
 from services.agent.package_store import PackageSoulFacts
 from services.entities.dsl_entities import DslImportWarning
+from services.workflow.kept_values import keep_hidden
+
+
+def keep_hidden_soul_values(saved: AgentSoulConfig, sent: AgentSoulConfig) -> AgentSoulConfig:
+    """``sent`` with the Agent's saved accounts, secrets and contacts wherever the editor left what export showed.
+
+    Export shows a Soul as ``make_portable_agent_soul`` makes it, so that function alone decides what is private.
+    """
+    saved_data, shown, sent_data = (
+        soul.model_dump(mode="json", by_alias=True) for soul in (saved, make_portable_agent_soul(saved), sent)
+    )
+    return AgentSoulConfig.model_validate(keep_hidden(saved_data, shown, sent_data))
+
+
+def _needs_reconnecting(item: BaseModel, shown: BaseModel, *, in_place: bool) -> bool:
+    """A new Agent's references always need reconnecting; an updated Agent's only where nothing private remains."""
+    return not in_place or item == shown
 
 
 def resolve_package_soul(
@@ -13,15 +32,23 @@ def resolve_package_soul(
     package: AgentPackage,
     package_path: str,
     facts: PackageSoulFacts,
+    previous: AgentSoulConfig | None,
 ) -> tuple[AgentSoulConfig, list[DslImportWarning]]:
     """Return a localized Soul and ordered warnings without modifying the package.
 
     The caller supplies facts scoped to the target workspace and the given Soul,
     after materializing any archive assets. Unavailable references are marked
-    missing, and KnowledgeFS grants always require explicit reselection. No
-    persistence or storage is accessed by this policy.
+    missing. No persistence or storage is accessed by this policy.
+
+    ``previous`` is the Agent's saved Soul when an import updates the Agent in place, and None for a new Agent.
+    A new Agent's tools, secrets and contacts always need reconnecting, and its KnowledgeFS grants always need
+    reselecting. An updated Agent keeps the grants it already had, and is warned only about references the
+    package left without their private parts.
     """
     soul = package.soul.model_copy(deep=True)
+    in_place = previous is not None
+    previous_spaces = previous.knowledge.spaces if previous is not None else []
+    shown = make_portable_agent_soul(soul)
     warnings = [
         DslImportWarning(
             code=f"agent_{asset.kind}_omitted",
@@ -32,41 +59,45 @@ def resolve_package_soul(
         for asset in package.omitted_assets
     ]
     warnings.extend(_mark_missing_package_assets(soul=soul, facts=facts, package_path=package_path))
-    for tool_index, tool in enumerate(soul.tools.dify_tools):
+    for tool_index, (tool, shown_tool) in enumerate(zip(soul.tools.dify_tools, shown.tools.dify_tools, strict=True)):
         tool_label = tool.tool_name or tool.provider or tool.provider_id
-        warnings.append(
-            DslImportWarning(
-                code="agent_tool_authorization_required",
-                path=f"{package_path}.soul.tools.dify_tools.{tool_index}",
-                message=f"Agent tool {tool_label!r} requires authorization.",
-                details={
-                    "provider": tool.provider or tool.provider_id,
-                    "tool_name": tool.tool_name,
-                },
+        if _needs_reconnecting(tool, shown_tool, in_place=in_place):
+            warnings.append(
+                DslImportWarning(
+                    code="agent_tool_authorization_required",
+                    path=f"{package_path}.soul.tools.dify_tools.{tool_index}",
+                    message=f"Agent tool {tool_label!r} requires authorization.",
+                    details={
+                        "provider": tool.provider or tool.provider_id,
+                        "tool_name": tool.tool_name,
+                    },
+                )
             )
-        )
-    secret_refs = list(soul.env.secret_refs)
-    for cli_tool in soul.tools.cli_tools:
-        secret_refs.extend(cli_tool.env.secret_refs)
-    for secret_ref in secret_refs:
+    secret_refs = list(zip(soul.env.secret_refs, shown.env.secret_refs, strict=True))
+    for cli_tool, shown_cli_tool in zip(soul.tools.cli_tools, shown.tools.cli_tools, strict=True):
+        secret_refs.extend(zip(cli_tool.env.secret_refs, shown_cli_tool.env.secret_refs, strict=True))
+    for secret_ref, shown_secret_ref in secret_refs:
         secret_name = secret_ref.name or secret_ref.env_name or secret_ref.key
-        warnings.append(
-            DslImportWarning(
-                code="agent_secret_required",
-                path=f"{package_path}.soul.env.secret_refs",
-                message=f"Agent secret {secret_name!r} must be configured.",
-                details={"name": secret_name},
+        if _needs_reconnecting(secret_ref, shown_secret_ref, in_place=in_place):
+            warnings.append(
+                DslImportWarning(
+                    code="agent_secret_required",
+                    path=f"{package_path}.soul.env.secret_refs",
+                    message=f"Agent secret {secret_name!r} must be configured.",
+                    details={"name": secret_name},
+                )
             )
-        )
-    for contact_index, contact in enumerate(soul.human.contacts):
-        warnings.append(
-            DslImportWarning(
-                code="agent_human_contact_unresolved",
-                path=f"{package_path}.soul.human.contacts.{contact_index}",
-                message=f"Human contact {contact.name or contact.email or 'contact'!r} must be reselected.",
-                details={"name": contact.name, "email": contact.email},
+    contacts = zip(soul.human.contacts, shown.human.contacts, strict=True)
+    for contact_index, (contact, shown_contact) in enumerate(contacts):
+        if _needs_reconnecting(contact, shown_contact, in_place=in_place):
+            warnings.append(
+                DslImportWarning(
+                    code="agent_human_contact_unresolved",
+                    path=f"{package_path}.soul.human.contacts.{contact_index}",
+                    message=f"Human contact {contact.name or contact.email or 'contact'!r} must be reselected.",
+                    details={"name": contact.name, "email": contact.email},
+                )
             )
-        )
     for set_index, knowledge_set in enumerate(soul.knowledge.sets):
         for dataset_index, dataset in enumerate(knowledge_set.datasets):
             if dataset.id not in facts.dataset_ids:
@@ -80,19 +111,21 @@ def resolve_package_soul(
                         details={"name": dataset_name},
                     )
                 )
-    # A portable configuration carries references, not the source app's
-    # access grants. Require explicit reselection even for a same-tenant
-    # import so import cannot silently publish new knowledge access.
+    # A portable configuration carries references, not the source app's access grants. Require explicit
+    # reselection even for a same-tenant import so import cannot silently publish new knowledge access; a grant an
+    # updated Agent already had is not new access, so it keeps its state.
+    granted = {(space.id, space.control_space_id): space.is_missing for space in previous_spaces}
     for index, space in enumerate(soul.knowledge.spaces):
-        space.is_missing = True
-        warnings.append(
-            DslImportWarning(
-                code="agent_knowledge_fs_rebind_required",
-                path=f"{package_path}.soul.knowledge.spaces.{index}",
-                message=f"Agent Knowledge Base {space.name!r} must be reselected in the target workspace.",
-                details={"name": space.name},
+        space.is_missing = granted.get((space.id, space.control_space_id), True)
+        if space.is_missing:
+            warnings.append(
+                DslImportWarning(
+                    code="agent_knowledge_fs_rebind_required",
+                    path=f"{package_path}.soul.knowledge.spaces.{index}",
+                    message=f"Agent Knowledge Base {space.name!r} must be reselected in the target workspace.",
+                    details={"name": space.name},
+                )
             )
-        )
     return AgentSoulConfig.model_validate(soul.model_dump(mode="json")), warnings
 
 

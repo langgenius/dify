@@ -425,12 +425,14 @@ class RosterAgentPackageImporter:
                 agent_package=agent_package,
                 tenant_id=tenant_id,
                 account_id=account_id,
+                reuse=None,
             )
             facts = self._store.load_package_soul_facts(tenant_id=tenant_id, soul=materialized.soul)
             resolved_soul, warnings = resolve_package_soul(
                 package=AgentPackage(metadata=agent_package.metadata, soul=materialized.soul),
                 package_path="agent",
                 facts=facts,
+                previous=None,
             )
             warnings = [*skill_warnings, *warnings]
             app_id, agent_id = self._store.persist_import(
@@ -495,7 +497,7 @@ def import_agent_app_yaml_package(
     ``store`` without committing, and returns detached identifiers with ordered warnings.
     """
     facts = store.load_package_soul_facts(tenant_id=tenant_id, soul=package.soul)
-    soul, warnings = resolve_package_soul(package=package, package_path="agent", facts=facts)
+    soul, warnings = resolve_package_soul(package=package, package_path="agent", facts=facts, previous=None)
     agent_id, snapshot_id, missing_skills = store.stage_imported_agent_app(
         metadata=package.metadata,
         soul=soul,

@@ -495,6 +495,7 @@ class SnippetDslService:
                     tenant_id=snippet.tenant_id,
                     portable_graph=graph,
                     raw_packages=raw_agent_packages,
+                    saved_agents=None,
                 )
                 retirement_candidates = import_result.retirement_candidates
                 self._warnings.extend(import_result.warnings)

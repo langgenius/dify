@@ -6,12 +6,13 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from libs.datetime_utils import naive_utc_now
 from models.agent import (
     Agent,
+    AgentConfigDraftType,
     AgentConfigRevision,
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
@@ -26,10 +27,20 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.agent_soul_state import agent_soul_has_model
 from models.model import UploadFile
+from models.skill import AgentSkillBinding
 from models.workflow import Workflow
+from repositories.agent.agent_drafts import (
+    find_agent_snapshot,
+    rebase_workflow_only_normal_draft,
+    save_agent_version,
+)
 from repositories.agent.agent_package_resources import load_package_soul_facts
+from repositories.agent.agent_roster_queries import find_agent_draft
 from repositories.agent.agent_runtime_app import create_hidden_backing_app
-from repositories.agent.agent_skill_bindings import restore_package_workspace_skill_bindings
+from repositories.agent.agent_skill_bindings import (
+    read_package_workspace_skills,
+    restore_package_workspace_skill_bindings,
+)
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dsl_entities import AgentPackageMetadata, agent_package_metadata
 from services.agent.package_store import PackageSoulFacts
@@ -192,6 +203,76 @@ def clone_inline_workflow_agent(
     )
 
 
+def _update_workflow_only_agent(
+    session: Session,
+    *,
+    agent: Agent,
+    binding: WorkflowAgentNodeBinding,
+    account_id: str,
+    item: PreparedWorkflowAgentNodeImport,
+) -> tuple[AgentConfigSnapshot, tuple[str, ...]]:
+    """Save an in-place update's settings as the private Agent's next version, as a canvas save does.
+
+    Preconditions: ``agent`` is the step's active workflow-only Agent, locked in ``session``; ``binding`` is the
+    step's draft binding. Postconditions: the Agent keeps its id, binding, home and history. Changed metadata is
+    written onto it. Unchanged settings and shared skills make no new version and return the current snapshot;
+    otherwise a new version is staged, the Agent's normal draft moves onto it and its shared skills are bound
+    again. Returns the snapshot the step uses and the shared skills the workspace no longer has.
+    """
+    tenant_id = agent.tenant_id
+    current = find_agent_snapshot(
+        session=session, tenant_id=tenant_id, agent_id=agent.id, version_id=binding.current_snapshot_id
+    )
+    if current is None:
+        raise ValueError(f"The Agent of step {item.node_id} has no saved settings")
+    if agent_package_metadata(agent) != item.metadata:
+        agent.name, agent.description, agent.role = item.metadata.name, item.metadata.description, item.metadata.role
+        agent.icon_type = _agent_icon_type(item.metadata.icon_type)
+        agent.icon, agent.icon_background = item.metadata.icon, item.metadata.icon_background
+    shared = read_package_workspace_skills(
+        session, tenant_id=tenant_id, agent_id=agent.id, snapshot_id=current.id, include_draft=False
+    )
+    sent_shared = sorted(item.workspace_skills, key=lambda skill: skill.priority)
+    same_shared = [skill.name for skill in shared] == [skill.name for skill in sent_shared]
+    if same_shared and AgentSoulConfig.model_validate(current.config_snapshot_dict) == item.soul:
+        return current, ()
+    version = save_agent_version(
+        session,
+        agent=agent,
+        previous=current,
+        agent_soul=item.soul,
+        account_id=account_id,
+        operation=AgentConfigRevisionOperation.SAVE_CURRENT_VERSION,
+        version_note=None,
+    )
+    draft = find_agent_draft(
+        session=session,
+        tenant_id=tenant_id,
+        agent_id=agent.id,
+        draft_type=AgentConfigDraftType.DRAFT,
+        account_id=None,
+        for_update=True,
+    )
+    if draft is not None:
+        rebase_workflow_only_normal_draft(
+            session=session, tenant_id=tenant_id, agent=agent, draft=draft, snapshot=version, updated_by=account_id
+        )
+    session.execute(
+        delete(AgentSkillBinding).where(
+            AgentSkillBinding.tenant_id == tenant_id, AgentSkillBinding.agent_id == agent.id
+        )
+    )
+    missing = restore_package_workspace_skill_bindings(
+        session,
+        tenant_id=tenant_id,
+        agent_id=agent.id,
+        snapshot_id=version.id,
+        workspace_skills=item.workspace_skills,
+        account_id=account_id,
+    )
+    return version, missing
+
+
 class SQLAlchemyWorkflowAgentPackageImportStore:
     """Participate in the caller's draft Workflow DSL import transaction."""
 
@@ -206,6 +287,29 @@ class SQLAlchemyWorkflowAgentPackageImportStore:
         self._workflow = workflow
         self._account_id = account_id
 
+    def _kept_agents(
+        self, bindings: Sequence[WorkflowAgentNodeBinding], *, items: Sequence[PreparedWorkflowAgentNodeImport]
+    ) -> dict[str, tuple[WorkflowAgentNodeBinding, Agent]]:
+        """Step id to the binding and locked Agent an in-place update keeps: active private Agents of imported steps."""
+        imported = {item.node_id for item in items}
+        found = {
+            binding.node_id: (
+                binding,
+                self._session.scalar(
+                    select(Agent)
+                    .where(Agent.tenant_id == self._workflow.tenant_id, Agent.id == binding.agent_id)
+                    .with_for_update()
+                ),
+            )
+            for binding in bindings
+            if binding.node_id in imported and binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+        }
+        return {
+            node_id: (binding, agent)
+            for node_id, (binding, agent) in found.items()
+            if agent is not None and agent.scope == AgentScope.WORKFLOW_ONLY and agent.status == AgentStatus.ACTIVE
+        }
+
     def load_soul_facts(self, *, tenant_id: str, soul: AgentSoulConfig) -> PackageSoulFacts:
         """Read existing tenant-owned Soul references inside ``self._session``.
 
@@ -215,7 +319,7 @@ class SQLAlchemyWorkflowAgentPackageImportStore:
         return load_package_soul_facts(self._session, tenant_id=tenant_id, soul=soul)
 
     def replace_draft_bindings(
-        self, *, items: Sequence[PreparedWorkflowAgentNodeImport]
+        self, *, items: Sequence[PreparedWorkflowAgentNodeImport], in_place: bool
     ) -> tuple[list[MaterializedWorkflowAgentNodeBinding], set[str]]:
         """Replace prior draft node bindings and stage imported inline Agents in ``self._session``.
 
@@ -225,6 +329,9 @@ class SQLAlchemyWorkflowAgentPackageImportStore:
         new workflow-only Agent, snapshot, workspace skill bindings, upload file usage
         flags, node binding, and node-job upload locks, and returns detached binding results
         in ``items`` order plus previously bound inline Agent IDs for post-commit retirement.
+        With ``in_place``, an imported step whose binding points at an active workflow-only
+        Agent keeps that binding and Agent (locked here), is updated by
+        ``_update_workflow_only_agent`` and is not a retirement candidate.
         """
         previous_bindings = self._session.scalars(
             select(WorkflowAgentNodeBinding).where(
@@ -239,30 +346,53 @@ class SQLAlchemyWorkflowAgentPackageImportStore:
             for binding in previous_bindings
             if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT and binding.agent_id
         }
+        kept = self._kept_agents(previous_bindings, items=items) if in_place else {}
+        retirement_candidates -= {agent.id for _, agent in kept.values()}
         for previous_binding in previous_bindings:
-            self._session.delete(previous_binding)
+            if previous_binding.node_id not in kept:
+                self._session.delete(previous_binding)
         self._session.flush()
 
         materialized: list[MaterializedWorkflowAgentNodeBinding] = []
         for item in items:
-            agent, snapshot = _create_workflow_only_agent(
-                self._session,
-                workflow=self._workflow,
-                node_id=item.node_id,
-                account_id=self._account_id,
-                metadata=item.metadata,
-                soul=item.soul,
-                source=AgentSource.IMPORTED,
-                operation=AgentConfigRevisionOperation.IMPORT_PACKAGE,
-            )
-            missing_skills = restore_package_workspace_skill_bindings(
-                self._session,
-                tenant_id=self._workflow.tenant_id,
-                agent_id=agent.id,
-                snapshot_id=snapshot.id,
-                workspace_skills=item.workspace_skills,
-                account_id=self._account_id,
-            )
+            if item.node_id in kept:
+                binding, agent = kept[item.node_id]
+                snapshot, missing_skills = _update_workflow_only_agent(
+                    self._session, agent=agent, binding=binding, account_id=self._account_id, item=item
+                )
+            else:
+                agent, snapshot = _create_workflow_only_agent(
+                    self._session,
+                    workflow=self._workflow,
+                    node_id=item.node_id,
+                    account_id=self._account_id,
+                    metadata=item.metadata,
+                    soul=item.soul,
+                    source=AgentSource.IMPORTED,
+                    operation=AgentConfigRevisionOperation.IMPORT_PACKAGE,
+                )
+                missing_skills = restore_package_workspace_skill_bindings(
+                    self._session,
+                    tenant_id=self._workflow.tenant_id,
+                    agent_id=agent.id,
+                    snapshot_id=snapshot.id,
+                    workspace_skills=item.workspace_skills,
+                    account_id=self._account_id,
+                )
+                binding = WorkflowAgentNodeBinding(
+                    tenant_id=self._workflow.tenant_id,
+                    app_id=self._workflow.app_id,
+                    workflow_id=self._workflow.id,
+                    workflow_version=self._workflow.version,
+                    node_id=item.node_id,
+                    binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+                    agent_id=agent.id,
+                    current_snapshot_id=snapshot.id,
+                    node_job_config=item.node_job,
+                    created_by=self._account_id,
+                    updated_by=self._account_id,
+                )
+                self._session.add(binding)
             upload_file_ids = [
                 file_ref.file_id
                 for file_ref in item.soul.config_files
@@ -274,20 +404,9 @@ class SQLAlchemyWorkflowAgentPackageImportStore:
                     .where(UploadFile.tenant_id == self._workflow.tenant_id, UploadFile.id.in_(upload_file_ids))
                     .values(used=True, used_by=self._account_id, used_at=naive_utc_now())
                 )
-            binding = WorkflowAgentNodeBinding(
-                tenant_id=self._workflow.tenant_id,
-                app_id=self._workflow.app_id,
-                workflow_id=self._workflow.id,
-                workflow_version=self._workflow.version,
-                node_id=item.node_id,
-                binding_type=WorkflowAgentBindingType.INLINE_AGENT,
-                agent_id=agent.id,
-                current_snapshot_id=snapshot.id,
-                node_job_config=item.node_job,
-                created_by=self._account_id,
-                updated_by=self._account_id,
-            )
-            self._session.add(binding)
+            binding.current_snapshot_id = snapshot.id
+            binding.node_job_config = item.node_job
+            binding.updated_by = self._account_id
             self._session.flush()
             node_job_file_ids = trusted_upload_file_ids(item.node_job.model_dump(mode="json"))
             if node_job_file_ids:

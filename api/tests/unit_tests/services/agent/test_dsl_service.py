@@ -347,6 +347,7 @@ def test_import_warnings_cover_runtime_setup_removed_from_package() -> None:
         package=make_portable_agent_package(_agent(), soul),
         package_path="agent_packages.agent_1",
         facts=PackageSoulFacts(dataset_ids=frozenset(), tool_file_ids=frozenset(), upload_file_ids=frozenset()),
+        previous=None,
     )
 
     assert resolved.knowledge.spaces[0].is_missing
@@ -591,6 +592,7 @@ def test_workflow_package_roundtrip_preserves_mode_with_a_destination_generation
         tenant_id=destination.tenant_id,
         portable_graph=portable_graph,
         raw_packages={key: package.model_dump(mode="json") for key, package in packages.items()},
+        saved_agents=None,
     )
     imported_graph = import_result.graph
     warnings = import_result.warnings
@@ -808,6 +810,7 @@ def test_import_workflow_packages_materializes_every_package_binding_as_inline(
         tenant_id=workflow.tenant_id,
         portable_graph=graph,
         raw_packages={"agent_1": package.model_dump(mode="json")},
+        saved_agents=None,
     )
     result = import_result.graph
     warnings = import_result.warnings
@@ -874,6 +877,7 @@ def test_import_workflow_packages_rejects_invalid_package_binding(
             tenant_id=workflow.tenant_id,
             portable_graph={"nodes": [_agent_node("node-1", binding)], "edges": []},
             raw_packages={"agent_1": package.model_dump(mode="json")},
+            saved_agents=None,
         )
     assert sqlite_session.get(WorkflowAgentNodeBinding, existing.id) is not None
 
@@ -925,6 +929,7 @@ def test_import_workflow_packages_marks_upload_files_used_and_warns_on_missing_s
         tenant_id=workflow.tenant_id,
         portable_graph={"nodes": [node], "edges": []},
         raw_packages={"agent_1": package.model_dump(mode="json")},
+        saved_agents=None,
     )
 
     sqlite_session.refresh(upload_file)
@@ -1240,6 +1245,7 @@ def test_resolve_package_soul_preserves_existing_and_marks_missing_knowledge(sql
         package=package,
         package_path="agent_packages.agent_1",
         facts=load_package_soul_facts(sqlite_session, tenant_id="tenant-1", soul=package.soul),
+        previous=None,
     )
 
     datasets = resolved.knowledge.sets[0].datasets
@@ -1314,6 +1320,7 @@ def test_resolve_legacy_package_asset_references(
         package=package,
         package_path="agent_packages.agent_1",
         facts=load_package_soul_facts(sqlite_session, tenant_id="tenant-1", soul=package.soul),
+        previous=None,
     )
 
     ref = (resolved.config_skills if field == "config_skills" else resolved.config_files)[0]

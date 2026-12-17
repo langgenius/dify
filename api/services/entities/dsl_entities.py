@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, Self, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, Protocol, Self, TypedDict
 from uuid import UUID
 
 import yaml
@@ -15,6 +15,9 @@ from models.model import App, AppMode, IconType
 from services.entities.app_list_entities import AppListMode, app_list_mode_includes
 from services.entities.dsl_import_status import ImportStatus
 from services.errors.app import AppImportListModeMismatchError
+
+if TYPE_CHECKING:
+    from services.agent.package_store import AgentPackageExportSource
 
 
 def dsl_app_mode(data: object) -> AppMode | None:
@@ -139,8 +142,10 @@ class AppImportPackage(Protocol):
     def materialize_icons(self, *, data: dict[str, Any], tenant_id: str, account_id: str) -> None: ...
 
     def materialize_agents(
-        self, *, tenant_id: str, account_id: str
-    ) -> tuple[dict[str, Any], list[DslImportWarning]]: ...
+        self, *, tenant_id: str, account_id: str, saved_agents: "Mapping[str, AgentPackageExportSource] | None"
+    ) -> tuple[dict[str, Any], list[DslImportWarning]]:
+        """``saved_agents`` maps package ref to the saved Agent an in-place update writes over; None otherwise."""
+        ...
 
     def open_workflow_tool(self, tool: PackagedWorkflowTool) -> "AppImportPackage": ...
 

@@ -14,7 +14,11 @@ from services.agent.dsl_entities import (
     AgentNodeBindingDict,
     AgentPackage,
 )
-from services.agent.package_soul import resolve_package_soul, workspace_skill_import_warnings
+from services.agent.package_soul import (
+    keep_hidden_soul_values,
+    resolve_package_soul,
+    workspace_skill_import_warnings,
+)
 from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
     merge_workflow_agent_session_policy,
@@ -22,6 +26,7 @@ from services.agent.session_policy import (
 from services.entities.dsl_entities import DslImportWarning
 from services.workflow.agent_package_contracts import (
     PreparedWorkflowAgentNodeImport,
+    SavedWorkflowAgent,
     WorkflowAgentPackageImportResult,
     WorkflowAgentPackageImportStore,
 )
@@ -67,6 +72,7 @@ def import_workflow_agent_packages(
     tenant_id: str,
     portable_graph: Mapping[str, Any],
     raw_packages: Mapping[str, Any],
+    saved_agents: Mapping[str, SavedWorkflowAgent] | None,
 ) -> WorkflowAgentPackageImportResult:
     """Validate, localize, and materialize portable Workflow Agent packages through ``store``.
 
@@ -78,6 +84,9 @@ def import_workflow_agent_packages(
     ``inline_agent`` binding with a fresh destination-owned session generation, flushes
     the updated graph through ``store``, and returns the rewritten graph, ordered
     warnings, and retirement candidates without mutating ``portable_graph``.
+    ``saved_agents`` is None for a plain import, where every Agent is new. For an in-place
+    update it maps step id to the Agent the step had: that Agent keeps its hidden values,
+    session and history.
     """
     graph = copy.deepcopy(dict(portable_graph))
     packages = {key: AgentPackage.model_validate(value) for key, value in raw_packages.items()}
@@ -95,16 +104,20 @@ def import_workflow_agent_packages(
             if str(raw_binding.get("binding_type")) not in _VALID_WORKFLOW_AGENT_BINDING_TYPES:
                 raise ValueError(f"Workflow Agent node {node_id} has an invalid binding type.")
 
+            saved = saved_agents.get(node_id) if saved_agents is not None else None
+            if saved is not None:
+                package = package.model_copy(update={"soul": keep_hidden_soul_values(saved.soul, package.soul)})
             facts = store.load_soul_facts(tenant_id=tenant_id, soul=package.soul)
             soul, soul_warnings = resolve_package_soul(
                 package=package,
                 package_path=f"agent_packages.{package_ref}",
                 facts=facts,
+                previous=saved.soul if saved is not None else None,
             )
             raw_job = raw_node_data.get(AGENT_NODE_JOB_DSL_KEY) or {}
             node_job = WorkflowNodeJobConfig.model_validate(raw_job)
             node_job = merge_workflow_agent_session_policy(
-                previous=None,
+                previous=saved.node_job if saved is not None else None,
                 node_job=node_job,
                 requested_enabled=node_job.continue_agent_session,
             )
@@ -123,7 +136,7 @@ def import_workflow_agent_packages(
             )
 
     materialized_bindings, retirement_candidates = store.replace_draft_bindings(
-        items=[prepared for prepared, _node_data in prepared_nodes]
+        items=[prepared for prepared, _node_data in prepared_nodes], in_place=saved_agents is not None
     )
     warnings: list[DslImportWarning] = []
     for (prepared, node_data), binding in zip(prepared_nodes, materialized_bindings, strict=True):

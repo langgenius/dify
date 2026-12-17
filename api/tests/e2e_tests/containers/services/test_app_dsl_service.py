@@ -1079,6 +1079,7 @@ class TestAppDslService:
             tenant_id=app.tenant_id,
             portable_graph=graph,
             raw_packages={"agent_1": package.model_dump(mode="json")},
+            saved_agents=None,
         )
         imported_graph = import_result.graph
         warnings = import_result.warnings

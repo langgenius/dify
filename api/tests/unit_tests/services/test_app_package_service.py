@@ -6,6 +6,7 @@ import json
 import re
 import zipfile
 from collections.abc import Callable, Generator, Mapping
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import Mock
@@ -20,6 +21,7 @@ from sqlalchemy.pool import QueuePool
 from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from extensions.application_services.agent import build_workspace_skill_reader
+from graphon.variables import SecretVariable
 from libs.archive_writer import (
     ArchiveLimits,
     ArchiveOptions,
@@ -62,6 +64,7 @@ from services.app_dsl_service import AppDslService, Import
 from services.app_package_service import AppPackageManifest, AppPackageService
 from services.dsl_content import DSL_MAX_SIZE
 from services.entities.dsl_entities import ImportStatus, make_app_dsl
+from services.errors.app import DraftChangedError
 from services.errors.base import NoPermissionError
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.skill_management_service import SkillManagementService
@@ -365,16 +368,16 @@ def _bindings_by_node(session: Session, app_id: str | None) -> dict[str, Workflo
     return {row.node_id: row for row in rows}
 
 
-class TestWorkflowPackageServiceCases:
-    @staticmethod
-    @pytest.fixture
-    def storage(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> _MemoryStorage:
-        backend = _MemoryStorage()
-        monkeypatch.setattr("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine))
-        monkeypatch.setattr("services.app_package_service.storage", backend)
-        monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", lambda **_kwargs: [])
-        return backend
+@pytest.fixture
+def storage(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> _MemoryStorage:
+    backend = _MemoryStorage()
+    monkeypatch.setattr("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine))
+    monkeypatch.setattr("services.app_package_service.storage", backend)
+    monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", lambda **_kwargs: [])
+    return backend
 
+
+class TestWorkflowPackageServiceCases:
     @staticmethod
     @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
     @pytest.mark.parametrize("published", [False, True])
@@ -476,8 +479,9 @@ class TestWorkflowPackageServiceCases:
 
         packed = package_of_folder(folder)
 
-        with AppPackageService().read_package(io.BytesIO(packed.package)) as prepared:
-            assert prepared is not None
+        prepared = AppPackageService().read_package(io.BytesIO(packed.package))
+        assert prepared is not None
+        with prepared:
             assert prepared.invalid_skills == {}
         assert folder_of_package(packed.package) == folder
         assert sorted(path for path in folder if path != APP_FILE) == [
@@ -1566,3 +1570,304 @@ class TestPackageIconsCases:
                 assert prepared.apps["app.yaml"].site.icon == "i_000001"
                 assert prepared.manifest.icons[0].path == "i_000001.png"
                 assert RosterAgentPackageReader().read_member_bytes(prepared, "i_000001.png", max_bytes=4) == b"icon"
+
+
+_SECRET_VARIABLE_ID = "33333333-3333-4333-8333-333333333333"
+_SCHEDULE = {"mode": "cron", "cron_expression": "30 6 * * 1", "timezone": "Asia/Shanghai"}
+
+
+def _draft(session: Session, app_id: str) -> Workflow:
+    session.expire_all()
+    draft = session.scalar(
+        select(Workflow).where(Workflow.app_id == app_id, Workflow.version == Workflow.VERSION_DRAFT)
+    )
+    assert draft is not None
+    return draft
+
+
+def _soul(session: Session, app_id: str, node_id: str = "node-1") -> AgentSoulConfig:
+    snapshot = session.get(AgentConfigSnapshot, _bindings_by_node(session, app_id)[node_id].current_snapshot_id)
+    assert snapshot is not None
+    return AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
+
+
+def _node(session: Session, app_id: str, node_id: str) -> dict[str, object]:
+    return next(node["data"] for node in _draft(session, app_id).graph_dict["nodes"] if node["id"] == node_id)
+
+
+def _connect_everything(session: Session, app_id: str) -> None:
+    """What a person connects on the canvas after an import: accounts, a model key, secrets and a schedule."""
+    snapshot = session.get(AgentConfigSnapshot, _bindings_by_node(session, app_id)["node-1"].current_snapshot_id)
+    assert snapshot is not None
+    soul = snapshot.config_snapshot_dict
+    soul["model"] = {
+        "plugin_id": "langgenius/openai/openai",
+        "model_provider": "openai",
+        "model": "gpt-4o",
+        "credential_ref": {"type": "provider", "id": "key-1"},
+    }
+    soul["tools"] = {
+        "dify_tools": [
+            {
+                "provider_type": "builtin",
+                "provider_id": "slack",
+                "provider": "slack",
+                "tool_name": "post",
+                "credential_type": "oauth2",
+                "credential_ref": {"type": "tool", "id": "acct-1", "provider": "slack"},
+            }
+        ]
+    }
+    soul["env"] = {"secret_refs": [{"name": "API_KEY", "id": "sec-1"}]}
+    snapshot.config_snapshot = AgentSoulConfig.model_validate(soul)
+    snapshot.home_snapshot_id = "home-1"
+    session.flush()
+    draft = _draft(session, app_id)
+    graph = draft.graph_dict
+    graph["nodes"].extend(
+        [
+            {"id": "start", "data": {"type": "trigger-schedule", "title": "Every Monday", "config": _SCHEDULE}},
+            {
+                "id": "post",
+                "data": {
+                    "type": "tool",
+                    "title": "Post",
+                    "provider_type": "builtin",
+                    "provider_id": "slack",
+                    "provider_name": "slack",
+                    "tool_name": "post",
+                    "tool_configurations": {},
+                    "tool_parameters": {},
+                    "credential_id": "node-acct",
+                },
+            },
+        ]
+    )
+    draft.graph = json.dumps(graph)
+    draft.environment_variables = [SecretVariable(id=_SECRET_VARIABLE_ID, name="TOKEN", value="s3cr3t-value")]
+    session.commit()
+
+
+@dataclass(frozen=True)
+class _BindingFacts:
+    binding_id: str
+    agent_id: str | None
+    snapshot_id: str | None
+    job: dict[str, object]
+
+
+def _binding_facts(session: Session, app_id: str) -> dict[str, _BindingFacts]:
+    return {
+        node: _BindingFacts(row.id, row.agent_id, row.current_snapshot_id, dict(row.node_job_config_dict))
+        for node, row in _bindings_by_node(session, app_id).items()
+    }
+
+
+def _connections(session: Session, app_id: str) -> dict[str, object]:
+    soul = _soul(session, app_id)
+    tool = soul.tools.dify_tools[0]
+    return {
+        "tool account": (tool.credential_type, tool.credential_ref.id if tool.credential_ref else None),
+        "model key": soul.model.credential_ref.id if soul.model and soul.model.credential_ref else None,
+        "agent secret": soul.env.secret_refs[0].id,
+        "node account": _node(session, app_id, "post").get("credential_id"),
+        "schedule": _node(session, app_id, "start")["config"],
+        "secret variable": _draft(session, app_id).environment_variables[0].value,
+    }
+
+
+def _export_folder(session: Session, storage: _MemoryStorage, app_id: str) -> dict[str, bytes]:
+    app = session.get(App, app_id)
+    assert app is not None
+    with AppPackageService().export_app(
+        workspace_skills=_workspace_skills(session, storage),
+        may_bundle=_bundle_any_app,
+        app_model=app,
+        preserve_agent_bindings=True,
+        keep_schedules=True,
+    ) as exported:
+        return folder_of_package(exported.archive.read())
+
+
+def _save_in_place(session: Session, folder: Mapping[str, bytes], app_id: str) -> Import:
+    prepared = AppPackageService().read_package(
+        io.BytesIO(package_of_folder(folder).package), accept_roster_references=True
+    )
+    assert prepared is not None
+    with prepared:
+        result = AppDslService(session).import_app(
+            account=_account("tenant-1"),
+            import_mode="yaml-content",
+            yaml_content=prepared.dsl,
+            app_id=app_id,
+            package=prepared,
+            preserve_agent_bindings=True,
+            update_in_place=True,
+        )
+    if result.status == ImportStatus.FAILED:
+        session.rollback()
+    else:
+        session.commit()
+    return result
+
+
+def _edited(folder: Mapping[str, bytes], edit: Callable[[dict[str, object]], None]) -> dict[str, bytes]:
+    app = yaml.safe_load(folder[APP_FILE])
+    edit(app)
+    return {**folder, APP_FILE: yaml.safe_dump(app).encode()}
+
+
+def _set_prompt(text: str) -> Callable[[dict[str, object]], None]:
+    def edit(app: dict[str, object]) -> None:
+        agents = app["agent_packages"]
+        assert isinstance(agents, dict)
+        agents["inline-1"]["soul"]["prompt"]["system_prompt"] = text
+
+    return edit
+
+
+def _encrypt(tenant_id: str, token: str) -> str:
+    del tenant_id
+    return f"enc:{token}"
+
+
+def _decrypt(tenant_id: str, token: str) -> str:
+    del tenant_id
+    return token.removeprefix("enc:")
+
+
+class TestInPlaceUpdateCases:
+    @staticmethod
+    @pytest.fixture
+    def app_id(sqlite_session: Session, storage: _MemoryStorage, monkeypatch: pytest.MonkeyPatch) -> str:
+        """A workflow with a roster link, two private Agents and everything connected, as a person left it."""
+        monkeypatch.setattr("core.helper.encrypter.encrypt_token", _encrypt)
+        monkeypatch.setattr("core.helper.encrypter.decrypt_token", _decrypt)
+        original = _import(
+            sqlite_session,
+            _roster_export(sqlite_session, storage),
+            account=_account("tenant-1"),
+            preserve_agent_bindings=True,
+        )
+        assert original.status == ImportStatus.COMPLETED, original.error
+        assert original.app_id is not None
+        _connect_everything(sqlite_session, original.app_id)
+        storage.saved.clear()
+        return original.app_id
+
+    @staticmethod
+    @pytest.fixture
+    def retired(monkeypatch: pytest.MonkeyPatch) -> list[set[str]]:
+        calls: list[set[str]] = []
+        monkeypatch.setattr(
+            "services.app_dsl_service.retire_unowned_workflow_agents",
+            lambda **kwargs: calls.append(set(kwargs["agent_ids"])),
+        )
+        return calls
+
+    @staticmethod
+    def test_the_folder_holds_no_private_value(sqlite_session: Session, storage: _MemoryStorage, app_id: str) -> None:
+        text = b"".join(_export_folder(sqlite_session, storage, app_id).values())
+
+        assert [secret for secret in (b"acct-1", b"key-1", b"sec-1", b"node-acct", b"s3cr3t") if secret in text] == []
+
+    @staticmethod
+    def test_an_edit_keeps_accounts_secrets_schedules_and_each_agents_identity(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str, retired: list[set[str]]
+    ) -> None:
+        before = _connections(sqlite_session, app_id)
+        was = _binding_facts(sqlite_session, app_id)
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), _set_prompt("Answer in French."))
+
+        result = _save_in_place(sqlite_session, folder, app_id)
+
+        assert result.status == ImportStatus.COMPLETED, (result.error, result.warnings)
+        assert _connections(sqlite_session, app_id) == before
+        assert _soul(sqlite_session, app_id).prompt.system_prompt == "Answer in French."
+        now = _binding_facts(sqlite_session, app_id)
+        assert now["node-2"] == was["node-2"]
+        # A roster link is bound again; it keeps its Agent, version and session.
+        assert (now["node-3"].agent_id, now["node-3"].snapshot_id, now["node-3"].job) == (
+            was["node-3"].agent_id,
+            was["node-3"].snapshot_id,
+            was["node-3"].job,
+        )
+        same_agent = (now["node-1"].binding_id, now["node-1"].agent_id, now["node-1"].job)
+        assert same_agent == (was["node-1"].binding_id, was["node-1"].agent_id, was["node-1"].job)
+        version = sqlite_session.get(AgentConfigSnapshot, now["node-1"].snapshot_id)
+        assert version is not None
+        assert (version.version, version.home_snapshot_id) == (2, "home-1")
+        assert retired == [set()]
+        assert not [warning.code for warning in result.warnings if warning.code.startswith("agent_")]
+
+    @staticmethod
+    @pytest.mark.usefixtures("retired")
+    def test_an_unchanged_folder_stores_nothing_and_makes_no_version(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    ) -> None:
+        was = {node: row.current_snapshot_id for node, row in _bindings_by_node(sqlite_session, app_id).items()}
+
+        result = _save_in_place(sqlite_session, _export_folder(sqlite_session, storage, app_id), app_id)
+
+        assert result.status == ImportStatus.COMPLETED, result.error
+        assert storage.saved == []
+        assert {node: row.current_snapshot_id for node, row in _bindings_by_node(sqlite_session, app_id).items()} == was
+
+    @staticmethod
+    @pytest.mark.usefixtures("retired")
+    def test_a_changed_skill_is_the_only_resource_stored_again(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    ) -> None:
+        old = _soul(sqlite_session, app_id)
+        folder = _export_folder(sqlite_session, storage, app_id)
+        path = "agents/inline-1/skills/research/scripts/run.py"
+        folder[path] = b"print('changed')\n"
+
+        result = _save_in_place(sqlite_session, folder, app_id)
+
+        assert result.status == ImportStatus.COMPLETED, result.error
+        assert len(storage.saved) == 1
+        new = _soul(sqlite_session, app_id)
+        old_ids, new_ids = (
+            {ref.name: ref.file_id for ref in [*soul.config_skills, *soul.config_files]} for soul in (old, new)
+        )
+        assert [name for name in old_ids if old_ids[name] != new_ids[name]] == ["research"]
+
+    @staticmethod
+    def test_a_kept_value_changed_before_the_write_refuses_the_save(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from services import app_dsl_service
+
+        read = app_dsl_service.read_saved_app
+
+        def read_then_change_secret(session: Session, app: App) -> object:
+            saved = read(session, app)
+            with Session(sqlite_session.get_bind()) as other:
+                draft = _draft(other, app_id)
+                draft.environment_variables = [SecretVariable(id=_SECRET_VARIABLE_ID, name="TOKEN", value="rotated")]
+                other.commit()
+            return saved
+
+        monkeypatch.setattr(app_dsl_service, "read_saved_app", read_then_change_secret)
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), _set_prompt("Answer in French."))
+
+        with pytest.raises(DraftChangedError):
+            _save_in_place(sqlite_session, folder, app_id)
+        sqlite_session.rollback()
+        assert _connections(sqlite_session, app_id)["secret variable"] == "rotated"
+
+    @staticmethod
+    @pytest.mark.usefixtures("retired")
+    def test_a_skill_the_import_cannot_read_fails_the_save_and_keeps_the_app(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    ) -> None:
+        was = _binding_facts(sqlite_session, app_id)
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), _set_prompt("Answer in French."))
+        folder["agents/inline-1/skills/research/SKILL.md"] = b"no front matter\n"
+
+        result = _save_in_place(sqlite_session, folder, app_id)
+
+        assert result.status == ImportStatus.FAILED
+        assert "research" in (result.error or "")
+        assert _binding_facts(sqlite_session, app_id) == was
