@@ -213,9 +213,7 @@ class TestPluginDatasourceManager:
         Failure: Leaving the reference unexpanded fails the test.
         """
         result = _daemon(
-            lambda _request: httpx.Response(
-                200, json=_envelope([_provider_payload(output_schema=_FILE_SCHEMA_REF)])
-            )
+            lambda _request: httpx.Response(200, json=_envelope([_provider_payload(output_schema=_FILE_SCHEMA_REF)]))
         ).fetch_datasource_providers("tenant-1")
 
         output_schema = result[1].declaration.datasources[0].output_schema
