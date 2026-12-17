@@ -190,30 +190,16 @@ export const promptVariablesToUserInputsForm = (promptVariables: PromptVariable[
       return key && key.trim() && name && name.trim()
     })
     .forEach((item) => {
-      if (item.type === 'string') {
-        userInputs.push({
-          'text-input': {
-            label: item.name,
-            variable: item.key,
-            required: item.required !== false, // default true
-            max_length: item.max_length,
-            default: getString(item.default),
-            hide: item.hide,
-          },
-        })
-        return
-      }
-      if (item.type === 'paragraph') {
-        userInputs.push({
-          paragraph: {
-            label: item.name,
-            variable: item.key,
-            required: item.required !== false, // default true
-            max_length: item.max_length,
-            default: getString(item.default),
-            hide: item.hide,
-          },
-        })
+      if (item.type === 'string' || item.type === 'paragraph') {
+        const input = {
+          label: item.name,
+          variable: item.key,
+          required: item.required !== false, // default true
+          max_length: item.max_length,
+          default: getString(item.default),
+          hide: item.hide,
+        }
+        userInputs.push(item.type === 'string' ? { 'text-input': input } : { paragraph: input })
         return
       }
       if (item.type === 'number') {
