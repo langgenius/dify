@@ -29,7 +29,6 @@ project-excludes = [
   "core/agent/test_fc_agent_runner.py",
   "core/app/apps/advanced_chat/test_app_generator.py",
   "core/app/apps/advanced_chat/test_generate_task_pipeline.py",
-  "core/app/apps/agent_app/test_app_generator.py",
   "core/app/apps/agent_app/test_runtime_request_builder.py",
   "core/app/apps/test_base_app_runner.py",
   "core/app/apps/common/test_workflow_response_converter.py",
