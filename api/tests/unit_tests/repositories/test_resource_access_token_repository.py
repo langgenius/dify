@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from constants.resource_access_token import ResourceAccessTokenManagedBy
 from extensions.application_services.resource_access_token import build_resource_access_token_service
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
@@ -18,6 +19,10 @@ from models.resource_access_token import (
     ResourceAccessTokenResourceType,
 )
 from services.auth.resource_access_token_contracts import (
+    ResourceAccessTokenForbiddenError,
+    ResourceAccessTokenInputError,
+    ResourceAccessTokenInvalidError,
+    ResourceAccessTokenNotFoundError,
     ResourceAccessTokenResource,
 )
 from services.resource_access_token_service import ResourceAccessTokenService
@@ -423,3 +428,69 @@ def test_token_without_bindings_cannot_authorize_an_app(
     assert service.authenticate(token.token).resources == ()
     with pytest.raises(ResourceAccessTokenForbiddenError):
         service.authorize_openapi(token_id=token.id, workspace_id=tenant.id, app_id=None)
+
+
+# spec: openapi-auth/ee-appdeploy-credentials-are-private-to-deployment-retrieval
+def test_deployment_credentials_are_isolated(sqlite_session: Session, service: ResourceAccessTokenService) -> None:
+    tenant, owner = _workspace(sqlite_session)
+    ctx = RequestContext("test", None, owner.id, tenant.id)
+    first = _dataset(sqlite_session, tenant.id, owner.id)
+    second = _dataset(sqlite_session, tenant.id, owner.id)
+    second.enable_api = False
+    sqlite_session.commit()
+    resources = tuple(
+        ResourceAccessTokenResource(ResourceAccessTokenResourceType.KNOWLEDGE, d.id) for d in (first, second)
+    )
+    with pytest.raises(ResourceAccessTokenForbiddenError):
+        service.create(ctx, name="ordinary", resources=resources)
+    ordinary = service.create(ctx, name="ordinary", resources=resources[:1])
+    managed = service.create_for_enterprise(
+        tenant_id=tenant.id,
+        managed_by=ResourceAccessTokenManagedBy.APPDEPLOY,
+        name="deployment",
+        created_by=None,
+        resources=resources,
+    )
+    assert service.count_rows(ctx) == 1
+    assert service.list_rows(ctx, page=1, limit=10, keyword="deployment") == ()
+    with pytest.raises(ResourceAccessTokenNotFoundError):
+        service.update(ctx, token_id=managed.token_id, name="changed", resources=None)
+    with pytest.raises(ResourceAccessTokenNotFoundError):
+        service.delete_relation(ctx, token_id=managed.token_id, relation_id=managed.rows[0].relation_id)
+    with pytest.raises(ResourceAccessTokenInvalidError):
+        service.authenticate(managed.token)
+    with pytest.raises(ResourceAccessTokenInvalidError):
+        service.authorize_openapi(token_id=managed.token_id, workspace_id=None, app_id=None)
+    with pytest.raises(ResourceAccessTokenInvalidError):
+        service.resolve_datasets_for_service_api(token=managed.token, dataset_id=first.id)
+    with pytest.raises(ResourceAccessTokenInvalidError):
+        service.resolve_app_for_service_api(token=managed.token, requested_app_id=None)
+    with pytest.raises(ResourceAccessTokenInvalidError):
+        service.authorize_appdeploy_knowledge(token=ordinary.token, tenant_id=tenant.id, dataset_ids=[first.id])
+    foreign = str(uuid4())
+    service.delete_for_enterprise(tenant_id=foreign, token_id=managed.token_id)
+    service.delete_for_enterprise(tenant_id=tenant.id, token_id=ordinary.token_id)
+    assert service.authenticate(ordinary.token).token_id == ordinary.token_id
+    service.authorize_appdeploy_knowledge(token=managed.token, tenant_id=tenant.id, dataset_ids=[first.id, second.id])
+    for workspace, ids in [(foreign, [first.id]), (tenant.id, [first.id, str(uuid4())])]:
+        with pytest.raises(ResourceAccessTokenForbiddenError):
+            service.authorize_appdeploy_knowledge(token=managed.token, tenant_id=workspace, dataset_ids=ids)
+    for _ in range(2):
+        service.delete_for_enterprise(tenant_id=tenant.id, token_id=managed.token_id)
+    with pytest.raises(ResourceAccessTokenInvalidError):
+        service.authorize_appdeploy_knowledge(token=managed.token, tenant_id=tenant.id, dataset_ids=[first.id])
+    assert all(sqlite_session.get(ResourceAccessTokenRelation, row.relation_id) is None for row in managed.rows)
+
+
+def test_enterprise_user_token_requires_member(sqlite_session: Session, service: ResourceAccessTokenService) -> None:
+    tenant, owner = _workspace(sqlite_session)
+    dataset = _dataset(sqlite_session, tenant.id, owner.id)
+    for creator, error in [(None, ResourceAccessTokenInputError), (str(uuid4()), ResourceAccessTokenNotFoundError)]:
+        with pytest.raises(error):
+            service.create_for_enterprise(
+                tenant_id=tenant.id,
+                managed_by=ResourceAccessTokenManagedBy.USER,
+                created_by=creator,
+                name="user",
+                resources=(ResourceAccessTokenResource(ResourceAccessTokenResourceType.KNOWLEDGE, dataset.id),),
+            )

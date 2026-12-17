@@ -2,6 +2,7 @@
 
 import pytest
 
+from constants.resource_access_token import ResourceAccessTokenManagedBy
 from constants.resource_access_token import ResourceAccessTokenResourceType as ResourceType
 from machinery.context import RequestContext
 from services.auth.resource_access_token_contracts import (
@@ -53,6 +54,23 @@ class FakeResourceAccessTokenStore:
     def delete(self, tenant_id: str, token_id: str, relation_id: str) -> None:
         raise NotImplementedError
 
+    def create_for_enterprise(
+        self,
+        tenant_id: str,
+        created_by: str | None,
+        name: str,
+        resources: tuple[ResourceAccessTokenResource, ...],
+        managed_by: ResourceAccessTokenManagedBy,
+    ) -> ResourceAccessTokenCreateResult:
+        raise NotImplementedError
+
+    def appdeploy_access(self, token: str) -> ResourceAccessTokenAccess:
+        self.secret_calls.append(token)
+        return self.access
+
+    def delete_appdeploy(self, tenant_id: str, token_id: str) -> None:
+        raise NotImplementedError
+
     def access_by_secret(self, token: str) -> ResourceAccessTokenAccess:
         self.secret_calls.append(token)
         return self.access
@@ -73,6 +91,18 @@ def store() -> FakeResourceAccessTokenStore:
 @pytest.fixture
 def service(store: FakeResourceAccessTokenStore) -> ResourceAccessTokenService:
     return ResourceAccessTokenService(tokens=store)
+
+
+@pytest.mark.parametrize(("active", "exists"), [(False, True), (True, False)])
+def test_deployment_requires_live_workspace_and_dataset(
+    service: ResourceAccessTokenService, store: FakeResourceAccessTokenStore, active: bool, exists: bool
+) -> None:
+    store.access = ResourceAccessTokenAccess(
+        "token", "workspace", active, (BoundResource(ResourceType.KNOWLEDGE, "dataset", exists, False),)
+    )
+    with pytest.raises(ResourceAccessTokenForbiddenError):
+        service.authorize_appdeploy_knowledge(token="secret", tenant_id="workspace", dataset_ids=["dataset"])
+    assert not store.usage_calls
 
 
 def test_create_normalizes_and_deduplicates_with_explicit_owner(

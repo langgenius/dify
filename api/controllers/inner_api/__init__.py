@@ -19,7 +19,13 @@ api = ExternalApi(
             "in": "header",
             "name": "X-Inner-Api-Key",
             "description": "INNER_API_KEY for enterprise callers; INNER_API_KEY_FOR_PLUGIN for plugin/agent callers.",
-        }
+        },
+        "AppDeployBearer": {
+            "type": "apiKey",
+            "in": "header",
+            "name": "Authorization",
+            "description": "Bearer <AppDeploy RAT>",
+        },
     },
     security="InnerApiKey",
 )
@@ -41,7 +47,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     from .knowledge import retrieval
     from .knowledge_fs import background, storage, texts, vectors
     from .plugin import agent_config, plugin, skills
-    from .workspace import workspace
+    from .workspace import access_token, workspace
 
     return (
         datasource_credentials,
@@ -67,6 +73,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         agent_config,
         plugin,
         skills,
+        access_token,
         workspace,
     )
 
@@ -95,6 +102,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     _agent_config,
     _plugin,
     _skills,
+    _access_token,
     _workspace,
 ) = _register_controllers()
 

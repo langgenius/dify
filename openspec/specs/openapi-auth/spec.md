@@ -150,7 +150,15 @@ A `dpat_` credential SHALL authenticate the account that owns it, only on operat
 
 ### Requirement: Authenticate a resource access token
 
-An `sk-` credential SHALL authenticate a workspace-bound machine identity with scopes `workspace:read`, `apps:read` and `apps:run`. Its live token bindings SHALL decide the workspace and app of each request. A revoked or unknown token SHALL answer 401 `invalid bearer`.
+A user-managed `sk-` credential SHALL authenticate a workspace-bound machine identity with scopes `workspace:read`, `apps:read` and `apps:run`. Its live token bindings SHALL decide the workspace and app of each request. A revoked, system-managed or unknown token SHALL answer 401 `invalid bearer`.
+
+#### Scenario: EE - AppDeploy credentials are private to deployment retrieval
+
+- **GIVEN** a workspace with user and AppDeploy credentials
+- **WHEN** a deployment uses its credential
+- **THEN** ordinary token management, OpenAPI and Service API do not accept or expose it
+- **AND** trusted enterprise retrieval requires an active matching workspace and every requested knowledge base to be live and bound, independently of the public API switch
+- **AND** repeated enterprise revocation removes only the matching workspace's AppDeploy credential
 
 #### Scenario: Run an app inside the bindings
 
