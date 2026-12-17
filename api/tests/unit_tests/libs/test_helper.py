@@ -282,6 +282,33 @@ class TestHttpUrlValidator:
         with pytest.raises(ValueError, match="URL"):
             http_url(url)
 
+    @pytest.mark.parametrize(
+        "url",
+        [
+            pytest.param("http://:80", id="no host before the port"),
+            pytest.param("https://user@", id="user without a host"),
+            pytest.param("https://user:pass@", id="credentials without a host"),
+            pytest.param("http:// ", id="blank host"),
+            pytest.param("https://not valid", id="space in the host"),
+            pytest.param(" https://example.com", id="leading space"),
+            pytest.param("https://example.com ", id="trailing space"),
+            pytest.param("https://example.com:notaport", id="port is not a number"),
+            pytest.param("https://example.com:99999", id="port out of range"),
+            pytest.param("https://example.com\n", id="newline"),
+            pytest.param("https://example.com/\tfoo", id="tab"),
+            pytest.param("https://example.com/\x00", id="null byte"),
+        ],
+    )
+    def test_a_missing_host_bad_port_or_stray_character_is_rejected(self, url: str) -> None:
+        with pytest.raises(ValueError, match="URL"):
+            http_url(url)
+
+    @pytest.mark.parametrize(
+        "url", ["https://user:pass@example.com:8443/path", "http://[::1]:8080/", "https://例子.测试/页面"]
+    )
+    def test_a_host_with_credentials_a_valid_port_or_unicode_is_kept(self, url: str) -> None:
+        assert http_url(url) == url
+
 
 class TestAlphanumericValidator:
     """Tests for the alphanumeric() validator — regression for #39666."""
