@@ -27,6 +27,7 @@ from controllers.openapi._models import (
     DocumentUpdateResponse,
 )
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.datasets import (
     DatasetAccessApi,
@@ -40,7 +41,6 @@ from controllers.openapi.datasets import (
     _document_row,
 )
 from enums.credentials import PermissionEnum
-from libs.oauth_bearer import AuthContext
 from services.knowledge.datasets.member_access import DatasetMemberAccess, DatasetMemberAccessRequiresRBACError
 from services.knowledge.documents.application import DocumentTextUpload
 from tests.helpers.unit.model_factories import make_account, make_tenant
@@ -68,7 +68,7 @@ def _ctx(session: Session) -> Context:
         token_id=uuid.uuid4(),
         expires_at=None,
     )
-    ctx = Context(AccountSubject(auth), session, {"workspace_id": "ws-1"})
+    ctx = Context(AccountSubject(auth), session, {"workspace_id": "ws-1"}, grant_scopes=frozenset())
     ctx._workspace = make_tenant(tenant_id="ws-1")
     ctx._caller = make_account(account_id="acct-1")
     return ctx

@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "difyctl SSO vasitəsilə giriş icazəsi istəyir. Bunu terminalınızdan başlatmamısınızsa, bu vərəqi bağlayın.",
   "authorize.title": "difyctl üçün giriş icazəsi",
   "authorize.viaSSO": "SSO vasitəsilə",
-  "authorize.workspace": "İş sahəsi:",
   "chooser.signInAccount": "Dify hesabı ilə daxil ol",
   "chooser.signInSSO": "SSO ilə daxil ol",
   "chooser.subtitle": "<codeTag>{{code}}</codeTag> kodu etibarlıdır. Giriş üsulunu seçin.",
