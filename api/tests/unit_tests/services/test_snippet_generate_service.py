@@ -1,7 +1,7 @@
 import json
 from collections.abc import Generator, Iterator, Mapping
 from copy import deepcopy
-from typing import cast
+from typing import NotRequired, TypedDict
 
 import pytest
 from sqlalchemy import inspect
@@ -31,6 +31,17 @@ from services.workflow_service import WorkflowService
 from tests.helpers.unit.model_factories import make_account, make_workflow
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
+
+
+class _GraphNode(TypedDict):
+    id: str
+    data: dict[str, object]
+    parentId: NotRequired[str]
+
+
+class _SnippetGraph(TypedDict):
+    nodes: list[_GraphNode]
+    edges: list[dict[str, str]]
 
 
 def _snippet_service(session_factory: sessionmaker[Session]) -> SnippetService:
@@ -103,17 +114,14 @@ def test_filter_virtual_start_events_keeps_blocking_response_unchanged() -> None
 
 
 def test_filter_virtual_start_events_removes_virtual_start_node_events() -> None:
-    stream: Iterator[Mapping[str, object] | str] = iter(
-        [
-            {"event": "node_started", "data": {"node_id": SNIPPET_VIRTUAL_START_NODE_ID}},
-            {"event": "node_finished", "data": {"node_id": "llm-1"}},
-            "raw-event",
-        ]
-    )
+    events: list[Mapping[str, object] | str] = [
+        {"event": "node_started", "data": {"node_id": SNIPPET_VIRTUAL_START_NODE_ID}},
+        {"event": "node_finished", "data": {"node_id": "llm-1"}},
+        "raw-event",
+    ]
+    stream: Generator[Mapping[str, object] | str] = (event for event in events)
 
-    filtered = SnippetGenerateService._filter_virtual_start_events(
-        cast("Generator[Mapping[str, object] | str]", stream)
-    )
+    filtered = SnippetGenerateService._filter_virtual_start_events(stream)
 
     assert list(filtered) == [{"event": "node_finished", "data": {"node_id": "llm-1"}}, "raw-event"]
 
@@ -175,9 +183,9 @@ def test_ensure_start_node_injects_virtual_start_for_root_candidates(sqlite_sess
     assert inspect(workflow).transient
 
 
-def _nested_snippet_graph(ownership: str, outer_type: str) -> dict[str, object]:
+def _nested_snippet_graph(ownership: str, outer_type: str) -> _SnippetGraph:
     inner_type = "iteration" if outer_type == "loop" else "loop"
-    nodes: list[dict[str, object]] = []
+    nodes: list[_GraphNode] = []
     for node_id, node_type in (("outer", outer_type), ("inner", inner_type)):
         data: dict[str, object] = {"type": node_type, "title": node_id, "start_node_id": f"{node_id}-start"}
         if node_type == "loop":
@@ -193,8 +201,8 @@ def _nested_snippet_graph(ownership: str, outer_type: str) -> dict[str, object]:
     nodes.append({"id": "output", "data": {"type": "end", "title": "Output", "outputs": list[object]()}})
     owners = {"outer-start": "outer", "inner": "outer", "inner-start": "inner"}
     for node in nodes:
-        node_data = cast("dict[str, object]", node["data"])
-        owner = owners.get(cast("str", node["id"]), "")
+        node_data = node["data"]
+        owner = owners.get(node["id"], "")
         if ownership == "canonical":
             node_data["container_id"] = owner
             node["parentId"] = "stale-parent"
@@ -260,7 +268,7 @@ def test_virtual_start_connects_all_flat_roots_without_changing_the_input() -> N
 
 def test_virtual_start_does_not_promote_disconnected_owned_nodes() -> None:
     graph_config = _nested_snippet_graph("canonical", "loop")
-    nodes = cast("list[dict[str, object]]", graph_config["nodes"])
+    nodes = graph_config["nodes"]
     nodes.append({"id": "detached", "data": {"type": "end", "container_id": "inner"}})
 
     injected = SnippetGenerateService._inject_virtual_start_node(graph_config, [])
@@ -272,9 +280,9 @@ def test_virtual_start_does_not_promote_disconnected_owned_nodes() -> None:
 
 def test_virtual_start_keeps_missing_container_ownership_invalid() -> None:
     graph_config = _nested_snippet_graph("legacy", "loop")
-    graph_nodes = cast("list[dict[str, object]]", graph_config["nodes"])
-    nodes = {cast("str", node["id"]): node for node in graph_nodes}
-    cast("dict[str, object]", nodes["inner-start"]["data"])["container_id"] = "missing-container"
+    graph_nodes = graph_config["nodes"]
+    nodes = {node["id"]: node for node in graph_nodes}
+    nodes["inner-start"]["data"]["container_id"] = "missing-container"
     original = deepcopy(graph_config)
 
     injected = SnippetGenerateService._inject_virtual_start_node(graph_config, [])
@@ -296,9 +304,9 @@ def test_virtual_start_keeps_missing_container_ownership_invalid() -> None:
 
 def test_virtual_start_rejects_ambiguous_legacy_container_ownership() -> None:
     graph_config = _nested_snippet_graph("legacy", "loop")
-    graph_nodes = cast("list[dict[str, object]]", graph_config["nodes"])
-    nodes = {cast("str", node["id"]): node for node in graph_nodes}
-    del cast("dict[str, object]", nodes["inner"]["data"])["loop_id"]
+    graph_nodes = graph_config["nodes"]
+    nodes = {node["id"]: node for node in graph_nodes}
+    del nodes["inner"]["data"]["loop_id"]
     original = deepcopy(graph_config)
 
     with pytest.raises(ValueError, match="ambiguous legacy container owners"):
@@ -405,7 +413,9 @@ def test_generate_delegates_to_workflow_generator_and_filters_stream(
     assert list(result) == [{"event": "node_finished", "data": {"node_id": "llm-1"}}]
     assert ensure_calls == [(workflow, snippet)]
     kwargs = generate_kwargs
-    assert cast("_SnippetAsApp", kwargs["app_model"]).id == "snippet-1"
+    app_model = kwargs["app_model"]
+    assert isinstance(app_model, _SnippetAsApp)
+    assert app_model.id == "snippet-1"
     assert kwargs["workflow"] is workflow
     assert kwargs["user"] is user
     assert kwargs["streaming"] is True
@@ -447,7 +457,9 @@ def test_run_published_delegates_to_workflow_generator_non_streaming(
     assert result == {"data": {"outputs": {"answer": "ok"}}}
     assert ensure_calls == [(workflow, snippet)]
     kwargs = generate_kwargs
-    assert cast("_SnippetAsApp", kwargs["app_model"]).id == "snippet-1"
+    app_model = kwargs["app_model"]
+    assert isinstance(app_model, _SnippetAsApp)
+    assert app_model.id == "snippet-1"
     assert kwargs["streaming"] is False
     assert kwargs["call_depth"] == 0
     assert kwargs["capture_agent_evaluation_trace"] is False
@@ -545,7 +557,9 @@ def test_run_draft_node_delegates_to_workflow_service(
 
     assert result is execution
     kwargs = run_kwargs
-    assert cast("_SnippetAsApp", kwargs["app_model"]).id == "snippet-1"
+    app_model = kwargs["app_model"]
+    assert isinstance(app_model, _SnippetAsApp)
+    assert app_model.id == "snippet-1"
     assert kwargs["draft_workflow"] is workflow
     assert kwargs["node_id"] == "llm-1"
     assert kwargs["user_inputs"] == {"query": "hello"}
@@ -603,7 +617,9 @@ def test_generate_single_iteration_delegates_to_workflow_generator(
 
     assert list(result) == ["event"]
     kwargs = generate_kwargs
-    assert cast("_SnippetAsApp", kwargs["app_model"]).id == "snippet-1"
+    app_model = kwargs["app_model"]
+    assert isinstance(app_model, _SnippetAsApp)
+    assert app_model.id == "snippet-1"
     assert kwargs["workflow"] is workflow
     assert kwargs["node_id"] == "iteration-1"
     assert kwargs["user"] is user
@@ -660,7 +676,9 @@ def test_generate_single_loop_delegates_to_workflow_generator(
 
     assert list(result) == ["event"]
     kwargs = generate_kwargs
-    assert cast("_SnippetAsApp", kwargs["app_model"]).id == "snippet-1"
+    app_model = kwargs["app_model"]
+    assert isinstance(app_model, _SnippetAsApp)
+    assert app_model.id == "snippet-1"
     assert kwargs["workflow"] is workflow
     assert kwargs["node_id"] == "loop-1"
     assert kwargs["user"] is user
