@@ -1,3 +1,4 @@
+import type { AppListDialogHandles } from '../app-list-dialogs'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { createInstance } from 'i18next'
@@ -9,19 +10,27 @@ import common from '@/i18n/locales/en-US/common.json'
 import time from '@/i18n/locales/en-US/time.json'
 import workflow from '@/i18n/locales/en-US/workflow.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createTestNavigation } from '@/test/next-navigation'
 import { AppACLPermission } from '@/utils/permission'
+import { AppCard } from '../app-card'
 import { StarredAppList } from '../starred-app-list'
 
 vi.unmock('react-i18next')
 
-it('keeps the status clear of touch controls when a starred workflow has a long name', async () => {
+setupFakeApi({
+  console: {
+    tags: { get: () => [] },
+    apps: { byAppId: { get: () => createAppDetailFixture() } },
+  },
+})
+
+const longName = 'Quarterly Revenue Forecast Automation'
+const author = 'Quarterly Revenue Analytics Team'
+
+async function renderCard(variant: 'starred' | 'catalog' | 'preview') {
   await page.viewport(390, 844)
-  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
-  onTestFinished(async () => {
-    await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false })
-  })
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     accountProfile: { id: 'owner' },
   })
@@ -33,41 +42,88 @@ it('keeps the status clear of touch controls when a starred workflow has a long 
     keySeparator: false,
   })
   const app = createAppDetailFixture({
-    name: 'Quarterly Revenue Forecast Automation',
+    name: variant === 'preview' ? 'Draft' : longName,
     maintainer: 'owner',
-    permission_keys: [AppACLPermission.Edit],
+    permission_keys: [variant === 'preview' ? AppACLPermission.Preview : AppACLPermission.Edit],
     mode: 'workflow',
     workflow: null,
   })
-  const screen = await render(
+  const dialogs: AppListDialogHandles = {
+    edit: createDialogHandle(),
+    duplicate: createDialogHandle(),
+    switchApp: createDialogHandle(),
+    exportSecrets: createAlertDialogHandle(),
+  }
+  const item = { ...app, author_name: variant === 'preview' ? 'Alex' : author, is_starred: true }
+  return render(
     <NavigationProvider>
       <I18nextProvider i18n={i18n}>
-        <StarredAppList
-          apps={[{ ...app, is_starred: true }]}
-          dialogs={{
-            edit: createDialogHandle(),
-            duplicate: createDialogHandle(),
-            switchApp: createDialogHandle(),
-            exportSecrets: createAlertDialogHandle(),
-          }}
-          onDelete={vi.fn()}
-        />
+        {variant === 'catalog' ? (
+          <ul>
+            <AppCard app={item} dialogs={dialogs} onDelete={vi.fn()} />
+          </ul>
+        ) : (
+          <StarredAppList apps={[item]} dialogs={dialogs} onDelete={vi.fn()} />
+        )}
       </I18nextProvider>
     </NavigationProvider>,
     { wrapper: ConsoleProvider },
   )
+}
 
-  const link = screen.getByRole('link', { name: app.name })
-  await expect.element(link).toHaveAccessibleDescription('Unpublished')
-  const badge = screen.getByText('Unpublished')
-  await expect.element(badge).toBeVisible()
-  const status = badge.element().getBoundingClientRect()
-  const card = link.element().getBoundingClientRect()
-  expect(Math.abs(status.top - card.top)).toBeLessThanOrEqual(1)
-  expect(Math.abs(status.right - card.right)).toBeLessThanOrEqual(1)
-  for (const name of [`Star app: ${app.name}`, `More actions for ${app.name}`]) {
-    const control = screen.getByRole('button', { name })
-    await expect.element(control).toBeVisible()
-    expect(control.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(status.bottom)
-  }
+it.each(['starred', 'catalog'] as const)(
+  'keeps touch actions clear of the badge and text on the %s card',
+  async (variant) => {
+    await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+    onTestFinished(async () => {
+      await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false })
+    })
+    const screen = await renderCard(variant)
+    const link = screen.getByRole('link', { name: longName })
+    await expect.element(link).toHaveAccessibleDescription('Unpublished')
+    const badge = screen.getByText('Unpublished')
+    await expect.element(badge).toBeVisible()
+    const status = badge.element().getBoundingClientRect()
+    const card = link.element().getBoundingClientRect()
+    expect(Math.abs(status.top - card.top)).toBeLessThanOrEqual(1)
+    expect(Math.abs(status.right - card.right)).toBeLessThanOrEqual(1)
+    // The gradient starts above the buttons and must also clear the badge.
+    const actions = screen.getByTestId('app-card-actions')
+    await expect.element(actions).toBeVisible()
+    expect(actions.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(status.bottom)
+    const title = link.getByText(longName)
+    const text =
+      variant === 'starred' ? [title, link.getByText(author), link.getByText(/Edited at/)] : [title]
+    for (const name of [`Star app: ${longName}`, `More actions for ${longName}`]) {
+      const control = screen.getByRole('button', { name })
+      await expect.element(control).toBeVisible()
+      const bounds = control.element().getBoundingClientRect()
+      expect(bounds.top).toBeGreaterThanOrEqual(status.bottom)
+      expect(bounds.bottom).toBeLessThanOrEqual(card.bottom)
+      for (const label of text) {
+        expect(label.element().getBoundingClientRect().right).toBeLessThanOrEqual(bounds.left)
+      }
+    }
+  },
+)
+
+it('keeps the starred title width stable when actions appear on hover', async () => {
+  const screen = await renderCard('starred')
+  const link = screen.getByRole('link', { name: longName })
+  await expect.element(link).toBeVisible()
+  const title = link.getByText(longName).element()
+  const width = title.getBoundingClientRect().width
+  await link.hover()
+  await expect.element(screen.getByTestId('app-card-actions')).toBeVisible()
+  expect(title.getBoundingClientRect().width).toBe(width)
+})
+
+it('makes the entire preview-only starred card clickable beneath the corner badge', async () => {
+  const screen = await renderCard('preview')
+  const button = screen.getByRole('button', { name: 'Draft' })
+  await expect.element(button).toHaveAccessibleDescription('Unpublished')
+  const badge = screen.getByText('Unpublished').element().getBoundingClientRect()
+  expect(
+    button.element().contains(document.elementFromPoint(badge.right - 4, badge.bottom - 4)),
+  ).toBe(true)
 })

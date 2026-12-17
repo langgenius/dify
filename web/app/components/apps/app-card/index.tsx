@@ -150,6 +150,9 @@ export const AppCard = memo(
       <>
         <AppCardSummary
           app={app}
+          headerClassName={
+            publishStatusId && !isPreviewOnly ? '[@media(hover:none)]:pe-22' : undefined
+          }
           nameId={appNameId}
           descriptionId={appDescriptionId}
           typeLabel={appModeLabel}

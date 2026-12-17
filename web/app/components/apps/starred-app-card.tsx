@@ -100,7 +100,16 @@ export const StarredAppCard = memo(
             {app.name}
           </div>
           <div className="flex min-w-0 items-center gap-1 system-xs-regular text-text-tertiary">
-            {app.author_name && <span className="shrink-0 truncate">{app.author_name}</span>}
+            {app.author_name && (
+              <span
+                className={cn(
+                  'max-w-full shrink-0 truncate',
+                  editTimeText && '[@media(hover:none)]:max-w-1/2',
+                )}
+              >
+                {app.author_name}
+              </span>
+            )}
             {app.author_name && editTimeText && <span className="shrink-0">·</span>}
             {editTimeText && <span className="min-w-0 truncate">{editTimeText}</span>}
           </div>
@@ -125,7 +134,7 @@ export const StarredAppCard = memo(
             aria-describedby={publishStatusId}
             data-step-by-step-tour-target={stepByStepTourCardTarget}
             data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-            className={cn(cardClassName, 'text-start')}
+            className={cn(cardClassName, 'w-full text-start')}
             onClick={showPreviewOnlyAccessWarning}
           >
             {cardContent}
@@ -134,7 +143,6 @@ export const StarredAppCard = memo(
           <AppCardInteractions
             app={app}
             dialogs={dialogs}
-            actionBarClassName={publishStatusId ? 'top-5 h-auto' : undefined}
             onDelete={() => onDelete(itemRef.current)}
           >
             <StudioListLink
@@ -143,11 +151,7 @@ export const StarredAppCard = memo(
               aria-describedby={publishStatusId}
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-              className={cn(
-                cardClassName,
-                publishStatusId &&
-                  'group-focus-within:pe-22 group-hover:pe-22 group-has-data-popup-open:pe-22 [@media(hover:none)]:pe-22',
-              )}
+              className={cn(cardClassName, publishStatusId && '[@media(hover:none)]:pe-22')}
               {...intentHandlers}
             >
               {cardContent}
