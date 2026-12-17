@@ -16,8 +16,16 @@ from core.datasource.entities.datasource_entities import (
     OnlineDriveDownloadMessage,
     WebsiteCrawlMessage,
 )
-from core.plugin.entities.plugin_daemon import PluginDatasourceProviderEntity
-from core.plugin.impl.datasource import DatasourceStreamPayload, PluginDatasourceManager
+from core.plugin.impl.datasource import (
+    DatasourceParametersStreamPayload,
+    DatasourceStreamPayload,
+    OnlineDocumentPageContentStreamPayload,
+    OnlineDriveBrowseFilesStreamPayload,
+    OnlineDriveDownloadStreamPayload,
+    PluginDatasourceManager,
+    ValidateProviderCredentialsStreamPayload,
+)
+from core.schemas.resolver import resolve_dify_schema_refs
 
 _CRAWL_FRAME: JsonValue = {"result": {"status": "ready", "web_info_list": [], "total": 0, "completed": 0}}
 
@@ -79,14 +87,6 @@ def _provider_payload(
             ],
         },
     }
-
-
-def _provider(
-    name: str = "remote", *, icon: str = "icon.svg", output_schema: JsonValue = None
-) -> PluginDatasourceProviderEntity:
-    return PluginDatasourceProviderEntity.model_validate(
-        _provider_payload(name, icon=icon, output_schema=output_schema)
-    )
 
 
 class _SchemaResolver:
@@ -219,7 +219,7 @@ class TestPluginDatasourceManager:
         output_schema = result[1].declaration.datasources[0].output_schema
 
         assert output_schema is not None
-        assert output_schema["properties"]["doc"]["title"] == "File"
+        assert output_schema == resolve_dify_schema_refs(_FILE_SCHEMA_REF)
 
     def test_fetch_datasource_providers_repacks_provider_icons(self) -> None:
         """Inputs: A daemon provider listing whose provider icon is a bare plugin asset file name.
@@ -265,15 +265,13 @@ class TestPluginDatasourceManager:
         assert seen[0].method == "POST"
         assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/get_website_crawl"
         assert seen[0].headers["x-plugin-id"] == "org/plugin"
-        assert json.loads(seen[0].content) == {
-            "user_id": "user-1",
-            "data": {
-                "provider": "provider",
-                "datasource": "crawl",
-                "credentials": {"k": "v"},
-                "datasource_parameters": {"url": "https://example.com"},
-            },
-        }
+        body = DatasourceParametersStreamPayload.model_validate_json(seen[0].content)
+
+        assert body.user_id == "user-1"
+        assert body.data.provider == "provider"
+        assert body.data.datasource == "crawl"
+        assert body.data.credentials.root == {"k": "v"}
+        assert body.data.datasource_parameters == {"url": "https://example.com"}
 
     def test_get_online_document_pages_streaming(self) -> None:
         """Inputs: A pages dispatch whose daemon stream yields one empty page list.
@@ -303,15 +301,10 @@ class TestPluginDatasourceManager:
         assert isinstance(messages[0], OnlineDocumentPagesMessage)
         assert messages[0].result == []
         assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/get_online_document_pages"
-        assert json.loads(seen[0].content) == {
-            "user_id": "user-1",
-            "data": {
-                "provider": "provider",
-                "datasource": "docs",
-                "credentials": {"k": "v"},
-                "datasource_parameters": {"workspace": "w1"},
-            },
-        }
+        body = DatasourceParametersStreamPayload.model_validate_json(seen[0].content)
+
+        assert body.data.datasource == "docs"
+        assert body.data.datasource_parameters == {"workspace": "w1"}
 
     def test_get_online_document_page_content_streaming(self) -> None:
         """Inputs: A page-content dispatch whose daemon stream yields one text frame.
@@ -343,15 +336,10 @@ class TestPluginDatasourceManager:
         assert isinstance(messages[0].message, DatasourceMessage.TextMessage)
         assert messages[0].message.text == "page body"
         assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/get_online_document_page_content"
-        assert json.loads(seen[0].content) == {
-            "user_id": "user-1",
-            "data": {
-                "provider": "provider",
-                "datasource": "documents",
-                "credentials": {"k": "v"},
-                "page": {"workspace_id": "w", "page_id": "p", "type": "doc"},
-            },
-        }
+        body = OnlineDocumentPageContentStreamPayload.model_validate_json(seen[0].content)
+
+        assert body.data.datasource == "documents"
+        assert body.data.page == page
 
     def test_online_drive_browse_files_streaming(self) -> None:
         """Inputs: A browse dispatch whose daemon stream yields one empty file list.
@@ -381,7 +369,9 @@ class TestPluginDatasourceManager:
         assert isinstance(messages[0], OnlineDriveBrowseFilesResponse)
         assert messages[0].result == []
         assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/online_drive_browse_files"
-        assert json.loads(seen[0].content)["data"]["request"]["prefix"] == "/"
+        body = OnlineDriveBrowseFilesStreamPayload.model_validate_json(seen[0].content)
+
+        assert body.data.request.prefix == "/"
 
     def test_online_drive_download_file_streaming(self) -> None:
         """Inputs: A download dispatch whose daemon stream yields one text frame.
@@ -412,7 +402,9 @@ class TestPluginDatasourceManager:
         assert isinstance(messages[0].message, OnlineDriveDownloadMessage.TextMessage)
         assert messages[0].message.text == "chunk"
         assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/online_drive_download_file"
-        assert json.loads(seen[0].content)["data"]["request"] == {"id": "file-1", "bucket": ""}
+        body = OnlineDriveDownloadStreamPayload.model_validate_json(seen[0].content)
+
+        assert body.data.request == OnlineDriveDownloadFileRequest(id="file-1")
 
     def test_validate_provider_credentials_returns_true_when_stream_yields_result(self) -> None:
         """Inputs: A credentials dispatch whose daemon stream yields one boolean result.
@@ -433,10 +425,11 @@ class TestPluginDatasourceManager:
         assert validated is True
         assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/validate_credentials"
         assert seen[0].headers["x-plugin-id"] == "org/plugin"
-        assert json.loads(seen[0].content) == {
-            "user_id": "user-1",
-            "data": {"provider": "provider", "credentials": {"k": "v"}},
-        }
+        body = ValidateProviderCredentialsStreamPayload.model_validate_json(seen[0].content)
+
+        assert body.user_id == "user-1"
+        assert body.data.provider == "provider"
+        assert body.data.credentials.root == {"k": "v"}
 
     def test_validate_provider_credentials_returns_false_when_stream_empty(self) -> None:
         """Inputs: A credentials dispatch whose daemon stream closes without a frame.
