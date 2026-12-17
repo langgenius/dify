@@ -425,6 +425,7 @@ export const difyBuilderSendDraftAtom = atom(
     const view = get(difyBuilderSessionViewAtom)
     const isNewSession = !view
     const sessionId = get(difyBuilderSessionIdAtom)
+    const previousActiveSessionId = get(difyBuilderActiveSessionIdAtom)
     if (options?.text === undefined) set(difyBuilderDraftAtom, '')
     const runtime = get(difyBuilderRuntimeAtom)
     const started =
@@ -443,14 +444,12 @@ export const difyBuilderSendDraftAtom = atom(
     )
       return started
 
-    // Creation saves the opening prompt before the stream or start_session can fail.
-    // The active ID is available even if the first session view never arrived.
-    if (
-      isNewSession &&
-      (get(difyBuilderActiveSessionIdAtom) !== null ||
-        get(difyBuilderConversationAtom).some((item) => item.kind === 'user'))
-    )
-      return false
+    if (isNewSession) {
+      // Creation saves the prompt before the stream opens. A failed restore can leave an older ID.
+      const activeSessionId = get(difyBuilderActiveSessionIdAtom)
+      if (activeSessionId !== null && activeSessionId !== previousActiveSessionId) return false
+      if (get(difyBuilderConversationAtom).some((item) => item.kind === 'user')) return false
+    }
 
     const error = get(difyBuilderModelErrorAtom)
     if (!attachments.length) {

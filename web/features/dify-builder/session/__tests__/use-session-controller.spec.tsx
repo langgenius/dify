@@ -155,6 +155,29 @@ describe('useDifyBuilderSessionController lifecycle', () => {
     },
   )
 
+  it('keeps an unsent prompt when draft sync fails after a failed session restore', async () => {
+    const prepare = (saveDraft: boolean) =>
+      saveDraft ? Promise.reject(new Error('Draft sync failed')) : Promise.resolve()
+    clientMocks.stream.mockRejectedValueOnce({ status: 403 })
+    const { result, store } = renderSessionHook(prepare, undefined, { scripted: false })
+    store.set(difyBuilderRuntimeAtom, createDifyBuilderRuntime({ session: result.current }))
+
+    await act(async () => {
+      expect(await result.current.restore('previous-session')).toBe(false)
+    })
+    expect(store.get(difyBuilderActiveSessionIdAtom)).toBe('previous-session')
+    expect(store.get(difyBuilderSessionViewAtom)).toBeNull()
+
+    store.set(difyBuilderDraftAtom, 'Build a new workflow')
+    await act(async () => {
+      expect(await store.set(difyBuilderSendDraftAtom, builderModel)).toBe(false)
+    })
+
+    expect(clientMocks.create).not.toHaveBeenCalled()
+    expect(store.get(difyBuilderSessionLastErrorAtom)).toBe('Draft sync failed')
+    expect(store.get(difyBuilderDraftAtom)).toBe('Build a new workflow')
+  })
+
   it.each([
     { endpoint: 'stream', status: 403, code: 'forbidden' },
     { endpoint: 'action', status: 409, code: 'conflict' },

@@ -17,7 +17,7 @@ export const builderModel: SessionModel = {
   completion_params: {},
 }
 
-export const builderDefaultModel: DefaultModelResponse = {
+const builderDefaultModel: DefaultModelResponse = {
   model: builderModel.name,
   model_type: 'llm',
   provider: {

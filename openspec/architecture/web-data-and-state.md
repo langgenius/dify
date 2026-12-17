@@ -57,14 +57,15 @@ has already changed under the remaining steps, and the action cannot be retried 
 - `aeb882288dd` fix(knowledge-fs): close the MCP scope bypass and address review findings — "A
   keep-one merge is one request …, applied to every finding or none, instead of a sequence of
   requests with a cache refresh after each."
-- `30bf5d7551` fix(builder): distinguish model failures in requests and session streams — App
-  Builder could offer to resend the opening prompt after session creation had already saved it.
-  A failure while connecting or starting the session must leave that prompt out of the draft.
+- `eab9a8b4515` feat(builder): introduce Dify App Builder (#47022) — a failed start could
+  restore an opening prompt that session creation had already saved. The composer checks
+  whether this submission created a session so an older session ID cannot hide an unsent draft.
 - `web/docs/toasts.md` › Errors ("For multi-request actions, let the business flow choose one
   message for the overall result") — the fallback when one request is not possible.
 
 **Test case.** `web/features/dify-builder/session/__tests__/use-session-controller.spec.tsx` ›
-"does not offer the saved opening prompt again when $endpoint fails with $code".
+"does not offer the saved opening prompt again when $endpoint fails with $code",
+"keeps an unsent prompt when draft sync fails after a failed session restore".
 `web/features/new-rag/tidy/__tests__/review.spec.ts` › "sends a merge as one
 request so it applies to every finding or none", "starts another request once one is full".
 
@@ -165,9 +166,9 @@ response.
 **Evidence.**
 
 - `web/service/console/README.md` › Policy ownership, Cache updates after writes.
-- `30bf5d7551` fix(builder): distinguish model failures in requests and session streams — a
-  worker could reject a model after the request succeeded, leaving stale choices in the model
-  picker. HTTP and stream errors now share the same model availability check and query keys.
+- `eab9a8b4515` feat(builder): introduce Dify App Builder (#47022) — the model picker kept
+  stale choices when the worker rejected a model after the request succeeded. HTTP and stream
+  errors now share the same model availability check and query keys.
 - `6b6bb591dbc` refactor(web): move shared mutation invalidation into cache policies (#47144);
   `1843f6dfa8e` refactor(web): split console cache policies by domain and centralize read
   freshness (#47145).

@@ -44,7 +44,8 @@ export const DifyBuilderModelStatus = ({
   const canRetryPrompt = useAtomValue(difyBuilderCanRetryPromptAtom)
   const showConfigure =
     canConfigure && (code === 'builder_model_unavailable' || (!code && !hasAvailableModels))
-  const showRetry = canRetryPrompt && retryFormId
+  const showRetry = canRetryPrompt && Boolean(retryFormId)
+  const hasActions = isError || showRetry || showConfigure || Boolean(modelSelector)
   const getMessage = () => {
     if (isLoading) return t(($) => $.modelLoading, { ns: 'difyBuilder' })
     if (isError) return t(($) => $.modelLoadFailed, { ns: 'difyBuilder' })
@@ -60,7 +61,7 @@ export const DifyBuilderModelStatus = ({
       <p id={id} role={isError || code ? 'alert' : 'status'} className="system-xs-regular">
         {getMessage()}
       </p>
-      {!isLoading && (isError || showRetry || showConfigure || modelSelector) && (
+      {!isLoading && hasActions && (
         <div className="flex flex-wrap items-center gap-2">
           {isError && (
             <Button size="sm" onClick={() => void retry()}>
