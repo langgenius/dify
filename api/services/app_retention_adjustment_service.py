@@ -70,8 +70,17 @@ class BillingAppRetentionAdjustmentPayload(Protocol):
 
 
 @dataclass(frozen=True)
+class AppRetentionCandidateTag:
+    """One tenant-scoped tag bound to a retention candidate in its resource pool."""
+
+    id: str
+    name: str
+    type: str
+
+
+@dataclass(frozen=True)
 class AppRetentionCandidateMetadata:
-    """Dify-owned presentation metadata loaded in batch for Billing-ordered candidate IDs."""
+    """Dify-owned presentation and filter metadata loaded in batch for Billing-ordered candidate IDs."""
 
     name: str
     mode: str
@@ -81,11 +90,14 @@ class AppRetentionCandidateMetadata:
     last_run_at: datetime | None
     updated_at: datetime
     created_at: datetime
+    created_by: str | None = None
+    author_name: str | None = None
+    tags: tuple[AppRetentionCandidateTag, ...] = ()
 
 
 @dataclass(frozen=True)
 class AppRetentionCandidateView:
-    """One candidate in Billing's preset order hydrated with Dify display metadata."""
+    """One candidate in Billing's preset order hydrated with Dify display and filter metadata."""
 
     kind: str
     id: str
@@ -99,6 +111,9 @@ class AppRetentionCandidateView:
     last_run_at: datetime | None
     updated_at: datetime
     created_at: datetime
+    created_by: str | None = None
+    author_name: str | None = None
+    tags: tuple[AppRetentionCandidateTag, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -187,6 +202,9 @@ class AppRetentionAdjustmentService:
                 last_run_at=meta.last_run_at,
                 updated_at=meta.updated_at,
                 created_at=meta.created_at,
+                created_by=meta.created_by,
+                author_name=meta.author_name,
+                tags=meta.tags,
             )
             for item in reply.candidates
             if (meta := metadata_by_key.get((item.kind, item.id))) is not None

@@ -10,7 +10,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from domain.app_quota import AppQuotaAllowance, ResourceKind
 from libs.uuid_utils import uuidv7
-from models.account import Tenant
+from models.account import Account, Tenant
 from models.agent import (
     Agent,
     AgentIconType,
@@ -19,9 +19,10 @@ from models.agent import (
     AgentSource,
     AgentStatus,
 )
-from models.enums import AppStatus
+from models.enums import AppStatus, TagType
 from models.model import App, AppMode, IconType
-from services.app_retention_adjustment_service import AppRetentionCandidateMetadata
+from repositories.tag_repository import TagRepository
+from services.app_retention_adjustment_service import AppRetentionCandidateMetadata, AppRetentionCandidateTag
 from services.errors.base import NoPermissionError
 
 APP_QUOTA_EXCEEDED_MESSAGE = "The number of apps has reached the limit of your subscription."
@@ -401,43 +402,101 @@ def load_app_retention_candidate_metadata(
     app_ids: Sequence[str],
     agent_ids: Sequence[str],
 ) -> dict[tuple[str, str], AppRetentionCandidateMetadata]:
-    """Batch-load Dify display metadata for Billing-ordered App and Roster Agent candidate IDs."""
+    """Batch-load Dify display and filter metadata for Billing-ordered App and Roster Agent candidate IDs."""
     if not app_ids and not agent_ids:
         return {}
 
     metadata: dict[tuple[str, str], AppRetentionCandidateMetadata] = {}
     with session_factory() as session:
-        if app_ids:
-            apps = session.scalars(select(App).where(_ordinary_app(tenant_id), App.id.in_(tuple(app_ids)))).all()
-            for app in apps:
-                metadata[(ResourceKind.APP.value, str(app.id))] = AppRetentionCandidateMetadata(
-                    name=app.name,
-                    mode=str(app.mode),
-                    icon_type=str(app.icon_type) if app.icon_type is not None else None,
-                    icon=app.icon,
-                    icon_background=app.icon_background,
-                    last_run_at=app.last_run_at,
-                    updated_at=app.updated_at,
-                    created_at=app.created_at,
-                )
-        if agent_ids:
-            agents = session.scalars(
-                select(Agent).where(
-                    Agent.tenant_id == tenant_id,
-                    Agent.scope == AgentScope.ROSTER,
-                    Agent.agent_kind != AgentKind.EXTERNAL_A2A,
-                    Agent.id.in_(tuple(agent_ids)),
-                )
-            ).all()
-            for agent in agents:
-                metadata[(ResourceKind.ROSTER_AGENT.value, str(agent.id))] = AppRetentionCandidateMetadata(
-                    name=agent.name,
-                    mode="agent",
-                    icon_type=str(agent.icon_type) if agent.icon_type is not None else None,
-                    icon=agent.icon,
-                    icon_background=agent.icon_background,
-                    last_run_at=agent.last_run_at,
-                    updated_at=agent.updated_at,
-                    created_at=agent.created_at,
-                )
+        apps = (
+            list(session.scalars(select(App).where(_ordinary_app(tenant_id), App.id.in_(tuple(app_ids)))).all())
+            if app_ids
+            else []
+        )
+        agents = (
+            list(
+                session.scalars(
+                    select(Agent).where(
+                        Agent.tenant_id == tenant_id,
+                        Agent.scope == AgentScope.ROSTER,
+                        Agent.agent_kind != AgentKind.EXTERNAL_A2A,
+                        Agent.id.in_(tuple(agent_ids)),
+                    )
+                ).all()
+            )
+            if agent_ids
+            else []
+        )
+
+        loaded_app_ids = [str(app.id) for app in apps]
+        loaded_agent_ids = [str(agent.id) for agent in agents]
+        app_tags_by_id = TagRepository.load_tags_for_targets(
+            session,
+            tenant_id=tenant_id,
+            tag_type=TagType.APP.value,
+            target_ids=loaded_app_ids,
+        )
+        agent_tags_by_id = TagRepository.load_tags_for_targets(
+            session,
+            tenant_id=tenant_id,
+            tag_type=TagType.AGENT.value,
+            target_ids=loaded_agent_ids,
+        )
+
+        creator_ids = tuple(
+            {
+                str(created_by)
+                for created_by in (*(app.created_by for app in apps), *(agent.created_by for agent in agents))
+                if created_by is not None
+            }
+        )
+        author_names_by_id: dict[str, str | None] = (
+            {
+                str(account_id): name
+                for account_id, name in session.execute(
+                    select(Account.id, Account.name).where(Account.id.in_(creator_ids))
+                ).all()
+            }
+            if creator_ids
+            else {}
+        )
+
+        for app in apps:
+            app_id = str(app.id)
+            created_by = str(app.created_by) if app.created_by is not None else None
+            metadata[(ResourceKind.APP.value, app_id)] = AppRetentionCandidateMetadata(
+                name=app.name,
+                mode=str(app.mode),
+                icon_type=str(app.icon_type) if app.icon_type is not None else None,
+                icon=app.icon,
+                icon_background=app.icon_background,
+                last_run_at=app.last_run_at,
+                updated_at=app.updated_at,
+                created_at=app.created_at,
+                created_by=created_by,
+                author_name=author_names_by_id.get(created_by) if created_by is not None else None,
+                tags=tuple(
+                    AppRetentionCandidateTag(id=tag["id"], name=tag["name"], type=tag["type"])
+                    for tag in app_tags_by_id.get(app_id, ())
+                ),
+            )
+        for agent in agents:
+            agent_id = str(agent.id)
+            created_by = str(agent.created_by) if agent.created_by is not None else None
+            metadata[(ResourceKind.ROSTER_AGENT.value, agent_id)] = AppRetentionCandidateMetadata(
+                name=agent.name,
+                mode="agent",
+                icon_type=str(agent.icon_type) if agent.icon_type is not None else None,
+                icon=agent.icon,
+                icon_background=agent.icon_background,
+                last_run_at=agent.last_run_at,
+                updated_at=agent.updated_at,
+                created_at=agent.created_at,
+                created_by=created_by,
+                author_name=author_names_by_id.get(created_by) if created_by is not None else None,
+                tags=tuple(
+                    AppRetentionCandidateTag(id=tag["id"], name=tag["name"], type=tag["type"])
+                    for tag in agent_tags_by_id.get(agent_id, ())
+                ),
+            )
     return metadata
