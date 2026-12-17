@@ -33,7 +33,7 @@ from services.app.discovery_gateway import EnterpriseAppDiscoveryAccess
 from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
-from services.app.package_folder_service import AppPackageFolderService
+from services.app.package_folder_service import AppPackageFolderService, FolderLimits
 from services.app.query_service import AppDiscoveryService
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
@@ -116,7 +116,14 @@ def build_app_services(
             apps=AppExportRepository(session_factory=database_client), serialize=AppDslService.serialize_export_data
         ),
         dsl_imports=dsl_imports,
-        package_folders=AppPackageFolderService(packages=transfers, reader=AppPackageService(), graph=dsl_imports),
+        package_folders=AppPackageFolderService(
+            packages=transfers,
+            validator=AppPackageService(),
+            graph=dsl_imports,
+            limits=FolderLimits(
+                max_entries=dify_config.AGENT_PACKAGE_MAX_ENTRIES, max_bytes=dify_config.AGENT_PACKAGE_MAX_BYTES
+            ),
+        ),
         discovery=AppDiscoveryService(
             apps=repository,
             workspaces=WorkspaceRepository(database_client),

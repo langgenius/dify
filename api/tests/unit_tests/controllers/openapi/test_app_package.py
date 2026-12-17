@@ -1,6 +1,5 @@
 import io
 from collections.abc import Callable, Mapping
-from typing import Protocol, cast
 
 import pytest
 from flask import Flask, Response
@@ -9,34 +8,39 @@ from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import NotFound
 
 from configs import dify_config
-from controllers.openapi._errors import AppFolderInvalid, AppFolderTooLarge
+from controllers.openapi._errors import AppFolderInvalid, AppFolderNotExportable, AppFolderTooLarge, DraftNotFound
 from controllers.openapi._models import AppPackageCheckPayload, AppPackageCheckResponse
 from controllers.openapi.app_package import AppPackageCheckApi, AppPackageExportApi
 from machinery.context import RequestContext
 from services.app.console_service import ConsoleAppNotFoundError
-from services.app.package_folder import ChangeKind, Folder, FolderChange
-from services.app.package_folder_service import FolderCheck, FolderExport, FolderIssue, FolderIssueCode
+from services.app.package_folder import ChangeKind, Folder, FolderChange, FolderProblem
+from services.app.package_folder_service import (
+    FolderCheck,
+    FolderExport,
+    FolderIssue,
+    FolderIssueCode,
+    FolderNotExportableError,
+)
+from services.errors.app import WorkflowNotFoundError
 from services.workflow.graph_check import IssueCode
 from tests.unit_tests.controllers.conftest import ControllerTestServices
+from tests.unit_tests.controllers.openapi.conftest import openapi_handler
 
 _CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
 _APP_ID = "app-1"
 
 
-class _Endpoint(Protocol):
-    __handler__: Callable[..., object]
-
-
-def _call(api: Resource, view: object, **kwargs: object) -> object:
-    return cast(_Endpoint, view).__handler__(api, _CONTEXT, app_id=_APP_ID, **kwargs)
+def _call(api: Resource, view: Callable[..., object], **kwargs: object) -> object:
+    return openapi_handler(view)(api, _CONTEXT, app_id=_APP_ID, **kwargs)
 
 
 def _check(app: Flask, files: Mapping[str, bytes]) -> AppPackageCheckResponse:
     body = AppPackageCheckPayload(files={path: FileStorage(stream=io.BytesIO(data)) for path, data in files.items()})
     with app.test_request_context(method="POST"):
-        response, status = cast(
-            tuple[AppPackageCheckResponse, int], _call(AppPackageCheckApi(), AppPackageCheckApi.post, body=body)
-        )
+        result = _call(AppPackageCheckApi(), AppPackageCheckApi.post, body=body)
+    assert isinstance(result, tuple)
+    response, status = result
+    assert isinstance(response, AppPackageCheckResponse)
     assert status == 200
     return response
 
@@ -55,7 +59,8 @@ def test_export_sends_the_folder_as_a_zip_attachment(
     monkeypatch.setattr(app_query_services.apps.package_folders, "export_folder", export_folder)
 
     with app.test_request_context():
-        response = cast(Response, _call(AppPackageExportApi(), AppPackageExportApi.get))
+        response = _call(AppPackageExportApi(), AppPackageExportApi.get)
+    assert isinstance(response, Response)
 
     assert response.mimetype == "application/zip"
     assert response.headers["Content-Disposition"] == "attachment; filename=support.zip"
@@ -132,6 +137,7 @@ def test_a_path_outside_the_folder_is_refused_before_the_service(app: Flask) -> 
     with pytest.raises(AppFolderInvalid) as caught:
         _check(app, {"app.yaml": b"app: {}\n", "../escape.txt": b"x"})
 
+    assert caught.value.details is not None
     assert [(detail.type, detail.loc) for detail in caught.value.details] == [("unsafe_segment", ["../escape.txt"])]
 
 
@@ -143,3 +149,45 @@ def test_a_folder_over_the_file_limit_is_refused(app: Flask, monkeypatch: pytest
         _check(app, {"app.yaml": b"app: {}\n", "icons/i_000001.png": b"png"})
 
     assert (caught.value.code, caught.value.description) == (413, "The app folder has more than 1 files")
+
+
+def _no_draft(*_args: object) -> object:
+    raise WorkflowNotFoundError()
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(lambda _app: _call(AppPackageExportApi(), AppPackageExportApi.get), id="export"),
+        pytest.param(lambda app: _check(app, {"app.yaml": b"app: {}\n"}), id="check"),
+    ],
+)
+def test_an_app_without_a_draft_answers_draft_not_found(
+    app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch, call: object
+) -> None:
+    monkeypatch.setattr(app_query_services.apps.package_folders, "export_folder", _no_draft)
+    monkeypatch.setattr(app_query_services.apps.package_folders, "check_folder", _no_draft)
+    assert callable(call)
+
+    with app.test_request_context(), pytest.raises(DraftNotFound):
+        call(app)
+
+
+def test_an_app_that_cannot_be_a_folder_answers_409_with_each_reason(
+    app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def export_folder(*_args: object) -> object:
+        raise FolderNotExportableError(
+            [FolderProblem("app.yaml", "the folder would have 6000 files; the limit is 5000")]
+        )
+
+    monkeypatch.setattr(app_query_services.apps.package_folders, "export_folder", export_folder)
+
+    with app.test_request_context(), pytest.raises(AppFolderNotExportable) as caught:
+        _call(AppPackageExportApi(), AppPackageExportApi.get)
+
+    assert caught.value.code == 409
+    assert caught.value.details is not None
+    assert [(detail.loc, detail.msg) for detail in caught.value.details] == [
+        (["app.yaml"], "the folder would have 6000 files; the limit is 5000")
+    ]

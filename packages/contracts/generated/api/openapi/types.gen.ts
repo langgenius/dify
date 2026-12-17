@@ -1533,6 +1533,7 @@ export type NodeTypeRow = {
 export type OpenApiErrorCode =
   | 'agent_not_published'
   | 'app_folder_invalid'
+  | 'app_folder_not_exportable'
   | 'app_mode_mismatch'
   | 'app_unavailable'
   | 'bad_gateway'

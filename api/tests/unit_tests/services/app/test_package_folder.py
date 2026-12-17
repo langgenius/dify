@@ -1,3 +1,4 @@
+import hashlib
 import io
 import zipfile
 
@@ -12,9 +13,11 @@ from services.app.package_folder import (
     FolderProblem,
     FolderRefusedError,
     dump_yaml,
+    edit_problems,
     folder_changes,
     folder_of_package,
     package_of_folder,
+    path_problems,
     zip_folder,
 )
 from services.app_package_service import AppPackageService
@@ -113,8 +116,9 @@ def test_skill_scopes_name_their_folders() -> None:
 def test_a_folder_packs_into_a_package_the_package_reader_accepts() -> None:
     package = package_of_folder(_helper_folder()).package
 
-    with AppPackageService().read_package(io.BytesIO(package)) as prepared:
-        assert prepared is not None
+    prepared = AppPackageService().read_package(io.BytesIO(package))
+    assert prepared is not None
+    with prepared:
         assert prepared.invalid_skills == {}
         resources = prepared.agent_resources["helper"]
         assert [(skill.id, skill.scope, skill.name) for skill in resources.skills] == [
@@ -240,7 +244,7 @@ def test_a_renamed_agent_keeps_the_folder_name_the_sent_folder_used() -> None:
             [
                 FolderProblem(
                     "agents/helper/files/guide.txt",
-                    "Agent 'helper' lists the file 'guide.txt', but it is not a file here",
+                    "the file 'guide.txt' is listed in app.yaml but is not a file here",
                 )
             ],
             id="listed file is missing",
@@ -271,11 +275,21 @@ def test_a_renamed_agent_keeps_the_folder_name_the_sent_folder_used() -> None:
             id="stray file",
         ),
         pytest.param(
+            lambda folder: folder.update(
+                {"agents/helper/notes.md": b"todo", "agents/helper/skils/research/SKILL.md": _SKILL_MD}
+            ),
+            [
+                FolderProblem("agents/helper/notes.md", "is not part of an App folder"),
+                FolderProblem("agents/helper/skils/research/SKILL.md", "is not part of an App folder"),
+            ],
+            id="stray file in an Agent folder",
+        ),
+        pytest.param(
             lambda folder: folder.update({"agents/helper/files/guide.txt/inner": b"a"}),
             [
                 FolderProblem(
                     "agents/helper/files/guide.txt",
-                    "Agent 'helper' lists the file 'guide.txt', but it is not a file here",
+                    "the file 'guide.txt' is listed in app.yaml but is not a file here",
                 )
             ],
             id="file is a folder",
@@ -367,7 +381,7 @@ def test_an_icon_with_another_name_is_refused() -> None:
     folder["icons/logo.png"] = b"\x89PNG"
 
     assert _problems(folder) == [
-        FolderProblem("icons/logo.png", "must be named i_ and six digits, with an image extension")
+        FolderProblem("icons/logo.png", "must be a file named i_ and six digits, with an image extension")
     ]
 
 
@@ -376,6 +390,20 @@ def _edited(folder: dict[str, bytes], edit: object) -> dict[str, bytes]:
     assert callable(edit)
     edit(app)
     return {**folder, APP_FILE: dump_yaml(app)}
+
+
+def _at(value: object, *path: str | int) -> dict[str, object]:
+    """The mapping reached by following ``path`` through nested mappings and lists."""
+    current = value
+    for key in path:
+        if isinstance(key, int):
+            assert isinstance(current, list)
+            current = current[key]
+        else:
+            assert isinstance(current, dict)
+            current = current[key]
+    assert isinstance(current, dict)
+    return current
 
 
 def _graph(app: dict[str, object]) -> dict[str, list[dict[str, object]]]:
@@ -398,7 +426,7 @@ def test_changes_name_steps_connections_settings_agents_and_files() -> None:
 
     def edit(app: dict[str, object]) -> None:
         graph = _graph(app)
-        graph["nodes"][0]["data"]["title"] = "Refund helper"
+        _at(graph, "nodes", 0, "data")["title"] = "Refund helper"
         graph["nodes"].append({"id": "end", "data": {"type": "end", "title": "Done"}})
         graph["edges"].append({"source": "step-helper", "target": "end", "sourceHandle": "source"})
         workflow = app["workflow"]
@@ -432,7 +460,7 @@ def test_steps_with_the_same_title_are_compared_by_id() -> None:
         ]
 
     def change_second(app: dict[str, object]) -> None:
-        _graph(app)["nodes"][1]["data"]["outputs"] = []
+        _at(_graph(app), "nodes", 1, "data")["outputs"] = []
 
     before = _edited(_helper_folder(), two_steps)
 
@@ -447,4 +475,244 @@ def test_a_branch_connection_names_its_branch() -> None:
 
     assert folder_changes(before, _edited(before, branch)) == [
         FolderChange(ChangeKind.ADDED, "connection Agent helper -> Agent helper (true)")
+    ]
+
+
+def _roster_step(node_id: str, agent_id: str) -> dict[str, object]:
+    return {
+        "id": node_id,
+        "data": {
+            "type": "agent",
+            "version": "2",
+            "agent_node_kind": "dify_agent",
+            "title": "Roster",
+            "agent_binding": {"binding_type": "roster_agent", "agent_id": agent_id},
+        },
+    }
+
+
+def test_two_steps_moved_onto_one_agent_keep_both_agents_apart() -> None:
+    current = {APP_FILE: _app(agents={"ref-a": _agent(name="A"), "ref-b": _agent(name="B")}, bound=["ref-a", "ref-b"])}
+    sent = _document(folder_of_package(package_of_folder(current).package)[APP_FILE])
+    for node in _graph(sent)["nodes"]:
+        _at(node, "data", "agent_binding")["package_ref"] = "b"
+
+    names = folder_of_package(package_of_folder(current).package, like=sent)
+
+    agents = _document(names[APP_FILE])["agent_packages"]
+    assert isinstance(agents, dict)
+    assert sorted(agents) == ["b", "b-2"]
+
+
+def test_agent_folder_names_differ_ignoring_case() -> None:
+    folder = {
+        APP_FILE: _app(
+            agents={"ref-1": _agent(name="Straße"), "ref-2": _agent(name="STRASSE")}, bound=["ref-1", "ref-2"]
+        )
+    }
+
+    unpacked = _document(folder_of_package(package_of_folder(folder).package)[APP_FILE])
+
+    agents = unpacked["agent_packages"]
+    assert isinstance(agents, dict)
+    assert [name.casefold() for name in agents] == ["strasse", "strasse-2"]
+
+
+def test_an_icon_only_the_web_page_uses_leaves_with_the_web_page() -> None:
+    members = _members(package_of_folder(_helper_folder()).package)
+    app = _document(members[APP_FILE])
+    app["site"] = {"title": "Support", "icon_type": "image", "icon": "i_000001"}
+    members[APP_FILE] = dump_yaml(app)
+    members["i_000001.png"] = b"\x89PNG"
+    manifest = _document(members["manifest.yaml"])
+    manifest["icons"] = [
+        {"id": "i_000001", "path": "i_000001.png", "size": 4, "sha256": hashlib.sha256(b"\x89PNG").hexdigest()}
+    ]
+    members["manifest.yaml"] = dump_yaml(manifest)
+
+    folder = folder_of_package(zip_folder(members))
+
+    assert not [path for path in folder if path.startswith("icons/")]
+    package_of_folder(folder)
+
+
+def test_image_icons_must_be_in_the_folder_and_used() -> None:
+    folder = _helper_folder()
+    app = _document(folder[APP_FILE])
+    app["app"] = {"mode": "workflow", "name": "Support", "icon": "logo-from-elsewhere", "icon_type": "image"}
+    folder[APP_FILE] = dump_yaml(app)
+    folder["icons/i_000002.png"] = b"\x89PNG"
+
+    assert _problems(folder) == [
+        FolderProblem(APP_FILE, "the image icon 'logo-from-elsewhere' is not in icons/"),
+        FolderProblem("icons/i_000002.png", "is not the icon of the app or an Agent"),
+    ]
+
+
+def test_app_yaml_is_read_with_the_package_readers_strict_rules() -> None:
+    folder = {**_helper_folder(), APP_FILE: b"app: {mode: workflow}\napp: {mode: chat}\n"}
+
+    assert _problems(folder) == [FolderProblem(APP_FILE, "duplicate YAML key: app")]
+
+
+def test_an_app_yaml_over_the_dsl_limit_is_refused_before_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("services.app.package_folder.DSL_MAX_SIZE", 1024 * 1024)
+    folder = {**_helper_folder(), APP_FILE: b"#" * (1024 * 1024 + 1)}
+
+    assert _problems(folder) == [FolderProblem(APP_FILE, "is over 1 MB")]
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        pytest.param(123, "Agent 'helper': config_files must be a list", id="not a list"),
+        pytest.param(
+            [None], "Agent 'helper': each entry in config_files needs a name that is one path segment", id="null entry"
+        ),
+        pytest.param(
+            [{"name": "guide.txt", "file_id": "f_000009", "size": 3}],
+            "Agent 'helper': config_files entry 'guide.txt' sets file_id, size, which the server makes",
+            id="server fields",
+        ),
+    ],
+)
+def test_malformed_resource_lists_are_problems_not_crashes(files: object, expected: str) -> None:
+    folder = _helper_folder()
+    app = _document(folder[APP_FILE])
+    agents = app["agent_packages"]
+    assert isinstance(agents, dict)
+    agents["helper"]["soul"]["config_files"] = files
+    folder[APP_FILE] = dump_yaml(app)
+    folder.pop("agents/helper/files/guide.txt")
+
+    assert FolderProblem(APP_FILE, expected) in _problems(folder)
+
+
+def test_a_skill_name_the_package_refuses_is_a_problem() -> None:
+    name = "a" * 65
+    folder = {
+        APP_FILE: _app(agents={"helper": _agent(skills=[name])}, bound=["helper"]),
+        f"agents/helper/skills/{name}/SKILL.md": _SKILL_MD,
+    }
+
+    [problem] = _problems(folder)
+
+    assert problem.path == f"agents/helper/skills/{name}"
+
+
+def test_session_generations_are_left_out_of_roster_steps_and_refused_when_sent() -> None:
+    members = _members(package_of_folder(_helper_folder()).package)
+    app = _document(members[APP_FILE])
+    roster = _roster_step("roster-1", "agent-1")
+    data = roster["data"]
+    assert isinstance(data, dict)
+    data |= {"agent_session_generation": "g-1", "agent_job": {"session_generation": "g-1"}}
+    _graph(app)["nodes"].append(roster)
+    members[APP_FILE] = dump_yaml(app)
+
+    folder = folder_of_package(zip_folder(members))
+    folder_app = _document(folder[APP_FILE])
+    [*_, exported_roster] = _graph(folder_app)["nodes"]
+
+    exported = _at(exported_roster, "data")
+    assert "agent_session_generation" not in exported
+    assert exported["agent_job"] == {}
+    exported |= {"agent_session_generation": "g-1", "agent_job": {"session_generation": "g-1"}}
+    assert _problems({**folder, APP_FILE: dump_yaml(folder_app)}) == [
+        FolderProblem(APP_FILE, "step 'roster-1' sets agent_session_generation, which the server makes"),
+        FolderProblem(APP_FILE, "step 'roster-1' sets agent_job.session_generation, which the server makes"),
+    ]
+
+
+def test_paths_a_folder_upload_refuses_are_found_on_export_too() -> None:
+    assert path_problems({"agents/a/files/Guide.txt": b"1", "agents/a/files/guide.txt": b"2"}) == [
+        FolderProblem(
+            "agents/a/files/guide.txt",
+            "agents/a/files/guide.txt: path differs from another only by case or Unicode form "
+            "(clashes with agents/a/files/Guide.txt)",
+        )
+    ]
+
+
+def test_a_skill_file_whose_name_starts_with_two_dots_is_kept() -> None:
+    folder = {**_helper_folder(), "agents/helper/skills/research/..notes": b"kept"}
+
+    assert folder_of_package(package_of_folder(folder).package) == folder
+
+
+def test_edit_problems_keep_the_mode_the_version_roster_links_and_shared_skills() -> None:
+    current = _helper_folder()
+    current_app = _document(current[APP_FILE])
+    _graph(current_app)["nodes"].append(_roster_step("roster-1", "agent-1"))
+    current[APP_FILE] = dump_yaml(current_app)
+
+    def edit(app: dict[str, object]) -> None:
+        app["app"] = {"mode": "chat", "name": "Support"}
+        app["version"] = 3
+        nodes = _graph(app)["nodes"]
+        _at(nodes[1], "data", "agent_binding")["agent_id"] = "agent-2"
+        nodes.append(_roster_step("roster-2", "agent-3"))
+
+    sent = _edited(current, edit)
+    sent["agents/helper/workspace_skills/house-style/SKILL.md"] = (
+        b"---\nname: house-style\ndescription: x\n---\nEdited\n"
+    )
+    sent["agents/helper/workspace_skills/new-shared/SKILL.md"] = _SKILL_MD
+
+    assert edit_problems(current, sent) == [
+        FolderProblem(APP_FILE, "app.mode must stay 'workflow', the mode of this app"),
+        FolderProblem(APP_FILE, "version 3 cannot be saved here; keep the version export gave"),
+        FolderProblem(
+            APP_FILE, "step 'roster-1' links a roster Agent; linking or relinking one is not done in the folder"
+        ),
+        FolderProblem(
+            APP_FILE, "step 'roster-2' links a roster Agent; linking or relinking one is not done in the folder"
+        ),
+        FolderProblem(
+            "agents/helper/workspace_skills/house-style",
+            "shared skills are read only here; change them with import.skill",
+        ),
+        FolderProblem(
+            "agents/helper/workspace_skills/new-shared",
+            "shared skills are read only here; change them with import.skill",
+        ),
+    ]
+
+
+def test_dropping_a_shared_skill_and_keeping_everything_else_is_allowed() -> None:
+    current = _helper_folder()
+    sent = {path: data for path, data in current.items() if "/workspace_skills/" not in path}
+
+    assert edit_problems(current, current) == []
+    assert edit_problems(current, sent) == []
+
+
+def test_changes_tell_apart_connections_by_target_handle_and_repeated_names() -> None:
+    def two_edges(app: dict[str, object]) -> None:
+        _graph(app)["edges"] = [
+            {"source": "step-helper", "target": "step-helper", "sourceHandle": "source", "targetHandle": "a"},
+            {"source": "step-helper", "target": "step-helper", "sourceHandle": "source", "targetHandle": "b"},
+        ]
+
+    def edit_first(app: dict[str, object]) -> None:
+        _graph(app)["edges"][0]["zIndex"] = 3
+
+    before = _edited(_helper_folder(), two_edges)
+
+    assert folder_changes(before, _edited(before, edit_first)) == [
+        FolderChange(ChangeKind.CHANGED, "connection Agent helper -> Agent helper")
+    ]
+
+
+def test_true_and_one_are_different_values() -> None:
+    def flag(value: object) -> object:
+        def edit(app: dict[str, object]) -> None:
+            _at(_graph(app), "nodes", 0, "data")["retry"] = value
+
+        return edit
+
+    before = _edited(_helper_folder(), flag(1))
+
+    assert folder_changes(before, _edited(before, flag(True))) == [
+        FolderChange(ChangeKind.CHANGED, "step Agent helper")
     ]

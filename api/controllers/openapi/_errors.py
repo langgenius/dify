@@ -135,6 +135,7 @@ class OpenApiErrorCode(StrEnum):
     SKILL_NAME_MISMATCH = "skill_name_mismatch"
     SKILL_PACKAGE_INVALID = "skill_package_invalid"
     APP_FOLDER_INVALID = "app_folder_invalid"
+    APP_FOLDER_NOT_EXPORTABLE = "app_folder_not_exportable"
     SKILL_REQUEST_REJECTED = "skill_request_rejected"
     MAX_KEYS_EXCEEDED = "max_keys_exceeded"
     UPLOAD_NOT_FOUND = "upload_not_found"
@@ -690,6 +691,12 @@ class AppFolderInvalid(OpenApiError):  # noqa: N818
     code = 400
     error_code = OpenApiErrorCode.APP_FOLDER_INVALID
     description = "The app folder has a path the server does not accept."
+
+
+class AppFolderNotExportable(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.APP_FOLDER_NOT_EXPORTABLE
+    description = "The app cannot be shown as a folder; each reason is in details."
 
 
 class AppFolderTooLarge(OpenApiError):  # noqa: N818

@@ -18,12 +18,21 @@ from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
 from controllers.openapi._archive import FolderUpload
 from controllers.openapi._contract import Example, Kind, endpoint
-from controllers.openapi._errors import AppFolderInvalid, AppFolderTooLarge
+from controllers.openapi._errors import (
+    AppFolderInvalid,
+    AppFolderNotExportable,
+    AppFolderTooLarge,
+    DraftNotFound,
+    ErrorDetail,
+    OpenApiErrorCode,
+)
 from controllers.openapi._models import AppPackageCheckPayload, AppPackageCheckResponse, FolderChangeRow, FolderIssueRow
 from controllers.openapi.auth.requirements import EDITOR_ROLES, account_app_guards
 from extensions.ext_application_services import application_services
 from machinery.context import RequestContext
 from services.app.console_service import ConsoleAppNotFoundError
+from services.app.package_folder_service import FolderNotExportableError
+from services.errors.app import WorkflowNotFoundError
 from services.workflow.graph_check import GRAPH_MODES
 
 _FOLDER_MEDIA_TYPE: Final = "application/zip"
@@ -65,6 +74,17 @@ class AppPackageExportApi(Resource):
             exported = application_services().apps.package_folders.export_folder(ctx, app_id)
         except ConsoleAppNotFoundError as error:
             raise NotFound(str(error)) from error
+        except WorkflowNotFoundError as error:
+            raise DraftNotFound() from error
+        except FolderNotExportableError as error:
+            raise AppFolderNotExportable(
+                details=[
+                    ErrorDetail(
+                        type=OpenApiErrorCode.APP_FOLDER_NOT_EXPORTABLE, loc=[problem.path], msg=problem.message
+                    )
+                    for problem in error.problems
+                ]
+            ) from error
         return send_file(
             BytesIO(exported.content),
             mimetype=_FOLDER_MEDIA_TYPE,
@@ -102,6 +122,8 @@ class AppPackageCheckApi(Resource):
             result = application_services().apps.package_folders.check_folder(ctx, app_id, folder)
         except ConsoleAppNotFoundError as error:
             raise NotFound(str(error)) from error
+        except WorkflowNotFoundError as error:
+            raise DraftNotFound() from error
         response = AppPackageCheckResponse(
             valid=result.valid,
             changes=[FolderChangeRow.of(change) for change in result.changes],

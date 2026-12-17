@@ -8,12 +8,14 @@ import yaml
 from machinery.context import RequestContext
 from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.app.console_service import ConsoleAppNotFoundError
-from services.app.package_folder import APP_FILE, ChangeKind, FolderChange, dump_yaml, package_of_folder
+from services.app.package_folder import APP_FILE, ChangeKind, FolderChange, FolderProblem, dump_yaml, package_of_folder
 from services.app.package_folder_service import (
     AppPackageFolderService,
     FolderCheck,
     FolderIssue,
     FolderIssueCode,
+    FolderLimits,
+    FolderNotExportableError,
 )
 from services.app_package_service import AppPackageService
 from services.entities.app_entities import AppExportOptions
@@ -97,8 +99,15 @@ class _GraphCheck:
         return self.issues
 
 
-def _service(exports: _Exports, graph: _GraphCheck | None = None) -> AppPackageFolderService:
-    return AppPackageFolderService(packages=exports, reader=AppPackageService(), graph=graph or _GraphCheck())
+_LIMITS = FolderLimits(max_entries=100, max_bytes=1024 * 1024)
+
+
+def _service(
+    exports: _Exports, graph: _GraphCheck | None = None, *, limits: FolderLimits = _LIMITS
+) -> AppPackageFolderService:
+    return AppPackageFolderService(
+        packages=exports, validator=AppPackageService(), graph=graph or _GraphCheck(), limits=limits
+    )
 
 
 def _check(sent: dict[str, bytes], *, graph: _GraphCheck | None = None) -> FolderCheck:
@@ -116,13 +125,13 @@ def test_export_gives_the_drafts_folder_zipped() -> None:
         assert yaml.safe_load(archive.read(APP_FILE)) == yaml.safe_load(_app_yaml())
 
 
-def test_export_keeps_roster_links_and_leaves_called_workflows_as_references() -> None:
+def test_export_keeps_roster_links_and_schedules_and_leaves_called_workflows_as_references() -> None:
     exports = _Exports(folder=_folder())
 
     _service(exports).export_folder(_CONTEXT, _APP_ID)
 
     assert exports.options == [
-        AppExportOptions(format="ifpkg", preserve_agent_bindings=True, bundle_workflow_tools=False)
+        AppExportOptions(format="ifpkg", preserve_agent_bindings=True, bundle_workflow_tools=False, keep_schedules=True)
     ]
 
 
@@ -227,3 +236,73 @@ def test_a_package_the_reader_refuses_is_one_error_for_the_whole_package() -> No
     assert result.issues == [
         FolderIssue(FolderIssueCode.PACKAGE_INVALID, "App package Agent references are invalid", None)
     ]
+
+
+@pytest.mark.parametrize(
+    ("limits", "message"),
+    [
+        pytest.param(
+            FolderLimits(max_entries=1, max_bytes=1024 * 1024),
+            "the folder would have 2 files; the limit is 1",
+            id="files",
+        ),
+        pytest.param(FolderLimits(max_entries=100, max_bytes=10), "the limit is 10", id="bytes"),
+    ],
+)
+def test_export_refuses_a_folder_check_could_not_take_back(limits: FolderLimits, message: str) -> None:
+    with pytest.raises(FolderNotExportableError) as caught:
+        _service(_Exports(folder=_folder()), limits=limits).export_folder(_CONTEXT, _APP_ID)
+
+    [problem] = caught.value.problems
+    assert problem.path == APP_FILE
+    assert message in problem.message
+
+
+def test_values_packing_fills_in_are_no_change() -> None:
+    current = {**_folder(), "agents/helper/files/guide.txt": b"Returns within 30 days.\n"}
+    soul: dict[str, object] = {
+        "schema_version": 1,
+        "config_skills": [{"name": "research"}],
+        "config_files": [{"name": "guide.txt"}],
+    }
+    current[APP_FILE] = _app_yaml(soul=soul)
+    explicit: dict[str, object] = {
+        **soul,
+        "config_files": [{"name": "guide.txt", "file_kind": "upload_file", "mime_type": "text/plain"}],
+    }
+
+    result = _service(_Exports(folder=current)).check_folder(
+        _CONTEXT, _APP_ID, {**current, APP_FILE: _app_yaml(soul=explicit)}
+    )
+
+    assert result == FolderCheck(changes=[], issues=[])
+
+
+def test_check_runs_the_imports_resource_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("services.agent.package_resource.file_size_limit", lambda **_: 4)
+    current = {**_folder(), "agents/helper/files/guide.txt": b"Returns within 30 days.\n"}
+    current[APP_FILE] = _app_yaml(
+        soul={"schema_version": 1, "config_skills": [{"name": "research"}], "config_files": [{"name": "guide.txt"}]}
+    )
+
+    result = _service(_Exports(folder=_folder())).check_folder(_CONTEXT, _APP_ID, current)
+
+    assert [issue.code for issue in result.issues] == [FolderIssueCode.PACKAGE_INVALID]
+    assert "exceeds its file size limit" in result.issues[0].message
+
+
+def test_check_reports_changes_the_folder_may_not_make() -> None:
+    sent = {**_folder(), "agents/helper/workspace_skills/house-style/SKILL.md": _SKILL_MD}
+
+    result = _check(sent)
+
+    assert (
+        FolderIssue.of_problem(
+            FolderProblem(
+                "agents/helper/workspace_skills/house-style",
+                "shared skills are read only here; change them with import.skill",
+            )
+        )
+        in result.issues
+    )
+    assert not result.valid
