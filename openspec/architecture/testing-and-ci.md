@@ -134,6 +134,9 @@ succeed.
   count is asserted.
 - `fcd2f4eb18` fix(agent): keep replayed tool call IDs stable (#43796) — distinct IDs alone
   left repeated names sharing the last input and result. Replay tests must check each pairing.
+- `98d9b11f7b3` chore(agent-v2): sync changes (#38513) let a later thought update replace
+  resolved tool attachments with file IDs. `ed5da3d11a9` (#44274) then assumed those entries
+  were objects during rendering. Replay both event types in order to verify the attachment survives.
 - A Linux reproduction for #47434 showed that resolving an E2E subprocess on `exit` could
   discard its output before the pipes closed. The runner could then poll an empty container ID
   until the middleware readiness deadline. Exercise process exit and pipe closure separately.
