@@ -249,6 +249,39 @@ describe('http plugin', () => {
     ).rejects.toMatchObject({ code: 'server_error', message: 'HTTP 503' })
   })
 
+  // spec: cli-operation-output/http-failure-mapping
+  it.each([
+    [401, 'auth_expired'],
+    [429, 'rate_limited'],
+  ] as const)('keeps HTTP %i when the error body cannot be decoded', async (status, code) => {
+    const server = createServer((_req, res) => {
+      res.writeHead(status, { 'Content-Encoding': 'gzip' })
+      res.end('invalid gzip')
+    })
+    extraServers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const addr = server.address()
+    if (!addr || typeof addr === 'string') throw new Error('expected tcp address')
+    process.env.DIFY_SERVER = `http://127.0.0.1:${addr.port}`
+
+    const ctx = new Context()
+    try {
+      const client = await ctx.get(http)
+      await expect(
+        client.request(() => ({ method: 'GET', path: '/limited', auth: false })),
+      ).rejects.toMatchObject({
+        code,
+        message: `HTTP ${status}`,
+        httpStatus: status,
+        method: 'GET',
+        url: `${process.env.DIFY_SERVER}/limited`,
+        serverError: undefined,
+      })
+    } finally {
+      await flushDeferred(ctx)
+    }
+  })
+
   it('preserves basePath prefix for http(s) servers', async () => {
     const seenPaths: string[] = []
     const server = createServer((req, res) => {
