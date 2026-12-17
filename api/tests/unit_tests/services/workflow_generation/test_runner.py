@@ -7957,3 +7957,90 @@ def test_inserted_retrieval_template_uses_existing_localized_titles(
         {"variable": "knowledge_2", "value_selector": ["second", "result"]},
     ]
     assert "## Knowledge source 1" in template["data"]["template"]
+
+
+# Golden: what each step type declares as an output today, pinned before this rule moves into the
+# per-step-type contracts. Covers the branches the tests above do not reach directly.
+_START = {
+    "type": "start",
+    "variables": [
+        {"variable": "doc", "type": "file"},
+        {"variable": "docs", "type": "file-list"},
+        {"variable": "cfg", "type": "json_object"},
+        {"variable": "name", "type": "text-input"},
+    ],
+}
+_SIMPLE_CODE = {"type": "tool", "provider_type": "builtin", "provider_id": "code", "tool_name": "simple_code"}
+_CUSTOM_TOOL = {"type": "tool", "provider_type": "plugin", "provider_id": "acme/search/search", "tool_name": "find"}
+
+
+@pytest.mark.parametrize(
+    ("data", "var", "declared"),
+    [
+        pytest.param(_START, "name", True, id="start: declared scalar"),
+        pytest.param(_START, "missing", False, id="start: undeclared"),
+        pytest.param(_START, "name.first", False, id="start: dotted scalar"),
+        pytest.param(_START, "doc.url", True, id="start: dotted file"),
+        pytest.param(_START, "cfg.key", True, id="start: dotted json_object"),
+        pytest.param(_START, "docs.url", False, id="start: dotted file-list is not addressable"),
+        pytest.param({"type": "llm"}, "files", True, id="llm: files"),
+        pytest.param({"type": "llm"}, "usage", True, id="llm: usage"),
+        pytest.param({"type": "llm"}, "finish_reason", True, id="llm: finish_reason"),
+        pytest.param({"type": "llm"}, "reasoning_content", True, id="llm: reasoning_content"),
+        pytest.param({"type": "llm"}, "structured_output", False, id="llm: structured_output without schema"),
+        pytest.param({"type": "llm"}, "text.x", False, id="llm: dotted text"),
+        pytest.param({"type": "question-classifier"}, "class_id", True, id="classifier: class_id"),
+        pytest.param({"type": "question-classifier"}, "class_name", True, id="classifier: class_name"),
+        pytest.param({"type": "question-classifier"}, "usage", False, id="classifier: usage"),
+        pytest.param({"type": "document-extractor"}, "text", True, id="extractor: text"),
+        pytest.param({"type": "document-extractor"}, "files", False, id="extractor: files"),
+        pytest.param({"type": "variable-aggregator"}, "output", True, id="aggregator: output"),
+        pytest.param({"type": "variable-aggregator"}, "output.x", True, id="aggregator: dotted output"),
+        pytest.param({"type": "variable-assigner"}, "output", True, id="legacy aggregator: output"),
+        pytest.param({"type": "variable-aggregator"}, "result", False, id="aggregator: result"),
+        pytest.param(
+            {"type": "human-input", "inputs": [{"output_variable_name": "approved"}]},
+            "approved",
+            True,
+            id="human: input",
+        ),
+        pytest.param(
+            {"type": "human-input", "inputs": [{"output_variable_name": "approved"}]}, "other", False, id="human: other"
+        ),
+        pytest.param({"type": "human-input"}, "approved", False, id="human: no inputs"),
+        pytest.param({"type": "loop", "outputs": {"summary": {}}}, "summary", True, id="loop: declared output"),
+        pytest.param(
+            {"type": "loop", "loop_variables": [{"label": "tally"}]}, "tally", True, id="loop: variable label"
+        ),
+        pytest.param({"type": "loop"}, "output", True, id="loop: legacy output"),
+        pytest.param({"type": "loop"}, "loop_round", True, id="loop: loop_round"),
+        pytest.param({"type": "loop"}, "item", False, id="loop: no item"),
+        pytest.param({"type": "iteration"}, "item.name", True, id="iteration: dotted item"),
+        pytest.param(_SIMPLE_CODE, "text", True, id="simple_code: text"),
+        pytest.param(_SIMPLE_CODE, "text.x", False, id="simple_code: dotted text"),
+        pytest.param(_SIMPLE_CODE, "json.key", True, id="simple_code: dotted json"),
+        pytest.param(_SIMPLE_CODE, "result", False, id="simple_code: other root"),
+        pytest.param(_CUSTOM_TOOL, "anything", True, id="custom tool: no schema accepts any root"),
+        pytest.param(
+            {**_CUSTOM_TOOL, "output_schema": {"properties": {"links": {}}}},
+            "links",
+            True,
+            id="custom tool: schema root",
+        ),
+        pytest.param(
+            {**_CUSTOM_TOOL, "output_schema": {"properties": {"links": {}}}},
+            "other",
+            False,
+            id="custom tool: off schema",
+        ),
+        pytest.param(
+            {**_CUSTOM_TOOL, "output_schema": {"properties": {"links": {}}}}, "text", True, id="custom tool: envelope"
+        ),
+        pytest.param({"type": "if-else"}, "result", False, id="if-else: nothing"),
+        pytest.param({"type": "iteration-start"}, "item", False, id="iteration-start: nothing"),
+        pytest.param({"type": "end"}, "output", False, id="end: nothing"),
+        pytest.param({}, "text", False, id="no type: nothing"),
+    ],
+)
+def test_declares_variable_golden(data: dict[str, Any], var: str, declared: bool) -> None:
+    assert WorkflowGenerator._declares_variable({"data": data}, var) is declared
