@@ -33,6 +33,7 @@ from services.app.discovery_gateway import EnterpriseAppDiscoveryAccess
 from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
+from services.app.package_folder_service import AppPackageFolderService
 from services.app.query_service import AppDiscoveryService
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
@@ -53,6 +54,7 @@ class AppServices:
     imports: AppImportService
     exports: AppExportService
     dsl_imports: DslImportService
+    package_folders: AppPackageFolderService
     discovery: AppDiscoveryService
     console: ConsoleAppService
     enterprise: EnterpriseAppService
@@ -107,12 +109,14 @@ def build_app_services(
         recommended_packages=recommended_packages,
     )
     triggers = SQLAlchemyAppTriggerRepository(session_factory=database_client)
+    dsl_imports = DslImportService(store=DslImportRepository(session_factory=database_client))
     return AppServices(
         imports=AppImportService(accounts=SQLAlchemyAccountRepository(database_client), definitions=transfers),
         exports=AppExportService(
             apps=AppExportRepository(session_factory=database_client), serialize=AppDslService.serialize_export_data
         ),
-        dsl_imports=DslImportService(store=DslImportRepository(session_factory=database_client)),
+        dsl_imports=dsl_imports,
+        package_folders=AppPackageFolderService(packages=transfers, reader=AppPackageService(), graph=dsl_imports),
         discovery=AppDiscoveryService(
             apps=repository,
             workspaces=WorkspaceRepository(database_client),

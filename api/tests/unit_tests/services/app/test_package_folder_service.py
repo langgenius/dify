@@ -1,0 +1,229 @@
+import io
+import zipfile
+from dataclasses import dataclass, field
+
+import pytest
+import yaml
+
+from machinery.context import RequestContext
+from services.agent.roster_package_entities import RosterAgentPackageExport
+from services.app.console_service import ConsoleAppNotFoundError
+from services.app.package_folder import APP_FILE, ChangeKind, FolderChange, dump_yaml, package_of_folder
+from services.app.package_folder_service import (
+    AppPackageFolderService,
+    FolderCheck,
+    FolderIssue,
+    FolderIssueCode,
+)
+from services.app_package_service import AppPackageService
+from services.entities.app_entities import AppExportOptions
+from services.workflow.dsl_import import DslNotCheckableError
+from services.workflow.graph_check import GraphIssue, IssueCode, IssueSeverity
+
+_CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
+_APP_ID = "app-1"
+_SKILL_MD = b"---\nname: research\ndescription: Look things up\n---\nSearch first.\n"
+
+
+def _app_yaml(*, title: str = "Helper", soul: dict[str, object] | None = None) -> bytes:
+    return dump_yaml(
+        {
+            "app": {"mode": "workflow", "name": "Support", "icon": "robot", "icon_type": "emoji"},
+            "kind": "app",
+            "version": "0.7.0",
+            "workflow": {
+                "graph": {
+                    "nodes": [
+                        {
+                            "id": "step-1",
+                            "data": {
+                                "type": "agent",
+                                "version": "2",
+                                "agent_node_kind": "dify_agent",
+                                "title": title,
+                                "agent_binding": {"binding_type": "inline_agent", "package_ref": "helper"},
+                            },
+                        }
+                    ],
+                    "edges": [],
+                }
+            },
+            "agent_packages": {
+                "helper": {
+                    "metadata": {"name": "Helper"},
+                    "soul": soul or {"schema_version": 1, "config_skills": [{"name": "research"}], "config_files": []},
+                }
+            },
+        }
+    )
+
+
+def _folder(*, title: str = "Helper", soul: dict[str, object] | None = None) -> dict[str, bytes]:
+    return {APP_FILE: _app_yaml(title=title, soul=soul), "agents/helper/skills/research/SKILL.md": _SKILL_MD}
+
+
+@dataclass
+class _Exports:
+    """The app's package, built from ``folder``; ``missing`` answers as an app outside the workspace does."""
+
+    folder: dict[str, bytes]
+    missing: bool = False
+    options: list[AppExportOptions] = field(default_factory=list)
+
+    def export_app_package(
+        self, context: RequestContext, app_id: str, options: AppExportOptions
+    ) -> RosterAgentPackageExport:
+        assert (context, app_id) == (_CONTEXT, _APP_ID)
+        if self.missing:
+            raise ConsoleAppNotFoundError()
+        self.options.append(options)
+        package = package_of_folder(self.folder).package
+        return RosterAgentPackageExport(archive=io.BytesIO(package), filename="support.ifpkg", size=len(package))
+
+
+@dataclass
+class _GraphCheck:
+    """Answers with ``issues``, or refuses with ``unreadable``; records each DSL it was given."""
+
+    issues: list[GraphIssue] = field(default_factory=list)
+    unreadable: str | None = None
+    checked: list[str] = field(default_factory=list)
+
+    def check(self, context: RequestContext, yaml_content: str, app_id: str | None) -> list[GraphIssue]:
+        assert (context, app_id) == (_CONTEXT, _APP_ID)
+        self.checked.append(yaml_content)
+        if self.unreadable is not None:
+            raise DslNotCheckableError(self.unreadable)
+        return self.issues
+
+
+def _service(exports: _Exports, graph: _GraphCheck | None = None) -> AppPackageFolderService:
+    return AppPackageFolderService(packages=exports, reader=AppPackageService(), graph=graph or _GraphCheck())
+
+
+def _check(sent: dict[str, bytes], *, graph: _GraphCheck | None = None) -> FolderCheck:
+    return _service(_Exports(folder=_folder()), graph).check_folder(_CONTEXT, _APP_ID, sent)
+
+
+def test_export_gives_the_drafts_folder_zipped() -> None:
+    exports = _Exports(folder=_folder())
+
+    exported = _service(exports).export_folder(_CONTEXT, _APP_ID)
+
+    assert exported.filename == "support.zip"
+    with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+        assert sorted(archive.namelist()) == ["agents/helper/skills/research/SKILL.md", APP_FILE]
+        assert yaml.safe_load(archive.read(APP_FILE)) == yaml.safe_load(_app_yaml())
+
+
+def test_export_keeps_roster_links_and_leaves_called_workflows_as_references() -> None:
+    exports = _Exports(folder=_folder())
+
+    _service(exports).export_folder(_CONTEXT, _APP_ID)
+
+    assert exports.options == [
+        AppExportOptions(format="ifpkg", preserve_agent_bindings=True, bundle_workflow_tools=False)
+    ]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(lambda service: service.export_folder(_CONTEXT, _APP_ID), id="export"),
+        pytest.param(lambda service: service.check_folder(_CONTEXT, _APP_ID, _folder()), id="check"),
+    ],
+)
+def test_an_app_outside_the_workspace_is_not_found(call: object) -> None:
+    service = _service(_Exports(folder=_folder(), missing=True))
+    assert callable(call)
+
+    with pytest.raises(ConsoleAppNotFoundError):
+        call(service)
+
+
+def test_checking_the_folder_as_exported_finds_nothing_to_save() -> None:
+    graph = _GraphCheck()
+
+    result = _check(_folder(), graph=graph)
+
+    assert result == FolderCheck(changes=[], issues=[])
+    assert result.valid
+    assert graph.checked == [_app_yaml().decode()]
+
+
+def test_check_lists_what_saving_would_change() -> None:
+    sent = _folder(title="Refund helper")
+    sent["agents/helper/skills/research/scripts/run.py"] = b"print('search')\n"
+
+    result = _check(sent)
+
+    assert result.changes == [
+        FolderChange(ChangeKind.CHANGED, "step Refund helper"),
+        FolderChange(ChangeKind.ADDED, "agents/helper/skills/research/scripts/run.py"),
+    ]
+    assert result.valid
+
+
+def test_check_reports_graph_issues_against_app_yaml() -> None:
+    warning = GraphIssue(IssueCode.RESOURCE_UNAVAILABLE, "No account is connected", node_id="step-1", loc=("data",))
+
+    result = _check(_folder(), graph=_GraphCheck(issues=[warning]))
+
+    assert result.issues == [
+        FolderIssue(IssueCode.RESOURCE_UNAVAILABLE, "No account is connected", APP_FILE, "step-1", ("data",))
+    ]
+    assert [issue.severity for issue in result.issues] == [IssueSeverity.WARNING]
+    assert result.valid
+
+
+def test_check_reports_folder_problems_and_still_checks_the_graph() -> None:
+    sent = _folder()
+    sent["notes.md"] = b"todo"
+    graph = _GraphCheck()
+
+    result = _check(sent, graph=graph)
+
+    assert result.issues == [FolderIssue(FolderIssueCode.FOLDER_INVALID, "is not part of an App folder", "notes.md")]
+    assert result.changes == [FolderChange(ChangeKind.ADDED, "notes.md")]
+    assert not result.valid
+    assert len(graph.checked) == 1
+
+
+def test_an_unreadable_app_yaml_is_the_only_issue() -> None:
+    graph = _GraphCheck()
+
+    result = _check({**_folder(), APP_FILE: b"app: ["}, graph=graph)
+
+    assert [(issue.code, issue.path) for issue in result.issues] == [(FolderIssueCode.FOLDER_INVALID, APP_FILE)]
+    assert result.changes == []
+    assert graph.checked == []
+
+
+def test_a_dsl_the_graph_check_cannot_read_is_an_error_on_app_yaml() -> None:
+    result = _check(_folder(), graph=_GraphCheck(unreadable="Only workflow or advanced-chat DSLs can be checked"))
+
+    assert result.issues == [
+        FolderIssue(FolderIssueCode.APP_UNREADABLE, "Only workflow or advanced-chat DSLs can be checked", APP_FILE)
+    ]
+    assert not result.valid
+
+
+def test_a_broken_skill_is_reported_at_its_folder() -> None:
+    sent = {**_folder(), "agents/helper/skills/research/SKILL.md": b"no frontmatter here\n"}
+
+    result = _check(sent)
+
+    assert [(issue.code, issue.path) for issue in result.issues] == [
+        (FolderIssueCode.SKILL_INVALID, "agents/helper/skills/research")
+    ]
+    assert not result.valid
+
+
+def test_a_package_the_reader_refuses_is_one_error_for_the_whole_package() -> None:
+    sent = _folder(soul={"schema_version": 2, "config_skills": [{"name": "research"}], "config_files": []})
+
+    result = _check(sent)
+
+    assert result.issues == [
+        FolderIssue(FolderIssueCode.PACKAGE_INVALID, "App package Agent references are invalid", None)
+    ]
