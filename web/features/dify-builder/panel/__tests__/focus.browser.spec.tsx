@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { DifyBuilderRuntime } from '../../state'
 import type { SessionView } from '../../types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -19,7 +20,12 @@ import { difyBuilderRuntimeAtom } from '../../state'
 vi.mock('../../conversation', () => ({ DifyBuilderConversation: () => null }))
 // boundary: the disabled composer has its own owner tests; a native textarea keeps the focus order real.
 vi.mock('../../composer', () => ({
-  default: () => <textarea aria-label="Message" disabled />,
+  default: ({ children }: { children: ReactNode }) => (
+    <>
+      {children}
+      <textarea aria-label="Message" disabled />
+    </>
+  ),
 }))
 // boundary: the panel's close action writes to the workflow app store, which needs the full canvas host.
 vi.mock('@/app/components/workflow-app/store/workflow', () => ({

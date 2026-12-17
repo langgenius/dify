@@ -57,10 +57,16 @@ has already changed under the remaining steps, and the action cannot be retried 
 - `aeb882288dd` fix(knowledge-fs): close the MCP scope bypass and address review findings — "A
   keep-one merge is one request …, applied to every finding or none, instead of a sequence of
   requests with a cache refresh after each."
+- `eab9a8b4515` feat(builder): introduce Dify App Builder (#47022) — a failed start could
+  restore an opening prompt that session creation had already saved. The composer checks
+  whether this submission created a session so an older session ID cannot hide an unsent draft.
 - `web/docs/toasts.md` › Errors ("For multi-request actions, let the business flow choose one
   message for the overall result") — the fallback when one request is not possible.
 
-**Test case.** `web/features/new-rag/tidy/__tests__/review.spec.ts` › "sends a merge as one
+**Test case.** `web/features/dify-builder/session/__tests__/use-session-controller.spec.tsx` ›
+"does not offer the saved opening prompt again when $endpoint fails with $code",
+"keeps an unsent prompt when draft sync fails after a failed session restore".
+`web/features/new-rag/tidy/__tests__/review.spec.ts` › "sends a merge as one
 request so it applies to every finding or none", "starts another request once one is full".
 
 ### DIFY-WEB-03 — Never offer a whole-group action computed from part of a paginated list
@@ -163,6 +169,9 @@ response.
 **Evidence.**
 
 - `web/service/console/README.md` › Policy ownership, Cache updates after writes.
+- `eab9a8b4515` feat(builder): introduce Dify App Builder (#47022) — the model picker kept
+  stale choices when the worker rejected a model after the request succeeded. HTTP and stream
+  errors now share the same model availability check and query keys.
 - `6b6bb591dbc` refactor(web): move shared mutation invalidation into cache policies (#47144);
   `1843f6dfa8e` refactor(web): split console cache policies by domain and centralize read
   freshness (#47145).
@@ -173,7 +182,9 @@ response.
   (#47503).
 - `482cdf5f65d`, `9eb9cefc48b`, `271dbaf8195` — "leave … refreshes to the invalidation fallback".
 
-**Test case.** `web/service/console/__tests__/mutation-coverage.spec.ts` (fails for a write no
+**Test case.** `web/features/dify-builder/session/__tests__/use-session-controller.spec.tsx` ›
+"refreshes workspace models only for streamed admission failures: $code".
+`web/service/console/__tests__/mutation-coverage.spec.ts` (fails for a write no
 policy, declaration or opt-out covers);
 `web/service/console/__tests__/first-load-invalidation.spec.ts`; lint rules
 `dify/no-mutation-policy-bypass` and `dify/prefer-invalidate-query-keys`
@@ -198,7 +209,8 @@ text replaces the server's reason (quota, name conflict, model not ready).
 
 **Evidence.**
 
-- `web/docs/toasts.md`.
+- `web/docs/toasts.md`, including the shared inline error area above App Builder controls
+  in `web/features/dify-builder/panel/footer.tsx` and `web/features/dify-builder/composer/index.tsx`.
 - `c3221f578a4` fix(web): keep error feedback at business boundaries (#45151).
 - `a5d95213de6` refactor(web): report request errors from the query cache instead of the fetch
   layer (#47220); `38dc09c73d8` refactor(web): remove the silent request option (#47228);
@@ -210,7 +222,9 @@ text replaces the server's reason (quota, name conflict, model not ready).
 - `d4b93ecb3db` fix(web): show the server's message in workflow and app error handlers (#47242);
   `188802b10dc` fix(web): show why a chat answer failed and keep its conversation (#47592).
 
-**Test case.** `web/features/new-rag/tidy/__tests__/page.spec.tsx` › "leaves a failure of a
+**Test case.** `web/features/dify-builder/model/__tests__/selector.browser.spec.tsx` › "keeps the
+model error and recovery actions above plan approval".
+`web/features/new-rag/tidy/__tests__/page.spec.tsx` › "leaves a failure of a
 cancelled confirmation in the dialog, not on the page";
 `web/features/new-rag/settings/__tests__/save-error.spec.ts`;
 `web/features/agent-v2/agent-editor/__tests__/use-agent-configure-build-draft.spec.tsx` › "stays

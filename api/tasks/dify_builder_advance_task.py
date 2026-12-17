@@ -28,12 +28,13 @@ from core.dify_builder.contract import (
     WorkflowEventData,
     post_canvas_action_id,
 )
-from core.dify_builder.errors import ConflictError
+from core.dify_builder.errors import ConflictError, ModelUnavailableError
 from core.dify_builder.models import CONFIRMED_TOOL_ACTION, Action, Actor, Session, Turn
 from core.dify_builder.state import PcState, is_terminal
 from extensions.ext_database import db
 from libs.datetime_utils import naive_utc_now
 from runtime_contracts.builder.copy_ids import BuilderCopyId
+from runtime_contracts.builder.model_errors import MODEL_FAILURES
 from runtime_contracts.builder.presentation import copy_text
 from services.dify_builder import progress_bus, progress_snapshot, session_lock
 from services.dify_builder.action_policy import requires_app_revision
@@ -353,11 +354,16 @@ def advance_session(session_id: str, action_dict: dict, actor_dict: dict, token:
         runner.advance(session_id, Turn(action=action, actor=actor))
         action.execution_generation = fence.generation
         completed = (repo, dify, actor)
-    except CognitionPolicyDeniedError as error:
+    except (CognitionPolicyDeniedError, ModelUnavailableError) as error:
+        reason = error.reason if isinstance(error, CognitionPolicyDeniedError) else "model_unavailable"
+        failure = MODEL_FAILURES.get(reason)
         terminal_error = {
             "kind": "error",
-            "error": "model_unavailable",
-            "reason_code": error.reason,
+            **(
+                {"code": failure.code, "message": failure.message}
+                if failure is not None
+                else {"error": "model_unavailable", "reason_code": reason}
+            ),
             "recoverable": True,
             "session_id": session_id,
             "command_id": action.command_id if action is not None else action_dict.get("command_id"),

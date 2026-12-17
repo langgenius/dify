@@ -35,6 +35,7 @@ from core.dify_builder.contract import (
 from core.dify_builder.models import TaskSummary
 from fields.base import ResponseModel
 from fields.workflow_stream_fields import WorkflowStreamPayload
+from runtime_contracts.builder.model_errors import BuilderModelErrorCode
 from runtime_contracts.builder.presentation import BuilderText
 from runtime_contracts.builder.string_enum import BuilderStringEnum
 
@@ -668,7 +669,8 @@ class DifyBuilderSessionStateEventResponse(ResponseModel):
 class DifyBuilderErrorEventData(ResponseModel):
     session_id: str | None = None
     command_id: str | None = None
-    code: str | None = None
+    # The stream also carries non-model codes such as timeouts and execution policy failures.
+    code: BuilderModelErrorCode | str | None = None
     message: str
     reason_code: ReasonCode | None = None
     recoverable: bool | None = None

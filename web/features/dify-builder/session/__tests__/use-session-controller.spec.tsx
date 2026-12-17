@@ -1,24 +1,31 @@
 import type { ConversationItem } from '../../types'
 import { act, waitFor } from '@testing-library/react'
-import { consoleQuery } from '@/service/console'
+import { createDifyBuilderRuntime } from '@/test/fixtures/dify-builder'
 import {
-  builderDefaultModel,
+  builderDefaultModelQueryKey,
   builderModel,
   builderModelListQueryKey,
   createBuilderQueryClient,
 } from '../../__tests__/model-fixtures'
 import {
+  difyBuilderCanRetryPromptAtom,
+  difyBuilderDraftAtom,
+  difyBuilderErrorAtom,
+  difyBuilderRuntimeAtom,
+  difyBuilderSendDraftAtom,
+} from '../../state'
+import {
   difyBuilderActiveSessionIdAtom,
   difyBuilderConversationAtom,
   difyBuilderConversationHasMoreAtom,
   difyBuilderSessionBusyAtom,
-  difyBuilderSessionErrorCodeAtom,
   difyBuilderSessionLastErrorAtom,
   difyBuilderSessionViewAtom,
 } from '../state'
 import {
   commandStartedEvent,
   conversationPage,
+  createControlledEventStream,
   createSessionView,
   renderSessionHook,
   stateEvent,
@@ -87,7 +94,7 @@ describe('useDifyBuilderSessionController lifecycle', () => {
     clientMocks.create.mockRejectedValueOnce({
       data: {
         status: 400,
-        body: { code: 'model_unavailable', message: 'Provider changed', recoverable: true },
+        body: { status: 400, code: 'builder_model_unavailable', message: 'Provider changed' },
       },
     })
     const queryClient = createBuilderQueryClient()
@@ -99,17 +106,13 @@ describe('useDifyBuilderSessionController lifecycle', () => {
       ).toBe(false)
     })
 
-    expect(store.get(difyBuilderSessionErrorCodeAtom)).toBe('model_unavailable')
+    expect(store.get(difyBuilderSessionLastErrorAtom)).toEqual({
+      code: 'builder_model_unavailable',
+    })
     expect(store.get(difyBuilderSessionBusyAtom)).toBe(false)
     expect(store.get(difyBuilderSessionViewAtom)).toBeNull()
     expect(store.get(difyBuilderActiveSessionIdAtom)).toBeNull()
-    expect(
-      queryClient.getQueryState(
-        consoleQuery.workspaces.current.defaultModel.get.queryKey({
-          input: { query: { model_type: builderDefaultModel.model_type } },
-        }),
-      )?.isInvalidated,
-    ).toBe(true)
+    expect(queryClient.getQueryState(builderDefaultModelQueryKey)?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(builderModelListQueryKey)?.isInvalidated).toBe(true)
     expect(clientMocks.get).not.toHaveBeenCalled()
     expect(clientMocks.create).toHaveBeenCalledOnce()
@@ -123,10 +126,174 @@ describe('useDifyBuilderSessionController lifecycle', () => {
         await result.current.startBuild('app-1', 'Build an expense assistant', builderModel),
       ).toBe(true)
     })
-    expect(store.get(difyBuilderSessionErrorCodeAtom)).toBeNull()
+    expect(store.get(difyBuilderSessionLastErrorAtom)).toBe('')
     expect(store.get(difyBuilderSessionViewAtom)?.session_id).toBe('session-1')
     expect(clientMocks.create).toHaveBeenCalledTimes(2)
   })
+
+  it.each([
+    { code: 'builder_model_availability_unknown', canRetry: true },
+    { code: 'builder_model_not_allowed', canRetry: false },
+  ])(
+    'restores the opening prompt and selects recovery by code for $code',
+    async ({ code, canRetry }) => {
+      const prompt = 'Build a support workflow'
+      clientMocks.create.mockRejectedValueOnce({
+        data: { status: 400, code, message: 'Model request failed.' },
+      })
+      const queryClient = createBuilderQueryClient()
+      const { result, store } = renderSessionHook(undefined, undefined, { queryClient })
+      store.set(difyBuilderRuntimeAtom, createDifyBuilderRuntime({ session: result.current }))
+      store.set(difyBuilderDraftAtom, prompt)
+      await act(async () => {
+        expect(await store.set(difyBuilderSendDraftAtom, builderModel)).toBe(false)
+      })
+      expect(store.get(difyBuilderDraftAtom)).toBe(prompt)
+      expect(store.get(difyBuilderCanRetryPromptAtom)).toBe(canRetry)
+      expect(queryClient.getQueryState(builderModelListQueryKey)?.isInvalidated).toBe(true)
+      expect(clientMocks.create).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('keeps an unsent prompt when draft sync fails after a failed session restore', async () => {
+    const prepare = (saveDraft: boolean) =>
+      saveDraft ? Promise.reject(new Error('Draft sync failed')) : Promise.resolve()
+    clientMocks.stream.mockRejectedValueOnce({ status: 403 })
+    const { result, store } = renderSessionHook(prepare, undefined, { scripted: false })
+    store.set(difyBuilderRuntimeAtom, createDifyBuilderRuntime({ session: result.current }))
+
+    await act(async () => {
+      expect(await result.current.restore('previous-session')).toBe(false)
+    })
+    expect(store.get(difyBuilderActiveSessionIdAtom)).toBe('previous-session')
+    expect(store.get(difyBuilderSessionViewAtom)).toBeNull()
+
+    store.set(difyBuilderDraftAtom, 'Build a new workflow')
+    await act(async () => {
+      expect(await store.set(difyBuilderSendDraftAtom, builderModel)).toBe(false)
+    })
+
+    expect(clientMocks.create).not.toHaveBeenCalled()
+    expect(store.get(difyBuilderSessionLastErrorAtom)).toBe('Draft sync failed')
+    expect(store.get(difyBuilderDraftAtom)).toBe('Build a new workflow')
+  })
+
+  it.each([
+    { endpoint: 'stream', status: 403, code: 'forbidden' },
+    { endpoint: 'action', status: 409, code: 'conflict' },
+    { endpoint: 'action', status: 400, code: 'builder_model_availability_unknown' },
+  ] as const)(
+    'does not offer the saved opening prompt again when $endpoint fails with $code',
+    async ({ endpoint, status, code }) => {
+      const view = createSessionView({
+        run_status: 'waiting_input',
+        canvas_read_only: false,
+        last_command_id: '',
+      })
+      const stream = createControlledEventStream()
+      stream.push({ event: 'session_ready', data: view })
+      clientMocks.create.mockResolvedValueOnce({ session: view, requires_start: true })
+      clientMocks.stream.mockResolvedValue(stream.iterable)
+      clientMocks[endpoint].mockRejectedValueOnce({ data: { status, code } })
+      clientMocks.get.mockRejectedValue(new Error('Snapshot unavailable'))
+      const { result, store } = renderSessionHook(undefined, undefined, { scripted: false })
+      store.set(difyBuilderRuntimeAtom, createDifyBuilderRuntime({ session: result.current }))
+      store.set(difyBuilderDraftAtom, 'Build a support workflow')
+
+      await act(async () => {
+        expect(await store.set(difyBuilderSendDraftAtom, builderModel)).toBe(false)
+      })
+
+      expect(clientMocks[endpoint]).toHaveBeenCalledOnce()
+      expect(store.get(difyBuilderActiveSessionIdAtom)).toBe(view.session_id)
+      expect(store.get(difyBuilderDraftAtom)).toBe('')
+      expect(store.get(difyBuilderCanRetryPromptAtom)).toBe(false)
+    },
+  )
+
+  it.each([
+    { code: 'builder_model_unavailable', refresh: true },
+    { code: 'builder_model_not_allowed', refresh: true },
+    { code: 'builder_model_availability_unknown', refresh: true },
+    { code: 'builder_model_invocation_failed', refresh: false },
+  ])(
+    'refreshes workspace models only for streamed admission failures: $code',
+    async ({ code, refresh }) => {
+      const view = createSessionView({ run_status: 'waiting_input' })
+      clientMocks.get.mockResolvedValue(view)
+      clientMocks.create.mockResolvedValueOnce(
+        streamOf(commandStartedEvent(view), {
+          event: 'error',
+          data: {
+            session_id: view.session_id,
+            command_id: 'command-1',
+            code,
+            message: 'Model error',
+          },
+        }),
+      )
+      const queryClient = createBuilderQueryClient()
+      const { result, store } = renderSessionHook(undefined, undefined, { queryClient })
+
+      await act(async () => {
+        expect(await result.current.startBuild('app-1', 'Build a workflow', builderModel)).toBe(
+          false,
+        )
+      })
+
+      expect(store.get(difyBuilderSessionLastErrorAtom)).toMatchObject({ code })
+      expect(queryClient.getQueryState(builderDefaultModelQueryKey)?.isInvalidated).toBe(refresh)
+      expect(queryClient.getQueryState(builderModelListQueryKey)?.isInvalidated).toBe(refresh)
+    },
+  )
+
+  it.each([false, true])(
+    'preserves a streamed model failure and only offers to resend an uncommitted turn (committed=%s)',
+    async (committed) => {
+      const waiting = createSessionView({ run_status: 'waiting_input', canvas_read_only: false })
+      const prompt = 'Build a support workflow'
+      clientMocks.get.mockResolvedValue(waiting)
+      clientMocks.message.mockImplementationOnce(({ body }) => {
+        if (committed) {
+          clientMocks.get.mockResolvedValue({ ...waiting, version: 2, conversation_last_seq: 0 })
+          clientMocks.conversation.mockResolvedValue(
+            conversationPage([
+              {
+                kind: 'user',
+                seq: 0,
+                at_version: 2,
+                payload: { text: prompt, turn_id: body.client_turn_id },
+              },
+            ]),
+          )
+        }
+        return streamOf(commandStartedEvent(waiting), {
+          event: 'error',
+          data: {
+            session_id: waiting.session_id,
+            command_id: 'command-1',
+            message: 'Builder model invocation failed.',
+            code: 'builder_model_invocation_failed',
+            recoverable: true,
+          },
+        })
+      })
+      const { result, store } = renderSessionHook()
+      store.set(difyBuilderRuntimeAtom, createDifyBuilderRuntime({ session: result.current }))
+      store.set(difyBuilderDraftAtom, prompt)
+      await act(async () => {
+        expect(await result.current.restore(waiting.session_id)).toBe(true)
+        expect(await store.set(difyBuilderSendDraftAtom, builderModel)).toBe(false)
+      })
+      expect(store.get(difyBuilderSessionLastErrorAtom)).toMatchObject({
+        code: 'builder_model_invocation_failed',
+      })
+      expect(store.get(difyBuilderErrorAtom)).toBe('')
+      expect(store.get(difyBuilderDraftAtom)).toBe(committed ? '' : prompt)
+      expect(store.get(difyBuilderCanRetryPromptAtom)).toBe(!committed)
+      expect(clientMocks.message).toHaveBeenCalledOnce()
+    },
+  )
 
   it('accepts a terminal error when GET confirms the same command durably advanced', async () => {
     const waiting = createSessionView({

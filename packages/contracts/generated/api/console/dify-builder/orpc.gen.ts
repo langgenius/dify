@@ -3,6 +3,11 @@
 import { eventIterator, oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
+  zBuilderModelAvailabilityUnknownError,
+  zBuilderModelNotAllowedError,
+  zBuilderModelUnavailableError,
+} from './zod.gen.ts'
+import {
   zGetDifyBuilderKnowledgeBasesQuery,
   zGetDifyBuilderKnowledgeBasesResponse,
   zGetDifyBuilderSessionsBySessionIdConversationPath,
@@ -109,6 +114,14 @@ export const post3 = oc
     }),
   )
   .output(zPostDifyBuilderSessionsBySessionIdActionsResponse)
+  .errors({
+    builder_model_availability_unknown: {
+      status: 400,
+      data: zBuilderModelAvailabilityUnknownError,
+    },
+    builder_model_not_allowed: { status: 400, data: zBuilderModelNotAllowedError },
+    builder_model_unavailable: { status: 400, data: zBuilderModelUnavailableError },
+  })
 
 export const actions = {
   post: post3,
@@ -185,6 +198,14 @@ export const post5 = oc
     }),
   )
   .output(zPostDifyBuilderSessionsBySessionIdFixIntentsResponse)
+  .errors({
+    builder_model_availability_unknown: {
+      status: 400,
+      data: zBuilderModelAvailabilityUnknownError,
+    },
+    builder_model_not_allowed: { status: 400, data: zBuilderModelNotAllowedError },
+    builder_model_unavailable: { status: 400, data: zBuilderModelUnavailableError },
+  })
 
 export const fixIntents = {
   get: get3,
@@ -206,6 +227,14 @@ export const post6 = oc
     }),
   )
   .output(zPostDifyBuilderSessionsBySessionIdMessagesResponse)
+  .errors({
+    builder_model_availability_unknown: {
+      status: 400,
+      data: zBuilderModelAvailabilityUnknownError,
+    },
+    builder_model_not_allowed: { status: 400, data: zBuilderModelNotAllowedError },
+    builder_model_unavailable: { status: 400, data: zBuilderModelUnavailableError },
+  })
 
 export const messages = {
   post: post6,
@@ -300,6 +329,14 @@ export const post9 = oc
   })
   .input(z.object({ body: zPostDifyBuilderSessionsBody }))
   .output(zPostDifyBuilderSessionsResponse)
+  .errors({
+    builder_model_availability_unknown: {
+      status: 400,
+      data: zBuilderModelAvailabilityUnknownError,
+    },
+    builder_model_not_allowed: { status: 400, data: zBuilderModelNotAllowedError },
+    builder_model_unavailable: { status: 400, data: zBuilderModelUnavailableError },
+  })
 
 export const sessions = {
   post: post9,

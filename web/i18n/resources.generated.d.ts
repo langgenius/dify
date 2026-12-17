@@ -4168,7 +4168,6 @@ export default interface Resources {
     modelLoading: 'Loading models…'
     modelNoneConfigured: 'Configure a default system model to run applications'
     modelRequired: 'Please pick a model before generating.'
-    modelUnavailable: 'This model is unavailable. Choose another model or update its configuration, then try again.'
     panelTitle: 'App Builder'
     'plan.input': 'Input'
     'plan.output': 'Output'
@@ -4182,6 +4181,7 @@ export default interface Resources {
     resourceReady: 'Configured · runtime unverified'
     runTest: 'Run the test'
     running: 'Running'
+    switchModel: 'Switch model'
     'taskControl.abandon': 'Exit task'
     'taskControl.conflict': 'Task state changed. Review the latest state and try again.'
     'taskControl.paused': 'Paused. Edit the canvas, then resume the task.'
@@ -6626,6 +6626,10 @@ export default interface Resources {
     'code.billing_operation_failed': "The request couldn't be completed. Try again, and contact support if the problem persists."
     'code.billing_request_in_progress': 'A previous request is still being processed. Try again shortly.'
     'code.billing_unavailable': 'This operation is temporarily unavailable. Try again later.'
+    'code.builder_model_availability_unknown': "Couldn't check whether the model is available. Try again later."
+    'code.builder_model_invocation_failed': "Builder couldn't call the model. Try again."
+    'code.builder_model_not_allowed': "This workspace doesn't allow this model. Choose another model."
+    'code.builder_model_unavailable': 'This model is unavailable. Choose another model or update its configuration, then try again.'
     'code.cannot_transfer_owner_to_self': "You can't transfer ownership to yourself."
     'code.compliance_document_not_found': 'The compliance document was not found.'
     'code.compliance_download_forbidden': "Your current plan doesn't allow downloading this compliance document."

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { pendingBuilderPromptAtom } from '../creation/pending-prompt'
 import { useDifyBuilderModel } from '../model/use-model'
 import { requestErrorMessage } from '../session/errors'
+import { difyBuilderActiveSessionIdAtom } from '../session/state'
 import {
   difyBuilderDraftAtom,
   difyBuilderLocalErrorAtom,
@@ -32,23 +33,16 @@ export function DifyBuilderCreationStart({ appId, ready }: { appId?: string; rea
 
       // Claim the handoff synchronously so reopening or remounting cannot send it twice.
       store.set(pendingBuilderPromptAtom, null)
-      const restorePrompt = () => {
-        if (!store.get(difyBuilderDraftAtom)) store.set(difyBuilderDraftAtom, handoff.prompt)
-      }
-      if (!model || store.get(difyBuilderDraftAtom)) {
-        restorePrompt()
-        return
-      }
-      void store
-        .set(difyBuilderSendDraftAtom, model, { attachments: [], text: handoff.prompt })
-        .then((started) => {
-          if (!started) restorePrompt()
-        })
-        .catch(async (error: unknown) => {
-          restorePrompt()
-          const reason = await requestErrorMessage(error, '')
-          store.set(difyBuilderLocalErrorAtom, t(($) => $.creationStartFailed, { reason }).trim())
-        })
+      if (store.get(difyBuilderDraftAtom)) return
+      store.set(difyBuilderDraftAtom, handoff.prompt)
+      if (!model) return
+
+      void store.set(difyBuilderSendDraftAtom, model).catch(async (error: unknown) => {
+        if (!store.get(difyBuilderActiveSessionIdAtom) && !store.get(difyBuilderDraftAtom))
+          store.set(difyBuilderDraftAtom, handoff.prompt)
+        const reason = await requestErrorMessage(error, '')
+        store.set(difyBuilderLocalErrorAtom, t(($) => $.creationStartFailed, { reason }).trim())
+      })
     })
     return () => {
       cancelled = true

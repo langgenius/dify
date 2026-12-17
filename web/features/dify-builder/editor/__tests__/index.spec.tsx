@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { StrictMode, useState } from 'react'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { DifyBuilderProvider } from '..'
 import { builderModel, createBuilderQueryClient } from '../../__tests__/model-fixtures'
 import { pendingBuilderPromptAtom } from '../../creation/pending-prompt'
@@ -338,6 +339,23 @@ describe('DifyBuilderProvider', () => {
     await user.click(screen.getByRole('button', { name: 'Toggle editor' }))
     await user.click(screen.getByRole('button', { name: 'Toggle editor' }))
     expect(mocks.startBuild).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the Studio prompt out of the draft if the new session fails to start after creation', async () => {
+    const user = userEvent.setup()
+    const start = createDeferred<boolean>()
+    mocks.startBuild.mockReturnValueOnce(start.promise)
+    renderWithConsoleQuery(<CreationHandoff />, {
+      queryClient: createBuilderQueryClient(),
+      features: { dify_builder_enabled: true },
+    })
+    await user.click(screen.getByRole('button', { name: 'Arrive from Studio' }))
+    await user.click(screen.getByRole('button', { name: 'Finish loading draft' }))
+    await waitFor(() => expect(mocks.startBuild).toHaveBeenCalledOnce())
+    await user.click(screen.getByRole('button', { name: 'Stream update' }))
+    await act(async () => start.resolve(false))
+
+    expect(screen.getByRole('textbox', { name: 'Builder draft' })).toHaveValue('')
   })
 
   it('isolates saved session ids between collaborators on the same app', async () => {

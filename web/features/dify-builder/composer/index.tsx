@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { FileUpload } from '@/app/components/base/features/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -19,7 +20,7 @@ import { DifyBuilderModelStatus } from '../model/status'
 import { useDifyBuilderModel } from '../model/use-model'
 import {
   difyBuilderMaterialControlAtom,
-  difyBuilderSessionErrorCodeAtom,
+  difyBuilderModelErrorAtom,
   difyBuilderSessionViewAtom,
   difyBuilderTaskControlAtom,
 } from '../session/state'
@@ -32,6 +33,7 @@ import {
   difyBuilderControlTaskAtom,
   difyBuilderDraftAtom,
   difyBuilderInteractionBusyAtom,
+  difyBuilderModelReadonlyAtom,
   difyBuilderRunActiveAtom,
   difyBuilderRuntimeAtom,
   difyBuilderSendDraftAtom,
@@ -42,6 +44,7 @@ import { DifyBuilderAttachmentScope } from './attachment-scope'
 const COMPOSITION_END_DELAY = 50
 
 type ComposerProps = {
+  children?: ReactNode
   attachmentsOnly?: boolean
   hideStop?: boolean
 }
@@ -207,6 +210,7 @@ const DraftFileList = ({
 }
 
 const DifyBuilderComposerContent = ({
+  children,
   attachmentsOnly = false,
   hideStop = false,
 }: ComposerProps) => {
@@ -218,8 +222,8 @@ const DifyBuilderComposerContent = ({
   const view = useAtomValue(difyBuilderSessionViewAtom)
   const files = view?.conversation_cleared ? [] : uploadFiles
   const canAddMaterial = useAtomValue(difyBuilderCanAddMaterialAtom)
-  const showAttachments = !attachmentsOnly || canAddMaterial || files.length > 0
   const showAction = !attachmentsOnly || files.length > 0
+  const showComposer = showAction || canAddMaterial
   const material = useAtomValue(difyBuilderMaterialControlAtom)
   const runtime = useAtomValue(difyBuilderRuntimeAtom)
   const fileConfig = useMemo<FileUpload>(
@@ -251,9 +255,12 @@ const DifyBuilderComposerContent = ({
   const modelState = useDifyBuilderModel()
   const { model } = modelState
   const hasModel = model !== null
-  const rejected = useAtomValue(difyBuilderSessionErrorCodeAtom) === 'model_unavailable'
+  const modelError = useAtomValue(difyBuilderModelErrorAtom)
+  const modelReadonly = useAtomValue(difyBuilderModelReadonlyAtom)
+  const canSwitch = modelError && !modelReadonly && modelState.hasAvailableModels
   const statusId = useId()
-  const showStatus = showAttachments && (!hasModel || rejected)
+  const formId = useId()
+  const showStatus = !!modelError || (showComposer && !hasModel)
   const control = useAtomValue(difyBuilderTaskControlAtom)
   const operation = useAtomValue(difyBuilderTaskControlOperationAtom)
   const runActive = useAtomValue(difyBuilderRunActiveAtom)
@@ -293,11 +300,14 @@ const DifyBuilderComposerContent = ({
       .filter(Boolean)
       .join(' ') || undefined
 
-  if (!showAttachments && !showAction) return null
-
-  return (
+  const selector = (
+    <DifyBuilderModelSelector
+      {...modelState}
+      switchLabel={canSwitch ? t(($) => $.switchModel) : undefined}
+    />
+  )
+  const composer = showComposer && (
     <>
-      {showStatus && <DifyBuilderModelStatus {...modelState} id={statusId} rejected={rejected} />}
       {controlStatus && (
         <p id={controlStatusId} aria-live="polite" className="sr-only">
           {controlStatus}
@@ -313,11 +323,10 @@ const DifyBuilderComposerContent = ({
         </p>
       )}
       <form
+        id={formId}
         aria-label={t(($) => $.messagePlaceholder, { ns: 'difyBuilder' })}
         className={cn(
-          'mx-4',
-          showAttachments &&
-            'overflow-hidden rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur shadow-lg backdrop-blur-[5px] focus-within:border-components-input-border-active-prompt-1',
+          'mx-4 overflow-hidden rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur shadow-lg backdrop-blur-[5px] focus-within:border-components-input-border-active-prompt-1',
           attachmentsOnly && 'mt-2',
         )}
         onSubmit={(event) => {
@@ -347,7 +356,7 @@ const DifyBuilderComposerContent = ({
           })
         }}
       >
-        <div className={cn('flex flex-col items-end justify-end', showAttachments && 'p-1.5')}>
+        <div className="flex flex-col items-end justify-end p-1.5">
           {!!files.length && (
             <div className="max-h-36 w-full overflow-y-auto p-1">
               <DraftFileList files={files} fileConfig={fileConfig} editable={!material} />
@@ -361,15 +370,13 @@ const DifyBuilderComposerContent = ({
           )}
           <div className="flex h-8 w-full shrink-0 items-center justify-between gap-2 ps-1">
             <div className="flex min-w-0 items-center">
-              {!attachmentsOnly && <DifyBuilderModelSelector {...modelState} />}
+              {!attachmentsOnly && !canSwitch && selector}
             </div>
             <div className="flex items-center gap-3">
-              {showAttachments && (
-                <FileUploaderInChatInput
-                  fileConfig={fileConfig}
-                  readonly={!canAddMaterial || !runtime?.fileUploadConfig}
-                />
-              )}
+              <FileUploaderInChatInput
+                fileConfig={fileConfig}
+                readonly={!canAddMaterial || !runtime?.fileUploadConfig}
+              />
               {showAction && (
                 <DifyBuilderComposerAction
                   hasModel={hasModel}
@@ -384,6 +391,22 @@ const DifyBuilderComposerContent = ({
           </div>
         </div>
       </form>
+    </>
+  )
+
+  return (
+    <>
+      {showStatus && (
+        <DifyBuilderModelStatus
+          {...modelState}
+          id={statusId}
+          code={modelError?.code}
+          retryFormId={hasModel && !attachmentsOnly && !files.length ? formId : undefined}
+          modelSelector={canSwitch && selector}
+        />
+      )}
+      {children}
+      {composer}
     </>
   )
 }

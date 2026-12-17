@@ -301,12 +301,13 @@ module's real interface; a cycle makes load order decide which value is `undefin
   form components and the prompt editor.
 - `c9380bc12af` refactor(web): clear react/only-export-components and no-barrel-files
   suppressions (#47671).
+- `packages/tooling/tsslint.config.ts` enables `react-x/no-leaked-conditional-rendering` for
+  type-aware checks of JSX conditions.
 
 **Test case.** `pnpm knip`, `pnpm knip:cycles`, `pnpm knip:production` from the repository root
 (CI "Web and packages dead code check", "Web and packages circular dependency check", "Web dead
 code check production"); lint `no-barrel-files/no-barrel-files` and
-`react/only-export-components`. Gap: no enabled lint rule reports a leaked conditional render of
-a number or string.
+`react/only-export-components`. Run `vp run lint:tss` from `web/` to check JSX conditions.
 
 ### DIFY-UI-11 — Heavy widgets load on demand and are not in the initial bundle
 

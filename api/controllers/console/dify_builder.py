@@ -58,6 +58,7 @@ from controllers.console.wraps import (
 from core.dify_builder.errors import BadRequestError, BusyError, ConflictError, NotFoundError
 from core.dify_builder.models import Action, Actor
 from extensions.ext_database import db
+from libs.external_api import error_responses
 from libs.helper import dump_response
 from libs.login import login_required
 from runtime_contracts.builder.execution import BuilderExecutionPolicyError
@@ -65,13 +66,13 @@ from services.dify_builder import knowledge_spaces, progress_bus, progress_snaps
 from services.dify_builder.service import CommandSubmission, resolve_submitted_action
 from services.dify_builder.wiring import (
     build_service,
-    dify_builder_error_response,
     session_view_to_dict,
     stream_session_frames,
 )
 from services.feature_service import FeatureService
 
 from . import console_ns
+from .dify_builder_errors import MODEL_ADMISSION_ERRORS, dify_builder_error_response
 from .dify_builder_fields import (
     BuilderKnowledgePage,
     BuilderKnowledgeQuery,
@@ -545,6 +546,7 @@ class DifyBuilderKnowledgeBasesApi(Resource):
 
 @console_ns.route("/dify-builder/sessions")
 class DifyBuilderSessionsApi(Resource):
+    @error_responses(*MODEL_ADMISSION_ERRORS)
     @console_ns.expect(console_ns.models[DifyBuilderCreateSessionPayload.__name__])
     @console_ns.response(
         200,
@@ -629,6 +631,7 @@ class DifyBuilderSessionStreamApi(Resource):
 
 @console_ns.route("/dify-builder/sessions/<string:session_id>/actions")
 class DifyBuilderActionsApi(Resource):
+    @error_responses(*MODEL_ADMISSION_ERRORS)
     @console_ns.expect(console_ns.models[DifyBuilderSubmitActionPayload.__name__])
     @console_ns.response(
         200,
@@ -764,6 +767,7 @@ class DifyBuilderFixIntentsApi(Resource):
             session_id, request.args.to_dict(flat=True), _actor(current_user, current_tenant_id)
         )
 
+    @error_responses(*MODEL_ADMISSION_ERRORS)
     @console_ns.expect(console_ns.models[DifyBuilderFixIntentPayload.__name__])
     @console_ns.response(200, "Validated Fix intent", console_ns.models[DifyBuilderFixIntentResponse.__name__])
     @setup_required
@@ -780,6 +784,7 @@ class DifyBuilderFixIntentsApi(Resource):
 
 @console_ns.route("/dify-builder/sessions/<string:session_id>/messages")
 class DifyBuilderMessagesApi(Resource):
+    @error_responses(*MODEL_ADMISSION_ERRORS)
     @console_ns.expect(console_ns.models[DifyBuilderSubmitMessagePayload.__name__])
     @console_ns.response(
         200,

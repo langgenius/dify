@@ -1,7 +1,4 @@
-import type {
-  BuilderErrorCode,
-  DifyBuilderAttachmentPayload,
-} from '@dify/contracts/api/console/dify-builder/types.gen'
+import type { DifyBuilderAttachmentPayload } from '@dify/contracts/api/console/dify-builder/types.gen'
 import type {
   ConversationItem,
   DifyBuilderActiveCommand,
@@ -11,6 +8,7 @@ import type {
   DifyBuilderStreamingTurn,
   SessionView,
 } from '../types'
+import type { SessionError } from './errors'
 import { atom } from 'jotai'
 
 export type DifyBuilderRetryableMessage = {
@@ -66,8 +64,11 @@ export const difyBuilderMaterialControlAtom = atom<{
   attachments: DifyBuilderAttachmentPayload[]
   text: string
 } | null>(null)
-export const difyBuilderSessionLastErrorAtom = atom('')
-export const difyBuilderSessionErrorCodeAtom = atom<BuilderErrorCode | null>(null)
+export const difyBuilderSessionLastErrorAtom = atom<SessionError>('')
+export const difyBuilderModelErrorAtom = atom((get) => {
+  const error = get(difyBuilderSessionLastErrorAtom)
+  return typeof error === 'string' ? null : error
+})
 export const difyBuilderRetryableMessageAtom = atom<DifyBuilderRetryableMessage | null>(null)
 export const difyBuilderExecutionProgressAtom = atom<DifyBuilderExecutionProgress | null>(null)
 export const difyBuilderReasoningAtom = atom<DifyBuilderReasoning | null>(null)
@@ -86,7 +87,6 @@ export const difyBuilderSessionScopedAtoms = [
   difyBuilderLifecycleControlAtom,
   difyBuilderMaterialControlAtom,
   difyBuilderSessionLastErrorAtom,
-  difyBuilderSessionErrorCodeAtom,
   difyBuilderRetryableMessageAtom,
   difyBuilderExecutionProgressAtom,
   difyBuilderReasoningAtom,

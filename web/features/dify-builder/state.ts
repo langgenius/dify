@@ -20,13 +20,14 @@ import {
 } from './interactions/optimistic-response'
 import {
   difyBuilderActiveCommandAtom,
+  difyBuilderActiveSessionIdAtom,
   difyBuilderConversationAtom,
   difyBuilderLifecycleControlAtom,
   difyBuilderLocalUserMessageAtom,
   difyBuilderMaterialControlAtom,
+  difyBuilderModelErrorAtom,
   difyBuilderRetryableMessageAtom,
   difyBuilderSessionBusyAtom,
-  difyBuilderSessionErrorCodeAtom,
   difyBuilderSessionLastErrorAtom,
   difyBuilderSessionViewAtom,
   difyBuilderTaskControlAtom,
@@ -257,6 +258,14 @@ export const difyBuilderCanComposeAtom = atom((get) => {
 export const difyBuilderCanSendDraftAtom = atom(
   (get) => get(difyBuilderCanComposeAtom) && Boolean(get(difyBuilderDraftAtom).trim()),
 )
+export const difyBuilderCanRetryPromptAtom = atom((get) => {
+  const error = get(difyBuilderModelErrorAtom)
+  return (
+    !!error?.retryPrompt &&
+    error.retryPrompt === get(difyBuilderDraftAtom).trim() &&
+    get(difyBuilderCanSendDraftAtom)
+  )
+})
 export const difyBuilderCanAddMaterialAtom = atom((get) => {
   const runtime = get(difyBuilderRuntimeAtom)
   const view = get(difyBuilderSessionViewAtom)
@@ -301,14 +310,14 @@ export const difyBuilderRecheckReadyAtom = atom(
     get(difyBuilderChecklistEvaluatedGenerationAtom) ===
       get(difyBuilderCanvasRefreshGenerationAtom),
 )
-export const difyBuilderErrorAtom = atom(
-  (get) =>
+export const difyBuilderErrorAtom = atom((get) => {
+  const error = get(difyBuilderSessionLastErrorAtom)
+  return (
     get(difyBuilderLocalErrorAtom) ||
-    (get(difyBuilderSessionErrorCodeAtom) === 'model_unavailable'
-      ? ''
-      : get(difyBuilderSessionLastErrorAtom)) ||
-    get(difyBuilderRunRestoreErrorAtom),
-)
+    (typeof error === 'string' && error) ||
+    get(difyBuilderRunRestoreErrorAtom)
+  )
+})
 export const difyBuilderCanStartFixAtom = atom((get) => {
   const runtime = get(difyBuilderRuntimeAtom)
 
@@ -416,6 +425,7 @@ export const difyBuilderSendDraftAtom = atom(
     const view = get(difyBuilderSessionViewAtom)
     const isNewSession = !view
     const sessionId = get(difyBuilderSessionIdAtom)
+    const previousActiveSessionId = get(difyBuilderActiveSessionIdAtom)
     if (options?.text === undefined) set(difyBuilderDraftAtom, '')
     const runtime = get(difyBuilderRuntimeAtom)
     const started =
@@ -427,15 +437,44 @@ export const difyBuilderSendDraftAtom = atom(
             ...(attachments.length ? { attachments } : {}),
           })
     if (
-      !started &&
-      (isNewSession || attachments.length) &&
-      options?.text === undefined &&
-      (!sessionId || get(difyBuilderSessionIdAtom) === sessionId) &&
-      !get(difyBuilderSessionViewAtom)?.conversation_cleared &&
-      !get(difyBuilderDraftAtom)
+      started ||
+      get(difyBuilderSessionIdAtom) !== sessionId ||
+      get(difyBuilderSessionViewAtom)?.conversation_cleared ||
+      get(difyBuilderDraftAtom)
     )
-      set(difyBuilderDraftAtom, draft)
-    return started
+      return started
+
+    if (isNewSession) {
+      // Creation saves the prompt before the stream opens. A failed restore can leave an older ID.
+      const activeSessionId = get(difyBuilderActiveSessionIdAtom)
+      if (activeSessionId !== null && activeSessionId !== previousActiveSessionId) return false
+      if (get(difyBuilderConversationAtom).some((item) => item.kind === 'user')) return false
+    }
+
+    const error = get(difyBuilderModelErrorAtom)
+    if (!attachments.length) {
+      if (!isNewSession) {
+        // History reconciliation removes the optimistic message once the server records it.
+        const turn = get(difyBuilderRetryableMessageAtom)
+        if (
+          !error ||
+          !turn ||
+          turn.sessionId !== sessionId ||
+          turn.text !== prompt ||
+          get(difyBuilderLocalUserMessageAtom)?.turnId !== turn.turnId
+        )
+          return false
+        set(difyBuilderLocalUserMessageAtom, null)
+      }
+      if (
+        (error?.code === 'builder_model_invocation_failed' ||
+          error?.code === 'builder_model_availability_unknown') &&
+        error.recoverable !== false
+      )
+        set(difyBuilderSessionLastErrorAtom, { ...error, retryPrompt: prompt })
+    }
+    if (options?.text === undefined) set(difyBuilderDraftAtom, draft)
+    return false
   },
 )
 
@@ -508,10 +547,7 @@ export const difyBuilderSelectModelAtom = atom(null, async (get, set, model: Ses
     return false
 
   set(difyBuilderSelectedModelAtom, model)
-  if (get(difyBuilderSessionErrorCodeAtom) === 'model_unavailable') {
-    set(difyBuilderSessionErrorCodeAtom, null)
-    set(difyBuilderSessionLastErrorAtom, '')
-  }
+  if (get(difyBuilderModelErrorAtom)) set(difyBuilderSessionLastErrorAtom, '')
   if (!view || view.run_status === 'failed') return true
 
   const updated = await runtime.session.updateModel(model)

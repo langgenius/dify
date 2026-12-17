@@ -19,6 +19,42 @@ export const zErrorResponse = z.object({
 })
 
 /**
+ * BuilderModelAvailabilityUnknownError
+ *
+ * Builder could not check model availability.
+ */
+export const zBuilderModelAvailabilityUnknownError = zErrorResponse.and(
+  z.object({
+    code: z.literal('builder_model_availability_unknown'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * BuilderModelNotAllowedError
+ *
+ * This workspace does not allow the selected Builder model.
+ */
+export const zBuilderModelNotAllowedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('builder_model_not_allowed'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * BuilderModelUnavailableError
+ *
+ * The selected Builder model is unavailable.
+ */
+export const zBuilderModelUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('builder_model_unavailable'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * DifyBuilderConversationLifecyclePayload
  *
  * Lifecycle control uses Session CAS, never a graph revision.
@@ -575,29 +611,6 @@ export const zDifyBuilderReasoningEventData = z.object({
 export const zDifyBuilderReasoningEventResponse = z.object({
   data: zDifyBuilderReasoningEventData,
   event: z.literal('reasoning'),
-})
-
-/**
- * DifyBuilderErrorEventData
- */
-export const zDifyBuilderErrorEventData = z.object({
-  code: z.string().nullish(),
-  command_id: z.string().nullish(),
-  message: z.string(),
-  reason_code: z
-    .string()
-    .regex(/^[a-z][a-z0-9_]{0,127}$/)
-    .nullish(),
-  recoverable: z.boolean().nullish(),
-  session_id: z.string().nullish(),
-})
-
-/**
- * DifyBuilderErrorEventResponse
- */
-export const zDifyBuilderErrorEventResponse = z.object({
-  data: zDifyBuilderErrorEventData,
-  event: z.literal('error'),
 })
 
 /**
@@ -1340,6 +1353,39 @@ export const zDifyBuilderProgressSnapshotEventData = z.object({
 export const zDifyBuilderProgressSnapshotEventResponse = z.object({
   data: zDifyBuilderProgressSnapshotEventData,
   event: z.literal('progress_snapshot'),
+})
+
+/**
+ * BuilderModelErrorCode
+ */
+export const zBuilderModelErrorCode = z.enum([
+  'builder_model_availability_unknown',
+  'builder_model_invocation_failed',
+  'builder_model_not_allowed',
+  'builder_model_unavailable',
+])
+
+/**
+ * DifyBuilderErrorEventData
+ */
+export const zDifyBuilderErrorEventData = z.object({
+  code: z.union([zBuilderModelErrorCode, z.string()]).nullish(),
+  command_id: z.string().nullish(),
+  message: z.string(),
+  reason_code: z
+    .string()
+    .regex(/^[a-z][a-z0-9_]{0,127}$/)
+    .nullish(),
+  recoverable: z.boolean().nullish(),
+  session_id: z.string().nullish(),
+})
+
+/**
+ * DifyBuilderErrorEventResponse
+ */
+export const zDifyBuilderErrorEventResponse = z.object({
+  data: zDifyBuilderErrorEventData,
+  event: z.literal('error'),
 })
 
 /**

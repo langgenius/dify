@@ -15,7 +15,8 @@ exception detail leaked).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import json
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict
 from typing import NoReturn, TypedDict, override
 
@@ -37,9 +38,16 @@ from core.dify_builder.models import (
     Turn,
 )
 from core.dify_builder.state import PcState
+from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta
+from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
+from services.dify_builder import wiring
+from services.dify_builder.agent.llm_agent import LlmBuilderAgent
+from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError
+from services.dify_builder.cognition_model_gateway import PolicyModelInstance
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.service import DifyBuilderService
 from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, FakeEditDifyPort, StubAgent, saved_test_context
+from tests.unit_tests.services.dify_builder.model_responses import text_result
 from tests.unit_tests.services.dify_builder.presentation_helpers import english_text, english_tree
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
@@ -84,6 +92,7 @@ class CapturedItem(TypedDict):
 class CapturedEvent(TypedDict, total=False):
     kind: str
     error: str
+    code: str
     session_id: str
     command_id: str
     app_revision: CapturedAppRevision
@@ -696,6 +705,103 @@ def test_expired_queued_task_does_not_run_or_release_newer_lock(
     assert stored.version == 1
     assert events == []
     assert released == []
+
+
+@pytest.mark.parametrize("reason", ["model_not_allowed", "model_unavailable", "model_availability_unknown"])
+def test_model_failure_reaches_stream_with_public_code(
+    repo: SqlDifyBuilderRepository, wired: Wired, monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    from extensions.application_services import dify_builder_cognition_policy as policy
+
+    def deny(_actor: Actor, _requested: Inputs | None) -> NoReturn:
+        raise CognitionPolicyDeniedError(reason) from RuntimeError("private provider diagnostics")
+
+    monkeypatch.setattr(policy, "select_cognition_config", deny)
+    events, released = wired
+    session = _seed_fix_session(repo)
+    action = {**_act("request_fix", 1), "command_id": "command-model"}
+    mod.advance_session(session.id, action, _ACTOR_DICT, "tok-model")
+
+    assert (session.id, "tok-model") in released
+    terminal = events[-1][1]
+    assert terminal.get("code") == f"builder_{reason}"
+    public = wiring._progress_event(json.dumps(terminal).encode())
+    assert public is not None
+    assert public[0] == "error"
+    data = public[1]
+    assert isinstance(data, dict)
+    assert data["code"] == f"builder_{reason}"
+    assert data["session_id"] == session.id
+    assert data["command_id"] == "command-model"
+    assert data["recoverable"] is True
+    assert "reason_code" not in data
+    assert "private provider diagnostics" not in str(data)
+
+
+@pytest.mark.parametrize(
+    ("fail_on_call", "chunks"),
+    [
+        pytest.param(1, None, id="language-detection"),
+        pytest.param(2, None, id="after-user-message"),
+        pytest.param(2, (), id="before-first-chunk"),
+        pytest.param(2, ("Partial reply.",), id="after-first-chunk"),
+    ],
+)
+def test_provider_failure_reaches_stream_without_replaying_the_message(
+    repo: SqlDifyBuilderRepository,
+    wired: Wired,
+    monkeypatch: pytest.MonkeyPatch,
+    fail_on_call: int,
+    chunks: tuple[str, ...] | None,
+) -> None:
+    """A failed dispatch (chunks=None) or stream must report one error without saving a fallback or replaying."""
+    stream_flags: list[bool] = []
+
+    def failing_stream(parts: tuple[str, ...]) -> Iterator[LLMResultChunk]:
+        for index, text in enumerate(parts):
+            yield LLMResultChunk(
+                model="test", delta=LLMResultChunkDelta(index=index, message=AssistantPromptMessage(content=text))
+            )
+        raise RuntimeError("private provider diagnostics")
+
+    class FailingProvider:
+        def invoke_llm(self, *, stream: bool, **_kwargs: object) -> LLMResult | Iterator[LLMResultChunk]:
+            stream_flags.append(stream)
+            if len(stream_flags) < fail_on_call:
+                return text_result("en")
+            if chunks is None:
+                raise RuntimeError("private provider diagnostics")
+            return failing_stream(chunks)
+
+    provider = FailingProvider()
+    model = PolicyModelInstance(lambda: provider)
+    agent = LlmBuilderAgent(TENANT_ID, model_resolver_fn=lambda: model)
+    monkeypatch.setattr(mod, "build_dify_builder_agent", lambda **_kwargs: agent)
+    events, released = wired
+    session = Session(
+        app_id=APP_ID,
+        tenant_id=TENANT_ID,
+        owner_account_id=ACCOUNT_ID,
+        entry_mode=EntryMode.FIX,
+        current_state=PcState.FIX_AWAIT_APPROVAL,
+    )
+    repo.create_session(session, DifyBuilderContext(), [])
+    action = _act("message", 1, text="Explain the change", client_turn_id="turn-1")
+    mod.advance_session(session.id, action, _ACTOR_DICT, "tok-model")
+
+    assert stream_flags == ([False] if fail_on_call == 1 else [False, True])
+    assert released == [(session.id, "tok-model")]
+    assert [item.kind for item in repo.list_conversation(session.id)] == ([] if fail_on_call == 1 else ["user"])
+    public = wiring._progress_event(json.dumps(events[-1][1]).encode())
+    assert public is not None
+    assert public[0] == "error"
+    data = public[1]
+    assert isinstance(data, dict)
+    assert data["code"] == "builder_model_invocation_failed"
+    assert data["recoverable"] is True
+    assert "reason_code" not in data
+    assert "private provider diagnostics" not in str(data)
+    assert [event["delta"] for _, event in events if event["kind"] == "agent_message"] == list(chunks or ())
 
 
 def test_advance_session_conflict_error_publishes_conflict_and_releases_lock(

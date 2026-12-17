@@ -1,11 +1,13 @@
 """Native model adapter; credentials never enter policy records or responses."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any, Protocol
 
 from core.dify_builder.models import Actor
 from core.entities.model_entities import ModelWithProviderEntity
 from core.model_manager import ModelInstance, ModelManager
+from graphon.model_runtime.entities.llm_entities import LLMResultChunk
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelPropertyKey, ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod
 from models.provider import ProviderType
@@ -189,6 +191,23 @@ class NativeCognitionModels:
             return False
 
 
+@contextmanager
+def _translate_invocation_errors() -> Generator[None]:
+    """Preserve policy denials and report provider failures without exposing their diagnostics."""
+    try:
+        yield
+    except CognitionPolicyDeniedError:
+        raise
+    except Exception as exc:
+        raise CognitionPolicyDeniedError("model_invocation_failed") from exc
+
+
+def _guard_stream(chunks: Iterator[LLMResultChunk]) -> Iterator[LLMResultChunk]:
+    """Forward an admitted stream lazily, translating failures even after partial output."""
+    with _translate_invocation_errors():
+        yield from chunks
+
+
 class PolicyModelInstance:
     """Re-resolve the actor/policy/native selection before every completion.
 
@@ -206,15 +225,13 @@ class PolicyModelInstance:
         return self._resolve().get_model_schema()
 
     def invoke_llm(self, **kwargs):
+        """Resolve and dispatch once. Apply the same failure policy to immediate and streamed results."""
         instance = self._resolve()
         try:
             self.provider = instance.provider
             self.model_name = instance.model_name
         except AttributeError:
             pass
-        try:
-            return instance.invoke_llm(**kwargs)
-        except CognitionPolicyDeniedError:
-            raise
-        except Exception as exc:
-            raise CognitionPolicyDeniedError("model_invocation_failed") from exc
+        with _translate_invocation_errors():
+            result = instance.invoke_llm(**kwargs)
+        return _guard_stream(result) if isinstance(result, Iterator) else result

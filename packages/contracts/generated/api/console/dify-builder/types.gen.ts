@@ -38,6 +38,21 @@ export type DifyBuilderErrorResponse = {
   recoverable?: boolean | null
 }
 
+export type BuilderModelAvailabilityUnknownError = ErrorResponse & {
+  code: 'builder_model_availability_unknown'
+  status: 400
+}
+
+export type BuilderModelNotAllowedError = ErrorResponse & {
+  code: 'builder_model_not_allowed'
+  status: 400
+}
+
+export type BuilderModelUnavailableError = ErrorResponse & {
+  code: 'builder_model_unavailable'
+  status: 400
+}
+
 export type DifyBuilderSessionViewResponse = {
   actions?: Array<DifyBuilderActionResponse>
   active_interaction?: DifyBuilderActiveInteractionResponse | null
@@ -952,7 +967,7 @@ export type DifyBuilderCommandFinishedEventData = {
 }
 
 export type DifyBuilderErrorEventData = {
-  code?: string | null
+  code?: BuilderModelErrorCode | string | null
   command_id?: string | null
   message: string
   reason_code?: string | null
@@ -1457,6 +1472,12 @@ export type DifyBuilderExecutionActivityResponse = {
   parent_id?: string | null
   state: 'active' | 'done' | 'failed' | 'stopped'
 }
+
+export type BuilderModelErrorCode =
+  | 'builder_model_availability_unknown'
+  | 'builder_model_invocation_failed'
+  | 'builder_model_not_allowed'
+  | 'builder_model_unavailable'
 
 export type ExecutionActivity = {
   id: string
@@ -1986,7 +2007,12 @@ export type PostDifyBuilderSessionsData = {
 }
 
 export type PostDifyBuilderSessionsErrors = {
-  400: DifyBuilderErrorResponse | ErrorResponse
+  400:
+    | DifyBuilderErrorResponse
+    | BuilderModelAvailabilityUnknownError
+    | BuilderModelNotAllowedError
+    | BuilderModelUnavailableError
+    | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2057,7 +2083,12 @@ export type PostDifyBuilderSessionsBySessionIdActionsData = {
 }
 
 export type PostDifyBuilderSessionsBySessionIdActionsErrors = {
-  400: DifyBuilderErrorResponse | ErrorResponse
+  400:
+    | DifyBuilderErrorResponse
+    | BuilderModelAvailabilityUnknownError
+    | BuilderModelNotAllowedError
+    | BuilderModelUnavailableError
+    | ErrorResponse
   404: DifyBuilderErrorResponse | ErrorResponse
   409: DifyBuilderErrorResponse | ErrorResponse
   default: ErrorResponse
@@ -2167,6 +2198,11 @@ export type PostDifyBuilderSessionsBySessionIdFixIntentsData = {
 }
 
 export type PostDifyBuilderSessionsBySessionIdFixIntentsErrors = {
+  400:
+    | BuilderModelAvailabilityUnknownError
+    | BuilderModelNotAllowedError
+    | BuilderModelUnavailableError
+    | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2190,7 +2226,12 @@ export type PostDifyBuilderSessionsBySessionIdMessagesData = {
 }
 
 export type PostDifyBuilderSessionsBySessionIdMessagesErrors = {
-  400: DifyBuilderErrorResponse | ErrorResponse
+  400:
+    | DifyBuilderErrorResponse
+    | BuilderModelAvailabilityUnknownError
+    | BuilderModelNotAllowedError
+    | BuilderModelUnavailableError
+    | ErrorResponse
   404: DifyBuilderErrorResponse | ErrorResponse
   409: DifyBuilderErrorResponse | ErrorResponse
   default: ErrorResponse

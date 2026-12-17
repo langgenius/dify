@@ -17,7 +17,7 @@ export const builderModel: SessionModel = {
   completion_params: {},
 }
 
-export const builderDefaultModel: DefaultModelResponse = {
+const builderDefaultModel: DefaultModelResponse = {
   model: builderModel.name,
   model_type: 'llm',
   provider: {
@@ -50,6 +50,11 @@ const builderModelList: ModelList = [
   },
 ]
 
+export const builderDefaultModelQueryKey =
+  consoleQuery.workspaces.current.defaultModel.get.queryKey({
+    input: { query: { model_type: ModelTypeEnum.textGeneration } },
+  })
+
 export const builderModelListQueryKey =
   consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
     input: { params: { model_type: ModelTypeEnum.textGeneration } },
@@ -67,14 +72,14 @@ export const createBuilderQueryClient = ({
   modelsLoading?: boolean
 } = {}): QueryClient => {
   const client = createConsoleQueryClient()
-  const defaultModelQueryKey = consoleQuery.workspaces.current.defaultModel.get.queryKey({
-    input: { query: { model_type: ModelTypeEnum.textGeneration } },
-  })
   if (defaultLoading) {
-    void client.query({ queryKey: defaultModelQueryKey, queryFn: () => new Promise(() => {}) })
+    void client.query({
+      queryKey: builderDefaultModelQueryKey,
+      queryFn: () => new Promise(() => {}),
+    })
   } else {
     client.setQueryData(
-      defaultModelQueryKey,
+      builderDefaultModelQueryKey,
       zDefaultModelDataResponse.parse({ data: defaultModel }),
     )
   }
