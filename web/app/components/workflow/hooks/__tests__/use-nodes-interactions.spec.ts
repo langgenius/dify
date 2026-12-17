@@ -1,4 +1,5 @@
 import type { BlockDefaultValue } from '../../block-selector/types'
+import type { TestEditorResource } from '../../editor-resource/__tests__/fixture-resource'
 import type { AvailableNodesMetaData } from '../../hooks-store/store'
 import type { Edge, Node } from '../../types'
 import type { consoleClient } from '@/service/console'
@@ -89,11 +90,13 @@ function setup({
   nodes = [codeNode('a'), codeNode('b'), codeNode('c')],
   edges = [],
   chatflow = false,
+  resource = { kind: 'app', appId: 'app-1', mode: chatflow ? 'advanced-chat' : 'workflow' },
   readonly = false,
 }: {
   nodes?: Node[]
   edges?: Edge[]
   chatflow?: boolean
+  resource?: TestEditorResource
   readonly?: boolean
 } = {}) {
   const { queryClient } = createConsoleQueryWrapper()
@@ -104,7 +107,7 @@ function setup({
     nodes,
     edges,
     queryClient,
-    resource: { kind: 'app', appId: 'app-1', mode: chatflow ? 'advanced-chat' : 'workflow' },
+    resource,
     historyStore: { nodes, edges },
     initialStoreState: { canvasReadOnly: readonly },
     hooksStoreProps: { doSyncWorkflowDraft: sync },
@@ -393,6 +396,54 @@ it('copies selected nodes with their internal connections and pastes an independ
   )
   expect(result.current.edges).toHaveLength(3)
 })
+
+// spec: credential-management/paste-tools-into-a-knowledge-pipeline-or-snippet
+it.each([
+  { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
+  { kind: 'snippet', snippetId: 'snippet-1' },
+  { kind: 'app', appId: 'app-1', mode: 'workflow' },
+] as const)(
+  'pastes tool authorization and internal reuse references into the $kind editor',
+  async (resource) => {
+    const appUser = {
+      credential_source: 'end_user',
+      end_user_auth: { allowed_credential_types: ['api-key'], purpose: 'Search' },
+      test_credential_id: 'test-only',
+    }
+    const tools = [
+      workflowNode(BlockEnum.Tool, 'source', { data: appUser }),
+      workflowNode(BlockEnum.Tool, 'reuse', {
+        data: { credential_source: 'reuse_node', reuse_node_id: 'source' },
+      }),
+      workflowNode(BlockEnum.Tool, 'workspace', {
+        data: { credential_source: 'workspace', credential_id: 'shared-key' },
+      }),
+    ]
+    const { result } = await paste(tools, [], { nodes: [], resource })
+    const [source, reuse, workspace] = result.current.nodes
+    expect(source!.id).not.toBe('source')
+    const expectedAuthorization =
+      resource.kind === 'app'
+        ? appUser
+        : {
+            credential_source: 'workspace',
+            credential_id: undefined,
+            end_user_auth: undefined,
+            test_credential_id: undefined,
+          }
+    expect(source!.data).toMatchObject(expectedAuthorization)
+    expect(reuse!.data).toMatchObject({
+      credential_source: 'reuse_node',
+      reuse_node_id: source!.id,
+    })
+    expect(workspace!.data).toMatchObject({
+      credential_source: 'workspace',
+      credential_id: 'shared-key',
+    })
+    const clipboard = JSON.parse(await navigator.clipboard.readText())
+    expect(clipboard.nodes[0].data).toMatchObject(appUser)
+  },
+)
 
 it('keeps the selected agent while requesting a fresh binding for a pasted external node', async () => {
   const asset = createExternalAgentAsset()

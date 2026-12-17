@@ -3,6 +3,7 @@ import { skipToken, useQuery } from '@tanstack/react-query'
 import isEqual from 'fast-deep-equal'
 import { useEffect, useMemo, useState } from 'react'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { importedSnippetDraft } from '@/app/components/workflow/utils/imported-draft'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
@@ -85,7 +86,9 @@ export const useSnippetInit = (snippetId: string) => {
 
     if (!snippetId) return
 
-    fetchSnippetDraftWorkflow(snippetId)
+    const imported = importedSnippetDraft.take(snippetId)
+    const draft = imported ? Promise.resolve(imported) : fetchSnippetDraftWorkflow(snippetId)
+    draft
       .then((response) => {
         if (ignore) return
 
