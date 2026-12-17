@@ -20,6 +20,7 @@ import {
 } from './interactions/optimistic-response'
 import {
   difyBuilderActiveCommandAtom,
+  difyBuilderActiveSessionIdAtom,
   difyBuilderConversationAtom,
   difyBuilderLifecycleControlAtom,
   difyBuilderLocalUserMessageAtom,
@@ -436,11 +437,20 @@ export const difyBuilderSendDraftAtom = atom(
           })
     if (
       started ||
-      (sessionId && get(difyBuilderSessionIdAtom) !== sessionId) ||
+      get(difyBuilderSessionIdAtom) !== sessionId ||
       get(difyBuilderSessionViewAtom)?.conversation_cleared ||
       get(difyBuilderDraftAtom)
     )
       return started
+
+    // Creation saves the opening prompt before the stream or start_session can fail.
+    // The active ID is available even if the first session view never arrived.
+    if (
+      isNewSession &&
+      (get(difyBuilderActiveSessionIdAtom) !== null ||
+        get(difyBuilderConversationAtom).some((item) => item.kind === 'user'))
+    )
+      return false
 
     const error = get(difyBuilderModelErrorAtom)
     if (!attachments.length) {
@@ -456,8 +466,7 @@ export const difyBuilderSendDraftAtom = atom(
         )
           return false
         set(difyBuilderLocalUserMessageAtom, null)
-      } else if (error && get(difyBuilderConversationAtom).some((item) => item.kind === 'user'))
-        return false
+      }
       if (
         (error?.code === 'builder_model_invocation_failed' ||
           error?.code === 'builder_model_availability_unknown') &&

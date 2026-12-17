@@ -26,6 +26,7 @@ import {
 import {
   commandStartedEvent,
   conversationPage,
+  createControlledEventStream,
   createSessionView,
   renderSessionHook,
   stateEvent,
@@ -158,6 +159,39 @@ describe('useDifyBuilderSessionController lifecycle', () => {
       expect(store.get(difyBuilderCanRetryPromptAtom)).toBe(canRetry)
       expect(queryClient.getQueryState(builderModelListQueryKey)?.isInvalidated).toBe(true)
       expect(clientMocks.create).toHaveBeenCalledOnce()
+    },
+  )
+
+  it.each([
+    { endpoint: 'stream', status: 403, code: 'forbidden' },
+    { endpoint: 'action', status: 409, code: 'conflict' },
+    { endpoint: 'action', status: 400, code: 'builder_model_availability_unknown' },
+  ] as const)(
+    'does not offer the saved opening prompt again when $endpoint fails with $code',
+    async ({ endpoint, status, code }) => {
+      const view = createSessionView({
+        run_status: 'waiting_input',
+        canvas_read_only: false,
+        last_command_id: '',
+      })
+      const stream = createControlledEventStream()
+      stream.push({ event: 'session_ready', data: view })
+      clientMocks.create.mockResolvedValueOnce({ session: view, requires_start: true })
+      clientMocks.stream.mockResolvedValue(stream.iterable)
+      clientMocks[endpoint].mockRejectedValueOnce({ data: { status, code } })
+      clientMocks.get.mockRejectedValue(new Error('Snapshot unavailable'))
+      const { result, store } = renderSessionHook(undefined, undefined, { scripted: false })
+      store.set(difyBuilderRuntimeAtom, createDifyBuilderRuntime({ session: result.current }))
+      store.set(difyBuilderDraftAtom, 'Build a support workflow')
+
+      await act(async () => {
+        expect(await store.set(difyBuilderSendDraftAtom, builderModel)).toBe(false)
+      })
+
+      expect(clientMocks[endpoint]).toHaveBeenCalledOnce()
+      expect(store.get(difyBuilderActiveSessionIdAtom)).toBe(view.session_id)
+      expect(store.get(difyBuilderDraftAtom)).toBe('')
+      expect(store.get(difyBuilderCanRetryPromptAtom)).toBe(false)
     },
   )
 

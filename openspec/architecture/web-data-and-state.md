@@ -57,10 +57,15 @@ has already changed under the remaining steps, and the action cannot be retried 
 - `aeb882288dd` fix(knowledge-fs): close the MCP scope bypass and address review findings — "A
   keep-one merge is one request …, applied to every finding or none, instead of a sequence of
   requests with a cache refresh after each."
+- `30bf5d7551` fix(builder): distinguish model failures in requests and session streams — App
+  Builder could offer to resend the opening prompt after session creation had already saved it.
+  A failure while connecting or starting the session must leave that prompt out of the draft.
 - `web/docs/toasts.md` › Errors ("For multi-request actions, let the business flow choose one
   message for the overall result") — the fallback when one request is not possible.
 
-**Test case.** `web/features/new-rag/tidy/__tests__/review.spec.ts` › "sends a merge as one
+**Test case.** `web/features/dify-builder/session/__tests__/use-session-controller.spec.tsx` ›
+"does not offer the saved opening prompt again when $endpoint fails with $code".
+`web/features/new-rag/tidy/__tests__/review.spec.ts` › "sends a merge as one
 request so it applies to every finding or none", "starts another request once one is full".
 
 ### DIFY-WEB-03 — Never offer a whole-group action computed from part of a paginated list
