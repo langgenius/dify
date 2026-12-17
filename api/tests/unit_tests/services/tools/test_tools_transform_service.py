@@ -8,7 +8,6 @@ from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
 from core.mcp.types import Tool as MCPTool
-from core.plugin.plugin_service import PluginService
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
@@ -899,7 +898,10 @@ class TestToolsTransformServiceCases:
             assert entity.icon == "/icons/t1/icon.svg"
             assert entity.icon_dark == "/icons/t1/dark.svg"
 
-        def test_default_icon_callback_resolves_plugin_service_per_call(self) -> None:
+        def test_default_icon_callback_resolves_plugin_service_per_call(
+            self, config_overrides: Callable[..., None]
+        ) -> None:
+            config_overrides(CONSOLE_API_URL="https://console.example")
             entity = ToolProviderApiEntity(
                 id="plugin",
                 author="test_author",
@@ -912,11 +914,30 @@ class TestToolsTransformServiceCases:
                 icon_dark="",
             )
 
-            with patch.object(PluginService, "get_plugin_icon_url", return_value="/late") as resolver:
-                ToolTransformService.repack_provider("t1", entity)
+            ToolTransformService.repack_provider("t1", entity)
 
-            resolver.assert_called_once_with("t1", "icon.svg")
-            assert entity.icon == "/late"
+            assert entity.icon == (
+                "https://console.example/console/api/workspaces/current/plugin/icon?tenant_id=t1&filename=icon.svg"
+            )
+
+            config_overrides(CONSOLE_API_URL="https://console.other")
+            later_entity = ToolProviderApiEntity(
+                id="plugin",
+                author="test_author",
+                name="plugin",
+                description=I18nObject(en_US="Plugin"),
+                label=I18nObject(en_US="Plugin"),
+                type=ToolProviderType.BUILT_IN,
+                plugin_id="org/plugin",
+                icon="icon.svg",
+                icon_dark="",
+            )
+
+            ToolTransformService.repack_provider("t1", later_entity)
+
+            assert later_entity.icon == (
+                "https://console.other/console/api/workspaces/current/plugin/icon?tenant_id=t1&filename=icon.svg"
+            )
 
     class TestConvertMcpSchemaToParameter:
         def test_simple_object_schema(self) -> None:

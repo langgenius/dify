@@ -1,8 +1,10 @@
-from collections.abc import Callable
-from types import SimpleNamespace
+"""Plugin datasource manager tests drive the real daemon client over an injected transport."""
 
+import json
+from collections.abc import Callable
+
+import httpx
 from pydantic import JsonValue
-from pytest_mock import MockerFixture
 
 from core.datasource.entities.datasource_entities import (
     DatasourceProviderType,
@@ -10,6 +12,7 @@ from core.datasource.entities.datasource_entities import (
     OnlineDriveBrowseFilesRequest,
     OnlineDriveDownloadFileRequest,
     OnlineDriveDownloadMessage,
+    WebsiteCrawlMessage,
 )
 from core.plugin.entities.plugin_daemon import (
     PluginDaemonRawResponse,
@@ -17,26 +20,50 @@ from core.plugin.entities.plugin_daemon import (
     as_plugin_daemon_json_array,
 )
 from core.plugin.impl.datasource import PluginDatasourceManager
-from core.plugin.plugin_service import PluginService
 from core.schemas.resolver import SchemaType
+from core.tools.entities.tool_entities import ToolInvokeMessage
 from models.provider_ids import DatasourceProviderID
 from tests.helpers.unit.core.datasource.factories import datasource_entity
 from tests.helpers.unit.core.datasource.factories import provider_entity as datasource_provider_entity
 
 _Transformer = Callable[[PluginDaemonRawResponse], PluginDaemonRawResponse]
 
+_CONSOLE_API_URL = "https://console.example"
+_ICON_URL = "https://console.example/console/api/workspaces/current/plugin/icon?tenant_id=tenant-1&filename=icon.svg"
+_CRAWL_FRAME: JsonValue = {"result": {"status": "ready", "web_info_list": [], "total": 0, "completed": 0}}
+
 
 def _raw_response(data: JsonValue) -> PluginDaemonRawResponse:
     return PluginDaemonRawResponse(code=0, message="", data=data)
 
 
-def _datasource_provider(name: str = "provider") -> SimpleNamespace:
-    return SimpleNamespace(
+def _envelope(data: JsonValue) -> dict[str, JsonValue]:
+    """Serve the daemon envelope the client parses for one-shot responses."""
+
+    return {"code": 0, "message": "", "data": data}
+
+
+def _stream_body(*frames: JsonValue) -> bytes:
+    """Serve daemon stream frames: one JSON envelope per line, as the inner-API bridge emits them."""
+
+    return b"".join(json.dumps(_envelope(frame)).encode() + b"\n" for frame in frames)
+
+
+def _daemon(handler: Callable[[httpx.Request], httpx.Response]) -> PluginDatasourceManager:
+    """Wire a manager to a transport, so tests observe real request and response handling."""
+
+    return PluginDatasourceManager(httpx_client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+
+def _datasource_provider(name: str = "provider") -> PluginDatasourceProviderEntity:
+    declaration = datasource_provider_entity(DatasourceProviderType.ONLINE_DOCUMENT)
+    declaration.identity.name = name
+    declaration.datasources = [datasource_entity("documents")]
+    return PluginDatasourceProviderEntity(
+        provider=name,
+        plugin_unique_identifier="org/plugin@1.0.0",
         plugin_id="org/plugin",
-        declaration=SimpleNamespace(
-            identity=SimpleNamespace(name=name),
-            datasources=[SimpleNamespace(identity=SimpleNamespace(provider=""))],
-        ),
+        declaration=declaration,
     )
 
 
@@ -82,183 +109,91 @@ class _DatasourceProviderRequesterFake:
         return PluginDatasourceProviderEntity.model_validate(transformed.data)
 
 
-def _plugin_datasource_provider(name: str = "provider") -> PluginDatasourceProviderEntity:
-    declaration = datasource_provider_entity(DatasourceProviderType.ONLINE_DOCUMENT)
-    declaration.identity.name = name
-    declaration.datasources = [datasource_entity("documents")]
-    return PluginDatasourceProviderEntity(
-        provider=name,
-        plugin_unique_identifier="org/plugin@1.0.0",
-        plugin_id="org/plugin",
-        declaration=declaration,
-    )
-
-
 def _plugin_icon_url(tenant_id: str, filename: str) -> str:
     return f"https://icons.example/{tenant_id}/{filename}"
 
 
 class TestPluginDatasourceManager:
-    def test_fetch_datasource_providers(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        provider = _datasource_provider("remote")
-        repack = mocker.patch("core.plugin.impl.datasource.ToolTransformService.repack_provider")
-        mocker.patch("core.plugin.impl.datasource.resolve_dify_schema_refs", return_value={"resolved": True})
+    def test_fetch_datasource_providers(self, config_overrides: Callable[..., None]) -> None:
+        """Inputs: A daemon list carrying one plugin provider with an icon filename.
+        Preconditions: The console API URL is configured, so the production icon resolver builds a real URL.
+        Result/effects: Returns the local-file provider plus the repacked daemon provider; provider and
+        datasource identities normalize to the plugin-scoped names and the icon becomes a console URL.
+        Failure: A wrong route, page parameters, or response type fails the assertions.
+        """
+        config_overrides(CONSOLE_API_URL=_CONSOLE_API_URL)
+        payload: list[JsonValue] = [_datasource_provider("remote").model_dump(mode="json")]
+        seen: list[httpx.Request] = []
 
-        calls: list[dict[str, object]] = []
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, json=_envelope(payload))
 
-        def fake_request(
-            method: str, path: str, type_: object, *, transformer: _Transformer, **kwargs: object
-        ) -> list[SimpleNamespace]:
-            calls.append({"method": method, "path": path, "type": type_, "params": kwargs.get("params")})
-            payload = _raw_response(
-                [
-                    {
-                        "declaration": {
-                            "identity": {"name": "remote"},
-                            "datasources": [{"identity": {"provider": "old"}, "output_schema": {"$ref": "#/doc"}}],
-                        }
-                    }
-                ]
-            )
-            transformed = transformer(payload)
-            assert transformed.data == [
-                {
-                    "declaration": {
-                        "identity": {"name": "remote"},
-                        "datasources": [{"identity": {"provider": "remote"}, "output_schema": {"resolved": True}}],
-                    }
-                }
-            ]
-            return [provider]
+        providers = _daemon(handler).fetch_datasource_providers("tenant-1")
 
-        request_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response", side_effect=fake_request)
+        assert [request.method for request in seen] == ["GET"]
+        assert seen[0].url.path == "/plugin/tenant-1/management/datasources"
+        assert dict(seen[0].url.params) == {"page": "1", "page_size": "256"}
+        assert len(providers) == 2
+        assert providers[0].plugin_id == "langgenius/file"
+        assert providers[1].declaration.identity.name == "org/plugin/remote"
+        assert providers[1].declaration.identity.icon == _ICON_URL
+        assert providers[1].declaration.datasources[0].identity.provider == "org/plugin/remote"
 
-        result = manager.fetch_datasource_providers("tenant-1")
+    def test_fetch_installed_datasource_providers(self, config_overrides: Callable[..., None]) -> None:
+        """Inputs: A daemon list carrying one plugin provider with an icon filename.
+        Preconditions: The console API URL is configured, so the production icon resolver builds a real URL.
+        Result/effects: Returns only the repacked daemon provider, with normalized identities and a console
+        icon URL; the local-file provider is not added on the installed path.
+        Failure: A wrong route, page parameters, or response type fails the assertions.
+        """
+        config_overrides(CONSOLE_API_URL=_CONSOLE_API_URL)
+        payload: list[JsonValue] = [_datasource_provider("remote").model_dump(mode="json")]
+        seen: list[httpx.Request] = []
 
-        assert request_mock.call_count == 1
-        assert calls == [
-            {
-                "method": "GET",
-                "path": "plugin/tenant-1/management/datasources",
-                "type": list[PluginDatasourceProviderEntity],
-                "params": {"page": 1, "page_size": 256},
-            }
-        ]
-        assert len(result) == 2
-        assert result[0].plugin_id == "langgenius/file"
-        assert result[1].declaration.identity.name == "org/plugin/remote"
-        assert result[1].declaration.datasources[0].identity.provider == "org/plugin/remote"
-        repack.assert_called_once()
-        repack_call = repack.call_args.kwargs
-        assert repack_call["tenant_id"] == "tenant-1"
-        assert repack_call["provider"] is provider
-        # ``PluginService.get_plugin_icon_url`` is a classmethod: each attribute access builds a new bound
-        # method object, so identity is asserted on the underlying function and the bound class.
-        icon_resolver = repack_call["get_plugin_icon_url"]
-        assert icon_resolver.__func__ is PluginService.get_plugin_icon_url.__func__
-        assert icon_resolver.__self__ is PluginService
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, json=_envelope(payload))
 
-    def test_fetch_installed_datasource_providers(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        provider = _datasource_provider("remote")
-        repack = mocker.patch("core.plugin.impl.datasource.ToolTransformService.repack_provider")
-        mocker.patch("core.plugin.impl.datasource.resolve_dify_schema_refs", return_value={"resolved": True})
+        providers = _daemon(handler).fetch_installed_datasource_providers("tenant-1")
 
-        calls: list[dict[str, object]] = []
+        assert [request.method for request in seen] == ["GET"]
+        assert seen[0].url.path == "/plugin/tenant-1/management/datasources"
+        assert dict(seen[0].url.params) == {"page": "1", "page_size": "256"}
+        assert len(providers) == 1
+        assert providers[0].declaration.identity.name == "org/plugin/remote"
+        assert providers[0].declaration.identity.icon == _ICON_URL
+        assert providers[0].declaration.datasources[0].identity.provider == "org/plugin/remote"
 
-        def fake_request(
-            method: str, path: str, type_: object, *, transformer: _Transformer, **kwargs: object
-        ) -> list[SimpleNamespace]:
-            calls.append({"method": method, "path": path, "type": type_, "params": kwargs.get("params")})
-            payload = _raw_response(
-                [
-                    {
-                        "declaration": {
-                            "identity": {"name": "remote"},
-                            "datasources": [{"identity": {"provider": "old"}, "output_schema": {"$ref": "#/doc"}}],
-                        }
-                    }
-                ]
-            )
-            transformed = transformer(payload)
-            assert transformed.data == [
-                {
-                    "declaration": {
-                        "identity": {"name": "remote"},
-                        "datasources": [{"identity": {"provider": "remote"}, "output_schema": {"resolved": True}}],
-                    }
-                }
-            ]
-            return [provider]
+    def test_fetch_datasource_provider_local_and_remote(self) -> None:
+        """Inputs: The built-in local-file provider ID and one daemon-backed provider ID.
+        Preconditions: Only the daemon-backed ID reaches the transport.
+        Result/effects: Returns the local-file template without a request, then the daemon provider with
+        identities rewritten to the plugin-scoped names.
+        Failure: A daemon request for the local provider, or a wrong route or query, fails the assertions.
+        """
+        payload = _datasource_provider("provider").model_dump(mode="json")
+        seen: list[httpx.Request] = []
 
-        request_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response", side_effect=fake_request)
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, json=_envelope(payload))
 
-        result = manager.fetch_installed_datasource_providers("tenant-1")
-
-        assert request_mock.call_count == 1
-        assert calls == [
-            {
-                "method": "GET",
-                "path": "plugin/tenant-1/management/datasources",
-                "type": list[PluginDatasourceProviderEntity],
-                "params": {"page": 1, "page_size": 256},
-            }
-        ]
-        assert len(result) == 1
-        assert result[0].declaration.identity.name == "org/plugin/remote"
-        assert result[0].declaration.datasources[0].identity.provider == "org/plugin/remote"
-        repack.assert_called_once()
-        repack_call = repack.call_args.kwargs
-        assert repack_call["tenant_id"] == "tenant-1"
-        assert repack_call["provider"] is provider
-        # ``PluginService.get_plugin_icon_url`` is a classmethod: each attribute access builds a new bound
-        # method object, so identity is asserted on the underlying function and the bound class.
-        icon_resolver = repack_call["get_plugin_icon_url"]
-        assert icon_resolver.__func__ is PluginService.get_plugin_icon_url.__func__
-        assert icon_resolver.__self__ is PluginService
-
-    def test_fetch_datasource_provider_local_and_remote(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
+        manager = _daemon(handler)
 
         local = manager.fetch_datasource_provider("tenant-1", "langgenius/file/file")
+
         assert local.plugin_id == "langgenius/file"
+        assert seen == []
 
-        remote = _datasource_provider("provider")
-        mocker.patch("core.plugin.impl.datasource.resolve_dify_schema_refs", return_value={"resolved": True})
+        provider = manager.fetch_datasource_provider("tenant-1", "org/plugin/provider")
 
-        calls: list[dict[str, object]] = []
-
-        def fake_request(
-            method: str, path: str, type_: object, *, transformer: _Transformer, **kwargs: object
-        ) -> SimpleNamespace:
-            calls.append({"method": method, "path": path, "type": type_, "params": kwargs.get("params")})
-            payload = _raw_response(
-                {"declaration": {"datasources": [{"identity": {"provider": "old"}, "output_schema": {"$ref": "#/x"}}]}}
-            )
-            transformed = transformer(payload)
-            assert transformed.data == {
-                "declaration": {
-                    "datasources": [{"identity": {"provider": "provider"}, "output_schema": {"resolved": True}}]
-                }
-            }
-            return remote
-
-        request_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response", side_effect=fake_request)
-
-        result = manager.fetch_datasource_provider("tenant-1", "org/plugin/provider")
-
-        assert request_mock.call_count == 1
-        assert calls == [
-            {
-                "method": "GET",
-                "path": "plugin/tenant-1/management/datasource",
-                "type": PluginDatasourceProviderEntity,
-                "params": {"provider": "provider", "plugin_id": "org/plugin"},
-            }
-        ]
-        assert result.declaration.identity.name == "org/plugin/provider"
-        assert result.declaration.datasources[0].identity.provider == "org/plugin/provider"
+        assert len(seen) == 1
+        assert seen[0].method == "GET"
+        assert seen[0].url.path == "/plugin/tenant-1/management/datasource"
+        assert dict(seen[0].url.params) == {"provider": "provider", "plugin_id": "org/plugin"}
+        assert provider.declaration.identity.name == "org/plugin/provider"
+        assert provider.declaration.datasources[0].identity.provider == "org/plugin/provider"
 
     def test_fetch_datasource_provider_uses_injected_requester(self) -> None:
         """Inputs: A provider ID whose datasource output schema carries a reference.
@@ -269,7 +204,7 @@ class TestPluginDatasourceManager:
         Failure: A bypass to the daemon request, a skipped requester call, or a resolver bypass fails
         the assertions.
         """
-        provider = _plugin_datasource_provider("remote")
+        provider = _datasource_provider("remote")
         provider.declaration.datasources[0].output_schema = {"$ref": "#/doc"}
         requester = _DatasourceProviderRequesterFake(_raw_response(provider.model_dump(mode="json")))
         resolved_schemas: list[SchemaType] = []
@@ -299,7 +234,7 @@ class TestPluginDatasourceManager:
         Result/effects: Both list paths resolve every output schema through the injected resolver.
         Failure: A resolver bypass or a missing requester call fails the assertions.
         """
-        provider = _plugin_datasource_provider("remote")
+        provider = _datasource_provider("remote")
         provider.declaration.datasources[0].output_schema = {"$ref": "#/doc"}
         requester = _DatasourceProviderListRequesterFake(_raw_response([provider.model_dump(mode="json")]))
         resolved_schemas: list[SchemaType] = []
@@ -329,8 +264,7 @@ class TestPluginDatasourceManager:
         Result/effects: Both list paths repack the provider icon through the injected resolver.
         Failure: A repack bypass or a default-resolver fallback fails the assertions.
         """
-        provider = _plugin_datasource_provider("remote")
-        provider.declaration.identity.icon = "icon.svg"
+        provider = _datasource_provider("remote")
         requester = _DatasourceProviderListRequesterFake(_raw_response([provider.model_dump(mode="json")]))
         icon_url_calls: list[tuple[str, str]] = []
 
@@ -351,33 +285,44 @@ class TestPluginDatasourceManager:
         assert listed_providers[1].declaration.identity.icon == expected_icon_url
         assert installed_providers[0].declaration.identity.icon == expected_icon_url
 
-    def test_absent_icon_resolver_binds_the_production_resolver_at_call_time(self, mocker: MockerFixture) -> None:
+    def test_absent_icon_resolver_resolves_the_production_resolver_per_call(
+        self, config_overrides: Callable[..., None]
+    ) -> None:
         """Inputs: A daemon provider carrying a plugin-owned icon filename.
-        Preconditions: No icon resolver is injected and the production resolver is patched after construction.
-        Result/effects: Both list paths resolve the icon through the patched production resolver.
-        Failure: Resolving at construction time leaves the patch unobserved and fails the assertions.
+        Preconditions: No icon resolver is injected and the console API URL changes between the two calls.
+        Result/effects: Each list path resolves the icon at call time, so each result follows the console
+        API URL configured when that call runs.
+        Failure: Resolving at construction time freezes the first URL and fails the second assertion.
         """
-        provider = _plugin_datasource_provider("remote")
-        provider.declaration.identity.icon = "icon.svg"
+        config_overrides(CONSOLE_API_URL=_CONSOLE_API_URL)
+        provider = _datasource_provider("remote")
         requester = _DatasourceProviderListRequesterFake(_raw_response([provider.model_dump(mode="json")]))
         manager = PluginDatasourceManager(datasource_provider_list_requester=requester)
-        production_resolver = mocker.patch.object(PluginService, "get_plugin_icon_url", side_effect=_plugin_icon_url)
 
         listed_providers = manager.fetch_datasource_providers("tenant-1")
+
+        config_overrides(CONSOLE_API_URL="https://console.other")
         installed_providers = manager.fetch_installed_datasource_providers("tenant-1")
 
-        expected_icon_url = "https://icons.example/tenant-1/icon.svg"
-        assert production_resolver.call_count == 2
-        assert listed_providers[1].declaration.identity.icon == expected_icon_url
-        assert installed_providers[0].declaration.identity.icon == expected_icon_url
+        assert listed_providers[1].declaration.identity.icon == _ICON_URL
+        assert installed_providers[0].declaration.identity.icon == (
+            "https://console.other/console/api/workspaces/current/plugin/icon?tenant_id=tenant-1&filename=icon.svg"
+        )
 
-    def test_get_website_crawl_streaming(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter(["crawl"])
+    def test_get_website_crawl_streaming(self) -> None:
+        """Inputs: A crawl dispatch whose daemon stream yields one crawl frame.
+        Preconditions: The real stream client reads that frame from an injected transport.
+        Result/effects: Returns the parsed crawl message and posts the expected dispatch payload.
+        Failure: A wrong route, header, payload, or frame type fails the assertions.
+        """
+        seen: list[httpx.Request] = []
 
-        assert list(
-            manager.get_website_crawl(
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=_stream_body(_CRAWL_FRAME))
+
+        messages = list(
+            _daemon(handler).get_website_crawl(
                 "tenant-1",
                 "user-1",
                 "org/plugin/provider",
@@ -386,17 +331,38 @@ class TestPluginDatasourceManager:
                 {"url": "https://example.com"},
                 "website",
             )
-        ) == ["crawl"]
+        )
 
-        assert stream_mock.call_count == 1
+        assert len(messages) == 1
+        assert isinstance(messages[0], WebsiteCrawlMessage)
+        assert messages[0].result.status == "ready"
+        assert seen[0].method == "POST"
+        assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/get_website_crawl"
+        assert seen[0].headers["x-plugin-id"] == "org/plugin"
+        assert json.loads(seen[0].content) == {
+            "user_id": "user-1",
+            "data": {
+                "provider": "provider",
+                "datasource": "crawl",
+                "credentials": {"k": "v"},
+                "datasource_parameters": {"url": "https://example.com"},
+            },
+        }
 
-    def test_get_online_document_pages_streaming(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter(["pages"])
+    def test_get_online_document_pages_streaming(self) -> None:
+        """Inputs: A pages dispatch whose daemon stream yields one empty page list.
+        Preconditions: The real stream client reads that frame from an injected transport.
+        Result/effects: Returns the parsed pages message and posts the expected dispatch payload.
+        Failure: A wrong route, payload, or frame type fails the assertions.
+        """
+        seen: list[httpx.Request] = []
 
-        assert list(
-            manager.get_online_document_pages(
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=_stream_body({"result": []}))
+
+        messages = list(
+            _daemon(handler).get_online_document_pages(
                 "tenant-1",
                 "user-1",
                 "org/plugin/provider",
@@ -405,17 +371,27 @@ class TestPluginDatasourceManager:
                 {"workspace": "w1"},
                 "online_document",
             )
-        ) == ["pages"]
+        )
 
-        assert stream_mock.call_count == 1
+        assert len(messages) == 1
+        assert messages[0].result == []
+        assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/get_online_document_pages"
+        assert json.loads(seen[0].content)["data"]["datasource_parameters"] == {"workspace": "w1"}
 
-    def test_get_online_document_page_content_streaming(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter(["content"])
+    def test_get_online_document_page_content_streaming(self) -> None:
+        """Inputs: A page-content dispatch whose daemon stream yields one text frame.
+        Preconditions: The real stream client reads that frame from an injected transport.
+        Result/effects: Returns the parsed invoke message and posts the page request under the page key.
+        Failure: A wrong route, request payload, or message body fails the assertions.
+        """
+        seen: list[httpx.Request] = []
 
-        assert list(
-            manager.get_online_document_page_content(
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=_stream_body({"type": "text", "message": {"text": "page body"}}))
+
+        messages = list(
+            _daemon(handler).get_online_document_page_content(
                 "tenant-1",
                 "user-1",
                 "org/plugin/provider",
@@ -424,17 +400,28 @@ class TestPluginDatasourceManager:
                 GetOnlineDocumentPageContentRequest(workspace_id="w", page_id="p", type="doc"),
                 "online_document",
             )
-        ) == ["content"]
+        )
 
-        assert stream_mock.call_count == 1
+        assert len(messages) == 1
+        assert isinstance(messages[0].message, ToolInvokeMessage.TextMessage)
+        assert messages[0].message.text == "page body"
+        assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/get_online_document_page_content"
+        assert json.loads(seen[0].content)["data"]["page"] == {"workspace_id": "w", "page_id": "p", "type": "doc"}
 
-    def test_online_drive_browse_files_streaming(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter(["browse"])
+    def test_online_drive_browse_files_streaming(self) -> None:
+        """Inputs: A browse dispatch whose daemon stream yields one empty bucket list.
+        Preconditions: The real stream client reads that frame from an injected transport.
+        Result/effects: Returns the parsed browse response and posts the request under the request key.
+        Failure: A wrong route, request payload, or frame type fails the assertions.
+        """
+        seen: list[httpx.Request] = []
 
-        assert list(
-            manager.online_drive_browse_files(
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=_stream_body({"result": []}))
+
+        messages = list(
+            _daemon(handler).online_drive_browse_files(
                 "tenant-1",
                 "user-1",
                 "org/plugin/provider",
@@ -443,17 +430,28 @@ class TestPluginDatasourceManager:
                 OnlineDriveBrowseFilesRequest(prefix="/"),
                 "online_drive",
             )
-        ) == ["browse"]
+        )
 
-        assert stream_mock.call_count == 1
+        assert len(messages) == 1
+        assert messages[0].result == []
+        assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/online_drive_browse_files"
+        assert json.loads(seen[0].content)["data"]["request"]["prefix"] == "/"
 
-    def test_online_drive_download_file_streaming(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter(["download"])
+    def test_online_drive_download_file_streaming(self) -> None:
+        """Inputs: A download dispatch whose daemon stream yields one text frame.
+        Preconditions: The real stream client reads that frame from an injected transport.
+        Result/effects: Returns download messages, proving the route parses into the bounded download
+        message type, and posts the file request under the request key.
+        Failure: A wrong route, request payload, or message type fails the assertions.
+        """
+        seen: list[httpx.Request] = []
 
-        assert list(
-            manager.online_drive_download_file(
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=_stream_body({"type": "text", "message": {"text": "chunk"}}))
+
+        messages = list(
+            _daemon(handler).online_drive_download_file(
                 "tenant-1",
                 "user-1",
                 "org/plugin/provider",
@@ -462,26 +460,50 @@ class TestPluginDatasourceManager:
                 OnlineDriveDownloadFileRequest(id="file-1"),
                 "online_drive",
             )
-        ) == ["download"]
-
-        stream_mock.assert_called_once()
-        assert stream_mock.call_args.args[2] is OnlineDriveDownloadMessage
-
-    def test_validate_provider_credentials_returns_true_when_stream_yields_result(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter([SimpleNamespace(result=True)])
-
-        assert manager.validate_provider_credentials("tenant-1", "user-1", "provider", "org/plugin", {"k": "v"}) is True
-
-    def test_validate_provider_credentials_returns_false_when_stream_empty(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter([])
-
-        assert (
-            manager.validate_provider_credentials("tenant-1", "user-1", "provider", "org/plugin", {"k": "v"}) is False
         )
+
+        assert len(messages) == 1
+        assert isinstance(messages[0], OnlineDriveDownloadMessage)
+        assert isinstance(messages[0].message, ToolInvokeMessage.TextMessage)
+        assert messages[0].message.text == "chunk"
+        assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/online_drive_download_file"
+        assert json.loads(seen[0].content)["data"]["request"] == {"id": "file-1", "bucket": ""}
+
+    def test_validate_provider_credentials_returns_true_when_stream_yields_result(self) -> None:
+        """Inputs: A credentials dispatch whose daemon stream yields one boolean result.
+        Preconditions: The real stream client reads that frame from an injected transport.
+        Result/effects: Returns the daemon result and posts credentials to the validate route.
+        Failure: A wrong route, header, or payload fails the assertions.
+        """
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=_stream_body({"result": True}))
+
+        validated = _daemon(handler).validate_provider_credentials(
+            "tenant-1", "user-1", "provider", "org/plugin", {"k": "v"}
+        )
+
+        assert validated is True
+        assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/validate_credentials"
+        assert seen[0].headers["x-plugin-id"] == "org/plugin"
+        assert json.loads(seen[0].content) == {
+            "user_id": "user-1",
+            "data": {"provider": "provider", "credentials": {"k": "v"}},
+        }
+
+    def test_validate_provider_credentials_returns_false_when_stream_empty(self) -> None:
+        """Inputs: A credentials dispatch whose daemon stream closes without a frame.
+        Preconditions: The real stream client reads that empty body from an injected transport.
+        Result/effects: Returns False because no result frame arrived.
+        Failure: Treating an empty stream as valid fails the assertion.
+        """
+        validated = _daemon(lambda _request: httpx.Response(200, content=_stream_body())).validate_provider_credentials(
+            "tenant-1", "user-1", "provider", "org/plugin", {"k": "v"}
+        )
+
+        assert validated is False
 
     def test_local_file_provider_template(self) -> None:
         manager = PluginDatasourceManager()
