@@ -1,31 +1,33 @@
 'use client'
 
-import type { AccessPointAppInfo } from '../shared/utils'
+import type {
+  AppDetailWithSite,
+  WorkflowTriggerResponse,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
-import type { AppTrigger } from '@/service/use-tools'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessPointCard, AccessPointEmptyContent } from '@/app/components/base/access-point/card'
+import { TextLink } from '@/app/components/base/text-link'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { useTriggerStatusStore } from '@/app/components/workflow/store/trigger-status'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
-import { useAppTriggers, useInvalidateAppTriggers } from '@/service/use-tools'
-import { useAllTriggerPlugins } from '@/service/use-triggers'
+import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { canFindTool } from '@/utils'
+import { getErrorMessage } from '@/utils/error-message'
 import { useAccessPointStatusLabel } from '../shared/use-access-point-status-label'
 
 function TriggerIcon({
   trigger,
   triggerPlugins,
 }: {
-  trigger: AppTrigger
+  trigger: WorkflowTriggerResponse
   triggerPlugins: TriggerWithProvider[]
 }) {
   const blockType =
@@ -38,16 +40,20 @@ function TriggerIcon({
     trigger.trigger_type === 'trigger-plugin' && trigger.provider_name
       ? triggerPlugins.find(
           (candidate) =>
-            canFindTool(candidate.id, trigger.provider_name!) ||
-            candidate.id.includes(trigger.provider_name!) ||
+            canFindTool(candidate.id, trigger.provider_name) ||
+            candidate.id.includes(trigger.provider_name) ||
             candidate.name === trigger.provider_name,
         )
       : undefined
-  const toolIcon = typeof pluginTrigger?.icon === 'string' ? pluginTrigger.icon : undefined
 
   return (
     <span>
-      <BlockIcon type={blockType} size="md" toolIcon={toolIcon} />
+      <BlockIcon
+        type={blockType}
+        size="md"
+        toolIcon={pluginTrigger?.icon}
+        toolIconDark={pluginTrigger?.icon_dark}
+      />
     </span>
   )
 }
@@ -60,19 +66,21 @@ function TriggerAccessPointItem({
 }: {
   appId: string
   canManageAccessPoint: boolean
-  trigger: AppTrigger
+  trigger: WorkflowTriggerResponse
   triggerPlugins: TriggerWithProvider[]
 }) {
-  const { t } = useTranslation()
-  const invalidateTriggers = useInvalidateAppTriggers()
+  const { t } = useTranslation(['agentV2', 'appOverview', 'common'])
   const updateTriggerMutation = useMutation(
     consoleQuery.apps.byAppId.triggerEnable.post.mutationOptions({
+      meta: { errorToast: false },
       scope: {
         id: `app-trigger-toggle:${appId}:${trigger.id}`,
       },
-      onSuccess: () => invalidateTriggers(appId),
-      onError: () => {
-        toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+      onError: (error) => {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+        )
       },
     }),
   )
@@ -114,10 +122,10 @@ function TriggerAccessPointItem({
       </span>
       <span
         className={`flex shrink-0 items-center gap-1 system-xs-semibold-uppercase ${
-          enabled ? 'text-text-success' : 'text-text-tertiary'
+          enabled ? 'text-text-secondary' : 'text-text-tertiary'
         }`}
       >
-        <StatusDot size="small" status={enabled ? 'success' : 'disabled'} />
+        <StatusDot size="sm" status={enabled ? 'success' : 'disabled'} />
         {statusLabel}
       </span>
       <Switch
@@ -131,7 +139,7 @@ function TriggerAccessPointItem({
 }
 
 type TriggerAccessPointCardProps = {
-  appInfo: AccessPointAppInfo
+  appInfo: AppDetailWithSite
   availability: 'available' | 'loading' | 'unavailable'
   canManageAccessPoint: boolean
   highlighted?: boolean
@@ -143,10 +151,15 @@ export function TriggerAccessPointCard({
   canManageAccessPoint,
   highlighted,
 }: TriggerAccessPointCardProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['appOverview', 'deployments', 'navigation'])
   const docLink = useDocLink()
-  const { data: response, isLoading } = useAppTriggers(appInfo.id)
-  const { data: triggerPlugins = [] } = useAllTriggerPlugins()
+  const { data: response, isLoading } = useQuery(
+    consoleQuery.apps.byAppId.triggers.get.queryOptions({
+      input: { params: { app_id: appInfo.id } },
+      enabled: !!appInfo.id,
+    }),
+  )
+  const { data: triggerPlugins = [] } = useQuery(allTriggerPluginsQueryOptions())
   const setTriggerStatuses = useTriggerStatusStore((state) => state.setTriggerStatuses)
   const triggers = useMemo(() => response?.data ?? [], [response?.data])
   const loading = availability === 'loading' || isLoading
@@ -171,7 +184,7 @@ export function TriggerAccessPointCard({
 
   return (
     <AccessPointCard
-      title={t(($) => $['settings.trigger'], { ns: 'common' })}
+      title={t(($) => $['settings.trigger'], { ns: 'navigation' })}
       description={t(($) => $['studio.accessPoint.triggerDescription'], {
         ns: 'deployments',
       })}
@@ -194,16 +207,11 @@ export function TriggerAccessPointCard({
             {t(($) => $['overview.triggerInfo.triggerStatusDescription'], {
               ns: 'appOverview',
             })}{' '}
-            <Link
-              href={docLink('/use-dify/nodes/trigger/overview')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-text-accent hover:underline"
-            >
+            <TextLink href={docLink('/use-dify/nodes/trigger/overview')} target="_blank">
               {t(($) => $['overview.triggerInfo.learnAboutTriggers'], {
                 ns: 'appOverview',
               })}
-            </Link>
+            </TextLink>
           </span>
         </AccessPointEmptyContent>
       )}

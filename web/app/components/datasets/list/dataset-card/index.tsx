@@ -1,35 +1,43 @@
 'use client'
 
-import type { KeyboardEvent, MouseEvent } from 'react'
-import type { DataSet } from '@/models/datasets'
-import { cn } from '@langgenius/dify-ui/cn'
-import { toast } from '@langgenius/dify-ui/toast'
+import type { DatasetCardItem } from './types'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useMemo } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  KnowledgeCard,
+  KnowledgeCardButton,
+  KnowledgeCardDescription,
+  KnowledgeCardLink,
+  KnowledgeCardStatus,
+  KnowledgeCardTags,
+} from '@/app/components/base/knowledge-card'
+import { getDefaultDocumentListQuery } from '@/app/components/datasets/documents/status-filter'
+import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { DatasetCardTags } from '@/features/tag-management/components/dataset-card-tags'
-import { useRouter } from '@/next/navigation'
+import { TagSelector } from '@/features/tag-management/tag-selector'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
+import Link from '@/next/link'
+import { consoleQuery } from '@/service/console'
 import {
   getDatasetACLCapabilities,
   hasOnlyDatasetPreviewPermission,
   hasPermission,
 } from '@/utils/permission'
-import CornerLabels from './components/corner-labels'
+import RenameDatasetModal from '../../rename-modal'
 import DatasetCardFooter from './components/dataset-card-footer'
 import DatasetCardHeader from './components/dataset-card-header'
-import DatasetCardModals from './components/dataset-card-modals'
-import Description from './components/description'
-import OperationsDropdown from './components/operations-dropdown'
-import { useDatasetCardState as useDatasetCardController } from './hooks/use-dataset-card-state'
+import OperationsMenu from './components/operations-menu'
+import { useDatasetCardActions } from './hooks/use-dataset-card-actions'
 
 const EXTERNAL_PROVIDER = 'external'
 
 type DatasetCardProps = {
-  dataset: DataSet
+  dataset: DatasetCardItem
   onSuccess?: () => void
+  onDelete: (item: HTMLLIElement | null) => void
   onOpenTagManagement?: () => void
   stepByStepTourActionMenuHighlightPart?: string
   stepByStepTourActionMenuOpen?: boolean
@@ -39,31 +47,24 @@ type DatasetCardProps = {
 const DatasetCard = ({
   dataset,
   onSuccess,
+  onDelete,
   onOpenTagManagement = () => {},
   stepByStepTourActionMenuHighlightPart,
   stepByStepTourActionMenuOpen,
   stepByStepTourCardTarget,
 }: DatasetCardProps) => {
-  const { t } = useTranslation()
-  const { push } = useRouter()
+  const itemRef = useRef<HTMLLIElement>(null)
+  const { t } = useTranslation(['app', 'dataset'])
+  const nameId = useId()
+  const statusId = useId()
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
   })
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
 
-  const datasetCard = useDatasetCardController({ dataset, onSuccess })
-  const {
-    modalState,
-    openRenameModal,
-    closeRenameModal,
-    closeConfirmDelete,
-    openAccessConfig,
-    closeAccessConfig,
-    handleExportPipeline,
-    detectIsUsedByApp,
-    onConfirmDelete,
-  } = datasetCard
+  const [renameOpen, setRenameOpen] = useState(false)
+  const { openAccessConfig, handleExportPipeline } = useDatasetCardActions({ dataset })
 
   const isExternalProvider = dataset.provider === EXTERNAL_PROVIDER
   const isPipelineUnpublished = useMemo(() => {
@@ -74,7 +75,7 @@ const DatasetCard = ({
     () =>
       getDatasetACLCapabilities(dataset.permission_keys, {
         currentUserId,
-        resourceMaintainer: dataset.maintainer,
+        resourceMaintainer: dataset.maintainer ?? undefined,
         workspacePermissionKeys,
       }),
     [dataset.maintainer, dataset.permission_keys, currentUserId, workspacePermissionKeys],
@@ -86,86 +87,117 @@ const DatasetCard = ({
     toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
   }
 
-  const handleCardClick = (e: MouseEvent) => {
-    e.preventDefault()
-    if (isPreviewOnly) {
-      showPreviewOnlyAccessWarning()
-      return
-    }
-
-    if (isExternalProvider) {
-      push(
-        datasetACLCapabilities.canRetrievalRecall
-          ? `/datasets/${dataset.id}/hitTesting`
-          : `/datasets/${dataset.id}/settings`,
+  const intentHandlers = usePrefetchOnIntent({
+    enabled: !isPreviewOnly && Boolean(dataset.id),
+    onPrefetch: (prefetch) => {
+      prefetch(
+        consoleQuery.datasets.byDatasetId.get.queryOptions({
+          input: { params: { dataset_id: dataset.id } },
+        }),
       )
-    } else if (isPipelineUnpublished) {
-      push(`/datasets/${dataset.id}/pipeline`)
-    } else {
-      push(`/datasets/${dataset.id}/documents`)
-    }
-  }
+      if (isExternalProvider) {
+        if (datasetACLCapabilities.canRetrievalRecall) {
+          prefetch(
+            consoleQuery.datasets.byDatasetId.queries.get.queryOptions({
+              input: { params: { dataset_id: dataset.id }, query: { limit: 10, page: 1 } },
+            }),
+          )
+        }
+        return
+      }
+      if (!isPipelineUnpublished) {
+        prefetch(
+          consoleQuery.datasets.byDatasetId.documents.get.queryOptions({
+            input: {
+              params: { dataset_id: dataset.id },
+              query: getDefaultDocumentListQuery(),
+            },
+          }),
+        )
+      }
+    },
+  })
 
-  const handlePreviewOnlyCardKeyDown = (e: KeyboardEvent<HTMLElement>) => {
-    if (!isPreviewOnly || (e.key !== 'Enter' && e.key !== ' ')) return
+  const describedBy = dataset.embedding_available ? undefined : statusId
 
-    e.preventDefault()
-    showPreviewOnlyAccessWarning()
-  }
+  const href = isExternalProvider
+    ? datasetACLCapabilities.canRetrievalRecall
+      ? `/datasets/${dataset.id}/hitTesting`
+      : `/datasets/${dataset.id}/settings`
+    : isPipelineUnpublished
+      ? `/datasets/${dataset.id}/pipeline`
+      : `/datasets/${dataset.id}/documents`
 
-  const cardClassName = cn(
-    'group relative col-span-1 flex h-41.5 flex-col overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-[background-color,box-shadow] duration-200 ease-in-out',
-    isPreviewOnly
-      ? 'cursor-not-allowed opacity-60 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden'
-      : 'cursor-pointer hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5',
+  const content = (
+    <>
+      <DatasetCardHeader dataset={dataset} nameId={nameId} />
+      <KnowledgeCardDescription>{dataset.description}</KnowledgeCardDescription>
+    </>
   )
 
   return (
-    <>
-      <div
-        role={isPreviewOnly ? 'button' : undefined}
-        tabIndex={isPreviewOnly ? 0 : undefined}
-        aria-label={isPreviewOnly ? dataset.name : undefined}
-        className={cardClassName}
-        data-disable-nprogress={true}
-        data-step-by-step-tour-target={stepByStepTourCardTarget}
-        onClick={handleCardClick}
-        onKeyDown={handlePreviewOnlyCardKeyDown}
-      >
-        <CornerLabels dataset={dataset} />
-        <DatasetCardHeader dataset={dataset} />
-        <Description dataset={dataset} />
-        <DatasetCardTags
-          datasetId={dataset.id}
-          embeddingAvailable={dataset.embedding_available}
-          tags={dataset.tags}
+    <KnowledgeCard
+      ref={itemRef}
+      interactive={!isPreviewOnly}
+      dimmed={!dataset.embedding_available}
+      className={isPreviewOnly ? 'opacity-60' : undefined}
+      data-disable-nprogress={true}
+      data-step-by-step-tour-target={stepByStepTourCardTarget}
+    >
+      {!dataset.embedding_available && (
+        <KnowledgeCardStatus id={statusId}>
+          {t(($) => $['cornerLabel.unavailable'], { ns: 'dataset' })}
+        </KnowledgeCardStatus>
+      )}
+      {isPreviewOnly ? (
+        <KnowledgeCardButton
+          aria-labelledby={nameId}
+          aria-describedby={describedBy}
+          className="cursor-not-allowed"
+          onClick={showPreviewOnlyAccessWarning}
+        >
+          {content}
+        </KnowledgeCardButton>
+      ) : (
+        <KnowledgeCardLink
+          render={<Link href={href} />}
+          aria-labelledby={nameId}
+          aria-describedby={describedBy}
+          {...intentHandlers}
+        >
+          {content}
+        </KnowledgeCardLink>
+      )}
+      <KnowledgeCardTags>
+        <TagSelector
+          type="knowledge"
+          targetId={dataset.id}
+          contextLabel={dataset.name}
+          value={dataset.tags}
           onOpenTagManagement={onOpenTagManagement}
           onTagsChange={onSuccess}
           canBindOrUnbindTags={canBindOrUnbindTags}
         />
-        <DatasetCardFooter dataset={dataset} />
-        {!isPreviewOnly && (
-          <OperationsDropdown
-            dataset={dataset}
-            openRenameModal={openRenameModal}
-            handleExportPipeline={handleExportPipeline}
-            detectIsUsedByApp={detectIsUsedByApp}
-            openAccessConfig={openAccessConfig}
-            stepByStepTourHighlightPart={stepByStepTourActionMenuHighlightPart}
-            stepByStepTourOpen={stepByStepTourActionMenuOpen}
-          />
-        )}
-      </div>
-      <DatasetCardModals
+      </KnowledgeCardTags>
+      <DatasetCardFooter dataset={dataset} />
+      {!isPreviewOnly && (
+        <OperationsMenu
+          dataset={dataset}
+          openRenameModal={() => setRenameOpen(true)}
+          handleExportPipeline={handleExportPipeline}
+          onDelete={() => onDelete(itemRef.current)}
+          openAccessConfig={openAccessConfig}
+          stepByStepTourHighlightPart={stepByStepTourActionMenuHighlightPart}
+          stepByStepTourOpen={stepByStepTourActionMenuOpen}
+        />
+      )}
+      <RenameDatasetModal
         dataset={dataset}
-        modalState={modalState}
-        onCloseRename={closeRenameModal}
-        onCloseConfirm={closeConfirmDelete}
-        onCloseAccessConfig={closeAccessConfig}
-        onConfirmDelete={onConfirmDelete}
+        open={renameOpen}
+        onOpenChange={setRenameOpen}
         onSuccess={onSuccess}
       />
-    </>
+    </KnowledgeCard>
   )
 }
 

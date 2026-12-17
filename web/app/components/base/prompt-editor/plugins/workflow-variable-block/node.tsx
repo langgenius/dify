@@ -1,10 +1,9 @@
 import type { NodeKey, SerializedLexicalNode } from 'lexical'
-import type { GetVarType, WorkflowVariableBlockType } from '../../types'
+import type { GetVarType, WorkflowNodesMap } from '../../types'
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
 import { DecoratorNode } from 'lexical'
+import { WORKFLOW_VARIABLE_BLOCK_NODE_TYPE } from './commands'
 import WorkflowVariableBlockComponent from './component'
-
-export type WorkflowNodesMap = NonNullable<WorkflowVariableBlockType['workflowNodesMap']>
 
 type SerializedNode = SerializedLexicalNode & {
   variables: string[]
@@ -20,7 +19,7 @@ export class WorkflowVariableBlockNode extends DecoratorNode<React.JSX.Element> 
   __availableVariables?: NodeOutPutVar[]
 
   static override getType(): string {
-    return 'workflow-variable-block'
+    return WORKFLOW_VARIABLE_BLOCK_NODE_TYPE
   }
 
   static override clone(node: WorkflowVariableBlockNode): WorkflowVariableBlockNode {
@@ -40,7 +39,7 @@ export class WorkflowVariableBlockNode extends DecoratorNode<React.JSX.Element> 
   constructor(
     variables: string[],
     workflowNodesMap: WorkflowNodesMap,
-    getVarType: any,
+    getVarType: GetVarType | undefined,
     key?: NodeKey,
     availableVariables?: NodeOutPutVar[],
   ) {
@@ -68,7 +67,7 @@ export class WorkflowVariableBlockNode extends DecoratorNode<React.JSX.Element> 
         nodeKey={this.getKey()}
         variables={this.__variables}
         workflowNodesMap={this.__workflowNodesMap}
-        getVarType={this.__getVarType!}
+        getVarType={this.__getVarType}
         availableVariables={this.__availableVariables}
       />
     )
@@ -87,8 +86,8 @@ export class WorkflowVariableBlockNode extends DecoratorNode<React.JSX.Element> 
 
   override exportJSON(): SerializedNode {
     const json: SerializedNode = {
+      ...super.exportJSON(),
       type: 'workflow-variable-block',
-      version: 1,
       variables: this.getVariables(),
       workflowNodesMap: this.getWorkflowNodesMap(),
       getVarType: this.getVarType(),
@@ -108,7 +107,7 @@ export class WorkflowVariableBlockNode extends DecoratorNode<React.JSX.Element> 
     return self.__workflowNodesMap
   }
 
-  getVarType(): any {
+  getVarType(): GetVarType | undefined {
     const self = this.getLatest()
     return self.__getVarType
   }

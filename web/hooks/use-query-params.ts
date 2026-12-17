@@ -8,38 +8,13 @@
  *
  * Best practices from nuqs documentation:
  * - Use useQueryState for single parameters
- * - Use useQueryStates for multiple related parameters (atomic updates)
- * - Always provide parsers with defaults for type safety
- * - Use shallow routing to avoid unnecessary re-renders
+ * - Use useQueryStates for reading and updating related parameters together
+ * - Share parser definitions with serializers and loaders when needed
+ * - Provide defaults only when missing or invalid values have a meaningful fallback
+ * - Shallow routing avoids server navigation; React state still updates immediately
  */
 
-import { createParser, useQueryState, useQueryStates } from 'nuqs'
-
-/**
- * Modal State Query Parameters
- * Manages modal visibility and configuration via URL
- */
-export const PRICING_MODAL_QUERY_PARAM = 'pricing'
-export const PRICING_MODAL_QUERY_VALUE = 'open'
-const parseAsPricingModal = createParser<boolean>({
-  parse: (value) => (value === PRICING_MODAL_QUERY_VALUE ? true : null),
-  serialize: (value) => (value ? PRICING_MODAL_QUERY_VALUE : ''),
-})
-  .withDefault(false)
-  .withOptions({ history: 'push' })
-
-/**
- * Hook to manage pricing modal state via URL
- * @returns [isOpen, setIsOpen] - Tuple like useState
- *
- * @example
- * const [isOpen, setIsOpen] = usePricingModal()
- * setIsOpen(true) // Sets ?pricing=open
- * setIsOpen(false) // Removes ?pricing
- */
-export function usePricingModal() {
-  return useQueryState(PRICING_MODAL_QUERY_PARAM, parseAsPricingModal)
-}
+import { createParser, useQueryStates } from 'nuqs'
 
 /**
  * Plugin Installation Query Parameters

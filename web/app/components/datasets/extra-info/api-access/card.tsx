@@ -1,20 +1,16 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
 import Link from '@/next/link'
-import {
-  useDisableDatasetServiceApi,
-  useEnableDatasetServiceApi,
-} from '@/service/knowledge/use-dataset'
+import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 
 type CardProps = {
@@ -22,7 +18,7 @@ type CardProps = {
 }
 
 const Card = ({ apiEnabled }: CardProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['appOverview', 'common', 'dataset'])
   const datasetId = useDatasetDetailContextWithSelector((state) => state.dataset?.id)
   const dataset = useDatasetDetailContextWithSelector((state) => state.dataset)
   const mutateDatasetRes = useDatasetDetailContextWithSelector((state) => state.mutateDatasetRes)
@@ -31,10 +27,11 @@ const Card = ({ apiEnabled }: CardProps) => {
     select: (data) => data.profile.id,
   })
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const { mutateAsync: enableDatasetServiceApi } = useEnableDatasetServiceApi()
-  const { mutateAsync: disableDatasetServiceApi } = useDisableDatasetServiceApi()
+  const { mutateAsync: updateDatasetServiceApiStatus } = useMutation(
+    consoleQuery.datasets.byDatasetId.apiKeys.byStatus.post.mutationOptions(),
+  )
 
-  const datasetACLCapabilities = React.useMemo(
+  const datasetACLCapabilities = useMemo(
     () =>
       getDatasetACLCapabilities(dataset?.permission_keys, {
         currentUserId,
@@ -49,12 +46,12 @@ const Card = ({ apiEnabled }: CardProps) => {
 
   const onToggle = useCallback(
     async (state: boolean) => {
-      let result: 'success' | 'fail'
-      if (state) result = (await enableDatasetServiceApi(datasetId ?? '')).result
-      else result = (await disableDatasetServiceApi(datasetId ?? '')).result
+      const { result } = await updateDatasetServiceApiStatus({
+        params: { dataset_id: datasetId ?? '', status: state ? 'enable' : 'disable' },
+      })
       if (result === 'success') mutateDatasetRes?.()
     },
-    [datasetId, enableDatasetServiceApi, mutateDatasetRes, disableDatasetServiceApi],
+    [datasetId, updateDatasetServiceApiStatus, mutateDatasetRes],
   )
 
   return (
@@ -105,4 +102,4 @@ const Card = ({ apiEnabled }: CardProps) => {
   )
 }
 
-export default React.memo(Card)
+export default memo(Card)

@@ -1,27 +1,18 @@
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
-import type { Locale } from '@/i18n-config/language'
+import type { Locale } from '@/i18n/locale'
 import type { DocLanguage, DocPathWithoutLang, DocsProduct } from '@/types/doc-paths'
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
-import { useTranslation } from '#i18n'
+import { useLocale } from '#i18n'
 import { deploymentEditionAtom } from '@/features/system-features/state'
-import { getDocLanguage, getLanguage, getPricingPageLanguage } from '@/i18n-config/language'
+import { getDocLanguage } from '@/i18n/language'
+import { getPluginLanguage } from '@/i18n/metadata'
 import { docPathProductAvailability, isProductlessDocPath } from '@/types/doc-paths'
-
-export const useLocale = () => {
-  const { i18n } = useTranslation()
-  return i18n.language as Locale
-}
 
 export const useGetLanguage = () => {
   const locale = useLocale()
 
-  return getLanguage(locale)
-}
-export const useGetPricingPageLanguage = () => {
-  const locale = useLocale()
-
-  return getPricingPageLanguage(locale)
+  return getPluginLanguage(locale)
 }
 
 export const defaultDocBaseUrl = 'https://docs.dify.ai'
@@ -50,13 +41,12 @@ const splitPathHash = (path: string) => {
   }
 }
 
-const getProductAwarePath = (path: string, deploymentEdition: DeploymentEdition): string => {
+const getProductAwarePath = (path: string, currentProduct: DocsProduct): string => {
   const { pathname, hash } = splitPathHash(path)
   if (!isProductlessDocPath(pathname)) return path
 
   const availableProducts: readonly DocsProduct[] = docPathProductAvailability[pathname]
 
-  const currentProduct = getCurrentDocsProduct(deploymentEdition)
   const targetProduct = availableProducts.includes(currentProduct)
     ? currentProduct
     : availableProducts[0]
@@ -75,10 +65,8 @@ const replacePathPrefix = (path: string, sourcePrefix: string, targetPrefix: str
 
 const enterpriseDocPathOverrides: Readonly<Record<string, string>> = {
   '/use-dify/getting-started/introduction': '/use/build/workflow-chatflow',
+  '/use-dify/workspace/export-import-apps': '/use/workspace/app-management',
   '/cli/overview': '/develop/cli/introduction',
-  '/cli/authenticate': '/develop/cli/account-users/authenticate',
-  '/cli/common-tasks': '/develop/cli/account-users/common-tasks',
-  '/cli/quick-start': '/develop/cli/account-users/quick-start',
 }
 
 const unavailableEnterpriseDocPaths: ReadonlySet<string> = new Set([
@@ -89,8 +77,7 @@ const unavailableEnterpriseDocPaths: ReadonlySet<string> = new Set([
 
 const getEnterpriseDocPath = (path: string): string => {
   const { pathname, hash } = splitPathHash(path)
-  let targetPath = replacePathPrefix(pathname, '/cloud', '')
-  targetPath = replacePathPrefix(targetPath, '/self-host', '')
+  let targetPath = pathname
 
   if (!targetPath) return '/'
 
@@ -118,6 +105,7 @@ export const useDocLink = (
 ): ((path?: DocPathWithoutLang, pathMap?: DocPathMap) => string) => {
   const locale = useLocale()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
+  const docsProduct = getCurrentDocsProduct(deploymentEdition)
   const useEnterpriseDocs = deploymentEdition === 'ENTERPRISE' && !baseUrl
   let baseDocUrl = baseUrl || (useEnterpriseDocs ? enterpriseDocBaseUrl : defaultDocBaseUrl)
   baseDocUrl = baseDocUrl.endsWith('/') ? baseDocUrl.slice(0, -1) : baseDocUrl
@@ -134,11 +122,11 @@ export const useDocLink = (
       if (!targetPath) {
         targetPath = getDocHomePath()
       } else {
-        targetPath = getProductAwarePath(targetPath, deploymentEdition)
+        targetPath = getProductAwarePath(targetPath, docsProduct)
       }
 
       return `${baseDocUrl}${languagePrefix}${targetPath}`
     },
-    [baseDocUrl, deploymentEdition, locale, useEnterpriseDocs],
+    [baseDocUrl, docsProduct, locale, useEnterpriseDocs],
   )
 }

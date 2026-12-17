@@ -1,32 +1,33 @@
-import type { FC } from 'react'
 import type { LLMNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
-import { toast } from '@langgenius/dify-ui/toast'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useLayoutEffect, useRef } from 'react'
+import { useAtomValue } from 'jotai'
+import { memo, useCallback, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
-import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import FormInputTypeSwitch from '@/app/components/workflow/nodes/_base/components/form-input-type-switch'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
 import VarList from '@/app/components/workflow/nodes/_base/components/variable/var-list'
+import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
+import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { FlowType } from '@/types/common'
 import { fetchAndMergeValidCompletionParams } from '@/utils/completion-params'
+import { getErrorMessage } from '@/utils/error-message'
 import { extractPluginId } from '../../utils/plugin'
 import ConfigVision from '../_base/components/config-vision'
 import VarReferencePicker from '../_base/components/variable/var-reference-picker'
-import { VarType } from '../tool/types'
 import ConfigPrompt from './components/config-prompt'
 import PanelMemorySection from './components/panel-memory-section'
 import PanelOutputSection from './components/panel-output-section'
@@ -45,9 +46,9 @@ const getModelSelectionKey = (
 ) =>
   `${source}:${environmentVariableName}:${provider}:${modelName}:${JSON.stringify(completionParams)}`
 
-const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
-  const { t } = useTranslation()
-  const flowType = useHooksStore((s) => s.configsMap?.flowType)
+const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
+  const { t } = useTranslation(['common', 'workflow', 'modelProvider', 'workflowModels'])
+  const resourceKind = useAtomValue(editorResourceKindAtom)
   const {
     readOnly,
     inputs,
@@ -55,7 +56,7 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
     environmentVariables,
     isEnvironmentModelSource,
     isChatModel,
-    isChatMode,
+    isChatflow,
     isCompletionModel,
     shouldShowContextTip,
     isVisionModel,
@@ -138,16 +139,16 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
           const keys = Object.keys(removedDetails)
           if (keys.length)
             toast.warning(
-              `${t(($) => $['modelProvider.parametersInvalidRemoved'], { ns: 'common' })}: ${keys.map((k) => `${k} (${removedDetails[k]})`).join(', ')}`,
+              `${t(($) => $['modelProvider.parametersInvalidRemoved'], { ns: 'modelProvider' })}: ${keys.map((k) => `${k} (${removedDetails[k]})`).join(', ')}`,
             )
           handleModelChanged(model, filtered)
-        } catch {
+        } catch (error) {
           if (
             modelSelectionRequestGenerationRef.current !== requestGeneration ||
             modelSelectionKeyRef.current !== baselineSelectionKey
           )
             return
-          toast.error(t(($) => $.error, { ns: 'common' }))
+          toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
         }
       })()
     },
@@ -189,16 +190,16 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
           const keys = Object.keys(removedDetails)
           if (keys.length)
             toast.warning(
-              `${t(($) => $['modelProvider.parametersInvalidRemoved'], { ns: 'common' })}: ${keys.map((key) => `${key} (${removedDetails[key]})`).join(', ')}`,
+              `${t(($) => $['modelProvider.parametersInvalidRemoved'], { ns: 'modelProvider' })}: ${keys.map((key) => `${key} (${removedDetails[key]})`).join(', ')}`,
             )
           handleModelSelectorChange(modelSelector, filtered)
-        } catch {
+        } catch (error) {
           if (
             modelSelectionRequestGenerationRef.current !== requestGeneration ||
             modelSelectionKeyRef.current !== baselineSelectionKey
           )
             return
-          toast.error(t(($) => $.error, { ns: 'common' }))
+          toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
         }
       })()
     },
@@ -209,16 +210,16 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
     <div className="mt-2">
       <div className="space-y-4 px-4 pb-4">
         <Field
-          title={t(($) => $[`${i18nPrefix}.model`], { ns: 'workflow' })}
+          title={t(($) => $[`${i18nPrefix}.model`], { ns: 'workflowModels' })}
           required
           warningDot={hasModelWarning}
           operations={
-            flowType === FlowType.snippet && !isEnvironmentModelSource ? undefined : (
+            resourceKind === 'snippet' && !isEnvironmentModelSource ? undefined : (
               <FormInputTypeSwitch
-                value={isEnvironmentModelSource ? VarType.variable : VarType.constant}
+                value={isEnvironmentModelSource ? VarKindType.variable : VarKindType.constant}
                 readonly={readOnly}
                 onChange={(value) => {
-                  const useEnvironmentVariable = value === VarType.variable
+                  const useEnvironmentVariable = value === VarKindType.variable
                   if (useEnvironmentVariable === isEnvironmentModelSource) return
                   modelSelectionRequestGenerationRef.current++
                   handleModelSourceChange(useEnvironmentVariable)
@@ -235,11 +236,13 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
                 onValueChange={(nextValue) => nextValue && handleEnvironmentModelChange(nextValue)}
               >
                 <SelectTrigger
-                  aria-label={t(($) => $[`${i18nPrefix}.model`], { ns: 'workflow' })}
-                  className="w-full"
+                  aria-label={t(($) => $[`${i18nPrefix}.model`], { ns: 'workflowModels' })}
                 >
-                  {selectedEnvironmentVariableName ??
-                    t(($) => $['nodes.common.typeSwitch.variable'], { ns: 'workflow' })}
+                  <SelectValue>
+                    {selectedEnvironmentVariableName ??
+                      t(($) => $['nodes.common.typeSwitch.variable'], { ns: 'workflow' })}
+                  </SelectValue>
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {llmEnvironmentVariables.map((variable) => (
@@ -272,8 +275,8 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
 
         {/* knowledge */}
         <Field
-          title={t(($) => $[`${i18nPrefix}.context`], { ns: 'workflow' })}
-          tooltip={t(($) => $[`${i18nPrefix}.contextTooltip`], { ns: 'workflow' })!}
+          title={t(($) => $[`${i18nPrefix}.context`], { ns: 'workflowModels' })}
+          tooltip={t(($) => $[`${i18nPrefix}.contextTooltip`], { ns: 'workflowModels' })}
         >
           <>
             <VarReferencePicker
@@ -286,7 +289,7 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
             />
             {shouldShowContextTip && (
               <div className="text-xs leading-4.5 font-normal text-[#DC6803]">
-                {t(($) => $[`${i18nPrefix}.notSetContextInPromptTip`], { ns: 'workflow' })}
+                {t(($) => $[`${i18nPrefix}.notSetContextInPromptTip`], { ns: 'workflowModels' })}
               </div>
             )}
           </>
@@ -299,7 +302,7 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
             nodeId={id}
             filterVar={isShowVars ? filterJinja2InputVar : filterInputVar}
             isChatModel={isChatModel}
-            isChatApp={isChatMode}
+            isChatApp={isChatflow}
             isShowContext
             payload={inputs.prompt_template}
             onChange={handlePromptChange}
@@ -318,7 +321,7 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
                 <button
                   type="button"
                   aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $['nodes.templateTransform.inputVars'], { ns: 'workflow' })}`}
-                  className="cursor-pointer rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={handleAddEmptyVariable}
                 >
                   <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />
@@ -338,19 +341,19 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
           </Field>
         )}
 
-        {isChatMode && (
+        {isChatflow && (
           <>
             <Split />
             <PanelMemorySection
               readOnly={readOnly}
-              isChatMode={isChatMode}
+              isChatflow={isChatflow}
               isChatModel={isChatModel}
               isCompletionModel={isCompletionModel}
               inputs={inputs}
               hasSetBlockStatus={hasSetBlockStatus}
               availableVars={availableVars}
               availableNodesWithParent={availableNodesWithParent}
-              flowType={flowType}
+              resourceKind={resourceKind}
               handleSyeQueryChange={handleSyeQueryChange}
               handleMemoryChange={handleMemoryChange}
             />
@@ -389,4 +392,4 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

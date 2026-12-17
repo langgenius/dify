@@ -1,7 +1,6 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import WarningMask from '.'
 
@@ -22,8 +21,8 @@ const icon = (
   </svg>
 )
 
-const FormattingChanged: FC<IFormattingChangedProps> = ({ onConfirm, onCancel }) => {
-  const { t } = useTranslation()
+const FormattingChanged = ({ onConfirm, onCancel }: IFormattingChangedProps) => {
+  const { t } = useTranslation(['appDebug', 'common'])
 
   return (
     <WarningMask
@@ -43,4 +42,4 @@ const FormattingChanged: FC<IFormattingChangedProps> = ({ onConfirm, onCancel })
     />
   )
 }
-export default React.memo(FormattingChanged)
+export default memo(FormattingChanged)

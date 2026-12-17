@@ -1,14 +1,10 @@
 import type { ErrorMessageBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import { $insertNodes, COMMAND_PRIORITY_EDITOR, createCommand } from 'lexical'
+import { $insertNodes, COMMAND_PRIORITY_EDITOR } from 'lexical'
 import { memo, useEffect } from 'react'
+import { DELETE_ERROR_MESSAGE_COMMAND, INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from './commands'
 import { $createErrorMessageBlockNode, ErrorMessageBlockNode } from './node'
-
-export const INSERT_ERROR_MESSAGE_BLOCK_COMMAND = createCommand(
-  'INSERT_ERROR_MESSAGE_BLOCK_COMMAND',
-)
-export const DELETE_ERROR_MESSAGE_COMMAND = createCommand('DELETE_ERROR_MESSAGE_COMMAND')
 
 const ErrorMessageBlock = memo(({ onInsert, onDelete }: ErrorMessageBlockType) => {
   const [editor] = useLexicalComposerContext()
@@ -48,5 +44,3 @@ const ErrorMessageBlock = memo(({ onInsert, onDelete }: ErrorMessageBlockType) =
 ErrorMessageBlock.displayName = 'ErrorMessageBlock'
 
 export { ErrorMessageBlock }
-export { default as ErrorMessageBlockReplacementBlock } from './error-message-block-replacement-block'
-export { ErrorMessageBlockNode } from './node'

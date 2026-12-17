@@ -10,7 +10,7 @@ type RoleSelectorProps = {
 }
 
 const RoleSelector = ({ onChange, value }: RoleSelectorProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['education'])
   const options: { key: EducationRole; value: string }[] = [
     {
       key: 'Student',
@@ -33,7 +33,7 @@ const RoleSelector = ({ onChange, value }: RoleSelectorProps) => {
           <RadioGroup<EducationRole> className="gap-6" value={value} onValueChange={onChange} />
         }
       >
-        <FieldsetLegend className="flex h-6 items-center py-0 system-md-semibold text-text-secondary">
+        <FieldsetLegend className="flex h-6 items-center system-md-semibold text-text-secondary">
           {t(($) => $['form.schoolRole.title'], { ns: 'education' })}
         </FieldsetLegend>
         {options.map((option) => (

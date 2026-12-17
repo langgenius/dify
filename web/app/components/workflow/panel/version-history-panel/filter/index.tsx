@@ -1,10 +1,7 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiFilter3Line } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
-import Divider from '@/app/components/base/divider'
+import { Separator } from '@langgenius/dify-ui/separator'
+import { useCallback } from 'react'
 import { WorkflowVersionFilterOptions } from '../../../types'
 import FilterItem from './filter-item'
 import FilterSwitch from './filter-switch'
@@ -17,13 +14,12 @@ type FilterProps = {
   handleSwitch: (isOnlyShowNamedVersions: boolean) => void
 }
 
-const Filter: FC<FilterProps> = ({
+const Filter = ({
   filterValue,
   isOnlyShowNamedVersions,
   onClickFilterItem,
   handleSwitch,
-}) => {
-  const [open, setOpen] = useState(false)
+}: FilterProps) => {
   const options = useFilterOptions()
 
   const handleOnClick = useCallback(
@@ -36,7 +32,7 @@ const Filter: FC<FilterProps> = ({
   const isFiltering = filterValue !== WorkflowVersionFilterOptions.all || isOnlyShowNamedVersions
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover>
       <PopoverTrigger
         nativeButton={false}
         render={
@@ -46,14 +42,18 @@ const Filter: FC<FilterProps> = ({
               isFiltering ? 'bg-state-accent-active-alt' : 'hover:bg-state-base-hover',
             )}
           >
-            <RiFilter3Line
-              className={cn('size-4', isFiltering ? 'text-text-accent' : 'text-text-tertiary')}
+            <span
+              aria-hidden="true"
+              className={cn(
+                'i-ri-filter-3-line size-4',
+                isFiltering ? 'text-text-accent' : 'text-text-tertiary',
+              )}
             />
           </div>
         }
       />
       <PopoverContent
-        placement="bottom-end"
+        align="end"
         sideOffset={4}
         alignOffset={55}
         className="border-none bg-transparent shadow-none"
@@ -71,7 +71,7 @@ const Filter: FC<FilterProps> = ({
               )
             })}
           </div>
-          <Divider type="horizontal" className="my-0 h-px bg-divider-subtle" />
+          <Separator orientation="horizontal" className="my-0 bg-divider-subtle" />
           <FilterSwitch enabled={isOnlyShowNamedVersions} handleSwitch={handleSwitch} />
         </div>
       </PopoverContent>

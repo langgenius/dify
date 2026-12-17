@@ -2,16 +2,17 @@ import type {
   AppPublisherProps,
   AppPublisherPublishOptions,
   AppPublisherPublishParams,
-} from '@/app/components/app/app-publisher/types'
+} from './types'
 import type { ConfigurationPublishConfig } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
-import type { Features, FileUpload } from '@/app/components/base/features/types'
+import type { Features } from '@/app/components/base/features/types'
 import {
   AlertDialog,
-  AlertDialogActions,
   AlertDialogCancelButton,
   AlertDialogConfirmButton,
   AlertDialogContent,
   AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { produce } from 'immer'
@@ -28,13 +29,13 @@ type Props = Omit<AppPublisherProps, 'onPublish'> & {
     params?: AppPublisherPublishParams,
     features?: Features,
     options?: AppPublisherPublishOptions,
-  ) => Promise<unknown> | unknown
+  ) => unknown
   publishedConfig: ConfigurationPublishConfig
   resetAppConfig?: () => void
 }
 
 const FeaturesWrappedAppPublisher = (props: Props) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['appDebug', 'common'])
   const features = useFeatures((s) => s.features)
   const featuresStore = useFeaturesStore()
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false)
@@ -83,7 +84,7 @@ const FeaturesWrappedAppPublisher = (props: Props) => {
         allowed_file_upload_methods: file_upload?.allowed_file_upload_methods ||
           file_upload?.image?.transfer_methods || ['local_file', 'remote_url'],
         number_limits: file_upload?.number_limits || file_upload?.image?.number_limits || 3,
-      } as FileUpload
+      }
     })
     setFeatures(newFeatures)
     setRestoreConfirmOpen(false)
@@ -111,22 +112,22 @@ const FeaturesWrappedAppPublisher = (props: Props) => {
         onOpenChange={(open) => !open && setRestoreConfirmOpen(false)}
       >
         <AlertDialogContent>
-          <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
-            <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
               {t(($) => $['resetConfig.title'], { ns: 'appDebug' })}
             </AlertDialogTitle>
-            <AlertDialogDescription className="w-full system-md-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
+            <AlertDialogDescription>
               {t(($) => $['resetConfig.message'], { ns: 'appDebug' })}
             </AlertDialogDescription>
-          </div>
-          <AlertDialogActions>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
             <AlertDialogCancelButton>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
             <AlertDialogConfirmButton onClick={handleConfirm}>
               {t(($) => $['operation.confirm'], { ns: 'common' })}
             </AlertDialogConfirmButton>
-          </AlertDialogActions>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </>

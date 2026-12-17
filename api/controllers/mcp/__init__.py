@@ -1,3 +1,5 @@
+from types import ModuleType
+
 from flask import Blueprint
 from flask_restx import Namespace
 
@@ -14,13 +16,23 @@ api = ExternalApi(
 
 mcp_ns = Namespace("mcp", description="MCP operations", path="/")
 
-from . import mcp
+
+def _register_controllers() -> tuple[ModuleType, ...]:
+    """Load route modules after their namespaces and schema models exist."""
+
+    from . import knowledge_agent, mcp
+
+    return (knowledge_agent, mcp)
+
+
+(knowledge_agent, mcp) = _register_controllers()
 
 api.add_namespace(mcp_ns)
 
 __all__ = [
     "api",
     "bp",
+    "knowledge_agent",
     "mcp",
     "mcp_ns",
 ]

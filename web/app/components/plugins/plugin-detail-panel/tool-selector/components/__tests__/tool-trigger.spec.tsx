@@ -1,26 +1,19 @@
-import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
+import { createToolProvider } from '@/app/components/workflow/block-selector/__tests__/factories'
 import { ToolTrigger } from '../tool-trigger'
 
-vi.mock('@/app/components/workflow/block-icon', () => ({
-  default: () => <div data-testid="block-icon" />,
-}))
-
 describe('ToolTrigger', () => {
-  it('renders the placeholder for the unconfigured state', () => {
-    render(<ToolTrigger open={false} />)
-
-    expect(screen.getByText('plugin.detailPanel.toolSelector.placeholder')).toBeInTheDocument()
-  })
-
-  it('renders the selected provider icon and tool label', () => {
+  it('names the trigger after the selected tool and renders its MCP identity', () => {
     render(
       <ToolTrigger
         open
-        provider={{ icon: 'tool-icon' } as ToolWithProvider}
+        provider={createToolProvider({
+          type: 'mcp',
+          icon: { content: '🔗', background: '#ffead5' },
+        })}
         value={{
           provider_name: 'provider-a',
           tool_name: 'Search Tool',
@@ -28,8 +21,8 @@ describe('ToolTrigger', () => {
       />,
     )
 
-    expect(screen.getByTestId('block-icon')).toBeInTheDocument()
-    expect(screen.getByText('Search Tool')).toBeInTheDocument()
+    const trigger = screen.getByRole('button', { name: 'Search Tool' })
+    expect(trigger.querySelector('.i-custom-vender-other-mcp')).toBeInTheDocument()
   })
 
   it('switches to the configure placeholder when requested', () => {

@@ -1,8 +1,8 @@
 import type { ConditionValueMethodProps } from './condition-value-method'
 import type { Node, NodeOutPutVar, ValueSelector } from '@/app/components/workflow/types'
+import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import Input from '@/app/components/base/input'
 import { VarType } from '@/app/components/workflow/types'
 import ConditionCommonVariableSelector from './condition-common-variable-selector'
 import ConditionValueMethod from './condition-value-method'
@@ -26,7 +26,7 @@ const ConditionNumber = ({
   isCommonVariable,
   commonVariables,
 }: ConditionNumberProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflowModels'])
   const handleVariableValueChange = useCallback(
     (v: ValueSelector) => {
       onChange(`{{#${v.join('.')}#}}`)
@@ -42,9 +42,9 @@ const ConditionNumber = ({
   )
 
   return (
-    <div className="flex h-8 items-center pr-2 pl-1">
+    <div className="flex h-8 items-center ps-1 pe-2">
       <ConditionValueMethod valueMethod={valueMethod} onValueMethodChange={onValueMethodChange} />
-      <div className="mr-1.5 ml-1 h-4 w-px bg-divider-regular"></div>
+      <div className="ms-1 me-1.5 h-4 w-px bg-divider-regular"></div>
       {valueMethod === 'variable' && !isCommonVariable && (
         <ConditionVariableSelector
           valueSelector={value ? (value as string).split('.') : []}
@@ -63,18 +63,24 @@ const ConditionNumber = ({
         />
       )}
       {valueMethod === 'constant' && (
-        <Input
-          className="border-none bg-transparent outline-hidden hover:bg-transparent focus:bg-transparent focus:shadow-none"
-          value={value}
-          onChange={(e) => {
-            const v = e.target.value
-            onChange(v ? Number(e.target.value) : undefined)
-          }}
-          placeholder={t(($) => $['nodes.knowledgeRetrieval.metadata.panel.placeholder'], {
-            ns: 'workflow',
-          })}
-          type="number"
-        />
+        <NumberField
+          className="min-w-0 flex-1"
+          value={typeof value === 'number' ? value : null}
+          format={{ maximumSignificantDigits: 21, useGrouping: false }}
+          onValueChange={(value) => onChange(value ?? undefined)}
+        >
+          <NumberFieldGroup className="border-0 bg-transparent hover:bg-transparent">
+            <NumberFieldInput
+              inputMode="decimal"
+              aria-label={t(($) => $['nodes.knowledgeRetrieval.metadata.panel.placeholder'], {
+                ns: 'workflowModels',
+              })}
+              placeholder={t(($) => $['nodes.knowledgeRetrieval.metadata.panel.placeholder'], {
+                ns: 'workflowModels',
+              })}
+            />
+          </NumberFieldGroup>
+        </NumberField>
       )}
     </div>
   )

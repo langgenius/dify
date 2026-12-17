@@ -1,35 +1,40 @@
 'use client'
-import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChatContextProvider } from '@/app/components/base/chat/chat/context-provider'
 import LoadingAnim from '@/app/components/base/chat/chat/loading-anim'
-import { FileList } from '@/app/components/base/file-uploader'
-import { ImageIndentLeft } from '@/app/components/base/icons/src/vender/line/editor'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
-import StatusContainer from '@/app/components/workflow/run/status-container'
+import StatusContainer from './status-container'
 
 type ResultTextProps = {
   isRunning?: boolean
   isPaused?: boolean
+  isExternalWaiting?: boolean
   outputs?: any
   error?: string
   onClick?: () => void
   allFiles?: any[]
 }
 
-const ResultText: FC<ResultTextProps> = ({
+const ResultText = ({
   isRunning,
   isPaused,
+  isExternalWaiting,
   outputs,
   error,
   onClick,
   allFiles,
-}) => {
-  const { t } = useTranslation()
+}: ResultTextProps) => {
+  const { t } = useTranslation(['runLog', 'agentRoster'])
   return (
     <div className="bg-background-section-burn">
+      {isExternalWaiting && (
+        <p role="status" className="px-4 py-3 system-sm-regular text-text-tertiary">
+          {t(($) => $['external.workflow.waiting'], { ns: 'agentRoster' })}
+        </p>
+      )}
       {isRunning && !outputs && (
-        <div className="pt-4 pl-6.5">
+        <div className="ps-6.5 pt-4">
           <LoadingAnim type="text" />
         </div>
       )}
@@ -38,16 +43,19 @@ const ResultText: FC<ResultTextProps> = ({
           <StatusContainer status="failed">{error}</StatusContainer>
         </div>
       )}
-      {!isPaused && !isRunning && !outputs && !error && !allFiles?.length && (
-        <div className="mt-30 flex flex-col items-center px-4 py-2 text-[13px] leading-4.5 text-gray-500">
-          <ImageIndentLeft className="size-6 text-gray-400" />
-          <div className="mr-2">{t(($) => $['resultEmpty.title'], { ns: 'runLog' })}</div>
+      {!isPaused && !isExternalWaiting && !isRunning && !outputs && !error && !allFiles?.length && (
+        <div className="mt-30 flex flex-col items-center px-4 py-2 text-[13px] leading-4.5 text-text-tertiary">
+          <span
+            aria-hidden
+            className="i-custom-vender-line-editor-image-indent-left size-6 text-text-empty-state-icon"
+          />
+          <div className="me-2">{t(($) => $['resultEmpty.title'], { ns: 'runLog' })}</div>
           <div>
             {t(($) => $['resultEmpty.tipLeft'], { ns: 'runLog' })}
             <button
               type="button"
               onClick={onClick}
-              className="inline cursor-pointer border-none bg-transparent p-0 text-left text-primary-600"
+              className="inline border-none bg-transparent p-0 text-start text-text-accent"
             >
               {t(($) => $['resultEmpty.link'], { ns: 'runLog' })}
             </button>

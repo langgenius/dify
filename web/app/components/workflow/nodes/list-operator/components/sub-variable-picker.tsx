@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
@@ -10,26 +9,26 @@ import {
   SelectPortal,
   SelectPositioner,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Variable02 } from '@/app/components/base/icons/src/vender/solid/development'
 import { SUB_VARIABLES } from '../../constants'
 
-type Props = Readonly<{
+type Props = {
   value: string
   onChange: (value: string) => void
+  disabled?: boolean
   className?: string
-}>
+}
 
 type SubVariableOption = {
   value: string
   name: string
 }
 
-const SubVariablePicker: FC<Props> = ({ value, onChange, className }) => {
-  const { t } = useTranslation()
+const SubVariablePicker = ({ value, onChange, className, disabled }: Props) => {
+  const { t } = useTranslation(['common', 'workflow'])
   const subVarOptions = useMemo<SubVariableOption[]>(
     () =>
       SUB_VARIABLES.map((item) => ({
@@ -45,25 +44,37 @@ const SubVariablePicker: FC<Props> = ({ value, onChange, className }) => {
   return (
     <div className={cn(className)}>
       <Select
+        disabled={disabled}
         value={selectedOption?.value ?? null}
         onValueChange={(nextValue) => nextValue && onChange(nextValue)}
       >
-        <SelectTrigger className="h-8 border-0 bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent [&>*:last-child]:hidden">
-          <div className="group/sub-variable-picker flex h-8 items-center rounded-lg bg-components-input-bg-normal pl-1 hover:bg-state-base-hover-alt">
+        <SelectTrigger
+          aria-label={t(($) => $['nodes.listFilter.filterConditionKey'], { ns: 'workflow' })}
+          className="py-0 ps-1 pe-0"
+        >
+          <SelectValue className="flex items-center overflow-visible text-clip">
             {selectedOption ? (
-              <div className="flex cursor-pointer justify-start">
-                <div className="inline-flex h-6 max-w-full items-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 text-text-accent shadow-xs">
-                  <Variable02 className="size-3.5 shrink-0 text-text-accent" />
-                  <div className="ml-0.5 truncate system-xs-medium">{selectedOption.name}</div>
-                </div>
-              </div>
+              <span className="flex min-w-0 justify-start">
+                <span className="inline-flex h-6 max-w-full items-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 text-text-accent shadow-xs">
+                  <span
+                    aria-hidden
+                    className="i-custom-vender-solid-development-variable-02 size-3.5 shrink-0 text-text-accent"
+                  />
+                  <span className="ms-0.5 truncate system-xs-medium">{selectedOption.name}</span>
+                </span>
+              </span>
             ) : (
-              <div className="flex pl-1 system-sm-regular text-components-input-text-placeholder group-hover/sub-variable-picker:text-text-tertiary">
-                <Variable02 className="mr-1 size-4 shrink-0" />
-                <span>{t(($) => $['placeholder.select'], { ns: 'common' })}</span>
-              </div>
+              <span className="flex min-w-0 items-center ps-1 system-sm-regular text-components-input-text-placeholder group-hover/select-trigger:text-text-tertiary">
+                <span
+                  aria-hidden
+                  className="me-1 i-custom-vender-solid-development-variable-02 size-4 shrink-0"
+                />
+                <span className="truncate">
+                  {t(($) => $['placeholder.select'], { ns: 'common' })}
+                </span>
+              </span>
             )}
-          </div>
+          </SelectValue>
         </SelectTrigger>
         <SelectPortal>
           <SelectPositioner>
@@ -73,12 +84,15 @@ const SubVariablePicker: FC<Props> = ({ value, onChange, className }) => {
                   <SelectItem
                     key={option.value}
                     value={option.value}
-                    className="h-8 py-0 pr-5 pl-1"
+                    className="h-8 py-0 ps-1 pe-5"
                   >
                     <div className="flex h-6 items-center justify-between">
                       <div className="flex h-full items-center">
-                        <Variable02 className="mr-1.25 h-3.5 w-3.5 text-text-accent" />
-                        <SelectItemText className="mr-0 px-0 system-sm-medium text-text-secondary">
+                        <span
+                          aria-hidden
+                          className="me-1.25 i-custom-vender-solid-development-variable-02 h-3.5 w-3.5 text-text-accent"
+                        />
+                        <SelectItemText className="me-0 system-sm-medium text-text-secondary">
                           {option.name}
                         </SelectItemText>
                       </div>
@@ -93,4 +107,4 @@ const SubVariablePicker: FC<Props> = ({ value, onChange, className }) => {
     </div>
   )
 }
-export default React.memo(SubVariablePicker)
+export default memo(SubVariablePicker)

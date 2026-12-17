@@ -3,42 +3,37 @@
 This module is intentionally an adapter, not a wire DTO package. The emitted
 object is always ``dify_agent.protocol.CreateRunRequest`` so the Agent backend
 protocol has a single owner. API-only context such as Agent Soul vs workflow job
-prompt is preserved in layer names and metadata until the dedicated product
-schemas land in later phases. Dify-owned execution identifiers are emitted as an
-explicit ``dify.execution_context`` layer so the run request stays fully
-composition-driven.
+prompt is preserved in registered module names. Execution identifiers live in
+execution_context Config; model, tool and resource references are explicit Config
+fields. The wire request contains current Config and optional state-only snapshot.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import ClassVar, Literal
 
-from agenton.compositor import CompositorSessionSnapshot
-from agenton.layers import ExitIntent
-from agenton_collections.layers.plain import PLAIN_PROMPT_LAYER_TYPE_ID, PromptLayerConfig
-from agenton_collections.layers.pydantic_ai import PYDANTIC_AI_HISTORY_LAYER_TYPE_ID
-from dify_agent.layers.ask_human import DIFY_ASK_HUMAN_LAYER_TYPE_ID, DifyAskHumanLayerConfig
-from dify_agent.layers.config import DIFY_CONFIG_LAYER_TYPE_ID, DifyConfigLayerConfig
-from dify_agent.layers.dify_core_tools import DIFY_CORE_TOOLS_LAYER_TYPE_ID, DifyCoreToolsLayerConfig
+from dify_agent.layers.config import DifyConfigLayerConfig
+from dify_agent.layers.dify_core_tools import DifyCoreToolsLayerConfig
 from dify_agent.layers.dify_plugin import (
-    DIFY_PLUGIN_LLM_LAYER_TYPE_ID,
-    DIFY_PLUGIN_TOOLS_LAYER_TYPE_ID,
+    DifyModelModality,
     DifyPluginLLMLayerConfig,
     DifyPluginToolsLayerConfig,
 )
 from dify_agent.layers.execution_context import (
-    DIFY_EXECUTION_CONTEXT_LAYER_TYPE_ID,
     DifyExecutionContextLayerConfig,
 )
-from dify_agent.layers.knowledge import DIFY_KNOWLEDGE_BASE_LAYER_TYPE_ID, DifyKnowledgeBaseLayerConfig
-from dify_agent.layers.output import DIFY_OUTPUT_LAYER_TYPE_ID, DifyOutputLayerConfig
-from dify_agent.layers.runtime import DIFY_RUNTIME_LAYER_TYPE_ID, DifyRuntimeLayerConfig
-from dify_agent.layers.shell import DIFY_SHELL_LAYER_TYPE_ID, DifyShellLayerConfig
+from dify_agent.layers.knowledge import DifyKnowledgeBaseLayerConfig
+from dify_agent.layers.knowledge_fs import DifyKnowledgeFsLayerConfig
+from dify_agent.layers.output import DifyOutputLayerConfig
+from dify_agent.layers.prompt import Config as PromptConfig
+from dify_agent.layers.read_media import DifyReadMediaLayerConfig
+from dify_agent.layers.runtime import DifyRuntimeLayerConfig
+from dify_agent.layers.shell import DifyShellLayerConfig
 from dify_agent.layers.user_prompt import (
-    DIFY_USER_PROMPT_LAYER_TYPE_ID,
     DifyUserPromptFileConfig,
+    DifyUserPromptImageConfig,
     DifyUserPromptLayerConfig,
 )
 from dify_agent.protocol import (
@@ -46,12 +41,13 @@ from dify_agent.protocol import (
     DIFY_AGENT_MODEL_LAYER_ID,
     DIFY_AGENT_OUTPUT_LAYER_ID,
     CreateRunRequest,
-    DeferredToolResultsPayload,
-    LayerExitSignals,
     RunComposition,
     RunLayerSpec,
 )
+from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic_ai.settings import ModelSettings
 
 AGENT_SOUL_PROMPT_LAYER_ID = "agent_soul_prompt"
 WORKFLOW_NODE_JOB_PROMPT_LAYER_ID = "workflow_node_job_prompt"
@@ -63,20 +59,19 @@ DIFY_CONFIG_LAYER_ID = "config"
 DIFY_PLUGIN_TOOLS_LAYER_ID = "tools"
 DIFY_CORE_TOOLS_LAYER_ID = "core_tools"
 DIFY_KNOWLEDGE_BASE_LAYER_ID = "knowledge"
-DIFY_ASK_HUMAN_LAYER_ID = "ask_human"
+DIFY_KNOWLEDGE_FS_LAYER_ID = "knowledge_fs"
 DIFY_SHELL_LAYER_ID = "shell"
+DIFY_READ_MEDIA_LAYER_ID = "read_media"
 type AgentConfigVersionKind = Literal["snapshot", "draft", "build_draft"]
 
 
-def _shell_layer_deps() -> dict[str, str]:
-    return {
-        "execution_context": DIFY_EXECUTION_CONTEXT_LAYER_ID,
-        "runtime": DIFY_RUNTIME_LAYER_ID,
-    }
-
-
-def _config_layer_deps() -> dict[str, str]:
-    return {"shell": DIFY_SHELL_LAYER_ID}
+def _knowledge_fs_spec(run_input: AgentBackendWorkflowNodeRunInput | AgentBackendAgentAppRunInput) -> RunLayerSpec:
+    if not run_input.include_shell or run_input.knowledge_fs is None:
+        raise ValueError("KnowledgeFS requires shell and a KnowledgeFS binding")
+    return RunLayerSpec(
+        name=DIFY_KNOWLEDGE_FS_LAYER_ID,
+        config=run_input.knowledge_fs.model_dump(mode="json"),
+    )
 
 
 def _markdown_backtick_fence(text: str) -> str:
@@ -140,6 +135,7 @@ class AgentBackendModelConfig(BaseModel):
     model: str
     model_settings: dict[str, JsonValue] = Field(default_factory=dict)
     context_window_tokens: int | None = Field(default=None, gt=0)
+    supported_modalities: list[DifyModelModality] = Field(default_factory=list)
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
@@ -160,16 +156,38 @@ _AGENT_MODEL_SETTINGS_PASSTHROUGH_KEYS = (
     "frequency_penalty",
     "max_tokens",
 )
-_AGENT_MODEL_SETTINGS_KNOWN_KEYS = frozenset({*_AGENT_MODEL_SETTINGS_PASSTHROUGH_KEYS, "stop", "response_format"})
+# response_format uses extra_body so both plugin strings and saved native objects reach the plugin unchanged.
+_AGENT_MODEL_SETTINGS_KNOWN_KEYS = frozenset({*_AGENT_MODEL_SETTINGS_PASSTHROUGH_KEYS, "stop"})
 
 
-def _agent_model_settings(settings: Mapping[str, JsonValue]) -> dict[str, JsonValue] | None:
-    sanitized: dict[str, JsonValue] = {
-        key: settings[key] for key in _AGENT_MODEL_SETTINGS_PASSTHROUGH_KEYS if settings.get(key) is not None
-    }
+def _agent_model_settings(settings: Mapping[str, JsonValue]) -> ModelSettings | None:
+    result: ModelSettings = {}
+
+    max_tokens = settings.get("max_tokens")
+    if isinstance(max_tokens, int) and not isinstance(max_tokens, bool):
+        result["max_tokens"] = max_tokens
+
+    temperature = settings.get("temperature")
+    if isinstance(temperature, (int, float)) and not isinstance(temperature, bool):
+        result["temperature"] = temperature
+
+    top_p = settings.get("top_p")
+    if isinstance(top_p, (int, float)) and not isinstance(top_p, bool):
+        result["top_p"] = top_p
+
+    presence_penalty = settings.get("presence_penalty")
+    if isinstance(presence_penalty, (int, float)) and not isinstance(presence_penalty, bool):
+        result["presence_penalty"] = presence_penalty
+
+    frequency_penalty = settings.get("frequency_penalty")
+    if isinstance(frequency_penalty, (int, float)) and not isinstance(frequency_penalty, bool):
+        result["frequency_penalty"] = frequency_penalty
+
     stop = settings.get("stop")
-    if isinstance(stop, list) and stop:
-        sanitized["stop_sequences"] = stop
+    if isinstance(stop, list):
+        sequences = [item for item in stop if isinstance(item, str)]
+        if sequences:
+            result["stop_sequences"] = sequences
 
     extra_body: dict[str, JsonValue] = {
         key: value
@@ -177,9 +195,9 @@ def _agent_model_settings(settings: Mapping[str, JsonValue]) -> dict[str, JsonVa
         if key not in _AGENT_MODEL_SETTINGS_KNOWN_KEYS and value is not None
     }
     if extra_body:
-        sanitized["extra_body"] = extra_body
+        result["extra_body"] = extra_body
 
-    return sanitized or None
+    return result or None
 
 
 class AgentBackendOutputConfig(BaseModel):
@@ -198,13 +216,14 @@ class AgentBackendOutputConfig(BaseModel):
 
 
 class AgentBackendWorkflowNodeRunInput(BaseModel):
-    """Inputs needed to build the first workflow-node-oriented Agent backend run request."""
+    """Inputs for one Agent backend attempt within a workflow node execution."""
 
     model: AgentBackendModelConfig
     execution_context: DifyExecutionContextLayerConfig
     backend_binding_ref: str = Field(min_length=1)
     workflow_node_job_prompt: str
     user_prompt: str
+    user_images: list[DifyUserPromptImageConfig] = Field(default_factory=list)
     agent_soul_prompt: str | None = None
     agent_config_version_kind: AgentConfigVersionKind = "snapshot"
     idempotency_key: str | None = None
@@ -212,19 +231,12 @@ class AgentBackendWorkflowNodeRunInput(BaseModel):
     tools: DifyPluginToolsLayerConfig | None = None
     core_tools: DifyCoreToolsLayerConfig | None = None
     knowledge: DifyKnowledgeBaseLayerConfig | None = None
+    knowledge_fs: DifyKnowledgeFsLayerConfig | None = None
     config_layer_config: DifyConfigLayerConfig | None = None
-    # Human-in-the-loop ask_human deferred tool (dify.ask_human). Present only when
-    # the Agent Soul configures human involvement; a deferred call ends the run and
-    # the workflow pauses via the existing HITL form mechanism (ENG-635).
-    ask_human_config: DifyAskHumanLayerConfig | None = None
-    # Inject the sandboxed shell graph. Requires a deployment-selected runtime
-    # backend plus the product-resolved persistent Binding.
     include_shell: bool = False
     shell_config: DifyShellLayerConfig | None = None
-    session_snapshot: CompositorSessionSnapshot | None = None
-    # Human tool results fed back into a continuation run after a HITL submission
-    # (ENG-638). Keyed by the original deferred tool_call_id.
-    deferred_tool_results: DeferredToolResultsPayload | None = None
+    session_snapshot: SessionSnapshot | None = None
+    initial_tool_call_limits: dict[str, ToolCallLimitSnapshot] = Field(default_factory=dict)
     include_history: bool = True
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
 
@@ -242,9 +254,9 @@ class AgentBackendAgentAppRunInput(BaseModel):
     """Inputs to build one Agent App conversation-turn run request.
 
     Unlike the workflow-node input there is no workflow-node-job prompt and no
-    previous-node context: the user prompt is the chat message, and multi-turn
-    continuity comes from ``session_snapshot`` + the history layer keyed by the
-    conversation.
+    previous-node context: the user prompt is the chat message, optionally
+    prefixed with declared app inputs. Multi-turn continuity comes from
+    ``session_snapshot`` + the history layer keyed by the conversation.
     """
 
     model: AgentBackendModelConfig
@@ -259,18 +271,11 @@ class AgentBackendAgentAppRunInput(BaseModel):
     tools: DifyPluginToolsLayerConfig | None = None
     core_tools: DifyCoreToolsLayerConfig | None = None
     knowledge: DifyKnowledgeBaseLayerConfig | None = None
+    knowledge_fs: DifyKnowledgeFsLayerConfig | None = None
     config_layer_config: DifyConfigLayerConfig | None = None
-    # Human-in-the-loop ask_human deferred tool (dify.ask_human). Present only when
-    # the Agent Soul configures human involvement (ENG-635).
-    ask_human_config: DifyAskHumanLayerConfig | None = None
-    # Inject the sandboxed shell graph. Requires a deployment-selected runtime
-    # backend plus the product-resolved persistent Binding.
     include_shell: bool = False
     shell_config: DifyShellLayerConfig | None = None
-    session_snapshot: CompositorSessionSnapshot | None = None
-    # Human tool results fed back into a continuation run after a HITL submission
-    # (ENG-638). Keyed by the original deferred tool_call_id.
-    deferred_tool_results: DeferredToolResultsPayload | None = None
+    session_snapshot: SessionSnapshot | None = None
     include_history: bool = True
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
 
@@ -284,188 +289,85 @@ class AgentBackendAgentAppRunInput(BaseModel):
         return value
 
 
+def _shell_layer_spec(shell_config: DifyShellLayerConfig | None) -> RunLayerSpec:
+    resolved = shell_config or DifyShellLayerConfig()
+    return RunLayerSpec(
+        name=DIFY_SHELL_LAYER_ID,
+        # Omit ``difyctl_token`` when unset so rolling upgrades remain compatible with
+        # older ``dify-agent`` builds whose ``DifyShellLayerConfig(extra="forbid")``
+        # would reject ``"difyctl_token": null`` with HTTP 422.
+        config=resolved.model_dump(
+            mode="json",
+            exclude={"difyctl_token"} if resolved.difyctl_token is None else set(),
+        ),
+    )
+
+
 class AgentBackendRunRequestBuilder:
     """Converts API product state into the public ``dify-agent`` run protocol."""
 
     def build_for_agent_app(self, run_input: AgentBackendAgentAppRunInput) -> CreateRunRequest:
-        """Build an Agent App conversation-turn run request.
+        """Build a turn from validated App input, keeping its files on the user prompt.
 
-        Layer graph: optional Agent Soul system prompt → user prompt →
-        execution context → optional shell / config / history
-        (multi-turn) → LLM → optional plugin-direct tools / core-routed tools /
-        knowledge search / ask_human / structured output. Mirrors the
-        workflow-node layer ordering minus the workflow-job / previous-node
-        prompt.
+        Return a fresh request without inherited tool reservations. Layer validation
+        errors propagate without modifying the input.
         """
-        layers: list[RunLayerSpec] = []
-        agent_soul_prompt = _agent_soul_prompt_for_layer(
-            run_input.agent_soul_prompt,
-            config_version_kind=run_input.agent_config_version_kind,
+        user_prompt = RunLayerSpec(
+            name=AGENT_APP_USER_PROMPT_LAYER_ID,
+            config=DifyUserPromptLayerConfig(text=run_input.user_prompt, files=run_input.user_files).model_dump(
+                mode="json"
+            ),
         )
-        if agent_soul_prompt:
-            layers.append(
-                RunLayerSpec(
-                    name=AGENT_SOUL_PROMPT_LAYER_ID,
-                    type=PLAIN_PROMPT_LAYER_TYPE_ID,
-                    metadata={**run_input.metadata, "origin": "agent_soul"},
-                    config=PromptLayerConfig(prefix=agent_soul_prompt),
-                )
-            )
-
-        layers.extend(
-            [
-                RunLayerSpec(
-                    name=AGENT_APP_USER_PROMPT_LAYER_ID,
-                    type=DIFY_USER_PROMPT_LAYER_TYPE_ID,
-                    metadata={**run_input.metadata, "origin": "agent_app_user_prompt"},
-                    config=DifyUserPromptLayerConfig(text=run_input.user_prompt, files=run_input.user_files),
-                ),
-                RunLayerSpec(
-                    name=DIFY_EXECUTION_CONTEXT_LAYER_ID,
-                    type=DIFY_EXECUTION_CONTEXT_LAYER_TYPE_ID,
-                    metadata=run_input.metadata,
-                    config=run_input.execution_context,
-                ),
-            ]
-        )
-
-        include_shell = run_input.include_shell or run_input.config_layer_config is not None
-        if include_shell:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_RUNTIME_LAYER_ID,
-                    type=DIFY_RUNTIME_LAYER_TYPE_ID,
-                    metadata=run_input.metadata,
-                    config=DifyRuntimeLayerConfig(backend_binding_ref=run_input.backend_binding_ref),
-                )
-            )
-            # Sandboxed bash workspace (dify.shell). It enters before config so
-            # eager pulls materialize content in the same filesystem used by model commands.
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_SHELL_LAYER_ID,
-                    type=DIFY_SHELL_LAYER_TYPE_ID,
-                    deps=_shell_layer_deps(),
-                    metadata=run_input.metadata,
-                    config=run_input.shell_config or DifyShellLayerConfig(),
-                )
-            )
-
-        if run_input.config_layer_config is not None:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_CONFIG_LAYER_ID,
-                    type=DIFY_CONFIG_LAYER_TYPE_ID,
-                    deps=_config_layer_deps(),
-                    metadata=run_input.metadata,
-                    config=run_input.config_layer_config,
-                )
-            )
-
-        if run_input.include_history:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_AGENT_HISTORY_LAYER_ID,
-                    type=PYDANTIC_AI_HISTORY_LAYER_TYPE_ID,
-                    metadata={**run_input.metadata, "origin": "agent_session_history"},
-                )
-            )
-
-        layers.append(
-            RunLayerSpec(
-                name=DIFY_AGENT_MODEL_LAYER_ID,
-                type=DIFY_PLUGIN_LLM_LAYER_TYPE_ID,
-                deps={"execution_context": DIFY_EXECUTION_CONTEXT_LAYER_ID},
-                metadata=run_input.metadata,
-                config=DifyPluginLLMLayerConfig(
-                    plugin_id=run_input.model.plugin_id,
-                    model_provider=run_input.model.model_provider,
-                    model=run_input.model.model,
-                    model_settings=_agent_model_settings(run_input.model.model_settings),
-                    context_window_tokens=run_input.model.context_window_tokens,
-                ),
-            )
-        )
-
-        if run_input.tools is not None and run_input.tools.tools:
-            plugin_tool_deps = {"execution_context": DIFY_EXECUTION_CONTEXT_LAYER_ID}
-            if include_shell:
-                plugin_tool_deps["shell"] = DIFY_SHELL_LAYER_ID
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_PLUGIN_TOOLS_LAYER_ID,
-                    type=DIFY_PLUGIN_TOOLS_LAYER_TYPE_ID,
-                    deps=plugin_tool_deps,
-                    metadata=run_input.metadata,
-                    config=run_input.tools,
-                )
-            )
-
-        if run_input.core_tools is not None and run_input.core_tools.tools:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_CORE_TOOLS_LAYER_ID,
-                    type=DIFY_CORE_TOOLS_LAYER_TYPE_ID,
-                    deps={"execution_context": DIFY_EXECUTION_CONTEXT_LAYER_ID},
-                    metadata=run_input.metadata,
-                    config=run_input.core_tools,
-                )
-            )
-
-        if run_input.knowledge is not None and run_input.knowledge.sets:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_KNOWLEDGE_BASE_LAYER_ID,
-                    type=DIFY_KNOWLEDGE_BASE_LAYER_TYPE_ID,
-                    deps={"execution_context": DIFY_EXECUTION_CONTEXT_LAYER_ID},
-                    metadata=run_input.metadata,
-                    config=run_input.knowledge,
-                )
-            )
-
-        if run_input.ask_human_config is not None:
-            # Human-in-the-loop ask_human deferred tool (dify.ask_human). A call ends
-            # the run with a deferred_tool_call; the caller pauses (workflow HITL) and
-            # later resumes with deferred_tool_results. Needs the history layer above.
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_ASK_HUMAN_LAYER_ID,
-                    type=DIFY_ASK_HUMAN_LAYER_TYPE_ID,
-                    metadata=run_input.metadata,
-                    config=run_input.ask_human_config,
-                )
-            )
-
-        if run_input.output is not None:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_AGENT_OUTPUT_LAYER_ID,
-                    type=DIFY_OUTPUT_LAYER_TYPE_ID,
-                    metadata=run_input.metadata,
-                    config=DifyOutputLayerConfig(
-                        json_schema=run_input.output.json_schema,
-                        description=run_input.output.description,
-                        strict=run_input.output.strict,
-                    ),
-                )
-            )
-
+        layers = self._build_runtime_layers(run_input, prompt_layers=[user_prompt])
         return CreateRunRequest(
             composition=RunComposition(layers=layers),
             idempotency_key=run_input.idempotency_key,
             metadata=run_input.metadata,
             session_snapshot=run_input.session_snapshot,
-            deferred_tool_results=run_input.deferred_tool_results,
-            on_exit=LayerExitSignals(default=ExitIntent.SUSPEND),
         )
 
     def build_for_workflow_node(self, run_input: AgentBackendWorkflowNodeRunInput) -> CreateRunRequest:
-        """Build a workflow Agent Node run request without defining another wire schema.
+        """Build an attempt from validated Workflow input, keeping job and user prompts separate.
 
-        Layer graph mirrors the workflow surface: prompts → execution context →
-        optional shell / config / history → LLM → optional
-        plugin-direct tools / core-routed tools / knowledge search /
-        ask_human / structured output.
+        Return a fresh request with the supplied tool reservations. Layer validation
+        errors propagate without modifying the input.
+        """
+        job_prompt = RunLayerSpec(
+            name=WORKFLOW_NODE_JOB_PROMPT_LAYER_ID,
+            config=PromptConfig(user=run_input.workflow_node_job_prompt).model_dump(mode="json"),
+        )
+        if run_input.user_images:
+            user_prompt = RunLayerSpec(
+                name="user_prompt",
+                config=DifyUserPromptLayerConfig(text=run_input.user_prompt, files=run_input.user_images).model_dump(
+                    mode="json"
+                ),
+            )
+        else:
+            user_prompt = RunLayerSpec(
+                name=WORKFLOW_USER_PROMPT_LAYER_ID,
+                config=PromptConfig(user=run_input.user_prompt).model_dump(mode="json"),
+            )
+        layers = self._build_runtime_layers(run_input, prompt_layers=[job_prompt, user_prompt])
+        return CreateRunRequest(
+            composition=RunComposition(layers=layers),
+            idempotency_key=run_input.idempotency_key,
+            metadata=run_input.metadata,
+            session_snapshot=run_input.session_snapshot,
+            initial_tool_call_limits=run_input.initial_tool_call_limits,
+        )
+
+    @staticmethod
+    def _build_runtime_layers(
+        run_input: AgentBackendAgentAppRunInput | AgentBackendWorkflowNodeRunInput,
+        *,
+        prompt_layers: Sequence[RunLayerSpec],
+    ) -> list[RunLayerSpec]:
+        """Place the caller's ordered prompts between Agent Soul and execution context.
+
+        Build a fresh layer list from validated input. Config pulls need a shell
+        even when shell access was not explicitly requested. KnowledgeFS still
+        requires explicit shell access and raises ValueError without it.
         """
         layers: list[RunLayerSpec] = []
         agent_soul_prompt = _agent_soul_prompt_for_layer(
@@ -476,106 +378,72 @@ class AgentBackendRunRequestBuilder:
             layers.append(
                 RunLayerSpec(
                     name=AGENT_SOUL_PROMPT_LAYER_ID,
-                    type=PLAIN_PROMPT_LAYER_TYPE_ID,
-                    metadata={**run_input.metadata, "origin": "agent_soul"},
-                    config=PromptLayerConfig(prefix=agent_soul_prompt),
+                    config=PromptConfig(prefix=agent_soul_prompt).model_dump(mode="json"),
                 )
             )
 
-        layers.extend(
-            [
-                RunLayerSpec(
-                    name=WORKFLOW_NODE_JOB_PROMPT_LAYER_ID,
-                    type=PLAIN_PROMPT_LAYER_TYPE_ID,
-                    metadata={**run_input.metadata, "origin": "workflow_node_job"},
-                    config=PromptLayerConfig(user=run_input.workflow_node_job_prompt),
+        layers.extend(prompt_layers)
+        layers.append(
+            RunLayerSpec(
+                name=DIFY_EXECUTION_CONTEXT_LAYER_ID,
+                config=run_input.execution_context.model_dump(
+                    mode="json", exclude={"tracing"} if run_input.execution_context.tracing is None else set()
                 ),
-                RunLayerSpec(
-                    name=WORKFLOW_USER_PROMPT_LAYER_ID,
-                    type=PLAIN_PROMPT_LAYER_TYPE_ID,
-                    metadata={**run_input.metadata, "origin": "workflow_user_prompt"},
-                    config=PromptLayerConfig(user=run_input.user_prompt),
-                ),
-                RunLayerSpec(
-                    name=DIFY_EXECUTION_CONTEXT_LAYER_ID,
-                    type=DIFY_EXECUTION_CONTEXT_LAYER_TYPE_ID,
-                    metadata=run_input.metadata,
-                    config=run_input.execution_context,
-                ),
-            ]
+            )
         )
 
         include_shell = run_input.include_shell or run_input.config_layer_config is not None
+        shell = DIFY_SHELL_LAYER_ID if include_shell else None
         if include_shell:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_RUNTIME_LAYER_ID,
-                    type=DIFY_RUNTIME_LAYER_TYPE_ID,
-                    metadata=run_input.metadata,
-                    config=DifyRuntimeLayerConfig(backend_binding_ref=run_input.backend_binding_ref),
-                )
-            )
-            # Sandboxed bash workspace (dify.shell). It enters before config so
-            # eager pulls materialize content in the same filesystem used by model commands.
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_SHELL_LAYER_ID,
-                    type=DIFY_SHELL_LAYER_TYPE_ID,
-                    deps=_shell_layer_deps(),
-                    metadata=run_input.metadata,
-                    config=run_input.shell_config or DifyShellLayerConfig(),
-                )
+            layers.extend(
+                [
+                    RunLayerSpec(
+                        name=DIFY_RUNTIME_LAYER_ID,
+                        config=DifyRuntimeLayerConfig(backend_binding_ref=run_input.backend_binding_ref).model_dump(
+                            mode="json"
+                        ),
+                    ),
+                    # Eager config pulls share the workspace used by model commands.
+                    _shell_layer_spec(run_input.shell_config),
+                ]
             )
 
         if run_input.config_layer_config is not None:
             layers.append(
                 RunLayerSpec(
                     name=DIFY_CONFIG_LAYER_ID,
-                    type=DIFY_CONFIG_LAYER_TYPE_ID,
-                    deps=_config_layer_deps(),
-                    metadata=run_input.metadata,
-                    config=run_input.config_layer_config,
+                    config=run_input.config_layer_config.model_dump(mode="json"),
                 )
             )
 
         if run_input.include_history:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_AGENT_HISTORY_LAYER_ID,
-                    type=PYDANTIC_AI_HISTORY_LAYER_TYPE_ID,
-                    metadata={**run_input.metadata, "origin": "agent_session_history"},
-                )
-            )
+            layers.append(RunLayerSpec(name=DIFY_AGENT_HISTORY_LAYER_ID))
 
         layers.extend(
             [
                 RunLayerSpec(
                     name=DIFY_AGENT_MODEL_LAYER_ID,
-                    type=DIFY_PLUGIN_LLM_LAYER_TYPE_ID,
-                    deps={"execution_context": DIFY_EXECUTION_CONTEXT_LAYER_ID},
-                    metadata=run_input.metadata,
                     config=DifyPluginLLMLayerConfig(
                         plugin_id=run_input.model.plugin_id,
                         model_provider=run_input.model.model_provider,
                         model=run_input.model.model,
                         model_settings=_agent_model_settings(run_input.model.model_settings),
                         context_window_tokens=run_input.model.context_window_tokens,
-                    ),
+                        supported_modalities=run_input.model.supported_modalities,
+                    ).model_dump(mode="json"),
+                ),
+                RunLayerSpec(
+                    name=DIFY_READ_MEDIA_LAYER_ID,
+                    config=DifyReadMediaLayerConfig(shell=shell).model_dump(mode="json"),
                 ),
             ]
         )
 
         if run_input.tools is not None and run_input.tools.tools:
-            plugin_tool_deps = {"execution_context": DIFY_EXECUTION_CONTEXT_LAYER_ID}
-            if include_shell:
-                plugin_tool_deps["shell"] = DIFY_SHELL_LAYER_ID
             layers.append(
                 RunLayerSpec(
                     name=DIFY_PLUGIN_TOOLS_LAYER_ID,
-                    type=DIFY_PLUGIN_TOOLS_LAYER_TYPE_ID,
-                    deps=plugin_tool_deps,
-                    metadata=run_input.metadata,
-                    config=run_input.tools,
+                    config=run_input.tools.model_copy(update={"shell": shell}).model_dump(mode="json"),
                 )
             )
 
@@ -583,34 +451,17 @@ class AgentBackendRunRequestBuilder:
             layers.append(
                 RunLayerSpec(
                     name=DIFY_CORE_TOOLS_LAYER_ID,
-                    type=DIFY_CORE_TOOLS_LAYER_TYPE_ID,
-                    deps={"execution_context": DIFY_EXECUTION_CONTEXT_LAYER_ID},
-                    metadata=run_input.metadata,
-                    config=run_input.core_tools,
+                    config=run_input.core_tools.model_dump(mode="json"),
                 )
             )
 
+        if run_input.knowledge_fs is not None:
+            layers.append(_knowledge_fs_spec(run_input))
         if run_input.knowledge is not None and run_input.knowledge.sets:
             layers.append(
                 RunLayerSpec(
                     name=DIFY_KNOWLEDGE_BASE_LAYER_ID,
-                    type=DIFY_KNOWLEDGE_BASE_LAYER_TYPE_ID,
-                    deps={"execution_context": DIFY_EXECUTION_CONTEXT_LAYER_ID},
-                    metadata=run_input.metadata,
-                    config=run_input.knowledge,
-                )
-            )
-
-        if run_input.ask_human_config is not None:
-            # Human-in-the-loop ask_human deferred tool (dify.ask_human). A call ends
-            # the run with a deferred_tool_call; the caller pauses (workflow HITL) and
-            # later resumes with deferred_tool_results. Needs the history layer above.
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_ASK_HUMAN_LAYER_ID,
-                    type=DIFY_ASK_HUMAN_LAYER_TYPE_ID,
-                    metadata=run_input.metadata,
-                    config=run_input.ask_human_config,
+                    config=run_input.knowledge.model_dump(mode="json"),
                 )
             )
 
@@ -618,43 +469,86 @@ class AgentBackendRunRequestBuilder:
             layers.append(
                 RunLayerSpec(
                     name=DIFY_AGENT_OUTPUT_LAYER_ID,
-                    type=DIFY_OUTPUT_LAYER_TYPE_ID,
-                    metadata=run_input.metadata,
                     config=DifyOutputLayerConfig(
                         json_schema=run_input.output.json_schema,
                         description=run_input.output.description,
                         strict=run_input.output.strict,
-                    ),
+                    ).model_dump(mode="json"),
                 )
             )
 
-        return CreateRunRequest(
-            composition=RunComposition(layers=layers),
-            idempotency_key=run_input.idempotency_key,
-            metadata=run_input.metadata,
-            session_snapshot=run_input.session_snapshot,
-            deferred_tool_results=run_input.deferred_tool_results,
-            on_exit=LayerExitSignals(default=ExitIntent.SUSPEND),
-        )
+        return layers
 
 
 _SENSITIVE_KEY_PARTS = ("secret", "credential", "token", "password", "api_key", "base64_data")
 
 
+def _redact_shell_env_entries(entries: object) -> None:
+    if not isinstance(entries, list):
+        return
+    for entry in entries:
+        if isinstance(entry, dict) and "value" in entry:
+            entry["value"] = "[REDACTED]"
+
+
+def _redact_shell_config_env(config: dict[object, object]) -> None:
+    # Inline secret_refs are forwarded as plain DifyShellEnvVarConfig(name, value)
+    # entries without a secret marker, so mask every shell env value fail-closed
+    # while keeping `name` visible for diagnostics.
+    _redact_shell_env_entries(config.get("env"))
+    cli_tools = config.get("cli_tools")
+    if isinstance(cli_tools, list):
+        for tool in cli_tools:
+            if isinstance(tool, dict):
+                _redact_shell_env_entries(tool.get("env"))
+
+
 def redact_for_agent_backend_log(value: object) -> object:
-    """Return a JSON-like copy with credential-bearing keys redacted for logs/tests."""
+    """Return a JSON-like copy with sensitive fields redacted for logs and tests.
+
+    Recursively normalizes Pydantic models to JSON-like containers without mutating
+    the input and replaces the following with ``"[REDACTED]"``:
+    - keys matching ``_SENSITIVE_KEY_PARTS`` (credentials, tokens, secrets, base64 data)
+    - ``url`` fields on multimodal image entries
+    - non-null ``tracing`` payloads
+    - ``value`` fields of shell layer ``env`` and ``cli_tools[*].env`` entries
+
+    Inline shell ``secret_refs`` are forwarded as plain ``DifyShellEnvVarConfig(name, value)``
+    entries without a secret marker, so all shell ``env`` values are masked fail-closed
+    while preserving ``name`` for diagnostic visibility.
+    """
     if isinstance(value, BaseModel):
         return redact_for_agent_backend_log(value.model_dump(mode="json", warnings=False))
     if isinstance(value, dict):
         redacted: dict[object, object] = {}
         is_multimodal_file = value.get("type") == "image" and "filename" in value and "mime_type" in value
+        is_shell_layer = value.get("name") == DIFY_SHELL_LAYER_ID
         for key, item in value.items():
             key_text = str(key).lower()
-            if any(part in key_text for part in _SENSITIVE_KEY_PARTS) or (is_multimodal_file and key_text == "url"):
+            if (
+                any(part in key_text for part in _SENSITIVE_KEY_PARTS)
+                or (is_multimodal_file and key_text == "url")
+                or (key_text == "tracing" and item is not None)
+            ):
                 redacted[key] = "[REDACTED]"
             else:
-                redacted[key] = redact_for_agent_backend_log(item)
+                redacted_item = redact_for_agent_backend_log(item)
+                if is_shell_layer and key_text == "config" and isinstance(redacted_item, dict):
+                    _redact_shell_config_env(redacted_item)
+                redacted[key] = redacted_item
         return redacted
     if isinstance(value, list):
         return [redact_for_agent_backend_log(item) for item in value]
     return value
+
+
+def redact_run_request_for_log(request: CreateRunRequest) -> dict[str, JsonValue]:
+    """Return a fresh diagnostic copy of the current request without modifying it.
+
+    A run request must serialize to a JSON object. Propagate serialization errors
+    and reject any other shape instead of exposing the original request.
+    """
+    redacted = redact_for_agent_backend_log(request)
+    if not isinstance(redacted, dict):
+        raise TypeError("Expected an Agent run request to serialize to a JSON object")
+    return redacted

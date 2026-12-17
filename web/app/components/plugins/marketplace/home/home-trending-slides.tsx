@@ -6,6 +6,7 @@ import type {
   BannerEvent,
   BannerRecommend,
   BannerRecommendCard,
+  MarketplaceTemplate,
   PluginBanner,
 } from '@dify/contracts/marketplace'
 import type { MarketplaceBannerPage } from './banners'
@@ -13,22 +14,32 @@ import type { Plugin } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useState } from 'react'
 import { useTranslation } from '#i18n'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import Partner from '@/app/components/plugins/base/badges/partner'
 import Verified from '@/app/components/plugins/base/badges/verified'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { MARKETPLACE_API_PREFIX } from '@/config'
+import { reportRequestError } from '@/app/query-error-toast'
+import { resolveMarketplaceAssetUrl } from '@/features/marketplace/api'
+import {
+  getPluginDetailPath,
+  getTemplateDetailPath,
+  marketplaceLinks,
+} from '@/features/marketplace/links'
 import Link from '@/next/link'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
+import { useRouter } from '@/next/navigation'
+import { marketplaceClient } from '@/service/marketplace'
+import { resolveEmoji } from '@/utils/emoji'
 import {
   rememberMarketplaceSiteReferrer,
   trackMarketplaceSiteEvent,
 } from '@/utils/marketplace-site-track'
 import MarketplaceDetailDialog from '../detail-dialog'
-import { getPluginLinkInMarketplace } from '../utils'
+import PluginIdentityIcon from '../plugin-identity-icon'
+import TemplateDetailDialog from '../templates/template-detail-dialog'
+import { useOptionalTemplateDetailRoute } from '../templates/use-optional-template-detail-route'
+import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
 import background from './assets/background.webp'
-import difyUpdatesArt from './assets/dify-updates-art.png'
 import {
   EMBEDDED_MOBILE_BANNER_MEDIA,
   MARKETPLACE_MOBILE_BANNER_MEDIA,
@@ -39,35 +50,50 @@ import { buildMarketplaceBannerClickProperties } from './home-trending-track'
 import styles from './home-trending.module.css'
 import { sanitizeMarketplaceHref } from './marketplace-href'
 
-const getMarketplaceAssetURL = (path?: string) => {
-  if (!path) return ''
-  if (/^https?:\/\//.test(path) || path.startsWith('/_next/')) return path
+const getPluginIdentity = (itemId: string) => {
+  const [org, name, ...rest] = itemId.split('/')
+  if (!org || !name || rest.length > 0) return null
+  return { org, name }
+}
 
+const pathFromHref = (href: string) => {
+  if (href.startsWith('/') && !href.startsWith('//')) return href
   try {
-    const apiURL = new URL(MARKETPLACE_API_PREFIX)
-    if (path.startsWith('/api/')) return `${apiURL.origin}${path}`
-    return `${MARKETPLACE_API_PREFIX.replace(/\/$/, '')}/${path.replace(/^\//, '')}`
+    return new URL(href).pathname
   } catch {
-    return path
+    return href
   }
 }
 
-const getPluginIdentity = (itemId: string) => {
-  const [org, name] = itemId.split('/')
+const pluginIdentityFromHref = (href: string) => {
+  const parts = pathFromHref(href).split('/').filter(Boolean)
+  const index = parts.findIndex((part) => part === 'plugin' || part === 'plugins')
+  if (index < 0 || index + 2 >= parts.length) return null
+  const org = decodeURIComponent(parts[index + 1] ?? '')
+  const name = decodeURIComponent(parts[index + 2] ?? '')
   if (!org || !name) return null
   return { org, name }
 }
 
+const templateIdFromHref = (href: string) => {
+  const path = pathFromHref(href)
+  const tid = new URL(path, 'https://marketplace.local').searchParams.get('tid')
+  if (tid) return tid
+  const parts = path.split('/').filter(Boolean)
+  if (parts[0] === 'templates' && parts[1]) return decodeURIComponent(parts[1])
+  return null
+}
+
 const pluginFromRecommendCard = (card: BannerRecommendCard): Plugin | null => {
   if (card.item_type !== 'plugin') return null
-  const identity = getPluginIdentity(card.item_id)
+  const identity = getPluginIdentity(card.item_id) ?? pluginIdentityFromHref(card.link)
   if (!identity) return null
 
   return {
     type: 'plugin',
     org: identity.org,
     name: identity.name,
-    plugin_id: card.item_id,
+    plugin_id: `${identity.org}/${identity.name}`,
     version: '',
     latest_version: '',
     latest_package_identifier: '',
@@ -90,14 +116,36 @@ const pluginFromRecommendCard = (card: BannerRecommendCard): Plugin | null => {
   }
 }
 
+const templateFromRecommendCard = (card: BannerRecommendCard): MarketplaceTemplate | null => {
+  if (card.item_type !== 'template') return null
+  const id = card.item_id || templateIdFromHref(card.link)
+  if (!id) return null
+
+  return {
+    id,
+    template_name: card.display_name,
+    overview: '',
+    icon: card.icon ?? '',
+    icon_background: card.icon_background ?? '',
+    icon_file_key: '',
+    publisher_unique_handle: card.creator,
+    usage_count: 0,
+    categories: [],
+    badges: card.badges,
+  }
+}
+
 const getLocalCardHref = (card: BannerRecommendCard) => {
   if (card.item_type === 'plugin') {
     const identity = getPluginIdentity(card.item_id)
-    if (identity)
-      return `/plugin/${encodeURIComponent(identity.org)}/${encodeURIComponent(identity.name)}`
+    if (identity) return getPluginDetailPath(identity)
   }
 
-  if (card.item_type === 'template') return `/templates?tid=${encodeURIComponent(card.item_id)}`
+  if (card.item_type === 'template')
+    return getTemplateDetailPath({
+      id: card.item_id,
+      publisher_unique_handle: card.creator || 'template',
+    })
 
   return '/'
 }
@@ -112,11 +160,12 @@ const getCardHref = (card: BannerRecommendCard, isMarketplacePlatform: boolean) 
 
 const recommendCardClassName = cn(
   styles.card,
-  'flex h-[116px] shrink-0 flex-col items-start justify-between overflow-hidden rounded-lg bg-background-default-dodge p-3.5 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+  'flex h-[116px] shrink-0 flex-col items-start justify-between overflow-hidden rounded-lg bg-background-default-dodge p-3.5 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
 )
 
 const getCardCreator = (card: BannerRecommendCard) => {
   if (card.creator) return card.creator
+  // Template item_id is a UUID, not org/name, so author has to come from the payload.
   if (card.item_type !== 'plugin') return ''
 
   return card.item_id.split('/')[0] || ''
@@ -147,7 +196,7 @@ function TrendingCopy({
   banner: BannerRecommend
   isMarketplacePlatform: boolean
 }) {
-  const { t } = useTranslation('plugin')
+  const { t } = useTranslation(['plugin'])
   const heading = banner.content.heading || t(($) => $['marketplace.home.trendingTitle'])
   const description =
     banner.content.description ||
@@ -206,38 +255,50 @@ function trackRecommendCardClick(
 }
 
 function RecommendCardFace({ card }: { card: BannerRecommendCard }) {
-  const { t } = useTranslation('plugin')
-  const iconURL = getMarketplaceAssetURL(card.icon_url)
+  const { t } = useTranslation(['plugin'])
+  const iconURL = resolveMarketplaceAssetUrl(card.icon_url)
   const creator = getCardCreator(card)
   const isPartner = card.badges?.includes('partner')
   const isVerified = card.badges?.includes('verified')
 
   return (
     <>
-      <div
-        className={cn(
-          styles.cardIcon,
-          'flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge',
-        )}
-        style={{
-          backgroundColor: !iconURL ? card.icon_background : undefined,
-        }}
-      >
-        {iconURL ? (
-          <img
-            src={iconURL}
-            width={40}
-            height={40}
-            alt=""
-            aria-hidden
-            className="size-full object-cover"
-          />
-        ) : card.icon ? (
-          <span className="text-xl leading-none">{card.icon}</span>
-        ) : (
-          <span aria-hidden="true" className="i-ri-image-line size-5 text-text-quaternary" />
-        )}
-      </div>
+      {card.item_type === 'plugin' ? (
+        <PluginIdentityIcon
+          size={40}
+          emojiSize={20}
+          src={
+            iconURL ||
+            (card.icon ? { content: card.icon, background: card.icon_background } : undefined)
+          }
+          className={styles.cardIcon}
+        />
+      ) : (
+        <div
+          className={cn(
+            styles.cardIcon,
+            'flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge',
+          )}
+          style={{
+            backgroundColor: !iconURL ? card.icon_background : undefined,
+          }}
+        >
+          {iconURL ? (
+            <img
+              src={iconURL}
+              width={40}
+              height={40}
+              alt=""
+              aria-hidden
+              className="size-full object-contain object-center"
+            />
+          ) : card.icon ? (
+            <span className="text-xl leading-none">{resolveEmoji(card.icon)}</span>
+          ) : (
+            <span aria-hidden="true" className="i-ri-image-line size-5 text-text-quaternary" />
+          )}
+        </div>
+      )}
 
       <div className={cn(styles.cardMeta, 'flex w-full items-end gap-1')}>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-[3px]">
@@ -270,7 +331,26 @@ function RecommendCardFace({ card }: { card: BannerRecommendCard }) {
   )
 }
 
-function EmbeddedRecommendPluginCard({
+function EmbeddedRecommendPluginCard(props: Parameters<typeof CloudRecommendPluginCard>[0]) {
+  const navigation = useMarketplaceDetailNavigation()
+  const href = navigation.pluginHref(props.initialPlugin)
+  if (!href) return <CloudRecommendPluginCard {...props} />
+
+  return (
+    <Link
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={props.card.display_name}
+      className={recommendCardClassName}
+      onClick={() => trackRecommendCardClick(props.banner, props.card, props.page, href)}
+    >
+      <RecommendCardFace card={props.card} />
+    </Link>
+  )
+}
+
+function CloudRecommendPluginCard({
   banner,
   card,
   initialPlugin,
@@ -288,7 +368,7 @@ function EmbeddedRecommendPluginCard({
     pluginIds: [plugin.plugin_id],
     enabled: open,
   })
-  const href = getPluginLinkInMarketplace({
+  const href = marketplaceLinks.plugin({
     org: plugin.org,
     name: plugin.name,
     type: 'plugin',
@@ -299,13 +379,14 @@ function EmbeddedRecommendPluginCard({
       <button
         type="button"
         aria-label={card.display_name}
-        className={cn(recommendCardClassName, 'cursor-pointer border-0 text-left')}
+        className={cn(recommendCardClassName, 'border-0 text-start')}
         onClick={() => {
           trackRecommendCardClick(banner, card, page, href)
           setOpen(true)
           if (plugin.latest_package_identifier) return
 
-          void fetchPluginInfoFromMarketPlace({ org: plugin.org, name: plugin.name })
+          void marketplaceClient
+            .pluginDetail({ params: { organization: plugin.org, pluginName: plugin.name } })
             .then((response) => {
               const info = response.data.plugin
               setPlugin((current) => ({
@@ -313,10 +394,11 @@ function EmbeddedRecommendPluginCard({
                 latest_package_identifier: info.latest_package_identifier,
                 latest_version: info.latest_version,
                 version: info.latest_version,
-                category: (info.category as Plugin['category']) ?? current.category,
+                category: info.category ?? current.category,
               }))
             })
-            .catch(() => {})
+            // The dialog stays open without an installable version, so the lookup failure is reported.
+            .catch(reportRequestError)
         }}
       >
         <RecommendCardFace card={card} />
@@ -327,6 +409,70 @@ function EmbeddedRecommendPluginCard({
         plugin={plugin}
         onOpenChange={setOpen}
       />
+    </>
+  )
+}
+
+function EmbeddedRecommendTemplateCard(props: Parameters<typeof CloudRecommendTemplateCard>[0]) {
+  const navigation = useMarketplaceDetailNavigation()
+  const href = navigation.templateHref(props.template)
+  if (!href) return <CloudRecommendTemplateCard {...props} />
+
+  return (
+    <Link
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={props.card.display_name}
+      className={recommendCardClassName}
+      onClick={() => trackRecommendCardClick(props.banner, props.card, props.page, href)}
+    >
+      <RecommendCardFace card={props.card} />
+    </Link>
+  )
+}
+
+function CloudRecommendTemplateCard({
+  banner,
+  card,
+  template,
+  page,
+}: {
+  banner: BannerRecommend
+  card: BannerRecommendCard
+  template: MarketplaceTemplate
+  page: MarketplaceBannerPage
+}) {
+  const [open, setOpen] = useState(false)
+  const router = useRouter()
+  const templateDetailRoute = useOptionalTemplateDetailRoute()
+  const href = marketplaceLinks.template(template)
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={card.display_name}
+        className={cn(recommendCardClassName, 'border-0 text-start')}
+        onClick={() => {
+          trackRecommendCardClick(banner, card, page, href)
+          if (templateDetailRoute) templateDetailRoute.open(template)
+          else setOpen(true)
+        }}
+      >
+        <RecommendCardFace card={card} />
+      </button>
+      {!templateDetailRoute && (
+        <TemplateDetailDialog
+          open={open}
+          template={template}
+          onInstall={() => {
+            setOpen(false)
+            router.push(`/apps?template-id=${encodeURIComponent(template.id)}`)
+          }}
+          onOpenChange={setOpen}
+        />
+      )}
     </>
   )
 }
@@ -342,16 +488,34 @@ function TrendingCard({
   isMarketplacePlatform: boolean
   page: MarketplaceBannerPage
 }) {
-  const embeddedPlugin = isMarketplacePlatform ? null : pluginFromRecommendCard(card)
-  if (embeddedPlugin) {
-    return (
-      <EmbeddedRecommendPluginCard
-        banner={banner}
-        card={card}
-        initialPlugin={embeddedPlugin}
-        page={page}
-      />
-    )
+  if (!isMarketplacePlatform) {
+    if (card.item_type === 'plugin') {
+      const embeddedPlugin = pluginFromRecommendCard(card)
+      if (embeddedPlugin) {
+        return (
+          <EmbeddedRecommendPluginCard
+            banner={banner}
+            card={card}
+            initialPlugin={embeddedPlugin}
+            page={page}
+          />
+        )
+      }
+    }
+
+    if (card.item_type === 'template') {
+      const embeddedTemplate = templateFromRecommendCard(card)
+      if (embeddedTemplate) {
+        return (
+          <EmbeddedRecommendTemplateCard
+            banner={banner}
+            card={card}
+            template={embeddedTemplate}
+            page={page}
+          />
+        )
+      }
+    }
   }
 
   const href = getCardHref(card, isMarketplacePlatform)
@@ -406,7 +570,7 @@ function TrendingRecommendationSlide({
           aria-hidden
           className={cn(
             styles.recommendBackdrop,
-            'absolute top-[-173px] left-[-990px] h-[1201px] w-[2135px] max-w-none opacity-80',
+            'absolute inset-s-[-990px] top-[-173px] h-[1201px] w-[2135px] max-w-none opacity-80',
           )}
         />
         <div
@@ -442,10 +606,11 @@ function BlogBannerSlide({
   isMarketplacePlatform: boolean
   page: MarketplaceBannerPage
 }) {
-  const { t } = useTranslation('plugin')
+  const { t } = useTranslation(['plugin'])
   const href = sanitizeMarketplaceHref(banner.content.link)
   if (!href) return null
   const opensInNewTab = /^https?:\/\//.test(href)
+  const coverSrc = resolveMarketplaceAssetUrl(banner.content.cover_image)
 
   return (
     <Link
@@ -460,7 +625,7 @@ function BlogBannerSlide({
         title: banner.content.blog_title,
       })}
       className={cn(
-        'flex h-[200px] w-full overflow-hidden rounded-2xl bg-background-body outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+        'flex h-[200px] w-full overflow-hidden rounded-2xl bg-background-body outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         isMarketplacePlatform && styles.stackedSlide,
       )}
     >
@@ -530,18 +695,20 @@ function BlogBannerSlide({
           </div>
         </div>
       </div>
-      <img
-        src={difyUpdatesArt.src}
-        width={400}
-        height={200}
-        alt=""
-        aria-hidden
-        className={cn(
-          styles.updatesArt,
-          isMarketplacePlatform && styles.stackedVisual,
-          'h-[200px] shrink-0 rounded-2xl object-cover object-left',
-        )}
-      />
+      {coverSrc ? (
+        <img
+          src={coverSrc}
+          width={400}
+          height={200}
+          alt=""
+          aria-hidden
+          className={cn(
+            styles.updatesArt,
+            isMarketplacePlatform && styles.stackedVisual,
+            'h-[200px] shrink-0 rounded-2xl object-cover object-left',
+          )}
+        />
+      ) : null}
     </Link>
   )
 }
@@ -558,9 +725,9 @@ function ImageBannerSlide({
   const href = sanitizeMarketplaceHref(banner.content.link)
   if (!href) return null
   const resolved = resolveEventAdBannerImageSrcs({
-    desktop: getMarketplaceAssetURL(banner.content.images.desktop),
-    tablet: getMarketplaceAssetURL(banner.content.images.tablet) || undefined,
-    mobile: getMarketplaceAssetURL(banner.content.images.mobile) || undefined,
+    desktop: resolveMarketplaceAssetUrl(banner.content.images.desktop),
+    tablet: resolveMarketplaceAssetUrl(banner.content.images.tablet) || undefined,
+    mobile: resolveMarketplaceAssetUrl(banner.content.images.mobile) || undefined,
   })
 
   return (
@@ -574,7 +741,7 @@ function ImageBannerSlide({
       }}
       aria-label={banner.content.alt_text || banner.title}
       className={cn(
-        'block h-[200px] w-full overflow-hidden rounded-2xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+        'block h-[200px] w-full overflow-hidden rounded-2xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         isMarketplacePlatform && styles.imageSlide,
       )}
     >

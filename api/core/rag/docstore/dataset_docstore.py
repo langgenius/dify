@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from core.rag.models.document import AttachmentDocument, Document
 from models.dataset import ChildChunk, Dataset, DocumentSegment, SegmentAttachmentBinding
 from models.enums import SegmentType
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 
 
 class DatasetDocumentStore:
@@ -235,8 +236,12 @@ class DatasetDocumentStore:
 
     def get_document_segment(self, doc_id: str, session: Session) -> DocumentSegment | None:
         stmt = select(DocumentSegment).where(
-            DocumentSegment.dataset_id == self._dataset.id, DocumentSegment.index_node_id == doc_id
+            DocumentSegment.tenant_id == self._dataset.tenant_id,
+            DocumentSegment.dataset_id == self._dataset.id,
+            DocumentSegment.index_node_id == doc_id,
         )
+        if self._document_id is not None:
+            stmt = stmt.where(DocumentSegment.document_id == self._document_id)
         document_segment = session.scalar(stmt)
 
         return document_segment
@@ -245,6 +250,12 @@ class DatasetDocumentStore:
         self, segment_id: str, multimodel_documents: list[AttachmentDocument] | None, session: Session
     ):
         if multimodel_documents and self._document_id is not None:
+            attachment_ids = tuple(document.metadata["doc_id"] for document in multimodel_documents)
+            lock_and_validate_owned_upload_files_in_session(
+                session,
+                tenant_id=self._dataset.tenant_id,
+                upload_file_ids=attachment_ids,
+            )
             for multimodel_document in multimodel_documents:
                 binding = SegmentAttachmentBinding(
                     tenant_id=self._dataset.tenant_id,

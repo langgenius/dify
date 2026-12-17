@@ -1,26 +1,26 @@
 'use client'
-import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import StatusPanel from '@/app/components/workflow/run/status'
 import useTimestamp from '@/hooks/use-timestamp'
 
-type ResultPanelProps = Readonly<{
+type ResultPanelProps = {
   status: string
   elapsed_time?: number
   total_tokens?: number
   error?: string
-  inputs?: any
-  outputs?: any
+  inputs?: string | object
+  outputs?: string | object
   created_by?: string
   created_at: string
   agentMode?: string
   tools?: string[]
   iterations?: number
-}>
+}
 
-const ResultPanel: FC<ResultPanelProps> = ({
+const ResultPanel = ({
+  status,
   elapsed_time,
   total_tokens,
   error,
@@ -31,14 +31,19 @@ const ResultPanel: FC<ResultPanelProps> = ({
   agentMode,
   tools,
   iterations,
-}) => {
-  const { t } = useTranslation()
+}: ResultPanelProps) => {
+  const { t } = useTranslation(['appDebug', 'appLog', 'runLog'])
   const { formatTime } = useTimestamp()
 
   return (
     <div className="bg-components-panel-bg py-2">
       <div className="px-4 py-2">
-        <StatusPanel status="succeeded" time={elapsed_time} tokens={total_tokens} error={error} />
+        <StatusPanel
+          status={status === 'success' ? 'succeeded' : status}
+          time={elapsed_time}
+          tokens={total_tokens}
+          error={error}
+        />
       </div>
       <div className="flex flex-col gap-2 px-4 py-2">
         <CodeEditor
@@ -70,7 +75,7 @@ const ResultPanel: FC<ResultPanelProps> = ({
                 {t(($) => $['meta.status'], { ns: 'runLog' })}
               </div>
               <div className="grow px-2 py-1.25 text-xs leading-4.5 text-text-primary">
-                <span>SUCCESS</span>
+                <span>{status === 'succeeded' ? 'SUCCESS' : status.toUpperCase()}</span>
               </div>
             </div>
             <div className="flex">

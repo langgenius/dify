@@ -1,22 +1,20 @@
 'use client'
-import type { FC } from 'react'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
-import { Document } from '@/app/components/base/icons/src/vender/features'
-import { Infotip } from '@/app/components/base/infotip'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 
-const ConfigDocument: FC = () => {
-  const { t } = useTranslation()
+const ConfigDocument = () => {
+  const titleId = useId()
+
+  const { t } = useTranslation(['fileUpload'])
   const file = useFeatures((s) => s.features.file)
   const featuresStore = useFeaturesStore()
-  const { isShowDocumentConfig, readonly } = useContext(ConfigContext)
+  const { isShowDocumentConfig, readonly } = useDebugConfigurationContext()
 
   const isDocumentEnabled =
     file?.allowed_file_types?.includes(SupportUploadFileTypes.document) ?? false
@@ -45,30 +43,33 @@ const ConfigDocument: FC = () => {
   if (!isShowDocumentConfig || (readonly && !isDocumentEnabled)) return null
 
   return (
-    <div className="mt-2 flex items-center gap-2 rounded-xl border-t-[0.5px] border-l-[0.5px] border-effects-highlight bg-background-section-burn p-2">
+    <div className="mt-2 flex items-center gap-2 rounded-xl border-s-[0.5px] border-t-[0.5px] border-effects-highlight bg-background-section-burn p-2">
       <div className="shrink-0 p-1">
         <div className="rounded-lg border-[0.5px] border-divider-subtle bg-util-colors-indigo-indigo-600 p-1 shadow-xs">
-          <Document className="size-4 text-text-primary-on-surface" />
+          <span
+            aria-hidden
+            className="i-custom-vender-features-document size-4 text-text-primary-on-surface"
+          />
         </div>
       </div>
       <div className="flex grow items-center">
-        <div className="mr-1 system-sm-semibold text-text-secondary">
-          {t(($) => $['feature.documentUpload.title'], { ns: 'appDebug' })}
+        <div id={titleId} className="me-1 system-sm-semibold text-text-secondary">
+          {t(($) => $['feature.documentUpload.title'], { ns: 'fileUpload' })}
         </div>
-        <Infotip
-          aria-label={t(($) => $['feature.documentUpload.description'], { ns: 'appDebug' })}
-          popupClassName="w-[180px]"
-        >
-          {t(($) => $['feature.documentUpload.description'], { ns: 'appDebug' })}
+        <Infotip>
+          <InfotipTrigger aria-labelledby={titleId} />
+          <InfotipContent aria-labelledby={titleId} className="w-45">
+            {t(($) => $['feature.documentUpload.description'], { ns: 'fileUpload' })}
+          </InfotipContent>
         </Infotip>
       </div>
       {!readonly && (
         <div className="flex shrink-0 items-center">
-          <div className="mr-3 ml-1 h-3.5 w-px bg-divider-regular"></div>
+          <div className="ms-1 me-3 h-3.5 w-px bg-divider-regular"></div>
           <Switch checked={isDocumentEnabled} onCheckedChange={handleChange} size="md" />
         </div>
       )}
     </div>
   )
 }
-export default React.memo(ConfigDocument)
+export default memo(ConfigDocument)

@@ -1,457 +1,197 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import * as React from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import type { ComponentProps } from 'react'
+import { act, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { consoleQuery } from '@/service/console'
+import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import StatusItem from '../index'
 
-const toastMocks = vi.hoisted(() => {
-  const record = vi.fn()
-  const api = vi.fn((message: unknown, options?: Record<string, unknown>) =>
-    record({ message, ...options }),
-  )
+const { changeStatus, toastError } = vi.hoisted(() => ({
+  changeStatus: vi.fn(),
+  toastError: vi.fn(),
+}))
+vi.mock('@/app/notifications', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/app/notifications')>()),
+  toast: { error: toastError },
+}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
-    record,
-    api: Object.assign(api, {
-      success: vi.fn((message: unknown, options?: Record<string, unknown>) =>
-        record({ type: 'success', message, ...options }),
-      ),
-      error: vi.fn((message: unknown, options?: Record<string, unknown>) =>
-        record({ type: 'error', message, ...options }),
-      ),
-      warning: vi.fn((message: unknown, options?: Record<string, unknown>) =>
-        record({ type: 'warning', message, ...options }),
-      ),
-      info: vi.fn((message: unknown, options?: Record<string, unknown>) =>
-        record({ type: 'info', message, ...options }),
-      ),
-      dismiss: vi.fn(),
-      update: vi.fn(),
-      promise: vi.fn(),
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.documents.status.byAction.batch.patch': changeStatus,
     }),
   }
 })
-vi.mock('use-context-selector', () => ({
-  createContext: (defaultValue: unknown) => React.createContext(defaultValue),
-  useContext: () => ({
-    notify: toastMocks.api,
-  }),
-  useContextSelector: (context: unknown, selector: (state: unknown) => unknown) => selector({}),
-}))
-
-vi.mock('@langgenius/dify-ui/toast', () => ({
-  toast: toastMocks.api,
-}))
-
-// Mock useIndexStatus hook
-vi.mock('../hooks', () => ({
-  useIndexStatus: () => ({
-    queuing: { text: 'Queuing', status: 'warning' },
-    indexing: { text: 'Indexing', status: 'normal' },
-    paused: { text: 'Paused', status: 'warning' },
-    error: { text: 'Error', status: 'error' },
-    available: { text: 'Available', status: 'success' },
-    enabled: { text: 'Enabled', status: 'success' },
-    disabled: { text: 'Disabled', status: 'disabled' },
-    archived: { text: 'Archived', status: 'disabled' },
-  }),
-}))
-
-const mockEnable = vi.fn()
-const mockDisable = vi.fn()
-const mockDelete = vi.fn()
-
-vi.mock('@/service/knowledge/use-document', () => ({
-  useDocumentEnable: () => ({ mutateAsync: mockEnable }),
-  useDocumentDisable: () => ({ mutateAsync: mockDisable }),
-  useDocumentDelete: () => ({ mutateAsync: mockDelete }),
-}))
-
+const detail = { enabled: true, archived: false, id: 'doc-1' }
+const show = (props: Partial<ComponentProps<typeof StatusItem>> = {}) =>
+  render(
+    <StatusItem
+      status="available"
+      scene="detail"
+      datasetId="dataset-1"
+      detail={detail}
+      canEdit
+      {...props}
+    />,
+  )
 beforeEach(() => {
-  vi.clearAllMocks()
-  mockEnable.mockResolvedValue({})
-  mockDisable.mockResolvedValue({})
-  mockDelete.mockResolvedValue({})
+  changeStatus.mockResolvedValue({ result: 'success' })
+})
+afterEach(() => vi.useRealTimers())
+
+it('discloses an indexing error without exposing editing controls in the list', async () => {
+  const user = userEvent.setup()
+  render(<StatusItem status="error" errorMessage="Parse failed" />)
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'datasetDocuments.list.status.error' }))
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Parse failed')
 })
 
-afterEach(() => {
-  cleanup()
-  vi.clearAllMocks()
+it.each([
+  { status: 'queuing' },
+  { status: 'indexing' },
+  { status: 'paused' },
+  { detail: { ...detail, archived: true } },
+  { canEdit: false },
+] satisfies Partial<ComponentProps<typeof StatusItem>>[])(
+  'prevents status changes for %j',
+  async (props) => {
+    const user = userEvent.setup()
+    show(props)
+    const toggle = screen.getByRole('switch')
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    await user.click(toggle)
+    expect(changeStatus).not.toHaveBeenCalled()
+  },
+)
+
+it.each([
+  {
+    initialStatus: 'disabled' as const,
+    enabled: false,
+    action: 'enable',
+    expectedLabel: 'datasetDocuments.list.status.available',
+  },
+  {
+    initialStatus: 'available' as const,
+    enabled: true,
+    action: 'disable',
+    expectedLabel: 'datasetDocuments.list.status.disabled',
+  },
+])(
+  'optimistically updates $action on click, deduplicates rapid clicks while pending, and notifies on settle',
+  async ({ initialStatus, enabled, action, expectedLabel }) => {
+    const user = userEvent.setup()
+    let resolveRequest!: (value: { result: 'success' }) => void
+    changeStatus.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRequest = resolve
+        }),
+    )
+    const onUpdate = vi.fn()
+    show({
+      status: initialStatus,
+      detail: { ...detail, enabled },
+      onUpdate,
+    })
+    const toggle = screen.getByRole('switch')
+    await user.click(toggle)
+    // Immediate optimistic flip & API call while the network request is still in-flight
+    expect(changeStatus).toHaveBeenCalledExactlyOnceWith({
+      params: { dataset_id: 'dataset-1', action },
+      query: { document_id: ['doc-1'] },
+    })
+    await waitFor(() => {
+      expect(toggle).toHaveAttribute('aria-checked', String(!enabled))
+      expect(screen.getByText(expectedLabel)).toBeInTheDocument()
+    })
+    expect(onUpdate).not.toHaveBeenCalled()
+
+    await user.click(toggle)
+    expect(changeStatus).toHaveBeenCalledTimes(1)
+
+    resolveRequest({ result: 'success' })
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledExactlyOnceWith(action))
+  },
+)
+
+it('rolls back optimistic switch state and reports failed status changes', async () => {
+  const user = userEvent.setup()
+  let rejectRequest!: (error: Error) => void
+  changeStatus.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        rejectRequest = reject
+      }),
+  )
+  const onUpdate = vi.fn()
+  show({ status: 'disabled', detail: { ...detail, enabled: false }, onUpdate })
+  const toggle = screen.getByRole('switch')
+
+  await user.click(toggle)
+  await waitFor(() => {
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+  })
+
+  rejectRequest(new Error('Unavailable'))
+  await waitFor(() => expect(toastError).toHaveBeenCalledWith('Unavailable'))
+  expect(toggle).toHaveAttribute('aria-checked', 'false')
+  expect(screen.getByText('datasetDocuments.list.status.disabled')).toBeInTheDocument()
+  expect(onUpdate).not.toHaveBeenCalled()
 })
 
-describe('StatusItem', () => {
-  const mockOnUpdate = vi.fn()
+it('lets a newer shared enable supersede an older pending StatusItem disable', async () => {
+  const user = userEvent.setup()
+  const pendingDisable = createDeferred<{ result: 'success' }>()
+  const pendingBatchEnable = createDeferred<{ result: 'success' }>()
+  changeStatus
+    .mockReturnValueOnce(pendingDisable.promise)
+    .mockReturnValueOnce(pendingBatchEnable.promise)
 
-  describe('rendering', () => {
-    it('should render available status', () => {
-      render(<StatusItem status="available" />)
-      expect(screen.getByText('Available')).toBeInTheDocument()
-    })
+  const { queryClient } = show({
+    status: 'available',
+    detail: { ...detail, enabled: true },
+  })
+  const toggle = screen.getByRole('switch')
+  expect(toggle).toHaveAttribute('aria-checked', 'true')
 
-    it('should render error status', () => {
-      render(<StatusItem status="error" />)
-      expect(screen.getByText('Error')).toBeInTheDocument()
-    })
-
-    it('should render indexing status', () => {
-      render(<StatusItem status="indexing" />)
-      expect(screen.getByText('Indexing')).toBeInTheDocument()
-    })
-
-    it('should render queuing status', () => {
-      render(<StatusItem status="queuing" />)
-      expect(screen.getByText('Queuing')).toBeInTheDocument()
-    })
-
-    it('should render paused status', () => {
-      render(<StatusItem status="paused" />)
-      expect(screen.getByText('Paused')).toBeInTheDocument()
-    })
-
-    it('should render enabled status', () => {
-      render(<StatusItem status="enabled" />)
-      expect(screen.getByText('Enabled')).toBeInTheDocument()
-    })
-
-    it('should render disabled status', () => {
-      render(<StatusItem status="disabled" />)
-      expect(screen.getByText('Disabled')).toBeInTheDocument()
-    })
-
-    it('should render archived status', () => {
-      render(<StatusItem status="archived" />)
-      expect(screen.getByText('Archived')).toBeInTheDocument()
-    })
+  await user.click(toggle)
+  await waitFor(() => {
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByText('datasetDocuments.list.status.disabled')).toBeInTheDocument()
   })
 
-  describe('error message tooltip', () => {
-    it('should show tooltip trigger when error message is provided', () => {
-      render(<StatusItem status="error" errorMessage="Test error message" />)
-      expect(screen.getByLabelText('Test error message')).toBeInTheDocument()
-    })
-
-    it('should not show tooltip trigger when no error message', () => {
-      render(<StatusItem status="error" />)
-      expect(screen.queryByLabelText('Test error message')).not.toBeInTheDocument()
-    })
+  await act(async () => {
+    void queryClient
+      .getMutationCache()
+      .build(
+        queryClient,
+        consoleQuery.datasets.byDatasetId.documents.status.byAction.batch.patch.mutationOptions(),
+      )
+      .execute({
+        params: { dataset_id: 'dataset-1', action: 'enable' },
+        query: { document_id: ['doc-1'] },
+      })
   })
 
-  describe('detail scene', () => {
-    it('should render switch in detail scene', () => {
-      render(
-        <StatusItem
-          status="available"
-          scene="detail"
-          detail={{
-            enabled: true,
-            archived: false,
-            id: 'doc-1',
-          }}
-          datasetId="dataset-1"
-          canEdit
-        />,
-      )
-      // Switch component should be present in detail scene
-      const switchElement = document.querySelector('[role="switch"]')
-      expect(switchElement).toBeInTheDocument()
-    })
-
-    it('should not show switch in list scene', () => {
-      render(<StatusItem status="available" scene="list" />)
-      // Should only have basic indicator without switch
-      const switchElement = document.querySelector('[role="switch"]')
-      expect(switchElement).not.toBeInTheDocument()
-    })
-
-    it('should render switch as disabled when archived', () => {
-      render(
-        <StatusItem
-          status="available"
-          scene="detail"
-          detail={{
-            enabled: true,
-            archived: true,
-            id: 'doc-1',
-          }}
-          datasetId="dataset-1"
-          canEdit
-        />,
-      )
-      const switchElement = screen.getByRole('switch')
-      expect(switchElement).toHaveAttribute('aria-disabled', 'true')
-    })
-
-    it('should render switch as disabled when embedding (queuing status)', () => {
-      render(
-        <StatusItem
-          status="queuing"
-          scene="detail"
-          detail={{
-            enabled: true,
-            archived: false,
-            id: 'doc-1',
-          }}
-          datasetId="dataset-1"
-          canEdit
-        />,
-      )
-      const switchElement = screen.getByRole('switch')
-      expect(switchElement).toHaveAttribute('aria-disabled', 'true')
-    })
-
-    it('should render switch as disabled when embedding (indexing status)', () => {
-      render(
-        <StatusItem
-          status="indexing"
-          scene="detail"
-          detail={{
-            enabled: true,
-            archived: false,
-            id: 'doc-1',
-          }}
-          datasetId="dataset-1"
-          canEdit
-        />,
-      )
-      const switchElement = screen.getByRole('switch')
-      expect(switchElement).toHaveAttribute('aria-disabled', 'true')
-    })
-
-    it('should render switch as disabled when embedding (paused status)', () => {
-      render(
-        <StatusItem
-          status="paused"
-          scene="detail"
-          detail={{
-            enabled: true,
-            archived: false,
-            id: 'doc-1',
-          }}
-          datasetId="dataset-1"
-        />,
-      )
-      const switchElement = screen.getByRole('switch')
-      expect(switchElement).toHaveAttribute('aria-disabled', 'true')
-    })
-
-    it('should render switch as disabled when canEdit is false', () => {
-      render(
-        <StatusItem
-          status="available"
-          scene="detail"
-          detail={{
-            enabled: true,
-            archived: false,
-            id: 'doc-1',
-          }}
-          datasetId="dataset-1"
-          canEdit={false}
-        />,
-      )
-      const switchElement = screen.getByRole('switch')
-      expect(switchElement).toHaveAttribute('aria-disabled', 'true')
-    })
+  await waitFor(() => {
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
   })
 
-  describe('switch operations', () => {
-    it('should call enable when switch is toggled on', async () => {
-      vi.useFakeTimers()
-      render(
-        <StatusItem
-          status="available"
-          scene="detail"
-          detail={{
-            enabled: false,
-            archived: false,
-            id: 'doc-1',
-          }}
-          datasetId="dataset-1"
-          canEdit
-          onUpdate={mockOnUpdate}
-        />,
-      )
-      const switchElement = document.querySelector('[role="switch"]')
-      await act(async () => {
-        fireEvent.click(switchElement!)
-      })
-      // Wait for debounce
-      await act(async () => {
-        vi.advanceTimersByTime(600)
-      })
-      expect(mockEnable).toHaveBeenCalledWith({ datasetId: 'dataset-1', documentId: 'doc-1' })
-      vi.useRealTimers()
-    })
-
-    it('should call disable when switch is toggled off', async () => {
-      vi.useFakeTimers()
-      render(
-        <StatusItem
-          status="available"
-          scene="detail"
-          detail={{
-            enabled: true,
-            archived: false,
-            id: 'doc-1',
-          }}
-          datasetId="dataset-1"
-          canEdit
-          onUpdate={mockOnUpdate}
-        />,
-      )
-      const switchElement = document.querySelector('[role="switch"]')
-      await act(async () => {
-        fireEvent.click(switchElement!)
-      })
-      // Wait for debounce
-      await act(async () => {
-        vi.advanceTimersByTime(600)
-      })
-      expect(mockDisable).toHaveBeenCalledWith({ datasetId: 'dataset-1', documentId: 'doc-1' })
-      vi.useRealTimers()
-    })
-
-    it('should not call switch when archived', async () => {
-      vi.useFakeTimers()
-      render(
-        <StatusItem
-          status="available"
-          scene="detail"
-          detail={{
-            enabled: true,
-            archived: true,
-            id: 'doc-1',
-          }}
-          datasetId="dataset-1"
-          canEdit
-          onUpdate={mockOnUpdate}
-        />,
-      )
-      const switchElement = document.querySelector('[role="switch"]')
-      await act(async () => {
-        fireEvent.click(switchElement!)
-      })
-      await act(async () => {
-        vi.advanceTimersByTime(600)
-      })
-      // Should not call any operation because archived is true
-      expect(mockEnable).not.toHaveBeenCalled()
-      expect(mockDisable).not.toHaveBeenCalled()
-      vi.useRealTimers()
-    })
-
-    it('should show success notification after successful operation', async () => {
-      vi.useFakeTimers()
-      render(
-        <StatusItem
-          status="available"
-          scene="detail"
-          detail={{
-            enabled: false,
-            archived: false,
-            id: 'doc-1',
-          }}
-          datasetId="dataset-1"
-          canEdit
-          onUpdate={mockOnUpdate}
-        />,
-      )
-      const switchElement = document.querySelector('[role="switch"]')
-      await act(async () => {
-        fireEvent.click(switchElement!)
-      })
-      await act(async () => {
-        vi.advanceTimersByTime(600)
-        // Flush promises
-        await Promise.resolve()
-      })
-      expect(toastMocks.record).toHaveBeenCalledWith({
-        type: 'success',
-        message: 'common.actionMsg.modifiedSuccessfully',
-      })
-      vi.useRealTimers()
-    })
-
-    it('should call onUpdate after successful operation', async () => {
-      vi.useFakeTimers()
-      render(
-        <StatusItem
-          status="available"
-          scene="detail"
-          detail={{
-            enabled: false,
-            archived: false,
-            id: 'doc-1',
-          }}
-          datasetId="dataset-1"
-          canEdit
-          onUpdate={mockOnUpdate}
-        />,
-      )
-      const switchElement = document.querySelector('[role="switch"]')
-      await act(async () => {
-        fireEvent.click(switchElement!)
-      })
-      await act(async () => {
-        vi.advanceTimersByTime(600)
-        // Flush promises
-        await Promise.resolve()
-      })
-      expect(mockOnUpdate).toHaveBeenCalledWith('enable')
-      vi.useRealTimers()
-    })
-
-    it('should show error notification when operation fails', async () => {
-      vi.useFakeTimers()
-      mockEnable.mockRejectedValue(new Error('API Error'))
-      render(
-        <StatusItem
-          status="available"
-          scene="detail"
-          detail={{
-            enabled: false,
-            archived: false,
-            id: 'doc-1',
-          }}
-          datasetId="dataset-1"
-          canEdit
-          onUpdate={mockOnUpdate}
-        />,
-      )
-      const switchElement = document.querySelector('[role="switch"]')
-      await act(async () => {
-        fireEvent.click(switchElement!)
-      })
-      await act(async () => {
-        vi.advanceTimersByTime(600)
-        // Flush promises
-        await Promise.resolve()
-      })
-      expect(toastMocks.record).toHaveBeenCalledWith({
-        type: 'error',
-        message: 'common.actionMsg.modifiedUnsuccessfully',
-      })
-      vi.useRealTimers()
-    })
+  await act(async () => {
+    pendingBatchEnable.resolve({ result: 'success' })
   })
+  expect(toggle).toHaveAttribute('aria-checked', 'true')
+  expect(screen.getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
 
-  describe('default props', () => {
-    it('should work with default datasetId', () => {
-      render(
-        <StatusItem
-          status="available"
-          scene="detail"
-          detail={{
-            enabled: true,
-            archived: false,
-            id: 'doc-1',
-          }}
-        />,
-      )
-      const switchElement = document.querySelector('[role="switch"]')
-      expect(switchElement).toBeInTheDocument()
-    })
-
-    it('should work without detail prop', () => {
-      render(<StatusItem status="available" />)
-      expect(screen.getByText('Available')).toBeInTheDocument()
-    })
+  await act(async () => {
+    pendingDisable.resolve({ result: 'success' })
   })
+  expect(toggle).toHaveAttribute('aria-checked', 'true')
+  expect(screen.getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
 })

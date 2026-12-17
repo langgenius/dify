@@ -1,7 +1,6 @@
 import type { GeneralChunk, ParentChildChunk, QAChunk } from './types'
 import type { ParentMode } from '@/models/datasets'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Dot from '@/app/components/datasets/documents/detail/completed/common/dot'
 import SegmentIndexTag from '@/app/components/datasets/documents/detail/completed/common/segment-index-tag'
@@ -22,7 +21,7 @@ type ChunkCardProps = {
 
 const ChunkCard = (props: ChunkCardProps) => {
   const { chunkType, parentMode, content, positionId, wordCount } = props
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetDocuments'])
 
   const isFullDoc = useMemo(() => {
     return chunkType === ChunkingMode.parentChild && parentMode === 'full-doc'
@@ -89,4 +88,4 @@ const ChunkCard = (props: ChunkCardProps) => {
   )
 }
 
-export default React.memo(ChunkCard)
+export default memo(ChunkCard)

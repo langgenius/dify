@@ -1,19 +1,18 @@
 'use client'
 
-import type { App } from '@/models/explore'
-import type { TryAppSelection } from '@/types/try-app'
+import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { memo, useId } from 'react'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import AppIcon from '@/app/components/base/app-icon'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
 type LearnDifyItemProps = {
   canCreate: boolean
-  item: App
-  onCreate?: (app: App) => void
-  onTry?: (params: TryAppSelection) => void
+  item: RecommendedAppResponse
+  onCreate?: (app: RecommendedAppResponse) => void
+  onTry?: (app: RecommendedAppResponse) => void
 }
 
 const LearnDifyItem = ({ canCreate, item, onCreate, onTry }: LearnDifyItemProps) => {
@@ -21,9 +20,12 @@ const LearnDifyItem = ({ canCreate, item, onCreate, onTry }: LearnDifyItemProps)
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
   })
-  const appNameId = React.useId()
-  const appDescriptionId = React.useId()
+  const appNameId = useId()
+  const appDescriptionId = useId()
   const appBasicInfo = item.app
+  const appName = appBasicInfo?.name ?? ''
+  const appMode = appBasicInfo?.mode ?? ''
+
   const canViewApp = deploymentEdition === 'CLOUD'
   const canShowCreate = canCreate && !!onCreate
   const isClickable = canViewApp || canShowCreate
@@ -31,12 +33,12 @@ const LearnDifyItem = ({ canCreate, item, onCreate, onTry }: LearnDifyItemProps)
   const handleTryApp = () => {
     trackEvent('preview_template', {
       template_id: item.app_id,
-      template_name: appBasicInfo.name,
-      template_mode: appBasicInfo.mode,
-      template_categories: item.categories,
+      template_name: appName,
+      template_mode: appMode,
+      template_categories: item.categories ?? [],
       page: 'explore',
     })
-    onTry?.({ appId: item.app_id, app: item })
+    onTry?.(item)
   }
   const handleCardClick = () => {
     if (canViewApp) {
@@ -50,29 +52,23 @@ const LearnDifyItem = ({ canCreate, item, onCreate, onTry }: LearnDifyItemProps)
   return (
     <article
       className={cn(
-        'relative flex min-w-0 flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg px-4 pt-4 pb-4 text-left shadow-xs',
+        'relative flex min-w-0 flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg px-4 pt-4 pb-4 text-start shadow-xs',
         isClickable && 'cursor-pointer',
       )}
     >
       {isClickable && (
         <button
           type="button"
-          className="absolute inset-0 z-10 cursor-pointer touch-manipulation appearance-none rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+          className="absolute inset-0 z-10 touch-manipulation appearance-none rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           aria-labelledby={appNameId}
           aria-describedby={item.description ? appDescriptionId : undefined}
           onClick={handleCardClick}
         />
       )}
       <div className="flex flex-col items-start gap-2 pb-1">
-        <AppIcon
-          size="large"
-          iconType={appBasicInfo.icon_type}
-          icon={appBasicInfo.icon}
-          background={appBasicInfo.icon_background}
-          imageUrl={appBasicInfo.icon_url}
-        />
+        <AppIcon size="large" icon={appBasicInfo} />
         <h3 id={appNameId} className="w-full truncate system-md-semibold text-text-secondary">
-          {appBasicInfo.name}
+          {appName}
         </h3>
       </div>
       <p
@@ -85,4 +81,4 @@ const LearnDifyItem = ({ canCreate, item, onCreate, onTry }: LearnDifyItemProps)
   )
 }
 
-export default React.memo(LearnDifyItem)
+export default memo(LearnDifyItem)

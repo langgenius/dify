@@ -1,7 +1,7 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 
 type IFeaturePanelProps = {
   className?: string
@@ -13,7 +13,7 @@ type IFeaturePanelProps = {
   children?: ReactNode
 }
 
-const FeaturePanel: FC<IFeaturePanelProps> = ({
+const FeaturePanel = ({
   className,
   headerIcon,
   title,
@@ -21,11 +21,11 @@ const FeaturePanel: FC<IFeaturePanelProps> = ({
   hasHeaderBottomBorder,
   noBodySpacing,
   children,
-}) => {
+}: IFeaturePanelProps) => {
   return (
     <div
       className={cn(
-        'rounded-xl border-t-[0.5px] border-l-[0.5px] border-effects-highlight bg-background-section-burn pb-3',
+        'rounded-xl border-s-[0.5px] border-t-[0.5px] border-effects-highlight bg-background-section-burn pb-3',
         noBodySpacing && 'pb-0',
         className,
       )}
@@ -54,4 +54,4 @@ const FeaturePanel: FC<IFeaturePanelProps> = ({
     </div>
   )
 }
-export default React.memo(FeaturePanel)
+export default memo(FeaturePanel)

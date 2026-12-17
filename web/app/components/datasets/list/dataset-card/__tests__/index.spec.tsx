@@ -1,504 +1,325 @@
-import type { DataSet } from '@/models/datasets'
-import { QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, screen } from '@testing-library/react'
-import * as React from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
-import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
-import { ChunkingMode, DatasetPermission, DataSourceType } from '@/models/datasets'
-import { createAccountProfileQueryClient } from '@/test/console/account-profile'
-import { render as renderWithConsoleState } from '@/test/console/render'
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { consoleClient } from '@/service/console'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { getDefaultDocumentListQuery } from '@/app/components/datasets/documents/status-filter'
+import { toast } from '@/app/notifications'
+import { AppToaster } from '@/app/notifications/app-toaster'
+import { DEFAULT_FOCUS_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
+import { consoleQuery } from '@/service/console'
+import { TEST_DATASET_ID } from '@/test/console/ids'
+import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { DatasetACLPermission } from '@/utils/permission'
-import DatasetCardFooter from '../components/dataset-card-footer'
-import Description from '../components/description'
 import DatasetCard from '../index'
 
-// Mock external hooks only
-vi.mock('@/hooks/use-format-time-from-now', () => ({
-  useFormatTimeFromNow: () => ({
-    formatTimeFromNow: (timestamp: number) => {
-      const date = new Date(timestamp)
-      return `${date.toLocaleDateString()}`
-    },
-  }),
+const api = vi.hoisted(() => ({
+  push: vi.fn(),
+  bindTags: vi.fn<typeof consoleClient.tagBindings.post>(),
+  datasetDetail: vi.fn<typeof consoleClient.datasets.byDatasetId.get>(),
+  documents: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.get>(),
+  queries: vi.fn<typeof consoleClient.datasets.byDatasetId.queries.get>(),
 }))
+vi.mock('@/next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/next/navigation')>()),
+  useRouter: () => ({ push: api.push }),
+}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses, withConsoleClientResponses } =
+    await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'tags.get': async () => [{ id: 'tag-1', name: 'Research', type: 'knowledge' }],
+      'datasets.byDatasetId.get': (input) => api.datasetDetail(input),
+      'datasets.byDatasetId.documents.get': (input) => api.documents(input),
+      'datasets.byDatasetId.queries.get': (input) => api.queries(input),
+    }),
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'tagBindings.post': api.bindTags,
+    }),
+  }
+})
 
-const mockPush = vi.fn()
-const mockOpenAccessConfig = vi.fn()
-const mockCloseAccessConfig = vi.fn()
-const toastMocks = vi.hoisted(() => {
-  const record = vi.fn()
-  const api = Object.assign(
-    vi.fn((message: unknown, options?: Record<string, unknown>) => record({ message, ...options })),
+beforeEach(() => {
+  api.push.mockReset()
+  api.bindTags.mockReset().mockResolvedValue({ result: 'success' })
+  api.datasetDetail
+    .mockReset()
+    .mockImplementation(async ({ params }) =>
+      createDatasetFixture({ id: params.dataset_id, runtime_mode: 'general' }),
+    )
+  api.documents.mockReset().mockResolvedValue({
+    data: [],
+    total: 0,
+    page: 1,
+    limit: 10,
+    has_more: false,
+  })
+  api.queries.mockReset().mockResolvedValue({
+    data: [],
+    total: 0,
+    page: 1,
+    limit: 10,
+    has_more: false,
+  })
+})
+afterEach(() => act(() => toast.dismiss()))
+
+function setup(
+  overrides: Partial<DatasetDetailWithPartialMembersResponse> = {},
+  workspacePermissionKeys: string[] = [],
+) {
+  const dataset = createDatasetFixture(overrides)
+  const onSuccess = vi.fn()
+  const rendered = renderWithConsoleQuery(
+    <>
+      <AppToaster />
+      <DatasetCard onDelete={vi.fn()} dataset={dataset} onSuccess={onSuccess} />
+    </>,
     {
-      success: vi.fn((message: unknown, options?: Record<string, unknown>) =>
-        record({ type: 'success', message, ...options }),
-      ),
-      error: vi.fn((message: unknown, options?: Record<string, unknown>) =>
-        record({ type: 'error', message, ...options }),
-      ),
-      warning: vi.fn((message: unknown, options?: Record<string, unknown>) =>
-        record({ type: 'warning', message, ...options }),
-      ),
-      info: vi.fn((message: unknown, options?: Record<string, unknown>) =>
-        record({ type: 'info', message, ...options }),
-      ),
-      dismiss: vi.fn(),
-      update: vi.fn(),
-      promise: vi.fn(),
+      accountProfile: { id: 'user-1' },
+      workspacePermissionKeys,
+      systemFeatures: { rbac_enabled: true },
     },
   )
-  return { record, api }
-})
-
-vi.mock('@langgenius/dify-ui/toast', () => ({
-  toast: toastMocks.api,
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mockPush }),
-}))
-
-let mockConsoleState = {
-  isCurrentWorkspaceDatasetOperator: false,
-  userProfile: { id: 'user-1' },
-  workspacePermissionKeys: [] as string[],
+  return { ...rendered, user: userEvent.setup(), dataset, onSuccess }
 }
 
-const render = (ui: Parameters<typeof renderWithConsoleState>[0]) => {
-  const queryClient = createAccountProfileQueryClient(mockConsoleState.userProfile)
-  return renderWithConsoleState(ui, {
-    wrapper: ({ children }: { children: React.ReactNode }) => (
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-    ),
+it('exposes the document entry as a named link reachable by keyboard', async () => {
+  const { user, dataset } = setup()
+  const link = screen.getByRole('link', { name: dataset.name })
+  expect(link).toHaveAttribute('href', `/datasets/${TEST_DATASET_ID}/documents`)
+  await user.tab()
+  expect(link).toHaveFocus()
+})
+
+it('omits the unavailable description when embedding is available', () => {
+  setup({ embedding_available: true })
+  expect(screen.getByRole('link', { name: 'Test Dataset' })).not.toHaveAccessibleDescription()
+})
+
+it('describes the entry as unavailable when embedding is unavailable', () => {
+  setup({ embedding_available: false })
+  expect(screen.getByRole('link', { name: 'Test Dataset' })).toHaveAccessibleDescription(
+    'dataset.cornerLabel.unavailable',
+  )
+})
+
+it.each([
+  {
+    label: 'external recall',
+    dataset: { provider: 'external', permission_keys: [DatasetACLPermission.RetrievalRecall] },
+    destination: 'hitTesting',
+  },
+  {
+    label: 'external settings',
+    dataset: { provider: 'external', permission_keys: [] },
+    destination: 'settings',
+  },
+  {
+    label: 'unpublished pipeline',
+    dataset: { runtime_mode: 'rag_pipeline', is_published: false },
+    destination: 'pipeline',
+  },
+] satisfies {
+  label: string
+  dataset: Partial<DatasetDetailWithPartialMembersResponse>
+  destination: string
+}[])('links to $label for the corresponding dataset', ({ dataset, destination }) => {
+  setup(dataset)
+  expect(screen.getByRole('link', { name: 'Test Dataset' })).toHaveAttribute(
+    'href',
+    `/datasets/${TEST_DATASET_ID}/${destination}`,
+  )
+})
+
+it('explains preview-only access while keeping tags visible and editing unavailable', async () => {
+  const { user } = setup({
+    name: 'Preview Only Dataset',
+    permission_keys: [DatasetACLPermission.Preview],
+    tags: [{ id: 'tag-1', name: 'Research', type: 'knowledge' }],
   })
-}
-
-vi.mock('@/context/workspace-state', async () => {
-  const { createWorkspaceStateModuleMock } = await import('@/test/console/state-fixture')
-
-  return createWorkspaceStateModuleMock(() => mockConsoleState)
-})
-vi.mock('@/context/permission-state', async () => {
-  const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
-
-  return createPermissionStateModuleMock(() => mockConsoleState)
-})
-vi.mock('@/features/system-features/state', async () => {
-  const { createSystemFeaturesStateModuleMock } = await import('@/test/console/state-fixture')
-
-  return createSystemFeaturesStateModuleMock(() => mockConsoleState)
+  expect(screen.queryByRole('link', { name: 'Preview Only Dataset' })).not.toBeInTheDocument()
+  expect(await screen.findByRole('combobox', { name: /^Research/ })).toBeDisabled()
+  expect(
+    screen.queryByRole('button', { name: /common\.operation\.moreActionsFor/ }),
+  ).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Preview Only Dataset' }))
+  expect(await screen.findByText('app.noAccessResourcePermission')).toBeInTheDocument()
+  expect(api.push).not.toHaveBeenCalled()
 })
 
-vi.mock('../hooks/use-dataset-card-state', () => ({
-  useDatasetCardState: () => ({
-    modalState: {
-      showRenameModal: false,
-      showConfirmDelete: false,
-      showAccessConfig: false,
-      confirmMessage: '',
-    },
-    openRenameModal: vi.fn(),
-    closeRenameModal: vi.fn(),
-    closeConfirmDelete: vi.fn(),
-    openAccessConfig: mockOpenAccessConfig,
-    closeAccessConfig: mockCloseAccessConfig,
-    handleExportPipeline: vi.fn(),
-    detectIsUsedByApp: vi.fn(),
-    onConfirmDelete: vi.fn(),
-  }),
-}))
+it.each([
+  { label: 'dataset edit ACL', permissionKeys: [DatasetACLPermission.Edit], workspaceKeys: [] },
+  {
+    label: 'workspace tag management',
+    permissionKeys: [DatasetACLPermission.Readonly],
+    workspaceKeys: ['dataset.tag.manage'],
+  },
+])(
+  'binds tags using $label without navigating to the dataset',
+  async ({ permissionKeys, workspaceKeys }) => {
+    const { user, onSuccess } = setup({ permission_keys: permissionKeys }, workspaceKeys)
+    const trigger = screen.getByRole('combobox', { name: /^common\.tag\.addTag/ })
+    await user.click(trigger)
+    await user.click(await screen.findByRole('option', { name: 'Research' }))
+    await user.click(trigger)
+    await waitFor(() =>
+      expect(api.bindTags).toHaveBeenCalledExactlyOnceWith({
+        body: { tag_ids: ['tag-1'], target_id: TEST_DATASET_ID, type: 'knowledge' },
+      }),
+    )
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(api.push).not.toHaveBeenCalled()
+    expect(screen.getByRole('link', { name: 'Test Dataset' })).not.toContainElement(trigger)
+  },
+)
 
-vi.mock('../components/corner-labels', () => ({
-  default: () => <div data-testid="corner-labels" />,
-}))
-vi.mock('../components/dataset-card-header', () => ({
-  default: ({ dataset }: { dataset: DataSet }) => (
-    <div data-testid="card-header">{dataset.name}</div>
-  ),
-}))
-vi.mock('../components/dataset-card-modals', () => ({
-  default: ({ onCloseAccessConfig }: { onCloseAccessConfig?: () => void }) => (
-    <div
-      data-testid="card-modals"
-      data-has-close-access-config={typeof onCloseAccessConfig === 'function'}
-    />
-  ),
-}))
-vi.mock('@/features/tag-management/components/dataset-card-tags', () => ({
-  DatasetCardTags: ({ canBindOrUnbindTags }: { canBindOrUnbindTags?: boolean }) => (
-    <button
-      type="button"
-      data-testid="tag-area"
-      data-can-bind-or-unbind-tags={String(Boolean(canBindOrUnbindTags))}
-    />
-  ),
-}))
-vi.mock('../components/operations-dropdown', () => ({
-  default: ({
-    openAccessConfig,
-    stepByStepTourHighlightPart,
-    stepByStepTourOpen,
-  }: {
-    openAccessConfig?: () => void
-    stepByStepTourHighlightPart?: string
-    stepByStepTourOpen?: boolean
-  }) => (
-    <div
-      data-testid="operations-dropdown"
-      data-has-open-access-config={typeof openAccessConfig === 'function'}
-      data-step-by-step-tour-highlight-part={stepByStepTourHighlightPart}
-      data-step-by-step-tour-open={String(stepByStepTourOpen)}
-    />
-  ),
-}))
+it('withholds tag editing without either dataset edit or workspace tag management permission', async () => {
+  const { user } = setup({ permission_keys: [DatasetACLPermission.Readonly] })
+  const trigger = screen.getByRole('combobox', { name: /^common\.tag\.noTag/ })
+  expect(trigger).toBeDisabled()
+  await user.click(trigger)
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+  expect(api.bindTags).not.toHaveBeenCalled()
+})
 
-// Factory function for DataSet mock data
-const createMockDataset = (overrides: Partial<DataSet> = {}): DataSet =>
-  ({
-    id: 'dataset-1',
-    name: 'Test Dataset',
-    description: 'Test description',
-    provider: 'vendor',
-    permission: DatasetPermission.allTeamMembers,
-    data_source_type: DataSourceType.FILE,
-    indexing_technique: IndexingType.QUALIFIED,
-    embedding_available: true,
-    app_count: 5,
-    document_count: 10,
-    word_count: 1000,
-    created_at: 1609459200,
-    updated_at: 1609545600,
-    tags: [],
-    embedding_model: 'text-embedding-ada-002',
-    embedding_model_provider: 'openai',
-    created_by: 'user-1',
-    doc_form: ChunkingMode.text,
-    total_available_documents: 10,
-    runtime_mode: 'general',
-    ...overrides,
-  }) as DataSet
+it('opens access configuration from the real card menu', async () => {
+  const { user } = setup({ permission_keys: [DatasetACLPermission.AccessConfig] })
+  await user.click(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'navigation.settings.resourceAccess' }),
+  )
+  expect(api.push).toHaveBeenCalledExactlyOnceWith(`/datasets/${TEST_DATASET_ID}/access-config`)
+})
 
-describe('DatasetCard Integration', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mockConsoleState = {
-      isCurrentWorkspaceDatasetOperator: false,
-      userProfile: { id: 'user-1' },
-      workspacePermissionKeys: [],
+describe('Intent prefetching', () => {
+  it('prefetches dataset detail and first-page documents on sustained hover, ignores fast sweeps, and deduplicates repeat hovers', async () => {
+    const { queryClient, dataset } = setup({ runtime_mode: 'general' })
+    const link = screen.getByRole('link', { name: dataset.name })
+    const expectedDetailKey = consoleQuery.datasets.byDatasetId.get.queryKey({
+      input: { params: { dataset_id: TEST_DATASET_ID } },
+    })
+    const expectedDocsKey = consoleQuery.datasets.byDatasetId.documents.get.queryKey({
+      input: {
+        params: { dataset_id: TEST_DATASET_ID },
+        query: getDefaultDocumentListQuery(),
+      },
+    })
+
+    vi.useFakeTimers()
+    try {
+      // Fast pointer sweep triggers 0 prefetch calls.
+      fireEvent.pointerEnter(link)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100)
+      })
+      fireEvent.pointerLeave(link)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200)
+      })
+      expect(api.datasetDetail).not.toHaveBeenCalled()
+      expect(api.documents).not.toHaveBeenCalled()
+
+      // Sustained hover populates both destination cache keys.
+      fireEvent.pointerEnter(link)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(150)
+      })
+      expect(api.datasetDetail).toHaveBeenCalledTimes(1)
+      expect(api.documents).toHaveBeenCalledTimes(1)
+      expect(queryClient.getQueryData(expectedDetailKey)).toMatchObject({ id: TEST_DATASET_ID })
+      expect(queryClient.getQueryData(expectedDocsKey)).toMatchObject({ page: 1, limit: 10 })
+
+      // Repeated hover within staleTime triggers 0 additional requests.
+      fireEvent.pointerLeave(link)
+      fireEvent.pointerEnter(link)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(150)
+      })
+      expect(api.datasetDetail).toHaveBeenCalledTimes(1)
+      expect(api.documents).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
     }
   })
 
-  describe('Step-by-step tour targets', () => {
-    it('should expose card and operations targets for the Knowledge walkthrough', () => {
-      const dataset = createMockDataset()
-
-      const { container } = render(
-        <DatasetCard
-          dataset={dataset}
-          stepByStepTourActionMenuHighlightPart={
-            STEP_BY_STEP_TOUR_TARGETS.knowledgeWithDatasetsFirstCardActionsMenu
-          }
-          stepByStepTourActionMenuOpen
-          stepByStepTourCardTarget={STEP_BY_STEP_TOUR_TARGETS.knowledgeWithDatasetsFirstCard}
-        />,
-      )
-
-      expect(
-        container.querySelector(
-          `[data-step-by-step-tour-target="${STEP_BY_STEP_TOUR_TARGETS.knowledgeWithDatasetsFirstCard}"]`,
-        ),
-      ).toBeInTheDocument()
-      expect(screen.getByTestId('operations-dropdown')).toHaveAttribute(
-        'data-step-by-step-tour-highlight-part',
-        STEP_BY_STEP_TOUR_TARGETS.knowledgeWithDatasetsFirstCardActionsMenu,
-      )
-      expect(screen.getByTestId('operations-dropdown')).toHaveAttribute(
-        'data-step-by-step-tour-open',
-        'true',
-      )
+  it('prefetches dataset detail and recall queries on sustained focus for external providers', async () => {
+    const { queryClient, dataset } = setup({
+      provider: 'external',
+      permission_keys: [DatasetACLPermission.RetrievalRecall],
     })
-  })
-
-  // Integration tests for Description component
-  describe('Description', () => {
-    describe('Rendering', () => {
-      it('should render description text from dataset', () => {
-        const dataset = createMockDataset({ description: 'My knowledge base' })
-        render(<Description dataset={dataset} />)
-        expect(screen.getByText('My knowledge base')).toBeInTheDocument()
-      })
-
-      it('should set title attribute to description', () => {
-        const dataset = createMockDataset({ description: 'Hover text' })
-        render(<Description dataset={dataset} />)
-        expect(screen.getByTitle('Hover text')).toBeInTheDocument()
-      })
+    const link = screen.getByRole('link', { name: dataset.name })
+    const expectedQueriesKey = consoleQuery.datasets.byDatasetId.queries.get.queryKey({
+      input: { params: { dataset_id: TEST_DATASET_ID }, query: { limit: 10, page: 1 } },
     })
 
-    describe('Props', () => {
-      it('should apply opacity-30 when embedding_available is false', () => {
-        const dataset = createMockDataset({ embedding_available: false })
-        render(<Description dataset={dataset} />)
-        const descDiv = screen.getByTitle(dataset.description)
-        expect(descDiv).toHaveClass('opacity-30')
+    vi.useFakeTimers()
+    try {
+      fireEvent.focus(link)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(DEFAULT_FOCUS_INTENT_DELAY_MS)
       })
-
-      it('should not apply opacity-30 when embedding_available is true', () => {
-        const dataset = createMockDataset({ embedding_available: true })
-        render(<Description dataset={dataset} />)
-        const descDiv = screen.getByTitle(dataset.description)
-        expect(descDiv).not.toHaveClass('opacity-30')
-      })
-    })
-
-    describe('Edge Cases', () => {
-      it('should handle empty description', () => {
-        const dataset = createMockDataset({ description: '' })
-        render(<Description dataset={dataset} />)
-        const descDiv = screen.getByTitle('')
-        expect(descDiv).toBeInTheDocument()
-        expect(descDiv).toHaveTextContent('')
-      })
-
-      it('should handle long description', () => {
-        const longDesc = 'X'.repeat(500)
-        const dataset = createMockDataset({ description: longDesc })
-        render(<Description dataset={dataset} />)
-        expect(screen.getByText(longDesc)).toBeInTheDocument()
-      })
-    })
-  })
-
-  // Integration tests for DatasetCardFooter component
-  describe('DatasetCardFooter', () => {
-    describe('Rendering', () => {
-      it('should render document count', () => {
-        const dataset = createMockDataset({ document_count: 15, total_available_documents: 15 })
-        render(<DatasetCardFooter dataset={dataset} />)
-        expect(screen.getByText('15')).toBeInTheDocument()
-      })
-
-      it('should render app count for non-external provider', () => {
-        const dataset = createMockDataset({ app_count: 7, provider: 'vendor' })
-        render(<DatasetCardFooter dataset={dataset} />)
-        expect(screen.getByText('7')).toBeInTheDocument()
-      })
-
-      it('should render update time', () => {
-        const dataset = createMockDataset()
-        render(<DatasetCardFooter dataset={dataset} />)
-        expect(screen.getByText(/updated/i)).toBeInTheDocument()
-      })
-    })
-
-    describe('Props', () => {
-      it('should show partial count when total_available_documents < document_count', () => {
-        const dataset = createMockDataset({
-          document_count: 20,
-          total_available_documents: 12,
-        })
-        render(<DatasetCardFooter dataset={dataset} />)
-        expect(screen.getByText('12 / 20')).toBeInTheDocument()
-      })
-
-      it('should show single count when all documents are available', () => {
-        const dataset = createMockDataset({
-          document_count: 20,
-          total_available_documents: 20,
-        })
-        render(<DatasetCardFooter dataset={dataset} />)
-        expect(screen.getByText('20')).toBeInTheDocument()
-      })
-
-      it('should not show app count when provider is external', () => {
-        const dataset = createMockDataset({ provider: 'external', app_count: 99 })
-        render(<DatasetCardFooter dataset={dataset} />)
-        expect(screen.queryByText('99')).not.toBeInTheDocument()
-      })
-
-      it('should have opacity when embedding_available is false', () => {
-        const dataset = createMockDataset({ embedding_available: false })
-        const { container } = render(<DatasetCardFooter dataset={dataset} />)
-        const footer = container.firstChild as HTMLElement
-        expect(footer).toHaveClass('opacity-30')
-      })
-    })
-
-    describe('Edge Cases', () => {
-      it('should handle undefined total_available_documents', () => {
-        const dataset = createMockDataset({
-          document_count: 10,
-          total_available_documents: undefined,
-        })
-        render(<DatasetCardFooter dataset={dataset} />)
-        // total_available_documents defaults to 0, which is < 10
-        expect(screen.getByText('0 / 10')).toBeInTheDocument()
-      })
-
-      it('should handle zero document count', () => {
-        const dataset = createMockDataset({
-          document_count: 0,
-          total_available_documents: 0,
-        })
-        render(<DatasetCardFooter dataset={dataset} />)
-        expect(screen.getByText('0')).toBeInTheDocument()
-      })
-
-      it('should handle large numbers', () => {
-        const dataset = createMockDataset({
-          document_count: 100000,
-          total_available_documents: 100000,
-          app_count: 50000,
-        })
-        render(<DatasetCardFooter dataset={dataset} />)
-        expect(screen.getByText('100000')).toBeInTheDocument()
-        expect(screen.getByText('50000')).toBeInTheDocument()
-      })
-    })
-  })
-})
-
-describe('DatasetCard Component', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mockConsoleState = {
-      isCurrentWorkspaceDatasetOperator: false,
-      userProfile: { id: 'user-1' },
-      workspacePermissionKeys: [],
+      expect(api.datasetDetail).toHaveBeenCalledTimes(1)
+      expect(api.queries).toHaveBeenCalledTimes(1)
+      expect(api.documents).not.toHaveBeenCalled()
+      expect(queryClient.getQueryData(expectedQueriesKey)).toMatchObject({ page: 1, limit: 10 })
+    } finally {
+      vi.useRealTimers()
     }
   })
 
-  it('should render and navigate to documents when clicked', () => {
-    const dataset = createMockDataset()
-    render(<DatasetCard dataset={dataset} />)
-
-    fireEvent.click(screen.getByText('Test Dataset'))
-    expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-1/documents')
-  })
-
-  it('should render preview-only dataset as a dimmed information-only card', () => {
-    const dataset = createMockDataset({
+  it('omits document prefetch for unpublished pipelines and skips preview-only datasets', async () => {
+    const unpublished = createDatasetFixture({
+      id: 'unpublished-dataset',
+      name: 'Unpublished Pipeline',
+      runtime_mode: 'rag_pipeline',
+      is_published: false,
+      permission_keys: [DatasetACLPermission.Edit],
+    })
+    const previewOnly = createDatasetFixture({
+      id: 'preview-only-dataset',
       name: 'Preview Only Dataset',
-      permission_keys: [DatasetACLPermission.Preview],
-      tags: [
-        { id: 'tag-preview', name: 'Readonly Tag', type: 'knowledge' as const, binding_count: '' },
-      ],
-    })
-    render(<DatasetCard dataset={dataset} />)
-
-    const card = screen.getByRole('button', { name: 'Preview Only Dataset' })
-    expect(card).toHaveClass('opacity-60')
-    expect(card).not.toHaveAttribute('aria-disabled')
-    expect(screen.getByText('Preview Only Dataset')).toBeInTheDocument()
-    const tagArea = screen.getByTestId('tag-area')
-    expect(tagArea).toHaveAttribute('data-can-bind-or-unbind-tags', 'false')
-    expect(screen.queryByTestId('operations-dropdown')).not.toBeInTheDocument()
-
-    fireEvent.click(card)
-
-    expect(mockPush).not.toHaveBeenCalled()
-    expect(toastMocks.record).toHaveBeenCalledWith({
-      type: 'warning',
-      message: 'app.noAccessResourcePermission',
-    })
-  })
-
-  it('should not navigate preview-only external dataset to a detail page', () => {
-    const dataset = createMockDataset({
-      provider: 'external',
+      maintainer: 'another-user',
       permission_keys: [DatasetACLPermission.Preview],
     })
-    render(<DatasetCard dataset={dataset} />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Test Dataset' }))
-
-    expect(mockPush).not.toHaveBeenCalled()
-    expect(toastMocks.record).toHaveBeenCalledWith({
-      type: 'warning',
-      message: 'app.noAccessResourcePermission',
-    })
-  })
-
-  it('should use the hover background treatment', () => {
-    const dataset = createMockDataset()
-    render(<DatasetCard dataset={dataset} />)
-    const card = screen.getByText('Test Dataset').closest('[data-disable-nprogress]')
-
-    expect(card).toHaveClass('bg-components-card-bg')
-    expect(card).toHaveClass('hover:bg-components-card-bg-alt')
-  })
-
-  it('should pass access config handlers to operations and modals', () => {
-    const dataset = createMockDataset()
-    render(<DatasetCard dataset={dataset} />)
-
-    expect(screen.getByTestId('operations-dropdown')).toHaveAttribute(
-      'data-has-open-access-config',
-      'true',
+    renderWithConsoleQuery(
+      <>
+        <AppToaster />
+        <DatasetCard onDelete={vi.fn()} dataset={unpublished} />
+        <DatasetCard onDelete={vi.fn()} dataset={previewOnly} />
+      </>,
+      {
+        accountProfile: { id: 'user-1' },
+        workspacePermissionKeys: [],
+        systemFeatures: { rbac_enabled: true },
+      },
     )
-    expect(screen.getByTestId('card-modals')).toHaveAttribute(
-      'data-has-close-access-config',
-      'true',
-    )
-  })
 
-  it('should navigate to hitTesting for external provider', () => {
-    const dataset = createMockDataset({
-      provider: 'external',
-      permission_keys: ['dataset.acl.retrieval_recall'],
-    })
-    render(<DatasetCard dataset={dataset} />)
+    const unpublishedLink = screen.getByRole('link', { name: 'Unpublished Pipeline' })
+    const previewButton = screen.getByRole('button', { name: 'Preview Only Dataset' })
 
-    fireEvent.click(screen.getByText('Test Dataset'))
-    expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-1/hitTesting')
-  })
+    vi.useFakeTimers()
+    try {
+      fireEvent.pointerEnter(unpublishedLink)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(150)
+      })
+      expect(api.datasetDetail).toHaveBeenCalledTimes(1)
+      expect(api.documents).not.toHaveBeenCalled()
 
-  it('should navigate to settings for external provider when retrieval recall permission is missing', () => {
-    const dataset = createMockDataset({
-      provider: 'external',
-      permission_keys: [],
-    })
-    render(<DatasetCard dataset={dataset} />)
-
-    fireEvent.click(screen.getByText('Test Dataset'))
-    expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-1/settings')
-  })
-
-  it('should navigate to pipeline for unpublished pipeline', () => {
-    const dataset = createMockDataset({ runtime_mode: 'rag_pipeline', is_published: false })
-    render(<DatasetCard dataset={dataset} />)
-
-    fireEvent.click(screen.getByText('Test Dataset'))
-    expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-1/pipeline')
-  })
-
-  it('should allow tag binding when dataset has edit ACL', () => {
-    const dataset = createMockDataset({ permission_keys: ['dataset.acl.edit'] })
-
-    render(<DatasetCard dataset={dataset} />)
-
-    expect(screen.getByTestId('tag-area')).toHaveAttribute('data-can-bind-or-unbind-tags', 'true')
-  })
-
-  it('should allow tag binding with workspace dataset tag management permission', () => {
-    mockConsoleState = {
-      isCurrentWorkspaceDatasetOperator: false,
-      userProfile: { id: 'user-1' },
-      workspacePermissionKeys: ['dataset.tag.manage'],
+      // Preview-only card must not prefetch anything on hover or focus.
+      fireEvent.pointerEnter(previewButton)
+      fireEvent.focus(previewButton)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200)
+      })
+      expect(api.datasetDetail).toHaveBeenCalledTimes(1)
+      expect(api.documents).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
     }
-    const dataset = createMockDataset({ permission_keys: ['dataset.acl.readonly'] })
-
-    render(<DatasetCard dataset={dataset} />)
-
-    expect(screen.getByTestId('tag-area')).toHaveAttribute('data-can-bind-or-unbind-tags', 'true')
-  })
-
-  it('should not allow tag binding when dataset lacks edit ACL', () => {
-    const dataset = createMockDataset({ permission_keys: ['dataset.acl.readonly'] })
-
-    render(<DatasetCard dataset={dataset} />)
-
-    expect(screen.getByTestId('tag-area')).toHaveAttribute('data-can-bind-or-unbind-tags', 'false')
   })
 })

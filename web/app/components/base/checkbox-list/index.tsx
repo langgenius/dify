@@ -1,4 +1,5 @@
 'use client'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
@@ -7,7 +8,6 @@ import { Field, FieldDescription, FieldItem, FieldLabel } from '@langgenius/dify
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { SearchInput } from '@/app/components/base/search-input'
 import SearchMenu from '@/assets/search-menu.svg'
 
@@ -19,6 +19,9 @@ type CheckboxListOption = {
 
 type CheckboxListProps = {
   name?: string
+  'aria-labelledby'?: string
+  'aria-describedby'?: string
+  'aria-invalid'?: boolean
   title?: string
   label?: string
   description?: string
@@ -33,13 +36,18 @@ type CheckboxListProps = {
   maxHeight?: string | number
 }
 
+const EMPTY_VALUE: string[] = []
+
 export const CheckboxList = ({
   name,
+  'aria-labelledby': ariaLabelledBy,
+  'aria-describedby': ariaDescribedBy,
+  'aria-invalid': ariaInvalid,
   title = '',
   label,
   description,
   options,
-  value = [],
+  value = EMPTY_VALUE,
   onChange,
   disabled = false,
   containerClassName,
@@ -48,7 +56,7 @@ export const CheckboxList = ({
   showSearch = true,
   maxHeight,
 }: CheckboxListProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
   const [searchQuery, setSearchQuery] = useState('')
 
   const filteredOptions = useMemo(() => {
@@ -73,7 +81,10 @@ export const CheckboxList = ({
       <Fieldset
         render={
           <CheckboxGroup
-            aria-label={!label && title ? title : undefined}
+            {...(ariaLabelledBy ? { 'aria-labelledby': ariaLabelledBy } : {})}
+            {...(ariaDescribedBy ? { 'aria-describedby': ariaDescribedBy } : {})}
+            {...(ariaInvalid !== undefined ? { 'aria-invalid': ariaInvalid } : {})}
+            aria-label={!ariaLabelledBy && !label && title ? title : undefined}
             value={value}
             onValueChange={(nextValue) => onChange?.(nextValue)}
             allValues={selectableOptionValues}
@@ -82,7 +93,7 @@ export const CheckboxList = ({
           />
         }
       >
-        {label && <FieldsetLegend className="mb-0">{label}</FieldsetLegend>}
+        {label && <FieldsetLegend className="py-1">{label}</FieldsetLegend>}
         {description && (
           <FieldDescription className="body-xs-regular text-text-tertiary">
             {description}
@@ -112,7 +123,7 @@ export const CheckboxList = ({
                     </span>
                   )}
                   {showCount && selectedCount > 0 && (
-                    <Badge uppercase>
+                    <Badge>
                       {t(($) => $['operation.selectCount'], { ns: 'common', count: selectedCount })}
                     </Badge>
                   )}
@@ -148,15 +159,11 @@ export const CheckboxList = ({
               <div className="px-3 py-6 text-center text-sm text-text-tertiary">
                 {searchQuery ? (
                   <div className="flex flex-col items-center justify-center gap-2">
-                    <img alt="search menu" src={SearchMenu.src} width={32} />
+                    <img alt="" src={SearchMenu.src} width={32} />
                     <span className="system-sm-regular text-text-secondary">
                       {t(($) => $['operation.noSearchResults'], { ns: 'common', content: title })}
                     </span>
-                    <Button
-                      variant="secondary-accent"
-                      size="small"
-                      onClick={() => setSearchQuery('')}
-                    >
+                    <Button variant="secondary-accent" size="sm" onClick={() => setSearchQuery('')}>
                       {t(($) => $['operation.resetKeywords'], { ns: 'common' })}
                     </Button>
                   </div>

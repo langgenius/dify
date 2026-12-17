@@ -1,35 +1,38 @@
 'use client'
+
 import type {
   AgentComposerAgentResponse,
   WorkflowAgentComposerResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { Ref } from 'react'
-import type {
-  AgentFormValues,
-  AgentIconSelection,
-} from '@/features/agent-v2/roster/components/agent-form'
+import type { ResolvedAutoAvatarPayload } from '@/app/components/base/auto-avatar/use-auto-avatar'
+import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
+import type { AgentFormValues } from '@/features/agent-v2/roster/components/agent-form'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Form } from '@langgenius/dify-ui/form'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMutation } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import AppIconPicker from '@/app/components/base/app-icon-picker'
-import { createAgentIconSelection } from '@/features/agent-v2/roster/components/agent-form'
+import {
+  createAgentIconSelection,
+  readAgentFormValues,
+  toAgentIconFields,
+  useAgentFormAutoAvatar,
+} from '@/features/agent-v2/roster/components/agent-form'
 import { AgentFormFields } from '@/features/agent-v2/roster/components/agent-form-fields'
 import { consoleQuery } from '@/service/console'
-import { FlowType } from '@/types/common'
 
 type SaveInlineAgentToRosterDialogProps = {
-  flowId: string
-  flowType: FlowType.appFlow | FlowType.snippet
+  resource: Extract<EditorResource, { kind: 'app' | 'snippet' }>
   initialAgent: AgentComposerAgentResponse
   nodeId: string
   open: boolean
@@ -41,19 +44,21 @@ type SaveInlineAgentToRosterFormSessionProps = {
   initialAgent: AgentComposerAgentResponse
   nameInputRef: Ref<HTMLInputElement>
   pending: boolean
+  onPreparingChange: (preparing: boolean) => void
   onCancel: () => void
-  onSubmit: (formValues: AgentFormValues, agentIcon: AgentIconSelection) => void
+  onSubmit: (formValues: AgentFormValues, icon: ResolvedAutoAvatarPayload) => void
 }
 
 function SaveInlineAgentToRosterFormSession({
   initialAgent,
   nameInputRef,
   pending,
+  onPreparingChange,
   onCancel,
   onSubmit,
 }: SaveInlineAgentToRosterFormSessionProps) {
-  const { t } = useTranslation('agentV2')
-  const { t: tCommon } = useTranslation('common')
+  const { t } = useTranslation(['agentRoster'])
+  const { t: tCommon } = useTranslation(['common'])
   const [initialValues] = useState(() => ({
     fields: {
       description: initialAgent.description ?? '',
@@ -62,64 +67,68 @@ function SaveInlineAgentToRosterFormSession({
     } satisfies AgentFormValues,
     icon: createAgentIconSelection(initialAgent),
   }))
-  const [agentIcon, setAgentIcon] = useState(initialValues.icon)
-  const [iconPickerOpen, setIconPickerOpen] = useState(false)
+  const [fields, setFields] = useState<AgentFormValues>(initialValues.fields)
+  const { autoAvatar, autoAvatarAction, busy, submitWithIcon } = useAgentFormAutoAvatar({
+    defaultAuto: false,
+    initialIcon: initialValues.icon,
+    fields,
+    pending,
+    onPreparingChange,
+  })
 
   return (
     <>
-      <div className="shrink-0 ps-6 pe-14 pt-6 pb-3">
-        <DialogTitle className="title-2xl-semi-bold text-text-primary">
-          {t(($) => $['roster.saveToRosterDialog.title'])}
+      <DialogHeader>
+        <DialogTitle>
+          {t(($) => $['roster.saveToRosterDialog.title'], { ns: 'agentRoster' })}
         </DialogTitle>
         <DialogDescription className="sr-only">
-          {t(($) => $['roster.saveToRosterDialog.description'])}
+          {t(($) => $['roster.saveToRosterDialog.description'], { ns: 'agentRoster' })}
         </DialogDescription>
-      </div>
+        <DialogHeaderCloseButton
+          aria-label={tCommon(($) => $['operation.close'])}
+          disabled={busy}
+        />
+      </DialogHeader>
       <Form<AgentFormValues>
-        className="flex min-h-0 flex-1 flex-col"
-        onFormSubmit={(formValues) => onSubmit(formValues, agentIcon)}
+        className="contents"
+        onChange={(event) => setFields(readAgentFormValues(event.currentTarget))}
+        onFormSubmit={(formValues) =>
+          submitWithIcon(formValues, (resolvedIcon) => onSubmit(formValues, resolvedIcon))
+        }
       >
         <AgentFormFields
           ref={nameInputRef}
           defaultValues={initialValues.fields}
-          icon={agentIcon}
-          iconAriaLabel={t(($) => $['roster.saveToRosterForm.changeIcon'])}
-          onIconClick={() => setIconPickerOpen(true)}
+          icon={autoAvatar.displayIcon}
+          iconAriaLabel={t(($) => $['roster.saveToRosterForm.changeIcon'], { ns: 'agentRoster' })}
+          onIconChange={autoAvatar.selectManualIcon}
+          autoAvatarAction={autoAvatarAction}
         />
-        <div className="flex shrink-0 justify-end gap-2 px-6 pt-5 pb-6">
-          <Button type="button" className="min-w-18" onClick={onCancel} disabled={pending}>
+        <DialogFooter>
+          <Button type="button" className="min-w-18" onClick={onCancel} disabled={busy}>
             {tCommon(($) => $['operation.cancel'])}
           </Button>
-          <Button type="submit" variant="primary" className="min-w-18" loading={pending}>
+          <Button type="submit" variant="primary" className="min-w-18" loading={busy}>
             {tCommon(($) => $['operation.save'])}
           </Button>
-        </div>
+        </DialogFooter>
       </Form>
-      <AppIconPicker
-        open={iconPickerOpen}
-        initialEmoji={
-          agentIcon.type === 'emoji'
-            ? { icon: agentIcon.icon, background: agentIcon.background }
-            : undefined
-        }
-        onOpenChange={setIconPickerOpen}
-        onSelect={setAgentIcon}
-      />
     </>
   )
 }
 
 export function SaveInlineAgentToRosterDialog({
-  flowId,
-  flowType,
+  resource,
   initialAgent,
   nodeId,
   open,
   onOpenChange,
   onSaved,
 }: SaveInlineAgentToRosterDialogProps) {
-  const { t } = useTranslation('agentV2')
   const nameInputRef = useRef<HTMLInputElement>(null)
+  const preparingRef = useRef(false)
+  const [isPreparingIcon, setIsPreparingIcon] = useState(false)
   const appSaveToRosterMutation = useMutation(
     consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.saveToRoster.post.mutationOptions(),
   )
@@ -128,12 +137,14 @@ export function SaveInlineAgentToRosterDialog({
   )
   const isSavingToRoster =
     appSaveToRosterMutation.isPending || snippetSaveToRosterMutation.isPending
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen && isSavingToRoster) return
-    onOpenChange(nextOpen)
-  }
+  const isBusy = isPreparingIcon || isSavingToRoster
 
-  const handleSubmit = (formValues: AgentFormValues, agentIcon: AgentIconSelection) => {
+  const handlePreparingChange = useCallback((preparing: boolean) => {
+    preparingRef.current = preparing
+    setIsPreparingIcon(preparing)
+  }, [])
+
+  const handleSubmit = (formValues: AgentFormValues, icon: ResolvedAutoAvatarPayload) => {
     if (isSavingToRoster) return
 
     const body = {
@@ -142,9 +153,7 @@ export function SaveInlineAgentToRosterDialog({
       new_agent_name: formValues.name.trim(),
       description: formValues.description.trim(),
       role: formValues.role.trim(),
-      icon_type: agentIcon.type,
-      icon: agentIcon.type === 'image' ? agentIcon.fileId : agentIcon.icon,
-      icon_background: agentIcon.type === 'emoji' ? agentIcon.background : undefined,
+      ...toAgentIconFields(icon),
     }
     const options = {
       onSuccess: (composerState: WorkflowAgentComposerResponse) => {
@@ -156,11 +165,11 @@ export function SaveInlineAgentToRosterDialog({
       },
     }
 
-    if (flowType === FlowType.snippet) {
+    if (resource.kind === 'snippet') {
       snippetSaveToRosterMutation.mutate(
         {
           params: {
-            snippet_id: flowId,
+            snippet_id: resource.snippetId,
             node_id: nodeId,
           },
           body,
@@ -170,11 +179,11 @@ export function SaveInlineAgentToRosterDialog({
       return
     }
 
-    if (flowType === FlowType.appFlow) {
+    if (resource.kind === 'app') {
       appSaveToRosterMutation.mutate(
         {
           params: {
-            app_id: flowId,
+            app_id: resource.appId,
             node_id: nodeId,
           },
           body,
@@ -185,33 +194,31 @@ export function SaveInlineAgentToRosterDialog({
   }
 
   return (
-    <>
-      <Dialog open={open} onOpenChange={handleOpenChange} disablePointerDismissal>
-        <DialogContent
-          initialFocus={nameInputRef}
-          className="flex max-h-[calc(100dvh-2rem)] w-130 flex-col overflow-hidden! p-0!"
-        >
-          <DialogClose
-            disabled={isSavingToRoster}
-            render={
-              <IconButton
-                aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                size="lg"
-                className="absolute inset-e-5 top-5"
-              >
-                <span aria-hidden className="i-ri-close-line size-4" />
-              </IconButton>
-            }
-          />
-          <SaveInlineAgentToRosterFormSession
-            initialAgent={initialAgent}
-            nameInputRef={nameInputRef}
-            pending={isSavingToRoster}
-            onCancel={() => onOpenChange(false)}
-            onSubmit={handleSubmit}
-          />
-        </DialogContent>
-      </Dialog>
-    </>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen, details) => {
+        if (
+          !nextOpen &&
+          details.reason !== 'imperative-action' &&
+          (preparingRef.current || isBusy)
+        ) {
+          details.cancel()
+          return
+        }
+        onOpenChange(nextOpen)
+      }}
+      disablePointerDismissal
+    >
+      <DialogContent initialFocus={nameInputRef} className="w-130">
+        <SaveInlineAgentToRosterFormSession
+          initialAgent={initialAgent}
+          nameInputRef={nameInputRef}
+          pending={isBusy}
+          onPreparingChange={handlePreparingChange}
+          onCancel={() => onOpenChange(false)}
+          onSubmit={handleSubmit}
+        />
+      </DialogContent>
+    </Dialog>
   )
 }

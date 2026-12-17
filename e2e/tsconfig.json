@@ -1,9 +1,12 @@
 {
   "extends": "@dify/tsconfig/node.json",
   "compilerOptions": {
-    "lib": ["ES2023", "DOM"],
-    "types": ["node", "@playwright/test", "@cucumber/cucumber"],
+    "allowImportingTsExtensions": true,
     "allowJs": false,
+    "lib": ["ES2023", "DOM"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node", "@playwright/test", "@cucumber/cucumber"],
     "verbatimModuleSyntax": true
   },
   "include": ["./**/*.ts"],

@@ -1,26 +1,24 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode, Ref, RefObject } from 'react'
 import type { Theme } from '../embedded-chatbot/theme/theme'
 import type { ChatConfig, ChatItem, OnFeedback, OnRegenerate, OnSend } from '../types'
 import type { HumanInputFormSubmitData } from './answer/human-input-content/type'
 import type { AnswerActionPosition } from './answer/operation'
-import type { InputForm } from './type'
+import type { IChatItem, InputForm } from './type'
 import type { SpeechToTextTarget } from '@/app/components/base/voice-input/types'
 import type { HumanInputNodeType } from '@/app/components/workflow/nodes/human-input/types'
 import type { Node } from '@/app/components/workflow/types'
 import type { AppData, ToolIcon } from '@/models/share'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
+import { memo, useEffect, useImperativeHandle, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useShallow } from 'zustand/react/shallow'
-import { useStore as useAppStore } from '@/app/components/app/store'
 import Answer from './answer'
 import ChatInputArea from './chat-input-area'
-import ChatLogModals from './chat-log-modals'
 import { ChatContextProvider } from './context-provider'
 import Question from './question'
 import TryToAsk from './try-to-ask'
 import { useChatLayout } from './use-chat-layout'
+import { useStableCallback } from './use-stable-callback'
 
 export type ChatProps = {
   answerActionPosition?: AnswerActionPosition
@@ -38,12 +36,14 @@ export type ChatProps = {
   inputs?: Record<string, unknown>
   inputsForm?: InputForm[]
   onRegenerate?: OnRegenerate
+  chatContainerRef?: Ref<HTMLDivElement>
   chatContainerClassName?: string
   chatContainerInnerClassName?: string
   chatFooterClassName?: string
   chatFooterInnerClassName?: string
   suggestedQuestions?: string[]
-  showPromptLog?: boolean
+  onOpenLog?: (item: IChatItem) => void
+  canOpenLog?: (item: IChatItem) => boolean
   questionIcon?: ReactNode
   answerIcon?: ReactNode
   allToolIcons?: Record<string, ToolIcon>
@@ -61,7 +61,6 @@ export type ChatProps = {
   onFeedback?: OnFeedback
   chatAnswerContainerInner?: string
   hideProcessDetail?: boolean
-  hideLogModal?: boolean
   theme?: Theme
   switchSibling?: (siblingMessageId: string) => void
   showFeatureBar?: boolean
@@ -70,6 +69,8 @@ export type ChatProps = {
   onFeatureBarClick?: (state: boolean) => void
   noSpacing?: boolean
   inputDisabled?: boolean
+  disabledInputAction?: ReactNode
+  inputRef?: RefObject<HTMLTextAreaElement | null>
   inputPlaceholder?: string
   inputPlaceholderBotName?: string
   sendButtonLabel?: string
@@ -81,16 +82,19 @@ export type ChatProps = {
   sendOnEnter?: boolean
   speechToTextTarget?: SpeechToTextTarget
   onBeforeSpeechToText?: () => Promise<unknown>
+  renderMessageFooter?: (item: ChatItem) => ReactNode
   renderAgentContent?: (props: {
     item: ChatItem
     responding?: boolean
     content?: string
+    showThoughts?: boolean
   }) => ReactNode
+  humanInputFormDisabled?: boolean
   onHumanInputFormSubmit?: (formToken: string, formData: HumanInputFormSubmitData) => Promise<void>
   getHumanInputNodeData?: (nodeID: string) => Node<HumanInputNodeType> | undefined
 }
 
-const Chat: FC<ChatProps> = ({
+const Chat = ({
   answerActionPosition,
   isTryApp,
   readonly = false,
@@ -106,12 +110,14 @@ const Chat: FC<ChatProps> = ({
   onStopResponding,
   noChatInput,
   showRegenerate,
+  chatContainerRef: externalChatContainerRef,
   chatContainerClassName,
   chatContainerInnerClassName,
   chatFooterClassName,
   chatFooterInnerClassName,
   suggestedQuestions,
-  showPromptLog,
+  onOpenLog,
+  canOpenLog,
   questionIcon,
   answerIcon,
   onAnnotationAdded,
@@ -122,7 +128,6 @@ const Chat: FC<ChatProps> = ({
   onFeedback,
   chatAnswerContainerInner,
   hideProcessDetail,
-  hideLogModal,
   theme,
   switchSibling,
   showFeatureBar,
@@ -131,6 +136,8 @@ const Chat: FC<ChatProps> = ({
   onFeatureBarClick,
   noSpacing,
   inputDisabled,
+  disabledInputAction,
+  inputRef,
   inputPlaceholder,
   inputPlaceholderBotName,
   sendButtonLabel,
@@ -143,35 +150,49 @@ const Chat: FC<ChatProps> = ({
   speechToTextTarget,
   onBeforeSpeechToText,
   renderAgentContent,
+  renderMessageFooter,
+  humanInputFormDisabled,
   onHumanInputFormSubmit,
   getHumanInputNodeData,
-}) => {
-  const { t } = useTranslation()
-  const {
-    currentLogItem,
-    setCurrentLogItem,
-    showPromptLogModal,
-    setShowPromptLogModal,
-    showAgentLogModal,
-    setShowAgentLogModal,
-  } = useAppStore(
-    useShallow((state) => ({
-      currentLogItem: state.currentLogItem,
-      setCurrentLogItem: state.setCurrentLogItem,
-      showPromptLogModal: state.showPromptLogModal,
-      setShowPromptLogModal: state.setShowPromptLogModal,
-      showAgentLogModal: state.showAgentLogModal,
-      setShowAgentLogModal: state.setShowAgentLogModal,
-    })),
-  )
-  const { width, chatContainerRef, chatContainerInnerRef, chatFooterRef, chatFooterInnerRef } =
+}: ChatProps) => {
+  const { t } = useTranslation(['agentV2', 'appDebug'])
+  const responseStatusRef = useRef<HTMLDivElement>(null)
+  const wasRespondingRef = useRef(false)
+  const hasAgentContent = !!renderAgentContent
+
+  // Keep the live region mounted before a response starts. Synchronize only
+  // lifecycle transitions, never the streaming answer or elapsed-time counter.
+  useEffect(() => {
+    const status = responseStatusRef.current
+    if (!status) {
+      wasRespondingRef.current = false
+      return
+    }
+
+    const announcement = isResponding
+      ? t(($) => $['agentDetail.configure.answer.thinking'], { ns: 'agentV2' })
+      : wasRespondingRef.current
+        ? t(($) => $['agentDetail.configure.answer.responseEnded'], { ns: 'agentV2' })
+        : undefined
+    if (announcement && status.textContent !== announcement) status.textContent = announcement
+    wasRespondingRef.current = !!isResponding
+  }, [hasAgentContent, isResponding, t])
+  const { chatContainerRef, chatContainerInnerRef, chatFooterRef, chatFooterInnerRef } =
     useChatLayout({
       chatList,
       sidebarCollapseState,
     })
 
+  const stableOnSend = useStableCallback(onSend)
+  const stableSwitchSibling = useStableCallback(switchSibling)
+  const stableOnHumanInputFormSubmit = useStableCallback(onHumanInputFormSubmit)
+
+  useImperativeHandle(externalChatContainerRef, () => chatContainerRef.current!, [chatContainerRef])
+
   const hasTryToAsk =
-    config?.suggested_questions_after_answer?.enabled && !!suggestedQuestions?.length && onSend
+    config?.suggested_questions_after_answer?.enabled &&
+    !!suggestedQuestions?.length &&
+    stableOnSend
 
   return (
     <ChatContextProvider
@@ -179,10 +200,11 @@ const Chat: FC<ChatProps> = ({
       config={config}
       chatList={chatList}
       isResponding={isResponding}
-      showPromptLog={showPromptLog}
+      onOpenLog={onOpenLog}
+      canOpenLog={canOpenLog}
       questionIcon={questionIcon}
       answerIcon={answerIcon}
-      onSend={onSend}
+      onSend={stableOnSend}
       onRegenerate={onRegenerate}
       showRegenerate={showRegenerate}
       onAnnotationAdded={onAnnotationAdded}
@@ -192,6 +214,9 @@ const Chat: FC<ChatProps> = ({
       onFeedback={onFeedback}
       getHumanInputNodeData={getHumanInputNodeData}
     >
+      {hasAgentContent && (
+        <div ref={responseStatusRef} role="status" aria-atomic="true" className="sr-only" />
+      )}
       <div data-testid="chat-root" className={cn('relative h-full', isTryApp && 'flex flex-col')}>
         <div
           data-testid="chat-container"
@@ -226,14 +251,15 @@ const Chat: FC<ChatProps> = ({
                     config={config}
                     answerIcon={answerIcon}
                     responding={isLast && isResponding}
-                    showPromptLog={showPromptLog}
                     chatAnswerContainerInner={chatAnswerContainerInner}
                     hideProcessDetail={hideProcessDetail}
                     noChatInput={noChatInput}
-                    switchSibling={switchSibling}
+                    switchSibling={stableSwitchSibling}
                     hideAvatar={hideAvatar}
                     renderAgentContent={renderAgentContent}
-                    onHumanInputFormSubmit={onHumanInputFormSubmit}
+                    renderMessageFooter={renderMessageFooter}
+                    humanInputFormDisabled={humanInputFormDisabled}
+                    onHumanInputFormSubmit={stableOnHumanInputFormSubmit}
                   />
                 )
               }
@@ -244,7 +270,7 @@ const Chat: FC<ChatProps> = ({
                   questionIcon={questionIcon}
                   theme={theme}
                   enableEdit={config?.questionEditEnable}
-                  switchSibling={switchSibling}
+                  switchSibling={stableSwitchSibling}
                   hideAvatar={hideAvatar}
                 />
               )
@@ -280,12 +306,16 @@ const Chat: FC<ChatProps> = ({
                 </Button>
               </div>
             )}
-            {hasTryToAsk && <TryToAsk suggestedQuestions={suggestedQuestions} onSend={onSend} />}
+            {hasTryToAsk && (
+              <TryToAsk suggestedQuestions={suggestedQuestions} onSend={stableOnSend} />
+            )}
             {!noChatInput && (
               <ChatInputArea
                 botName={inputPlaceholderBotName || appData?.site?.title || 'Bot'}
                 customPlaceholder={inputPlaceholder ?? appData?.site?.input_placeholder}
                 disabled={inputDisabled}
+                disabledInputAction={disabledInputAction}
+                inputRef={inputRef}
                 showFeatureBar={showFeatureBar}
                 showFileUpload={showFileUpload}
                 featureBarReadonly={featureBarReadonly}
@@ -295,7 +325,7 @@ const Chat: FC<ChatProps> = ({
                 speechToTextConfig={config?.speech_to_text}
                 speechToTextTarget={speechToTextTarget}
                 onBeforeSpeechToText={onBeforeSpeechToText}
-                onSend={onSend}
+                onSend={stableOnSend}
                 inputs={inputs}
                 inputsForm={inputsForm}
                 theme={theme}
@@ -310,16 +340,6 @@ const Chat: FC<ChatProps> = ({
             )}
           </div>
         </div>
-        <ChatLogModals
-          width={width}
-          currentLogItem={currentLogItem}
-          showPromptLogModal={showPromptLogModal}
-          showAgentLogModal={showAgentLogModal}
-          hideLogModal={hideLogModal}
-          setCurrentLogItem={setCurrentLogItem}
-          setShowPromptLogModal={setShowPromptLogModal}
-          setShowAgentLogModal={setShowAgentLogModal}
-        />
       </div>
     </ChatContextProvider>
   )

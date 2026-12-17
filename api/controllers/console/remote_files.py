@@ -7,6 +7,7 @@ from controllers.common import helpers
 from controllers.common.errors import (
     BlockedFileExtensionError,
     FileTooLargeError,
+    ForbiddenError,
     RemoteFileAccessDeniedError,
     RemoteFileInvalidResponseError,
     RemoteFileInvalidUrlError,
@@ -19,12 +20,15 @@ from controllers.common.schema import JsonResponseWithStatus, register_response_
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate, with_current_user
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from fields.file_fields import FileWithSignedUrl, RemoteFileInfo
+from libs.external_api import error_responses
 from libs.helper import dump_response
 from libs.login import login_required
 from machinery.context import RequestContext
 from models import Account
+from services.entities.upload_file import FileUploadActor
 from services.remote_file_service import (
     RemoteFileAccessDeniedError as RemoteFileAccessDeniedServiceError,
 )
@@ -48,6 +52,14 @@ register_response_schema_models(console_ns, FileWithSignedUrl, RemoteFileInfo)
 
 @console_ns.route("/remote-files/<path:url>")
 class GetRemoteFileInfo(Resource):
+    @error_responses(
+        RemoteFileAccessDeniedError,
+        RemoteFileInvalidResponseError,
+        RemoteFileInvalidUrlError,
+        RemoteFileNotFoundError,
+        RemoteFileUnavailableError,
+        RemoteFileUrlBlockedError,
+    )
     @console_ns.doc(
         responses={
             400: "Invalid, blocked, or inaccessible remote file URL",
@@ -87,15 +99,15 @@ class GetRemoteFileInfo(Resource):
 def upload_remote_file(
     *,
     url: str,
-    current_user: Account,
-    resource_tenant_id: str | None = None,
+    actor: FileUploadActor,
+    tenant_id: str,
 ) -> RemoteFileUploadResult:
-    """Fetch a remote file and persist it under the requested tenant."""
+    """Upload for an admitted actor and tenant, translating failures to HTTP errors."""
     try:
         return application_services().remote_files.upload_from_url(
             url=url,
-            user=current_user,
-            tenant_id=resource_tenant_id,
+            actor=actor,
+            tenant_id=tenant_id,
         )
     except RemoteFileInvalidUrlServiceError as error:
         raise RemoteFileInvalidUrlError from error
@@ -110,15 +122,26 @@ def upload_remote_file(
     except RemoteFileInvalidResponseServiceError as error:
         raise RemoteFileInvalidResponseError from error
     except services.errors.file.FileTooLargeError as error:
-        raise FileTooLargeError(error.description or "File size exceeded.") from error
+        raise FileTooLargeError(description="File size exceeded.") from error
     except services.errors.file.UnsupportedFileTypeError as error:
         raise UnsupportedFileTypeError from error
     except services.errors.file.BlockedFileExtensionError as error:
-        raise BlockedFileExtensionError(error.description) from error
+        raise BlockedFileExtensionError() from error
 
 
 @console_ns.route("/remote-files/upload")
 class RemoteFileUpload(Resource):
+    @error_responses(
+        BlockedFileExtensionError,
+        FileTooLargeError,
+        RemoteFileAccessDeniedError,
+        RemoteFileInvalidResponseError,
+        RemoteFileInvalidUrlError,
+        RemoteFileNotFoundError,
+        RemoteFileUnavailableError,
+        RemoteFileUrlBlockedError,
+        UnsupportedFileTypeError,
+    )
     @console_ns.doc(
         responses={
             400: "Invalid, blocked, or inaccessible remote file URL",
@@ -136,8 +159,12 @@ class RemoteFileUpload(Resource):
     @with_current_user
     @model_validate(RemoteFileUploadPayload)
     def post(self, payload: RemoteFileUploadPayload, current_user: Account) -> JsonResponseWithStatus:
+        tenant_id = current_user.current_tenant_id
+        if not tenant_id:
+            raise ForbiddenError()
         remote_file = upload_remote_file(
             url=payload.url,
-            current_user=current_user,
+            actor=FileUploadActor(id=current_user.id, creator_role=CreatorUserRole.ACCOUNT),
+            tenant_id=tenant_id,
         )
         return dump_response(FileWithSignedUrl, remote_file), 201

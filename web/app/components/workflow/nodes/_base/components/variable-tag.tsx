@@ -2,6 +2,8 @@ import type { CommonNodeType, Node, ValueSelector, VarType } from '@/app/compone
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes, useReactFlow, useStoreApi } from 'reactflow'
+import { BlockEnum } from '@/app/components/workflow/types'
+import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
 import {
   getNodeInfoById,
   isConversationVar,
@@ -9,10 +11,8 @@ import {
   isGlobalVar,
   isRagVariableVar,
   isSystemVar,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import { VariableLabelInSelect } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
-import { BlockEnum } from '@/app/components/workflow/types'
-import { isExceptionVariable } from '@/app/components/workflow/utils'
+} from './variable/utils'
+import VariableLabelInSelect from './variable/variable-label/variable-label-in-select'
 
 type VariableTagProps = {
   valueSelector: ValueSelector
@@ -62,7 +62,7 @@ const VariableTag = ({ valueSelector, varType, isShort, availableNodes }: Variab
     })
   }, [node, reactflow, store])
 
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   return (
     <VariableLabelInSelect
       variables={valueSelector}

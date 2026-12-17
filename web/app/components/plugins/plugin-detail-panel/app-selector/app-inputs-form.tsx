@@ -1,34 +1,44 @@
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import { InputVarType } from '@/app/components/workflow/types'
 
-type Props = Readonly<{
+const toAppInputFile = (file: FileEntity): FileEntity => {
+  if (file.progress !== 100 || !file.uploadedId) return file
+  const persistedFile = { ...file }
+  delete persistedFile.originalFile
+  return persistedFile
+}
+
+type Props = {
   inputsForms: any[]
   inputs: Record<string, any>
   inputsRef: any
   onFormChange: (value: Record<string, any>) => void
-}>
+}
 const AppInputsForm = ({ inputsForms, inputs, inputsRef, onFormChange }: Props) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   const baseId = useId()
 
   const handleFormChange = useCallback(
     (variable: string, value: any) => {
-      onFormChange({
-        ...inputsRef.current,
-        [variable]: value,
-      })
+      const nextInputs = { ...inputsRef.current }
+      if (value === undefined) delete nextInputs[variable]
+      else nextInputs[variable] = value
+      onFormChange(nextInputs)
     },
     [onFormChange, inputsRef],
   )
@@ -78,8 +88,9 @@ const AppInputsForm = ({ inputsForms, inputs, inputsRef, onFormChange }: Props) 
           value={selectedOption?.value ?? null}
           onValueChange={(value) => value && handleFormChange(variable, value)}
         >
-          <SelectTrigger aria-labelledby={labelId} className="w-full">
-            {selectedOption?.name ?? label}
+          <SelectTrigger aria-labelledby={labelId}>
+            <SelectValue>{selectedOption?.name ?? label}</SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {selectOptions.map((option) => (
@@ -96,13 +107,15 @@ const AppInputsForm = ({ inputsForms, inputs, inputsRef, onFormChange }: Props) 
       return (
         <FileUploaderInAttachmentWrapper
           value={inputs[variable] ? [inputs[variable]] : []}
-          onChange={(files) => handleFormChange(variable, files[0])}
+          onChange={(files) =>
+            handleFormChange(variable, files[0] ? toAppInputFile(files[0]) : undefined)
+          }
           fileConfig={{
             allowed_file_types: form.allowed_file_types,
             allowed_file_extensions: form.allowed_file_extensions,
             allowed_file_upload_methods: form.allowed_file_upload_methods,
             number_limits: 1,
-            fileUploadConfig: (form as any).fileUploadConfig,
+            fileUploadConfig: form.fileUploadConfig,
           }}
         />
       )
@@ -111,13 +124,13 @@ const AppInputsForm = ({ inputsForms, inputs, inputsRef, onFormChange }: Props) 
       return (
         <FileUploaderInAttachmentWrapper
           value={inputs[variable]}
-          onChange={(files) => handleFormChange(variable, files)}
+          onChange={(files) => handleFormChange(variable, files.map(toAppInputFile))}
           fileConfig={{
             allowed_file_types: form.allowed_file_types,
             allowed_file_extensions: form.allowed_file_extensions,
             allowed_file_upload_methods: form.allowed_file_upload_methods,
             number_limits: form.max_length,
-            fileUploadConfig: (form as any).fileUploadConfig,
+            fileUploadConfig: form.fileUploadConfig,
           }}
         />
       )

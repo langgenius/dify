@@ -8,8 +8,8 @@ type SearchBoxProps = {
   onChange: (query: string) => void
 }
 
-const SearchBox: React.FC<SearchBoxProps> = ({ searchQuery, onChange }) => {
-  const { t } = useTranslation()
+const SearchBox = ({ searchQuery, onChange }: SearchBoxProps) => {
+  const { t } = useTranslation(['plugin'])
   const searchLabel = t(($) => $.search, { ns: 'plugin' })
 
   return (

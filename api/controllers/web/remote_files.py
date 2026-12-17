@@ -14,11 +14,15 @@ from controllers.common.errors import (
     RemoteFileUrlBlockedError,
     UnsupportedFileTypeError,
 )
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.wraps import model_validate
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from fields.file_fields import FileWithSignedUrl, RemoteFileInfo
+from libs.external_api import error_responses
 from libs.helper import dump_response
 from models.model import App, EndUser
+from services.entities.upload_file import FileUploadActor
 from services.remote_file_service import (
     RemoteFileAccessDeniedError as RemoteFileAccessDeniedServiceError,
 )
@@ -30,7 +34,6 @@ from services.remote_file_service import RemoteFileNotFoundError as RemoteFileNo
 from services.remote_file_service import RemoteFileUnavailableError as RemoteFileUnavailableServiceError
 from services.remote_file_service import RemoteFileUrlBlockedError as RemoteFileUrlBlockedServiceError
 
-from ..common.schema import register_response_schema_models, register_schema_models
 from . import web_ns
 from .wraps import WebApiResource
 
@@ -45,6 +48,14 @@ register_response_schema_models(web_ns, RemoteFileInfo, FileWithSignedUrl)
 
 @web_ns.route("/remote-files/<path:url>")
 class RemoteFileInfoApi(WebApiResource):
+    @error_responses(
+        RemoteFileAccessDeniedError,
+        RemoteFileInvalidResponseError,
+        RemoteFileInvalidUrlError,
+        RemoteFileNotFoundError,
+        RemoteFileUnavailableError,
+        RemoteFileUrlBlockedError,
+    )
     @web_ns.doc("get_remote_file_info")
     @web_ns.doc(description="Get information about a remote file")
     @web_ns.doc(
@@ -101,6 +112,17 @@ class RemoteFileInfoApi(WebApiResource):
 
 @web_ns.route("/remote-files/upload")
 class RemoteFileUploadApi(WebApiResource):
+    @error_responses(
+        BlockedFileExtensionError,
+        FileTooLargeError,
+        RemoteFileAccessDeniedError,
+        RemoteFileInvalidResponseError,
+        RemoteFileInvalidUrlError,
+        RemoteFileNotFoundError,
+        RemoteFileUnavailableError,
+        RemoteFileUrlBlockedError,
+        UnsupportedFileTypeError,
+    )
     @web_ns.doc("upload_remote_file")
     @web_ns.doc(description="Upload a file from a remote URL")
     @web_ns.doc(
@@ -148,7 +170,8 @@ class RemoteFileUploadApi(WebApiResource):
         try:
             remote_file = application_services().remote_files.upload_from_url(
                 url=payload.url,
-                user=end_user,
+                actor=FileUploadActor(id=end_user.id, creator_role=CreatorUserRole.END_USER),
+                tenant_id=app_model.tenant_id,
             )
         except RemoteFileInvalidUrlServiceError as error:
             raise RemoteFileInvalidUrlError from error

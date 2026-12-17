@@ -1,20 +1,21 @@
 'use client'
-import type { FC } from 'react'
 import type { InputVarType } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
+  SelectLabel,
   SelectList,
   SelectPopup,
   SelectPortal,
   SelectPositioner,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import Badge from '@/app/components/base/badge'
 import InputVarTypeIcon from '@/app/components/workflow/nodes/_base/components/input-var-type-icon'
 import { inputVarTypeToVarType } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 
@@ -23,7 +24,9 @@ export type Item = {
   name: string
 }
 
-type Props = Readonly<{
+type Props = {
+  label: string
+  labelClassName?: string
   value: string | number
   onSelect: (value: Item) => void
   items: Item[]
@@ -31,8 +34,16 @@ type Props = Readonly<{
   popupInnerClassName?: string
   readonly?: boolean
   hideChecked?: boolean
-}>
-const TypeSelector: FC<Props> = ({ value, onSelect, items, popupInnerClassName, readonly }) => {
+}
+const TypeSelector = ({
+  value,
+  onSelect,
+  items,
+  popupInnerClassName,
+  readonly,
+  label,
+  labelClassName = 'system-sm-semibold leading-8!',
+}: Props) => {
   const selectedItem = value ? items.find((item) => item.value === value) : undefined
 
   return (
@@ -44,37 +55,36 @@ const TypeSelector: FC<Props> = ({ value, onSelect, items, popupInnerClassName, 
         if (selected) onSelect(selected)
       }}
     >
+      <SelectLabel className={cn('block w-full py-0 text-text-secondary', labelClassName)}>
+        {label}
+      </SelectLabel>
       <SelectTrigger
-        className={cn(
-          'h-9 rounded-lg px-2 text-sm',
-          readonly ? 'cursor-not-allowed' : 'cursor-pointer',
-        )}
+        className={cn('h-9 px-2 text-sm', readonly && 'cursor-not-allowed')}
         title={selectedItem?.name}
       >
-        <div className="flex min-w-0 items-center justify-between">
-          <div className="flex items-center">
+        <SelectValue className="flex items-center justify-between">
+          <span className="flex min-w-0 items-center">
             <InputVarTypeIcon
               type={selectedItem?.value as InputVarType}
               className="size-4 shrink-0 text-text-secondary"
             />
             <span
               className={cn(
-                'ml-1.5 truncate text-components-input-text-filled',
+                'ms-1.5 truncate text-components-input-text-filled',
                 !selectedItem?.name && 'text-components-input-text-placeholder',
               )}
             >
               {selectedItem?.name}
             </span>
-          </div>
-          <div className="ml-2 flex shrink-0 items-center space-x-1">
-            <Badge uppercase={false}>
-              {inputVarTypeToVarType(selectedItem?.value as InputVarType)}
-            </Badge>
-          </div>
-        </div>
+          </span>
+          <span className="ms-2 flex shrink-0 items-center space-x-1">
+            <Badge size="md">{inputVarTypeToVarType(selectedItem?.value as InputVarType)}</Badge>
+          </span>
+        </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectPortal>
-        <SelectPositioner sideOffset={4}>
+        <SelectPositioner>
           <SelectPopup
             className={cn(
               'w-(--anchor-width) rounded-md px-1 py-1 text-base sm:text-sm',
@@ -89,14 +99,14 @@ const TypeSelector: FC<Props> = ({ value, onSelect, items, popupInnerClassName, 
                   className="h-9 justify-between px-2 text-text-secondary"
                   title={item.name}
                 >
-                  <SelectItemText className="flex items-center space-x-2 px-0">
+                  <SelectItemText className="flex items-center space-x-2">
                     <InputVarTypeIcon
                       type={item.value}
                       className="size-4 shrink-0 text-text-secondary"
                     />
                     <span title={item.name}>{item.name}</span>
                   </SelectItemText>
-                  <Badge uppercase={false}>{inputVarTypeToVarType(item.value)}</Badge>
+                  <Badge size="md">{inputVarTypeToVarType(item.value)}</Badge>
                   <SelectItemIndicator />
                 </SelectItem>
               ))}

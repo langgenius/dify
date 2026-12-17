@@ -18,13 +18,6 @@ import {
   hasRetryNode,
 } from '../node'
 
-describe('nested workflow node layering', () => {
-  it('should keep nested elements above React Flow selected nodes', () => {
-    expect(NESTED_ELEMENT_Z_INDEX).toBe(1001)
-    expect(NESTED_ELEMENT_Z_INDEX).toBeGreaterThan(1000)
-  })
-})
-
 describe('getNodeCatalogType', () => {
   it('should use Agent V2 catalog type for graph agent nodes with the Agent V2 discriminator', () => {
     expect(
@@ -55,12 +48,27 @@ describe('getNodeCatalogType', () => {
       }),
     ).toBe(BlockEnum.Agent)
   })
+
+  it('routes only exact persisted Human Input v2 data to its catalog identity', () => {
+    const humanInput = (version?: unknown) =>
+      ({
+        title: 'Human Input',
+        desc: '',
+        type: BlockEnum.HumanInput,
+        ...(version === undefined ? {} : { version }),
+      }) as CommonNodeType
+
+    expect(getNodeCatalogType(humanInput('2'))).toBe(BlockEnum.HumanInputV2)
+    expect(getNodeCatalogType(humanInput())).toBe(BlockEnum.HumanInput)
+    expect(getNodeCatalogType(humanInput('1'))).toBe(BlockEnum.HumanInput)
+    expect(getNodeCatalogType(humanInput(2))).toBe(BlockEnum.HumanInput)
+  })
 })
 
 describe('generateNewNode', () => {
   it('should create a basic node with default CUSTOM_NODE type', () => {
     const { newNode } = generateNewNode({
-      data: { title: 'Test', desc: '', type: BlockEnum.Code } as CommonNodeType,
+      data: { title: 'Test', desc: '', type: BlockEnum.Code },
       position: { x: 100, y: 200 },
     })
 
@@ -73,39 +81,22 @@ describe('generateNewNode', () => {
   it('should use provided id when given', () => {
     const { newNode } = generateNewNode({
       id: 'custom-id',
-      data: { title: 'Test', desc: '', type: BlockEnum.Code } as CommonNodeType,
+      data: { title: 'Test', desc: '', type: BlockEnum.Code },
       position: { x: 0, y: 0 },
     })
 
     expect(newNode.id).toBe('custom-id')
   })
 
-  it('should use the default layer for iteration nodes', () => {
-    const { newNode } = generateNewNode({
-      data: { title: 'Iter', desc: '', type: BlockEnum.Iteration } as CommonNodeType,
-      position: { x: 0, y: 0 },
-    })
-
-    expect(newNode.zIndex).toBe(0)
-  })
-
-  it('should use the default layer for loop nodes', () => {
-    const { newNode } = generateNewNode({
-      data: { title: 'Loop', desc: '', type: BlockEnum.Loop } as CommonNodeType,
-      position: { x: 0, y: 0 },
-    })
-
-    expect(newNode.zIndex).toBe(0)
-  })
-
   it('should create an iteration start node for iteration type', () => {
     const { newNode, newIterationStartNode } = generateNewNode({
       id: 'iter-1',
-      data: { title: 'Iter', desc: '', type: BlockEnum.Iteration } as CommonNodeType,
+      data: { title: 'Iter', desc: '', type: BlockEnum.Iteration },
       position: { x: 0, y: 0 },
     })
 
-    expect(newIterationStartNode).toBeDefined()
+    expect(newNode.zIndex).toBe(0)
+    expect(newIterationStartNode!.zIndex).toBeGreaterThan(1000)
     expect(newIterationStartNode!.id).toBe('iter-1start')
     expect(newIterationStartNode!.data.type).toBe(BlockEnum.IterationStart)
     expect((newNode.data as IterationNodeType).start_node_id).toBe('iter-1start')
@@ -117,11 +108,12 @@ describe('generateNewNode', () => {
   it('should create a loop start node for loop type', () => {
     const { newNode, newLoopStartNode } = generateNewNode({
       id: 'loop-1',
-      data: { title: 'Loop', desc: '', type: BlockEnum.Loop } as CommonNodeType,
+      data: { title: 'Loop', desc: '', type: BlockEnum.Loop },
       position: { x: 0, y: 0 },
     })
 
-    expect(newLoopStartNode).toBeDefined()
+    expect(newNode.zIndex).toBe(0)
+    expect(newLoopStartNode!.zIndex).toBeGreaterThan(1000)
     expect(newLoopStartNode!.id).toBe('loop-1start')
     expect(newLoopStartNode!.data.type).toBe(BlockEnum.LoopStart)
     expect((newNode.data as LoopNodeType).start_node_id).toBe('loop-1start')
@@ -132,7 +124,7 @@ describe('generateNewNode', () => {
 
   it('should not create child start nodes for regular types', () => {
     const result = generateNewNode({
-      data: { title: 'Code', desc: '', type: BlockEnum.Code } as CommonNodeType,
+      data: { title: 'Code', desc: '', type: BlockEnum.Code },
       position: { x: 0, y: 0 },
     })
 
@@ -189,6 +181,14 @@ describe('genNewNodeTitleFromOld', () => {
 
   it('should handle titles that happen to contain parentheses in the name', () => {
     expect(genNewNodeTitleFromOld('Node (special) name')).toBe('Node (special) name (1)')
+  })
+
+  it('should increment only a trailing counter and avoid backtracking on whitespace', () => {
+    expect(genNewNodeTitleFromOld('LLM (1) (2)')).toBe('LLM (1) (3)')
+    expect(genNewNodeTitleFromOld('(1)')).toBe('(1) (1)')
+    expect(genNewNodeTitleFromOld('Node   (4)  ')).toBe('Node (5)')
+    const longSpaces = `Node${' '.repeat(10000)}`
+    expect(genNewNodeTitleFromOld(longSpaces)).toBe(`${longSpaces} (1)`)
   })
 })
 

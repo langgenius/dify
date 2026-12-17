@@ -2,15 +2,14 @@
 
 import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
 import type { SelectorParam } from 'i18next'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
+import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { hasWhitelistSubjects } from '@/app/components/app/app-access-control/whitelist-subjects'
+import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { AccessMode, isAccessMode } from '@/models/access-control'
-import { useAppWhiteListSubjects } from '@/service/access-control/use-app-access-control'
-import { getAppACLCapabilities } from '@/utils/permission'
+import { consoleQuery } from '@/service/console'
+import { useWebAppAccessPermission } from '../../web-app-access'
 
 const ACCESS_MODE_ICON_MAP: Record<AccessMode, string> = {
   [AccessMode.ORGANIZATION]: 'i-ri-building-line',
@@ -30,38 +29,34 @@ export function useWebAppAccessControl(
   agent: AgentAppDetailWithSite | undefined,
   isLoading: boolean,
 ) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['app'])
   const appId = agent?.backing_app_id ?? undefined
   const accessMode = isAccessMode(agent?.access_mode) ? agent.access_mode : undefined
   const { data: webAppAuthEnabled } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: (systemFeatures) => systemFeatures.webapp_auth.enabled,
   })
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const { canReleaseAndVersion: canManage } = getAppACLCapabilities(agent?.permission_keys, {
-    currentUserId,
-    resourceMaintainer: agent?.maintainer,
-    workspacePermissionKeys,
-  })
+  const { canManageAccessPoint: canManage } = getAgentACLCapabilities(agent?.permission_keys)
   const hasAccessControl = Boolean(webAppAuthEnabled && appId && accessMode)
-  const { data: accessSubjects } = useAppWhiteListSubjects(
-    appId,
-    hasAccessControl && canManage && accessMode === AccessMode.SPECIFIC_GROUPS_MEMBERS,
+  const accessPermission = useWebAppAccessPermission(agent)
+  const { data: hasAccessSubjects } = useQuery(
+    consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.queryOptions({
+      input:
+        appId && hasAccessControl && canManage && accessMode === AccessMode.SPECIFIC_GROUPS_MEMBERS
+          ? { query: { appId } }
+          : skipToken,
+      select: hasWhitelistSubjects,
+    }),
   )
   const accessConfigured =
-    !accessSubjects ||
-    accessMode !== AccessMode.SPECIFIC_GROUPS_MEMBERS ||
-    Boolean(accessSubjects.groups.length || accessSubjects.members.length)
+    accessMode !== AccessMode.SPECIFIC_GROUPS_MEMBERS || hasAccessSubjects !== false
 
-  if (!webAppAuthEnabled) return { state: 'hidden' as const }
-  if (isLoading) return { state: 'loading' as const }
-  if (!appId || !accessMode) return { state: 'hidden' as const }
+  if (!webAppAuthEnabled) return { ...accessPermission, state: 'hidden' as const }
+  if (isLoading) return { ...accessPermission, state: 'loading' as const }
+  if (!appId || !accessMode) return { ...accessPermission, state: 'hidden' as const }
 
   return {
+    ...accessPermission,
     state: 'ready' as const,
     app: { id: appId, access_mode: accessMode },
     entryProps: {

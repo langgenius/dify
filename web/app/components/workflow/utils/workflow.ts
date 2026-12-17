@@ -1,7 +1,5 @@
 import type { Edge, Node } from '../types'
-import { uniqBy } from 'es-toolkit/compat'
-import { getOutgoers } from 'reactflow'
-import { BlockEnum } from '../types'
+import { BlockEnum, isTriggerNode } from '../types'
 
 export const canRunBySingle = (nodeType: BlockEnum, isChildNode: boolean) => {
   // child node means in iteration or loop. Set value to iteration(or loop) may cause variable not exit problem in backend.
@@ -9,6 +7,7 @@ export const canRunBySingle = (nodeType: BlockEnum, isChildNode: boolean) => {
   return (
     nodeType === BlockEnum.LLM ||
     nodeType === BlockEnum.KnowledgeRetrieval ||
+    nodeType === BlockEnum.KnowledgeRetrievalV2 ||
     nodeType === BlockEnum.Code ||
     nodeType === BlockEnum.TemplateTransform ||
     nodeType === BlockEnum.QuestionClassifier ||
@@ -70,11 +69,14 @@ export const getNodesConnectedSourceOrTargetHandleIdsMap = (
       if (type === 'remove') {
         const index = nodesConnectedSourceOrTargetHandleIdsMap[
           sourceNode.id
-        ]._connectedSourceHandleIds.findIndex((handleId: string) => handleId === edge.sourceHandle)
-        nodesConnectedSourceOrTargetHandleIdsMap[sourceNode.id]._connectedSourceHandleIds.splice(
-          index,
-          1,
+        ]._connectedSourceHandleIds.findIndex(
+          (handleId: string) => handleId === (edge.sourceHandle || 'source'),
         )
+        if (index >= 0)
+          nodesConnectedSourceOrTargetHandleIdsMap[sourceNode.id]._connectedSourceHandleIds.splice(
+            index,
+            1,
+          )
       }
 
       if (type === 'add')
@@ -87,11 +89,14 @@ export const getNodesConnectedSourceOrTargetHandleIdsMap = (
       if (type === 'remove') {
         const index = nodesConnectedSourceOrTargetHandleIdsMap[
           targetNode.id
-        ]._connectedTargetHandleIds.findIndex((handleId: string) => handleId === edge.targetHandle)
-        nodesConnectedSourceOrTargetHandleIdsMap[targetNode.id]._connectedTargetHandleIds.splice(
-          index,
-          1,
+        ]._connectedTargetHandleIds.findIndex(
+          (handleId: string) => handleId === (edge.targetHandle || 'target'),
         )
+        if (index >= 0)
+          nodesConnectedSourceOrTargetHandleIdsMap[targetNode.id]._connectedTargetHandleIds.splice(
+            index,
+            1,
+          )
       }
 
       if (type === 'add')
@@ -104,65 +109,66 @@ export const getNodesConnectedSourceOrTargetHandleIdsMap = (
   return nodesConnectedSourceOrTargetHandleIdsMap
 }
 
-export const getValidTreeNodes = (nodes: Node[], edges: Edge[]) => {
-  // Find all start nodes (Start and Trigger nodes)
-  const startNodes = nodes.filter(
-    (node) =>
-      node.data.type === BlockEnum.Start ||
-      node.data.type === BlockEnum.TriggerSchedule ||
-      node.data.type === BlockEnum.TriggerWebhook ||
-      node.data.type === BlockEnum.TriggerPlugin,
+export const getValidTreeNodes = (
+  nodes: Node[],
+  edges: readonly Pick<Edge, 'source' | 'target'>[],
+) => {
+  const targets = new Map(nodes.map(({ id }) => [id, [] as string[]]))
+  for (const { source, target } of edges) {
+    if (targets.has(target)) targets.get(source)?.push(target)
+  }
+
+  const reachable = new Set(
+    nodes
+      .filter(({ data }) => data.type === BlockEnum.Start || isTriggerNode(data.type))
+      .map(({ id }) => id),
   )
-
-  if (startNodes.length === 0) {
-    return {
-      validNodes: [],
-      maxDepth: 0,
+  const incoming = new Map<string, number>()
+  // A Set iterator also visits targets added during the walk. Unreachable parents don't affect depth.
+  for (const source of reachable) {
+    for (const target of targets.get(source) ?? []) {
+      reachable.add(target)
+      incoming.set(target, (incoming.get(target) ?? 0) + 1)
     }
   }
 
-  const list: Node[] = []
+  // Process a join only after its longest incoming branch, regardless of edge order.
+  let layer = [...reachable].filter((id) => !incoming.has(id))
+  let processed = 0
   let maxDepth = 0
-
-  const traverse = (root: Node, depth: number) => {
-    // Add the current node to the list
-    list.push(root)
-
-    if (depth > maxDepth) maxDepth = depth
-
-    const outgoers = getOutgoers(root, nodes, edges)
-
-    if (outgoers.length) {
-      outgoers.forEach((outgoer) => {
-        // Only traverse if we haven't processed this node yet (avoid cycles)
-        if (!list.find((n) => n.id === outgoer.id)) {
-          if (outgoer.data.type === BlockEnum.Iteration)
-            list.push(...nodes.filter((node) => node.parentId === outgoer.id))
-          if (outgoer.data.type === BlockEnum.Loop)
-            list.push(...nodes.filter((node) => node.parentId === outgoer.id))
-
-          traverse(outgoer, depth + 1)
-        }
-      })
-    } else {
-      // Leaf node - add iteration/loop children if any
-      if (root.data.type === BlockEnum.Iteration)
-        list.push(...nodes.filter((node) => node.parentId === root.id))
-      if (root.data.type === BlockEnum.Loop)
-        list.push(...nodes.filter((node) => node.parentId === root.id))
+  while (layer.length) {
+    const next: string[] = []
+    for (const source of layer) {
+      for (const target of targets.get(source) ?? []) {
+        const remaining = incoming.get(target)! - 1
+        incoming.set(target, remaining)
+        if (!remaining) next.push(target)
+      }
     }
+    processed += layer.length
+    maxDepth++
+    layer = next
   }
 
-  // Start traversal from all start nodes
-  startNodes.forEach((startNode) => {
-    if (!list.find((n) => n.id === startNode.id)) traverse(startNode, 1)
-  })
-
+  const containers = new Set(
+    nodes
+      .filter(
+        ({ id, data }) =>
+          reachable.has(id) && (data.type === BlockEnum.Iteration || data.type === BlockEnum.Loop),
+      )
+      .map(({ id }) => id),
+  )
   return {
-    validNodes: uniqBy(list, 'id'),
-    maxDepth,
+    validNodes: nodes.filter(
+      ({ id, parentId }) => reachable.has(id) || (parentId && containers.has(parentId)),
+    ),
+    maxDepth: processed === reachable.size ? maxDepth : Number.POSITIVE_INFINITY,
   }
 }
+
+export const getWorkflowPathDepthIssue = (depth: number, limit: number | null | undefined) =>
+  limit != null && depth > limit ? { depth, limit } : undefined
+
 export const hasErrorHandleNode = (nodeType?: BlockEnum) => {
   return (
     nodeType === BlockEnum.LLM ||

@@ -3,21 +3,22 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { useQueryErrorResetBoundary } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { FullScreenLoading } from '@/app/components/full-screen-loading'
-import { isLegacyBase401 } from '@/features/account-profile/client'
+import { isUnauthorizedError } from '@/service/http-error'
+import { LoadingPlaceholder } from './components/base/loading-placeholder'
 
-type Props = Readonly<{
+type Props = {
   error: Error & { digest?: string }
   retry: () => void
-}>
+}
 
 export default function AppError({ error, retry }: Props) {
-  const { t } = useTranslation('common')
+  const { t } = useTranslation(['common'])
   const { reset: resetQueries } = useQueryErrorResetBoundary()
 
   console.error(error)
 
-  if (isLegacyBase401(error)) return <FullScreenLoading />
+  if (isUnauthorizedError(error))
+    return <LoadingPlaceholder className="min-h-dvh flex-1 bg-background-body" />
 
   return (
     <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-background-body">
@@ -25,7 +26,7 @@ export default function AppError({ error, retry }: Props) {
         {t(($) => $['errorBoundary.message'])}
       </div>
       <Button
-        size="small"
+        size="sm"
         variant="secondary"
         onClick={() => {
           resetQueries()

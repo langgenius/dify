@@ -7,16 +7,17 @@ import type {
 } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
 import type { VisionSettings } from '@/types/app'
-import { toast } from '@langgenius/dify-ui/toast'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getRawInputsFromUrlParams } from '@/app/components/base/chat/utils'
+import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useAppFavicon } from '@/hooks/use-app-favicon'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { changeLanguage } from '@/i18n-config/client'
+import { changeLanguage } from '@/i18n/client'
 import {
   AppSourceType,
   fetchSavedMessage as doFetchSavedMessage,
@@ -51,8 +52,9 @@ const coerceWorkflowUrlDefault = (
 
   if (promptVariable.type === 'checkbox') {
     if (typeof rawValue === 'boolean') return rawValue
+    if (typeof rawValue !== 'string') return undefined
 
-    const normalized = String(rawValue).toLowerCase()
+    const normalized = rawValue.toLowerCase()
     if (normalized === 'true') return true
     if (normalized === 'false') return false
 
@@ -78,7 +80,7 @@ export const useTextGenerationAppState = ({
   isInstalledApp,
   isWorkflow,
 }: UseTextGenerationAppStateOptions) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'share'])
   const appSourceType = isInstalledApp ? AppSourceType.installedApp : AppSourceType.webApp
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const appData = useWebAppStore((s) => s.appInfo)
@@ -100,17 +102,27 @@ export const useTextGenerationAppState = ({
   const fetchSavedMessages = useCallback(
     async (targetAppId = appId) => {
       if (!targetAppId) return
-      const res = (await doFetchSavedMessage(appSourceType, targetAppId)) as {
-        data: SavedMessage[]
+      try {
+        const res = (await doFetchSavedMessage(appSourceType, targetAppId)) as {
+          data: SavedMessage[]
+        }
+        setSavedMessages(res.data)
+      } catch (error) {
+        // The saved list keeps what it showed, so the failed load is reported here.
+        reportRequestError(error)
       }
-      setSavedMessages(res.data)
     },
     [appId, appSourceType],
   )
   const handleSaveMessage = useCallback(
     async (messageId: string) => {
       if (!appId) return
-      await saveMessage(messageId, appSourceType, appId)
+      try {
+        await saveMessage(messageId, appSourceType, appId)
+      } catch (error) {
+        reportRequestError(error)
+        return
+      }
       toast.success(t(($) => $['api.saved'], { ns: 'common' }))
       await fetchSavedMessages(appId)
     },
@@ -119,7 +131,12 @@ export const useTextGenerationAppState = ({
   const handleRemoveSavedMessage = useCallback(
     async (messageId: string) => {
       if (!appId) return
-      await removeMessage(messageId, appSourceType, appId)
+      try {
+        await removeMessage(messageId, appSourceType, appId)
+      } catch (error) {
+        reportRequestError(error)
+        return
+      }
       toast.success(t(($) => $['api.remove'], { ns: 'common' }))
       await fetchSavedMessages(appId)
     },
@@ -131,8 +148,8 @@ export const useTextGenerationAppState = ({
       if (!appData || !appParams) return
       const { app_id: nextAppId, site, custom_config } = appData
       setAppId(nextAppId)
-      setSiteInfo(site as SiteInfo)
-      setCustomConfig((custom_config || null) as TextGenerationCustomConfig | null)
+      setSiteInfo(site)
+      setCustomConfig(custom_config || null)
       await changeLanguage(site.default_language)
       const { user_input_form, more_like_this, file_upload, text_to_speech } =
         appParams as unknown as ShareAppParams
@@ -152,13 +169,13 @@ export const useTextGenerationAppState = ({
         ...file_upload,
         transfer_methods:
           file_upload?.allowed_file_upload_methods || file_upload?.allowed_upload_methods,
-        image_file_size_limit: appParams?.system_parameters.image_file_size_limit,
+        image_file_size_limit: appParams?.system_parameters?.image_file_size_limit,
         fileUploadConfig: appParams?.system_parameters,
       } as VisionSettings)
       setPromptConfig({
         prompt_template: '',
         prompt_variables: promptVariables,
-      } as PromptConfig)
+      })
       setMoreLikeThisConfig(more_like_this)
       setTextToSpeechConfig(text_to_speech)
       if (!isWorkflow) await fetchSavedMessages(nextAppId)

@@ -1,8 +1,8 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -13,15 +13,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
+import { memo } from 'react'
 import { VarType } from '@/app/components/workflow/types'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   readonly: boolean
   value: VarType
   onChange: (value: VarType) => void
-}>
+}
 
 const TYPES = [
   VarType.string,
@@ -33,7 +33,7 @@ const TYPES = [
   VarType.arrayObject,
   VarType.object,
 ]
-const VarReferencePicker: FC<Props> = ({ readonly, className, value, onChange }) => {
+const VarReferencePicker = ({ readonly, className, value, onChange }: Props) => {
   return (
     <div className={cn(className, !readonly && 'cursor-pointer select-none')}>
       <Select<VarType>
@@ -43,23 +43,21 @@ const VarReferencePicker: FC<Props> = ({ readonly, className, value, onChange })
           if (type) onChange(type)
         }}
       >
-        <SelectTrigger
-          className="h-8 w-30 cursor-pointer rounded-lg px-2.5 text-[13px] text-text-primary"
-          title={value}
-        >
+        <SelectTrigger className="w-30 px-2.5 text-[13px] text-text-primary" title={value}>
           <SelectValue className="capitalize" />
+          <SelectIcon />
         </SelectTrigger>
         <SelectPortal>
-          <SelectPositioner sideOffset={4}>
+          <SelectPositioner>
             <SelectPopup className="w-30 rounded-lg border-0 p-1 shadow-sm">
               <SelectList className="p-0">
                 {TYPES.map((type) => (
                   <SelectItem<VarType>
                     key={type}
                     value={type}
-                    className="h-7.5 rounded-lg pr-2 pl-3 text-[13px] text-text-primary"
+                    className="h-7.5 text-[13px] text-text-primary"
                   >
-                    <SelectItemText className="px-0 capitalize">{type}</SelectItemText>
+                    <SelectItemText className="capitalize">{type}</SelectItemText>
                     <SelectItemIndicator />
                   </SelectItem>
                 ))}
@@ -71,4 +69,4 @@ const VarReferencePicker: FC<Props> = ({ readonly, className, value, onChange })
     </div>
   )
 }
-export default React.memo(VarReferencePicker)
+export default memo(VarReferencePicker)

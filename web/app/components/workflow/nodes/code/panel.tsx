@@ -1,8 +1,7 @@
-import type { FC } from 'react'
 import type { CodeNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
@@ -27,8 +26,8 @@ const codeLanguages = [
     value: CodeLanguage.javascript,
   },
 ]
-const Panel: FC<NodePanelProps<CodeNodeType>> = ({ id, data }) => {
-  const { t } = useTranslation()
+const Panel = ({ id, data }: NodePanelProps<CodeNodeType>) => {
+  const { t } = useTranslation(['common', 'workflow'])
 
   const {
     readOnly,
@@ -51,11 +50,14 @@ const Panel: FC<NodePanelProps<CodeNodeType>> = ({ id, data }) => {
 
   const handleGeneratedCode = (value: string) => {
     const params = extractFunctionParams(value, inputs.code_language)
+    // Regenerating the code rebuilds the input list from the new signature, but a
+    // parameter that survives the regeneration should keep the variable entry the
+    // user already set up -- its upstream value selector and its value type --
+    // instead of being reset to an unbound variable.
+    const existingVariables = new Map(inputs.variables.map((v) => [v.variable, v]))
     const codeNewInput = params.map((p) => {
-      return {
-        variable: p,
-        value_selector: [],
-      }
+      const existing = existingVariables.get(p)
+      return existing ? { ...existing } : { variable: p, value_selector: [] }
     })
     const returnTypes = extractReturnType(value, inputs.code_language)
     handleCodeAndVarsChange(value, codeNewInput, returnTypes)
@@ -71,7 +73,7 @@ const Panel: FC<NodePanelProps<CodeNodeType>> = ({ id, data }) => {
               <div className="flex gap-2">
                 <Tooltip>
                   <TooltipTrigger
-                    className="cursor-pointer rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                    className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                     onClick={handleSyncFunctionSignature}
                     aria-label={t(($) => $[`${i18nPrefix}.syncFunctionSignature`], {
                       ns: 'workflow',
@@ -89,7 +91,7 @@ const Panel: FC<NodePanelProps<CodeNodeType>> = ({ id, data }) => {
                 <button
                   type="button"
                   aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $[`${i18nPrefix}.inputVars`], { ns: 'workflow' })}`}
-                  className="cursor-pointer rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={handleAddVariable}
                 >
                   <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />
@@ -114,6 +116,7 @@ const Panel: FC<NodePanelProps<CodeNodeType>> = ({ id, data }) => {
           readOnly={readOnly}
           title={
             <TypeSelector
+              readonly={readOnly}
               options={codeLanguages}
               value={inputs.code_language}
               onChange={handleCodeLanguageChange}
@@ -131,14 +134,16 @@ const Panel: FC<NodePanelProps<CodeNodeType>> = ({ id, data }) => {
         <Field
           title={t(($) => $[`${i18nPrefix}.outputVars`], { ns: 'workflow' })}
           operations={
-            <button
-              type="button"
-              aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $[`${i18nPrefix}.outputVars`], { ns: 'workflow' })}`}
-              className="cursor-pointer rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
-              onClick={handleAddOutputVariable}
-            >
-              <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />
-            </button>
+            readOnly ? undefined : (
+              <button
+                type="button"
+                aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $[`${i18nPrefix}.outputVars`], { ns: 'workflow' })}`}
+                className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
+                onClick={handleAddOutputVariable}
+              >
+                <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />
+              </button>
+            )
           }
           required
         >
@@ -160,4 +165,4 @@ const Panel: FC<NodePanelProps<CodeNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

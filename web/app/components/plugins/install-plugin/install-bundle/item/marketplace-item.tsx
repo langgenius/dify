@@ -1,31 +1,22 @@
 'use client'
-import type { FC } from 'react'
-import type { Plugin } from '../../../types'
-import type { VersionProps } from '@/app/components/plugins/types'
-import * as React from 'react'
+import type { ComponentProps } from 'react'
+import type { Plugin, VersionProps } from '../../../types'
+import { memo } from 'react'
 import Loading from '../../base/loading'
 import LoadedItem from './loaded-item'
 
-type Props = Readonly<{
-  checked: boolean
-  onCheckedChange: (plugin: Plugin) => void
+type Props = {
+  value: ComponentProps<typeof LoadedItem>['value']
   payload?: Plugin
   version: string
   versionInfo: VersionProps
-}>
+}
 
-const MarketPlaceItem: FC<Props> = ({
-  checked,
-  onCheckedChange,
-  payload,
-  version,
-  versionInfo,
-}) => {
+const MarketPlaceItem = ({ value, payload, version, versionInfo }: Props) => {
   if (!payload) return <Loading />
   return (
     <LoadedItem
-      checked={checked}
-      onCheckedChange={onCheckedChange}
+      value={value}
       payload={{ ...payload, version }}
       isFromMarketPlace
       versionInfo={versionInfo}
@@ -33,4 +24,4 @@ const MarketPlaceItem: FC<Props> = ({
   )
 }
 
-export default React.memo(MarketPlaceItem)
+export default memo(MarketPlaceItem)

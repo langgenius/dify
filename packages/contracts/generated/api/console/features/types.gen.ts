@@ -4,28 +4,50 @@ export type ClientOptions = {
   baseUrl: `${string}://${string}/console/api` | (string & {})
 }
 
-export type FeatureModel = {
+export type ConsoleFeatureResponse = {
+  agent_preview_enabled: boolean
   annotation_quota_limit: LimitationModel
   api_rate_limit: Quota
+  app_runs?: Quota
   apps: LimitationModel
   billing: BillingModel
   can_replace_logo: boolean
-  dataset_operator_enabled: boolean
-  docs_processing: string
+  dify_builder_enabled: boolean
   documents_upload_quota: LimitationModel
   education: EducationModel
+  enable_file_scan: boolean
+  enable_knowledge_fs: boolean
   enable_skill: boolean
+  end_user_auth_enabled: boolean
+  evaluation_enabled: boolean
+  evaluation_upgrade_available: boolean
   human_input_email_delivery_enabled: boolean
+  im_centrally_managed: boolean
   is_allow_transfer_workspace: boolean
   knowledge_pipeline: KnowledgePipeline
-  knowledge_rate_limit: number
   members: LimitationModel
   model_load_balancing_enabled: boolean
-  next_credit_reset_date: number
+  plugin_debug_enabled: boolean
+  plugin_github_install_enabled: boolean
+  plugin_local_package_install_enabled: boolean
   trigger_event: Quota
-  vector_space: LimitationModel | null
+  webapp_account_login_enabled: boolean
   webapp_copyright_enabled: boolean
+  workflow_agent_text_variable_character_limit: number
+  workflow_collaboration_enabled: boolean
+  workflow_collaboration_upgrade_available: boolean
+  workflow_max_tree_depth: number | null
   workspace_members: LicenseLimitationModel
+}
+
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
 }
 
 export type VectorSpaceLimitationModel = {
@@ -65,7 +87,7 @@ export type LicenseLimitationModel = {
 }
 
 export type SubscriptionModel = {
-  interval: string
+  interval: '' | 'month' | 'year'
   plan: CloudPlan
 }
 
@@ -78,8 +100,14 @@ export type GetFeaturesData = {
   url: '/features'
 }
 
+export type GetFeaturesErrors = {
+  default: ErrorResponse
+}
+
+export type GetFeaturesError = GetFeaturesErrors[keyof GetFeaturesErrors]
+
 export type GetFeaturesResponses = {
-  200: FeatureModel
+  200: ConsoleFeatureResponse
 }
 
 export type GetFeaturesResponse = GetFeaturesResponses[keyof GetFeaturesResponses]
@@ -90,6 +118,13 @@ export type GetFeaturesVectorSpaceData = {
   query?: never
   url: '/features/vector-space'
 }
+
+export type GetFeaturesVectorSpaceErrors = {
+  default: ErrorResponse
+}
+
+export type GetFeaturesVectorSpaceError =
+  GetFeaturesVectorSpaceErrors[keyof GetFeaturesVectorSpaceErrors]
 
 export type GetFeaturesVectorSpaceResponses = {
   200: VectorSpaceLimitationModel

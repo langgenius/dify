@@ -1,12 +1,10 @@
-import type { FC } from 'react'
-import type { ProcessRuleResponse } from '@/models/datasets'
+import type { ProcessRuleResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FieldInfo } from '@/app/components/datasets/documents/detail/metadata'
-import { ProcessMode } from '@/models/datasets'
+import FieldInfo from '@/app/components/datasets/documents/detail/metadata/components/field-info'
+import { IndexingType, ProcessMode } from '@/models/datasets'
 import { RETRIEVE_METHOD } from '@/types/app'
 import { indexMethodIcon, retrievalIcon } from '../icons'
-import { IndexingType } from '../step-two'
 
 type RuleDetailProps = {
   sourceData?: ProcessRuleResponse
@@ -26,14 +24,18 @@ const RETRIEVAL_ICON_MAP: Partial<Record<RETRIEVE_METHOD, string>> = {
   [RETRIEVE_METHOD.fullText]: retrievalIcon.fullText,
   [RETRIEVE_METHOD.hybrid]: retrievalIcon.hybrid,
   [RETRIEVE_METHOD.semantic]: retrievalIcon.vector,
-  [RETRIEVE_METHOD.invertedIndex]: retrievalIcon.fullText,
   [RETRIEVE_METHOD.keywordSearch]: retrievalIcon.fullText,
 }
 
 const isNumber = (value: unknown): value is number => typeof value === 'number'
 
-const RuleDetail: FC<RuleDetailProps> = ({ sourceData, indexingType, retrievalMethod }) => {
-  const { t } = useTranslation()
+const RuleDetail = ({ sourceData, indexingType, retrievalMethod }: RuleDetailProps) => {
+  const { t } = useTranslation([
+    'dataset',
+    'datasetCreation',
+    'datasetDocuments',
+    'datasetSettings',
+  ])
 
   const segmentationRuleLabels = {
     mode: t(($) => $['embedding.mode'], { ns: 'datasetDocuments' }),

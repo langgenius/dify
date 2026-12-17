@@ -1,28 +1,30 @@
-import { buttonVariants } from '@langgenius/dify-ui/button'
+import type { RefObject } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowLeftLine } from '@remixicon/react'
-import * as React from 'react'
+import { iconButtonVariants } from '@langgenius/dify-ui/icon-button'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Link from '@/next/link'
 
-const Header = () => {
-  const { t } = useTranslation()
+const Header = ({ backLinkRef }: { backLinkRef: RefObject<HTMLAnchorElement | null> }) => {
+  const { t } = useTranslation(['datasetPipeline'])
 
   return (
     <div className="relative flex px-16 pt-5 pb-2 system-md-semibold text-text-primary">
       <span>{t(($) => $['creation.backToKnowledge'], { ns: 'datasetPipeline' })}</span>
       <Link
+        ref={backLinkRef}
+        aria-label={t(($) => $['creation.backToKnowledge'], { ns: 'datasetPipeline' })}
         className={cn(
-          buttonVariants({ variant: 'secondary-accent' }),
-          'absolute bottom-0 left-5 size-9 rounded-full p-0',
+          iconButtonVariants({ variant: 'secondary-accent', size: 'xl' }),
+          'absolute inset-s-5 bottom-0 rounded-full',
         )}
         href="/datasets"
         replace
       >
-        <RiArrowLeftLine className="size-5" />
+        <span aria-hidden="true" className="i-ri-arrow-left-line size-5" />
       </Link>
     </div>
   )
 }
 
-export default React.memo(Header)
+export default memo(Header)

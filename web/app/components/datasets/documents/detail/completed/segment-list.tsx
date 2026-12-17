@@ -1,26 +1,31 @@
-import type { ChildChunkDetail, SegmentDetailModel } from '@/models/datasets'
+import type {
+  ChildChunkResponse,
+  SegmentResponse,
+} from '@dify/contracts/api/console/datasets/types.gen'
+import type { Ref } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import * as React from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Separator } from '@langgenius/dify-ui/separator'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Divider from '@/app/components/base/divider'
 import { ChunkingMode } from '@/models/datasets'
 import { useDocumentContext } from '../context'
 import Empty from './common/empty'
-import { useSegmentListContext } from './index'
 import SegmentCard from './segment-card'
+import { useSegmentListContext } from './segment-list-context'
 import GeneralListSkeleton from './skeleton/general-list-skeleton'
 import ParagraphListSkeleton from './skeleton/paragraph-list-skeleton'
 
 type ISegmentListProps = {
   isLoading: boolean
-  items: SegmentDetailModel[]
-  onClick: (detail: SegmentDetailModel, isEditMode?: boolean) => void
+  isPlaceholderData?: boolean
+  items: SegmentResponse[]
+  onClick: (detail: SegmentResponse, isEditMode?: boolean) => void
   onChangeSwitch: (enabled: boolean, segId?: string) => Promise<void>
   onDelete: (segId: string) => Promise<void>
   onDeleteChildChunk: (sgId: string, childChunkId: string) => Promise<void>
   handleAddNewChildChunk: (parentChunkId: string) => void
-  onClickSlice: (childChunk: ChildChunkDetail) => void
+  onClickSlice: (childChunk: ChildChunkResponse) => void
   archived?: boolean
   embeddingAvailable: boolean
   onClearFilter: () => void
@@ -29,6 +34,7 @@ type ISegmentListProps = {
 const SegmentList = ({
   ref,
   isLoading,
+  isPlaceholderData,
   items,
   onClick: onClickCard,
   onChangeSwitch,
@@ -40,9 +46,9 @@ const SegmentList = ({
   embeddingAvailable,
   onClearFilter,
 }: ISegmentListProps & {
-  ref: React.LegacyRef<HTMLDivElement>
+  ref: Ref<HTMLDivElement>
 }) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetDocuments'])
   const docForm = useDocumentContext((s) => s.docForm)
   const parentMode = useDocumentContext((s) => s.parentMode)
   const currSegment = useSegmentListContext((s) => s.currSegment)
@@ -54,18 +60,25 @@ const SegmentList = ({
       : GeneralListSkeleton
   }, [docForm, parentMode])
 
-  // Loading skeleton
-  if (isLoading) return <Skeleton />
+  // Loading skeleton; an empty result kept from the previous search says nothing about the next one
+  if (isLoading || (isPlaceholderData && items.length === 0)) return <Skeleton />
   // Search result is empty
   if (items.length === 0) {
     return (
-      <div className="h-full pl-6">
+      <div className="h-full ps-6">
         <Empty onClearFilter={onClearFilter} />
       </div>
     )
   }
   return (
-    <div ref={ref} className="flex grow flex-col overflow-y-auto">
+    <div
+      ref={ref}
+      aria-busy={isPlaceholderData || undefined}
+      className={cn(
+        'flex grow flex-col overflow-y-auto',
+        isPlaceholderData && 'opacity-60 transition-opacity',
+      )}
+    >
       {items.map((segItem) => {
         const isLast = items[items.length - 1]!.id === segItem.id
         const segmentIndexFocused =
@@ -103,7 +116,11 @@ const SegmentList = ({
               />
               {!isLast && (
                 <div className="w-full px-3">
-                  <Divider type="horizontal" className="my-1 bg-divider-subtle" />
+                  <Separator
+                    decorative
+                    orientation="horizontal"
+                    className="my-1 h-[0.5px] bg-divider-subtle"
+                  />
                 </div>
               )}
             </div>

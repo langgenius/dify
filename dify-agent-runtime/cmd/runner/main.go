@@ -1,7 +1,7 @@
 // shellctl-runner is the Go replacement for the previously generated bash+python
 // runner script.  It is invoked by tmux as:
 //
-//	shellctl-runner <job_dir> <job_id> <cwd> [pty|stdio]
+//	shellctl-runner [--ro-file <path>]... <job_dir> <job_id> <cwd> [pty|stdio]
 //
 // The binary operates in two process roles:
 //
@@ -47,19 +47,67 @@ func main() {
 	parentMode()
 }
 
-// parentMode is the entry point when called by tmux.
-// Args: shellctl-runner <job_dir> <job_id> <cwd> [pty|stdio]
-func parentMode() {
-	if len(os.Args) < 4 {
-		cmdutil.HandleError(fmt.Errorf("bad args"), 125, "usage: shellctl-runner <job_dir> <job_id> <cwd> [pty|stdio]")
+func parseParentArgs(args []string) (roFiles []string, jobDir, jobID, cwd, modeRaw string, err error) {
+	for len(args) > 0 && args[0] == "--ro-file" {
+		if len(args) < 2 || args[1] == "" {
+			return nil, "", "", "", "", fmt.Errorf("--ro-file requires a non-empty path")
+		}
+		roFiles = append(roFiles, args[1])
+		args = args[2:]
 	}
+	if len(args) < 3 {
+		return nil, "", "", "", "", fmt.Errorf("bad args")
+	}
+	jobDir = args[0]
+	jobID = args[1]
+	cwd = args[2]
+	if len(args) >= 4 {
+		modeRaw = args[3]
+	}
+	return roFiles, jobDir, jobID, cwd, modeRaw, nil
+}
 
-	jobDir := os.Args[1]
-	// jobID := os.Args[2] // unused in parent but passed for compat
-	cwd := os.Args[3]
-	modeRaw := ""
-	if len(os.Args) >= 5 {
-		modeRaw = os.Args[4]
+func buildChildArgs(enableIsolation bool, roFiles []string, scriptPath, cwd string) []string {
+	childArgs := []string{"--exec"}
+	if enableIsolation {
+		childArgs = append(childArgs, "--landlock")
+	}
+	for _, f := range roFiles {
+		childArgs = append(childArgs, "--ro-file", f)
+	}
+	childArgs = append(childArgs, scriptPath, cwd)
+	return childArgs
+}
+
+func parseChildArgs(args []string) (applyLandlock bool, roFiles []string, scriptPath, cwd string, err error) {
+	for len(args) > 0 {
+		switch args[0] {
+		case "--landlock":
+			applyLandlock = true
+			args = args[1:]
+		case "--ro-file":
+			if len(args) < 2 || args[1] == "" {
+				return false, nil, "", "", fmt.Errorf("--ro-file requires a non-empty path")
+			}
+			roFiles = append(roFiles, args[1])
+			args = args[2:]
+		default:
+			goto positional
+		}
+	}
+positional:
+	if len(args) < 2 {
+		return false, nil, "", "", fmt.Errorf("bad args")
+	}
+	return applyLandlock, roFiles, args[0], args[1], nil
+}
+
+// parentMode is the entry point when called by tmux.
+// Args: shellctl-runner [--ro-file <path>]... <job_dir> <job_id> <cwd> [pty|stdio]
+func parentMode() {
+	roFiles, jobDir, _, cwd, modeRaw, err := parseParentArgs(os.Args[1:])
+	if err != nil {
+		cmdutil.HandleError(err, 125, "usage: shellctl-runner [--ro-file <path>]... <job_dir> <job_id> <cwd> [pty|stdio]")
 	}
 	mode, err := jobmode.Parse(modeRaw)
 	cmdutil.HandleError(err, 125, "parse job mode")
@@ -107,10 +155,7 @@ func parentMode() {
 
 	// Build child command: re-exec self in --exec mode.
 	self, _ := os.Executable()
-	childArgs := []string{"--exec", scriptPath, cwd}
-	if enableIsolation {
-		childArgs = append([]string{"--exec", "--landlock"}, childArgs[1:]...)
-	}
+	childArgs := buildChildArgs(enableIsolation, roFiles, scriptPath, cwd)
 
 	cmd := exec.Command(self, childArgs...)
 	cmd.Env = env
@@ -278,22 +323,12 @@ func commandExitCode(err error) int {
 }
 
 // childMode applies Landlock (if --landlock flag) and exec's the user script.
-// Args: shellctl-runner --exec [--landlock] <script_path> <cwd>
+// Args: shellctl-runner --exec [--landlock] [--ro-file <path>]... <script_path> <cwd>
 func childMode() {
-	args := os.Args[2:] // skip program name and "--exec"
-	applyLandlockFlag := false
-
-	if len(args) > 0 && args[0] == "--landlock" {
-		applyLandlockFlag = true
-		args = args[1:]
+	applyLandlockFlag, roFiles, scriptPath, cwd, err := parseChildArgs(os.Args[2:])
+	if err != nil {
+		cmdutil.HandleError(err, 125, "--exec: missing script_path and cwd")
 	}
-
-	if len(args) < 2 {
-		cmdutil.HandleError(fmt.Errorf("bad args"), 125, "--exec: missing script_path and cwd")
-	}
-
-	scriptPath := args[0]
-	cwd := args[1]
 
 	// chdir
 	cmdutil.HandleError(os.Chdir(cwd), 111, "chdir %s", cwd)
@@ -310,10 +345,8 @@ func childMode() {
 		home := os.Getenv("HOME")
 		jobDir := filepath.Dir(scriptPath)
 		cfg := landlock.ConfigFromEnv(home, cwd, jobDir)
-		if err := landlock.Restrict(cfg); err != nil {
-			// the landlock is best-effort, so we just log the error whatever it is
-			fmt.Fprintf(os.Stderr, "shellctl-runner: WARNING: %v — running without filesystem isolation\n", err)
-		}
+		cfg.ROFiles = append(cfg.ROFiles, roFiles...)
+		cmdutil.HandleError(landlock.Restrict(cfg), 125, "apply Landlock restrictions")
 	}
 
 	// exec replaces the current process.

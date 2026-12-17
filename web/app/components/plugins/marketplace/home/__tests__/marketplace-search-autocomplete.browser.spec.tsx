@@ -1,85 +1,71 @@
+import type { MarketplacePlugin, SearchAdvancedResponse } from '@dify/contracts/marketplace'
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createInstance } from 'i18next'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
-import { page } from 'vite-plus/test/browser'
+import { I18nextProvider } from 'react-i18next'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import appMessages from '@/i18n/locales/en-US/app.json'
+import commonMessages from '@/i18n/locales/en-US/common.json'
+import navigationMessages from '@/i18n/locales/en-US/navigation.json'
+import pluginMessages from '@/i18n/locales/en-US/plugin.json'
+import { createDeferred } from '@/test/deferred'
+import { setupFakeApi } from '@/test/fake-api'
 import { MARKETPLACE_CONTAINER_ID } from '../../constants'
 import HomeCatalogNavigation from '../home-catalog-navigation'
 import HomeSearch from '../home-search'
 import { homeCatalogPinnedAtom } from '../home-sticky-state'
 import { HomeStickyStateProvider } from '../home-sticky-state-provider'
-import { MarketplaceSearchAutocomplete } from '../marketplace-search-autocomplete'
+import {
+  MarketplaceSearchAutocomplete,
+  MarketplaceSearchForm,
+} from '../marketplace-search-autocomplete'
 
-const { mockTemplateSearch } = vi.hoisted(() => ({
-  mockTemplateSearch: vi.fn(),
+vi.unmock('react-i18next')
+
+const plugin = {
+  type: 'plugin',
+  org: 'langgenius',
+  name: 'google-search',
+  label: { en_US: 'Google Search' },
+  brief: { en_US: 'Search the web from your workflow.' },
+  category: 'tool',
+} as Partial<MarketplacePlugin> as MarketplacePlugin
+
+const template = {
+  id: 'template-1',
+  template_name: 'Legal Research Agent',
+  overview: 'Research legal questions with cited sources.',
+  publisher_handle: 'dify',
+  usage_count: 120,
+  categories: ['knowledge'],
+  icon: '📄',
+  icon_background: '#FFFFFF',
+  icon_file_key: '',
+}
+
+let queryClient: QueryClient
+let i18n: ReturnType<typeof createInstance>
+
+const fake = setupFakeApi(() => ({
+  marketplace: {
+    searchAdvanced: () => ({ data: { plugins: [], total: 0 } }),
+    templateSearch: () => ({ data: { templates: [], total: 0 } }),
+  },
 }))
 
-vi.mock('ahooks', async (importOriginal) => {
-  const original = await importOriginal<typeof import('ahooks')>()
-
-  return {
-    ...original,
-    useDebounce: <T,>(value: T) => value,
-  }
-})
-
-vi.mock('react-i18next', async (importOriginal) => {
-  const original = await importOriginal<typeof import('react-i18next')>()
-  const { createReactI18nextMock } = await import('@/test/i18n-mock')
-
-  return {
-    ...original,
-    ...createReactI18nextMock({
-      clearSearch: 'Clear search',
-      loading: 'Loading',
-      'marketplace.loadError': 'Failed to load. Please try again.',
-      'marketplace.home.plugins': 'Plugins',
-      'marketplace.home.templates': 'Templates',
-      'marketplace.noPluginFound': 'No integration found',
-      'newApp.noTemplateFound': 'No templates found',
-    }),
-  }
-})
-
-vi.mock('@/service/marketplace', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/service/marketplace')>()
-
-  return {
-    ...original,
-    marketplaceQuery: {
-      searchAdvanced: {
-        queryOptions: ({ input }: { input: unknown }) => ({
-          queryKey: ['marketplace', 'plugins', input],
-          queryFn: () => ({ data: { plugins: [], total: 0 } }),
-        }),
-      },
-      templateSearch: {
-        queryOptions: ({ input }: { input: unknown }) => ({
-          queryKey: ['marketplace', 'templates', input],
-          queryFn: () => mockTemplateSearch(input),
-        }),
-      },
-    },
-  }
-})
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      gcTime: 0,
-      retry: false,
-    },
-  },
-})
-
 function Wrapper({ children }: { children: ReactNode }) {
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  return (
+    <QueryClientProvider client={queryClient}>
+      <I18nextProvider i18n={i18n}>{children}</I18nextProvider>
+    </QueryClientProvider>
+  )
 }
 
 function StickyTemplateSearch() {
   const [value, setValue] = useState('')
-
   return (
     <MarketplaceSearchAutocomplete
       locale="en-US"
@@ -93,7 +79,6 @@ function StickyTemplateSearch() {
 
 function PinnedHeaderState() {
   const isCatalogPinned = useAtomValue(homeCatalogPinnedAtom)
-
   return (
     <header className="sticky top-0 z-50 flex h-12 items-center bg-background-default">
       <span>Dify Marketplace</span>
@@ -106,16 +91,57 @@ function PinnedHeaderState() {
   )
 }
 
-describe('Marketplace search autocomplete layout', () => {
-  beforeEach(() => {
-    queryClient.clear()
-    mockTemplateSearch.mockReset()
-    mockTemplateSearch.mockResolvedValue({ data: { templates: [], total: 0 } })
+function SelectionOwner() {
+  const [value, setValue] = useState('')
+  const [selection, setSelection] = useState('None')
+  const [submitted, setSubmitted] = useState(false)
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        setSubmitted(true)
+      }}
+    >
+      <MarketplaceSearchAutocomplete
+        inputName="q"
+        locale="en-US"
+        onSuggestionSelect={(result) => {
+          setSelection(
+            result.kind === 'plugin' ? result.plugin.name : result.template.template_name,
+          )
+        }}
+        onValueChange={setValue}
+        placeholder="Search plugins or templates"
+        scope="all"
+        value={value}
+      />
+      <output aria-label="Selected result">{selection}</output>
+      <output aria-label="Form submitted">{submitted ? 'yes' : 'no'}</output>
+    </form>
+  )
+}
+
+describe('Marketplace search autocomplete', () => {
+  beforeEach(async () => {
+    await page.viewport(1280, 720)
+    queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } })
+    i18n = createInstance()
+    await i18n.init({
+      lng: 'en-US',
+      keySeparator: false,
+      resources: {
+        'en-US': {
+          app: appMessages,
+          common: commonMessages,
+          navigation: navigationMessages,
+          plugin: pluginMessages,
+        },
+      },
+    })
+    vi.clearAllMocks()
   })
 
   it('keeps the pinned catalog layout stable while the results popup opens', async () => {
-    await page.viewport(1280, 720)
-
     const screen = await render(
       <Wrapper>
         <HomeStickyStateProvider>
@@ -140,167 +166,151 @@ describe('Marketplace search autocomplete layout', () => {
         </HomeStickyStateProvider>
       </Wrapper>,
     )
-
-    const scrollContainer = screen.getByTestId('marketplace-scroll-container').element()
+    const container = screen.getByTestId('marketplace-scroll-container')
+    const scrollContainer = container.element()
     scrollContainer.scrollTop = 300
     scrollContainer.dispatchEvent(new Event('scroll'))
     await new Promise(requestAnimationFrame)
 
     const input = screen.getByRole('combobox', { name: 'Search templates' })
-    await expect.element(screen.getByRole('tablist', { name: 'Header catalog tabs' })).toBeVisible()
-
-    const catalogNavigation = screen
-      .getByRole('region', { name: 'common.mainNav.marketplace' })
-      .element()
-    const scrollTopBefore = scrollContainer.scrollTop
-    const inputTopBefore = input.element().getBoundingClientRect().top
-    const navigationTopBefore = catalogNavigation.getBoundingClientRect().top
+    const navigation = screen.getByRole('region', { name: 'Marketplace' }).element()
+    const scrollTop = scrollContainer.scrollTop
+    const inputTop = input.element().getBoundingClientRect().top
+    const navigationTop = navigation.getBoundingClientRect().top
 
     await input.fill('open')
     await expect.element(screen.getByText('No templates found')).toBeVisible()
 
-    expect(scrollContainer.scrollTop).toBe(scrollTopBefore)
-    await expect.element(screen.getByRole('tablist', { name: 'Header catalog tabs' })).toBeVisible()
-    expect(input.element().getBoundingClientRect().top).toBeCloseTo(inputTopBefore)
-    expect(catalogNavigation.getBoundingClientRect().top).toBeCloseTo(navigationTopBefore)
+    expect(scrollContainer.scrollTop).toBe(scrollTop)
+    expect(input.element().getBoundingClientRect().top).toBeCloseTo(inputTop)
+    expect(navigation.getBoundingClientRect().top).toBeCloseTo(navigationTop)
+    await expect
+      .element(screen.getByRole('tablist', { name: 'Header catalog tabs', includeHidden: true }))
+      .toBeVisible()
   })
 
-  it('matches the reference grouped panel and compact result spacing', async () => {
-    await page.viewport(1280, 720)
-    mockTemplateSearch.mockResolvedValue({
-      data: {
-        templates: [
-          {
-            id: 'template-1',
-            template_name: 'Legal Research Agent',
-            overview: 'Research legal questions with cited sources.',
-            publisher_handle: 'dify',
-            usage_count: 120,
-            categories: ['knowledge'],
-            icon: '📄',
-            icon_background: '#FFFFFF',
-            icon_file_key: '',
-          },
-          {
-            id: 'template-2',
-            template_name: 'Contract Reviewer',
-            overview: 'Review contracts and identify risks.',
-            publisher_handle: 'dify',
-            usage_count: 80,
-            categories: ['knowledge'],
-            icon: '📄',
-            icon_background: '#FFFFFF',
-            icon_file_key: '',
-          },
-        ],
-        total: 2,
-      },
-    })
-
+  it('uses native implicit submission with the route form fields when no result is highlighted', async () => {
+    let submitted: Record<string, FormDataEntryValue> | undefined
     const screen = await render(
       <Wrapper>
-        <div className="w-[420px]">
-          <StickyTemplateSearch />
-        </div>
+        <MarketplaceSearchForm
+          action="/search/templates"
+          language="en-US"
+          locale="en-US"
+          placeholder="Search templates"
+          query=""
+          scope="templates"
+        />
       </Wrapper>,
     )
+    let action: string | undefined
+    screen.container.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const form = event.target
+      if (!(form instanceof HTMLFormElement)) return
+      action = form.action
+      submitted = Object.fromEntries(new FormData(form))
+    })
+    const input = screen.getByRole('combobox', { name: 'Search templates' })
 
-    await screen.getByRole('combobox', { name: 'Search templates' }).fill('legal')
-    await expect.element(screen.getByText('Legal Research Agent')).toBeVisible()
+    await input.fill('open')
+    await expect.element(screen.getByText('No templates found')).toBeVisible()
+    await userEvent.keyboard('{Enter}')
 
-    const input = screen.getByRole('combobox', { name: 'Search templates' }).element()
-    const searchBox = input.parentElement!
-    const list = screen.getByRole('listbox').element()
-    const panel = list.parentElement!
-    const templateGroup = screen.getByRole('group', { name: 'Templates' }).element()
-    const firstItem = screen.getByRole('option', { name: /Legal Research Agent/ }).element()
-    const lastItem = screen.getByRole('option', { name: /Contract Reviewer/ }).element()
-    const panelStyle = getComputedStyle(panel)
-    const listStyle = getComputedStyle(list)
-    const templateGroupStyle = getComputedStyle(templateGroup)
-    const firstItemStyle = getComputedStyle(firstItem)
-    const statusRoots = screen.getByRole('status').all()
-    const trailingStatus = statusRoots.at(-1)!.element()
-
-    expect(
-      Math.abs(panel.getBoundingClientRect().width - searchBox.getBoundingClientRect().width),
-    ).toBeLessThanOrEqual(16)
-    expect(panelStyle.paddingTop).toBe('0px')
-    expect(panelStyle.paddingRight).toBe('0px')
-    expect(panelStyle.paddingBottom).toBe('0px')
-    expect(panelStyle.paddingLeft).toBe('0px')
-    expect(panelStyle.borderRadius).toBe('12px')
-    expect(listStyle.paddingTop).toBe('0px')
-    expect(templateGroupStyle.paddingTop).toBe('4px')
-    expect(templateGroupStyle.paddingRight).toBe('4px')
-    expect(templateGroupStyle.paddingBottom).toBe('4px')
-    expect(templateGroupStyle.paddingLeft).toBe('4px')
-    expect(firstItemStyle.paddingTop).toBe('4px')
-    expect(firstItemStyle.paddingRight).toBe('4px')
-    expect(firstItemStyle.paddingBottom).toBe('4px')
-    expect(firstItemStyle.paddingLeft).toBe('12px')
-    expect(firstItemStyle.borderRadius).toBe('8px')
-    expect(firstItemStyle.marginLeft).toBe('0px')
-    expect(firstItemStyle.marginRight).toBe('0px')
-    expect(trailingStatus.getBoundingClientRect().height).toBe(0)
-    expect(
-      panel.getBoundingClientRect().bottom - lastItem.getBoundingClientRect().bottom,
-    ).toBeCloseTo(5)
+    expect(action).toContain('/search/templates')
+    expect(submitted).toEqual({ language: 'en-US', q: 'open' })
+    await expect.element(input).toHaveValue('open')
   })
 
-  it('keeps result rows fully clickable without a persistent trailing arrow', async () => {
-    await page.viewport(390, 844)
-    mockTemplateSearch.mockResolvedValue({
-      data: {
-        templates: [
-          {
-            id: 'template-1',
-            template_name: 'Legal Research Agent',
-            overview: 'Research legal questions with cited sources.',
-            publisher_handle: 'dify',
-            usage_count: 120,
-            categories: ['knowledge'],
-            icon: '📄',
-            icon_background: '#FFFFFF',
-            icon_file_key: '',
-          },
-        ],
-        total: 1,
+  it('groups mixed results and selects the highlighted option without submitting its owner', async () => {
+    fake.use({
+      marketplace: {
+        searchAdvanced: () => ({ data: { plugins: [plugin], total: 1 } }),
+        templateSearch: () => ({ data: { templates: [template], total: 1 } }),
       },
     })
-
     const screen = await render(
       <Wrapper>
-        <div className="w-full px-4">
-          <StickyTemplateSearch />
-        </div>
+        <SelectionOwner />
       </Wrapper>,
     )
+    const input = screen.getByRole('combobox', { name: 'Search plugins or templates' })
 
-    await screen.getByRole('combobox', { name: 'Search templates' }).fill('legal')
-    const result = screen.getByRole('option', { name: /Legal Research Agent/ })
-    await expect.element(result).toBeVisible()
+    await input.fill('search')
+    await expect
+      .element(screen.getByRole('group', { name: 'Templates' }).getByText('Legal Research Agent'))
+      .toBeVisible()
+    await expect
+      .element(screen.getByRole('group', { name: 'Plugins' }).getByText('Google Search'))
+      .toBeVisible()
+    await userEvent.keyboard('{ArrowDown}')
+    await expect.element(input).toHaveAttribute('aria-activedescendant')
+    await userEvent.keyboard('{Enter}')
 
-    const resultElement = result.element()
-    const resultRect = resultElement.getBoundingClientRect()
-    const label = screen.getByText('Legal Research Agent').element()
-    const labelRectBeforeHover = label.getBoundingClientRect()
-    const trailingVisuals = Array.from(
-      resultElement.querySelectorAll<HTMLElement>('[aria-hidden="true"]'),
-    ).filter((element) => {
-      const rect = element.getBoundingClientRect()
-      return rect.width > 0 && rect.left >= resultRect.right - 40
+    await expect
+      .element(screen.getByRole('status', { name: 'Selected result' }))
+      .toHaveTextContent('Legal Research Agent')
+    await expect
+      .element(screen.getByRole('status', { name: 'Form submitted' }))
+      .toHaveTextContent('no')
+    await expect.element(input).toHaveValue('')
+  })
+
+  it('keeps prior results during refresh but does not reopen after the user dismisses them', async () => {
+    const refresh = createDeferred<SearchAdvancedResponse>()
+    fake.use({
+      marketplace: {
+        searchAdvanced: ({ body }) =>
+          body.query === 'google' ? { data: { plugins: [plugin], total: 1 } } : refresh.promise,
+      },
     })
+    const screen = await render(
+      <Wrapper>
+        <SelectionOwner />
+        <button type="button">Outside search</button>
+      </Wrapper>,
+    )
+    const input = screen.getByRole('combobox', { name: 'Search plugins or templates' })
 
-    expect(trailingVisuals).toHaveLength(0)
-    expect(getComputedStyle(resultElement).cursor).toBe('pointer')
+    await input.fill('google')
+    await expect.element(screen.getByText('Google Search')).toBeVisible()
+    await input.fill('google drive')
+    await expect.element(screen.getByText('Google Search')).toBeVisible()
+    await expect.element(screen.getByText('Loading')).toBeVisible()
+    await expect
+      .poll(() => fake.marketplace.searchAdvanced)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({ body: expect.objectContaining({ query: 'google drive' }) }),
+      )
 
-    const backgroundBeforeHover = getComputedStyle(resultElement).backgroundColor
-    await result.hover()
-    const labelRectAfterHover = label.getBoundingClientRect()
+    await userEvent.keyboard('{Escape}')
+    await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument()
+    refresh.resolve({ data: { plugins: [plugin], total: 1 } })
+    await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument()
+  })
 
-    expect(getComputedStyle(resultElement).backgroundColor).not.toBe(backgroundBeforeHover)
-    expect(labelRectAfterHover.left).toBeCloseTo(labelRectBeforeHover.left)
-    expect(labelRectAfterHover.width).toBeCloseTo(labelRectBeforeHover.width)
+  it('announces an empty result and clears the controlled value without querying the other scope', async () => {
+    const screen = await render(
+      <Wrapper>
+        <MarketplaceSearchForm
+          action="/plugins"
+          locale="en-US"
+          placeholder="Search plugins"
+          query=""
+          scope="plugins"
+        />
+      </Wrapper>,
+    )
+    const input = screen.getByRole('combobox', { name: 'Search plugins' })
+
+    await input.fill('zzzz')
+    await expect.element(screen.getByText('No integration found')).toBeVisible()
+    await expect.element(screen.getByText('Loading')).not.toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await screen.getByRole('button', { name: 'Clear Search plugins' }).click()
+
+    await expect.element(input).toHaveValue('')
+    await expect.element(input).toHaveFocus()
+    expect(fake.marketplace.templateSearch).not.toHaveBeenCalled()
   })
 })

@@ -1,4 +1,4 @@
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { ImageFile } from '@/types/app'
 import { useState } from 'react'
 import { ALLOW_FILE_EXTENSIONS } from '@/types/app'
@@ -12,7 +12,7 @@ type UploaderProps = {
   disabled?: boolean
 }
 
-const Uploader: FC<UploaderProps> = ({ children, onUpload, closePopover, limit, disabled }) => {
+const Uploader = ({ children, onUpload, closePopover, limit, disabled }: UploaderProps) => {
   const [hovering, setHovering] = useState(false)
   const { handleLocalFileUpload } = useLocalFileUploader({
     limit,
@@ -30,8 +30,8 @@ const Uploader: FC<UploaderProps> = ({ children, onUpload, closePopover, limit, 
   }
 
   return (
-    <div
-      className="relative"
+    <label
+      className="relative block"
       onMouseEnter={() => setHovering(true)}
       onMouseLeave={() => setHovering(false)}
     >
@@ -45,7 +45,7 @@ const Uploader: FC<UploaderProps> = ({ children, onUpload, closePopover, limit, 
         onChange={handleChange}
         disabled={disabled}
       />
-    </div>
+    </label>
   )
 }
 

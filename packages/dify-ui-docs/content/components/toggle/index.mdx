@@ -1,0 +1,66 @@
+---
+title: Toggle
+description: A button with a pressed state, composed with Button or IconButton.
+---
+
+import { ToggleFeedbackDemo } from './demos/feedback'
+import { ToggleHeroDemo } from './demos/hero'
+import { ToggleTextDemo } from './demos/text'
+
+<Demo preview={<ToggleHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Toggle` for the pressed state of a button, such as toolbar formatting or view options. It is not a form field: use `Checkbox` for a boolean value saved with a form and `Switch` for a setting that takes effect immediately.
+- Compose it with `Button` or `IconButton` through `render`. `Toggle` carries only the focus ring and renders one `<button>` with `aria-pressed`.
+- Give an icon-only toggle one accessible name through `aria-label` on `IconButton`, and hide the glyph with `aria-hidden`. Keep the name the same in both states; `aria-pressed` reports the state.
+- Pair an icon-only toggle with a `Tooltip` that shows the same words as its name, with `Toggle` as the `render` of `TooltipTrigger`.
+- Style the pressed look at the call site with `data-pressed:` and Dify state tokens. Switching to a filled glyph for the pressed state adds a cue that does not rely on color.
+
+## Anatomy
+
+```tsx
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Toggle } from '@langgenius/dify-ui/toggle'
+```
+
+```tsx
+<Toggle
+  render={
+    <IconButton aria-label="Label">
+      <span aria-hidden="true" />
+    </IconButton>
+  }
+/>
+```
+
+## Examples
+
+### Text toggle
+
+Render through `Button` when the toggle has a visible label.
+
+<Demo preview={<ToggleTextDemo />}>
+  <include meta='title="text.tsx"'>./demos/text.tsx</include>
+</Demo>
+
+### Controlled pressed state
+
+Control `pressed` with `onPressedChange` when the owner coordinates several toggles. Here pressing one rating clears the other, and the pressed rating switches to a filled icon.
+
+<Demo preview={<ToggleFeedbackDemo />}>
+  <include meta='title="feedback.tsx"'>./demos/feedback.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key     | Action                     |
+| ------- | -------------------------- |
+| `Enter` | Toggles the pressed state. |
+| `Space` | Toggles the pressed state. |
+
+## API reference
+
+<ApiReference module="toggle" />

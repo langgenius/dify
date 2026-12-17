@@ -6,7 +6,6 @@ import os
 import time
 from datetime import datetime
 from mimetypes import guess_extension, guess_type
-from typing import Union
 from uuid import uuid4
 
 import httpx
@@ -14,9 +13,9 @@ import httpx
 from configs import dify_config
 from core.db.session_factory import session_factory
 from core.file import remote_fetcher
+from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
-from models.enums import CreatorUserRole
 from models.model import MessageFile, UploadFile
 from models.tools import ToolFile
 
@@ -103,8 +102,8 @@ class DatasourceFileManager:
             response = remote_fetcher.make_request("GET", file_url)
             response.raise_for_status()
             blob = response.content
-        except httpx.TimeoutException:
-            raise ValueError(f"timeout when downloading file from {file_url}")
+        except httpx.TimeoutException as caught_error:
+            raise ValueError(f"timeout when downloading file from {file_url}") from caught_error
 
         mimetype = (
             guess_type(file_url)[0]
@@ -135,7 +134,7 @@ class DatasourceFileManager:
         return tool_file
 
     @staticmethod
-    def get_file_binary(id: str) -> Union[tuple[bytes, str], None]:
+    def get_file_binary(id: str) -> tuple[bytes, str] | None:
         """
         get file binary
 
@@ -154,7 +153,7 @@ class DatasourceFileManager:
         return blob, upload_file.mime_type
 
     @staticmethod
-    def get_file_binary_by_message_file_id(id: str) -> Union[tuple[bytes, str], None]:
+    def get_file_binary_by_message_file_id(id: str) -> tuple[bytes, str] | None:
         """
         get file binary
 

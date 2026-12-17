@@ -1,59 +1,85 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any, override
-from unittest.mock import PropertyMock, patch
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 import core.tools.tool_label_manager as tool_label_manager_module
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.custom_tool.provider import ApiToolProviderController
+from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_entities import ToolLabelEnum, ToolProviderEntity, ToolProviderIdentity
 from core.tools.tool_label_manager import ToolLabelManager
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from models.tools import ToolLabelBinding
 
 
+@dataclass(eq=False, repr=False)
 class _DatabaseBinding:
     """Expose the SQLite engine to code that owns its session lifecycle."""
 
     engine: Engine
 
-    def __init__(self, engine: Engine) -> None:
-        self.engine = engine
-
 
 # Create a mock class for testing abstract/base classes
 class _ConcreteBuiltinToolProviderController(BuiltinToolProviderController):
     @override
-    def _validate_credentials(self, user_id: str, credentials: dict[str, Any]):
+    def _validate_credentials(self, user_id: str, credentials: dict[str, Any]) -> None:
         return None
 
 
-# Factory function to create a "lightweight" controller for testing
+def _provider_entity(name: str, *, tags: Sequence[ToolLabelEnum] = ()) -> ToolProviderEntity:
+    return ToolProviderEntity(
+        identity=ToolProviderIdentity(
+            author="Dify",
+            name=name,
+            label=I18nObject(en_US=name),
+            description=I18nObject(en_US=f"{name} description"),
+            icon="icon.svg",
+            tags=list(tags),
+        ),
+    )
+
+
 def _api_controller(provider_id: str = "api-1") -> ApiToolProviderController:
-    controller = object.__new__(ApiToolProviderController)
-    controller.provider_id = provider_id
-    return controller
+    return ApiToolProviderController(
+        entity=_provider_entity(provider_id),
+        provider_id=provider_id,
+        tenant_id="tenant-1",
+        session_maker=sessionmaker(),
+    )
 
 
 def _workflow_controller(provider_id: str = "wf-1") -> WorkflowToolProviderController:
-    controller = object.__new__(WorkflowToolProviderController)
-    controller.provider_id = provider_id
-    return controller
+    return WorkflowToolProviderController(
+        entity=_provider_entity(provider_id),
+        provider_id=provider_id,
+    )
+
+
+def _builtin_controller(
+    *,
+    tags: Sequence[ToolLabelEnum],
+) -> _ConcreteBuiltinToolProviderController:
+    return _ConcreteBuiltinToolProviderController(
+        entity=_provider_entity("builtin-1", tags=tags),
+    )
 
 
 # Test pure logic: filtering and deduplication
-def test_tool_label_manager_filter_tool_labels():
+def test_tool_label_manager_filter_tool_labels() -> None:
     filtered = ToolLabelManager.filter_tool_labels(["search", "search", "invalid", "news"])
     assert set(filtered) == {"search", "news"}
     assert len(filtered) == 2
 
 
 @pytest.mark.parametrize("sqlite_session", [(ToolLabelBinding,)], indirect=True)
-def test_tool_label_manager_update_tool_labels_db(sqlite_session: Session):
+def test_tool_label_manager_update_tool_labels_db(sqlite_session: Session) -> None:
     """
     Test the database update logic for tool labels.
     Focus: Verify that labels are filtered, de-duplicated, and safely handled within a database session.
@@ -78,7 +104,7 @@ def test_tool_label_manager_update_tool_labels_db(sqlite_session: Session):
 
 
 # Test error handling
-def test_tool_label_manager_update_tool_labels_unsupported():
+def test_tool_label_manager_update_tool_labels_unsupported() -> None:
     with pytest.raises(ValueError, match="Unsupported tool type"):
         ToolLabelManager.update_tool_labels(object(), ["search"])  # type: ignore[arg-type]
 
@@ -87,16 +113,9 @@ def test_tool_label_manager_update_tool_labels_unsupported():
 @pytest.mark.parametrize("sqlite_session", [(ToolLabelBinding,)], indirect=True)
 def test_tool_label_manager_get_tool_labels_for_builtin_and_db(
     monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine, sqlite_session: Session
-):
-    # Mocking a property (@property) using PropertyMock
-    with patch.object(
-        _ConcreteBuiltinToolProviderController,
-        "tool_labels",
-        new_callable=PropertyMock,
-        return_value=["search", "news"],
-    ):
-        builtin = object.__new__(_ConcreteBuiltinToolProviderController)
-        assert ToolLabelManager.get_tool_labels(builtin) == ["search", "news"]
+) -> None:
+    builtin = _builtin_controller(tags=[ToolLabelEnum.SEARCH, ToolLabelEnum.NEWS])
+    assert ToolLabelManager.get_tool_labels(builtin) == ["search", "news"]
 
     api = _api_controller("api-1")
     sqlite_session.add_all(
@@ -112,7 +131,7 @@ def test_tool_label_manager_get_tool_labels_for_builtin_and_db(
     assert set(labels) == {"search", "news"}
 
 
-def test_tool_label_manager_get_tool_labels_unsupported():
+def test_tool_label_manager_get_tool_labels_unsupported() -> None:
     """
     Negative Test: Ensure get_tool_labels raises ValueError for unsupported controller types.
     This protects the internal API contract against accidental regressions during refactoring.
@@ -126,7 +145,7 @@ def test_tool_label_manager_get_tool_labels_unsupported():
 @pytest.mark.parametrize("sqlite_session", [(ToolLabelBinding,)], indirect=True)
 def test_tool_label_manager_get_tools_labels_batch(
     monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine, sqlite_session: Session
-):
+) -> None:
     assert ToolLabelManager.get_tools_labels([]) == {}
 
     api = _api_controller("api-1")
@@ -149,7 +168,7 @@ def test_tool_label_manager_get_tools_labels_batch(
     assert labels["wf-1"] == ["utilities"]
 
 
-def test_tool_label_manager_get_tools_labels_unsupported():
+def test_tool_label_manager_get_tools_labels_unsupported() -> None:
     """
     Negative Test: Ensure get_tools_labels raises ValueError if the list contains
     unsupported controller types, even alongside valid ones.

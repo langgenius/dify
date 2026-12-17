@@ -1,14 +1,11 @@
-import type { FC } from 'react'
 import type { DebugWithMultipleModelContextType } from './context'
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { memo, useCallback, useMemo } from 'react'
-import { useStore as useAppStore } from '@/app/components/app/store'
 import ChatInputArea from '@/app/components/base/chat/chat/chat-input-area'
 import { useFeatures } from '@/app/components/base/features/hooks'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
-import { AppModeEnum } from '@/types/app'
 import { APP_CHAT_WITH_MULTIPLE_MODEL } from '../types'
 import { useDebugWithMultipleModelContext } from './context'
 import { DebugWithMultipleModelContextProvider } from './context-provider'
@@ -22,13 +19,14 @@ const DebugWithMultipleModel = () => {
     appId,
     readonly,
     canTestAndRun = false,
+    onOpenFeatures,
   } = useDebugConfigurationContext()
   const speech2text = useFeatures((s) => s.features.speech2text)
   const file = useFeatures((s) => s.features.file)
   const { multipleModelConfigs, checkCanSend } = useDebugWithMultipleModelContext()
 
   const { eventEmitter } = useEventEmitterContextContext()
-  const isChatMode = mode === AppModeEnum.CHAT || mode === AppModeEnum.AGENT_CHAT
+  const isChatMode = mode === 'chat' || mode === 'agent-chat'
 
   const handleSend = useCallback(
     (message: string, files?: FileEntity[]) => {
@@ -41,7 +39,7 @@ const DebugWithMultipleModel = () => {
           message,
           files,
         },
-      } as any)
+      })
     },
     [canTestAndRun, eventEmitter, checkCanSend],
   )
@@ -94,7 +92,6 @@ const DebugWithMultipleModel = () => {
     [twoLine, threeLine, fourLine],
   )
 
-  const setShowAppConfigureFeaturesModal = useAppStore((s) => s.setShowAppConfigureFeaturesModal)
   const inputsForm = modelConfig.configs.prompt_variables
     .filter((item) => item.type !== 'api')
     .map((item) => ({
@@ -115,7 +112,7 @@ const DebugWithMultipleModel = () => {
           <DebugItem
             key={modelConfig.id}
             modelAndParameter={modelConfig}
-            className={`absolute top-0 left-6 min-h-50 ${twoLine && index === 0 && 'mr-2'} ${threeLine && (index === 0 || index === 1) && 'mr-2'} ${fourLine && (index === 0 || index === 2) && 'mr-2'} ${fourLine && (index === 0 || index === 1) && 'mb-2'} `}
+            className={`absolute inset-s-6 top-0 min-h-50 ${twoLine && index === 0 && 'me-2'} ${threeLine && (index === 0 || index === 1) && 'me-2'} ${fourLine && (index === 0 || index === 2) && 'me-2'} ${fourLine && (index === 0 || index === 1) && 'mb-2'} `}
             style={{
               width: size.width,
               height: size.height,
@@ -133,7 +130,7 @@ const DebugWithMultipleModel = () => {
             showFeatureBar
             featureBarReadonly={readonly}
             showFileUpload={false}
-            onFeatureBarClick={setShowAppConfigureFeaturesModal}
+            onFeatureBarClick={onOpenFeatures}
             onSend={handleSend}
             speechToTextConfig={speech2text as any}
             speechToTextTarget={{ type: 'consoleApp', appId }}
@@ -149,18 +146,20 @@ const DebugWithMultipleModel = () => {
 
 const DebugWithMultipleModelMemoed = memo(DebugWithMultipleModel)
 
-const DebugWithMultipleModelWrapper: FC<DebugWithMultipleModelContextType> = ({
+const DebugWithMultipleModelWrapper = ({
   onMultipleModelConfigsChange,
   multipleModelConfigs,
   onDebugWithMultipleModelChange,
   checkCanSend,
-}) => {
+  onOpenLog,
+}: DebugWithMultipleModelContextType) => {
   return (
     <DebugWithMultipleModelContextProvider
       onMultipleModelConfigsChange={onMultipleModelConfigsChange}
       multipleModelConfigs={multipleModelConfigs}
       onDebugWithMultipleModelChange={onDebugWithMultipleModelChange}
       checkCanSend={checkCanSend}
+      onOpenLog={onOpenLog}
     >
       <DebugWithMultipleModelMemoed />
     </DebugWithMultipleModelContextProvider>

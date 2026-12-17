@@ -1,46 +1,44 @@
 'use client'
-import type { FC } from 'react'
-import type { StructuredOutput } from '../../../../../llm/types'
+import type { Field as FieldType, StructuredOutput } from '../../../../../llm/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useHover } from 'ahooks'
-import * as React from 'react'
-import { useRef } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { memo } from 'react'
 import Field from './field'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   root: { nodeId?: string; nodeName?: string; attrName: string; attrAlias?: string }
   payload: StructuredOutput
   readonly?: boolean
-  onSelect?: (valueSelector: ValueSelector) => void
+  onSelect?: (valueSelector: ValueSelector, field?: FieldType) => void
   onHovering?: (value: boolean) => void
-}>
+}
 
-export const PickerPanelMain: FC<Props> = ({
+export const PickerPanelMain = ({
   className,
   root,
   payload,
   readonly,
   onHovering,
   onSelect,
-}) => {
-  const ref = useRef<HTMLDivElement>(null)
-  useHover(ref, {
-    onChange: (hovering) => {
-      if (hovering) {
-        onHovering?.(true)
-      } else {
-        setTimeout(() => {
-          onHovering?.(false)
-        }, 100)
-      }
-    },
-  })
+}: Props) => {
+  const leaveTimeout = useTimeout()
+
+  const handleMouseEnter = () => {
+    leaveTimeout.clear()
+    onHovering?.(true)
+  }
+
+  const handleMouseLeave = () => {
+    leaveTimeout.start(100, () => {
+      onHovering?.(false)
+    })
+  }
   const schema = payload.schema
   const fieldNames = Object.keys(schema.properties)
   return (
-    <div className={cn(className)} ref={ref}>
+    <div className={cn(className)} onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
       {/* Root info */}
       <div className="flex items-center justify-between px-2 py-1">
         <div className="flex">
@@ -55,7 +53,7 @@ export const PickerPanelMain: FC<Props> = ({
           <div className="system-sm-medium text-text-secondary">{root.attrName}</div>
         </div>
         <div
-          className="ml-2 truncate system-xs-regular text-text-tertiary"
+          className="ms-2 truncate system-xs-regular text-text-tertiary"
           title={root.attrAlias || 'object'}
         >
           {root.attrAlias || 'object'}
@@ -75,7 +73,7 @@ export const PickerPanelMain: FC<Props> = ({
   )
 }
 
-const PickerPanel: FC<Props> = ({ className, ...props }) => {
+const PickerPanel = ({ className, ...props }: Props) => {
   return (
     <div
       className={cn(
@@ -87,4 +85,4 @@ const PickerPanel: FC<Props> = ({ className, ...props }) => {
     </div>
   )
 }
-export default React.memo(PickerPanel)
+export default memo(PickerPanel)

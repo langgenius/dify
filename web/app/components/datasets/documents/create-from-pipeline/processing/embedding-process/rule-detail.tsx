@@ -1,11 +1,9 @@
-import type { ProcessRuleResponse } from '@/models/datasets'
-import * as React from 'react'
-import { useCallback } from 'react'
+import type { ProcessRuleResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { indexMethodIcon, retrievalIcon } from '@/app/components/datasets/create/icons'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
-import { FieldInfo } from '@/app/components/datasets/documents/detail/metadata'
-import { ProcessMode } from '@/models/datasets'
+import FieldInfo from '@/app/components/datasets/documents/detail/metadata/components/field-info'
+import { IndexingType, ProcessMode } from '@/models/datasets'
 import { RETRIEVE_METHOD } from '@/types/app'
 
 type RuleDetailProps = {
@@ -15,7 +13,12 @@ type RuleDetailProps = {
 }
 
 const RuleDetail = ({ sourceData, indexingType, retrievalMethod }: RuleDetailProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation([
+    'dataset',
+    'datasetCreation',
+    'datasetDocuments',
+    'datasetSettings',
+  ])
 
   const getValue = useCallback(
     (field: string) => {
@@ -92,4 +95,4 @@ const RuleDetail = ({ sourceData, indexingType, retrievalMethod }: RuleDetailPro
   )
 }
 
-export default React.memo(RuleDetail)
+export default memo(RuleDetail)

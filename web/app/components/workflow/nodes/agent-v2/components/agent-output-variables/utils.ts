@@ -3,7 +3,6 @@ import type {
   DeclaredOutputType,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { TFunction } from 'i18next'
-import { agentV2SystemTextOutput } from '../../output-variables'
 
 export type DeclaredOutputChildConfig = NonNullable<DeclaredOutputConfig['children']>[number]
 
@@ -43,8 +42,12 @@ export type EditingState = {
 export type AgentOutputVariablesProps = {
   outputs: DeclaredOutputConfig[]
   onChange: (outputs: DeclaredOutputConfig[]) => void
+  isOutputDefaultValid?: (output: DeclaredOutputConfig) => boolean
   collapsed?: boolean
   onCollapse?: (collapsed: boolean) => void
+  disabled?: boolean
+  showHelp?: boolean
+  reservedOutputNames?: ReadonlySet<string>
 }
 
 export const OUTPUT_NAME_PATTERN = /^[a-z_]\w*$/i
@@ -244,7 +247,10 @@ export function deleteOutputChildAtPath(output: DeclaredOutputConfig, childPath:
   )
 }
 
-export function getDefaultValueErrorKey(draft: OutputDraft) {
+export function getDefaultValueErrorKey(
+  draft: OutputDraft,
+  isOutputDefaultValid?: AgentOutputVariablesProps['isOutputDefaultValid'],
+) {
   const trimmed = draft.defaultValue.trim()
   if (!trimmed) return null
 
@@ -275,19 +281,16 @@ export function getDefaultValueErrorKey(draft: OutputDraft) {
     }
   }
 
+  if (isOutputDefaultValid && !isOutputDefaultValid(createOutputFromDraft(draft)))
+    return 'nodes.agent.outputVars.defaultValueTypeMismatch'
+
   return null
 }
 
-export function isDefaultOutput(output: DeclaredOutputConfig) {
-  return (
-    agentV2SystemTextOutput.name === output.name &&
-    agentV2SystemTextOutput.type === output.type &&
-    getOutputTypeOptionValue(agentV2SystemTextOutput) === getOutputTypeOptionValue(output)
-  )
-}
-
-export function getOutputDescription(output: EditableOutputConfig, t: TFunction) {
+export function getOutputDescription(output: EditableOutputConfig, t: TFunction<['workflow']>) {
   if (output.name === 'text') return t(($) => $['nodes.agent.outputVars.text'], { ns: 'workflow' })
+  if (output.name === 'switch')
+    return t(($) => $['nodes.agent.outputVars.switch'], { ns: 'workflow' })
   return output.description || ''
 }
 

@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
 import type { DeploymentVersion } from '../../utils/version'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -12,7 +12,7 @@ import {
 import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Loading from '@/app/components/base/loading'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import Link from '@/next/link'
 import {
@@ -26,22 +26,6 @@ import {
 } from '../../state'
 import { useInfiniteScroll } from './use-infinite-scroll'
 
-function VersionBadge({ children }: { children: ReactNode }) {
-  return (
-    <span className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-text-accent bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent">
-      {children}
-    </span>
-  )
-}
-
-function VersionTag({ children }: { children: ReactNode }) {
-  return (
-    <span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1.25 system-2xs-medium text-text-tertiary">
-      {children}
-    </span>
-  )
-}
-
 const VersionChoice = memo(
   ({
     version,
@@ -54,8 +38,8 @@ const VersionChoice = memo(
     disabled?: boolean
     onSelect: (version: DeploymentVersion) => void
   }) => {
-    const { t } = useTranslation('deployments')
-    const { t: tWorkflow } = useTranslation('workflow')
+    const { t } = useTranslation(['deployments'])
+    const { t: tWorkflow } = useTranslation(['workflow'])
     const { formatTimeFromNow } = useFormatTimeFromNow()
 
     return (
@@ -63,7 +47,7 @@ const VersionChoice = memo(
         type="button"
         disabled={current || disabled}
         onClick={() => onSelect(version)}
-        className="flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-lg p-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:hover:bg-transparent"
+        className="flex w-full flex-col items-start gap-0.5 rounded-lg p-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:hover:bg-transparent"
       >
         <span className="flex min-w-0 items-center gap-1">
           <span
@@ -71,8 +55,16 @@ const VersionChoice = memo(
           >
             {version.name}
           </span>
-          {version.latest && <VersionBadge>{t(($) => $['overview.chip.latest'])}</VersionBadge>}
-          {current && <VersionBadge>{t(($) => $['studio.current'])}</VersionBadge>}
+          {version.latest && (
+            <Badge tone="accent" size="xs">
+              {t(($) => $['overview.chip.latest'])}
+            </Badge>
+          )}
+          {current && (
+            <Badge tone="accent" size="xs">
+              {t(($) => $['studio.current'])}
+            </Badge>
+          )}
         </span>
         {version.description && (
           <span className="line-clamp-3 system-xs-regular text-text-tertiary">
@@ -90,7 +82,7 @@ const VersionChoice = memo(
         {version.tags && version.tags.length > 0 && (
           <span className="flex flex-wrap items-center gap-1 pt-1">
             {version.tags.map((tag) => (
-              <VersionTag key={tag}>{tag}</VersionTag>
+              <Badge key={tag}>{tag}</Badge>
             ))}
           </span>
         )}
@@ -140,8 +132,8 @@ export function VersionList({
   publishHref?: string
   onSelect: (version: DeploymentVersion) => void
 }) {
-  const { t: tCommon } = useTranslation('common')
-  const { t } = useTranslation('deployments')
+  const { t: tCommon } = useTranslation(['common'])
+  const { t } = useTranslation(['deployments'])
   const versions = useAtomValue(appWorkflowVersionsAtom)
   const versionsError = useAtomValue(appWorkflowVersionsErrorAtom)
   const fetchNextPage = useAtomValue(appWorkflowVersionsFetchNextPageAtom)
@@ -159,7 +151,7 @@ export function VersionList({
   })
 
   return (
-    <ScrollArea className="relative min-h-0 flex-1 overflow-hidden">
+    <ScrollArea className="min-h-0 flex-1 overflow-hidden">
       <ScrollAreaViewport
         ref={rootRef}
         aria-label={label}
@@ -179,7 +171,7 @@ export function VersionList({
               versions={versions}
             />
           </div>
-          {isLoading && <Loading type="app" />}
+          {isLoading && <LoadingPlaceholder className="h-full" />}
           {!isLoading && versionsError && versions.length === 0 && (
             <div className="flex h-full flex-col items-center justify-center px-2 py-6">
               <p role="alert" className="text-center system-xs-regular text-text-tertiary">
@@ -195,7 +187,7 @@ export function VersionList({
               {publishHref && (
                 <Link
                   href={publishHref}
-                  className={cn(buttonVariants({ size: 'medium' }), 'flex items-center gap-1')}
+                  className={cn(buttonVariants({ size: 'md' }), 'flex items-center gap-1')}
                 >
                   {t(($) => $['studio.accessPoint.goToPublish'])}
                   <span aria-hidden className="i-ri-arrow-right-line size-4" />
@@ -203,7 +195,7 @@ export function VersionList({
               )}
             </div>
           )}
-          {isFetchingNextPage && versions.length > 0 && <Loading className="h-8" />}
+          {isFetchingNextPage && versions.length > 0 && <LoadingPlaceholder className="h-8" />}
           <div ref={sentinelRef} aria-hidden className="h-px" />
         </ScrollAreaContent>
       </ScrollAreaViewport>

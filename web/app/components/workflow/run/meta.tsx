@@ -1,7 +1,8 @@
 'use client'
-import type { FC } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
+import { RunTokenCount } from './token-count'
 
 type Props = {
   readonly status: string
@@ -11,9 +12,24 @@ type Props = {
   readonly tokens?: number
   readonly steps?: number
   readonly showSteps?: boolean
+  readonly children?: ReactNode
+  readonly preserveUnknownTokens?: boolean
+  readonly staticExternalWait?: boolean
 }
 
-const MetaData: FC<Props> = ({
+/** One label/value pair; render it inside a `<dl>`. */
+export function MetaDataRow({ label, children }: { label: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex">
+      <dt className="w-26 shrink-0 px-2 py-1.5 system-xs-regular wrap-break-word text-text-tertiary">
+        {label}
+      </dt>
+      <dd className="grow px-2 py-1.5 system-xs-regular text-text-secondary">{children}</dd>
+    </div>
+  )
+}
+
+const MetaData = ({
   status,
   executor,
   startTime,
@@ -21,8 +37,11 @@ const MetaData: FC<Props> = ({
   tokens,
   steps = 1,
   showSteps = true,
-}) => {
-  const { t } = useTranslation()
+  children,
+  preserveUnknownTokens = false,
+  staticExternalWait = false,
+}: Props) => {
+  const { t } = useTranslation(['appLog', 'runLog', 'workflow'])
   const { formatTime } = useTimestamp()
 
   return (
@@ -30,87 +49,60 @@ const MetaData: FC<Props> = ({
       <div className="h-6 py-1 system-xs-medium-uppercase text-text-tertiary">
         {t(($) => $['meta.title'], { ns: 'runLog' })}
       </div>
-      <div className="py-1">
-        <div className="flex">
-          <div className="w-26 shrink-0 truncate px-2 py-1.5 system-xs-regular text-text-tertiary">
-            {t(($) => $['meta.status'], { ns: 'runLog' })}
-          </div>
-          <div className="grow px-2 py-1.5 system-xs-regular text-text-secondary">
-            {status === 'running' && (
-              <div className="my-1 h-2 w-16 rounded-xs bg-text-quaternary" />
-            )}
-            {status === 'succeeded' && <span>SUCCESS</span>}
-            {status === 'partial-succeeded' && <span>PARTIAL SUCCESS</span>}
-            {status === 'exception' && <span>EXCEPTION</span>}
-            {status === 'failed' && <span>FAIL</span>}
-            {status === 'stopped' && <span>STOP</span>}
-            {status === 'paused' && <span>PENDING</span>}
-          </div>
-        </div>
-        <div className="flex">
-          <div className="w-26 shrink-0 truncate px-2 py-1.5 system-xs-regular text-text-tertiary">
-            {t(($) => $['meta.executor'], { ns: 'runLog' })}
-          </div>
-          <div className="grow px-2 py-1.5 system-xs-regular text-text-secondary">
-            {status === 'running' && (
-              <div className="my-1 h-2 w-22 rounded-xs bg-text-quaternary" />
-            )}
-            {status !== 'running' && <span>{executor || 'N/A'}</span>}
-          </div>
-        </div>
-        <div className="flex">
-          <div className="w-26 shrink-0 truncate px-2 py-1.5 system-xs-regular text-text-tertiary">
-            {t(($) => $['meta.startTime'], { ns: 'runLog' })}
-          </div>
-          <div className="grow px-2 py-1.5 system-xs-regular text-text-secondary">
-            {status === 'running' && (
-              <div className="my-1 h-2 w-18 rounded-xs bg-text-quaternary" />
-            )}
-            {status !== 'running' && (
-              <span>
-                {startTime
-                  ? formatTime(startTime, t(($) => $.dateTimeFormat, { ns: 'appLog' }) as string)
-                  : '-'}
-              </span>
-            )}
-          </div>
-        </div>
-        <div className="flex">
-          <div className="w-26 shrink-0 truncate px-2 py-1.5 system-xs-regular text-text-tertiary">
-            {t(($) => $['meta.time'], { ns: 'runLog' })}
-          </div>
-          <div className="grow px-2 py-1.5 system-xs-regular text-text-secondary">
-            {status === 'running' && (
-              <div className="my-1 h-2 w-18 rounded-xs bg-text-quaternary" />
-            )}
-            {status !== 'running' && <span>{time ? `${time.toFixed(3)}s` : '-'}</span>}
-          </div>
-        </div>
-        <div className="flex">
-          <div className="w-26 shrink-0 truncate px-2 py-1.5 system-xs-regular text-text-tertiary">
-            {t(($) => $['meta.tokens'], { ns: 'runLog' })}
-          </div>
-          <div className="grow px-2 py-1.5 system-xs-regular text-text-secondary">
-            {['running', 'paused'].includes(status) && (
-              <div className="my-1 h-2 w-12 animate-pulse rounded-xs bg-text-quaternary" />
-            )}
-            {!['running', 'paused'].includes(status) && <span>{`${tokens || 0} Tokens`}</span>}
-          </div>
-        </div>
+      <dl className="py-1">
+        <MetaDataRow label={t(($) => $['meta.status'], { ns: 'runLog' })}>
+          {status === 'running' && <div className="my-1 h-2 w-16 rounded-xs bg-text-quaternary" />}
+          {status === 'scheduled' && (
+            <span>{t(($) => $['status.scheduled'], { ns: 'appLog' })}</span>
+          )}
+          {status === 'succeeded' && (
+            <span>{t(($) => $['status.succeeded'], { ns: 'appLog' })}</span>
+          )}
+          {status === 'partial-succeeded' && (
+            <span>{t(($) => $['status.partial-succeeded'], { ns: 'appLog' })}</span>
+          )}
+          {status === 'exception' && (
+            <span>{t(($) => $['tracing.status.exception'], { ns: 'workflow' })}</span>
+          )}
+          {status === 'failed' && <span>{t(($) => $['status.failed'], { ns: 'appLog' })}</span>}
+          {status === 'stopped' && <span>{t(($) => $['status.stopped'], { ns: 'appLog' })}</span>}
+          {status === 'paused' && <span>{t(($) => $['status.paused'], { ns: 'appLog' })}</span>}
+        </MetaDataRow>
+        <MetaDataRow label={t(($) => $['meta.executor'], { ns: 'runLog' })}>
+          {status === 'running' && <div className="my-1 h-2 w-22 rounded-xs bg-text-quaternary" />}
+          {status !== 'running' && <span>{executor || 'N/A'}</span>}
+        </MetaDataRow>
+        <MetaDataRow label={t(($) => $['meta.startTime'], { ns: 'runLog' })}>
+          {status === 'running' && <div className="my-1 h-2 w-18 rounded-xs bg-text-quaternary" />}
+          {status !== 'running' && (
+            <span>
+              {startTime
+                ? formatTime(startTime, t(($) => $.dateTimeFormat, { ns: 'appLog' }) as string)
+                : '-'}
+            </span>
+          )}
+        </MetaDataRow>
+        <MetaDataRow label={t(($) => $['meta.time'], { ns: 'runLog' })}>
+          {status === 'running' && <div className="my-1 h-2 w-18 rounded-xs bg-text-quaternary" />}
+          {status !== 'running' && <span>{time ? `${time.toFixed(3)}s` : '-'}</span>}
+        </MetaDataRow>
+        <MetaDataRow label={t(($) => $['meta.tokens'], { ns: 'runLog' })}>
+          {staticExternalWait ? (
+            <span>-</span>
+          ) : status === 'running' || status === 'paused' ? (
+            <div className="my-1 h-2 w-12 animate-pulse rounded-xs bg-text-quaternary" />
+          ) : (
+            <RunTokenCount tokens={tokens} preserveUnknownTokens={preserveUnknownTokens} />
+          )}
+        </MetaDataRow>
         {showSteps && (
-          <div className="flex">
-            <div className="w-26 shrink-0 truncate px-2 py-1.5 system-xs-regular text-text-tertiary">
-              {t(($) => $['meta.steps'], { ns: 'runLog' })}
-            </div>
-            <div className="grow px-2 py-1.5 system-xs-regular text-text-secondary">
-              {status === 'running' && (
-                <div className="my-1 h-2 w-6 rounded-xs bg-text-quaternary" />
-              )}
-              {status !== 'running' && <span>{steps}</span>}
-            </div>
-          </div>
+          <MetaDataRow label={t(($) => $['meta.steps'], { ns: 'runLog' })}>
+            {status === 'running' && <div className="my-1 h-2 w-6 rounded-xs bg-text-quaternary" />}
+            {status !== 'running' && <span>{steps}</span>}
+          </MetaDataRow>
         )}
-      </div>
+        {children}
+      </dl>
     </div>
   )
 }

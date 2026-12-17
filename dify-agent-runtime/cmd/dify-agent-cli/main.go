@@ -15,10 +15,15 @@ import (
 // knownRootCommands mirrors the Python CLI's _KNOWN_ROOT_COMMANDS. Anything else
 // on the command line is treated as argv forwarded to an implicit connect.
 var knownRootCommands = map[string]struct{}{
-	"config":  {},
-	"connect": {},
-	"file":    {},
+	"config":    {},
+	"connect":   {},
+	"difyctl":   {},
+	"file":      {},
+	"knowledge": {},
 }
+
+// runDifyctl is replaced in tests to verify verbatim arg forwarding.
+var runDifyctl = agentcli.RunDifyctl
 
 func main() {
 	if err := runCLI(os.Args[1:]); err != nil {
@@ -31,10 +36,16 @@ func main() {
 
 func runCLI(args []string) error {
 	// Hidden developer intercept: emit the JSON help snapshot from the cobra
-	// tree. Not registered as a cobra command, so the visible command surface
-	// stays identical to the Python CLI. See dumphelp.go.
+	// tree. It is not registered as a cobra command, so developer-only help
+	// generation stays out of the visible CLI. See dumphelp.go.
 	if len(args) == 1 && args[0] == "__dump-cli-help" {
 		return dumpCLIHelp(os.Stdout)
+	}
+
+	// `difyctl` forwards all arguments verbatim (including `--help` and `--json`)
+	// to the bundled difyctl binary over the reverse tunnel.
+	if len(args) > 0 && args[0] == "difyctl" {
+		return runDifyctl(args[1:])
 	}
 
 	// `connect` forwards its argv verbatim, so bypass flag parsing unless the
@@ -74,10 +85,25 @@ func newRootCommand() *cobra.Command {
 	root.SetHelpCommand(&cobra.Command{Hidden: true})
 	root.AddCommand(
 		newConnectCommand(),
+		newDifyctlCommand(),
 		newFileCommand(),
 		newConfigCommand(),
+		newKnowledgeCommand(),
 	)
 	return root
+}
+
+func newDifyctlCommand() *cobra.Command {
+	// difyctl is intercepted in runCLI so all flags (including --help and --json)
+	// pass through verbatim to the bundled difyctl binary; this definition
+	// exposes the subcommand in root help and __dump-cli-help.
+	return &cobra.Command{
+		Use:   "difyctl [ARGS]...",
+		Short: "Run the Dify CLI (difyctl) against Dify OpenAPI through the reverse tunnel.",
+		RunE: func(_ *cobra.Command, args []string) error {
+			return runDifyctl(args)
+		},
+	}
 }
 
 func newConnectCommand() *cobra.Command {
@@ -163,6 +189,7 @@ func newConfigCommand() *cobra.Command {
 		newConfigFilePullAliasCommand(),
 		newConfigEnvCommand(),
 		newConfigNoteCommand(),
+		newConfigPromptCommand(),
 	)
 	return cmd
 }
@@ -291,6 +318,45 @@ func newConfigEnvCommand() *cobra.Command {
 		}),
 	}
 	cmd.AddCommand(push)
+	return cmd
+}
+
+func newConfigPromptCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "prompt",
+		Short: "Pull or replace the raw system prompt, including mention markers.",
+	}
+
+	var pullTo string
+	pull := &cobra.Command{
+		Use:   "pull",
+		Short: "Export the raw system prompt into ./.dify_conf/prompt.md by default.",
+		Args:  cobra.NoArgs,
+		RunE: withEnv(func(env *agentcli.Environment, _ []string, _ *cobra.Command) error {
+			return agentcli.RunConfigPromptPull(env, pullTo)
+		}),
+	}
+	pull.Flags().StringVar(&pullTo, "to", "", "Local UTF-8 text file path.")
+
+	push := &cobra.Command{
+		Use:   "push [PATH|-]",
+		Short: "Replace the build-draft prompt from a UTF-8 file or stdin; empty text clears it.",
+		Long: "Replace the build-draft system prompt from a UTF-8 file or stdin (-). " +
+			"Defaults to ./.dify_conf/prompt.md and prints the saved prompt as JSON. " +
+			"Empty text clears the prompt. " +
+			"Only subsequent run requests built from this draft use the saved prompt; " +
+			"already-built run requests keep their prompt.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: withEnv(func(env *agentcli.Environment, args []string, _ *cobra.Command) error {
+			localPath := ""
+			if len(args) > 0 {
+				localPath = args[0]
+			}
+			return agentcli.RunConfigPromptPush(env, localPath)
+		}),
+	}
+
+	cmd.AddCommand(pull, push)
 	return cmd
 }
 

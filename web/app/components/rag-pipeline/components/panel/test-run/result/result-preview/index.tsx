@@ -1,7 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { RiLoader2Line } from '@remixicon/react'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RAG_PIPELINE_PREVIEW_CHUNK_NUM } from '@/config'
 import { ChunkCardList } from '../../../../chunk-card-list'
@@ -15,7 +13,7 @@ type ResultTextProps = {
 }
 
 const ResultPreview = ({ isRunning, outputs, error, onSwitchToDetail }: ResultTextProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['pipeline'])
 
   const previewChunks = useMemo(() => {
     return formatPreviewChunks(outputs)
@@ -25,7 +23,10 @@ const ResultPreview = ({ isRunning, outputs, error, onSwitchToDetail }: ResultTe
     <>
       {isRunning && !outputs && (
         <div className="flex grow flex-col items-center justify-center gap-y-2 pb-20">
-          <RiLoader2Line className="size-4 animate-spin text-text-tertiary" />
+          <span
+            aria-hidden="true"
+            className="i-ri-loader-2-line size-4 animate-spin text-text-tertiary"
+          />
           <div className="system-sm-regular text-text-tertiary">
             {t(($) => $['result.resultPreview.loading'], { ns: 'pipeline' })}
           </div>
@@ -47,7 +48,6 @@ const ResultPreview = ({ isRunning, outputs, error, onSwitchToDetail }: ResultTe
           <div className="mt-1 flex items-center gap-x-2 system-xs-regular text-text-tertiary">
             <div className="h-px flex-1 bg-linear-to-r from-background-gradient-mask-transparent to-divider-regular" />
             <span
-              className="shrink-0truncate"
               title={t(($) => $['result.resultPreview.footerTip'], {
                 ns: 'pipeline',
                 count: RAG_PIPELINE_PREVIEW_CHUNK_NUM,
@@ -66,4 +66,4 @@ const ResultPreview = ({ isRunning, outputs, error, onSwitchToDetail }: ResultTe
   )
 }
 
-export default React.memo(ResultPreview)
+export default memo(ResultPreview)

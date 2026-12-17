@@ -1,12 +1,11 @@
-import type { FC } from 'react'
-import type { SegmentDetailModel } from '@/models/datasets'
+import type { SegmentResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import TagInput from '@/app/components/base/tag-input'
 
 type IKeywordsProps = {
-  segInfo?: Partial<SegmentDetailModel> & { id: string }
+  segInfo?: Partial<SegmentResponse> & { id: string }
   className?: string
   keywords: string[]
   onKeywordsChange: (keywords: string[]) => void
@@ -14,15 +13,15 @@ type IKeywordsProps = {
   actionType?: 'edit' | 'add' | 'view'
 }
 
-const Keywords: FC<IKeywordsProps> = ({
+const Keywords = ({
   segInfo,
   className,
   keywords,
   onKeywordsChange,
   isEditMode,
   actionType = 'view',
-}) => {
-  const { t } = useTranslation()
+}: IKeywordsProps) => {
+  const { t } = useTranslation(['datasetDocuments'])
   return (
     <div className={cn('flex flex-col', className)}>
       <div className="system-xs-medium-uppercase text-text-tertiary">
@@ -46,4 +45,4 @@ const Keywords: FC<IKeywordsProps> = ({
 
 Keywords.displayName = 'Keywords'
 
-export default React.memo(Keywords)
+export default memo(Keywords)
