@@ -11,13 +11,13 @@ import { AppDetailTop } from './app-detail-top'
 
 export function AppDetailSidebar() {
   const appId = getAppIdFromPathname(usePathname())
-  const { error } = useQuery(
+  const { data: appDetail, error } = useQuery(
     consoleQuery.apps.byAppId.get.queryOptions({
       input: appId ? { params: { app_id: appId } } : skipToken,
       enabled: false,
     }),
   )
-  if (isQuotaLockedConsoleResource(error)) return null
+  if (!appDetail || isQuotaLockedConsoleResource(error)) return null
 
   return (
     <DetailSidebarFrame

@@ -16,6 +16,12 @@ The Console SHALL use the workspace App's availability to prevent users from ope
 - **THEN** the Console presents the locked view and provides a way back to the App list
 - **AND** the editor and its navigation are unavailable while the App is locked
 
+#### Scenario: Show full-page loading during initial App access check
+
+- **WHEN** a user opens an App and its initial detail query is pending
+- **THEN** the Console displays a loading indicator across the content area while the App navigation remains hidden
+- **AND** the App navigation appears only if the detail is available
+
 ### Requirement: Let workspace owners review and confirm App retention
 
 When the subscription applies a plan change with an open retention window, the Console SHALL offer the workspace owner the same retention selection from Home, Studio, and Agents. It SHALL use the current workspace's service-provided window, shared limit, candidates, and default selection. Users without permission and workspaces with a closed or unavailable window SHALL have no confirmation entry point.
