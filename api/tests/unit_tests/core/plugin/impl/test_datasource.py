@@ -1,5 +1,4 @@
 from collections.abc import Callable, Iterable
-from typing import cast
 
 import httpx
 from pydantic import BaseModel, JsonValue
@@ -153,7 +152,7 @@ class _DatasourceStreamRequesterFake:
         data: DatasourceStreamPayload,
     ) -> Iterable[MessageT]:
         self.calls.append((method, path, response_model, headers, data))
-        return cast(Iterable[MessageT], iter(self.messages))
+        return (message for message in self.messages if isinstance(message, response_model))
 
 
 def _credentials() -> DatasourceCredentials:
