@@ -10,11 +10,10 @@ from datetime import timedelta
 
 from celery import shared_task
 from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
+from core.db.session_factory import session_factory
 from core.dify_builder.state import PcState, is_working
-from extensions.ext_database import db
 from libs.datetime_utils import naive_utc_now
 from models.dify_builder import DifyBuilderSession
 from services.dify_builder import progress_bus, session_lock
@@ -26,10 +25,6 @@ __all__ = ["reconcile_interrupted_sessions"]
 _WORKING_STATES = [str(s) for s in PcState if is_working(s)]
 
 
-def _session_factory() -> sessionmaker:
-    return sessionmaker(bind=db.engine, expire_on_commit=False)
-
-
 @shared_task(queue="dify_builder")
 def reconcile_interrupted_sessions() -> int:
     """Beat sweeper: sessions stuck in a working state with no live advance
@@ -39,8 +34,7 @@ def reconcile_interrupted_sessions() -> int:
     (resume-from-committed) or re-enqueue (non-idempotent steps need explicit
     user retry). Returns the number of sessions flagged."""
     stale_before = naive_utc_now() - timedelta(seconds=dify_config.DIFY_BUILDER_MAX_ADVANCE_SECONDS)
-    factory = _session_factory()
-    with factory() as db_session:
+    with session_factory.create_session() as db_session:
         rows = db_session.execute(
             select(DifyBuilderSession.id, DifyBuilderSession.current_state, DifyBuilderSession.version)
             .where(DifyBuilderSession.current_state.in_(_WORKING_STATES))

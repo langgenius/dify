@@ -9,16 +9,17 @@ past ``DIFY_BUILDER_MAX_ADVANCE_SECONDS`` of staleness, publishes an
 logs. It must NOT mutate committed session state and must NOT re-enqueue.
 
 Uses the same SQLite-backed ``SqlDifyBuilderRepository`` seed pattern as
-``test_engine_on_sql_repo.py``/``test_advance_task.py``, with the task
-module's outbound seams (``_session_factory``, ``naive_utc_now``,
-``session_lock.exists``, ``progress_bus.publish``) monkeypatched.
+``test_engine_on_sql_repo.py``/``test_advance_task.py``, using the configured
+``session_factory`` and patching the task module's outbound seams
+(``naive_utc_now``, ``session_lock.exists``, ``progress_bus.publish``).
 """
 
 from datetime import timedelta
 
 import pytest
-from sqlalchemy.orm import Session as SQLSession
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import Engine, event
+from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
 
 import schedule.dify_builder_reconcile_task as mod
 from configs import dify_config
@@ -45,14 +46,13 @@ def _seed(repo: SqlDifyBuilderRepository, state: PcState) -> Session:
 
 
 def test_reconcile_flags_stale_working_session_with_no_live_lock(
-    monkeypatch: pytest.MonkeyPatch, repo: SqlDifyBuilderRepository, sqlite_session_factory: sessionmaker[SQLSession]
+    monkeypatch: pytest.MonkeyPatch, repo: SqlDifyBuilderRepository
 ) -> None:
     a = _seed(repo, PcState.FIX_VERIFY)  # working, no lock -> flagged
     b = _seed(repo, PcState.FIX_VERIFY)  # working, live lock -> skipped
     c = _seed(repo, PcState.FIX_AWAIT_VERIFY)  # waiting -> never considered
 
     real_now = naive_utc_now()
-    monkeypatch.setattr(mod, "_session_factory", lambda: sqlite_session_factory)
     monkeypatch.setattr(
         mod,
         "naive_utc_now",
@@ -71,11 +71,10 @@ def test_reconcile_flags_stale_working_session_with_no_live_lock(
 
 
 def test_reconcile_empty_sweep_when_nothing_stale(
-    monkeypatch: pytest.MonkeyPatch, repo: SqlDifyBuilderRepository, sqlite_session_factory: sessionmaker[SQLSession]
+    monkeypatch: pytest.MonkeyPatch, repo: SqlDifyBuilderRepository
 ) -> None:
     _seed(repo, PcState.FIX_VERIFY)  # working, freshly seeded -> not stale
 
-    monkeypatch.setattr(mod, "_session_factory", lambda: sqlite_session_factory)
     monkeypatch.setattr(mod.session_lock, "exists", lambda _sid: False)
 
     published: list[tuple[str, dict[str, object]]] = []
@@ -85,3 +84,40 @@ def test_reconcile_empty_sweep_when_nothing_stale(
 
     assert count == 0
     assert published == []
+
+
+def test_reconcile_uses_configured_session_factory_and_releases_connection(
+    sqlite_engine: Engine, repo: SqlDifyBuilderRepository
+) -> None:
+    _seed(repo, PcState.FIX_VERIFY)
+
+    checkouts = 0
+    checked_out = 0
+
+    def _on_checkout(
+        _dbapi_connection: DBAPIConnection,
+        _connection_record: ConnectionPoolEntry,
+        _connection_proxy: PoolProxiedConnection,
+    ) -> None:
+        nonlocal checkouts, checked_out
+        checkouts += 1
+        checked_out += 1
+
+    def _on_checkin(
+        _dbapi_connection: DBAPIConnection | None,
+        _connection_record: ConnectionPoolEntry,
+    ) -> None:
+        nonlocal checked_out
+        checked_out -= 1
+
+    event.listen(sqlite_engine, "checkout", _on_checkout)
+    event.listen(sqlite_engine, "checkin", _on_checkin)
+    try:
+        count = mod.reconcile_interrupted_sessions()
+    finally:
+        event.remove(sqlite_engine, "checkout", _on_checkout)
+        event.remove(sqlite_engine, "checkin", _on_checkin)
+
+    assert count == 0
+    assert checkouts == 1
+    assert checked_out == 0
