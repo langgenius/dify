@@ -30,6 +30,12 @@ The CLI SHALL dispatch rendering on the catalog `kind` alone, printing object-li
 - **GIVEN** operations of kind `object`, `list` and `text`
 - **THEN** `object` and `list` print the parsed response body re-serialized with two-space indentation, `text` prints the raw response bytes unmodified, and a kind the CLI does not know renders as `object` with a notice naming the unknown kind
 
+#### Scenario: Render after catalog refresh
+
+- **GIVEN** a cached operation whose response kind has changed on the server
+- **WHEN** the CLI refreshes the catalog to retry the operation
+- **THEN** the CLI renders the response using the refreshed kind. If that kind no longer accepts a supplied output flag, the CLI reports `usage_invalid_flag` and exits with code 2 before resending the operation.
+
 #### Scenario: Download receipt
 
 - **GIVEN** operation `export.widget_bundle` of kind `file` answering bytes with `Content-Type: application/zip` and no disposition header
