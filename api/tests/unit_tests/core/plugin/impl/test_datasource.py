@@ -311,8 +311,12 @@ class TestPluginDatasourceManager:
         assert installed_providers[0].declaration.identity.icon == expected_icon_url
 
     def test_single_transformer_tolerates_missing_data_and_declaration(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        resolver = mocker.patch("core.plugin.impl.datasource.resolve_dify_schema_refs")
+        def unexpected_schema_resolution(schema: SchemaType) -> SchemaType:
+            """Fail if an incomplete declaration reaches the injected resolver."""
+            del schema
+            raise AssertionError("incomplete provider declarations should not reach schema resolution")
+
+        manager = PluginDatasourceManager(schema_ref_resolver=unexpected_schema_resolution)
         remote = _datasource_provider("provider")
         seen: list[PluginDaemonRawResponse] = []
 
@@ -333,7 +337,6 @@ class TestPluginDatasourceManager:
         assert seen[0].data is None
         assert seen[1].data == {}
         assert seen[2].data == {"declaration": {"datasources": [{"identity": {"provider": "provider"}}]}}
-        resolver.assert_not_called()
 
     def test_get_website_crawl_streaming(self, mocker: MockerFixture) -> None:
         manager = PluginDatasourceManager()
