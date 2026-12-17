@@ -149,7 +149,7 @@ export function AllowlistField({
       <Button
         type="button"
         variant="secondary"
-        size="small"
+        size="sm"
         className="shrink-0 self-start"
         disabled={entries.length >= IP_POLICY_CIDR_MAX_COUNT}
         onClick={() => onEntriesChange([...entries, createAllowlistRow()])}
@@ -174,7 +174,7 @@ export function AllowlistField({
             <Button
               type="button"
               variant={currentIp ? 'ghost-accent' : 'ghost'}
-              size="small"
+              size="sm"
               aria-labelledby={currentIpActionLabelId}
               loading={isRetryingCurrentIp}
               disabled={currentIpActionDisabled}

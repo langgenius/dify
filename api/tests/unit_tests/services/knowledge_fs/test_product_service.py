@@ -187,6 +187,9 @@ class UnexpectedCapabilityIssuer:
         ),
     ],
 )
+# spec: knowledge-space-settings/visibility-is-narrowed-to-the-owner-and-widened-again
+# spec: knowledge-spaces/a-private-knowledge-base-is-hidden-from-other-members
+# spec: knowledge-spaces/earlier-selection-under-only-me
 def test_only_me_rejects_retained_member_grants(
     sqlite_session_factory: sessionmaker[Session],
     visibility: KnowledgeFSControlSpaceVisibility,
@@ -462,6 +465,7 @@ def test_list_filters_locally_then_fetches_one_explicit_authorized_batch(sqlite_
     [(KnowledgeFSControlSpace, KnowledgeFSControlSpacePermission, AppKnowledgeFSSpaceJoin)],
     indirect=True,
 )
+# spec: knowledge-spaces/listing-after-deletion-was-confirmed
 def test_list_excludes_deleting_and_deleted_spaces_before_authorization(sqlite_session: Session) -> None:
     active = _space(
         visibility=KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS,
@@ -540,6 +544,7 @@ def test_list_restricted_to_ids_returns_only_those_the_member_can_see(sqlite_ses
     [(KnowledgeFSControlSpace, KnowledgeFSControlSpacePermission, AppKnowledgeFSSpaceJoin)],
     indirect=True,
 )
+# spec: knowledge-spaces/non-member-probes-a-knowledge-base-by-id
 def test_detail_conceals_unauthorized_space_without_remote_io(sqlite_session: Session) -> None:
     hidden = _space(
         visibility=KnowledgeFSControlSpaceVisibility.ONLY_ME,
@@ -570,6 +575,8 @@ def test_detail_conceals_unauthorized_space_without_remote_io(sqlite_session: Se
     [(KnowledgeFSControlSpace, KnowledgeFSControlSpacePermission, AppKnowledgeFSSpaceJoin)],
     indirect=True,
 )
+# spec: knowledge-spaces/member-without-a-role-in-a-team-visible-knowledge-base
+# spec: knowledge-spaces/viewer-attempts-a-write
 def test_visible_read_only_space_rejects_document_writes_as_forbidden(sqlite_session: Session) -> None:
     visible = _space(
         visibility=KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS,
@@ -601,6 +608,7 @@ def test_visible_read_only_space_rejects_document_writes_as_forbidden(sqlite_ses
     [(KnowledgeFSControlSpace, KnowledgeFSControlSpacePermission, AppKnowledgeFSSpaceJoin)],
     indirect=True,
 )
+# spec: knowledge-spaces/inaccessible-knowledge-bases-do-not-shorten-a-page
 def test_list_applies_rbac_before_pagination(sqlite_session: Session) -> None:
     spaces = [
         _space(
@@ -869,6 +877,7 @@ def test_search_fetches_large_bounded_candidate_sets_in_batches(sqlite_session: 
     [(KnowledgeFSControlSpace, KnowledgeFSControlSpacePermission, AppKnowledgeFSSpaceJoin)],
     indirect=True,
 )
+# spec: knowledge-spaces/search-across-too-many-knowledge-bases
 def test_search_rejects_candidate_sets_above_the_remote_io_bound(
     sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

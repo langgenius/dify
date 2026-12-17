@@ -58,6 +58,7 @@ from models.provider import Provider, ProviderCredential, TenantDefaultModel
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
+from repositories.agent.agent_difyctl_pat_repository import AgentDifyctlPatRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.site_command_repository import AppSiteCommandRepository
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
@@ -109,6 +110,7 @@ from services.account.oauth_adapters import (
     RedisOAuthAccountClaimLock,
     WorkspaceProvisioningOAuthGateway,
 )
+from services.agent.difyctl_pat_service import AgentDifyctlPatService
 from services.api_based_extension_adapters import APIBasedExtensionPingProbe, WorkspaceTokenCipher
 from services.api_based_extension_application_service import APIBasedExtensionApplicationService
 from services.app.api_key_service import AppApiKeyService
@@ -489,6 +491,10 @@ def test_build_application_services_preserves_composed_boundaries(
     assert isinstance(transfers, AppTransferGateway)
     assert services.recommended_app_packages._exporter is transfers._agent_packages
     assert services.agent_invite_options._store is transfers._agent_packages._store
+    assert isinstance(services.agent_difyctl_pat, AgentDifyctlPatService)
+    assert isinstance(services.agent_difyctl_pat._store, AgentDifyctlPatRepository)
+    assert services.agent_difyctl_pat._store._sessions is sqlite_session_factory
+    assert services.agent_difyctl_pat._personal_access_tokens is services.personal_access_tokens
 
     assert services.rbac.resources._apps is services.apps.console._apps
     assert services.rbac.queries._apps is services.rbac.resources._apps

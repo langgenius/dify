@@ -23,15 +23,15 @@ import { PluginInstallPermissionProvider } from '@/app/components/plugins/instal
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
-import Action from '@/app/components/workflow/block-selector/marketplace-plugin/action'
-import { useFeaturedToolsCollapsed } from '@/app/components/workflow/block-selector/storage'
+import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useGetLanguage } from '@/context/i18n'
 import Link from '@/next/link'
 import { formatNumber } from '@/utils/format'
-import { PluginCategoryEnum } from '../../plugins/types'
 import BlockIcon from '../block-icon'
 import { BlockEnum } from '../types'
+import Action from './marketplace-plugin/action'
 import { BlockSelectorPreviewCardContent } from './preview-card'
+import { useFeaturedToolsCollapsed } from './storage'
 import Tools from './tools'
 import { ToolType, ViewType } from './types'
 
@@ -192,7 +192,7 @@ const FeaturedTools = ({
         {!isLoading && totalVisible > 0 && canToggleVisibility && (
           <Button
             variant="ghost"
-            size="medium"
+            size="md"
             className="group mt-1 w-full justify-start ps-3 pe-2 text-start text-text-tertiary hover:text-text-secondary focus-visible:-outline-offset-2"
             onClick={() => {
               setVisibleCount((count) => {
@@ -328,7 +328,7 @@ function FeaturedToolUninstalledItem({
           {canInstallPlugin && (
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               className="text-components-button-secondary-accent-text"
               onClick={() => {
                 setActionOpen(false)

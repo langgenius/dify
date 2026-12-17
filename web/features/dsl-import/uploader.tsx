@@ -6,14 +6,9 @@ import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useId, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/notifications'
 import { formatFileSize } from '@/utils/format'
-
-const importFormats = {
-  app: { accept: '.yaml,.yml,.ifpkg', displayName: 'DSL' },
-  dsl: { accept: '.yaml,.yml', displayName: 'YAML' },
-  pipeline: { accept: '.pipeline', displayName: 'PIPELINE' },
-} as const
+import { importFormats } from './import-formats'
+import { useImportRejectionToast } from './use-import-rejection-toast'
 
 type Props = {
   file: File | undefined
@@ -34,6 +29,7 @@ export function Uploader({
 }: Props) {
   const { t } = useTranslation(['app', 'common', 'datasetCreation'])
   const { accept, displayName: formatName } = importFormats[importType]
+  const reportRejections = useImportRejectionToast(accept)
   const isPackage = importType === 'app' && file?.name.toLowerCase().endsWith('.ifpkg')
   const displayName = isPackage ? t(($) => $.appPackage, { ns: 'app' }) : formatName
   const fileIconClassName = isPackage
@@ -93,19 +89,7 @@ export function Uploader({
       }}
       onFilesReject={(rejections) => {
         pendingFocusRef.current = null
-        if (rejections.some(({ reason }) => reason === 'count')) {
-          toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
-          return
-        }
-        toast.error(
-          t(($) => $['dslUploader.invalidFileType'], {
-            ns: 'app',
-            types: accept
-              .split(',')
-              .map((extension) => extension.trim())
-              .join(', '),
-          }),
-        )
+        reportRejections(rejections)
       }}
       className={cn('group/drop mt-6', className)}
     >
@@ -126,7 +110,7 @@ export function Uploader({
                   render={
                     <Button
                       variant="ghost-accent"
-                      size="small"
+                      size="sm"
                       className="ms-1 h-6 px-1 text-sm font-normal hover:bg-transparent hover:not-data-disabled:underline"
                     />
                   }
@@ -170,7 +154,9 @@ export function Uploader({
               className="font-inter flex flex-wrap items-center gap-1 self-stretch text-2xs leading-3 font-medium text-text-tertiary uppercase"
             >
               <span>{displayName}</span>
-              <span className="text-text-quaternary">·</span>
+              <span aria-hidden="true" className="text-text-quaternary">
+                ·
+              </span>
               <span>{formatFileSize(file.size)}</span>
             </div>
           </div>

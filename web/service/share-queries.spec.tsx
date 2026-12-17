@@ -4,7 +4,7 @@ import type { AppConversationData, ConversationItem } from '@/models/share'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import { ACCESS_TOKEN_LOCAL_STORAGE_NAME } from '@/config'
-import { httpErrorFromResponse } from '@/service/http-error'
+import { httpErrorFromResponse } from './http-error'
 import {
   AppSourceType,
   fetchChatList,

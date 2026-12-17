@@ -5,13 +5,14 @@ import type {
 import type { ReactNode } from 'react'
 import type { AppData, AppMeta } from '@/models/share'
 import type { WebAppAddress } from '@/service/webapp-address'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, skipToken } from '@tanstack/react-query'
 import { render as renderView, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SignIn from '@/app/components/share/sign-in'
 import { useWebAppEntry } from '@/app/components/share/webapp-entry'
 import { useWebAppStore } from '@/context/web-app-context'
 import { expireWebAppAccountSession, getWebAppLoginMode, webAppLogout } from '@/service/webapp-auth'
+import { seedSystemFeatures } from '@/test/console/query-data'
 import AuthenticatedLayout from '../authenticated-layout'
 
 type QueryState<TData> = {
@@ -114,6 +115,7 @@ const webAppQueryStates: Record<string, QueryState<unknown>> = {
   appMeta: appMetaQueryState,
   appParams: appParamsQueryState,
   accountStatus: accountStatusQueryState,
+  permission: userCanAccessAppQueryState,
 }
 
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
@@ -128,9 +130,27 @@ vi.mock('@/service/share-queries', () => ({
   webAppMetaQueryOptions: () => ({ queryKey: ['appMeta'] }),
 }))
 
-vi.mock('@/service/access-control/use-app-access-control', () => ({
-  useGetUserCanAccessApp: () => userCanAccessAppQueryState,
-}))
+const permissionQueryOptions = vi.hoisted(() => vi.fn())
+
+vi.mock('@/service/webapp', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/webapp')>()
+  return {
+    ...actual,
+    webAppQuery: {
+      ...actual.webAppQuery,
+      webapp: {
+        permission: {
+          get: {
+            queryOptions: (options: unknown) => {
+              permissionQueryOptions(options)
+              return { queryKey: ['permission'] }
+            },
+          },
+        },
+      },
+    },
+  }
+})
 
 vi.mock('@/service/webapp-auth', () => ({
   webAppLogout: vi.fn(),
@@ -210,6 +230,7 @@ const renderLayout = () => render(layout)
 describe('AuthenticatedLayout', () => {
   beforeEach(() => {
     queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+    seedSystemFeatures(queryClient, { webapp_auth: { enabled: true } })
     vi.mocked(getWebAppLoginMode).mockReturnValue('console')
     resetQueryStates()
     useWebAppStore.setState({ shareCode: 'share-code' })
@@ -360,6 +381,28 @@ describe('AuthenticatedLayout', () => {
       expect(screen.getByRole('button', { name: 'Run App' })).toBeDisabled()
     },
   )
+
+  it('should check access for the App in the current address and session', () => {
+    renderLayout()
+
+    expect(permissionQueryOptions).toHaveBeenLastCalledWith({
+      input: { query: { appId: 'app-id' } },
+      context: { address: webAppAddress, authSession: 0 },
+    })
+  })
+
+  it('should let the user in without an access check when Web App auth is disabled', () => {
+    seedSystemFeatures(queryClient, { webapp_auth: { enabled: false } })
+    userCanAccessAppQueryState.data = undefined
+    userCanAccessAppQueryState.isLoading = true
+
+    renderLayout()
+
+    expect(permissionQueryOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ input: skipToken }),
+    )
+    expect(screen.getByRole('button', { name: 'Run App' })).toBeEnabled()
+  })
 
   it('should expose the unauthorized logout action as a button', async () => {
     const user = userEvent.setup()

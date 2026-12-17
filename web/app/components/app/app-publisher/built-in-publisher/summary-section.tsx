@@ -178,7 +178,7 @@ export function PublisherSummarySection({
             {isChatApp && (
               <Button
                 variant="secondary"
-                size="small"
+                size="sm"
                 className="h-6 shrink-0 gap-1"
                 onClick={handleRestore}
                 disabled={published}

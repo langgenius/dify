@@ -33,7 +33,6 @@ export type AccessControlAccount = {
   name: string
   email: string
   avatar: string
-  avatarUrl: string
 }
 
 export type SubjectGroup = {
@@ -103,73 +102,3 @@ export type RoleListResponse = {
 }
 
 export type AccessPolicyResourceType = 'app' | 'dataset' | 'agent'
-
-type AccessPolicyCategory = 'global_system_default' | 'global_custom'
-
-export type AccessPolicy = {
-  id: string
-  tenant_id: string
-  resource_type: AccessPolicyResourceType
-  policy_key: string
-  name: string
-  description: string
-  permission_keys: PermissionKey[]
-  is_builtin: boolean
-  category: AccessPolicyCategory
-  created_at: string
-  updated_at: string
-}
-
-type Bindings = {
-  roles: Array<{
-    role_id: string
-    role_name: string
-    binding_id: string
-    is_locked: boolean
-    role_tag: 'owner' | 'admin' | '' // Identifies built-in workspace roles with special handling
-  }>
-  accounts: Array<{
-    account_id: string
-    account_name: string
-    binding_id: string
-    is_locked: boolean
-    avatar?: string
-  }>
-}
-
-export type AccessPolicyWithBindings = {
-  policy: AccessPolicy
-} & Bindings
-
-export type GetAppAccessPolicyByAppIdResponse = {
-  app_id: string
-  items: AccessPolicyWithBindings[]
-}
-
-export type GetDatasetAccessPolicyByDatasetIdResponse = {
-  dataset_id: string
-  items: AccessPolicyWithBindings[]
-}
-
-type Account = {
-  account_id: string
-  account_name: string
-  email?: string
-  avatar?: string
-}
-
-export type ResourceUserAccessSetting = {
-  account: Account
-  roles: Omit<Role, 'tenant_id' | 'description'>[]
-  access_policies: Omit<AccessPolicy, 'created_at' | 'updated_at'>[]
-}
-
-export type ResourceUserAccessSettingsResponse = {
-  data: ResourceUserAccessSetting[]
-  pagination: Pagination
-}
-
-export type RemoveResourceAccessPolicyMemberBindingsRequest = {
-  accessPolicyId: string
-  accountIds: string[]
-}

@@ -32,6 +32,10 @@ const ValidationContext = createContext({
   warningNodes: [downstreamWarning],
 })
 
+// Constant values keep the Context `value` prop stable across re-renders.
+const withValidationErrors = { hasValidationErrors: true, warningNodes: [downstreamWarning] }
+const withoutValidationErrors = { hasValidationErrors: false, warningNodes: [] }
+
 // Graph validation and trigger discovery own separate suites; the menu and keyboard integration stay real.
 // boundary: injects graph validation results while leaving the run menu and keyboard handling real.
 vi.mock('../../hooks/use-checklist', () => ({
@@ -66,12 +70,7 @@ async function setup(initialStoreState: WorkflowProviderOptions['initialStoreSta
   })
   const Wrapper = createWorkflowWrapper(stores)
   const view = (hasValidationErrors: boolean) => (
-    <ValidationContext
-      value={{
-        hasValidationErrors,
-        warningNodes: hasValidationErrors ? [downstreamWarning] : [],
-      }}
-    >
+    <ValidationContext value={hasValidationErrors ? withValidationErrors : withoutValidationErrors}>
       <Wrapper>
         <RunMode />
       </Wrapper>

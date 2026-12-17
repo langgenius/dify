@@ -21,6 +21,7 @@ type Props = {
   name: string
   tooltip?: string
   quota: BillingQuota
+  unlimitedText?: string
   unit?: string
   // Props for the 50MB threshold display logic
   storageMode?: boolean
@@ -36,6 +37,7 @@ export function UsageInfo({
   name,
   tooltip,
   quota,
+  unlimitedText,
   unit = '',
   storageMode = false,
   storageThreshold = 50,
@@ -46,10 +48,11 @@ export function UsageInfo({
   const { t } = useTranslation(['billing'])
   const { usage, limit, resetInDays } = quota
 
-  const isBelowThreshold = !usageUnknown && storageMode && usage < storageThreshold
-  const isSandboxFull = !usageUnknown && storageMode && isSandboxPlan && usage >= storageThreshold
-  const storageHelp = !usageUnknown && storageMode ? storageTooltip : undefined
   const isUnlimited = limit === 'unlimited'
+  const isStorageThresholdShown = !usageUnknown && !isUnlimited && storageMode
+  const isBelowThreshold = isStorageThresholdShown && usage < storageThreshold
+  const isSandboxFull = isStorageThresholdShown && isSandboxPlan && usage >= storageThreshold
+  const storageHelp = isStorageThresholdShown ? storageTooltip : undefined
 
   const shownUsage = isSandboxFull ? storageThreshold : usage
   const shownTotal = isUnlimited
@@ -84,6 +87,8 @@ export function UsageInfo({
       <UsageCardValue>
         {usageUnknown ? (
           <span>--</span>
+        ) : isUnlimited ? (
+          <span>{unlimitedText ?? shownTotal}</span>
         ) : (
           <div className="flex items-center gap-1">
             <span>{isBelowThreshold ? `< ${storageThreshold}` : shownUsage}</span>

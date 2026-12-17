@@ -14,6 +14,8 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore, useViewport } from 'reactflow'
+import { isFinished, isPlaying } from '@/app/components/base/timeline/timeline'
+import { useTimeline, useTimelineWrite } from '@/app/components/base/timeline/use-timeline'
 import { CollaboratorCursor } from '@/app/components/workflow/collaboration/components/collaborator-cursor'
 import { NodeEditorAvatars } from '@/app/components/workflow/collaboration/components/node-editors'
 import {
@@ -47,9 +49,7 @@ import {
   typingMessageAt,
   visibleMessagesAt,
 } from '../playback-script'
-import { isFinished, isPlaying } from '../timeline'
 import { useMessageContent } from '../use-message-content'
-import { useTimeline, useTimelineWrite } from '../use-timeline'
 
 type Point = { x: number; y: number }
 type Box = { left: number; top: number; height: number }

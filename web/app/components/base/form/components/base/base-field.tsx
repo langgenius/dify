@@ -11,6 +11,7 @@ import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -411,6 +412,7 @@ const BaseField = ({
                     }
                   </SelectValue>
                 )}
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent
                 className={cn('bg-components-panel-bg-blur', !isDynamicSelect && 'max-h-80')}

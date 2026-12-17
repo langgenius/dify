@@ -332,6 +332,11 @@ def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) ->
     }
     assert "Bearer" not in inner_payload["components"]["securitySchemes"]
     assert "/enterprise/apps/{app_id}/dsl" in inner_payload["paths"]
+    binding = inner_payload["paths"]["/knowledge-fs/tidb-binding"]["post"]
+    assert any(
+        param["name"] == "X-Knowledge-FS-Signature" and param["in"] == "header" and param["required"]
+        for param in binding["parameters"]
+    )
 
 
 def test_console_only_export_matches_the_full_export() -> None:

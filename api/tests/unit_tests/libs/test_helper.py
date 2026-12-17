@@ -102,7 +102,7 @@ def test_extract_remote_ip_preserves_trusted_rate_limit_buckets(
     limiter = create_autospec(RateLimiter, instance=True, spec_set=True)
     limiter.is_rate_limited.side_effect = lambda key: key in used_keys
     limiter.increment_rate_limit.side_effect = used_keys.add
-    monkeypatch.setattr(rate_limit_module, "_build_limiter", lambda _spec: limiter)
+    monkeypatch.setattr(rate_limit_module, "build_limiter", lambda _spec: limiter)
 
     @app.get("/")
     @rate_limit_module.rate_limit(
@@ -580,3 +580,18 @@ def test_token_manager_roundtrip_validates_email_change_phase_as_string(monkeypa
 
     with pytest.raises(ValidationError):
         TokenManager.get_token_data("token-456", "change_email")
+
+
+def test_compact_generate_response_sets_sse_no_buffering_headers() -> None:
+    from flask import Flask
+
+    from libs.helper import compact_generate_response
+
+    app = Flask(__name__)
+    with app.test_request_context("/v1/workflows/run"):
+        response = compact_generate_response(iter(['data: {"event": "workflow_started"}\n\n']))
+        assert response.status_code == 200
+        assert response.mimetype == "text/event-stream"
+        assert response.headers["Cache-Control"] == "no-cache"
+        assert response.headers["X-Accel-Buffering"] == "no"
+        assert response.get_data(as_text=True) == 'data: {"event": "workflow_started"}\n\n'

@@ -1,5 +1,5 @@
 import { consoleClient } from '@/service/console'
-import { AppSourceType, textToAudioStream } from '../share'
+import { AppSourceType, textToAudioStream } from '@/service/share'
 
 vi.mock('@/service/console', () => ({
   consoleClient: {

@@ -104,6 +104,7 @@ function Conversation({
   const actions = (
     <>
       <button
+        type="button"
         onClick={() => {
           if (appSourceType !== AppSourceType.tryApp) {
             inputsRef.current = defaultInputs
@@ -115,6 +116,7 @@ function Conversation({
         Reset chat
       </button>
       <button
+        type="button"
         onClick={() =>
           onSubmit(JSON.parse(JSON.stringify({ inputs: getProcessedInputs(inputs, forms) })))
         }

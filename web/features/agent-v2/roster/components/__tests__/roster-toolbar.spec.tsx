@@ -7,31 +7,21 @@ import { seedTags } from '@/test/console/tags'
 import { renderWithNuqs } from '@/test/nuqs-testing'
 import { RosterToolbar } from '../roster-toolbar'
 
-const permissions = vi.hoisted(() => ({ canCreate: true, canImport: true }))
+const permissions = vi.hoisted(() => ({ canCreate: true }))
 
 vi.mock('@/features/agent-v2/permissions', () => ({
   useCanCreateAgents: () => permissions.canCreate,
-  useCanImportAgents: () => permissions.canImport,
-}))
-
-vi.mock('@/features/app-creation/dsl-dialog', () => ({
-  default: ({ show, onSuccess }: { show: boolean; onSuccess?: () => void }) =>
-    show ? (
-      <div role="dialog" aria-label="agentRoster.roster.importDSL">
-        <button onClick={onSuccess}>Complete agent import</button>
-      </div>
-    ) : null,
 }))
 
 // The real template picker, plus a way to finish a creation without running the import flow.
-vi.mock('@/app/components/app/create-app-dialog', async (importOriginal) => {
+vi.mock('@/features/app-creation/template-dialog', async (importOriginal) => {
   const { default: CreateAppTemplateDialog } =
-    await importOriginal<typeof import('@/app/components/app/create-app-dialog')>()
+    await importOriginal<typeof import('@/features/app-creation/template-dialog')>()
   return {
     default: (props: Parameters<typeof CreateAppTemplateDialog>[0]) => (
       <>
         <CreateAppTemplateDialog {...props} />
-        {props.show && <button onClick={props.onCreated}>Finish template creation</button>}
+        {props.open && <button onClick={props.onCreated}>Finish template creation</button>}
       </>
     ),
   }
@@ -44,10 +34,12 @@ vi.mock('@/next/navigation', () => ({
 }))
 
 const renderToolbar = ({
+  canImport = true,
   deploymentEdition = 'CLOUD',
   publicationCounts = { drafts: 2, published: 1 },
   searchParams = '',
 }: {
+  canImport?: boolean
   deploymentEdition?: GetSystemFeaturesResponse['deployment_edition']
   publicationCounts?: { drafts: number; published: number }
   searchParams?: string
@@ -56,6 +48,7 @@ const renderToolbar = ({
     systemFeatures: { deployment_edition: deploymentEdition },
   })
   seedTags(queryClient, [])
+  const onImportDSL = vi.fn()
 
   const result = renderWithNuqs(
     <ConsoleQueryProvider>
@@ -64,18 +57,18 @@ const renderToolbar = ({
         tagIds={[]}
         onTagIdsChange={vi.fn()}
         onOpenTagManagement={vi.fn()}
+        onImportDSL={canImport ? onImportDSL : undefined}
       />
     </ConsoleQueryProvider>,
     { searchParams },
   )
 
-  return { ...result, queryClient }
+  return { ...result, queryClient, onImportDSL }
 }
 
 describe('RosterToolbar', () => {
   beforeEach(() => {
     permissions.canCreate = true
-    permissions.canImport = true
   })
 
   it.each([
@@ -83,8 +76,8 @@ describe('RosterToolbar', () => {
     { canCreate: true, canImport: true },
   ])('keeps SaaS creation actions permission-gated: %o', async (grants) => {
     const user = userEvent.setup()
-    Object.assign(permissions, grants)
-    renderToolbar()
+    permissions.canCreate = grants.canCreate
+    renderToolbar({ canImport: grants.canImport })
 
     await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
 
@@ -155,8 +148,7 @@ describe('RosterToolbar', () => {
 
   it('hides the create menu when neither action is permitted', () => {
     permissions.canCreate = false
-    permissions.canImport = false
-    renderToolbar()
+    renderToolbar({ canImport: false })
 
     expect(
       screen.queryByRole('button', { name: 'common.operation.create' }),
@@ -165,21 +157,16 @@ describe('RosterToolbar', () => {
 
   it('opens the shared create menu for blank Agent creation and App import', async () => {
     const user = userEvent.setup()
-    renderToolbar()
+    const { onImportDSL } = renderToolbar()
 
     await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
 
     expect(screen.getByRole('menuitem', { name: 'app.newApp.startFromBlank' })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: /app\.importApp/ })).toBeInTheDocument()
+    expect(onImportDSL).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('menuitem', { name: /app\.importApp/ }))
 
-    expect(
-      await screen.findByRole('dialog', { name: 'agentRoster.roster.importDSL' }),
-    ).toBeInTheDocument()
-
-    // The import's own policy refreshes the roster; the dialog closes on completion.
-    await user.click(screen.getByRole('button', { name: 'Complete agent import' }))
+    expect(onImportDSL).toHaveBeenCalledTimes(1)
   })
 
   it('enables roster filters and emits the selected filter', async () => {

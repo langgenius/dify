@@ -23,11 +23,13 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation } from '@tanstack/react-query'
@@ -319,7 +321,10 @@ export function FileScanProviderDialog({
                   }}
                 >
                   <SelectLabel>{t(($) => $['dialog.regionLabel'])}</SelectLabel>
-                  <SelectTrigger>{t(($) => $[`dialog.region.${region}`])}</SelectTrigger>
+                  <SelectTrigger>
+                    <SelectValue>{t(($) => $[`dialog.region.${region}`])}</SelectValue>
+                    <SelectIcon />
+                  </SelectTrigger>
                   <SelectContent>
                     {SCANII_REGIONS.map((option) => (
                       <SelectItem key={option} value={option}>

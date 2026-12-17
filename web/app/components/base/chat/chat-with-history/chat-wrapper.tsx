@@ -1,15 +1,15 @@
-import type { FileEntity } from '../../file-uploader/types'
-import type { SpeechToTextTarget } from '../../voice-input/types'
 import type { ChatConfig, ChatItem, ChatItemInTree, OnSend } from '../types'
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
+import type { SpeechToTextTarget } from '@/app/components/base/voice-input/types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackWebAppEvent } from '@/app/components/base/amplitude/web-app-event'
 import AnswerIcon from '@/app/components/base/answer-icon'
 import AppIcon from '@/app/components/base/app-icon'
-import InputsForm from '@/app/components/base/chat/chat-with-history/inputs-form'
 import SuggestedQuestions from '@/app/components/base/chat/chat/answer/suggested-questions'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { Markdown } from '@/app/components/base/markdown'
@@ -38,9 +38,12 @@ import { useChat } from '../chat/hooks'
 import { getChatRunConnectionFields, useChatHumanInputSubmission } from '../submission'
 import { getLastAnswer, isValidGeneratedAnswer } from '../utils'
 import { useChatWithHistoryContext } from './context'
+import { chatHistoryQueryOptions } from './hooks'
+import InputsForm from './inputs-form'
 
 const ChatWrapper = () => {
   const { t } = useTranslation(['share'])
+  const queryClient = useQueryClient()
   const entry = useWebAppEntry()
   const webAppConnections = useOptionalWebAppConnections()
   const installedConnections = useOptionalInstalledAppConnections()
@@ -86,6 +89,9 @@ const ChatWrapper = () => {
 
   // Semantic variable for better code readability
   const isHistoryConversation = !!currentConversationId
+  const inputs = isHistoryConversation
+    ? (currentConversationInputs ?? undefined)
+    : newConversationInputs
 
   const appConfig = useMemo(() => {
     const config = appParams || {}
@@ -105,14 +111,15 @@ const ChatWrapper = () => {
     handleSend,
     handleStop,
     handleSwitchSibling,
-    syncChatTree,
+    handleResume,
+    isFollowingHistory,
     prepareHumanInputSubmission,
     isResponding: respondingState,
     suggestedQuestions,
   } = useChat(
     appConfig,
     {
-      inputs: (currentConversationId ? currentConversationInputs : newConversationInputs) as any,
+      inputs: inputs ?? {},
       inputsForm: inputsForms,
     },
     appPrevChatTree,
@@ -185,8 +192,36 @@ const ChatWrapper = () => {
     setIsResponding(respondingState)
   }, [respondingState, setIsResponding])
 
+  const answerCallbacks = useMemo(
+    () => ({
+      onGetSuggestedQuestions: (responseItemId: string) =>
+        fetchSuggestedQuestions(responseItemId, appSourceType, appId),
+      onConversationComplete: isHistoryConversation ? undefined : handleNewConversationCompleted,
+      onAnswerComplete: async (id: string, tree: ChatItemInTree[]) => {
+        const conversationId = currentConversationId || id
+        if (!conversationId) return
+        const { queryKey } = chatHistoryQueryOptions(
+          { conversationId, appSourceType, appId },
+          !!isNewAgent,
+        )
+        await queryClient.cancelQueries({ queryKey, exact: true })
+        queryClient.setQueryData(queryKey, { tree, inputs })
+      },
+      isPublicAPI: appSourceType === AppSourceType.webApp,
+    }),
+    [
+      appSourceType,
+      appId,
+      currentConversationId,
+      isHistoryConversation,
+      handleNewConversationCompleted,
+      isNewAgent,
+      queryClient,
+      inputs,
+    ],
+  )
+
   // Resume once when history arrives, including histories loaded after the initial render.
-  const syncedPrevChatTreeRef = useRef(appPrevChatTree)
   const resumedWorkflowRef = useRef<string | undefined>(undefined)
   useEffect(() => {
     return () => {
@@ -194,57 +229,18 @@ const ChatWrapper = () => {
     }
   }, [])
   useEffect(() => {
-    if (!appPrevChatTree || appPrevChatTree.length === 0) return
-
-    // Find the last answer item with workflow_run_id that needs resumption (DFS - find deepest first)
-    let lastPausedNode: ChatItemInTree | undefined
-    const findLastPausedWorkflow = (nodes: ChatItemInTree[]) => {
-      nodes.forEach((node) => {
-        // Track the last node with humanInputFormDataList
-        if (
-          node.isAnswer &&
-          node.workflow_run_id &&
-          node.humanInputFormDataList &&
-          node.humanInputFormDataList.length > 0
-        )
-          lastPausedNode = node
-
-        // A paused descendant supersedes its ancestor.
-        if (node.children && node.children.length > 0) findLastPausedWorkflow(node.children)
-      })
-    }
-
-    findLastPausedWorkflow(appPrevChatTree)
-
-    // Only resume the last paused workflow
-    if (lastPausedNode) {
-      const key = JSON.stringify([
-        currentConversationId,
-        lastPausedNode.id,
-        lastPausedNode.workflow_run_id,
-      ])
-      if (resumedWorkflowRef.current === key) return
-      if (syncedPrevChatTreeRef.current !== appPrevChatTree) {
-        if (!syncChatTree(appPrevChatTree)) return
-        syncedPrevChatTreeRef.current = appPrevChatTree
-      }
-      resumedWorkflowRef.current = key
-      handleSwitchSibling(lastPausedNode.id, {
-        onGetSuggestedQuestions: (responseItemId) =>
-          fetchSuggestedQuestions(responseItemId, appSourceType, appId),
-        onConversationComplete: currentConversationId ? undefined : handleNewConversationCompleted,
-        isPublicAPI: appSourceType === AppSourceType.webApp,
-      })
-    }
-  }, [
-    appPrevChatTree,
-    currentConversationId,
-    handleSwitchSibling,
-    syncChatTree,
-    appSourceType,
-    appId,
-    handleNewConversationCompleted,
-  ])
+    if (!isFollowingHistory) return
+    const paused = chatList
+      .filter(
+        (item) => item.isAnswer && item.workflow_run_id && item.humanInputFormDataList?.length,
+      )
+      .at(-1)
+    if (!paused?.workflow_run_id) return
+    const key = JSON.stringify([currentConversationId, paused.id, paused.workflow_run_id])
+    if (resumedWorkflowRef.current === key) return
+    resumedWorkflowRef.current = key
+    void handleResume(paused.id, paused.workflow_run_id, answerCallbacks)
+  }, [isFollowingHistory, chatList, currentConversationId, handleResume, answerCallbacks])
 
   const [hasSent, setHasSent] = useState(false)
   const [prevConversationId, setPrevConversationId] = useState(currentConversationId)
@@ -265,20 +261,17 @@ const ChatWrapper = () => {
       const data: any = {
         query: message,
         files,
-        inputs: currentConversationId ? currentConversationInputs : newConversationInputs,
+        inputs,
         conversation_id: currentConversationId,
         parent_message_id: (isRegenerate ? parentAnswer?.id : getLastAnswer(chatList)?.id) || null,
         ...connectionFields,
       }
 
       const accepted = handleSend(chatMessagesSender(appSourceType, appId || ''), data, {
+        ...answerCallbacks,
         onGetConversationMessages: isNewAgent
           ? (conversationId) => fetchChatList(conversationId, appSourceType, appId)
           : undefined,
-        onGetSuggestedQuestions: (responseItemId) =>
-          fetchSuggestedQuestions(responseItemId, appSourceType, appId),
-        onConversationComplete: isHistoryConversation ? undefined : handleNewConversationCompleted,
-        isPublicAPI: appSourceType === AppSourceType.webApp,
       })
       const appMode = isNewAgent ? 'agent-v2' : appData?.mode
       if (appSourceType === AppSourceType.webApp && appMode)
@@ -289,14 +282,12 @@ const ChatWrapper = () => {
       connections,
       connectionSetupComplete,
       currentConversationId,
-      currentConversationInputs,
-      newConversationInputs,
+      inputs,
       chatList,
       handleSend,
       appSourceType,
       appId,
-      isHistoryConversation,
-      handleNewConversationCompleted,
+      answerCallbacks,
       isNewAgent,
       appData?.mode,
     ],
@@ -320,20 +311,9 @@ const ChatWrapper = () => {
 
   const doSwitchSibling = useCallback(
     (siblingMessageId: string) => {
-      handleSwitchSibling(siblingMessageId, {
-        onGetSuggestedQuestions: (responseItemId) =>
-          fetchSuggestedQuestions(responseItemId, appSourceType, appId),
-        onConversationComplete: currentConversationId ? undefined : handleNewConversationCompleted,
-        isPublicAPI: appSourceType === AppSourceType.webApp,
-      })
+      handleSwitchSibling(siblingMessageId, answerCallbacks)
     },
-    [
-      handleSwitchSibling,
-      currentConversationId,
-      handleNewConversationCompleted,
-      appSourceType,
-      appId,
-    ],
+    [handleSwitchSibling, answerCallbacks],
   )
 
   const messageList = useMemo(() => {
@@ -565,7 +545,7 @@ const ChatWrapper = () => {
             : `mx-auto w-full max-w-[768px] ${isBelowSm ? 'px-2' : 'px-4'}`
         }
         onSend={doSend}
-        inputs={currentConversationId ? (currentConversationInputs as any) : newConversationInputs}
+        inputs={inputs}
         inputsForm={inputsForms}
         onRegenerate={doRegenerate}
         onStopResponding={handleStop}

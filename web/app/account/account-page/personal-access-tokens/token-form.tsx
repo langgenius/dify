@@ -16,6 +16,7 @@ import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segm
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemText,
   SelectLabel,
@@ -259,6 +260,7 @@ export default function TokenForm({
                     <SelectLabel>{t(($) => $['personalAccessToken.expiration'])}</SelectLabel>
                     <SelectTrigger>
                       <SelectValue />
+                      <SelectIcon />
                     </SelectTrigger>
                     <SelectContent>
                       {options.map((option) => (

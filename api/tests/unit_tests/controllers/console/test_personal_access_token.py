@@ -12,6 +12,7 @@ from pydantic import JsonValue
 from sqlalchemy import delete
 from sqlalchemy.orm import Session, sessionmaker
 
+from controllers.common import bearer_rate_limit
 from controllers.console import bp
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER
@@ -20,7 +21,6 @@ from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import bind_account_loader, bind_account_only_loader, login_manager
 from extensions.ext_redis import RedisClientWrapper
-from libs import rate_limit
 from libs.passport import PassportService
 from libs.token import generate_csrf_token
 from models import App, AppMode
@@ -66,7 +66,9 @@ def client(
         ENABLE_OAUTH_BEARER=True,
         RBAC_ENABLED=rbac_enabled,
     )
-    monkeypatch.setattr(rate_limit, "LIMIT_BEARER_PER_TOKEN", replace(rate_limit.LIMIT_BEARER_PER_TOKEN, limit=0))
+    monkeypatch.setattr(
+        bearer_rate_limit, "LIMIT_BEARER_PER_TOKEN", replace(bearer_rate_limit.LIMIT_BEARER_PER_TOKEN, limit=0)
+    )
     account = make_account(account_id=str(uuid4()), tenant=None)
     with sqlite_session_factory.begin() as session:
         session.add(account)
@@ -1130,16 +1132,15 @@ def test_legacy_app_runner_resource_type_is_rejected(client: FlaskClient) -> Non
 
 
 @pytest.mark.parametrize(
-    ("resource_mode", "workspace_mode", "expected_status"),
-    [("none", "none", 400), ("all", "none", 201), ("none", "all", 201)],
+    ("resource_mode", "workspace_mode"),
+    [("none", "none"), ("all", "none"), ("none", "all")],
 )
 @pytest.mark.parametrize("edition", list(DeploymentEdition))
-def test_creation_requires_at_least_one_scope_domain(
+def test_creation_allows_dual_none_and_single_domain_scopes(
     client: FlaskClient,
     monkeypatch: pytest.MonkeyPatch,
     resource_mode: str,
     workspace_mode: str,
-    expected_status: int,
     edition: DeploymentEdition,
 ) -> None:
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=edition)
@@ -1154,29 +1155,34 @@ def test_creation_requires_at_least_one_scope_domain(
             "workspace_scope": {"mode": workspace_mode, "workspace_ids": []},
         },
     )
-    assert response.status_code == expected_status, response.get_json()
-    assert client.get(BASE).get_json()["total"] == (1 if expected_status == 201 else 0)
+    assert response.status_code == 201, response.get_json()
+    body = response.get_json()
+    assert body["resource_scope_mode"] == resource_mode
+    assert body["workspace_scope_mode"] == workspace_mode
+    assert client.get(BASE).get_json()["total"] == 1
 
 
 @pytest.mark.parametrize("edition", list(DeploymentEdition))
-def test_rejects_disabling_both_scopes_without_changing_the_token(
+def test_allows_disabling_both_scopes_on_update(
     client: FlaskClient, monkeypatch: pytest.MonkeyPatch, edition: DeploymentEdition
 ) -> None:
     token = client.post(BASE, json={"name": "unchanged"}).get_json()
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=edition)
     monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
-    original = client.get(f"{BASE}/{token['id']}").get_json()
     response = client.patch(
         f"{BASE}/{token['id']}",
         json={
-            "name": "must-not-save",
+            "name": "zero-business-scope",
             "version": token["version"],
             "resource_scope": {"mode": "none", "resources": []},
             "workspace_scope": {"mode": "none", "workspace_ids": []},
         },
     )
-    assert response.status_code == 400, response.get_json()
-    assert client.get(f"{BASE}/{token['id']}").get_json() == original
+    assert response.status_code == 200, response.get_json()
+    saved = client.get(f"{BASE}/{token['id']}").get_json()["token"]
+    assert saved["name"] == "zero-business-scope"
+    assert saved["resource_scope_mode"] == "none"
+    assert saved["workspace_scope_mode"] == "none"
 
 
 def test_rejected_scope_update_preserves_name_and_grants(client: FlaskClient) -> None:

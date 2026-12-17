@@ -145,13 +145,13 @@ export const shareConversationsQueryOptions = (
   })
 }
 
-export const shareChatListQueryOptions = (
+export const shareChatListQuery = (
   params: ShareChatListParams,
   options: ShareQueryOptions = {},
 ) => {
   const address = resolveWebAppAddress()
   const { enabled = true, refetchOnReconnect, refetchOnWindowFocus } = options
-  return queryOptions({
+  return {
     queryKey: shareQueryKeys.chatList(address, params),
     queryFn: async () => {
       try {
@@ -175,8 +175,13 @@ export const shareChatListQueryOptions = (
     // back to a conversation. This fixes issue where recent messages don't appear
     // until switching away and back again (GitHub issue #30378).
     staleTime: 0,
-  })
+  }
 }
+
+export const shareChatListQueryOptions = (
+  params: ShareChatListParams,
+  options?: ShareQueryOptions,
+) => queryOptions(shareChatListQuery(params, options))
 
 export const shareConversationNameQueryOptions = (
   params: ShareConversationNameParams,

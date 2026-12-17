@@ -1,7 +1,7 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
 
@@ -20,13 +20,13 @@ const statusDotVariants = cva('block shrink-0 border border-solid', {
         'border-components-badge-status-light-disabled-border-inner bg-components-badge-status-light-disabled-bg shadow-status-indicator-gray-shadow',
     },
     size: {
-      small: 'size-1.5 rounded-xs',
-      medium: 'size-2 rounded-[3px]',
+      sm: 'size-1.5 rounded-xs',
+      md: 'size-2 rounded-[3px]',
     },
   },
   defaultVariants: {
     status: 'success',
-    size: 'medium',
+    size: 'md',
   },
 })
 
@@ -35,20 +35,20 @@ const statusDotSkeletonVariants = cva(
   {
     variants: {
       size: {
-        small: 'size-1.5 rounded-xs',
-        medium: 'size-2 rounded-[3px]',
+        sm: 'size-1.5 rounded-xs',
+        md: 'size-2 rounded-[3px]',
       },
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
 
-type StatusDotVariants = VariantProps<typeof statusDotVariants>
+type StatusDotVariantProps = NonNullableVariantProps<typeof statusDotVariants>
 
-type StatusDotStatus = NonNullable<StatusDotVariants['status']>
-type StatusDotSize = NonNullable<StatusDotVariants['size']>
+type StatusDotStatus = NonNullable<StatusDotVariantProps['status']>
+type StatusDotSize = NonNullable<StatusDotVariantProps['size']>
 
 type DecorativeSpanProps = Omit<
   React.ComponentProps<'span'>,
@@ -68,7 +68,7 @@ type StatusDotProps = DecorativeSpanProps & {
   status?: StatusDotStatus
   /**
    * The size of the dot.
-   * @default 'medium'
+   * @default 'md'
    */
   size?: StatusDotSize
 }
@@ -76,7 +76,7 @@ type StatusDotProps = DecorativeSpanProps & {
 type StatusDotSkeletonProps = DecorativeSpanProps & {
   /**
    * The size of the dot.
-   * @default 'medium'
+   * @default 'md'
    */
   size?: StatusDotSize
 }
@@ -87,7 +87,7 @@ type StatusDotSkeletonProps = DecorativeSpanProps & {
  *
  * Always pair with visible status text owned by the surrounding component.
  */
-function StatusDot({ className, status = 'success', size = 'medium', ...props }: StatusDotProps) {
+function StatusDot({ className, status = 'success', size = 'md', ...props }: StatusDotProps) {
   return (
     <span
       {...props}
@@ -101,7 +101,7 @@ function StatusDot({ className, status = 'success', size = 'medium', ...props }:
  * A loading placeholder in the shape of a status dot, hidden from assistive technology.
  * Renders a `<span>` element.
  */
-function StatusDotSkeleton({ className, size = 'medium', ...props }: StatusDotSkeletonProps) {
+function StatusDotSkeleton({ className, size = 'md', ...props }: StatusDotSkeletonProps) {
   return (
     <span
       {...props}

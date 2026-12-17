@@ -76,7 +76,7 @@ function BulkReindexAction() {
         className="shrink-0"
         disabled={disabled || reindexDisabled || (busy && !pending)}
         loading={pending}
-        size="small"
+        size="sm"
         onClick={() => confirmation.setOpen(true)}
       >
         {t(($) => $.reindexDocuments)}
@@ -117,7 +117,7 @@ function BulkDownloadAction() {
         className="shrink-0"
         disabled={disabled || (busy && !pending)}
         loading={pending}
-        size="small"
+        size="sm"
         onClick={() => void run()}
       >
         {t(($) => $.downloadDocuments, { ns: 'knowledgeDocuments' })}
@@ -144,7 +144,7 @@ function BulkAvailabilityAction() {
     <Button
       className="shrink-0"
       disabled={resultsUnavailable || actionDisabled || (busy && !pending)}
-      size="small"
+      size="sm"
       loading={pending}
       onClick={() => void run()}
     >
@@ -167,7 +167,7 @@ function BulkRemoveAction() {
         className="shrink-0"
         disabled={resultsUnavailable || selectionLimitExceeded || (busy && !pending)}
         loading={pending}
-        size="small"
+        size="sm"
         tone="destructive"
         variant="secondary"
         onClick={() => setOpen(true)}
@@ -246,7 +246,7 @@ export function DocumentBulkActionsToolbar() {
         {canWrite && <BulkRemoveAction />}
         <Button
           variant="ghost"
-          size="small"
+          size="sm"
           aria-label={t(($) => $.clearDocumentSelection, { ns: 'knowledgeDocuments' })}
           className="size-6.5 shrink-0 px-0"
           disabled={busy}

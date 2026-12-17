@@ -473,7 +473,7 @@ removing its consumers. See the [complete rollout sequence](../api/providers/tra
 The optional `knowledge-fs` Compose profile starts the internal KnowledgeFS API service and the
 dedicated Dataset upgrade worker. The API service publishes no host port and has no nginx route.
 Model, datasource, and object-storage calls go through Dify's inner API.
-Dify resolves active Workspace/plugin configuration and remains the only owner of physical
+Dify resolves active Workspace/plugin configuration and remains the only owner of object
 storage credentials. `KNOWLEDGE_FS_ENABLED` remains `false`, so starting the container does not
 enable product traffic.
 
@@ -501,6 +501,70 @@ objects below an internal namespace in Dify's configured `STORAGE_TYPE`; do not 
 bucket, endpoint, or provider credentials in `knowledge-fs.env`. Feature-specific rollout flags
 and capacity tunables should be added only when deliberately overriding their safe runtime
 defaults.
+
+### Configure the KnowledgeFS vector store
+
+Set `VECTOR_STORE` in `docker/.env`. Compose defaults to `weaviate`. KnowledgeFS uses
+the same endpoint and client credentials as Dify for `weaviate`, `qdrant`,
+`elasticsearch` and `pgvector`. Allow network access from both the KnowledgeFS API and
+its Celery workers. Deploy compatible API and worker images together before writing shared
+collections. Keep Dify's inner API reachable for existing indexes and for
+`tidb_on_qdrant`, where Dify retains tenant credentials, provisioning and quota checks.
+Selecting another Dify provider does not add KnowledgeFS support for it.
+
+For direct connections, move any client settings held only in
+`envs/core-services/api-worker.env` to `envs/vectorstores/<provider>.env` or
+`docker/.env` before upgrading. The root file takes precedence. Keep unrelated
+secrets out of the provider file, which is shared with the KnowledgeFS API. The
+bundled Node worker inherits only the selected vector client's settings from Celery.
+Preserve the relative directory links under `envs/knowledge-fs-vectorstores/` when
+copying the deployment. They select the direct provider files and exclude other
+stores from the standalone API environment. Recreate the services after changes.
+
+To use the bundled PostgreSQL vector database, set `VECTOR_STORE=pgvector` and
+include `pgvector` in `COMPOSE_PROFILES`. The `pgvector/pgvector:pg16` service listens
+on `pgvector:5432`. Its credentials provide defaults for `PGVECTOR_USER`,
+`PGVECTOR_PASSWORD` and `PGVECTOR_DATABASE`. For a dedicated client role, configure
+those three explicitly. KnowledgeFS uses `PGVECTOR_MAX_CONNECTION` (default 5)
+and `PGVECTOR_SSLMODE` (`disable` by default, or `verify-full` for TLS with a trusted
+certificate matching `PGVECTOR_HOST`). The KnowledgeFS metadata database continues
+to use its own `DATABASE_URL`.
+
+The first write creates the `vector` extension if absent. Preinstall it in the
+selected database when the client role lacks extension creation privileges.
+For optional bigram search, set `PGVECTOR_PG_BIGM=true` and make the `pg_bigm`
+extension available on the server. The bundled entrypoint installs its server
+files at startup. External PostgreSQL deployments must supply them separately.
+
+### Enable native full-text indexes
+
+Deploy the Dify API with raw text support before switching KnowledgeFS writers to
+`database-fts@2`. This version requires `text_format="raw"` on every inner API operation.
+The previous version uses separate collections and remains readable. After upgrading every
+KnowledgeFS reader and writer, optionally rebuild the native indexes from the currently
+published chunks, preserving manual edits. Preview one page inside the KnowledgeFS API image
+with the target tenant and knowledge space IDs.
+
+```bash
+TEXT_MIGRATION_TENANT_ID=TENANT_UUID TEXT_MIGRATION_SPACE_ID=SPACE_UUID \
+  node /workspace/migrate-texts.mjs --native
+```
+
+Add `--apply` to the same command to write the migration. Keep the compatible Dify API
+running while any published documents have v2 indexes.
+
+- For Weaviate, recreate the service with the updated Compose configuration. It enables
+  `ENABLE_TOKENIZER_GSE_CH` and sets the working directory to `/go/pkg/mod` so the bundled
+  1.39.13 image can load its Chinese dictionaries. External deployments must also load them.
+  Verify that the startup log has no dictionary errors and that searching for `退款` finds
+  `如何申请退款`. Each raw value is indexed in two properties for native word and Chinese
+  search. Mixed Han and Latin or numeric queries use stricter matching to limit accidental
+  single-letter matches. Extra words and punctuation may therefore reduce lexical recall.
+- For Qdrant, use a build that supports Chinese in the multilingual text index, such as the
+  bundled `langgenius/qdrant:v1.8.3`. Test the same Chinese query on custom images.
+  This provider returns authorized IDs without scores for KnowledgeFS to rerank.
+- Elasticsearch uses its built-in CJK analyzer. TiDB on Qdrant requires the native
+  multilingual full-text index and a ready TiFlash replica.
 
 ### Configure document parsing
 

@@ -22,6 +22,7 @@ import type { Source, SourceConnection, SourceProvider } from '../source-models'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import {
   infiniteQueryOptions,
   queryOptions,
@@ -564,7 +565,7 @@ function ResourceList({
                 {expanded && pageBranch?.error && resource.kind === 'page' && (
                   <Button
                     type="button"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={() => onRetryPageBranch(resource)}
                   >
@@ -585,7 +586,7 @@ function ResourceList({
                 >
                   <Button
                     type="button"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={() => onLoadMorePageBranch(parent)}
                   >
@@ -601,7 +602,7 @@ function ResourceList({
         <div className="border-t border-divider-subtle px-3 py-2 text-center">
           <Button
             type="button"
-            size="small"
+            size="sm"
             variant="ghost"
             loading={loadingMore}
             onClick={onLoadMore}
@@ -1904,7 +1905,7 @@ function ConnectedSourceWorkflowSession({
   onDraftChange,
   onExit,
 }: ConnectedSourceWorkflowProps) {
-  const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources'])
+  const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources', 'common'])
   const describeRequestError = useRequestErrorDescriber()
   const { mutateAsync: createConnection, isPending: isCreatingConnection } = useMutation(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceConnections.post.mutationOptions({
@@ -2287,8 +2288,8 @@ function ConnectedSourceWorkflowSession({
         </div>
       ) : provisioningConnection ? (
         <div className="flex min-h-44 items-center justify-center rounded-xl bg-background-section">
-          <div className="text-center">
-            <LoadingPlaceholder />
+          <div className="flex flex-col items-center text-center">
+            <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
             <p className="mt-2 system-xs-regular text-text-tertiary">
               {t(($) => $.connectingProvider, { ns: 'knowledgeSources' })}
             </p>

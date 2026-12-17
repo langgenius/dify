@@ -3,9 +3,32 @@ from uuid import uuid4
 import pytest
 
 from core.workflow.node_execution_process_data import (
+    AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY,
     keep_agent_and_tool_ids,
     read_workflow_agent_session_policy,
+    recover_agent_input_text_truncations,
 )
+from graphon.enums import ErrorStrategy, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
+from graphon.node_events import NodeRunResult
+
+
+def test_graphon_exception_keeps_agent_input_diagnostics_in_metadata() -> None:
+    note = {"selector": ["start", "long_text"], "original_characters": 4001, "limit": 4000, "sent_characters": 4000}
+    # Graphon's failure strategy preserves Process Data but replaces the original metadata.
+    graphon_result = NodeRunResult(
+        status=WorkflowNodeExecutionStatus.EXCEPTION,
+        process_data={AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY: [note], "agent_session_branch": ""},
+        metadata={WorkflowNodeExecutionMetadataKey.ERROR_STRATEGY: ErrorStrategy.FAIL_BRANCH},
+    )
+
+    recovered = recover_agent_input_text_truncations(graphon_result)
+
+    assert recovered.metadata == {
+        WorkflowNodeExecutionMetadataKey.AGENT_LOG: {"input_text_truncations": [note]},
+        WorkflowNodeExecutionMetadataKey.ERROR_STRATEGY: ErrorStrategy.FAIL_BRANCH,
+    }
+    assert recovered.process_data == {"agent_session_branch": ""}
+    assert AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY in graphon_result.process_data
 
 
 def test_legacy_execution_policy_defaults_to_enabled_without_a_new_generation() -> None:

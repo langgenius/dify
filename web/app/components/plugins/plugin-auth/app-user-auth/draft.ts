@@ -1,3 +1,6 @@
+import type { Credential } from '../types'
+import { CredentialTypeEnum } from '../types'
+
 export type AuthorizationTab = 'workspace-auth' | 'app-user-auth' | 'reuse-from-node'
 
 type OAuthClientDraft = { type: 'default' | 'custom' }
@@ -15,6 +18,11 @@ export type AppUserAuthErrors = {
   oauthClient: boolean
   description: boolean
 }
+
+export const isTestCredentialMethodEnabled = (
+  credential: Credential,
+  { oauthEnabled, apiKeyEnabled }: Pick<AppUserAuthDraft, 'oauthEnabled' | 'apiKeyEnabled'>,
+) => (credential.credential_type === CredentialTypeEnum.OAUTH2 ? oauthEnabled : apiKeyEnabled)
 
 export const createAppUserAuthDraft = ({
   canOAuth = true,

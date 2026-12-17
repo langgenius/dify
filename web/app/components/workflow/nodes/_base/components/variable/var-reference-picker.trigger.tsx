@@ -21,9 +21,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useTranslation } from 'react-i18next'
 import { VarBlockIcon } from '@/app/components/workflow/block-icon'
 import TypeSelector from '@/app/components/workflow/nodes/_base/components/selector'
-import VariableIconWithColor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color'
 import RemoveButton from '../remove-button'
 import ConstantField from './constant-field'
+import VariableIconWithColor from './variable-label/variable-icon-with-color'
 
 export type HoverPopup =
   | { kind: 'full-path'; panel: ReactElement }
@@ -227,7 +227,7 @@ const VarReferencePickerTrigger = ({
   const hoveredPill =
     hoverPopup?.kind === 'full-path' ? (
       <PreviewCard>
-        <PreviewCardTrigger delay={300} closeDelay={200} render={pill} />
+        <PreviewCardTrigger render={pill} />
         <PreviewCardPortal>
           <PreviewCardPositioner>
             <PreviewCardPopup>{hoverPopup.panel}</PreviewCardPopup>

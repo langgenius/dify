@@ -193,6 +193,34 @@ Additional suppression guardrails enforced in `packages/tooling/lint/governance.
 - **Production `@ts-expect-error` ban (`typescript/ban-ts-comment`)**: `@ts-expect-error`, `@ts-ignore`, and `@ts-nocheck` are forbidden in production code. `@ts-expect-error` is permitted only with a description of at least 10 characters in test and type-contract files (`**/*.{spec,test,test-d}.*`, `**/__tests__/**`, `web/test/**`, `packages/**/test/**`, `cli/test/**`, and `sdks/nodejs-client/tests/**`).
 - **PR-diff inline suppression audit**: `packages/tooling/scripts/audit-inline-suppressions.ts` runs in the `TS Common` workflow job on pull requests to surface any newly added `oxlint-disable*`, `eslint-disable*`, `@ts-expect-error`, `@ts-ignore`, or `@ts-nocheck` directives as GitHub Actions notices and a step summary table.
 
+### Web Module Boundaries
+
+Four `dify/*` rules keep Web modules vertical and barrel-free:
+
+- `dify/no-cross-domain-parent-imports` (all Web TypeScript files) rewrites `../` imports
+  that leave the current feature, service, or component domain to the `@/` alias.
+- `dify/prefer-relative-child-imports` (all Web TypeScript files) rewrites `@/` imports of
+  the current directory or its children to `./` paths.
+- `dify/no-test-imports-in-prod` (Web production files) rejects imports of test utilities,
+  mocks, and specs from production code.
+- `dify/feature-boundary` (Web production files) checks static imports, re-exports, and
+  literal `import()` calls:
+  - Only root-level files of another feature are public: `@/features/<name>/<file>`, where
+    `<file>` is a module or a folder with an `index` entrypoint. Deeper paths such as
+    `@/features/agent-v2/roster/components/agent-form` are internal. Files inside the same
+    feature and App Router files under `web/app/` outside `web/app/components/` are exempt;
+    `features/logs/filters/` is an explicitly shared subpath.
+  - Shared platform features (`system-features`, `account-profile`, `theme`,
+    `app-access-error`, `knowledge-fs-availability`, `marketplace`, `dsl-import`,
+    `file-scan`, `logs`, `log-export`, `tag-management`) must not import product features.
+    Every other `web/features/*` folder is a product feature.
+  - `web/app/components/base/**` may import shared platform features and other base
+    components, but not product features or other `web/app/components/*` domains.
+
+Existing `dify/feature-boundary` violations are baselined in `oxlint-suppressions.json`.
+The rule cannot be disabled inline; update the platform feature list in
+`packages/tooling/plugins/eslint/rules/feature-boundary.ts` when a feature changes tier.
+
 ### Handwritten HTTP Calls
 
 Web uses native Oxlint rules to discourage deprecated APIs and new handwritten requests:
