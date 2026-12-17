@@ -105,9 +105,12 @@ class TestPluginDatasourceManager:
         repack = mocker.patch("core.plugin.impl.datasource.ToolTransformService.repack_provider")
         mocker.patch("core.plugin.impl.datasource.resolve_dify_schema_refs", return_value={"resolved": True})
 
+        calls: list[dict[str, object]] = []
+
         def fake_request(
             method: str, path: str, type_: object, *, transformer: _Transformer, **kwargs: object
         ) -> list[SimpleNamespace]:
+            calls.append({"method": method, "path": path, "type": type_, "params": kwargs.get("params")})
             payload = _raw_response(
                 [
                     {
@@ -134,6 +137,14 @@ class TestPluginDatasourceManager:
         result = manager.fetch_datasource_providers("tenant-1")
 
         assert request_mock.call_count == 1
+        assert calls == [
+            {
+                "method": "GET",
+                "path": "plugin/tenant-1/management/datasources",
+                "type": list[PluginDatasourceProviderEntity],
+                "params": {"page": 1, "page_size": 256},
+            }
+        ]
         assert len(result) == 2
         assert result[0].plugin_id == "langgenius/file"
         assert result[1].declaration.identity.name == "org/plugin/remote"
@@ -154,9 +165,12 @@ class TestPluginDatasourceManager:
         repack = mocker.patch("core.plugin.impl.datasource.ToolTransformService.repack_provider")
         mocker.patch("core.plugin.impl.datasource.resolve_dify_schema_refs", return_value={"resolved": True})
 
+        calls: list[dict[str, object]] = []
+
         def fake_request(
             method: str, path: str, type_: object, *, transformer: _Transformer, **kwargs: object
         ) -> list[SimpleNamespace]:
+            calls.append({"method": method, "path": path, "type": type_, "params": kwargs.get("params")})
             payload = _raw_response(
                 [
                     {
@@ -183,6 +197,14 @@ class TestPluginDatasourceManager:
         result = manager.fetch_installed_datasource_providers("tenant-1")
 
         assert request_mock.call_count == 1
+        assert calls == [
+            {
+                "method": "GET",
+                "path": "plugin/tenant-1/management/datasources",
+                "type": list[PluginDatasourceProviderEntity],
+                "params": {"page": 1, "page_size": 256},
+            }
+        ]
         assert len(result) == 1
         assert result[0].declaration.identity.name == "org/plugin/remote"
         assert result[0].declaration.datasources[0].identity.provider == "org/plugin/remote"
@@ -205,9 +227,12 @@ class TestPluginDatasourceManager:
         remote = _datasource_provider("provider")
         mocker.patch("core.plugin.impl.datasource.resolve_dify_schema_refs", return_value={"resolved": True})
 
+        calls: list[dict[str, object]] = []
+
         def fake_request(
             method: str, path: str, type_: object, *, transformer: _Transformer, **kwargs: object
         ) -> SimpleNamespace:
+            calls.append({"method": method, "path": path, "type": type_, "params": kwargs.get("params")})
             payload = _raw_response(
                 {"declaration": {"datasources": [{"identity": {"provider": "old"}, "output_schema": {"$ref": "#/x"}}]}}
             )
@@ -224,6 +249,14 @@ class TestPluginDatasourceManager:
         result = manager.fetch_datasource_provider("tenant-1", "org/plugin/provider")
 
         assert request_mock.call_count == 1
+        assert calls == [
+            {
+                "method": "GET",
+                "path": "plugin/tenant-1/management/datasource",
+                "type": PluginDatasourceProviderEntity,
+                "params": {"provider": "provider", "plugin_id": "org/plugin"},
+            }
+        ]
         assert result.declaration.identity.name == "org/plugin/provider"
         assert result.declaration.datasources[0].identity.provider == "org/plugin/provider"
 
@@ -315,6 +348,26 @@ class TestPluginDatasourceManager:
 
         expected_icon_url = "https://icons.example/tenant-1/icon.svg"
         assert icon_url_calls == [("tenant-1", "icon.svg"), ("tenant-1", "icon.svg")]
+        assert listed_providers[1].declaration.identity.icon == expected_icon_url
+        assert installed_providers[0].declaration.identity.icon == expected_icon_url
+
+    def test_absent_icon_resolver_binds_the_production_resolver_at_call_time(self, mocker: MockerFixture) -> None:
+        """Inputs: A daemon provider carrying a plugin-owned icon filename.
+        Preconditions: No icon resolver is injected and the production resolver is patched after construction.
+        Result/effects: Both list paths resolve the icon through the patched production resolver.
+        Failure: Resolving at construction time leaves the patch unobserved and fails the assertions.
+        """
+        provider = _plugin_datasource_provider("remote")
+        provider.declaration.identity.icon = "icon.svg"
+        requester = _DatasourceProviderListRequesterFake(_raw_response([provider.model_dump(mode="json")]))
+        manager = PluginDatasourceManager(datasource_provider_list_requester=requester)
+        production_resolver = mocker.patch.object(PluginService, "get_plugin_icon_url", side_effect=_plugin_icon_url)
+
+        listed_providers = manager.fetch_datasource_providers("tenant-1")
+        installed_providers = manager.fetch_installed_datasource_providers("tenant-1")
+
+        expected_icon_url = "https://icons.example/tenant-1/icon.svg"
+        assert production_resolver.call_count == 2
         assert listed_providers[1].declaration.identity.icon == expected_icon_url
         assert installed_providers[0].declaration.identity.icon == expected_icon_url
 

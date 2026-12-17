@@ -90,11 +90,12 @@ class PluginDatasourceManager(BasePluginClient):
         """Inputs: Identifier is None or non-empty; optional httpx client overrides the pooled client;
         injected callbacks implement their typed protocols; absent optional dependencies select production defaults.
         Preconditions: A provider-list requester applies the transformer; an injected resolver expands schemas.
-        Result/effects: Initializes the base client and stores dependencies without invoking them.
+        Result/effects: Initializes the base client and stores dependencies without invoking them. An absent
+        icon resolver selects ``PluginService.get_plugin_icon_url`` at call time, like the resolver seams.
         Failure: Empty ID preserves BasePluginClient validation; selected dependency errors propagate.
         """
         super().__init__(plugin_unique_identifier=plugin_unique_identifier, httpx_client=httpx_client)
-        self._get_plugin_icon_url = get_plugin_icon_url or PluginService.get_plugin_icon_url
+        self._get_plugin_icon_url = get_plugin_icon_url
         self._datasource_provider_list_requester = datasource_provider_list_requester
         self._datasource_provider_requester = datasource_provider_requester
         self._schema_ref_resolver = schema_ref_resolver
@@ -116,7 +117,7 @@ class PluginDatasourceManager(BasePluginClient):
     ) -> list[PluginDatasourceProviderEntity]:
         """Inputs: Non-empty tenant ID and a ``PluginDaemonRawResponse`` transformer.
         Preconditions: Transformer accepts the validated daemon envelope.
-        Result/effects: Uses the injected requester or existing GET path, entity type, and pagination.
+        Result/effects: Uses the injected requester or the existing GET path, entity type, and pagination.
         Failure: Request, parsing, and transformation errors propagate.
         """
         if self._datasource_provider_list_requester is not None:
@@ -191,7 +192,9 @@ class PluginDatasourceManager(BasePluginClient):
 
         for provider in response:
             ToolTransformService.repack_provider(
-                tenant_id=tenant_id, provider=provider, get_plugin_icon_url=self._get_plugin_icon_url
+                tenant_id=tenant_id,
+                provider=provider,
+                get_plugin_icon_url=self._get_plugin_icon_url or PluginService.get_plugin_icon_url,
             )
         all_response = [local_file_datasource_provider] + response
 
@@ -217,7 +220,9 @@ class PluginDatasourceManager(BasePluginClient):
 
         for provider in response:
             ToolTransformService.repack_provider(
-                tenant_id=tenant_id, provider=provider, get_plugin_icon_url=self._get_plugin_icon_url
+                tenant_id=tenant_id,
+                provider=provider,
+                get_plugin_icon_url=self._get_plugin_icon_url or PluginService.get_plugin_icon_url,
             )
 
         for provider in response:
