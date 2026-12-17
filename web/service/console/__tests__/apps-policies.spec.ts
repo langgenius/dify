@@ -1742,3 +1742,46 @@ describe('app star optimistic policies', () => {
     })
   })
 })
+
+describe('app API log deletion mutation policy', () => {
+  it('writes the server-confirmed toggle state into cache without invalidating unrelated app queries', async () => {
+    const { client, consoleQuery, invalidatedKeys, settled } = await setup()
+    const params = { app_id: 'app-1' }
+    const settingKey = consoleQuery.apps.byAppId.apiLogDeletionEnable.get.queryKey({
+      input: { params },
+    })
+    const options = consoleQuery.apps.byAppId.apiLogDeletionEnable.post.mutationOptions()
+
+    expect(options.meta).toMatchObject({ invalidate: false })
+
+    client.setQueryData(settingKey, { enable_api_log_deletion: false })
+    await settled(
+      options,
+      { enable_api_log_deletion: true },
+      { params, body: { enable_api_log_deletion: true } },
+    )
+
+    expect(client.getQueryData(settingKey)).toEqual({ enable_api_log_deletion: true })
+    expect(invalidatedKeys()).toEqual([])
+  })
+
+  it('leaves cached toggle state untouched when the mutation settles with an error', async () => {
+    const { client, consoleQuery } = await setup()
+    const params = { app_id: 'app-1' }
+    const settingKey = consoleQuery.apps.byAppId.apiLogDeletionEnable.get.queryKey({
+      input: { params },
+    })
+    const options = consoleQuery.apps.byAppId.apiLogDeletionEnable.post.mutationOptions()
+
+    client.setQueryData(settingKey, { enable_api_log_deletion: false })
+    await options.onSettled!(
+      undefined,
+      new Error('paid_plan_required'),
+      { params, body: { enable_api_log_deletion: true } },
+      undefined,
+      { client, meta: undefined },
+    )
+
+    expect(client.getQueryData(settingKey)).toEqual({ enable_api_log_deletion: false })
+  })
+})

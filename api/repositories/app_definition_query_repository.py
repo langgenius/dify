@@ -223,7 +223,15 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             statement = (
                 # Let admission reject abnormal historical statuses with a domain
                 # error instead of failing enum deserialization before policy runs.
-                select(App.id, App.tenant_id, App.mode, sql_cast(App.status, String), App.enable_api, Tenant.status)
+                select(
+                    App.id,
+                    App.tenant_id,
+                    App.mode,
+                    sql_cast(App.status, String),
+                    App.enable_api,
+                    Tenant.status,
+                    App.enable_api_log_deletion,
+                )
                 .outerjoin(Tenant, Tenant.id == App.tenant_id)
                 .where(App.id == app_id)
             )
@@ -232,7 +240,7 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             row = session.execute(statement).one_or_none()
             if row is None:
                 return None
-            resolved_id, tenant_id, mode, status, enable_api, tenant_status = row
+            resolved_id, tenant_id, mode, status, enable_api, tenant_status, enable_api_log_deletion = row
             return ServiceApiAppRecord(
                 app_id=resolved_id,
                 tenant_id=tenant_id,
@@ -240,6 +248,7 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                 status=status,
                 enable_api=enable_api,
                 tenant_status=tenant_status.value if tenant_status is not None else None,
+                enable_api_log_deletion=bool(enable_api_log_deletion),
             )
 
     @override

@@ -25,6 +25,7 @@ from core.plugin.plugin_service import PluginService
 from core.schemas.schema_manager import SchemaManager
 from core.tools.tool_file_manager import ToolFileManager
 from core.tools.tool_manager import ToolManager
+from domain.log_deletion import LogDeletionKind
 from enums import DeploymentEdition, WebAppAccessMode
 from extensions.application_services.account import AccountServices, build_account_services
 from extensions.application_services.agent import (
@@ -117,6 +118,13 @@ from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFile
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
 from repositories.installation_state_repository import InstallationStateRepository
+from repositories.log_deletion import (
+    SQLAlchemyAgentLogDeleter,
+    SQLAlchemyAppApiLogDeletionSettingsRepository,
+    SQLAlchemyConversationLogDeleter,
+    SQLAlchemyLogDeletionTaskRepository,
+    SQLAlchemyWorkflowLogDeleter,
+)
 from repositories.log_export_email_repository import LogExportEmailRepository
 from repositories.message_repository import MessageRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
@@ -222,7 +230,7 @@ from services.explore_banner_query_service import ExploreBannerQueryService
 from services.feature_query_service import FeatureQueryService
 from services.feature_service import FeatureService
 from services.feature_service_gateway import FeatureServiceGateway
-from services.file_adapters import build_file_service
+from services.file_adapters import build_file_service, build_log_deletion_file_cleanup, delete_upload_blob
 from services.file_grant_gateways import FileGrantFileGateway, FileGrantRemoteFileGateway, FileGrantTokenGateway
 from services.file_grant_service import FileGrantService
 from services.file_service import FileService
@@ -241,6 +249,9 @@ from services.knowledge.api_key_service import DatasetApiKeyService
 from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import KnowledgeFSProvider
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.workflow_runtime import build_knowledge_fs_node_dependencies
+from services.log_deletion import AppApiLogDeletionSettingsService, LogDeletionTaskService
+from services.log_deletion.queue_adapters import RedisLogDeletionWorkspaceQueue
+from services.log_deletion.settings_adapters import CloudLogDeletionEntitlementAdapter
 from services.message_feedback_service import MessageFeedbackService
 from services.message_file_preview_service import MessageFilePreviewService
 from services.message_more_like_this_generator import MessageMoreLikeThisGenerator
@@ -364,6 +375,7 @@ from tasks.annotation.disable_annotation_reply_task import disable_annotation_re
 from tasks.annotation.enable_annotation_reply_task import enable_annotation_reply_task
 from tasks.annotation.update_annotation_to_index_task import update_annotation_to_index_task
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
+from tasks.log_deletion_tasks import CeleryLogDeletionDispatcher
 from tasks.log_export_tasks import dispatch_log_export_head
 from tasks.mail_inner_task import enqueue_inner_mail
 from tasks.mail_log_export_task import dispatch_log_export_email
@@ -472,6 +484,8 @@ class ApplicationServices:
     conversation_commands: ConversationCommandService
     conversation_queries: ConversationQueryService
     conversation_log_exports: LogExportTaskService[ConsoleConversationLogFilters]
+    log_deletion_settings: AppApiLogDeletionSettingsService
+    log_deletion_tasks: LogDeletionTaskService
     log_export_command: LogExportCommandService
     log_export_email_notifications: LogExportEmailNotifications
     log_export_email_repository: LogExportEmailRepository
@@ -646,6 +660,7 @@ def build_application_services(
     initialization_password: str,
     redis: RedisClientWrapper,
 ) -> ApplicationServices:
+    """Wire services to the supplied clients and deployment settings without starting background work."""
     app_tasks = AppTaskControlService(redis_client=redis)
     installation_state = InstallationStateRepository(session_factory=database_client)
     app_definition_repository = AppDefinitionQueryRepository(session_factory=database_client)
@@ -936,6 +951,23 @@ def build_application_services(
     workflow_composer_store, workflow_composer = build_workflow_composer(
         database_client=database_client, retirement=workflow_agent_retirement
     )
+    log_deletion_settings_repo = SQLAlchemyAppApiLogDeletionSettingsRepository(session_factory=database_client)
+    log_deletion_task_repo = SQLAlchemyLogDeletionTaskRepository(session_factory=database_client)
+    agent_log_deleter = SQLAlchemyAgentLogDeleter(
+        session_factory=database_client,
+        delete_blob=delete_upload_blob,
+        enqueue_agent_resource_collection=enqueue_agent_resource_collection,
+    )
+    conversation_log_deleter = SQLAlchemyConversationLogDeleter(
+        session_factory=database_client,
+        delete_blob=delete_upload_blob,
+        enqueue_agent_resource_collection=enqueue_agent_resource_collection,
+    )
+    workflow_log_deleter = SQLAlchemyWorkflowLogDeleter(
+        session_factory=database_client,
+        delete_blob=delete_upload_blob,
+        enqueue_agent_resource_collection=enqueue_agent_resource_collection,
+    )
 
     return ApplicationServices(
         consumer=build_consumer_service(
@@ -978,6 +1010,31 @@ def build_application_services(
         conversation_commands=conversation_commands,
         conversation_queries=conversation_queries,
         conversation_log_exports=conversation_log_exports,
+        log_deletion_settings=AppApiLogDeletionSettingsService(
+            store=log_deletion_settings_repo,
+            member_roles=log_deletion_settings_repo,
+            entitlement=CloudLogDeletionEntitlementAdapter(),
+        ),
+        log_deletion_tasks=LogDeletionTaskService(
+            store=log_deletion_task_repo,
+            reclaim_files=build_log_deletion_file_cleanup(
+                session_factory=database_client, delete_blob=delete_upload_blob
+            ),
+            queue=RedisLogDeletionWorkspaceQueue(redis=redis),
+            dispatcher=CeleryLogDeletionDispatcher(),
+            deleters={
+                LogDeletionKind.AGENT: agent_log_deleter,
+                LogDeletionKind.CONVERSATION: conversation_log_deleter,
+                LogDeletionKind.WORKFLOW: workflow_log_deleter,
+            },
+            previewers={
+                LogDeletionKind.AGENT: agent_log_deleter,
+                LogDeletionKind.CONVERSATION: conversation_log_deleter,
+                LogDeletionKind.WORKFLOW: workflow_log_deleter,
+            },
+            clock=naive_utc_now,
+            pace_between_batches=partial(time.sleep, 0.1),
+        ),
         log_export_command=LogExportCommandService(
             apps=console_apps,
             conversations=conversation_log_csv,

@@ -4,14 +4,40 @@ import {
   zCompletionRequestPayloadWithUser,
   zHitTestingResponse,
   zParameters,
+  zPostAgentLogDeletionsBody,
+  zPostAgentLogDeletionsPreviewBody,
   zPostChatMessagesResponse,
   zPostCompletionMessagesResponse,
+  zPostConversationLogDeletionsBody,
+  zPostConversationLogDeletionsPreviewBody,
   zPostDatasetsByDatasetIdPipelineRunResponse,
+  zPostWorkflowLogDeletionsBody,
+  zPostWorkflowLogDeletionsPreviewBody,
   zPostWorkflowsByWorkflowIdRunResponse,
   zPostWorkflowsRunResponse,
 } from './generated/api/service/zod.gen.ts'
 
 describe('generated Service API schemas', () => {
+  describe('log deletion filters', () => {
+    const start = '2026-05-01T00:00:00Z'
+    const end = '2026-05-31T23:59:59Z'
+    const conversation = { start, end, annotation_status: 'all' }
+    const workflow = { created_at__after: start, created_at__before: end, status: null }
+
+    it.each([
+      ['agent preview', zPostAgentLogDeletionsPreviewBody, { start, end }],
+      ['agent creation', zPostAgentLogDeletionsBody, { start, end }],
+      ['conversation preview', zPostConversationLogDeletionsPreviewBody, conversation],
+      ['conversation creation', zPostConversationLogDeletionsBody, conversation],
+      ['workflow preview', zPostWorkflowLogDeletionsPreviewBody, workflow],
+      ['workflow creation', zPostWorkflowLogDeletionsBody, workflow],
+    ] as const)('rejects unknown filters for %s', (_, schema, filters) => {
+      const body = { ...filters, account_ids: [], end_user_session_ids: [] }
+      expect(schema.parse(body)).toEqual(body)
+      expect(schema.safeParse({ ...body, keyword: 'refund' }).success).toBe(false)
+    })
+  })
+
   it('preserves external knowledge retrieval records', () => {
     const response = {
       query: { content: 'query' },

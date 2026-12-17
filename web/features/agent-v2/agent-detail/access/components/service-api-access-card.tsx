@@ -4,11 +4,14 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { ServiceApiLogDeletionSetting } from '@/app/components/app/access-point/shared/service-api-log-deletion-setting'
 import { AccessPointCard } from '@/app/components/base/access-point/card'
 import { AccessPointUrl } from '@/app/components/base/access-point/url'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
+import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { useAgentPermissions } from '@/features/agent-v2/permissions'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
@@ -18,7 +21,12 @@ export function ServiceApiAccessCard({ agentId }: { agentId: string }) {
   const { t } = useTranslation(['agentV2'])
   const { t: tCommon } = useTranslation(['common'])
   const docLink = useDocLink()
-  const { canManageAccessPoint } = useAgentPermissions(agentId)
+  const workspace = useAtomValue(currentWorkspaceAtom)
+  const workspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
+  const { agentQuery, canManageAccessPoint, canManageLogs } = useAgentPermissions(agentId)
+  const agent = agentQuery.data
+  const logDeletionAppId = agent?.app_id && !agent.hidden_app_backed ? agent.app_id : undefined
+  const canManageLogDeletion = !workspaceLoading && workspace.role === 'owner' && canManageLogs
   const apiAccessQueryOptions = consoleQuery.agent.byAgentId.apiAccess.get.queryOptions({
     input: {
       params: {
@@ -189,6 +197,9 @@ export function ServiceApiAccessCard({ agentId }: { agentId: string }) {
           toast.error(t(($) => $['agentDetail.access.copyFailed']))
         }}
       />
+      {logDeletionAppId && canManageLogDeletion && (
+        <ServiceApiLogDeletionSetting appId={logDeletionAppId} canManage={canManageLogDeletion} />
+      )}
     </AccessPointCard>
   )
 }

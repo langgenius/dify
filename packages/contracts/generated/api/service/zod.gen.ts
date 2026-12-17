@@ -416,6 +416,11 @@ export const zCondition = z.object({
 })
 
 /**
+ * ConversationAnnotationFilter
+ */
+export const zConversationAnnotationFilter = z.enum(['all', 'annotated', 'not_annotated'])
+
+/**
  * ConversationListQuery
  */
 export const zConversationListQuery = z.object({
@@ -920,6 +925,18 @@ export const zAgentVersionNotFoundError = zErrorResponse.and(
   z.object({
     code: z.literal('agent_version_not_found_error'),
     status: z.literal(404),
+  }),
+)
+
+/**
+ * ApiLogDeletionDisabledError
+ *
+ * Service API log deletion is disabled for this application.
+ */
+export const zApiLogDeletionDisabledError = zErrorResponse.and(
+  z.object({
+    code: z.literal('api_log_deletion_disabled'),
+    status: z.literal(403),
   }),
 )
 
@@ -4102,6 +4119,79 @@ export const zKnowledgeTagResponse = z.object({
 export const zKnowledgeTagListResponse = z.array(zKnowledgeTagResponse)
 
 /**
+ * LogDeletionActorType
+ */
+export const zLogDeletionActorType = z.enum([
+  'console_account',
+  'resource_access_token',
+  'service_api_token',
+])
+
+/**
+ * LogDeletionKind
+ */
+export const zLogDeletionKind = z.enum(['agent', 'conversation', 'workflow'])
+
+/**
+ * LogDeletionStatus
+ */
+export const zLogDeletionStatus = z.enum([
+  'canceled',
+  'completed',
+  'failed',
+  'pending',
+  'processing',
+])
+
+/**
+ * LogDeletionTaskInProgressError
+ *
+ * An active log deletion task already exists for this application.
+ */
+export const zLogDeletionTaskInProgressError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_deletion_task_in_progress'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * LogDeletionTaskNotCancelableError
+ *
+ * The log deletion task is already finished and cannot be canceled.
+ */
+export const zLogDeletionTaskNotCancelableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_deletion_task_not_cancelable'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * LogDeletionTaskNotFoundError
+ *
+ * The requested log deletion task was not found.
+ */
+export const zLogDeletionTaskNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_deletion_task_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * LogDeletionUnsupportedAppModeError
+ *
+ * Log deletion is not supported for this application mode or route.
+ */
+export const zLogDeletionUnsupportedAppModeError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_deletion_unsupported_app_mode'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * MessageFeedbackPayload
  */
 export const zMessageFeedbackPayload = z.object({
@@ -4347,6 +4437,18 @@ export const zNotWorkflowAppError = zErrorResponse.and(
 export const zOptionalServiceApiUserPayload = z.object({
   user: z.string().optional(),
 })
+
+/**
+ * PaidPlanRequiredError
+ *
+ * This feature requires a paid plan.
+ */
+export const zPaidPlanRequiredError = zErrorResponse.and(
+  z.object({
+    code: z.literal('paid_plan_required'),
+    status: z.literal(403),
+  }),
+)
 
 /**
  * PermissionEnum
@@ -4898,6 +5000,102 @@ export const zProcessRule = z.object({
   mode: zProcessRuleMode,
   rules: zRule.nullish(),
 })
+
+/**
+ * ServiceAgentLogDeletionRequest
+ *
+ * Filter this Agent's non-debug conversations across all sources.
+ *
+ * Include conversations from users in either list. Pass [] for both lists to include all users.
+ */
+export const zServiceAgentLogDeletionRequest = z
+  .object({
+    account_ids: z.array(z.uuid()),
+    end: z.iso.datetime(),
+    end_user_session_ids: z.array(z.string()),
+    start: z.iso.datetime(),
+  })
+  .strict()
+
+/**
+ * ServiceConversationLogDeletionRequest
+ *
+ * Strict no-default filter payload for conversation/chatflow/completion log deletion.
+ */
+export const zServiceConversationLogDeletionRequest = z
+  .object({
+    account_ids: z.array(z.uuid()),
+    annotation_status: zConversationAnnotationFilter,
+    end: z.iso.datetime(),
+    end_user_session_ids: z.array(z.string()),
+    start: z.iso.datetime(),
+  })
+  .strict()
+
+/**
+ * ServiceLogDeletionPreviewResponse
+ */
+export const zServiceLogDeletionPreviewResponse = z.object({
+  log_count: z.int().nullable(),
+  row_count: z.int().nullable(),
+})
+
+/**
+ * ServiceLogDeletionTaskListQuery
+ */
+export const zServiceLogDeletionTaskListQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).lte(99999).optional().default(1),
+})
+
+/**
+ * ServiceLogDeletionTaskResponse
+ */
+export const zServiceLogDeletionTaskResponse = z.object({
+  actor_type: zLogDeletionActorType,
+  app_id: z.uuid(),
+  attempt: z.int(),
+  cancel_requested: z.boolean(),
+  completed_at: z.string().nullable(),
+  created_at: z.string(),
+  cutoff_at: z.string(),
+  deleted_log_count: z.int(),
+  deleted_row_count: z.int(),
+  error_code: z.string().nullable(),
+  error_message: z.string().nullable(),
+  estimated_count: z.int().nullable(),
+  filters: z.record(z.string(), zJsonValue),
+  log_kind: zLogDeletionKind,
+  requested_by: z.uuid(),
+  skipped_count: z.int(),
+  started_at: z.string().nullable(),
+  status: zLogDeletionStatus,
+  task_id: z.uuid(),
+  updated_at: z.string(),
+})
+
+/**
+ * ServiceLogDeletionTaskListResponse
+ */
+export const zServiceLogDeletionTaskListResponse = z.object({
+  data: z.array(zServiceLogDeletionTaskResponse),
+  has_more: z.boolean(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
+ * ServiceUnavailableError
+ *
+ * The service is temporarily unavailable. Please retry later.
+ */
+export const zServiceUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('service_unavailable'),
+    status: z.literal(503),
+  }),
+)
 
 /**
  * SimpleAccountResponse
@@ -6179,6 +6377,33 @@ export const zWorkflowTaskStopPayload = z.object({
 })
 
 /**
+ * WorkflowTerminalStatus
+ *
+ * Terminal workflow execution statuses eligible for deletion filters.
+ */
+export const zWorkflowTerminalStatus = z.enum([
+  'failed',
+  'partial-succeeded',
+  'stopped',
+  'succeeded',
+])
+
+/**
+ * ServiceWorkflowLogDeletionRequest
+ *
+ * Strict no-default filter payload for workflow log deletion.
+ */
+export const zServiceWorkflowLogDeletionRequest = z
+  .object({
+    account_ids: z.array(z.uuid()),
+    created_at__after: z.iso.datetime(),
+    created_at__before: z.iso.datetime(),
+    end_user_session_ids: z.array(z.string()),
+    status: zWorkflowTerminalStatus.nullable(),
+  })
+  .strict()
+
+/**
  * WorkflowVersionExecutionNotAllowedError
  *
  * Workflow version execution is not available on your current plan. Please upgrade to a paid plan.
@@ -6280,6 +6505,48 @@ export const zSiteWritable = z.object({
  * Success
  */
 export const zGetRootResponse = zIndexInfoResponse
+
+export const zGetAgentLogDeletionsQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).lte(99999).optional().default(1),
+})
+
+/**
+ * Log deletion tasks retrieved successfully
+ */
+export const zGetAgentLogDeletionsResponse = zServiceLogDeletionTaskListResponse
+
+export const zPostAgentLogDeletionsBody = zServiceAgentLogDeletionRequest
+
+/**
+ * Log deletion task accepted
+ */
+export const zPostAgentLogDeletionsResponse = zServiceLogDeletionTaskResponse
+
+export const zPostAgentLogDeletionsPreviewBody = zServiceAgentLogDeletionRequest
+
+/**
+ * Preview counts computed successfully
+ */
+export const zPostAgentLogDeletionsPreviewResponse = zServiceLogDeletionPreviewResponse
+
+export const zGetAgentLogDeletionsByTaskIdPath = z.object({
+  task_id: z.uuid(),
+})
+
+/**
+ * Log deletion task retrieved successfully
+ */
+export const zGetAgentLogDeletionsByTaskIdResponse = zServiceLogDeletionTaskResponse
+
+export const zPostAgentLogDeletionsByTaskIdCancelPath = z.object({
+  task_id: z.uuid(),
+})
+
+/**
+ * Cancellation accepted
+ */
+export const zPostAgentLogDeletionsByTaskIdCancelResponse = zServiceLogDeletionTaskResponse
 
 export const zGetAppFeedbacksQuery = z.object({
   limit: z.int().gte(1).lte(101).optional().default(20),
@@ -6402,6 +6669,48 @@ export const zPostCompletionMessagesByTaskIdStopPath = z.object({
  * Task stopped successfully
  */
 export const zPostCompletionMessagesByTaskIdStopResponse = zSimpleResultResponse
+
+export const zGetConversationLogDeletionsQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).lte(99999).optional().default(1),
+})
+
+/**
+ * Log deletion tasks retrieved successfully
+ */
+export const zGetConversationLogDeletionsResponse = zServiceLogDeletionTaskListResponse
+
+export const zPostConversationLogDeletionsBody = zServiceConversationLogDeletionRequest
+
+/**
+ * Log deletion task accepted
+ */
+export const zPostConversationLogDeletionsResponse = zServiceLogDeletionTaskResponse
+
+export const zPostConversationLogDeletionsPreviewBody = zServiceConversationLogDeletionRequest
+
+/**
+ * Preview counts computed successfully
+ */
+export const zPostConversationLogDeletionsPreviewResponse = zServiceLogDeletionPreviewResponse
+
+export const zGetConversationLogDeletionsByTaskIdPath = z.object({
+  task_id: z.uuid(),
+})
+
+/**
+ * Log deletion task retrieved successfully
+ */
+export const zGetConversationLogDeletionsByTaskIdResponse = zServiceLogDeletionTaskResponse
+
+export const zPostConversationLogDeletionsByTaskIdCancelPath = z.object({
+  task_id: z.uuid(),
+})
+
+/**
+ * Cancellation accepted
+ */
+export const zPostConversationLogDeletionsByTaskIdCancelResponse = zServiceLogDeletionTaskResponse
 
 export const zGetConversationsQuery = z.object({
   last_id: z.string().optional(),
@@ -8164,6 +8473,48 @@ export const zPostTextToAudioBody = zTextToAudioPayloadWithUser
 export const zPostTextToAudioResponse = z.custom<Blob | File>(
   (value) => value instanceof Blob || value instanceof File,
 )
+
+export const zGetWorkflowLogDeletionsQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).lte(99999).optional().default(1),
+})
+
+/**
+ * Log deletion tasks retrieved successfully
+ */
+export const zGetWorkflowLogDeletionsResponse = zServiceLogDeletionTaskListResponse
+
+export const zPostWorkflowLogDeletionsBody = zServiceWorkflowLogDeletionRequest
+
+/**
+ * Log deletion task accepted
+ */
+export const zPostWorkflowLogDeletionsResponse = zServiceLogDeletionTaskResponse
+
+export const zPostWorkflowLogDeletionsPreviewBody = zServiceWorkflowLogDeletionRequest
+
+/**
+ * Preview counts computed successfully
+ */
+export const zPostWorkflowLogDeletionsPreviewResponse = zServiceLogDeletionPreviewResponse
+
+export const zGetWorkflowLogDeletionsByTaskIdPath = z.object({
+  task_id: z.uuid(),
+})
+
+/**
+ * Log deletion task retrieved successfully
+ */
+export const zGetWorkflowLogDeletionsByTaskIdResponse = zServiceLogDeletionTaskResponse
+
+export const zPostWorkflowLogDeletionsByTaskIdCancelPath = z.object({
+  task_id: z.uuid(),
+})
+
+/**
+ * Cancellation accepted
+ */
+export const zPostWorkflowLogDeletionsByTaskIdCancelResponse = zServiceLogDeletionTaskResponse
 
 export const zGetWorkflowByWorkflowRunIdEventsPath = z.object({
   workflow_run_id: z.string(),

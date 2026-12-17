@@ -2,9 +2,9 @@
 
 import json
 import logging
-from collections.abc import Generator, Iterable, Mapping, Sequence
+from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, or_, select, true
 from sqlalchemy.orm import Session
 
 from extensions.ext_storage import storage
@@ -19,7 +19,12 @@ from models.workflow import (
     WorkflowPause,
     WorkflowRun,
 )
-from repositories.file.reference_queries import candidate_batches, payload_reference_predicate
+from repositories.file.reference_queries import (
+    candidate_batches,
+    check_reclamation_deadline,
+    file_reclamation_deadline,
+    payload_reference_predicate,
+)
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.entities.upload_file import UploadFileReferenceCandidate
 from services.file_reference_parser import (
@@ -106,9 +111,12 @@ def _load_opaque_payload(
     key: str,
     *,
     byte_budget: int,
+    deadline: float | None,
 ) -> tuple[object | None, int, bool]:
     """Accumulate one streamed payload within the repository byte budget.
 
+    Check the optional monotonic deadline before opening storage and between
+    reads. Close the stream on timeout. An in-flight read cannot be interrupted.
     The final boolean reports whether the complete object fit in the budget. A
     missing object keeps its historical meaning: it contributes no reference.
     Other storage errors propagate so reclamation fails closed. Whether the
@@ -122,8 +130,10 @@ def _load_opaque_payload(
     within_budget = True
     payload_stream = None
     try:
+        check_reclamation_deadline(deadline)
         payload_stream = storage.load_stream(key)
         while not exhausted and within_budget:
+            check_reclamation_deadline(deadline)
             try:
                 chunk = next(payload_stream)
             except StopIteration:
@@ -139,6 +149,7 @@ def _load_opaque_payload(
         if payload_stream is not None:
             payload_stream.close()
 
+    check_reclamation_deadline(deadline)
     if not within_budget:
         return None, bytes_read, False
     return _decode_payload(b"".join(chunks).decode()), bytes_read, True
@@ -148,12 +159,13 @@ def _opaque_payload_keys(
     session: Session,
     *,
     tenant_id: str,
+    node_scope: ColumnElement[bool],
 ) -> Generator[str]:
     """Yield tenant-owned opaque keys in bounded pages under owner-row locks.
 
     Preconditions: the caller holds candidate file locks in this transaction.
-    Postconditions: exhausting the iterator visits every live owner source,
-    regardless of tenant size. Keyset pagination bounds each result buffer;
+    Postconditions: exhausting the iterator visits in-scope node payloads,
+    bound drafts and open pauses. Keyset pagination bounds each result buffer;
     owner locks remain held until the caller commits or rolls back. Storage
     keys may repeat across owners. Query errors propagate without authorizing
     deletion. New references are fenced by the candidate file locks.
@@ -171,6 +183,7 @@ def _opaque_payload_keys(
             UploadFile.tenant_id == tenant_id,
             WorkflowNodeExecutionOffload.tenant_id == tenant_id,
             WorkflowNodeExecutionModel.tenant_id == tenant_id,
+            node_scope,
         )
         .with_for_update(read=True, nowait=True)
     )
@@ -213,15 +226,17 @@ def _opaque_payload_keys(
 
 
 def _candidate_ids_maybe_referenced_by_opaque_payloads(
-    session: Session,
+    keys: Generator[str],
     *,
     tenant_id: str,
     candidates: Sequence[UploadFileReferenceCandidate],
+    deadline: float | None,
 ) -> set[str]:
     """Resolve opaque references with bounded SQL pages and payload buffers.
 
     Preconditions: candidate file locks are held in the supplied transaction.
-    Postconditions: tenant size alone never prevents a complete scan. One
+    A shared deadline, when supplied, applies to every page and object.
+    Expiry closes the key iterator and propagates TimeoutError. One
     oversized payload conservatively retains unresolved candidates; storage or
     query errors propagate. Each decoded payload is released before loading
     the next, so the byte budget limits a buffer, not total scanning progress.
@@ -230,7 +245,6 @@ def _candidate_ids_maybe_referenced_by_opaque_payloads(
 
     referenced: set[str] = set()
     remaining = tuple(candidates)
-    keys = _opaque_payload_keys(session, tenant_id=tenant_id)
 
     # Keep the candidate and owner-row locks while reading immutable payloads;
     # releasing either side before parsing would reopen the attach/delete race.
@@ -238,10 +252,13 @@ def _candidate_ids_maybe_referenced_by_opaque_payloads(
     exhausted = False
     try:
         while scan_complete and remaining and not exhausted:
+            check_reclamation_deadline(deadline)
             key = next(keys, None)
             exhausted = key is None
             if key is not None:
-                payload, _, scan_complete = _load_opaque_payload(key, byte_budget=_OPAQUE_PAYLOAD_BYTE_LIMIT)
+                payload, _, scan_complete = _load_opaque_payload(
+                    key, byte_budget=_OPAQUE_PAYLOAD_BYTE_LIMIT, deadline=deadline
+                )
                 if payload is not None:
                     referenced.update(referenced_candidate_ids((payload,), remaining))
                     remaining = tuple(candidate for candidate in remaining if candidate.id not in referenced)
@@ -249,6 +266,7 @@ def _candidate_ids_maybe_referenced_by_opaque_payloads(
     finally:
         keys.close()
 
+    check_reclamation_deadline(deadline)
     if not scan_complete:
         logger.warning(
             "Opaque workflow payload scan exceeded the repository byte-buffer limit; "
@@ -266,16 +284,28 @@ def get_referenced_upload_file_ids(
     *,
     tenant_id: str,
     candidates: Sequence[UploadFileReferenceCandidate],
+    run_ids: Collection[str] | None = None,
 ) -> set[str]:
-    """Return candidates retained by workflow definitions and execution state."""
+    """Check locked candidates against tenant-owned workflow data in the caller's transaction.
+
+    By default all execution history counts. Log deletion supplies the runs that
+    still need their files. Standalone debug nodes, definitions, variables and
+    direct storage associations remain protected in either case. Read failures
+    and expiration of the session's optional reclamation deadline propagate so
+    the caller retains the candidates.
+    """
 
     if not candidates:
         return set()
 
+    run_scope = true() if run_ids is None else WorkflowRun.id.in_(run_ids)
+    node_run_id = WorkflowNodeExecutionModel.workflow_run_id
+    node_scope = true() if run_ids is None else or_(node_run_id.is_(None), node_run_id.in_(run_ids))
     referenced = _candidate_ids_maybe_referenced_by_opaque_payloads(
-        session,
+        _opaque_payload_keys(session, tenant_id=tenant_id, node_scope=node_scope),
         tenant_id=tenant_id,
         candidates=candidates,
+        deadline=file_reclamation_deadline(session),
     )
     if all(candidate.id in referenced for candidate in candidates):
         return referenced
@@ -311,6 +341,7 @@ def get_referenced_upload_file_ids(
             select(*run_columns)
             .where(
                 WorkflowRun.tenant_id == tenant_id,
+                run_scope,
                 payload_reference_predicate(run_columns, remaining),
             )
             .with_for_update(read=True, nowait=True)
@@ -330,6 +361,7 @@ def get_referenced_upload_file_ids(
             select(*execution_columns)
             .where(
                 WorkflowNodeExecutionModel.tenant_id == tenant_id,
+                node_scope,
                 payload_reference_predicate(execution_columns, remaining),
             )
             .with_for_update(read=True, nowait=True)

@@ -1621,6 +1621,10 @@ class CeleryScheduleTasksConfig(BaseSettings):
         description="Enable periodic recovery of log exports waiting for worker delivery",
         default=True,
     )
+    ENABLE_LOG_DELETION_RECOVERY_TASK: bool = Field(
+        description="Enable periodic recovery of stalled or undispatched app log deletion tasks",
+        default=True,
+    )
     ENABLE_TRACE_PAYLOAD_SWEEP_TASK: bool = Field(
         description="Enable the daily cleanup of trace payloads that an interrupted delivery left in storage",
         default=True,

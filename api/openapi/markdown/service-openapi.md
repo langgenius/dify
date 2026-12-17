@@ -1761,6 +1761,345 @@ Delete a logical document and its historical revisions. Use the logical document
 ---
 ## default
 
+### [GET] /agent-log-deletions
+**List Agent Log Deletion Tasks**
+
+List durable Agent log deletion task history for this application.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| limit | query | Number of deletion tasks per page. | No | integer, <br>**Default:** 20 |
+| page | query | Page number (1-indexed). | No | integer, <br>**Default:** 1 |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Log deletion tasks retrieved successfully | **application/json**: [ServiceLogDeletionTaskListResponse](#servicelogdeletiontasklistresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /agent-log-deletions
+**Create Agent Log Deletion Task**
+
+Schedule deletion of matching conversations and their messages. This includes the Agent's own live conversations from the Web App, Service API, and Explore. Studio debug sessions and runs of workflows that call this Agent are excluded.
+
+Download any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ServiceAgentLogDeletionRequest](#serviceagentlogdeletionrequest)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 202 | Log deletion task accepted | **application/json**: [ServiceLogDeletionTaskResponse](#servicelogdeletiontaskresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [LogDeletionTaskInProgressError](#logdeletiontaskinprogresserror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /agent-log-deletions/preview
+**Preview Agent Log Deletion**
+
+Count matching conversations and messages. This includes the Agent's own live conversations from the Web App, Service API, and Explore. Studio debug sessions and runs of workflows that call this Agent are excluded.
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ServiceAgentLogDeletionRequest](#serviceagentlogdeletionrequest)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Preview counts computed successfully | **application/json**: [ServiceLogDeletionPreviewResponse](#servicelogdeletionpreviewresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent-log-deletions/{task_id}
+**Get Agent Log Deletion Task**
+
+Retrieve status and audit counters for one Agent log deletion task.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| task_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Log deletion task retrieved successfully | **application/json**: [ServiceLogDeletionTaskResponse](#servicelogdeletiontaskresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [LogDeletionTaskNotFoundError](#logdeletiontasknotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /agent-log-deletions/{task_id}/cancel
+**Cancel Agent Log Deletion Task**
+
+Cancel a pending task immediately or request early stop before the next batch.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| task_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Cancellation accepted | **application/json**: [ServiceLogDeletionTaskResponse](#servicelogdeletiontaskresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [LogDeletionTaskNotFoundError](#logdeletiontasknotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [LogDeletionTaskNotCancelableError](#logdeletiontasknotcancelableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /conversation-log-deletions
+**List Conversation Log Deletion Tasks**
+
+List durable conversation log deletion task history for this application.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| limit | query | Number of deletion tasks per page. | No | integer, <br>**Default:** 20 |
+| page | query | Page number (1-indexed). | No | integer, <br>**Default:** 1 |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Log deletion tasks retrieved successfully | **application/json**: [ServiceLogDeletionTaskListResponse](#servicelogdeletiontasklistresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /conversation-log-deletions
+**Create Conversation Log Deletion Task**
+
+Submit an asynchronous task to delete live conversation logs.
+
+Download any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ServiceConversationLogDeletionRequest](#serviceconversationlogdeletionrequest)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 202 | Log deletion task accepted | **application/json**: [ServiceLogDeletionTaskResponse](#servicelogdeletiontaskresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [LogDeletionTaskInProgressError](#logdeletiontaskinprogresserror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /conversation-log-deletions/preview
+**Preview Conversation Log Deletion**
+
+Count eligible live conversations and messages matching explicit deletion filters.
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ServiceConversationLogDeletionRequest](#serviceconversationlogdeletionrequest)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Preview counts computed successfully | **application/json**: [ServiceLogDeletionPreviewResponse](#servicelogdeletionpreviewresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /conversation-log-deletions/{task_id}
+**Get Conversation Log Deletion Task**
+
+Retrieve status and audit counters for one conversation log deletion task.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| task_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Log deletion task retrieved successfully | **application/json**: [ServiceLogDeletionTaskResponse](#servicelogdeletiontaskresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [LogDeletionTaskNotFoundError](#logdeletiontasknotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /conversation-log-deletions/{task_id}/cancel
+**Cancel Conversation Log Deletion Task**
+
+Cancel a pending task immediately or request early stop before the next batch.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| task_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Cancellation accepted | **application/json**: [ServiceLogDeletionTaskResponse](#servicelogdeletiontaskresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [LogDeletionTaskNotFoundError](#logdeletiontasknotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [LogDeletionTaskNotCancelableError](#logdeletiontasknotcancelableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /workflow-log-deletions
+**List Workflow Log Deletion Tasks**
+
+List durable workflow log deletion task history for this application.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| limit | query | Number of deletion tasks per page. | No | integer, <br>**Default:** 20 |
+| page | query | Page number (1-indexed). | No | integer, <br>**Default:** 1 |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Log deletion tasks retrieved successfully | **application/json**: [ServiceLogDeletionTaskListResponse](#servicelogdeletiontasklistresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /workflow-log-deletions
+**Create Workflow Log Deletion Task**
+
+Submit an asynchronous task to delete live workflow logs.
+
+Download any files you need first. Log deletion is permanent and may also remove uploaded or generated files. Links and images in saved annotations or other completed workflow runs may break.
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ServiceWorkflowLogDeletionRequest](#serviceworkflowlogdeletionrequest)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 202 | Log deletion task accepted | **application/json**: [ServiceLogDeletionTaskResponse](#servicelogdeletiontaskresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [LogDeletionTaskInProgressError](#logdeletiontaskinprogresserror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /workflow-log-deletions/preview
+**Preview Workflow Log Deletion**
+
+Count eligible live workflow runs matching explicit deletion filters.
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ServiceWorkflowLogDeletionRequest](#serviceworkflowlogdeletionrequest)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Preview counts computed successfully | **application/json**: [ServiceLogDeletionPreviewResponse](#servicelogdeletionpreviewresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /workflow-log-deletions/{task_id}
+**Get Workflow Log Deletion Task**
+
+Retrieve status and audit counters for one workflow log deletion task.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| task_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Log deletion task retrieved successfully | **application/json**: [ServiceLogDeletionTaskResponse](#servicelogdeletiontaskresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [LogDeletionTaskNotFoundError](#logdeletiontasknotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /workflow-log-deletions/{task_id}/cancel
+**Cancel Workflow Log Deletion Task**
+
+Cancel a pending task immediately or request early stop before the next batch.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| task_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Cancellation accepted | **application/json**: [ServiceLogDeletionTaskResponse](#servicelogdeletiontaskresponse)<br> |
+| 400 | Bad Request | **application/json**: [LogDeletionUnsupportedAppModeError](#logdeletionunsupportedappmodeerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 403 | Forbidden - token scope, app, dataset, or workspace access denied | **application/json**: [ApiLogDeletionDisabledError](#apilogdeletiondisablederror)<br>[AppAbnormalStatusError](#appabnormalstatuserror)<br>[AppApiDisabledError](#appapidisablederror)<br>[AppNotFoundError](#appnotfounderror)<br>[ForbiddenError](#forbiddenerror)<br>[PaidPlanRequiredError](#paidplanrequirederror)<br>[WorkspaceArchivedError](#workspacearchivederror)<br>[WorkspaceNotFoundError](#workspacenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [LogDeletionTaskNotFoundError](#logdeletiontasknotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [LogDeletionTaskNotCancelableError](#logdeletiontasknotcancelableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [ServiceUnavailableError](#serviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+---
+## default
+
 ### [GET] /app/feedbacks
 **List App Feedbacks**
 
@@ -4214,6 +4553,14 @@ Agent config version not found.
 | ---- | ---- | ----------- | -------- |
 | AnyJSONValue |  |  |  |
 
+#### ApiLogDeletionDisabledError
+
+Service API log deletion is disabled for this application.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ApiLogDeletionDisabledError |  | Service API log deletion is disabled for this application. |  |
+
 #### AppAbnormalStatusError
 
 The app's status is abnormal.
@@ -4581,6 +4928,12 @@ Condition detail
 | comparison_operator | string, <br>**Available values:** "<", "=", ">", "after", "before", "contains", "empty", "end with", "in", "is", "is not", "not contains", "not empty", "not in", "start with", "≠", "≤", "≥" | Comparison to apply. String operators (`contains`, `not contains`, `start with`, `end with`, `is`, `is not`, `empty`, `not empty`, `in`, `not in`) act on string or array metadata; numeric operators (`=`, `≠`, `>`, `<`, `≥`, `≤`) act on numeric metadata; time operators (`before`, `after`) act on time metadata.<br>*Enum:* `"<"`, `"="`, `">"`, `"after"`, `"before"`, `"contains"`, `"empty"`, `"end with"`, `"in"`, `"is"`, `"is not"`, `"not contains"`, `"not empty"`, `"not in"`, `"start with"`, `"≠"`, `"≤"`, `"≥"` | Yes |
 | name | string | Metadata field name to compare against. | Yes |
 | value | string<br>[ string ]<br>number | Value to compare against. Type depends on `comparison_operator`: string for most string operators, array of strings for `in` and `not in`, number for numeric operators, and omit or use `null` for `empty` and `not empty`. | No |
+
+#### ConversationAnnotationFilter
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ConversationAnnotationFilter | string, <br>**Available values:** "all", "annotated", "not_annotated" |  |  |
 
 #### ConversationCursorNotFoundError
 
@@ -7287,6 +7640,56 @@ Agent Knowledge Base is unavailable.
 | name | string |  | Yes |
 | type | string |  | Yes |
 
+#### LogDeletionActorType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogDeletionActorType | string, <br>**Available values:** "console_account", "resource_access_token", "service_api_token" |  |  |
+
+#### LogDeletionKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogDeletionKind | string, <br>**Available values:** "agent", "conversation", "workflow" |  |  |
+
+#### LogDeletionStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogDeletionStatus | string, <br>**Available values:** "canceled", "completed", "failed", "pending", "processing" |  |  |
+
+#### LogDeletionTaskInProgressError
+
+An active log deletion task already exists for this application.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogDeletionTaskInProgressError |  | An active log deletion task already exists for this application. |  |
+
+#### LogDeletionTaskNotCancelableError
+
+The log deletion task is already finished and cannot be canceled.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogDeletionTaskNotCancelableError |  | The log deletion task is already finished and cannot be canceled. |  |
+
+#### LogDeletionTaskNotFoundError
+
+The requested log deletion task was not found.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogDeletionTaskNotFoundError |  | The requested log deletion task was not found. |  |
+
+#### LogDeletionUnsupportedAppModeError
+
+Log deletion is not supported for this application mode or route.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| LogDeletionUnsupportedAppModeError |  | Log deletion is not supported for this application mode or route. |  |
+
 #### MessageFeedbackPayload
 
 | Name | Type | Description | Required |
@@ -7489,6 +7892,14 @@ Please check if your app mode matches the right API route.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | user | string | End-user identifier, defined by your app and unique within it. Identifies the end user for this request. See [End User Identity](/api-reference/guides/end-user-identity) for endpoint-specific access rules. | No |
+
+#### PaidPlanRequiredError
+
+This feature requires a paid plan.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PaidPlanRequiredError |  | This feature requires a paid plan. |  |
 
 #### ParagraphInputConfig
 
@@ -7897,6 +8308,100 @@ Rate Limit Error
 | option_source | [StringListSource](#stringlistsource) | Source of options for `select` inputs. Present only when `type` is `select`. | Yes |
 | output_variable_name | string |  | Yes |
 | type | string |  | No |
+
+#### ServiceAgentLogDeletionRequest
+
+Filter this Agent's non-debug conversations across all sources.
+
+Include conversations from users in either list. Pass [] for both lists to include all users.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_ids | [ string (uuid) ] | Workspace account UUIDs for conversations started by members, including those in Explore. | Yes |
+| end | dateTime | Inclusive UTC ISO-8601 end timestamp. | Yes |
+| end_user_session_ids | [ string ] | External end-user session IDs. For Service API conversations, use the values supplied as 'user'. | Yes |
+| start | dateTime | Inclusive UTC ISO-8601 start timestamp. | Yes |
+
+#### ServiceConversationLogDeletionRequest
+
+Strict no-default filter payload for conversation/chatflow/completion log deletion.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_ids | [ string (uuid) ] | Explicit workspace account UUIDs (pass [] for unrestricted). | Yes |
+| annotation_status | [ConversationAnnotationFilter](#conversationannotationfilter) | Annotation scope filter ('annotated', 'not_annotated', or 'all'). | Yes |
+| end | dateTime | Inclusive UTC ISO-8601 end timestamp. | Yes |
+| end_user_session_ids | [ string ] | Explicit external end-user session IDs (pass [] for unrestricted). | Yes |
+| start | dateTime | Inclusive UTC ISO-8601 start timestamp. | Yes |
+
+#### ServiceLogDeletionPreviewResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| log_count | integer | Estimated number of eligible live conversations or workflow runs, or null if timed out. | Yes |
+| row_count | integer | Estimated number of eligible live messages or workflow runs, or null if timed out. | Yes |
+
+#### ServiceLogDeletionTaskListQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| limit | integer, <br>**Default:** 20 | Number of deletion tasks per page. | No |
+| page | integer, <br>**Default:** 1 | Page number (1-indexed). | No |
+
+#### ServiceLogDeletionTaskListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [ServiceLogDeletionTaskResponse](#servicelogdeletiontaskresponse) ] |  | Yes |
+| has_more | boolean |  | Yes |
+| limit | integer |  | Yes |
+| page | integer |  | Yes |
+| total | integer |  | Yes |
+
+#### ServiceLogDeletionTaskResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| actor_type | [LogDeletionActorType](#logdeletionactortype) |  | Yes |
+| app_id | string (uuid) |  | Yes |
+| attempt | integer |  | Yes |
+| cancel_requested | boolean |  | Yes |
+| completed_at | string |  | Yes |
+| created_at | string |  | Yes |
+| cutoff_at | string |  | Yes |
+| deleted_log_count | integer |  | Yes |
+| deleted_row_count | integer |  | Yes |
+| error_code | string |  | Yes |
+| error_message | string |  | Yes |
+| estimated_count | integer |  | Yes |
+| filters | object |  | Yes |
+| log_kind | [LogDeletionKind](#logdeletionkind) |  | Yes |
+| requested_by | string (uuid) | Initiating account UUID for Console requests, or workspace owner attribution UUID for Service API calls. | Yes |
+| skipped_count | integer |  | Yes |
+| started_at | string |  | Yes |
+| status | [LogDeletionStatus](#logdeletionstatus) |  | Yes |
+| task_id | string (uuid) |  | Yes |
+| updated_at | string |  | Yes |
+
+#### ServiceUnavailableError
+
+The service is temporarily unavailable. Please retry later.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ServiceUnavailableError |  | The service is temporarily unavailable. Please retry later. |  |
+
+#### ServiceWorkflowLogDeletionRequest
+
+Strict no-default filter payload for workflow log deletion.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_ids | [ string (uuid) ] | Explicit workspace account UUIDs (pass [] for unrestricted). | Yes |
+| created_at__after | dateTime | Inclusive UTC ISO-8601 start timestamp. | Yes |
+| created_at__before | dateTime | Inclusive UTC ISO-8601 end timestamp. | Yes |
+| end_user_session_ids | [ string ] | Explicit external end-user session IDs (pass [] for unrestricted). | Yes |
+| status | [WorkflowTerminalStatus](#workflowterminalstatus) | Terminal workflow status filter, or explicit null for all terminal statuses. | Yes |
 
 #### SimpleAccountResponse
 
@@ -8327,6 +8832,14 @@ Public pause reason emitted by a blocking Workflow execution.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | user | string | End-user identifier, defined by your app and unique within it. It does not need to match the `user` that started the run; the stop applies to the task regardless of `user`. See [End User Identity](/api-reference/guides/end-user-identity). | Yes |
+
+#### WorkflowTerminalStatus
+
+Terminal workflow execution statuses eligible for deletion filters.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| WorkflowTerminalStatus | string, <br>**Available values:** "failed", "partial-succeeded", "stopped", "succeeded" | Terminal workflow execution statuses eligible for deletion filters. |  |
 
 #### WorkflowVersionExecutionNotAllowedError
 

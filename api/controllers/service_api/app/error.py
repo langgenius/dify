@@ -161,3 +161,33 @@ class FileAccessDeniedError(BaseHTTPException):
     error_code = "file_access_denied"
     description = "Access to the requested file is denied."
     code = 403
+
+
+class ApiLogDeletionDisabledHTTPError(BaseHTTPException):
+    error_code = "api_log_deletion_disabled"
+    description = "Service API log deletion is disabled for this application."
+    code = HTTPStatus.FORBIDDEN
+
+
+class LogDeletionUnsupportedAppModeHTTPError(BaseHTTPException):
+    error_code = "log_deletion_unsupported_app_mode"
+    description = "Log deletion is not supported for this application mode or route."
+    code = HTTPStatus.BAD_REQUEST
+
+
+class LogDeletionTaskInProgressHTTPError(BaseHTTPException):
+    error_code = "log_deletion_task_in_progress"
+    description = "An active log deletion task already exists for this application."
+    code = HTTPStatus.CONFLICT
+
+
+class LogDeletionTaskNotFoundHTTPError(BaseHTTPException):
+    error_code = "log_deletion_task_not_found"
+    description = "The requested log deletion task was not found."
+    code = HTTPStatus.NOT_FOUND
+
+
+class LogDeletionTaskNotCancelableHTTPError(BaseHTTPException):
+    error_code = "log_deletion_task_not_cancelable"
+    description = "The log deletion task is already finished and cannot be canceled."
+    code = HTTPStatus.CONFLICT

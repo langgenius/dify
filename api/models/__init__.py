@@ -189,6 +189,7 @@ from .knowledge_fs_cutover import (
     KnowledgeFSWorkspaceCutoverLedger,
     KnowledgeFSWorkspaceCutoverPhase,
 )
+from .log_deletion import AppLogDeletionTask
 from .model import (
     AccountTrialAppRecord,
     ApiRequest,
@@ -327,6 +328,7 @@ __all__ = [
     "AppConnection",
     "AppDatasetJoin",
     "AppKnowledgeFSSpaceJoin",
+    "AppLogDeletionTask",
     "AppMCPServer",
     "AppMode",
     "AppModelConfig",

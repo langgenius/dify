@@ -372,27 +372,35 @@ class AgentWorkspaceRepository:
         return retired
 
     def retire_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> list[str]:
-        """Stage retirement of the run's active Workspaces and their bindings.
+        """Stage one run's Workspace retirement and return IDs for collection after commit."""
+        return self.retire_workflow_runs(tenant_id=tenant_id, app_id=app_id, workflow_run_ids=(workflow_run_id,))
 
-        Scope the run to the tenant and owning App, including Workflow Tool
-        participants. Include already-retired IDs so callers can retry collection
-        after committing the transaction.
+    def retire_workflow_runs(self, *, tenant_id: str, app_id: str, workflow_run_ids: Sequence[str]) -> list[str]:
+        """Stage retirement of Workspaces and bindings for the supplied runs in the caller's transaction.
+
+        Check tenant and App ownership, including Workflow Tool participants, before node executions
+        are deleted. Return already-retired IDs too so collection can be retried after commit.
+        An empty batch does no work. The caller owns commit and rollback.
         """
-        workspaces = self._session.scalars(
-            select(AgentWorkspace).where(
+        if not workflow_run_ids:
+            return []
+        workspaces = self._session.execute(
+            select(AgentWorkspace.id, AgentWorkspace.status)
+            .where(
                 AgentWorkspace.tenant_id == tenant_id,
                 or_(AgentWorkspace.app_id == app_id, workflow_tool_workspace_owned_by_app(tenant_id, app_id)),
                 AgentWorkspace.owner_type == AgentWorkspaceOwnerType.WORKFLOW_RUN,
-                AgentWorkspace.owner_id == workflow_run_id,
+                AgentWorkspace.owner_id.in_(workflow_run_ids),
                 AgentWorkspace.status.in_((AgentWorkingResourceStatus.ACTIVE, AgentWorkingResourceStatus.RETIRED)),
             )
+            .order_by(AgentWorkspace.owner_id, AgentWorkspace.id)
         ).all()
         retired: list[str] = []
-        for workspace in workspaces:
-            if workspace.status == AgentWorkingResourceStatus.RETIRED:
-                retired.append(workspace.id)
-            elif workspace_id := self.retire_workspace(tenant_id=tenant_id, workspace_id=workspace.id):
+        for workspace_id, status in workspaces:
+            if status == AgentWorkingResourceStatus.RETIRED:
                 retired.append(workspace_id)
+            elif retired_id := self.retire_workspace(tenant_id=tenant_id, workspace_id=workspace_id):
+                retired.append(retired_id)
         return retired
 
     def retire_all_for_conversations(

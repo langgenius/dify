@@ -1,18 +1,29 @@
-"""Coordinate UploadFile locking with owner-domain reference checks."""
+"""Coordinate file locking with owner-domain reference checks."""
 
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from time import monotonic
 from typing import Protocol
 
 from psycopg2.errors import LockNotAvailable
 from pymysql.err import OperationalError as PyMySQLOperationalError
-from sqlalchemy import event
+from sqlalchemy import event, exists, or_, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
+from graphon.file import FileTransferMethod
+from models.model import App, Message, MessageFile
+from models.skill import SkillDraftFile, SkillVersion
+from models.tools import ToolFile
+from repositories.file.reference_queries import (
+    FileReclamationContext,
+    candidate_batches,
+    payload_reference_predicate,
+)
 from repositories.file.upload_file_repository import UploadFileRepository
 from services.entities.upload_file import UploadFileReferenceCandidate
+from services.file_reference_parser import referenced_candidate_ids
 
 _MYSQL_LOCK_NOWAIT_ERROR = 3572
 _PENDING_DELETIONS = "upload_file_blob_deletions"
@@ -52,8 +63,8 @@ def _delete_committed_blobs(session: Session) -> None:
     """Publish blob deletions after the outer database transaction commits.
 
     Preconditions: SQLAlchemy invokes this for a Session that may contain module-owned pending deletions.
-    Postconditions: nested commits do nothing; an outer commit consumes the holder and attempts every deletion,
-    logging storage failures because metadata is already durable.
+    Postconditions: nested commits do nothing. An outer commit consumes the holder and logs failed or
+    skipped storage deletes by key because metadata is already durable. Log deletion also records the tenant and task.
     """
     # A released savepoint also emits after_commit. Its outer transaction can
     # still roll back, so only the outermost commit may publish this effect.
@@ -64,19 +75,38 @@ def _delete_committed_blobs(session: Session) -> None:
         return
     if not isinstance(value, _PendingBlobDeletions):
         raise TypeError(f"Invalid {_PENDING_DELETIONS} Session state")
+    context = FileReclamationContext.from_session(session)
     for deletion in value.items:
         for file in deletion.files:
-            try:
-                deletion.delete_blob(file.key)
-            except FileNotFoundError:
-                pass
-            except Exception:
-                # Metadata is already committed. Retaining an unowned blob is
-                # safe; the existing orphan-storage maintenance command can
-                # discover it by its storage key, including after a crash here.
-                logger.exception(
-                    "Committed upload deletion left an orphaned blob, file_id=%s key=%s", file.id, file.key
+            if context is not None and monotonic() >= context.deadline:
+                logger.warning(
+                    "Skipped blob deletion after cleanup deadline: tenant=%s task=%s file_id=%s key=%s",
+                    context.tenant_id,
+                    context.task_id,
+                    file.id,
+                    file.key,
+                    extra={"tenant_id": context.tenant_id, "task_id": context.task_id},
                 )
+            else:
+                try:
+                    deletion.delete_blob(file.key)
+                except FileNotFoundError:
+                    pass
+                except Exception:
+                    # Orphan storage maintenance can discover the unowned blob by key.
+                    if context is None:
+                        logger.exception(
+                            "Committed upload deletion left an orphaned blob, file_id=%s key=%s", file.id, file.key
+                        )
+                    else:
+                        logger.exception(
+                            "Committed upload deletion left an orphaned blob, tenant=%s task=%s file_id=%s key=%s",
+                            context.tenant_id,
+                            context.task_id,
+                            file.id,
+                            file.key,
+                            extra={"tenant_id": context.tenant_id, "task_id": context.task_id},
+                        )
 
 
 def _discard_rolled_back_blobs(session: Session, rolled_back: SessionTransaction) -> None:
@@ -187,6 +217,48 @@ def find_referenced_upload_file_ids_in_session(
     return referenced_ids
 
 
+def _lock_tool_file_candidates(
+    session: Session, *, tenant_id: str, tool_file_ids: Sequence[str]
+) -> tuple[ToolFile, ...]:
+    """Lock tool files from deleted conversations, excluding Skill assets and legacy URL references.
+
+    The caller owns the transaction and must still check the remaining files against all owner domains.
+    Query failures propagate before any metadata or blobs are removed.
+    """
+    if not tool_file_ids:
+        return ()
+    tools = session.scalars(
+        select(ToolFile)
+        .where(
+            ToolFile.tenant_id == tenant_id,
+            ToolFile.id.in_(tool_file_ids),
+            ToolFile.file_key != "",
+            ~exists().where(SkillDraftFile.tool_file_id == ToolFile.id),
+            ~exists().where(SkillVersion.archive_tool_file_id == ToolFile.id),
+        )
+        .order_by(ToolFile.id)
+        .with_for_update()
+    ).all()
+    # Only legacy tool attachments and remote inputs rely on the URL. Modern
+    # attachments are checked by their indexed file ID in the chat owner query.
+    referenced: set[str] = set()
+    for batch in candidate_batches([UploadFileReferenceCandidate(tool.id, tool.file_key) for tool in tools]):
+        urls = session.scalars(
+            select(MessageFile.url)
+            .join(Message, Message.id == MessageFile.message_id)
+            .join(App, App.id == Message.app_id)
+            .where(
+                App.tenant_id == tenant_id,
+                MessageFile.url.is_not(None),
+                or_(MessageFile.upload_file_id.is_(None), MessageFile.transfer_method == FileTransferMethod.REMOTE_URL),
+                payload_reference_predicate((MessageFile.url,), batch),
+            )
+            .with_for_update(read=True, nowait=True)
+        )
+        referenced.update(referenced_candidate_ids(urls, batch))
+    return tuple(tool for tool in tools if tool.id not in referenced)
+
+
 class SQLAlchemyUploadFileReclaimer:
     """Reclaim candidate files only after every owning domain releases them."""
 
@@ -207,12 +279,14 @@ class SQLAlchemyUploadFileReclaimer:
         tenant_id: str,
         file_ids: Sequence[str],
         delete_blob: Callable[[str], None],
+        tool_file_ids: Sequence[str] = (),
         retry_on_contention: bool = True,
     ) -> tuple[str, ...]:
         """Commit unreferenced metadata removal before deleting its blobs.
 
-        A database rollback retains the blob. Storage failures after commit
-        retain unowned objects for the existing orphan-storage maintenance command.
+        Supply separate upload and tool IDs from the same tenant. Only IDs
+        released by all owners are returned. A database rollback retains the blob.
+        Storage failures leave unowned objects for orphan-storage maintenance.
         Owner-lock contention raises by default so a caller-owned deletion
         transaction rolls back with its durable candidate evidence intact.
         """
@@ -222,6 +296,7 @@ class SQLAlchemyUploadFileReclaimer:
                 session,
                 tenant_id=tenant_id,
                 file_ids=file_ids,
+                tool_file_ids=tool_file_ids,
                 delete_blob=delete_blob,
                 retry_on_contention=retry_on_contention,
             )
@@ -233,16 +308,24 @@ class SQLAlchemyUploadFileReclaimer:
         tenant_id: str,
         file_ids: Sequence[str],
         delete_blob: Callable[[str], None],
+        tool_file_ids: Sequence[str] = (),
         retry_on_contention: bool = True,
     ) -> tuple[str, ...]:
-        """Stage metadata removal under file locks and delete blobs after commit."""
+        """Check tenant-scoped candidates together under file locks in the caller's transaction.
+
+        Return IDs staged for removal. Only an outer commit publishes blob deletions.
+        """
 
         files = self._files.lock_reclamation_candidates_in_session(
             session,
             tenant_id=tenant_id,
             file_ids=file_ids,
         )
-        candidates = tuple(UploadFileReferenceCandidate(id=file.id, key=file.key) for file in files)
+        tools = _lock_tool_file_candidates(session, tenant_id=tenant_id, tool_file_ids=tool_file_ids)
+        candidates = [UploadFileReferenceCandidate(file.id, file.key) for file in files]
+        candidates.extend(UploadFileReferenceCandidate(tool.id, tool.file_key) for tool in tools)
+        if not candidates:
+            return ()
         referenced_ids = find_referenced_upload_file_ids_in_session(
             session,
             tenant_id=tenant_id,
@@ -251,13 +334,12 @@ class SQLAlchemyUploadFileReclaimer:
             retry_on_contention=retry_on_contention,
         )
 
-        deleted_ids: list[str] = []
-        deleted_files: list[UploadFileReferenceCandidate] = []
         for file in files:
-            if file.id in referenced_ids:
-                continue
-            self._files.delete_in_session(session, file)
-            deleted_ids.append(file.id)
-            deleted_files.append(UploadFileReferenceCandidate(file.id, file.key))
-        _delete_blobs_after_commit(session, tuple(deleted_files), delete_blob)
-        return tuple(deleted_ids)
+            if file.id not in referenced_ids:
+                self._files.delete_in_session(session, file)
+        for tool in tools:
+            if tool.id not in referenced_ids:
+                session.delete(tool)
+        deleted_files = tuple(candidate for candidate in candidates if candidate.id not in referenced_ids)
+        _delete_blobs_after_commit(session, deleted_files, delete_blob)
+        return tuple(file.id for file in deleted_files)
