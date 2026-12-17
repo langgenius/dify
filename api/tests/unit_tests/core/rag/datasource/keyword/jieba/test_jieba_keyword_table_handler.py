@@ -126,3 +126,47 @@ def test_expand_tokens_with_subtokens_filters_stopwords_from_subtokens() -> None
     assert "alpha" in expanded
     assert "beta" in expanded
     assert "during" not in expanded
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("الذكاء الاصطناعي يغير الشركات", {"الذكاء", "الاصطناعي", "يغير", "الشركات"}),
+        ("Искусственный интеллект меняет работу", {"Искусственный", "интеллект", "меняет", "работу"}),
+        ("Le café français est célèbre", {"café", "français", "célèbre"}),
+        ("Ångloksförare arbetar på järnvägen", {"Ångloksförare", "järnvägen"}),
+    ],
+)
+def test_extract_keywords_keeps_words_of_non_cjk_alphabets_whole(text: str, expected: set[str]) -> None:
+    keywords = JiebaKeywordTableHandler().extract_keywords(text, max_keywords_per_chunk=10)
+
+    assert expected <= keywords
+    # No fragments such as "caf" or "ngloksf" from jieba splitting at non-ASCII letters.
+    assert all(keyword in text for keyword in keywords)
+    assert not any(keyword.startswith("dfykw") for keyword in keywords)
+
+
+def test_extract_keywords_keeps_combining_marks_inside_one_word() -> None:
+    keywords = JiebaKeywordTableHandler().extract_keywords("مُحَمَّدٌ رَسُولُ اللَّهِ", max_keywords_per_chunk=10)
+
+    assert keywords == {"مُحَمَّدٌ", "رَسُولُ", "اللَّهِ"}
+
+
+def test_extract_keywords_leaves_chinese_and_ascii_text_unchanged() -> None:
+    handler = JiebaKeywordTableHandler()
+
+    for text in ("人工智能正在改变企业的工作方式", "Artificial intelligence changes how companies work"):
+        protected_text, placeholders = handler._protect_space_delimited_words(text)
+        assert protected_text == text
+        assert placeholders == {}
+
+
+def test_protect_space_delimited_words_maps_repeated_words_to_one_placeholder() -> None:
+    protected_text, placeholders = JiebaKeywordTableHandler._protect_space_delimited_words("مرحبا بك، مرحبا و café")
+
+    assert sorted(placeholders.values()) == ["café", "بك", "مرحبا"]
+    placeholder_for_hello = next(key for key, value in placeholders.items() if value == "مرحبا")
+    assert protected_text.split().count(placeholder_for_hello) == 2
+    # The one-letter word "و" is dropped, as jieba's TF-IDF drops one-character tokens.
+    assert "و" not in protected_text
+    assert protected_text.isascii() is False  # the Arabic comma stays as punctuation
