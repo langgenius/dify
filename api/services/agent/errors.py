@@ -15,6 +15,12 @@ class AgentNameConflictError(Conflict):
     description = "Agent name already exists."
 
 
+class AgentQuotaDisabledError(BaseHTTPException):
+    error_code = "agent_disabled"
+    description = "Agent disabled by quota."
+    code = 403
+
+
 class AgentArchivedError(Conflict):
     description = "Archived agent cannot be modified."
 

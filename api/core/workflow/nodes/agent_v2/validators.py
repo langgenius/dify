@@ -186,7 +186,7 @@ class WorkflowAgentNodeValidator:
                             Agent.id == binding.agent_id,
                             Agent.tenant_id == workflow.tenant_id,
                             Agent.agent_kind == AgentKind.EXTERNAL_A2A,
-                            Agent.status == AgentStatus.ACTIVE,
+                            Agent.status != AgentStatus.ARCHIVED,
                         )
                     )
                     head = session.scalar(

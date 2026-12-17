@@ -17,10 +17,19 @@ from controllers.common.errors import (
     register_moderation_error_handlers,
     register_permission_error_handler,
 )
-from controllers.console.error import NotInitValidateError, NotSetupError, UnauthorizedAndForceLogout
+from controllers.console.app.error import AppNotFoundError, AppQuotaDisabledError
+from controllers.console.error import (
+    NotInitValidateError,
+    NotSetupError,
+    UnauthorizedAndForceLogout,
+    WorkspaceMemberDisabledError,
+)
 from controllers.console.workspace.error import AccountNotInitializedError
+from domain.app_quota import ResourceKind
 from libs.external_api import ExternalApi
 from machinery.errors import ActiveWorkspaceRequiredError
+from services.agent.errors import AgentQuotaDisabledError
+from services.app.console_service import ConsoleResourceLookupError, ConsoleResourceQuotaDisabledError
 from services.retention.workflow_run.archive_log_service import (
     WorkflowRunArchiveDownloadNotReadyError,
     WorkflowRunArchiveDownloadTaskNotFoundError,
@@ -47,13 +56,29 @@ register_moderation_error_handlers(api)
 api.document_generic_errors(
     NotSetupError,
     NotInitValidateError,
+    AppQuotaDisabledError,
+    AgentQuotaDisabledError,
     AccountNotInitializedError,
     UnauthorizedAndForceLogout,
+    WorkspaceMemberDisabledError,
     InvalidArgumentError,
     NotFoundError,
     UnauthorizedError,
     InternalServerError,
 )
+
+
+@api.errorhandler(ConsoleResourceLookupError)  # pyrefly: ignore[not-callable] - Flask-RESTX decorator typing
+def _handle_console_resource_lookup_error(error: ConsoleResourceLookupError):
+    """Translate workspace lookups only; public and catalog lookups keep their own contracts."""
+    got_request_exception.send(current_app, exception=error)
+    if isinstance(error, ConsoleResourceQuotaDisabledError):
+        response = (
+            AgentQuotaDisabledError() if error.resource_type == ResourceKind.ROSTER_AGENT else AppQuotaDisabledError()
+        )
+        return response.data, response.code
+    missing = AppNotFoundError(str(error) or None)
+    return missing.data, missing.code
 
 
 @api.errorhandler(ActiveWorkspaceRequiredError)  # pyrefly: ignore[not-callable] - Flask-RESTX decorator typing
@@ -99,6 +124,7 @@ def _handle_workflow_run_archive_download_not_ready_error(
 # Flask-RESTX dispatches in registration order; the shared Exception handler
 # must not shadow these Console-specific error mappings.
 for error_type in (
+    ConsoleResourceLookupError,
     ActiveWorkspaceRequiredError,
     WorkflowRunArchiveInvalidMonthError,
     WorkflowRunArchiveNotFoundError,
@@ -220,7 +246,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     )
 
     # Import billing controllers
-    from .billing import billing, compliance
+    from .billing import app_retention_adjustment, billing, compliance
 
     # Import datasets controllers
     from .datasets import (
@@ -354,6 +380,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         login,
         oauth,
         oauth_server,
+        app_retention_adjustment,
         billing,
         compliance,
         data_source,
@@ -475,6 +502,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     login,
     oauth,
     oauth_server,
+    app_retention_adjustment,
     billing,
     compliance,
     data_source,
@@ -549,6 +577,7 @@ __all__ = [
     "api",
     "apikey",
     "app",
+    "app_retention_adjustment",
     "audio",
     "banner",
     "billing",

@@ -92,7 +92,10 @@ def test_current_main_and_builder_checkpoints_upgrade_to_same_head(starting: str
     scripts = _scripts()
     head_revision, post_merge = resolve_single_head_after_final_merge(scripts)
     steps = _upgrade_steps(scripts, starting, "head")
-    assert [step.revision.revision for step in steps] == [*pending, *post_merge]
+    # Independent branches can interleave with the Builder steps before their final merge.
+    revisions = [step.revision.revision for step in steps]
+    assert [revision for revision in revisions if revision in pending] == pending
+    assert [revision for revision in revisions if revision not in pending] == post_merge
     context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": StringIO()})
     maintainer = HeadMaintainer(context, (starting,))
     for step in steps:

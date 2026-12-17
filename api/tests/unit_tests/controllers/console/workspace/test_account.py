@@ -63,6 +63,7 @@ from controllers.console.workspace.error import (
     MissingInvitationCodeRequestError,
 )
 from enums import DeploymentEdition
+from enums.account import TenantAccountJoinStatus
 from extensions.application_services.account import AccountServices
 from extensions.ext_application_services import ApplicationServices
 from libs.exception import BaseHTTPException
@@ -665,7 +666,7 @@ class TestWorkspaceAccountCases:
                     assert CheckEmailUnique().post() == {"result": "success"}
                 csrf.assert_called_once_with(request, account.id)
 
-            change_email.ensure_available.assert_called_once_with("Case@Test.com")
+            change_email.ensure_available.assert_called_once_with("Case@Test.com", account_id=account.id)
 
         def test_delegates_to_email_availability_policy(self, app: Flask) -> None:
             change_email = MagicMock()
@@ -687,7 +688,7 @@ class TestWorkspaceAccountCases:
                 )
 
             assert response == {"result": "success"}
-            change_email.ensure_available.assert_called_once_with("Case@Test.com")
+            change_email.ensure_available.assert_called_once_with("Case@Test.com", account_id="acc")
 
         def test_maps_suspended_email_domain(self, app: Flask) -> None:
             change_email = MagicMock()
@@ -964,6 +965,9 @@ class TestAccountsCases:
 
             with (
                 app.test_request_context("/account/profile", method="PATCH", json=payload),
+                patch.object(
+                    account_services.profile, "console_seat_status", return_value=TenantAccountJoinStatus.ACTIVE
+                ),
                 patch.object(account_services.profile, "update", update_profile),
             ):
                 result = method(api, args, request_context)
@@ -989,6 +993,9 @@ class TestAccountsCases:
 
             with (
                 app.test_request_context("/account/profile", method="PATCH", json={}),
+                patch.object(
+                    account_services.profile, "console_seat_status", return_value=TenantAccountJoinStatus.ACTIVE
+                ),
                 patch.object(account_services.profile, "update", update_profile),
             ):
                 result = method(api, args, request_context)
@@ -1010,6 +1017,9 @@ class TestAccountsCases:
 
             with (
                 app.test_request_context("/account/profile", method="PATCH", json=payload),
+                patch.object(
+                    account_services.profile, "console_seat_status", return_value=TenantAccountJoinStatus.ACTIVE
+                ),
                 patch.object(
                     account_services.profile,
                     "update",
@@ -1102,12 +1112,8 @@ class TestAccountsCases:
                 patch("controllers.console.wraps._is_setup_completed", return_value=True),
                 config_overrides_context(LOGIN_DISABLED=True),
                 patch(
-                    "controllers.console.wraps.current_account_with_tenant",
-                    return_value=(account, "workspace-1"),
-                ),
-                patch(
-                    "controllers.console.flask_admission.current_account_with_tenant",
-                    return_value=AccountWithTenant(account=account, tenant_id="workspace-1"),
+                    "controllers.console.flask_admission.current_account_with_tenant_optional",
+                    return_value=(account, None),
                 ),
             ):
                 with pytest.raises(UnprocessableEntity) as exc_info:

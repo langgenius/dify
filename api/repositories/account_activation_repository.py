@@ -6,6 +6,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.account import TenantAccountJoinStatus
 from libs.datetime_utils import naive_utc_now
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from services.account_activation_service import AccountActivationRepository, ActivationCommitOutcomeUnknownError
@@ -23,6 +24,7 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
 
     @override
     def resolve(self, invitation: InvitationToken) -> AccountInvitation | None:
+        """Resolve a matching token; a disabled membership makes even an unconsumed link ineligible."""
         with self._session_factory() as session:
             tenant = session.scalar(
                 select(Tenant).where(
@@ -42,15 +44,14 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
             if account is None:
                 return None
 
-            membership_exists = (
-                session.scalar(
-                    select(TenantAccountJoin.id).where(
-                        TenantAccountJoin.tenant_id == tenant.id,
-                        TenantAccountJoin.account_id == account.id,
-                    )
+            membership_status = session.scalar(
+                select(TenantAccountJoin.status).where(
+                    TenantAccountJoin.tenant_id == tenant.id,
+                    TenantAccountJoin.account_id == account.id,
                 )
-                is not None
             )
+            if membership_status == TenantAccountJoinStatus.DISABLED:
+                return None
 
             return AccountInvitation(
                 account_id=account.id,
@@ -60,7 +61,7 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
                 workspace_name=tenant.name,
                 role=invitation.role,
                 requires_setup=invitation.requires_setup,
-                membership_exists=membership_exists,
+                membership_exists=membership_status is not None,
             )
 
     @override
@@ -76,15 +77,21 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
 
         Completing membership does not create a workspace or change Builder history.
         Without setup, preserve the profile and advance only an uninitialized account.
-        Missing accounts, workspaces, or required existing membership leave state unchanged.
+        Missing accounts, workspaces, or required memberships leave state unchanged. The
+        workspace and membership row locks serialize invitation acceptance with seat
+        disablement on subscription downgrade.
         """
         with self._session_factory() as session:
             tenant_id = session.scalar(
-                select(Tenant.id).where(
+                select(Tenant.id)
+                .where(
                     Tenant.id == invitation.workspace_id,
                     Tenant.status == TenantStatus.NORMAL,
                 )
+                .with_for_update()
             )
+            if tenant_id is None:
+                return None
             account = session.scalar(
                 select(Account)
                 .where(
@@ -93,25 +100,26 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
                 )
                 .with_for_update()
             )
-            if tenant_id is None or account is None:
+            if account is None:
                 return None
 
             membership = session.scalar(
-                select(TenantAccountJoin).where(
-                    TenantAccountJoin.tenant_id == tenant_id,
-                    TenantAccountJoin.account_id == account.id,
-                )
+                select(TenantAccountJoin)
+                .where(TenantAccountJoin.tenant_id == tenant_id, TenantAccountJoin.account_id == account.id)
+                .with_for_update()
             )
-            if membership is None and not create_membership:
-                return None
             membership_created = membership is None
             if membership is None:
+                if not create_membership:
+                    return None
                 membership = TenantAccountJoin(
                     tenant_id=tenant_id,
                     account_id=account.id,
                     role=TenantAccountRole(role),
                 )
                 session.add(membership)
+            elif membership.status != TenantAccountJoinStatus.ACTIVE:
+                return None
 
             if setup is not None:
                 account.name = setup.name

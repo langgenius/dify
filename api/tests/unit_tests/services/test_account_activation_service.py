@@ -9,6 +9,7 @@ from pytest_mock import MockerFixture
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.account import TenantAccountJoinStatus
 from extensions.ext_redis import RedisClientWrapper
 from models.account import Account, AccountStatus, TenantAccountJoin, TenantAccountRole
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
@@ -496,6 +497,38 @@ class TestActivateInvitation:
         assert boundaries["activate"].call_args_list[-1].kwargs["create_membership"] is False
         with sqlite_session_factory() as session:
             assert len(session.scalars(select(TenantAccountJoin)).all()) == 1
+
+    def test_unconsumed_invitation_cannot_reopen_a_disabled_membership(
+        self,
+        service: AccountActivationService,
+        boundaries: dict[str, MagicMock],
+        sqlite_session_factory: sessionmaker[Session],
+        redis_transport: tuple[RedisClientWrapper, MagicMock],
+    ) -> None:
+        lookup = _lookup()
+        assert service.check(lookup).is_valid
+        with sqlite_session_factory.begin() as session:
+            session.add(
+                TenantAccountJoin(
+                    tenant_id="workspace-1",
+                    account_id="account-1",
+                    role=TenantAccountRole.EDITOR,
+                    status=TenantAccountJoinStatus.DISABLED,
+                )
+            )
+
+        assert not service.check(lookup).is_valid
+        with pytest.raises(InvalidInvitationError):
+            service.activate(
+                ActivationCommand(invitation=lookup, name="Invited", interface_language="en-US", timezone="UTC"),
+                authenticated_account_id="account-1",
+            )
+        _, commands = redis_transport
+        commands.return_value = b'{"account_id":"account-1","email":"invitee@example.com","workspace_id":"workspace-1"}'
+        assert not service.ensure_membership(account_id="account-1", email="invitee@example.com", token="token-1")
+        boundaries["claim"].assert_not_called()
+        boundaries["activate"].assert_not_called()
+        boundaries["sync"].assert_not_called()
 
     def test_full_workspace_rejects_acceptance_and_keeps_the_link(
         self,

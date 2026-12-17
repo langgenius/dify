@@ -949,6 +949,7 @@ export type AgentAppPartial = {
   published_references?: Array<AgentAppPublishedReferenceResponse>
   reference_count?: number | null
   role?: string | null
+  status: AgentStatus | null
   tags?: Array<Tag>
   updated_at?: number | null
   updated_by?: string | null
@@ -1885,7 +1886,7 @@ export type AgentScope = 'roster' | 'workflow_only'
 
 export type AgentSource = 'agent_app' | 'imported' | 'roster' | 'system' | 'workflow'
 
-export type AgentStatus = 'active' | 'archived'
+export type AgentStatus = 'active' | 'archived' | 'disabled'
 
 export type AgentSoulAppFeaturesConfig = {
   file_upload?: AgentFileUploadFeatureConfig
@@ -3177,6 +3178,7 @@ export type AgentAppPartialWritable = {
   published_references?: Array<AgentAppPublishedReferenceResponse>
   reference_count?: number | null
   role?: string | null
+  status: AgentStatus | null
   tags?: Array<Tag>
   updated_at?: number | null
   updated_by?: string | null

@@ -14,7 +14,7 @@ from models.model import App, AppMode, AppModelConfig
 from models.workflow import Workflow
 
 
-def published_app_filter() -> ColumnElement[bool]:
+def published_app_filter(*, agent_lifecycle: ColumnElement[bool] | None = None) -> ColumnElement[bool]:
     """Match Apps with a live published artifact, without loading private content.
 
     Callers additionally own App/Site lifecycle and authentication checks. The
@@ -53,7 +53,7 @@ def published_app_filter() -> ColumnElement[bool]:
             Agent.tenant_id == App.tenant_id,
             Agent.scope == AgentScope.ROSTER,
             Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-            Agent.status == AgentStatus.ACTIVE,
+            Agent.status == AgentStatus.ACTIVE if agent_lifecycle is None else agent_lifecycle,
             workflow_callable_active_snapshot_filter(),
         )
         .correlate(App)

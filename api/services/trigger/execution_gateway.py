@@ -15,6 +15,7 @@ from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from models.account import Account
 from models.model import App, EndUser
 from models.workflow import Workflow
+from services.app.run_recency import AppRunRecencyRecorder
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.trigger.execution_layer import TriggerPostLayer
 from services.trigger.execution_store import TriggerExecution, TriggerExecutionStore
@@ -34,14 +35,18 @@ class WorkflowTriggerExecutionGateway:
         logs: TriggerExecutionStore,
         session_factory: sessionmaker[Session],
         knowledge_retrieval: KnowledgeRetriever,
+        run_recency: AppRunRecencyRecorder | None = None,
     ) -> None:
         self._knowledge_retrieval = knowledge_retrieval
         self._models = models
         self._logs = logs
         self._session_factory = session_factory
+        self._run_recency = run_recency
 
     def run(self, execution: TriggerExecution, started_at: datetime) -> None:
         app_model, workflow, actor = self._models.get_execution_models(execution)
+        if self._run_recency is not None and not app_model.is_universal:
+            self._run_recency.record_app(app_model.tenant_id, app_model.id)
         generator = WorkflowAppGenerator(
             execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
         )

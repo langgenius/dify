@@ -17,9 +17,7 @@ from models.agent import (
     AgentConfigSnapshot,
     AgentIconType,
     AgentKind,
-    AgentScope,
     AgentSource,
-    AgentStatus,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
@@ -30,6 +28,7 @@ from models.workflow import Workflow
 from repositories.agent.agent_package_resources import load_package_soul_facts
 from repositories.agent.agent_runtime_app import create_hidden_backing_app
 from repositories.agent.agent_skill_bindings import restore_package_workspace_skill_bindings
+from repositories.app_quota_repository import create_workflow_only_agent_record
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dsl_entities import AgentPackageMetadata, agent_package_metadata
 from services.agent.package_store import PackageSoulFacts
@@ -126,7 +125,8 @@ def _create_workflow_only_agent(
         icon=metadata.icon,
         icon_background=metadata.icon_background,
     )
-    agent = Agent(
+    agent = create_workflow_only_agent_record(
+        session,
         tenant_id=workflow.tenant_id,
         name=metadata.name,
         description=metadata.description,
@@ -135,18 +135,14 @@ def _create_workflow_only_agent(
         icon=metadata.icon,
         icon_background=metadata.icon_background,
         agent_kind=AgentKind.DIFY_AGENT,
-        scope=AgentScope.WORKFLOW_ONLY,
         source=source,
         app_id=workflow.app_id,
         backing_app_id=backing_app.id,
         workflow_id=workflow.id,
         workflow_node_id=node_id,
-        status=AgentStatus.ACTIVE,
         created_by=account_id,
         updated_by=account_id,
     )
-    session.add(agent)
-    session.flush()
     snapshot = _create_snapshot(
         session,
         tenant_id=workflow.tenant_id,

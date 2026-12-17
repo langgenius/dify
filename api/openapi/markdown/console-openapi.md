@@ -363,6 +363,8 @@ Get the Console Account profile. A session without an active workspace returns 4
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PATCH] /account/profile
+**Update personal preferences without a workspace; require an active seat for all other fields**
+
 #### Request Body
 
 | Required | Schema |
@@ -9993,14 +9995,15 @@ match. Invalid IDs fail before the service and do not start a task.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /features
-**Get workspace features and availability of Console EndUser entry points**
+**Get workspace features and Console-only limits and settings**
 
 Get feature availability and limits for the current workspace
 Preconditions: an admitted Console account has an active workspace, and
 trusted deployment configuration supplies the EndUser feature flags.
 Postconditions: preserve workspace features and report the independent
-workflow tool configuration and Web App Account login gates. Issue no
-credentials and change no state. Feature-query failures propagate unchanged.
+workflow tool configuration and Web App Account login gates and the text
+limit enforced by Workflow Agent. Issue no credentials and change no state.
+Feature-query failures propagate unchanged.
 
 #### Responses
 
@@ -18538,7 +18541,7 @@ Recover the current account's active exports and undismissed results in its acti
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/members
-**Return the legacy roster or, when pagination/search is requested, a bounded page with its total**
+**Return the admitted workspace roster or a bounded search page with distinct account and seat status**
 
 #### Parameters
 
@@ -23031,6 +23034,7 @@ default (the config form sends the full desired feature state on save).
 | published_references | [ [AgentAppPublishedReferenceResponse](#agentapppublishedreferenceresponse) ] |  | No |
 | reference_count | integer |  | No |
 | role | string |  | No |
+| status | [AgentStatus](#agentstatus) | Roster Agent status, or null if its identity cannot be resolved. | Yes |
 | tags | [ [Tag](#tag) ] |  | No |
 | updated_at | integer |  | No |
 | updated_by | string |  | No |
@@ -28223,6 +28227,7 @@ Expose Console feature entry points only after account admission.
 | trigger_event | [Quota](#quota) |  | Yes |
 | webapp_account_login_enabled | boolean | Whether Account login is enabled for Web Apps and the personal Web App portal. | Yes |
 | webapp_copyright_enabled | boolean |  | Yes |
+| workflow_agent_text_variable_character_limit | integer | Maximum characters retained from each text variable referenced in a Workflow Agent task. | Yes |
 | workflow_collaboration_enabled | boolean |  | Yes |
 | workflow_collaboration_upgrade_available | boolean |  | Yes |
 | workflow_max_tree_depth | integer | Maximum nodes per workflow branch on Cloud; null uses the Web deployment limit. | Yes |
@@ -43894,6 +43899,14 @@ Tag type
 | sealed | boolean |  | No |
 | status | string, <br>**Available values:** "failed", "not_run", "running", "stopped", "succeeded", "unknown", <br>**Default:** not_run | *Enum:* `"failed"`, `"not_run"`, `"running"`, `"stopped"`, `"succeeded"`, `"unknown"` | No |
 
+#### TenantAccountJoinStatus
+
+Plan-based seat availability, independent of role and account or tenant lifecycle.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| TenantAccountJoinStatus | string, <br>**Available values:** "active", "disabled" | Plan-based seat availability, independent of role and account or tenant lifecycle. |  |
+
 #### TenantAccountRole
 
 | Name | Type | Description | Required |
@@ -47285,11 +47298,28 @@ The workspace has reached its member limit, so this invitation cannot be accepte
 | ---- | ---- | ----------- | -------- |
 | WorkspaceMemberLimitReachedError |  | The workspace has reached its member limit, so this invitation cannot be accepted right now. |  |
 
+#### WorkspaceMemberListItemResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| avatar | string |  | No |
+| avatar_url | string |  | Yes |
+| created_at | integer |  | No |
+| email | string |  | Yes |
+| id | string |  | Yes |
+| last_active_at | integer |  | No |
+| last_login_at | integer |  | No |
+| member_status | [TenantAccountJoinStatus](#tenantaccountjoinstatus) | Seat availability in this workspace, not account status. | Yes |
+| name | string |  | Yes |
+| role | string |  | Yes |
+| roles | [ [MemberRoleSummaryResponse](#memberrolesummaryresponse) ] |  | No |
+| status | string |  | Yes |
+
 #### WorkspaceMemberListResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| accounts | [ [AccountWithRoleResponse](#accountwithroleresponse) ] |  | Yes |
+| accounts | [ [WorkspaceMemberListItemResponse](#workspacememberlistitemresponse) ] |  | Yes |
 | pending_total | integer |  | No |
 | total | integer |  | No |
 

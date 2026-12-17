@@ -3,16 +3,16 @@
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any, cast
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from constants.model_template import default_app_templates
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, WorkspaceOwnerScope
+from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from events.app_event import app_model_config_was_updated
 from libs.agent_prompt_tokens import agent_mention_tokens
 from libs.datetime_utils import naive_utc_now
@@ -57,9 +57,9 @@ from repositories.agent.agent_app_composer_queries import (
     require_composer_agent,
 )
 from repositories.agent.agent_app_queries import (
-    active_app_backed_agent_filter,
+    app_backed_agent_filter,
     find_roster_agent_app_id,
-    roster_agent_app_statement,
+    get_roster_agent_app,
 )
 from repositories.agent.agent_debug_conversations import (
     count_agent_debug_conversation_messages,
@@ -103,14 +103,16 @@ from repositories.agent.composer_candidate_repository import (
     merge_composer_call_agents,
     record_candidate_receipt,
 )
+from repositories.agent.console_visibility import find_console_agent
 from repositories.agent_call_publication import require_valid_call_agents
 from repositories.app.console_repository import (
     ConsoleAppRepository,
     StageTargetEvaluationCleanup,
     console_app_actor,
-    find_console_app,
 )
+from repositories.app.console_visibility import find_console_app
 from repositories.app.response import app_record
+from repositories.app_quota_repository import create_app_record, lock_tenant_app_quota
 from repositories.file.upload_file_repository import (
     lock_added_upload_file_references,
     lock_and_validate_owned_upload_files_in_session,
@@ -206,6 +208,7 @@ class AgentAppRepository:
         settings: AppCreationSettings,
         *,
         default_model: tuple[str, str] | None,
+        quota: AppQuotaAllowance = UNLIMITED_APP_QUOTA,
     ) -> AppRecord:
         """Commit an Agent App and its backing Agent, snapshot, and Build conversation together.
 
@@ -219,7 +222,9 @@ class AgentAppRepository:
         initial_soul = build_initial_agent_soul(tenant_id, default_model)
         with self._session_factory.begin() as session:
             account = console_app_actor(session, context)
-            app = ConsoleAppRepository.insert_app_record(tenant_id, params, account, settings, session=session)
+            app = ConsoleAppRepository.insert_app_record(
+                tenant_id, params, account, settings, session=session, quota=quota
+            )
             try:
                 agent = create_backing_agent_for_app(
                     session,
@@ -233,6 +238,7 @@ class AgentAppRepository:
                     icon=params.icon,
                     icon_background=params.icon_background,
                     initial_soul=initial_soul,
+                    quota=quota,
                 )
             except IntegrityError as exc:
                 raise AgentAppNameConflictError from exc
@@ -259,6 +265,7 @@ class AgentAppRepository:
         allow_premium_site_settings: bool,
         app_metadata: AgentPackageMetadata,
         site_data: SiteDsl | None,
+        quota: AppQuotaAllowance,
     ) -> tuple[str, str]:
         """Persist the localized, validated package as a private Roster Agent App.
 
@@ -271,27 +278,34 @@ class AgentAppRepository:
         try:
             with self._session_factory.begin() as session:
                 name = unique_roster_name(session, tenant_id=tenant_id, requested=metadata.name)
-                app = App(**default_app_templates[AppMode.AGENT]["app"])
-                app.id = str(uuid4())
-                app.tenant_id = tenant_id
-                app.name = name
-                app.description = metadata.description
-                app.icon_type = DEFAULT_ICON_TYPE
-                app.icon = DEFAULT_ICON
-                app.icon_background = DEFAULT_ICON_BACKGROUND
+                resolved_icon_type = DEFAULT_ICON_TYPE
+                resolved_icon = DEFAULT_ICON
+                resolved_icon_background = DEFAULT_ICON_BACKGROUND
                 if app_metadata.icon_type in {item.value for item in IconType} and is_valid_image_icon(
                     session=session, tenant_id=tenant_id, icon_type=app_metadata.icon_type, icon=app_metadata.icon
                 ):
-                    app.icon_type = IconType(app_metadata.icon_type)
-                    app.icon = app_metadata.icon or DEFAULT_ICON
-                    app.icon_background = app_metadata.icon_background or DEFAULT_ICON_BACKGROUND
-                app.api_rph = 0
-                app.api_rpm = 0
-                app.max_active_requests = None
-                app.created_by = account_id
-                app.maintainer = account_id
-                app.updated_by = account_id
-                session.add(app)
+                    resolved_icon_type = IconType(app_metadata.icon_type)
+                    resolved_icon = app_metadata.icon or DEFAULT_ICON
+                    resolved_icon_background = app_metadata.icon_background or DEFAULT_ICON_BACKGROUND
+                app = create_app_record(
+                    session,
+                    tenant_id=tenant_id,
+                    name=name,
+                    description=metadata.description,
+                    mode=AppMode.AGENT,
+                    enable_site=False,
+                    enable_api=False,
+                    icon_type=resolved_icon_type,
+                    icon=resolved_icon,
+                    icon_background=resolved_icon_background,
+                    api_rph=0,
+                    api_rpm=0,
+                    max_active_requests=None,
+                    created_by=account_id,
+                    maintainer=account_id,
+                    updated_by=account_id,
+                    quota=quota,
+                )
 
                 app_model_config = AppModelConfig(app_id=app.id, created_by=account_id, updated_by=account_id)
                 session.add(app_model_config)
@@ -310,6 +324,7 @@ class AgentAppRepository:
                     icon_background=app.icon_background,
                     source=AgentSource.IMPORTED,
                     initial_soul=soul,
+                    quota=quota,
                     revision_operation=AgentConfigRevisionOperation.IMPORT_PACKAGE,
                 )
                 if metadata.icon_type in {item.value for item in AgentIconType} and is_valid_image_icon(
@@ -373,7 +388,13 @@ class AgentAppRepository:
             raise
 
     def copy_agent_app(
-        self, context: RequestContext, agent_id: str, overrides: AgentAppCopy, settings: AppCreationSettings
+        self,
+        context: RequestContext,
+        agent_id: str,
+        overrides: AgentAppCopy,
+        settings: AppCreationSettings,
+        *,
+        quota: AppQuotaAllowance = UNLIMITED_APP_QUOTA,
     ) -> AgentAppCopied:
         """Commit the new private App, copied Soul, feature config and skill bindings together."""
         tenant_id = context.active_workspace_id
@@ -404,7 +425,9 @@ class AgentAppRepository:
                 api_rpm=source_app.api_rpm or 0,
                 max_active_requests=source_app.max_active_requests,
             )
-            target_app = ConsoleAppRepository.insert_app_record(tenant_id, params, account, settings, session=session)
+            target_app = ConsoleAppRepository.insert_app_record(
+                tenant_id, params, account, settings, session=session, quota=quota
+            )
             target_app.enable_site = False
             target_app.enable_api = False
             target_app.use_icon_as_answer_icon = source_app.use_icon_as_answer_icon
@@ -422,6 +445,7 @@ class AgentAppRepository:
                     icon=params.icon,
                     icon_background=params.icon_background,
                     initial_soul=AgentSoulConfig.model_validate(source.config_snapshot_dict),
+                    quota=quota,
                 )
             except IntegrityError as exc:
                 raise AgentAppNameConflictError from exc
@@ -460,7 +484,7 @@ class AgentAppRepository:
                 select(Agent.name).where(
                     Agent.tenant_id == tenant_id,
                     Agent.scope == AgentScope.ROSTER,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                     Agent.name.in_(candidates),
                 )
             )
@@ -506,7 +530,8 @@ class AgentAppRepository:
         Preconditions: params contains validated filters for the admitted workspace.
         Postconditions: tags, totals and publication counts reflect the same Agent
         tag filters; Studio tags never appear on Agent cards. A None visibility
-        set leaves the App filters unrestricted by Agent id.
+        set leaves the App filters unrestricted by Agent id. Each status comes
+        from the matched Agent, or is None if its identity cannot be resolved.
         The editor mapping's unique key prevents concurrent duplicate mappings.
         A write or projection failure rolls back the page's conversation changes.
         """
@@ -563,6 +588,7 @@ class AgentAppRepository:
                             has_draft_trigger=app.has_draft_trigger,
                         ),
                         agent_id=agent.id if agent else None,
+                        agent_status=agent.status if agent else None,
                         backing_app_id=backing_app_id,
                         role=(agent.role or "") if agent else None,
                         debug_conversation_id=conversation_id,
@@ -588,12 +614,12 @@ class AgentAppRepository:
 
     @staticmethod
     def _load_app_backing_agents_by_app_id(session: Session, *, tenant_id: str, app_ids: list[str]) -> dict[str, Agent]:
-        """Return active app-backed Agents keyed by Agent App id."""
+        """Return non-archived app-backed Agents keyed by Agent App id."""
         if not app_ids:
             return {}
         agents = session.scalars(
             select(Agent).where(
-                active_app_backed_agent_filter(tenant_id),
+                app_backed_agent_filter(tenant_id),
                 Agent.app_id.in_(app_ids),
             )
         ).all()
@@ -606,17 +632,25 @@ class AgentAppRepository:
             return []
         app_ids = session.scalars(
             select(Agent.app_id).where(
-                active_app_backed_agent_filter(tenant_id),
+                app_backed_agent_filter(tenant_id),
                 Agent.id.in_(agent_ids),
                 Agent.app_id.is_not(None),
             )
         ).all()
         return sorted({str(app_id) for app_id in app_ids if app_id})
 
-    def delete_agent(self, context: RequestContext, agent_id: str) -> AppDeletion:
-        """Resolve and delete an active roster Agent App in one transaction."""
+    def delete_agent(self, context: RequestContext, agent_id: str, *, backfill: bool) -> AppDeletion:
+        """Delete a non-archived Roster Agent App in its workspace or raise if absent.
+
+        Lock before reading the Agent so a concurrent plan change cannot alter
+        its status between lookup and archival.
+        """
         with self._session_factory.begin() as session:
-            _, app = self._require_roster_agent_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
+            if backfill:
+                lock_tenant_app_quota(session, tenant_id=context.active_workspace_id)
+            _, app = self._require_roster_agent_app(
+                session, tenant_id=context.active_workspace_id, agent_id=agent_id, include_disabled=True
+            )
             ResourceAccessTokenCleanupRepository(session=session).delete_resource_relations(
                 tenant_id=context.active_workspace_id,
                 resource_type=ResourceAccessTokenResourceType.APP,
@@ -624,6 +658,7 @@ class AgentAppRepository:
             )
             return ConsoleAppRepository.delete_app_record(
                 app,
+                backfill=backfill,
                 account_id=context.account_id,
                 session=session,
                 stage_evaluation_cleanup=self._stage_evaluation_cleanup,
@@ -679,7 +714,7 @@ class AgentAppRepository:
                 select(Agent).where(
                     Agent.tenant_id == context.active_workspace_id,
                     Agent.id == agent_id,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
             )
             if agent is None or (agent.backing_app_id or agent.app_id) != app_id:
@@ -700,11 +735,7 @@ class AgentAppRepository:
     def refresh_build_conversation(self, *, tenant_id: str, agent_id: str, account_id: str) -> AgentBuildRefresh:
         """Replace the active Agent's account-owned conversation and retire its Build binding in one commit."""
         with self._session_factory.begin() as session:
-            agent = session.scalar(
-                select(Agent)
-                .where(Agent.tenant_id == tenant_id, Agent.id == agent_id, Agent.status == AgentStatus.ACTIVE)
-                .with_for_update()
-            )
+            agent = find_console_agent(session, tenant_id=tenant_id, agent_id=agent_id, for_update=True)
             if agent is None:
                 raise AgentBuildAgentNotFoundError
             app_id = ensure_workflow_agent_backing_app(
@@ -1081,8 +1112,8 @@ class AgentAppRepository:
         The source comparison and final gate share this publication transaction.
         """
         with self._session_factory.begin() as session:
-            agent = session.scalar(
-                select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).with_for_update()
+            agent = find_console_agent(
+                session, tenant_id=tenant_id, agent_id=agent_id, include_archived=True, for_update=True
             )
             if agent is None:
                 raise AgentComposerAgentMissingError
@@ -1180,6 +1211,7 @@ class AgentAppRepository:
     def get_build_draft(self, *, tenant_id: str, agent_id: str, account_id: str) -> AgentBuildDraft:
         """Return the existing account-owned draft and its stored Soul without creating or changing rows."""
         with self._session_factory() as session:
+            self._require_build_agent(session, tenant_id=tenant_id, agent_id=agent_id, for_update=False)
             draft = find_agent_draft(
                 session,
                 tenant_id=tenant_id,
@@ -1199,10 +1231,9 @@ class AgentAppRepository:
     @staticmethod
     def _require_build_agent(session: Session, *, tenant_id: str, agent_id: str, for_update: bool) -> Agent:
         """Load the tenant's Agent, optionally taking the parent lock used by draft writers."""
-        stmt = select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
-        if for_update:
-            stmt = stmt.with_for_update()
-        agent = session.scalar(stmt)
+        agent = find_console_agent(
+            session, tenant_id=tenant_id, agent_id=agent_id, include_archived=True, for_update=for_update
+        )
         if agent is None:
             raise AgentBuildAgentNotFoundError
         return agent
@@ -1534,11 +1565,7 @@ class AgentAppRepository:
         """Discard only this account's draft. An existing Agent with no such draft is a no-op."""
         with self._session_factory.begin() as session:
             # Preserve the legacy discard behavior for archived Agents.
-            agent = session.scalar(
-                select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).with_for_update()
-            )
-            if agent is None:
-                raise AgentBuildAgentNotFoundError
+            agent = self._require_build_agent(session, tenant_id=tenant_id, agent_id=agent_id, for_update=True)
             draft = find_agent_draft(
                 session,
                 tenant_id=tenant_id,
@@ -1619,12 +1646,10 @@ class AgentAppRepository:
     def update_agent(self, context: RequestContext, agent_id: str, params: UpdateAppParams) -> str:
         """Commit updates for the tenant's active roster Agent App and return its id."""
         with self._session_factory() as session:
-            stmt = roster_agent_app_statement(tenant_id=context.active_workspace_id, agent_id=agent_id)
             # Lock both rows so a concurrent rename cannot leave us with a stale Agent identity.
-            row = session.execute(stmt.with_for_update()).one_or_none()
-            if row is None:
-                raise AgentAppNotFoundError
-            agent, app = row
+            agent, app = self._require_roster_agent_app(
+                session, tenant_id=context.active_workspace_id, agent_id=agent_id, for_update=True
+            )
             app_id = app.id
             ConsoleAppRepository.update_locked_app(
                 app, params, agent=agent, account_id=context.account_id, session=session
@@ -1632,12 +1657,16 @@ class AgentAppRepository:
             return app_id
 
     @staticmethod
-    def _require_roster_agent_app(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App]:
-        """Require the requested active roster Agent and its public App in the same workspace."""
-        row = session.execute(roster_agent_app_statement(tenant_id=tenant_id, agent_id=agent_id)).one_or_none()
-        if row is None:
+    def _require_roster_agent_app(
+        session: Session, *, tenant_id: str, agent_id: str, include_disabled: bool = False, for_update: bool = False
+    ) -> tuple[Agent, App]:
+        """Require the workspace's roster Agent and its public App, allowing disabled owners only for deletion."""
+        target = get_roster_agent_app(
+            session, tenant_id=tenant_id, agent_id=agent_id, include_disabled=include_disabled, for_update=for_update
+        )
+        if target is None:
             raise AgentAppNotFoundError
-        return row[0], row[1]
+        return target
 
     @staticmethod
     def _api_access(session: Session, agent: Agent, app: App) -> AgentApiAccess:

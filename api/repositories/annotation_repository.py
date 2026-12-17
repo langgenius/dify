@@ -12,7 +12,7 @@ from libs.pagination import paginate_query
 from models.dataset import DatasetCollectionBinding
 from models.enums import AppStatus
 from models.model import App, AppAnnotationHitHistory, AppAnnotationSetting, Message, MessageAnnotation
-from repositories.app.console_repository import find_console_app
+from repositories.app.console_visibility import console_app_exists
 from services.annotation_command_service import (
     AnnotationDeletionResult,
     AnnotationSettingNotFoundError,
@@ -47,7 +47,7 @@ class AnnotationRepository(AnnotationQuery, AnnotationWriteStore, AnnotationAppQ
         with self._session_factory() as session:
             # Only count previously used Console's hidden-app gate; the other
             # annotation reads retain their tenant/app/status-only visibility.
-            if find_console_app(session, workspace_id=tenant_id, app_id=app_id) is None:
+            if not console_app_exists(session, workspace_id=tenant_id, app_id=app_id):
                 raise AnnotationAppNotFoundError(f"App {app_id} is unavailable in workspace {tenant_id}")
             return (
                 session.scalar(

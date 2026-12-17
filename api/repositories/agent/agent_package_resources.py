@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from libs.uuid_utils import filter_uuid_strings
@@ -311,7 +312,9 @@ def load_package_soul_facts(session: Session, *, tenant_id: str, soul: AgentSoul
 class SQLAlchemyAgentAppYamlImportStore:
     """Participate in the caller's App DSL transaction to stage an imported YAML Agent App."""
 
-    def __init__(self, *, session: Session, app: App, account_id: str) -> None:
+    def __init__(
+        self, *, session: Session, app: App, account_id: str, quota: AppQuotaAllowance = UNLIMITED_APP_QUOTA
+    ) -> None:
         """Bind YAML Agent App import persistence to the caller's ``session``, ``app``, and ``account_id``.
 
         Preconditions: ``session`` is an open caller-owned transaction and ``app`` is attached to it.
@@ -319,6 +322,7 @@ class SQLAlchemyAgentAppYamlImportStore:
         """
         self._session = session
         self._app = app
+        self._quota = quota
         self._account_id = account_id
 
     def load_package_soul_facts(self, *, tenant_id: str, soul: AgentSoulConfig) -> PackageSoulFacts:
@@ -372,6 +376,7 @@ class SQLAlchemyAgentAppYamlImportStore:
             icon_background=self._app.icon_background,
             source=AgentSource.IMPORTED,
             initial_soul=soul,
+            quota=self._quota,
             revision_operation=AgentConfigRevisionOperation.IMPORT_PACKAGE,
         )
         snapshot = (

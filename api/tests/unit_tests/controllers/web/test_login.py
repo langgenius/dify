@@ -183,7 +183,7 @@ def test_login_status_translates_access_failures_to_http_errors(
     "condition",
     ["missing-site", "dangling-site", "app-disabled", "site-disabled", "app-status-disabled", "unpublished"],
 )
-def test_unavailable_identity_is_canonical_404_before_authentication(
+def test_unavailable_identity_is_rejected_before_authentication(
     condition: str,
     app: Flask,
     sqlite_session_factory: sessionmaker[Session],
@@ -241,10 +241,15 @@ def test_unavailable_identity_is_canonical_404_before_authentication(
         "/api/login/status?app_code=private-fixture", environ_overrides={"REMOTE_ADDR": "203.0.113.42"}
     )
 
-    assert response.status_code == 404
-    assert response.data == (
-        b'{"client_ip":"203.0.113.42","code":"app_not_found","message":"App not found.","status":404}'
-    )
+    if condition == "app-status-disabled":
+        assert response.status_code == 403
+        assert response.get_json() == {"code": "webapp_disabled", "message": "App unavailable", "status": 403}
+    else:
+        assert response.status_code == 404
+        assert (
+            response.data
+            == b'{"client_ip":"203.0.113.42","code":"app_not_found","message":"App not found.","status":404}'
+        )
     assert response.headers["Content-Type"] == "application/json"
     assert response.headers["Cache-Control"] == "no-store"
     mode_lookup.assert_not_called()

@@ -5,8 +5,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.enums import CustomizeTokenStrategy
 from models.model import App, AppMode, Site
 from repositories.app.site_command_repository import AppSiteCommandRepository
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.app_site_service import AppSiteAppNotFoundError, AppSiteChanges, AppSiteNotFoundError
-from tests.helpers.unit.repositories.app.console_visibility import UNADDRESSABLE_IN_WORKSPACE, MakeUnaddressable
+from tests.helpers.unit.repositories.app.console_visibility import (
+    UNADDRESSABLE_IN_WORKSPACE,
+    MakeUnaddressable,
+    disable,
+)
 
 _APP_ID = "11111111-1111-1111-1111-111111111111"
 _WORKSPACE_ID = "22222222-2222-2222-2222-222222222222"
@@ -121,9 +126,10 @@ def test_commands_reject_apps_console_cannot_address(
     repository = _repository(sqlite_session_factory)
     scope: dict[str, str] = {"workspace_id": _WORKSPACE_ID, "app_id": _APP_ID, "actor_id": _ACTOR_ID}
 
-    with pytest.raises(AppSiteAppNotFoundError):
+    error = ConsoleResourceQuotaDisabledError if make_unaddressable is disable else AppSiteAppNotFoundError
+    with pytest.raises(error):
         repository.update_site(**scope, changes=AppSiteChanges(title="Leaked"))
-    with pytest.raises(AppSiteAppNotFoundError):
+    with pytest.raises(error):
         repository.reset_access_token(**scope)
     with sqlite_session_factory() as session:
         site = session.scalar(select(Site).where(Site.app_id == _APP_ID))

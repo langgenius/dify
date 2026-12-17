@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from enums import AppStatus
 from fields.app_fields import Tag
 from fields.base import ResponseModel
 from fields.conversation_fields import AgentThought
@@ -71,6 +72,7 @@ class AgentPublishedReferenceResponse(ResponseModel):
     app_icon: str | None = None
     app_icon_background: str | None = None
     app_mode: str
+    app_status: AppStatus
     app_updated_at: int | None = None
     workflow_id: str
     workflow_version: str

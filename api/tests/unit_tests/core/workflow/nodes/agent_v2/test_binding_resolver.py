@@ -670,6 +670,21 @@ def test_binding_resolver_uses_pinned_snapshot_for_existing_node_execution(
     assert binding.id in first_params.values()
     assert pinned_snapshot.id in last_params.values()
 
+    if scope == AgentScope.ROSTER:
+        agent.status = AgentStatus.DISABLED
+        sqlite_session.commit()
+        with pytest.raises(WorkflowAgentBindingError) as error:
+            WorkflowAgentBindingResolver().resolve(**ids, binding_id=binding.id, snapshot_id=pinned_snapshot.id)
+        assert error.value.error_code == "agent_not_available"
+        agent.status = AgentStatus.ACTIVE
+        sqlite_session.commit()
+        assert (
+            WorkflowAgentBindingResolver()
+            .resolve(**ids, binding_id=binding.id, snapshot_id=pinned_snapshot.id)
+            .snapshot.id
+            == pinned_snapshot.id
+        )
+
 
 @pytest.mark.parametrize("sqlite_session", [RESOLVER_MODELS], indirect=True)
 def test_binding_resolver_does_not_fallback_from_an_explicit_empty_snapshot(

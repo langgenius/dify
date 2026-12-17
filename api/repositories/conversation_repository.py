@@ -23,7 +23,7 @@ from models.enums import ConversationFromSource, CreatorUserRole, FeedbackFromSo
 from models.model import App, AppMode, Conversation, EndUser, InstalledApp, Message, MessageAnnotation, MessageFeedback
 from models.web import PinnedConversation
 from models.workflow import WorkflowRun
-from repositories.app.console_repository import find_console_app
+from repositories.app.console_visibility import find_console_app
 from repositories.conversation.lifecycle import retire_conversation, retire_debug_conversation_workspaces
 from repositories.log_export_queries import execute_log_export_count, read_log_export_with_retry
 from repositories.log_identity_queries import search_log_identities

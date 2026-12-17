@@ -14,15 +14,17 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.rbac import RBACPermission, RBACResourceScope
 from enums import CloudPlan, DeploymentEdition
+from enums.account import TenantAccountJoinStatus, TenantAccountRole
 from extensions.ext_redis import RedisClientWrapper
 from graphon.file import helpers as file_helpers
-from models.account import Account, Tenant
+from models.account import Account, Tenant, TenantAccountJoin
 from models.model import App, AppMode
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.workflow_collaboration_repository import WorkflowCollaborationRepository, WorkflowSessionInfo
 from services.account_avatar_service import AccountAvatarService
 from services.workflow_collaboration_service import (
     SYNC_REQUEST_TIMEOUT_SECONDS,
+    WorkflowCollaborationMemberDisabledError,
     WorkflowCollaborationNotEntitledError,
     WorkflowCollaborationService,
     WorkflowPageResume,
@@ -77,6 +79,31 @@ def _connect_editor(server: socketio.Server, user_id: str = "u-1") -> tuple[str,
     assert isinstance(sid, str)
     server.save_session(sid, {"user_id": user_id, "tenant_id": "t-1"})
     return sid, transport
+
+
+@pytest.fixture(autouse=True)
+def _seed_memberships(sqlite_session: Session) -> None:
+    """Provide active seats for workflow collaborators unless a test explicitly disables a seat."""
+    sqlite_session.add_all(
+        [
+            _membership(tenant_id="t-1", account_id="u-1"),
+            _membership(tenant_id="t-1", account_id="u-2"),
+            _membership(tenant_id="tenant-1", account_id="user-1"),
+            _membership(tenant_id="tenant-other", account_id="user-1"),
+            _membership(tenant_id="tenant-1", account_id="owner-1", role=TenantAccountRole.OWNER),
+        ]
+    )
+    sqlite_session.commit()
+
+
+def _membership(
+    *,
+    tenant_id: str,
+    account_id: str,
+    role: TenantAccountRole = TenantAccountRole.EDITOR,
+    status: TenantAccountJoinStatus = TenantAccountJoinStatus.ACTIVE,
+) -> TenantAccountJoin:
+    return TenantAccountJoin(tenant_id=tenant_id, account_id=account_id, role=role, status=status)
 
 
 def _app(*, app_id: str, tenant_id: str, maintainer: str | None = None) -> App:
@@ -445,6 +472,33 @@ class TestWorkflowCollaborationService:
 
         assert result is True
         check_access.assert_not_called()
+
+    def test_authorize_and_join_rejects_disabled_member_without_calling_billing(
+        self, real_service: ServiceFixture, sqlite_session: Session
+    ) -> None:
+        service, repository, socketio = real_service
+        socketio.get_session.return_value = {"user_id": "u-disabled", "tenant_id": "t-1"}
+        sqlite_session.add_all(
+            [
+                _app(app_id="wf-1", tenant_id="t-1"),
+                _membership(tenant_id="t-1", account_id="u-disabled", status=TenantAccountJoinStatus.DISABLED),
+            ]
+        )
+        sqlite_session.commit()
+
+        with (
+            config_overrides_context(
+                DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ENABLE_COLLABORATION_MODE=True, RBAC_ENABLED=False
+            ),
+            patch("services.workflow_collaboration_service.FeatureService.get_workspace_plan") as get_plan,
+            pytest.raises(WorkflowCollaborationMemberDisabledError),
+        ):
+            service.authorize_and_join_workflow_room("wf-1", "sid-1", session=sqlite_session)
+
+        get_plan.assert_not_called()
+        assert repository.list_sessions("wf-1") == []
+        socketio.enter_room.assert_not_called()
+        socketio.emit.assert_not_called()
 
     def test_relay_collaboration_event_unauthorized(self, real_service: ServiceFixture) -> None:
         # Arrange

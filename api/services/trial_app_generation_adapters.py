@@ -57,6 +57,7 @@ class AppGenerateServiceRuntime(TrialAppGenerationRuntime):
                     user=account,
                     args=args,
                     invoke_from=InvokeFrom.EXPLORE,
+                    record_run_start=False,
                     session=session,
                     streaming=streaming,
                 )

@@ -24,6 +24,12 @@ class AppNotFoundError(BaseHTTPException):
     code = 404
 
 
+class AppQuotaDisabledError(BaseHTTPException):
+    error_code = "app_disabled"
+    description = "App disabled by quota."
+    code = HTTPStatus.FORBIDDEN
+
+
 class LogExportLimitReachedHTTPError(BaseHTTPException):
     error_code = "log_export_limit_reached"
     description = "There is already an active log export for this requester and app."

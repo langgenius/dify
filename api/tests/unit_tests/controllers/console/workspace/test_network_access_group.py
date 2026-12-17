@@ -34,7 +34,7 @@ from controllers.console.workspace.network_access_group import (
 )
 from controllers.console.wraps import RBACPermission, validate_request
 from core.network_access.client_ip import NetworkAccessClientIPUnavailableError
-from enums import DeploymentEdition
+from enums import AppStatus, DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import DifyLoginManager
 from libs.exception import BaseHTTPException
@@ -181,6 +181,49 @@ def test_list_forwards_request_context_and_serializes_response(
     assert result["tenant_id"] == TENANT_ID
     assert result["groups"][0]["version"] == 2
     assert result["groups"][0]["updated_at"] == "2026-08-21T00:00:00Z"
+
+
+def test_group_responses_serialize_bound_app_statuses(
+    account_application_services: ApplicationServices,
+    mocker: MockerFixture,
+) -> None:
+    disabled_app_id = "66666666-6666-4666-8666-666666666666"
+    group = replace(
+        _group_payload(app_ids=[APP_ID, disabled_app_id]),
+        apps=(
+            NetworkAccessGroupAppRecord(
+                id=APP_ID,
+                mode="workflow",
+                name="Active Workflow",
+                icon="robot",
+                icon_type="emoji",
+                icon_background="#ffffff",
+                status=AppStatus.NORMAL,
+            ),
+            NetworkAccessGroupAppRecord(
+                id=disabled_app_id,
+                mode="workflow",
+                name="Disabled Workflow",
+                icon="robot",
+                icon_type="emoji",
+                icon_background="#ffffff",
+                status=AppStatus.DISABLED,
+            ),
+        ),
+    )
+    service = account_application_services.network_access_groups
+    mocker.patch.object(service, "list_groups", return_value=NetworkAccessGroupList(TENANT_ID, True, (group,)))
+    mocker.patch.object(service, "get_group", return_value=group)
+    list_api = CurrentWorkspaceNetworkAccessGroupsApi()
+    detail_api = CurrentWorkspaceNetworkAccessGroupApi()
+
+    with _application_services(account_application_services):
+        list_result = unwrap(list_api.get)(list_api, request_context=_request_context())
+        detail_result = unwrap(detail_api.get)(detail_api, request_context=_request_context(), group_id=UUID(GROUP_ID))
+
+    expected_statuses = {APP_ID: "normal", disabled_app_id: "disabled"}
+    assert {app["id"]: app["status"] for app in list_result["groups"][0]["apps"]} == expected_statuses
+    assert {app["id"]: app["status"] for app in detail_result["group"]["apps"]} == expected_statuses
 
 
 def test_create_forwards_payload_and_returns_201(
@@ -594,11 +637,15 @@ def test_mutation_paid_plan_admission_precedes_payload_validation(
     identity = AccountWithTenant(account, TENANT_ID)
     method = mutation.__name__.upper()
 
-    def mutation_route() -> Response:
-        mutation(object())
+    def mutation_route(**path_args: UUID) -> Response:
+        mutation(object(), **path_args)
         raise AssertionError("An invalid payload must not reach the mutation body")
 
-    app.add_url_rule("/mutation", view_func=mutation_route, methods=[method])
+    app.extensions["application_services"] = account_application_services
+    app_target = mutation is AppNetworkAccessGroupApi.put
+    app.add_url_rule(
+        "/mutation/<uuid:app_id>" if app_target else "/mutation", view_func=mutation_route, methods=[method]
+    )
 
     with (
         patch(
@@ -616,7 +663,9 @@ def test_mutation_paid_plan_admission_precedes_payload_validation(
         ) as is_paid_plan,
     ):
         response = app.test_client().open(
-            "/mutation", method=method, json={"name": "", "description": "", "allowed_cidrs": []}
+            f"/mutation/{APP_ID}" if app_target else "/mutation",
+            method=method,
+            json={"name": "", "description": "", "allowed_cidrs": []},
         )
 
     assert response.status_code == (422 if paid else 403)

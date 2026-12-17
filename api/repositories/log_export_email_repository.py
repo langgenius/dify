@@ -16,6 +16,8 @@ class LogExportEmailRepository:
         """Return the name in the saved task's workspace, or an empty string if unavailable."""
         with self._session_factory() as session:
             if export_kind is LogExportKind.AGENT:
-                agent = find_runtime_resolvable_agent(session, tenant_id=tenant_id, agent_id=app_id)
+                agent = find_runtime_resolvable_agent(
+                    session, tenant_id=tenant_id, agent_id=app_id, include_disabled=True
+                )
                 return agent.name if agent is not None else ""
             return session.scalar(select(App.name).where(App.id == app_id, App.tenant_id == tenant_id)) or ""

@@ -14,11 +14,11 @@ from core.workflow.node_execution_process_data import (
 from core.workflow.nodes.agent_v2.session_store import resolve_workflow_agent_workspace_owner_scope
 from machinery.context import RequestContext
 from models.agent import Agent, AgentConfigDraft, AgentConfigDraftType, AgentWorkspaceBinding, AgentWorkspaceOwnerType
-from models.enums import AppStatus
 from models.model import App, AppMode, Conversation, Message
 from models.workflow import WorkflowNodeExecutionModel
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.app.console_visibility import read_console_app_projection
 from services.agent.sandbox_contracts import (
     AgentSandboxBinding,
     AgentSandboxBindingNotFoundError,
@@ -45,13 +45,11 @@ class AgentSandboxRepository:
                 caller_id=caller.caller_id,
             )
         with self._session_factory() as session:
-            workflow_app_id = session.scalar(
-                select(App.id).where(
-                    App.id == caller.app_id,
-                    App.tenant_id == context.active_workspace_id,
-                    App.status == AppStatus.NORMAL,
-                    App.mode.in_((AppMode.ADVANCED_CHAT, AppMode.WORKFLOW)),
-                )
+            workflow_app_id = read_console_app_projection(
+                session,
+                select(App.id).where(App.mode.in_((AppMode.ADVANCED_CHAT, AppMode.WORKFLOW))),
+                workspace_id=context.active_workspace_id,
+                app_id=caller.app_id,
             )
             if workflow_app_id is None:
                 raise WorkflowSandboxAppNotFoundError

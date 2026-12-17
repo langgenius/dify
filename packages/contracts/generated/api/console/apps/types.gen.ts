@@ -4260,7 +4260,7 @@ export type AgentScope = 'roster' | 'workflow_only'
 
 export type AgentSource = 'agent_app' | 'imported' | 'roster' | 'system' | 'workflow'
 
-export type AgentStatus = 'active' | 'archived'
+export type AgentStatus = 'active' | 'archived' | 'disabled'
 
 export type AgentSoulAppFeaturesConfig = {
   file_upload?: AgentFileUploadFeatureConfig

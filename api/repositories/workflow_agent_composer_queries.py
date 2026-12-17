@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
+from domain.app_quota import AppQuotaAllowance
 from domain.workflow.agent_node import is_dify_agent_node_data
 from models.agent import (
     Agent,
@@ -71,7 +72,7 @@ from repositories.agent.composer_candidate_repository import (
 )
 from repositories.agent.workflow_composer_roster import prepare_roster_save, stage_roster_save
 from repositories.agent_call_publication import require_valid_call_agents
-from repositories.app.console_repository import find_console_app
+from repositories.app.console_visibility import find_console_app
 from repositories.file.upload_file_repository import lock_added_upload_file_references
 from services.agent.app_composer_store import AgentComposerAgentMissingError, AgentComposerSnapshotMissingError
 from services.agent.composer_candidate_contracts import ComposerCandidateUnavailableError, ComposerRevisionConflictError
@@ -351,6 +352,7 @@ class WorkflowComposerRepository:
         source: WorkflowComposerRosterSource,
         settings: AppCreationSettings,
         default_model: tuple[str, str] | None,
+        quota: AppQuotaAllowance,
     ) -> WorkflowComposerRosterSaved:
         """Create and bind the authorized roster Agent and return the committed notification data."""
         with self._write_draft(tenant_id=tenant_id, target=target, node_id=node_id) as draft:
@@ -385,6 +387,7 @@ class WorkflowComposerRepository:
                 source=source,
                 settings=settings,
                 default_model=default_model,
+                quota=quota,
                 stage_publication_bindings=self._stage_publication_bindings,
             )
             _advance_delegation_save(draft, binding, delegation)
@@ -1123,7 +1126,7 @@ def _copy_roster_snapshot_to_binding(
     )
     if source is None:
         raise AgentComposerAgentMissingError
-    if source.scope != AgentScope.ROSTER or source.status != AgentStatus.ACTIVE:
+    if source.scope != AgentScope.ROSTER or source.status == AgentStatus.ARCHIVED:
         raise WorkflowComposerCopyRejectedError("Source agent must be an active roster agent.")
     if not agent_has_workflow_callable_active_snapshot(session=session, agent=source):
         raise WorkflowComposerCopyRejectedError("Source agent must have a published config snapshot.")

@@ -115,14 +115,6 @@
       "count": 2
     }
   },
-  "web/__tests__/base/prompt-editor-flow.test.tsx": {
-    "react/hooks": {
-      "count": 1
-    },
-    "react/immutability": {
-      "count": 1
-    }
-  },
   "web/__tests__/billing/pricing-modal-flow.test.tsx": {
     "eslint-react/use-state": {
       "count": 1
@@ -453,11 +445,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/configuration/config-var/index.tsx": {
-    "react/hooks": {
-      "count": 1
-    }
-  },
   "web/app/components/app/configuration/config/agent/agent-tools/index.tsx": {
     "react/no-array-index-key": {
       "count": 1
@@ -534,11 +521,8 @@
     }
   },
   "web/app/components/app/configuration/debug/debug-with-multiple-model/chat-item.tsx": {
-    "react/hooks": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
-      "count": 5
+      "count": 4
     },
     "typescript/no-floating-promises": {
       "count": 1
@@ -550,11 +534,8 @@
     }
   },
   "web/app/components/app/configuration/debug/debug-with-multiple-model/text-generation-item.tsx": {
-    "react/hooks": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
-      "count": 8
+      "count": 7
     },
     "typescript/no-floating-promises": {
       "count": 1
@@ -572,11 +553,8 @@
     }
   },
   "web/app/components/app/configuration/debug/hooks.tsx": {
-    "react/hooks": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/app/configuration/debug/index.tsx": {

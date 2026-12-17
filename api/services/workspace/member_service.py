@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import Protocol
 
-from enums.account import TenantAccountRole
+from enums.account import TenantAccountJoinStatus, TenantAccountRole
 from machinery.context import RequestContext
 from services.account_email import normalize_email
 from services.account_errors import AccountNotFoundError
@@ -100,7 +100,7 @@ class WorkspaceMemberQueryService:
     def _with_roles(
         self, context: RequestContext, records: Sequence[WorkspaceMemberRecord], language: str | None
     ) -> tuple[WorkspaceMemberSummary, ...]:
-        """Attach localized roles for the supplied workspace records after the repository session closes."""
+        """Attach localized roles to detached workspace records without changing account or seat status."""
         workspace_id = context.active_workspace_id
         role_subjects = tuple(
             WorkspaceMemberRoleSubject(account_id=record.id, legacy_role=record.legacy_role) for record in records
@@ -122,6 +122,7 @@ class WorkspaceMemberQueryService:
                 role=record.legacy_role,
                 roles=tuple(roles_by_member.get(record.id, ())),
                 status=record.status,
+                member_status=record.member_status,
             )
             for record in records
         )
@@ -131,6 +132,10 @@ class WorkspaceMemberStore(Protocol):
     def get(self, workspace_id: str) -> WorkspaceSnapshot | None: ...
 
     def member_role(self, workspace_id: str, account_id: str | None) -> TenantAccountRole | None: ...
+
+    def member_access(
+        self, workspace_id: str, account_id: str | None
+    ) -> tuple[TenantAccountRole, TenantAccountJoinStatus] | None: ...
 
     def owner_id(self, workspace_id: str) -> str | None: ...
 
@@ -150,6 +155,7 @@ class WorkspaceMemberStore(Protocol):
         account_id: str,
         operator_account_id: str,
         require_privileged_operator: bool,
+        backfill: bool = False,
     ) -> WorkspaceMemberRemoval: ...
 
     def update_member_role(
@@ -188,6 +194,9 @@ class WorkspaceMemberAccessGateway(Protocol):
 
     def can_replay_member_removal(self, workspace_id: str, account_id: str) -> bool: ...
 
+    @property
+    def backfill_member_seat_on_removal(self) -> bool: ...
+
     def acquire_invitation_admission(self, workspace_id: str) -> AbstractContextManager[object]: ...
 
 
@@ -219,6 +228,17 @@ class WorkspaceMemberService:
 
     def get_role(self, workspace_id: str, account_id: str | None) -> TenantAccountRole | None:
         return self._workspaces.member_role(workspace_id, account_id)
+
+    def get_membership_access(
+        self, workspace_id: str, account_id: str | None
+    ) -> tuple[TenantAccountRole, TenantAccountJoinStatus] | None:
+        """Read the member's role and plan-based seat status in one query.
+
+        Preconditions: ``workspace_id`` identifies the target workspace.
+        Postconditions: returns ``(role, status)`` when the account belongs to ``workspace_id``,
+        or ``None`` when unlinked. Performs no Billing calls or seat recalculation.
+        """
+        return self._workspaces.member_access(workspace_id, account_id)
 
     def check_permission(self, workspace_id: str, operator_id: str, member_id: str | None, action: str) -> None:
         if action not in {"add", "remove", "update"}:
@@ -327,6 +347,7 @@ class WorkspaceMemberService:
             account_id=account_id,
             operator_account_id=operator_id,
             require_privileged_operator=not self._access.rbac_enabled,
+            backfill=self._access.backfill_member_seat_on_removal,
         )
         self._access.member_removed(workspace_id, removal)
 
@@ -389,7 +410,9 @@ class InvitationWorkspaceStore(Protocol):
 
     def switch(self, *, account_id: str, workspace_id: str) -> WorkspaceSnapshot: ...
 
-    def count_members(self, workspace_id: str) -> int: ...
+    def count_members(self, workspace_id: str) -> int:
+        """Count all joined accounts, active or disabled. Outstanding links are counted separately."""
+        ...
 
     def nonmember_emails(self, workspace_id: str, account_ids: Sequence[str]) -> Mapping[str, str]: ...
 

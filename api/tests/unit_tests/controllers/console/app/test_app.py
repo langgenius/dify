@@ -71,6 +71,7 @@ from controllers.console.app.workflow import (
 )
 from controllers.console.app.workflow_app_log import WorkflowAppLogQuery
 from controllers.console.app.workflow_draft_variable import EnvironmentVariableUpdatePayload
+from core.errors.error import ProviderTokenNotInitError, QuotaExceededError
 from fields import app_fields
 from fields.app_model_config_response import AppModelConfigResponse
 from libs.login import AccountWithTenant
@@ -88,8 +89,8 @@ from models.workflow import Workflow, WorkflowType
 from repositories.app.response import app_record
 from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.app.console_service import (
+    AppExportAgentNotFoundError,
     AppExportPaidPlanRequiredError,
-    ConsoleAppNotFoundError,
     CreatorsPlatformDisabledError,
     InvalidAppExportError,
 )
@@ -266,7 +267,7 @@ class TestAppApisCases:
         ) -> None:
             api = completion_module.CompletionMessageApi()
             method = unwrap(api.post)
-            generation = _CompletionGenerationFake(error=completion_module.ProviderTokenNotInitError("x"))
+            generation = _CompletionGenerationFake(error=ProviderTokenNotInitError("x"))
             monkeypatch.setattr(
                 completion_module,
                 "application_services",
@@ -291,7 +292,7 @@ class TestAppApisCases:
         ) -> None:
             api = completion_module.CompletionMessageApi()
             method = unwrap(api.post)
-            generation = _CompletionGenerationFake(error=completion_module.QuotaExceededError())
+            generation = _CompletionGenerationFake(error=QuotaExceededError())
             monkeypatch.setattr(
                 completion_module,
                 "application_services",
@@ -906,6 +907,7 @@ class TestAppResponseModelsCases:
 
         assert serialized["description"] == "Prompt snippet"
         assert serialized["mode"] == "chat"
+        assert serialized["status"] == "normal"
         assert serialized["icon_url"] == "signed:icon-key"
         assert serialized["created_at"] == int(app_obj.created_at.timestamp())
         assert serialized["updated_at"] == int(app_obj.updated_at.timestamp())
@@ -1042,7 +1044,9 @@ class TestAppResponseModelsCases:
         assert serialized["has_more"] is True
         assert len(serialized["data"]) == 2
         assert serialized["data"][0]["icon_url"] == "signed:first-icon"
+        assert serialized["data"][0]["status"] == "normal"
         assert serialized["data"][1]["icon_url"] is None
+        assert serialized["data"][1]["status"] == "normal"
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -1496,6 +1500,16 @@ class TestConsoleAppApiCases:
         assert archive.closed
 
     @staticmethod
+    def test_export_preserves_agent_missing_error(
+        app: Flask, boundary: AppBoundary, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            boundary, "export", lambda *_args: (_ for _ in ()).throw(AppExportAgentNotFoundError("Agent not found"))
+        )
+        with app.test_request_context("/"), pytest.raises(NotFound, match="Agent not found"):
+            invoke(controller.AppExportApi, controller.AppExportApi.get, app_id=_CONSOLE_APP_API_APP_ID)
+
+    @staticmethod
     def test_export_closes_archive_when_send_file_fails(
         app: Flask, boundary: AppBoundary, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1530,7 +1544,6 @@ class TestConsoleAppApiCases:
     @pytest.mark.parametrize(
         ("error", "expected"),
         [
-            (ConsoleAppNotFoundError(), AppNotFoundError),
             (InvalidAppExportError("invalid version"), BadRequest),
             (AppExportPaidPlanRequiredError("paid plan required"), Forbidden),
         ],
@@ -1588,13 +1601,34 @@ class TestConsoleAppApiCases:
 
     @staticmethod
     def test_create_quota_is_part_of_admission_and_precedes_application_call(
-        app: Flask, boundary: AppBoundary, monkeypatch: pytest.MonkeyPatch
+        app: Flask, boundary: AppBoundary, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        from models.account import Tenant
+        from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
         from services.entities.feature_entities import FeatureModel, LimitationModel
 
         account = Account(name="Editor", email="editor@example.com")
         account.role = TenantAccountRole.EDITOR
         account.id = CONTEXT.account_id
+        tenant = Tenant(name="Workspace")
+        tenant.id = CONTEXT.active_workspace_id
+        sqlite_session.add_all(
+            [
+                tenant,
+                Agent(
+                    tenant_id=CONTEXT.active_workspace_id,
+                    name="Quota Consuming Agent",
+                    description="",
+                    agent_kind=AgentKind.DIFY_AGENT,
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.ROSTER,
+                    status=AgentStatus.ACTIVE,
+                    created_by=CONTEXT.account_id,
+                    updated_by=CONTEXT.account_id,
+                ),
+            ]
+        )
+        sqlite_session.commit()
         identity = AccountWithTenant(account=account, tenant_id=CONTEXT.active_workspace_id)
         apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION="CLOUD", RBAC_ENABLED=False)
         monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
@@ -1602,7 +1636,7 @@ class TestConsoleAppApiCases:
         monkeypatch.setattr(flask_admission, "enforce_rbac_checks", lambda **_kwargs: None)
         monkeypatch.setattr(
             "controllers.console.wraps.FeatureService.get_features",
-            lambda *_args, **_kwargs: FeatureModel(apps=LimitationModel(size=1, limit=1)),
+            lambda *_args, **_kwargs: FeatureModel(apps=LimitationModel(size=0, limit=1)),
         )
         admission = inspect.unwrap(
             controller.AppListApi.post, stop=lambda f: inspect.getclosurevars(f).nonlocals.get("resource") == "apps"

@@ -78,7 +78,7 @@ def _roster_agent_condition(
         Agent.tenant_id == tenant_id,
         Agent.app_id == app_id,
         Agent.scope == AgentScope.ROSTER,
-        Agent.status == AgentStatus.ACTIVE,
+        Agent.status != AgentStatus.ARCHIVED,
     )
 
 
@@ -95,7 +95,7 @@ def _studio_visible_condition() -> sa.ColumnElement[bool]:
             Agent.app_id == App.id,
             Agent.scope == AgentScope.ROSTER,
             Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-            Agent.status == AgentStatus.ACTIVE,
+            Agent.status != AgentStatus.ARCHIVED,
         )
         .correlate(App)
     )

@@ -24,7 +24,6 @@ from core.repositories.human_input_repository import (
 )
 from core.workflow import workflow_entry
 from core.workflow.nodes.agent_v2.agent_node import DifyAgentNode
-from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRuntimeRequestBuilder
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData, UserActionConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
@@ -72,7 +71,7 @@ from graphon.variables.factory import build_segment
 from graphon.variables.variables import SecretVariable, StringVariable
 from libs.datetime_utils import naive_utc_now
 from models.agent import WorkflowAgentBindingType
-from models.agent_config_entities import AgentSoulConfig, WorkflowPreviousNodeOutputRef
+from models.agent_config_entities import AgentSoulConfig
 from models.human_input import HumanInputForm
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
 from services.workflow_draft_variable_service import DraftVarLoader
@@ -216,9 +215,7 @@ def test_single_step_agent_accepts_selector_inputs_and_empty_file_list(
     assert pool.flatten()["1794973025371.context_json"] == '{"example": true}'
     assert pool.flatten()["producer.result"] == {"label": "nested"}
     assert pool.flatten()["producer.category"] == "guide"
-    assert WorkflowAgentRuntimeRequestBuilder._resolve_previous_node_output(
-        pool, WorkflowPreviousNodeOutputRef(selector=["1794973025371", "files"])
-    ) == ("1794973025371.files", [])
+    assert pool.flatten()["1794973025371.files"] == []
 
 
 @pytest.mark.parametrize("value", ["", [], 0, False, None])
@@ -1379,7 +1376,10 @@ class TestWorkflowEntryHelpersCases:
         def test_hidden_workflow_tool_nodes_count_toward_execution_limit(self):
             tool, _, _ = _workflow_tool_node()
             source = _workflow_tool_source()
-            with config_overrides_context(WORKFLOW_MAX_EXECUTION_STEPS=2, GRAPH_ENGINE_MAX_WORKERS=1):
+            with (
+                config_overrides_context(WORKFLOW_MAX_EXECUTION_STEPS=2, GRAPH_ENGINE_MAX_WORKERS=1),
+                patch("core.workflow.workflow_entry.is_app_available", return_value=True),
+            ):
                 entry = workflow_entry.WorkflowEntry(
                     graph_config=tool.init_params.graph_config,
                     graph=_outer_graph(tool),

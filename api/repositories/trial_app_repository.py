@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigSnapshot, AgentScope, AgentStatus
 from models.model import AccountTrialAppRecord, App, AppMode, TrialApp
+from repositories.app.availability import available_app
+from services.app_definition_query_service import AppExecutionUnavailableError
 from services.recommended_app_query_service import TrialAppQuery
 from services.trial_app_access_service import TrialAppAccessQuery, TrialAppAccessSnapshot, TrialAppRef
 from services.trial_app_usage import TrialAppUsageRecorder
@@ -64,7 +66,9 @@ class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery, TrialAppUsageRecord
     def resolve(self, *, app_id: str, account_id: str) -> TrialAppAccessSnapshot | None:
         with self._session_factory() as session:
             row = session.execute(
-                select(App.id, App.tenant_id, App.mode, TrialApp.trial_limit, AccountTrialAppRecord.count)
+                select(
+                    App.id, App.tenant_id, App.mode, TrialApp.trial_limit, AccountTrialAppRecord.count, available_app()
+                )
                 .select_from(TrialApp)
                 .join(App, App.id == TrialApp.app_id)
                 .outerjoin(
@@ -79,7 +83,9 @@ class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery, TrialAppUsageRecord
             if row is None:
                 return None
 
-            resolved_app_id, tenant_id, app_mode, trial_limit, used_count = row
+            resolved_app_id, tenant_id, app_mode, trial_limit, used_count, available = row
+            if not available:
+                raise AppExecutionUnavailableError("App unavailable")
             return TrialAppAccessSnapshot(
                 app=TrialAppRef(app_id=resolved_app_id, tenant_id=tenant_id, app_mode=app_mode),
                 trial_limit=trial_limit,

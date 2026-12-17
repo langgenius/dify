@@ -133,7 +133,7 @@ def test_get_app_model_hides_internal_backing_apps(
 
     args = (sqlite_session,) if inject_session else ()
     decorated: Callable[..., str] = Handler().get
-    if not has_public_app:
+    if not has_public_app or status == AgentStatus.ARCHIVED:
         with pytest.raises(AppNotFoundError):
             decorated(*args, app_id=app_model.id)
     else:

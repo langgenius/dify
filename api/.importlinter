@@ -1474,6 +1474,7 @@ allow_indirect_imports = True
 name = Billing application services and ports are framework and infrastructure neutral
 type = forbidden
 source_modules =
+    services.app_retention_adjustment_service
     services.billing_portal_service
     services.compliance_download_service
 forbidden_modules =
@@ -1586,6 +1587,22 @@ forbidden_modules =
 # The composition root (extensions.ext_application_services) wires repositories,
 # so only direct imports are checked here.
 allow_indirect_imports = True
+
+[importlinter:contract:app-run-recency-service-boundary]
+name = App run recency uses plain records and injected ports
+type = forbidden
+source_modules =
+    services.app.run_recency
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
 
 [importlinter:contract:workflow-comment-service-boundary]
 name = Workflow comment application service is framework and persistence neutral

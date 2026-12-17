@@ -4,7 +4,7 @@
     "title": "",
     "version": "0.0.1"
   },
-  "x-dify-saas-commit": "403d9ad8a37d9b627f9a885ae70757803bca89a7",
+  "x-dify-saas-commit": "8200af880ebe6c82e859678f17d3878f5388fafc",
   "paths": {
     "/v1/subscription/info": {
       "get": {
@@ -456,6 +456,72 @@
         }
       }
     },
+    "/v1/app-retention-adjustment": {
+      "get": {
+        "tags": [
+          "BillingAppRetentionAdjustment"
+        ],
+        "operationId": "BillingAppRetentionAdjustment_GetAppRetentionAdjustment",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppRetentionAdjustmentReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/app-retention-adjustment/confirm": {
+      "post": {
+        "tags": [
+          "BillingAppRetentionAdjustment"
+        ],
+        "operationId": "BillingAppRetentionAdjustment_ConfirmAppRetentionAdjustment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmAppRetentionAdjustmentReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppRetentionAdjustmentReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/quota/info": {
       "get": {
         "tags": [
@@ -657,6 +723,119 @@
   },
   "components": {
     "schemas": {
+      "AppRetentionAdjustmentReply": {
+        "type": "object",
+        "properties": {
+          "can_confirm": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "confirmed",
+              "expired",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "adjustment_id": {
+            "nullable": true,
+            "type": "string"
+          },
+          "window_started_at": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadline_at": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time"
+          },
+          "confirmed_at": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "active_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "disabled_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "selected_app_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "selected_agent_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppRetentionCandidate"
+            }
+          }
+        },
+        "required": [
+          "can_confirm",
+          "status",
+          "limit",
+          "total_count",
+          "active_count",
+          "disabled_count",
+          "selected_app_ids",
+          "selected_agent_ids",
+          "candidates"
+        ]
+      },
+      "AppRetentionCandidate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "app",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "normal",
+              "active",
+              "disabled"
+            ],
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "status",
+          "enabled"
+        ]
+      },
       "AutocompleteEducationInstitutionReply": {
         "type": "object",
         "properties": {
@@ -709,6 +888,32 @@
         "required": [
           "tenant_ids"
         ]
+      },
+      "BillingAppRetentionAdjustmentErrorReason": {
+        "enum": [
+          "",
+          "CODEC",
+          "VALIDATOR",
+          "UNKNOWN",
+          "INVALID_SECRET_KEY",
+          "REQUEST_IN_PROGRESS",
+          "MISSING_TENANT_ID",
+          "INVALID_TENANT_ID",
+          "MISSING_ACCOUNT_ID",
+          "INVALID_ACCOUNT_ID",
+          "MISSING_PREFILLED_EMAIL",
+          "INVALID_APP_RETENTION_ADJUSTMENT_REQUEST",
+          "APP_RETENTION_ADJUSTMENT_FORBIDDEN",
+          "APP_RETENTION_ADJUSTMENT_STALE",
+          "APP_RETENTION_ADJUSTMENT_ALREADY_CONFIRMED",
+          "APP_RETENTION_ADJUSTMENT_EXPIRED",
+          "APP_RETENTION_ADJUSTMENT_UNAVAILABLE",
+          "APP_RETENTION_SELECTION_INVALID",
+          "APP_RETENTION_SELECTION_LIMIT_EXCEEDED"
+        ],
+        "type": "string",
+        "description": "Reasons returned by the BillingAppRetentionAdjustment service: values of the proto enums dify.saas.api.billing.CommonErrorReason and dify.saas.api.billing.BillingAppRetentionAdjustmentErrorReason, plus the reasons emitted by Kratos itself: CODEC and VALIDATOR (400), UNKNOWN (500, recovered panic) and an empty string (500, unclassified error).",
+        "properties": {}
       },
       "BillingComplianceErrorReason": {
         "enum": [
@@ -891,6 +1096,39 @@
           "status",
           "cancel_at_period_end",
           "paid_period_end"
+        ]
+      },
+      "ConfirmAppRetentionAdjustmentReq": {
+        "type": "object",
+        "properties": {
+          "tenant_id": {
+            "type": "string"
+          },
+          "account_id": {
+            "type": "string"
+          },
+          "adjustment_id": {
+            "type": "string"
+          },
+          "app_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "agent_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "tenant_id",
+          "account_id",
+          "adjustment_id",
+          "app_ids",
+          "agent_ids"
         ]
       },
       "CreateEducationIdentityReply": {

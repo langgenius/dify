@@ -442,6 +442,7 @@ class App(TypeBase):
     icon_background: Mapped[str | None] = mapped_column(String(255), default=None)
     app_model_config_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     workflow_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
+    last_run_at: Mapped[datetime | None] = mapped_column(sa.DateTime, nullable=True, init=False)
     status: Mapped[AppStatus] = mapped_column(EnumText(AppStatus, length=255), default=AppStatus.NORMAL)
     api_rpm: Mapped[int] = mapped_column(sa.Integer, server_default=sa.text("0"), default=0)
     api_rph: Mapped[int] = mapped_column(sa.Integer, server_default=sa.text("0"), default=0)
@@ -539,7 +540,7 @@ class App(TypeBase):
             ),
         ]
         if not include_archived:
-            conditions.append(Agent.status == AgentStatus.ACTIVE)
+            conditions.append(Agent.status != AgentStatus.ARCHIVED)
 
         return session.scalar(select(Agent).where(*conditions).limit(1))
 

@@ -16,6 +16,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Mapper, ORMExecuteState, Session, sessionmaker
 
 from enums import DeploymentEdition
+from enums.account import TenantAccountJoinStatus
 from models.account import (
     Account,
     AccountStatus,
@@ -31,6 +32,7 @@ from services.account_errors import AccountNotFoundError
 from services.entities.account_entities import AccountSnapshot
 from services.entities.feature_entities import LicenseModel
 from services.errors.workspace import (
+    ActiveWorkspaceAlreadyExistsError,
     InvalidWorkspaceMemberRoleError,
     WorkSpaceNotAllowedCreateError,
     WorkspaceNotFoundError,
@@ -715,3 +717,136 @@ def test_activation_prepare_failure_rolls_back_membership_and_first_creation_tim
         assert owner.first_workspace_created_at is None
         assert session.scalar(select(Tenant.id)) is None
         assert session.scalar(select(TenantAccountJoin.id)) is None
+
+
+# spec: workspace-lifecycle/self-service-sandbox-creation-is-rejected-when-an-active-workspace-exists-or-races
+def test_self_create_sandbox_locks_rechecks_and_rejects_concurrent_duplicate(
+    account_domain: AccountDomain,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    account = account_domain.accounts.create_account("member@example.com", "Member", "en-US")
+    with sqlite_session_factory.begin() as session:
+        disabled_ws = Tenant(name="Restricted Team")
+        session.add(disabled_ws)
+        session.flush()
+        session.add(
+            TenantAccountJoin(
+                tenant_id=disabled_ws.id,
+                account_id=account.id,
+                role=TenantAccountRole.NORMAL,
+                current=True,
+                status=TenantAccountJoinStatus.DISABLED,
+            )
+        )
+        disabled_ws_id = disabled_ws.id
+
+    phases: list[str] = []
+    effects = create_autospec(WorkspaceProvisioningEffects, instance=True)
+
+    def record_lock(execution: ORMExecuteState) -> None:
+        statement = execution.statement
+        if isinstance(statement, Select) and "FOR UPDATE" in str(statement.compile(dialect=postgresql.dialect())):
+            phases.append("lock")
+
+    def prepare(name: str) -> WorkspaceCreation:
+        phases.append("prepare")
+        return WorkspaceCreation(f"ws-{len(phases)}", name, "key", 0, {})
+
+    def bind_owner(_workspace_id: str, _account_id: str) -> None:
+        phases.append("bind")
+
+    def committed(_session: Session) -> None:
+        phases.append("commit")
+
+    def published(_workspace: CreatedWorkspace, *, owner_id: str | None) -> None:
+        assert owner_id == second_account.id
+        phases.append("publish")
+
+    effects.prepare.side_effect = prepare
+    effects.bind_owner.side_effect = bind_owner
+    effects.created.side_effect = published
+    monkeypatch.setattr(account_domain.provisioning, "_effects", effects)
+
+    # Simulate a competing request committing a Sandbox right before the loser acquires the owner lock.
+    original_provision = account_domain.workspaces.provision
+    raced = False
+
+    def race_before_loser_locks(
+        prepare_cb: Callable[[], WorkspaceCreation],
+        *,
+        owner_id: str | None,
+        account: object = None,
+        only_if_no_active_workspace: bool = False,
+        only_if_no_usable_workspace: bool = False,
+        set_as_current: bool = False,
+        before_commit: Callable[[], None],
+        first_workspace_after_joining: str | None = None,
+    ) -> CreatedWorkspace | None:
+        nonlocal raced
+        if not raced:
+            raced = True
+            winner = original_provision(
+                lambda: WorkspaceCreation("winner-ws", "Winner Sandbox", "winner-key", 0, {}),
+                owner_id=owner_id,
+                only_if_no_usable_workspace=True,
+                set_as_current=True,
+                before_commit=lambda: None,
+            )
+            assert winner is not None
+        assert account is None
+        return original_provision(
+            prepare_cb,
+            owner_id=owner_id,
+            only_if_no_active_workspace=only_if_no_active_workspace,
+            only_if_no_usable_workspace=only_if_no_usable_workspace,
+            set_as_current=set_as_current,
+            before_commit=before_commit,
+            first_workspace_after_joining=first_workspace_after_joining,
+        )
+
+    monkeypatch.setattr(account_domain.workspaces, "provision", race_before_loser_locks)
+    with pytest.raises(ActiveWorkspaceAlreadyExistsError):
+        account_domain.provisioning.create_sandbox_if_no_usable_workspace(account.id, name="Loser Sandbox")
+
+    effects.prepare.assert_not_called()
+    effects.bind_owner.assert_not_called()
+    effects.created.assert_not_called()
+    with sqlite_session_factory() as session:
+        joins = {
+            row.tenant_id: row
+            for row in session.scalars(select(TenantAccountJoin).where(TenantAccountJoin.account_id == account.id))
+        }
+        assert set(joins) == {disabled_ws_id, "winner-ws"}
+        assert joins[disabled_ws_id].current is False
+        assert joins["winner-ws"].current is True
+        assert joins["winner-ws"].role == TenantAccountRole.OWNER
+        assert joins["winner-ws"].status == TenantAccountJoinStatus.ACTIVE
+
+    # Clean eligible account verifies exact lock -> prepare -> bind -> commit -> publish order.
+    monkeypatch.setattr(account_domain.workspaces, "provision", original_provision)
+    second_account = account_domain.accounts.create_account("member2@example.com", "Member 2", "en-US")
+    event.listen(sqlite_session_factory, "do_orm_execute", record_lock)
+    event.listen(sqlite_session_factory, "after_commit", committed)
+    try:
+        created = account_domain.provisioning.create_sandbox_if_no_usable_workspace(second_account.id, name="Fresh")
+    finally:
+        event.remove(sqlite_session_factory, "do_orm_execute", record_lock)
+        event.remove(sqlite_session_factory, "after_commit", committed)
+
+    assert created.name == "Fresh"
+    assert phases == ["lock", "prepare", "bind", "commit", "publish"]
+
+
+def test_self_create_sandbox_enforces_creation_policy_and_capacity(
+    account_domain: AccountDomain,
+) -> None:
+    account = account_domain.accounts.create_account("member@example.com", "Member", "en-US")
+    account_domain.policy.is_workspace_creation_allowed.return_value = False
+    with pytest.raises(WorkSpaceNotAllowedCreateError):
+        account_domain.provisioning.create_sandbox_if_no_usable_workspace(account.id, name="Blocked")
+
+    account_domain.policy.is_workspace_creation_allowed.return_value = True
+    account_domain.policy.has_workspace_capacity.return_value = False
+    with pytest.raises(WorkspacesLimitExceededError):
+        account_domain.provisioning.create_sandbox_if_no_usable_workspace(account.id, name="Over Capacity")

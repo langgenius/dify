@@ -47,6 +47,7 @@ from controllers.openapi._errors import (
     OpenApiError,
     OpenApiErrorCode,
     OpenApiErrorFormatter,
+    PaidPlanRequired,
     RecipientSurfaceMismatch,
 )
 from controllers.openapi._models import Hint
@@ -329,6 +330,7 @@ ERROR_MATRIX = [
     (BlockedFileExtensionError(), 400, "file_extension_blocked"),
     (MemberLimitExceeded(), 403, "member_limit_exceeded"),
     (MemberLicenseExceeded(), 403, "member_license_exceeded"),
+    (PaidPlanRequired(), 403, "paid_plan_required"),
     (HumanInputFormNotFound(), 404, "form_not_found"),
     (RecipientSurfaceMismatch(), 403, "recipient_surface_mismatch"),
     (KnowledgeFsInvalidRequestError(), 400, "knowledge_fs_invalid_request"),

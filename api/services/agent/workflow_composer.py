@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 
+from domain.app_quota import AppQuotaAllowance
 from machinery.context import RequestContext
 from models.agent_config_entities import (
     AgentSoulConfig,
@@ -58,6 +59,7 @@ class WorkflowComposer:
         prepare_app_creation: Callable[[str, CreateAppParams], AppCreationSettings],
         resolve_default_model: Callable[[str], tuple[str, str] | None],
         notify_app_created: Callable[[RequestContext, WorkflowComposerCreatedApp], None],
+        check_quota: Callable[[str], AppQuotaAllowance],
         retire_displaced_agent: Callable[[RequestContext, str], None],
     ) -> None:
         """Use the store for transactions and invoke discovery and authorization outside them."""
@@ -68,6 +70,7 @@ class WorkflowComposer:
         self._prepare_app_creation = prepare_app_creation
         self._resolve_default_model = resolve_default_model
         self._notify_app_created = notify_app_created
+        self._check_quota = check_quota
         self._retire_displaced_agent = retire_displaced_agent
 
     def save(
@@ -203,6 +206,7 @@ class WorkflowComposer:
         tenant_id = context.active_workspace_id
         source = self._store.roster_save_source(tenant_id=tenant_id, target=target, node_id=node_id, payload=payload)
         self._authorize_bindings(context, source.soul)
+        quota = self._check_quota(tenant_id)
         settings = self._prepare_app_creation(tenant_id, source.params)
         default_model = self._resolve_default_model(tenant_id)
         saved = self._store.save_roster(
@@ -214,6 +218,7 @@ class WorkflowComposer:
             source=source,
             settings=settings,
             default_model=default_model,
+            quota=quota,
         )
         try:
             self._notify_app_created(context, saved.created_app)

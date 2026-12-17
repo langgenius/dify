@@ -7,10 +7,11 @@ from collections.abc import Sequence
 from contextlib import AbstractContextManager, closing
 from dataclasses import replace
 from typing import BinaryIO, Literal, Protocol
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import yaml
 
+from domain.app_quota import ResourceKind
 from machinery.context import RequestContext
 from models.model import AppMode
 from services.agent.errors import InvalidRosterAgentPackageError
@@ -49,8 +50,20 @@ from services.workflow_tool_references import WorkflowToolTarget, retarget_workf
 logger = logging.getLogger(__name__)
 
 
-class ConsoleAppNotFoundError(Exception):
-    pass
+class ConsoleResourceLookupError(Exception):
+    """A scoped resource lookup failed before the requested operation could proceed."""
+
+
+class ConsoleAppNotFoundError(ConsoleResourceLookupError):
+    """The App is absent or not visible to the caller."""
+
+
+class ConsoleResourceQuotaDisabledError(ConsoleResourceLookupError):
+    """A visible resource is locked by quota rather than missing."""
+
+    def __init__(self, resource_type: ResourceKind = ResourceKind.APP) -> None:
+        self.resource_type = resource_type
+        super().__init__(f"{resource_type.capitalize()} disabled by quota")
 
 
 class AppExportAgentNotFoundError(ConsoleAppNotFoundError):
@@ -128,7 +141,7 @@ class ConsoleApps(Protocol):
 
     def set_starred(self, context: RequestContext, app_id: str, starred: bool) -> None: ...
 
-    def get_reference(self, context: RequestContext, app_id: str) -> AppReference: ...
+    def get_reference(self, context: RequestContext, app_id: str, *, for_export: bool = False) -> AppReference: ...
 
     def get_trace(self, context: RequestContext, app_id: str) -> AppTraceSettings: ...
 
@@ -169,15 +182,15 @@ class AppTransfers(Protocol):
         self, context: RequestContext, *, app_id: str, tool: PackagedWorkflowTool, target: WorkflowToolTarget
     ) -> None: ...
 
+    def copy_source_dsl(self, context: RequestContext, app_id: str) -> str: ...
+
     def export_dsl(self, context: RequestContext, app_id: str, options: AppExportOptions) -> str: ...
 
-    def export_app_package(
+    def export_package(
         self, context: RequestContext, app_id: str, options: AppExportOptions
     ) -> RosterAgentPackageExport: ...
 
-    def export_agent_package(
-        self, *, workspace_id: str, agent_id: str, version_id: UUID | None
-    ) -> RosterAgentPackageExport: ...
+    def prepare_publication(self, context: RequestContext, app_id: str) -> RosterAgentPackageExport: ...
 
 
 class CreatorsPlatform(Protocol):
@@ -199,7 +212,9 @@ class AppLifecycle(Protocol):
 
     def create_draft(self, context: RequestContext, app_id: str) -> None: ...
 
-    def delete(self, context: RequestContext, app_id: str) -> AppDeletion: ...
+    def delete(self, context: RequestContext, app_id: str, *, backfill: bool) -> AppDeletion:
+        """Delete atomically and return cleanup details. Only user deletions can replace capacity."""
+        ...
 
     def prepare_creation(self, context: RequestContext, params: CreateAppParams) -> AppCreationSettings: ...
 
@@ -371,7 +386,7 @@ class ConsoleAppService:
     def _discard_imported_apps(self, context: RequestContext, app_ids: list[str]) -> None:
         for app_id in reversed(app_ids):
             try:
-                self.delete(context, app_id)
+                self._delete(context, app_id, backfill=False)
             except Exception:
                 logger.exception("Failed to delete App %s left by a failed package import", app_id)
 
@@ -471,7 +486,7 @@ class ConsoleAppService:
         try:
             self._lifecycle.create_draft(context, app.id)
         except Exception:
-            self.delete(context, app.id)
+            self._delete(context, app.id, backfill=False)
             raise
         return app
 
@@ -510,16 +525,19 @@ class ConsoleAppService:
         return result.app
 
     def delete(self, context: RequestContext, app_id: str) -> None:
-        deleted = self._lifecycle.delete(context, app_id)
+        """Delete an authorized App and allow replacement of one available Cloud slot."""
+        self._delete(context, app_id, backfill=True)
+
+    def _delete(self, context: RequestContext, app_id: str, *, backfill: bool) -> None:
+        """Publish cleanup for both user deletions and compensation only after a successful commit."""
+        deleted = self._lifecycle.delete(context, app_id, backfill=backfill)
         self._lifecycle.deleted(context, deleted)
 
     def set_starred(self, context: RequestContext, app_id: str, starred: bool) -> None:
         self._apps.set_starred(context, app_id, starred)
 
     def copy(self, context: RequestContext, app_id: str, params: CopyAppParams) -> tuple[Import, AppRecord | None]:
-        dsl = self._transfers.export_dsl(
-            context, app_id, AppExportOptions(include_secret=True, preserve_agent_bindings=True)
-        )
+        dsl = self._transfers.copy_source_dsl(context, app_id)
         result = self._transfers.import_copy(
             context, AppImportParams(mode="yaml-content", yaml_content=dsl, **params.model_dump())
         )
@@ -533,34 +551,21 @@ class ConsoleAppService:
         return result, self._lifecycle.present(context, app)
 
     def export(self, context: RequestContext, app_id: str, options: AppExportOptions) -> str | RosterAgentPackageExport:
-        app = self._apps.get_reference(context, app_id)
         if options.version_id is not None:
+            app = self._apps.get_reference(context, app_id, for_export=True)
             if app.mode != "agent":
                 raise InvalidAppExportError("version_id is only available for Agent Apps")
             if not self._access.can_export_version(context.active_workspace_id):
                 raise AppExportPaidPlanRequiredError("This feature requires a paid plan.")
         if options.format == "yaml":
-            return self._transfers.export_dsl(context, app.id, options)
-        return self._export_package(context, app, options)
-
-    def _export_package(
-        self, context: RequestContext, app: AppReference, options: AppExportOptions
-    ) -> RosterAgentPackageExport:
-        if app.mode == "agent":
-            if app.bound_agent_id is None:
-                raise AppExportAgentNotFoundError("Agent not found")
-            return self._transfers.export_agent_package(
-                workspace_id=context.active_workspace_id,
-                agent_id=app.bound_agent_id,
-                version_id=options.version_id,
-            )
-        return self._transfers.export_app_package(context, app.id, options)
+            return self._transfers.export_dsl(context, app_id, options)
+        return self._transfers.export_package(context, app_id, options)
 
     def publish(self, context: RequestContext, app_id: str) -> str:
         # Validate ownership before producing external effects, including feature rejection.
         app = self._apps.get_reference(context, app_id)
         self._creators.require_enabled()
-        with self._export_package(context, app, AppExportOptions(format="ifpkg", include_secret=False)) as package:
+        with self._transfers.prepare_publication(context, app.id) as package:
             claim_code = self._creators.upload(package.archive, filename=package.filename)
         code = self._creators.authorize(context.account_id)
         return self._creators.redirect_url(claim_code, code)

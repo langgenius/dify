@@ -21,6 +21,7 @@ from enums import (
     CloudPlan,
     DeploymentEdition,
 )
+from enums.account import TenantAccountJoinStatus
 from enums.creator import CreatorUserRole
 from events.tenant_event import tenant_was_created
 from extensions.ext_redis import RedisClientWrapper
@@ -341,7 +342,7 @@ class WorkspaceInvitationGateway:
 
 
 class WorkspaceMemberCapacityGateway:
-    """Admit invitation acceptances only while the workspace has a free member seat."""
+    """Serialize invitation acceptance per workspace; only a new membership needs a free seat."""
 
     def __init__(self, *, workspaces: WorkspaceRepository, redis: RedisClientWrapper) -> None:
         self._workspaces = workspaces
@@ -351,9 +352,11 @@ class WorkspaceMemberCapacityGateway:
         return self._redis.lock(f"workspace_member_invite:{workspace_id}", timeout=60)
 
     def can_join(self, workspace_id: str, account_id: str) -> bool:
+        """An invitation can reuse an active seat, never a disabled one. Only new members need capacity."""
+        status = self._workspaces.member_status(workspace_id, account_id)
+        if status is not None:
+            return status == TenantAccountJoinStatus.ACTIVE
         if dify_config.DEPLOYMENT_EDITION not in {DeploymentEdition.CLOUD, DeploymentEdition.ENTERPRISE}:
-            return True
-        if self._workspaces.member_role(workspace_id, account_id) is not None:
             return True
         features = FeatureService.get_features(tenant_id=workspace_id, exclude_vector_space=True)
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE:
@@ -519,6 +522,11 @@ class DeploymentWorkspaceMemberAccessGateway:
 
     def can_replay_member_removal(self, workspace_id: str, account_id: str) -> bool:
         return self._invitations.is_subject_revoked(workspace_id, account_id)
+
+    @property
+    def backfill_member_seat_on_removal(self) -> bool:
+        """Transfer a released valid seat to one disabled member on Cloud without querying Billing."""
+        return FeatureService.has_member_subscription_limits()
 
     def acquire_invitation_admission(self, workspace_id: str) -> AbstractContextManager[object]:
         return self._invitations.acquire_workspace_admission(workspace_id)

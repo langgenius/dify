@@ -134,6 +134,9 @@ succeed.
   count is asserted.
 - `fcd2f4eb18` fix(agent): keep replayed tool call IDs stable (#43796) — distinct IDs alone
   left repeated names sharing the last input and result. Replay tests must check each pairing.
+- A Linux reproduction for #47434 showed that resolving an E2E subprocess on `exit` could
+  discard its output before the pipes closed. The runner could then poll an empty container ID
+  until the middleware readiness deadline. Exercise process exit and pipe closure separately.
 
 **Test case.** `api/tests/e2e_tests/containers/services/plugin/test_oauth_proxy_context.py` ›
 `test_oauth_context_can_only_be_consumed_once_concurrently`;

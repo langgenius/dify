@@ -8,6 +8,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
 
+from enums import AppStatus
 from services.entities.app_list_entities import AppListSortBy
 from services.installed_app_access_service import InstalledAppRef
 
@@ -26,6 +27,7 @@ class InstalledAppListMode(StrEnum):
 class InstalledAppCursor(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    is_available: bool
     is_pinned: bool
     last_used_at: datetime | None
     installed_app_id: str
@@ -37,6 +39,7 @@ class InstalledAppSortCursor(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     sort_by: AppListSortBy
+    is_available: bool
     timestamp: datetime
     installed_app_id: str
 
@@ -50,6 +53,7 @@ class InstalledAppInfo:
     name: str
     description: str
     mode: str
+    status: AppStatus
     icon_type: str | None
     icon: str | None
     icon_background: str | None
@@ -69,17 +73,21 @@ class InstalledAppRecord:
     def cursor(self, *, sort_by: AppListSortBy | None = None) -> InstalledAppPageCursor:
         """Return the current row's pagination key for the selected ordering.
 
-        None preserves the legacy pin/usage cursor; an explicit Studio ordering
-        records its app timestamp and mode so a caller cannot reuse it for another
-        ordering. This operation only reads the detached record.
+        Preconditions: ``sort_by`` is ``None`` or a validated Studio list sort key.
+        Postconditions: captures availability (``AppStatus.NORMAL`` before disabled) plus either
+        pin/usage state or the selected app timestamp so cursors remain bound to their ordering.
+        This operation only reads the detached record.
         """
+        is_available = self.app.status == AppStatus.NORMAL
         if sort_by is not None:
             return InstalledAppSortCursor(
                 sort_by=sort_by,
+                is_available=is_available,
                 timestamp=self.app_updated_at if sort_by == "last_modified" else self.app_created_at,
                 installed_app_id=self.id,
             )
         return InstalledAppCursor(
+            is_available=is_available,
             is_pinned=self.is_pinned,
             last_used_at=self.last_used_at,
             installed_app_id=self.id,

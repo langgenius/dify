@@ -7,11 +7,11 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from typing import Any, BinaryIO, Final, Literal, override
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
 from configs import dify_config
 from core.rbac import RBACPermission, RBACResourceScope
@@ -33,13 +33,16 @@ from repositories.app.console_repository import (
     console_app_actor,
     require_console_app,
 )
+from repositories.app.console_visibility import find_console_app
 from repositories.app.response import app_record
+from repositories.app_quota_repository import lock_tenant_app_quota
 from services.agent.agent_app_contracts import AgentAppDetail, AgentAppNameConflictError
 from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app.access import AppAccessFilter, resolve_app_access_filter
 from services.app.console_service import (
+    AppExportAgentNotFoundError,
     AppLifecycle,
     AppPermissions,
     AppTransfers,
@@ -51,6 +54,7 @@ from services.app.response_gateway import AppResponseGateway
 from services.app_dsl_service import AppDslService, initialize_imported_app_creator_access
 from services.app_import_source import download_app_import_source, try_read_yaml
 from services.app_package_service import AppPackageService
+from services.app_quota_service import AppQuotaService
 from services.app_service import AppService
 from services.enterprise import rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
@@ -92,6 +96,11 @@ _NODE_X_STEP: Final = 300
 _DISCARDED_IMPORT_STATUSES: Final = frozenset({ImportStatus.FAILED})
 # A copy that waits for version confirmation keeps nothing.
 _DISCARDED_COPY_STATUSES: Final = frozenset({ImportStatus.FAILED, ImportStatus.PENDING})
+
+
+def load_console_app_model(session: Session | scoped_session, *, workspace_id: str, app_id: str) -> App | None:
+    """Keep the ORM row attached for legacy Console operations using a caller-owned session."""
+    return find_console_app(session, workspace_id=workspace_id, app_id=app_id)
 
 
 def _editor_node(node_id: str, column: int, data: dict[str, Any]) -> dict[str, Any]:
@@ -352,6 +361,8 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
                 session.rollback()
             else:
                 session.commit()
+        if result.status not in discarded and result.app_created:
+            AppQuotaService.invalidate_billing_cache(context.active_workspace_id)
         initialize_imported_app_creator_access(
             result, tenant_id=context.active_workspace_id, account_id=context.account_id
         )
@@ -371,6 +382,8 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
                 session.rollback()
             else:
                 session.commit()
+        if result.status != ImportStatus.FAILED and result.app_created:
+            AppQuotaService.invalidate_billing_cache(context.active_workspace_id)
         initialize_imported_app_creator_access(
             result, tenant_id=context.active_workspace_id, account_id=context.account_id
         )
@@ -378,6 +391,11 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
 
     @override
     def import_agent_package(self, context: RequestContext, source: BinaryIO) -> ImportedAppPackage:
+        AppQuotaService.check_preflight_quota(
+            tenant_id=context.active_workspace_id,
+            added_slots=1,
+            session_factory=self._session_factory,
+        )
         account = self._import_actor(context)
         result = self._agent_importer.import_package(
             source=source,
@@ -391,6 +409,11 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
     def import_agent_template(self, context: RequestContext, params: AppImportParams) -> ImportedAppPackage:
         assert params.template_id is not None
         assert params.version_id is not None
+        AppQuotaService.check_preflight_quota(
+            tenant_id=context.active_workspace_id,
+            added_slots=1,
+            session_factory=self._session_factory,
+        )
         source = self._recommended_packages.get_source(app_id=str(params.template_id), version_id=params.version_id)
         account = self._import_actor(context)
         result = self._agent_importer.import_template(
@@ -410,6 +433,11 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
     @override
     def import_agent_package_url(self, context: RequestContext, params: AppImportParams) -> ImportedAppPackage:
         assert params.package_url is not None
+        AppQuotaService.check_preflight_quota(
+            tenant_id=context.active_workspace_id,
+            added_slots=1,
+            session_factory=self._session_factory,
+        )
         account = self._import_actor(context)
         result = self._agent_importer.import_package_url(
             url=params.package_url,
@@ -456,7 +484,11 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
             )
         if missing and not can_manage_tools:
             raise NoPermissionError("You do not have permission to create the workflow tools this App calls")
-        AppDslService.check_app_quota(tenant_id=workspace_id, new_apps=len(missing) + int(creates_root_app))
+        AppQuotaService.check_preflight_quota(
+            tenant_id=workspace_id,
+            added_slots=len(missing) + int(creates_root_app),
+            session_factory=self._session_factory,
+        )
         targets = {
             provider_id: WorkflowToolTarget(provider_id=provider_id, name=name, create=False)
             for provider_id, name in existing.items()
@@ -496,9 +528,22 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         )
 
     @override
+    def copy_source_dsl(self, context: RequestContext, app_id: str) -> str:
+        return self._serialize_dsl(
+            lambda session: require_console_app(session, context, app_id),
+            AppExportOptions(include_secret=True, preserve_agent_bindings=True),
+        )
+
+    @override
     def export_dsl(self, context: RequestContext, app_id: str, options: AppExportOptions) -> str:
+        return self._serialize_dsl(
+            lambda session: require_console_app(session, context, app_id, include_disabled=True), options
+        )
+
+    def _serialize_dsl(self, load_source: Callable[[Session], App], options: AppExportOptions) -> str:
+        """Read the operation's source and DSL in one session; serialize after releasing it."""
         with self._session_factory() as session:
-            app = require_console_app(session, context, app_id)
+            app = load_source(session)
             dsl = self._dsl_factory(session)
             prepared = dsl.load_export_data(
                 app_model=app,
@@ -510,12 +555,40 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
             )
         return dsl.serialize_export_data(prepared)
 
+    @staticmethod
+    def _package_agent_id(session: Session, app: App) -> str | None:
+        if app.mode != AppMode.AGENT:
+            return None
+        agent_id = app.bound_agent_id_with_session(session=session)
+        if agent_id is None:
+            raise AppExportAgentNotFoundError("Agent not found")
+        return agent_id
+
     @override
-    def export_app_package(
+    def export_package(
         self, context: RequestContext, app_id: str, options: AppExportOptions
     ) -> RosterAgentPackageExport:
         with self._session_factory() as session:
-            app = require_console_app(session, context, app_id)
+            source = require_console_app(session, context, app_id, include_disabled=True)
+            agent_id = self._package_agent_id(session, source)
+        if agent_id is not None:
+            return self._agent_packages.export_for_download(
+                tenant_id=context.active_workspace_id, app_id=app_id, agent_id=agent_id, version_id=options.version_id
+            )
+        return self._package_app(context, source, options)
+
+    @override
+    def prepare_publication(self, context: RequestContext, app_id: str) -> RosterAgentPackageExport:
+        with self._session_factory() as session:
+            source = require_console_app(session, context, app_id)
+            agent_id = self._package_agent_id(session, source)
+        if agent_id is not None:
+            return self._agent_packages.export(
+                tenant_id=context.active_workspace_id, app_id=app_id, agent_id=agent_id, version_id=None
+            )
+        return self._package_app(context, source, AppExportOptions(format="ifpkg", include_secret=False))
+
+    def _package_app(self, context: RequestContext, app: App, options: AppExportOptions) -> RosterAgentPackageExport:
         return self._packages.export_app(
             workspace_skills=self._workspace_skills,
             app_model=app,
@@ -538,12 +611,6 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
             resource_type=RBACResourceScope.APP,
             resource_id=app.id,
         )
-
-    @override
-    def export_agent_package(
-        self, *, workspace_id: str, agent_id: str, version_id: UUID | None
-    ) -> RosterAgentPackageExport:
-        return self._agent_packages.export(tenant_id=workspace_id, agent_id=agent_id, version_id=version_id)
 
 
 def notify_agent_app_updated(tenant_id: str, app_id: str) -> None:
@@ -591,10 +658,14 @@ class AppLifecycleGateway(AppLifecycle):
 
     @override
     def create(self, context: RequestContext, params: CreateAppParams, settings: AppCreationSettings) -> AppRecord:
+        quota = AppQuotaService.resolve_quota_for_app(
+            context.active_workspace_id,
+            is_universal=bool(settings.app.get("is_universal", False)),
+        )
         with self._session_factory.begin() as session:
             account = console_app_actor(session, context)
             app = ConsoleAppRepository.insert_app_record(
-                context.active_workspace_id, params, account, settings, session=session
+                context.active_workspace_id, params, account, settings, session=session, quota=quota
             )
             if app.mode == AppMode.AGENT:
                 initial_soul = AppService.prepare_agent_soul(context.active_workspace_id, session=session)
@@ -611,6 +682,7 @@ class AppLifecycleGateway(AppLifecycle):
                         icon=params.icon,
                         icon_background=params.icon_background,
                         initial_soul=initial_soul,
+                        quota=quota,
                     )
                 except IntegrityError as exc:
                     raise AgentAppNameConflictError from exc
@@ -639,11 +711,17 @@ class AppLifecycleGateway(AppLifecycle):
                 return
 
     @override
-    def delete(self, context: RequestContext, app_id: str) -> AppDeletion:
+    def delete(self, context: RequestContext, app_id: str, *, backfill: bool = True) -> AppDeletion:
+        """Transfer a slot only for user deletions in Cloud, never for creation cleanup."""
+        tenant_id = context.active_workspace_id
+        backfill = backfill and FeatureService.has_app_subscription_limits()
         with self._session_factory.begin() as session:
-            app = require_console_app(session, context, app_id)
+            if backfill:
+                lock_tenant_app_quota(session, tenant_id=tenant_id)
+            app = require_console_app(session, context, app_id, include_disabled=True)
             return ConsoleAppRepository.delete_app_record(
                 app,
+                backfill=backfill,
                 account_id=context.account_id,
                 session=session,
                 stage_evaluation_cleanup=self._stage_evaluation_cleanup,

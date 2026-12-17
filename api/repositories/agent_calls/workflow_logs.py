@@ -20,7 +20,7 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
-from repositories.app.console_repository import find_console_app
+from repositories.app.console_visibility import find_console_app
 from repositories.conversation_access import end_user_turn_owner_matches
 from services.agent_calls.contracts import PrincipalKind
 

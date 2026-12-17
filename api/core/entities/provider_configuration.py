@@ -2026,7 +2026,11 @@ class ProviderConfiguration(BaseModel):
 
                     load_balancing_enabled = model_setting.load_balancing_enabled
                     # when the user enable load_balancing but available configs are less than 2 display warning
-                    has_invalid_load_balancing_configs = load_balancing_enabled and len(provider_model_lb_configs) < 2
+                    has_invalid_load_balancing_configs = (
+                        model_setting.load_balancing_entitled
+                        and load_balancing_enabled
+                        and len(provider_model_lb_configs) < 2
+                    )
 
                 provider_models.append(
                     ModelWithProviderEntity(
@@ -2084,7 +2088,11 @@ class ProviderConfiguration(BaseModel):
 
                 load_balancing_enabled = model_setting.load_balancing_enabled
                 # when the user enable load_balancing but available configs are less than 2 display warning
-                has_invalid_load_balancing_configs = load_balancing_enabled and len(custom_model_lb_configs) < 2
+                has_invalid_load_balancing_configs = (
+                    model_setting.load_balancing_entitled
+                    and load_balancing_enabled
+                    and len(custom_model_lb_configs) < 2
+                )
 
             if len(model_configuration.available_model_credentials) > 0 and not model_configuration.credentials:
                 status = ModelStatus.CREDENTIAL_REMOVED

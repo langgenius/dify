@@ -459,7 +459,12 @@ describe('resource search', () => {
       ]),
     )
     api.agents.mockResolvedValue({
-      ...page([zAgentAppPartial.parse(createAgentFixture({ name: 'Research agent' }))]),
+      ...page([
+        zAgentAppPartial.parse({
+          ...createAgentFixture({ name: 'Research agent' }),
+          status: 'active',
+        }),
+      ]),
       publication_counts: { drafts: 0, published: 1 },
     })
     const { user } = setup()

@@ -5,10 +5,13 @@ from dataclasses import replace
 from typing import override
 
 from sqlalchemy import Select, case, func, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm.exc import StaleDataError
 
 from core.human_input_v2.shared import AccountId
+from enums.account import TenantAccountJoinStatus
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import paginate_query
 from models.account import (
@@ -37,6 +40,8 @@ from services.errors.base import NoPermissionError, PersistenceCommitOutcomeUnkn
 from services.errors.workspace import (
     MemberNotInTenantError,
     WorkspaceAlreadyHasOwnerError,
+    WorkspaceMemberDisabledError,
+    WorkSpaceNotAllowedCreateError,
     WorkspaceNotFoundError,
     WorkspaceNotLinkedError,
     WorkspaceOwnerNotFoundError,
@@ -58,6 +63,65 @@ from services.workspace.contracts import (
 )
 from services.workspace.member_service import WorkspaceMemberQuery
 from services.workspace.service import WorkspaceQuery, WorkspaceStore
+
+
+def _lock_workspace_row(session: Session, *, workspace_id: str) -> Tenant | None:
+    """Lock the workspace row before reading or mutating memberships.
+
+    Serializes member removal and seat backfill with Billing plan reconciliation
+    and invitation acceptance until commit.
+    """
+    if session.get_bind().dialect.name == "sqlite":
+        # SQLite ignores SELECT ... FOR UPDATE; a no-op write acquires its write lock
+        # before reading memberships so concurrent writers serialize instead of deadlocking.
+        session.execute(
+            update(Tenant).where(Tenant.id == workspace_id).values(id=Tenant.id, updated_at=Tenant.updated_at)
+        )
+        return session.scalar(select(Tenant).where(Tenant.id == workspace_id).execution_options(populate_existing=True))
+    return session.scalar(
+        select(Tenant).where(Tenant.id == workspace_id).with_for_update().execution_options(populate_existing=True)
+    )
+
+
+def _backfill_removed_member_seat(session: Session, *, workspace_id: str) -> None:
+    """After staging one valid-seat removal under the workspace lock, restore at most one disabled member.
+
+    Transferring an existing valid seat cannot increase availability. Plan reconciliation
+    owns limit changes; a lost status transition must roll back the removal too.
+    """
+    session.flush()
+    candidate_id = session.scalar(
+        select(TenantAccountJoin.id)
+        .join(Account, Account.id == TenantAccountJoin.account_id)
+        .where(
+            TenantAccountJoin.tenant_id == workspace_id,
+            TenantAccountJoin.role != TenantAccountRole.OWNER,
+            TenantAccountJoin.status == TenantAccountJoinStatus.DISABLED,
+            Account.status == AccountStatus.ACTIVE,
+        )
+        .order_by(
+            Account.last_active_at.is_(None),
+            Account.last_active_at.desc(),
+            TenantAccountJoin.account_id,
+        )
+        .limit(1)
+    )
+    if candidate_id is None:
+        return
+    result = session.execute(
+        update(TenantAccountJoin)
+        .where(
+            TenantAccountJoin.tenant_id == workspace_id,
+            TenantAccountJoin.id == candidate_id,
+            TenantAccountJoin.status == TenantAccountJoinStatus.DISABLED,
+        )
+        .values(
+            status=TenantAccountJoinStatus.ACTIVE,
+            updated_at=TenantAccountJoin.updated_at,
+        )
+    )
+    if not (isinstance(result, CursorResult) and result.rowcount == 1):
+        raise StaleDataError("The disabled membership changed during member seat backfill")
 
 
 class WorkspaceRepository(
@@ -126,19 +190,21 @@ class WorkspaceRepository(
         owner_id: str | None,
         account: AccountCreation | None = None,
         only_if_no_active_workspace: bool = False,
+        only_if_no_usable_workspace: bool = False,
+        set_as_current: bool = False,
         before_commit: Callable[[], None],
         first_workspace_after_joining: str | None = None,
     ) -> CreatedWorkspace | None:
         """Commit the account, workspace, membership and defaults as one aggregate.
 
-        Initial-workspace creation holds the owner's row lock from the existence
-        check through preparation and commit. Preparation deliberately runs inside
-        this transaction: private-key writes and RBAC bindings cannot be rolled
-        back locally, so a competing sign-in must skip before creating either.
-        The application supplies these external actions; this repository only
-        controls when they can run. ``before_commit`` verifies any admission
-        lease after the aggregate flushes and immediately before commit.
-        Notifications run after this method commits.
+        Initial-workspace and self-service recovery creations hold the owner's row lock
+        from the eligibility check through preparation and commit. Preparation deliberately
+        runs inside this transaction: private-key writes and RBAC bindings cannot be rolled
+        back locally, so a competing sign-in or duplicate recovery request must skip before
+        creating either. The application supplies these external actions; this repository
+        only controls when they can run. ``before_commit`` verifies any admission lease
+        after the aggregate flushes and immediately before commit. Notifications run after
+        this method commits.
         """
         with self._session_factory() as session:
             try:
@@ -148,6 +214,8 @@ class WorkspaceRepository(
                     owner_id=owner_id,
                     account=account,
                     only_if_no_active_workspace=only_if_no_active_workspace,
+                    only_if_no_usable_workspace=only_if_no_usable_workspace,
+                    set_as_current=set_as_current,
                     before_commit=before_commit,
                     first_workspace_after_joining=first_workspace_after_joining,
                 )
@@ -180,6 +248,8 @@ class WorkspaceRepository(
         owner_id: str | None,
         account: AccountCreation | None,
         only_if_no_active_workspace: bool,
+        only_if_no_usable_workspace: bool,
+        set_as_current: bool,
         first_workspace_after_joining: str | None,
         before_commit: Callable[[], None],
     ) -> CreatedWorkspace | None:
@@ -194,6 +264,24 @@ class WorkspaceRepository(
             owner is None or owner.status != AccountStatus.ACTIVE or owner.first_workspace_created_at is not None
         ):
             return None
+        if only_if_no_usable_workspace:
+            if owner is None or owner.status != AccountStatus.ACTIVE:
+                raise WorkSpaceNotAllowedCreateError()
+            has_usable_workspace = (
+                session.scalar(
+                    select(Tenant.id)
+                    .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)
+                    .where(
+                        TenantAccountJoin.account_id == owner_id,
+                        Tenant.status == TenantStatus.NORMAL,
+                        TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE,
+                    )
+                    .limit(1)
+                )
+                is not None
+            )
+            if has_usable_workspace:
+                return None
         if only_if_no_active_workspace or first_workspace_after_joining is not None:
             active_workspace_ids = session.scalars(
                 select(Tenant.id)
@@ -210,7 +298,22 @@ class WorkspaceRepository(
         tenant.id = creation.id
         session.add(tenant)
         if owner_id is not None:
-            session.add(TenantAccountJoin(tenant_id=tenant.id, account_id=owner_id, role=TenantAccountRole.OWNER))
+            if set_as_current:
+                session.execute(
+                    update(TenantAccountJoin)
+                    .where(TenantAccountJoin.account_id == owner_id, TenantAccountJoin.current.is_(True))
+                    .values(current=False)
+                )
+            session.add(
+                TenantAccountJoin(
+                    tenant_id=tenant.id,
+                    account_id=owner_id,
+                    role=TenantAccountRole.OWNER,
+                    status=TenantAccountJoinStatus.ACTIVE,
+                    current=set_as_current,
+                    last_opened_at=naive_utc_now() if set_as_current else None,
+                )
+            )
             if account is None:
                 SQLAlchemyContactRepository(session).provision_account_backed_contact(AccountId(owner_id))
         for category, setting in creation.plugin_upgrade_settings.items():
@@ -277,6 +380,8 @@ class WorkspaceRepository(
                 Tenant.status,
                 Tenant.created_at,
                 TenantAccountJoin.last_opened_at,
+                TenantAccountJoin.status,
+                TenantAccountJoin.current,
             )
             .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)
             .where(
@@ -295,8 +400,10 @@ class WorkspaceRepository(
                     status=status.value,
                     created_at=created_at,
                     last_opened_at=last_opened_at,
+                    member_status=TenantAccountJoinStatus(member_status),
+                    current=bool(is_current),
                 )
-                for workspace_id, name, status, created_at, last_opened_at in rows
+                for workspace_id, name, status, created_at, last_opened_at, member_status, is_current in rows
             )
 
     @override
@@ -348,6 +455,11 @@ class WorkspaceRepository(
 
     @override
     def has_active_for_account(self, account_id: str) -> bool:
+        """Return whether the account belongs to any non-archived workspace (including disabled seats).
+
+        Login paths rely on this check so disabled-only members still receive a Console account
+        session and enter the workspace recovery flow without failing or auto-creating a workspace.
+        """
         stmt = (
             select(Tenant.id)
             .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)
@@ -427,6 +539,14 @@ class WorkspaceRepository(
 
     @override
     def switch(self, *, account_id: str, workspace_id: str) -> WorkspaceSnapshot:
+        """Switch the account's current workspace to an active membership in ``workspace_id``.
+
+        Preconditions: ``account_id`` and ``workspace_id`` identify the caller and target workspace.
+        Postconditions: switches ``current`` only when the target workspace is normal and the
+        target ``TenantAccountJoin.status`` is ``active``; raises ``WorkspaceNotLinkedError`` if
+        unlinked or archived, and ``WorkspaceMemberDisabledError`` if the target seat is disabled,
+        leaving existing ``current`` flags unchanged on failure.
+        """
         with self._session_factory(expire_on_commit=False) as session:
             account = session.get(Account, account_id)
             if account is None:
@@ -443,6 +563,8 @@ class WorkspaceRepository(
             )
             if membership is None:
                 raise WorkspaceNotLinkedError()
+            if membership.status != TenantAccountJoinStatus.ACTIVE:
+                raise WorkspaceMemberDisabledError()
             session.execute(
                 update(TenantAccountJoin)
                 .where(TenantAccountJoin.account_id == account_id, TenantAccountJoin.tenant_id != workspace_id)
@@ -454,7 +576,11 @@ class WorkspaceRepository(
             tenant = session.get(Tenant, workspace_id)
             if tenant is None:
                 raise WorkspaceNotFoundError()
-            return replace(self._account_snapshot(session, tenant, account_id), current=True)
+            return replace(
+                self._account_snapshot(session, tenant, account_id),
+                current=True,
+                member_status=TenantAccountJoinStatus(membership.status),
+            )
 
     def get(self, workspace_id: str) -> WorkspaceSnapshot | None:
         with self._session_factory() as session:
@@ -482,7 +608,14 @@ class WorkspaceRepository(
                 .where(TenantAccountJoin.account_id == account_id)
                 .order_by(Tenant.created_at.asc())
             )
-            return tuple(replace(self._snapshot(tenant, join.role), current=join.current) for tenant, join in rows)
+            return tuple(
+                replace(
+                    self._snapshot(tenant, join.role),
+                    current=join.current,
+                    member_status=TenantAccountJoinStatus(join.status),
+                )
+                for tenant, join in rows
+            )
 
     def find_membership(self, account_id: str, workspace_id: str) -> WorkspaceSnapshot | None:
         with self._session_factory() as session:
@@ -491,7 +624,45 @@ class WorkspaceRepository(
                 .join(TenantAccountJoin, Tenant.id == TenantAccountJoin.tenant_id)
                 .where(Tenant.id == workspace_id, TenantAccountJoin.account_id == account_id)
             ).first()
-            return replace(self._snapshot(row[0], row[1].role), current=row[1].current) if row else None
+            return (
+                replace(
+                    self._snapshot(row[0], row[1].role),
+                    current=row[1].current,
+                    member_status=TenantAccountJoinStatus(row[1].status),
+                )
+                if row
+                else None
+            )
+
+    def member_status(self, workspace_id: str, account_id: str) -> TenantAccountJoinStatus | None:
+        """Read the seat status for this workspace/account pair, or None if it has no membership."""
+        with self._session_factory() as session:
+            return session.scalar(
+                select(TenantAccountJoin.status).where(
+                    TenantAccountJoin.tenant_id == workspace_id, TenantAccountJoin.account_id == account_id
+                )
+            )
+
+    def member_access(
+        self, workspace_id: str, account_id: str | None
+    ) -> tuple[TenantAccountRole, TenantAccountJoinStatus] | None:
+        """Read role and seat status for one workspace membership without querying Billing.
+
+        Preconditions: ``workspace_id`` is a workspace identifier; ``account_id`` may be ``None``.
+        Postconditions: returns ``(role, status)`` if a membership row exists, or ``None`` otherwise.
+        """
+        if not account_id:
+            return None
+        with self._session_factory() as session:
+            row = session.execute(
+                select(TenantAccountJoin.role, TenantAccountJoin.status).where(
+                    TenantAccountJoin.tenant_id == workspace_id, TenantAccountJoin.account_id == account_id
+                )
+            ).one_or_none()
+            if row is None:
+                return None
+            role, status = row._tuple()
+            return TenantAccountRole(role), TenantAccountJoinStatus(status)
 
     def member_role(self, workspace_id: str, account_id: str | None) -> TenantAccountRole | None:
         if not account_id:
@@ -545,7 +716,9 @@ class WorkspaceRepository(
         limit: int | None = None,
         keyword: str = "",
     ) -> WorkspaceMemberPage:
-        """Fetch scoped records. Apply literal substring search and deterministic ordering for pages."""
+        """Read one workspace's seats independently of account status, which alone determines pending counts.
+
+        Apply literal substring search and deterministic ordering for pages."""
         stmt = (
             select(
                 Account.id,
@@ -557,6 +730,7 @@ class WorkspaceRepository(
                 Account.created_at,
                 Account.status,
                 TenantAccountJoin.role,
+                TenantAccountJoin.status.label("member_status"),
             )
             .select_from(Account)
             .join(TenantAccountJoin, TenantAccountJoin.account_id == Account.id)
@@ -599,6 +773,7 @@ class WorkspaceRepository(
                     created_at=created_at,
                     status=status.value,
                     legacy_role=member_role.value,
+                    member_status=member_status,
                 )
                 for (
                     account_id,
@@ -610,6 +785,7 @@ class WorkspaceRepository(
                     created_at,
                     status,
                     member_role,
+                    member_status,
                 ) in session.execute(stmt).all()
             )
             return WorkspaceMemberPage(
@@ -710,18 +886,19 @@ class WorkspaceRepository(
         account_id: str,
         operator_account_id: str,
         require_privileged_operator: bool,
+        backfill: bool = False,
     ) -> WorkspaceMemberRemoval:
-        """Remove one membership and hand the member's resources to ``owner_id``; the account itself is kept."""
+        """Remove one membership, hand resources to ``owner_id``, and optionally transfer its valid seat."""
         with self._session_factory.begin() as session:
-            workspace = session.scalar(
-                select(Tenant)
-                .where(Tenant.id == workspace_id)
+            workspace = _lock_workspace_row(session, workspace_id=workspace_id)
+            if workspace is None:
+                raise WorkspaceNotFoundError()
+            account = session.scalar(
+                select(Account)
+                .where(Account.id == account_id)
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
-            if workspace is None:
-                raise WorkspaceNotFoundError()
-            account = session.get(Account, account_id)
             memberships = tuple(
                 session.scalars(
                     select(TenantAccountJoin)
@@ -764,6 +941,12 @@ class WorkspaceRepository(
             if len(owner_ids) != 1:
                 raise ValueError(f"Workspace owner not found for tenant {workspace_id}.")
             owner_id = owner_ids[0]
+            releases_valid_seat = (
+                workspace.status == TenantStatus.NORMAL
+                and membership.role != TenantAccountRole.OWNER
+                and membership.status == TenantAccountJoinStatus.ACTIVE
+                and account.status == AccountStatus.ACTIVE
+            )
             session.execute(
                 update(App)
                 .where(App.tenant_id == workspace_id, App.maintainer == account_id)
@@ -789,6 +972,8 @@ class WorkspaceRepository(
                 replacement_owner_account_id=owner_id,
             )
             session.delete(membership)
+            if backfill and releases_valid_seat:
+                _backfill_removed_member_seat(session, workspace_id=workspace_id)
             return WorkspaceMemberRemoval(account_id, account.email)
 
     def update_member_role(
@@ -874,6 +1059,7 @@ class WorkspaceRepository(
             )
 
     def count_members(self, workspace_id: str) -> int:
+        """Count all retained membership rows for the workspace, including disabled seats, as Billing does."""
         with self._session_factory() as session:
             return (
                 session.scalar(

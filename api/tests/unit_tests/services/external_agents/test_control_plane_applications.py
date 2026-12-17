@@ -978,3 +978,25 @@ def test_fetch_failure_and_left_page_cannot_create_or_revive_input_or_business_w
         )
     assert control.uploads.blobs == {}
     assert control.gateway.sent == []
+
+
+def test_external_agent_creation_and_archive_do_not_use_apps_capacity(control: ControlPlane) -> None:
+    from models.agent import Agent, AgentStatus
+    from repositories.app_quota_repository import count_app_quota_resources, set_agent_quota_status
+
+    sessions = control.database[1]
+    tenant_id = control.context.active_workspace_id
+    with sessions() as session:
+        baseline = count_app_quota_resources(session, tenant_id=tenant_id)
+
+    created = control.create()
+    with sessions.begin() as session:
+        assert count_app_quota_resources(session, tenant_id=tenant_id) == baseline
+        assert not set_agent_quota_status(
+            session, tenant_id=tenant_id, agent_id=created.resource_id, status=AgentStatus.DISABLED
+        )
+        assert stored(session, Agent, created.resource_id).status == AgentStatus.ACTIVE
+
+    control.assets.delete(control.context, created.resource_id)
+    with sessions() as session:
+        assert count_app_quota_resources(session, tenant_id=tenant_id) == baseline

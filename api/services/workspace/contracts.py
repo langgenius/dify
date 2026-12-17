@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Literal, NamedTuple
 
 from enums import CloudPlan
+from enums.account import TenantAccountJoinStatus
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class WorkspaceSnapshot:
     custom_config: WorkspaceCustomConfig = field(default_factory=WorkspaceCustomConfig)
     has_privileged_member: bool = False
     current: bool = False
+    member_status: TenantAccountJoinStatus | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +148,8 @@ class WorkspaceRecord(NamedTuple):
     status: str
     created_at: datetime
     last_opened_at: datetime | None
+    member_status: TenantAccountJoinStatus = TenantAccountJoinStatus.ACTIVE
+    current: bool = False
 
 
 class WorkspaceSummary(NamedTuple):
@@ -156,6 +160,7 @@ class WorkspaceSummary(NamedTuple):
     created_at: datetime
     last_opened_at: datetime | None
     current: bool
+    member_status: TenantAccountJoinStatus = TenantAccountJoinStatus.ACTIVE
 
 
 class WorkspaceMemberRole(NamedTuple):
@@ -173,6 +178,7 @@ class WorkspaceMemberRecord(NamedTuple):
     created_at: datetime
     status: str
     legacy_role: str
+    member_status: TenantAccountJoinStatus
 
     @property
     def role(self) -> str:
@@ -202,6 +208,7 @@ class WorkspaceMemberSummary(NamedTuple):
     role: str
     roles: tuple[WorkspaceMemberRole, ...]
     status: str
+    member_status: TenantAccountJoinStatus
 
 
 @dataclass(frozen=True, slots=True)

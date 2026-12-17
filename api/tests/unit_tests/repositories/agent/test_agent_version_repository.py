@@ -22,8 +22,9 @@ from models.agent import (
 from repositories.agent.agent_version_queries import visible_version_operations
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from services.agent.version_store import AgentVersionUnavailableError
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.entities.agent_entities import AgentSoulConfig
-from tests.helpers.unit.agent_model_factories import agent_soul_with_model
+from tests.helpers.unit.agent_model_factories import agent_soul_with_model, make_test_agent, make_test_agent_snapshot
 
 
 def test_roster_versions_and_detail(sqlite_session: Session) -> None:
@@ -98,6 +99,34 @@ def test_roster_versions_and_detail(sqlite_session: Session) -> None:
     assert AgentSoulConfig.model_validate(detail["config_snapshot"]) == AgentSoulConfig()
     assert detail["created_at"] == int(older_listed_version.created_at.replace(tzinfo=None).timestamp())
     assert detail["revisions"][0]["created_at"] == int(revision_created_at.replace(tzinfo=None).timestamp())
+
+
+def test_disabled_agent_keeps_version_history_but_cannot_restore(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with sqlite_session_factory.begin() as session:
+        agent = make_test_agent()
+        agent.status = AgentStatus.DISABLED
+        tenant_id, agent_id = agent.tenant_id, agent.id
+        version = make_test_agent_snapshot(tenant_id=tenant_id, agent_id=agent_id)
+        version_id = version.id
+        session.add_all([agent, version])
+        session.add(
+            AgentConfigRevision(
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                current_snapshot_id=version_id,
+                revision=1,
+                operation=AgentConfigRevisionOperation.SAVE_NEW_VERSION,
+            )
+        )
+
+    repository = SQLAlchemyAgentVersionRepository(session_factory=sqlite_session_factory)
+    assert [item.id for item in repository.list_versions(tenant_id=tenant_id, agent_id=agent_id)] == [version_id]
+    with pytest.raises(ConsoleResourceQuotaDisabledError):
+        repository.restore_version(
+            tenant_id=tenant_id, agent_id=agent_id, version_id=version_id, account_id="account-1"
+        )
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(AgentConfigDraft.id).where(AgentConfigDraft.agent_id == agent_id)) is None
 
 
 def test_agent_app_visible_versions_exclude_draft_saves() -> None:

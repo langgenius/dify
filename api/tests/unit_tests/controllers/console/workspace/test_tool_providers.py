@@ -1019,6 +1019,7 @@ def _workflow_detail_response(controller_module: ModuleType) -> tuple[dict, dict
         "label": "Workflow Tool",
         "workflow_tool_id": "00000000-0000-0000-0000-000000000001",
         "workflow_app_id": "00000000-0000-0000-0000-000000000002",
+        "workflow_app_status": "normal",
         "icon": {"background": "#252525", "content": "tool"},
         "description": "description",
         "parameters": [],

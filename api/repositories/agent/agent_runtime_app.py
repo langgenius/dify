@@ -5,7 +5,7 @@ from datetime import datetime
 from sqlalchemy import Select, and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
-from constants.model_template import default_app_templates
+from domain.app_quota import AppQuotaAllowance
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     WORKFLOW_ONLY_AGENT_SOURCES,
@@ -15,7 +15,6 @@ from models.agent import (
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
     AgentIconType,
-    AgentKind,
     AgentScope,
     AgentSource,
     AgentStatus,
@@ -26,6 +25,12 @@ from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, IconType
 from repositories.agent.agent_debug_conversations import get_or_create_agent_debug_conversation
 from repositories.agent.agent_drafts import create_composer_snapshot
+from repositories.agent.console_visibility import read_console_agent_pair, read_console_agent_projection
+from repositories.app_quota_repository import (
+    create_hidden_agent_runtime_app_record,
+    create_roster_agent_record,
+    create_workflow_only_agent_record,
+)
 from repositories.file.upload_file_repository import (
     lock_added_upload_file_references,
     lock_and_validate_owned_upload_files_in_session,
@@ -52,25 +57,18 @@ def create_hidden_backing_app(
     and its model config in the caller's transaction.
     """
 
-    app_template = dict(default_app_templates[AppMode.AGENT]["app"])
-    app = App(**app_template)
-    app.name = name
-    app.description = description or ""
-    app.mode = AppMode.AGENT
-    app.icon_type = IconType(icon_type) if icon_type else IconType.EMOJI
-    app.icon = icon
-    app.icon_background = icon_background
-    app.tenant_id = tenant_id
-    app.enable_site = False
-    app.enable_api = False
-    app.api_rph = 0
-    app.api_rpm = 0
-    app.max_active_requests = None
-    app.created_by = account_id
-    app.maintainer = account_id
-    app.updated_by = account_id
-    session.add(app)
-    session.flush()
+    app = create_hidden_agent_runtime_app_record(
+        session,
+        tenant_id=tenant_id,
+        name=name,
+        description=description or "",
+        icon_type=IconType(icon_type) if icon_type else IconType.EMOJI,
+        icon=icon,
+        icon_background=icon_background,
+        created_by=account_id,
+        maintainer=account_id,
+        updated_by=account_id,
+    )
 
     if app.icon_type == IconType.IMAGE and app.icon:
         lock_and_validate_owned_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=(app.icon,))
@@ -116,7 +114,8 @@ def create_workflow_only_agent(
         icon=icon,
         icon_background=icon_background,
     )
-    agent = Agent(
+    agent = create_workflow_only_agent_record(
+        session,
         tenant_id=tenant_id,
         name=agent_name,
         description=description,
@@ -124,19 +123,14 @@ def create_workflow_only_agent(
         icon_type=icon_type,
         icon=icon,
         icon_background=icon_background,
-        agent_kind=AgentKind.DIFY_AGENT,
-        scope=AgentScope.WORKFLOW_ONLY,
         source=AgentSource.WORKFLOW,
         app_id=app_id,
         backing_app_id=backing_app.id,
         workflow_id=workflow_id,
         workflow_node_id=node_id,
-        status=AgentStatus.ACTIVE,
         created_by=account_id,
         updated_by=account_id,
     )
-    session.add(agent)
-    session.flush()
     lock_added_upload_file_references(
         session=session,
         tenant_id=tenant_id,
@@ -180,7 +174,7 @@ def ensure_workflow_agent_backing_app(session: Session, *, agent: Agent, account
 def get_or_create_agent_build_conversation(
     session: Session, *, tenant_id: str, agent_id: str, account_id: str
 ) -> str | None:
-    """Resolve the active tenant Agent's Build conversation in the caller's transaction.
+    """Resolve the non-archived tenant Agent's Build conversation in the caller's transaction.
 
     Reuse the editor's valid conversation or stage its replacement and any
     missing inline backing App. Return None if the Agent or backing App id
@@ -190,7 +184,7 @@ def get_or_create_agent_build_conversation(
         select(Agent).where(
             Agent.tenant_id == tenant_id,
             Agent.id == agent_id,
-            Agent.status == AgentStatus.ACTIVE,
+            Agent.status != AgentStatus.ARCHIVED,
         )
     )
     if agent is None:
@@ -209,11 +203,11 @@ def get_or_create_agent_build_conversation(
 
 
 def _runtime_agent_statement(*, tenant_id: str, agent_id: str) -> Select[tuple[Agent]]:
-    """Limit runtime and authorization lookups to active, addressable Agents in this workspace."""
+    """Limit runtime and authorization lookups to non-archived, addressable Agents in this workspace."""
     return select(Agent).where(
         Agent.tenant_id == tenant_id,
         Agent.id == agent_id,
-        Agent.status == AgentStatus.ACTIVE,
+        Agent.status != AgentStatus.ARCHIVED,
         or_(
             and_(Agent.scope == AgentScope.ROSTER, Agent.source.in_(APP_BACKED_AGENT_SOURCES)),
             and_(
@@ -226,9 +220,14 @@ def _runtime_agent_statement(*, tenant_id: str, agent_id: str) -> Select[tuple[A
     )
 
 
-def find_runtime_resolvable_agent(session: Session, *, tenant_id: str, agent_id: str) -> Agent | None:
-    """Read an eligible Agent for authorization without loading or creating its runtime App."""
-    return session.scalar(_runtime_agent_statement(tenant_id=tenant_id, agent_id=agent_id))
+def find_runtime_resolvable_agent(
+    session: Session, *, tenant_id: str, agent_id: str, include_disabled: bool = False
+) -> Agent | None:
+    """Resolve identity without provisioning a runtime App. Only identity reads may include disabled owners."""
+    stmt = _runtime_agent_statement(tenant_id=tenant_id, agent_id=agent_id)
+    return read_console_agent_projection(
+        session, stmt, tenant_id=tenant_id, agent_id=agent_id, include_disabled=include_disabled
+    )
 
 
 def _runtime_agent_and_app(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App | None] | None:
@@ -249,8 +248,7 @@ def _runtime_agent_and_app(session: Session, *, tenant_id: str, agent_id: str) -
             ),
         )
     )
-    row = session.execute(stmt).one_or_none()
-    return (row[0], row[1]) if row is not None else None
+    return read_console_agent_pair(session, stmt)
 
 
 def find_existing_agent_runtime_app(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App] | None:
@@ -330,6 +328,7 @@ def create_backing_agent_for_app(
     source: AgentSource = AgentSource.AGENT_APP,
     initial_soul: AgentSoulConfig | None = None,
     revision_operation: AgentConfigRevisionOperation = AgentConfigRevisionOperation.CREATE_VERSION,
+    quota: AppQuotaAllowance,
 ) -> Agent:
     """Stage the backing Agent, initial snapshot, revision and Build conversation for a resolved App.
 
@@ -337,7 +336,8 @@ def create_backing_agent_for_app(
     configuration. The caller commits or rolls back all rows with the App.
     """
     soul = initial_soul or AgentSoulConfig()
-    agent = Agent(
+    agent = create_roster_agent_record(
+        session,
         tenant_id=tenant_id,
         name=name,
         description=description,
@@ -345,17 +345,13 @@ def create_backing_agent_for_app(
         icon_type=icon_type,
         icon=icon,
         icon_background=icon_background,
-        agent_kind=AgentKind.DIFY_AGENT,
-        scope=AgentScope.ROSTER,
         source=source,
-        status=AgentStatus.ACTIVE,
         app_id=app_id,
         backing_app_id=app_id,
         created_by=account_id,
         updated_by=account_id,
+        quota=quota,
     )
-    session.add(agent)
-    session.flush()
 
     lock_added_upload_file_references(
         session=session,

@@ -17,6 +17,7 @@ from models.model import App, AppMode, AppModelConfig, Site, load_annotation_rep
 from models.tools import ApiToolProvider
 from models.workflow import Workflow
 from repositories.agent.agent_app_composer_queries import read_composer_state
+from repositories.app.availability import available_app
 from repositories.app_definition_query_repository import map_site_configuration
 from services.account_errors import AccountNotFoundError
 from services.agent.app_composer_store import AgentComposerSnapshotMissingError, AgentComposerState
@@ -48,10 +49,7 @@ class AppPreviewQueryRepository(AppPreviewQuery, AppPreviewDetailsQuery):
     def get_agent_composer(self, *, app: AppPreviewRef) -> AgentComposerState | None:
         """Return detached published state only for a visible snapshot of the owned Agent App."""
         with self._session_factory() as session:
-            try:
-                model = self._get_app(session=session, app=app)
-            except AppPreviewUnavailableError:
-                return None
+            model = self._get_app(session=session, app=app)
             if model.mode != AppMode.AGENT:
                 return None
             agent = model.agent_app_binding_with_session(session=session)
@@ -70,9 +68,7 @@ class AppPreviewQueryRepository(AppPreviewQuery, AppPreviewDetailsQuery):
     @override
     def get_app(self, *, app_id: str) -> AppPreviewRef | None:
         with self._session_factory() as session:
-            row = session.execute(
-                select(App.id, App.tenant_id).where(App.id == app_id, App.status == "normal")
-            ).one_or_none()
+            row = session.execute(select(App.id, App.tenant_id).where(App.id == app_id, available_app())).one_or_none()
             if row is None:
                 return None
             return AppPreviewRef(app_id=row.id, tenant_id=row.tenant_id)
@@ -81,16 +77,20 @@ class AppPreviewQueryRepository(AppPreviewQuery, AppPreviewDetailsQuery):
     def get_site(self, *, app: AppPreviewRef) -> AppPreviewSite | None:
         with self._session_factory() as session:
             row = session.execute(
-                select(Site, Tenant.status)
+                select(Site, Tenant.status, available_app())
                 .select_from(App)
-                .join(Site, Site.app_id == App.id)
+                .outerjoin(Site, Site.app_id == App.id)
                 .outerjoin(Tenant, Tenant.id == App.tenant_id)
-                .where(App.id == app.app_id, App.tenant_id == app.tenant_id, App.status == "normal")
+                .where(App.id == app.app_id, App.tenant_id == app.tenant_id)
                 .limit(1)
             ).first()
             if row is None:
                 return None
-            site, owner_status = row
+            site, owner_status, available = row
+            if not available:
+                raise AppPreviewUnavailableError("App unavailable")
+            if site is None:
+                return None
             return AppPreviewSite(
                 configuration=map_site_configuration(site),
                 owner_status=owner_status.value if owner_status is not None else None,
@@ -100,7 +100,7 @@ class AppPreviewQueryRepository(AppPreviewQuery, AppPreviewDetailsQuery):
     def get_datasets(self, *, app: AppPreviewRef, ids: Sequence[str]) -> tuple[AppPreviewDataset, ...] | None:
         with self._session_factory() as session:
             app_id = session.scalar(
-                select(App.id).where(App.id == app.app_id, App.tenant_id == app.tenant_id, App.status == "normal")
+                select(App.id).where(App.id == app.app_id, App.tenant_id == app.tenant_id, available_app())
             )
             if app_id is None:
                 return None
@@ -239,7 +239,7 @@ class AppPreviewQueryRepository(AppPreviewQuery, AppPreviewDetailsQuery):
     @staticmethod
     def _get_app(*, session: Session, app: AppPreviewRef) -> App:
         app_model = session.scalar(
-            select(App).where(App.id == app.app_id, App.tenant_id == app.tenant_id, App.status == "normal")
+            select(App).where(App.id == app.app_id, App.tenant_id == app.tenant_id, available_app())
         )
         if app_model is None:
             raise AppPreviewUnavailableError(f"App {app.app_id} is no longer available in tenant {app.tenant_id}")

@@ -12,8 +12,10 @@ from repositories.agent.agent_app_queries import (
     find_roster_agent_app_id,
     find_roster_package_source,
     get_app_backing_agent,
+    get_roster_agent_app,
 )
 from repositories.agent.agent_runtime_app import find_existing_agent_runtime_app, resolve_agent_runtime_app
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 
 
 def _add_app_and_agent(session: Session, *, source: AgentSource = AgentSource.AGENT_APP) -> tuple[App, Agent]:
@@ -107,6 +109,36 @@ def test_roster_agent_app_requires_a_normal_owned_agent_app(
     sqlite_session.flush()
 
     assert find_roster_agent_app_id(sqlite_session, tenant_id="tenant-1", agent_id=agent.id) is None
+
+
+def test_disabled_roster_agent_retains_identity_but_only_resolves_its_app_for_deletion(sqlite_session: Session) -> None:
+    app, agent = _add_app_and_agent(sqlite_session)
+    agent.status = AgentStatus.DISABLED
+    sqlite_session.flush()
+    with pytest.raises(ConsoleResourceQuotaDisabledError, match="Agent disabled"):
+        get_roster_agent_app(sqlite_session, tenant_id="tenant-1", agent_id=agent.id)
+    with pytest.raises(ConsoleResourceQuotaDisabledError):
+        resolve_agent_runtime_app(sqlite_session, tenant_id=app.tenant_id, agent_id=agent.id)
+    with pytest.raises(ConsoleResourceQuotaDisabledError):
+        find_roster_agent_app_id(sqlite_session, tenant_id=app.tenant_id, agent_id=agent.id)
+    assert get_roster_agent_app(sqlite_session, tenant_id="tenant-1", agent_id=agent.id, include_disabled=True) == (
+        agent,
+        app,
+    )
+    assert find_roster_package_source(sqlite_session, tenant_id=app.tenant_id, agent_id=agent.id) is None
+    assert find_roster_package_source(
+        sqlite_session, tenant_id=app.tenant_id, agent_id=agent.id, app_id=app.id, include_disabled=True
+    ) == (agent, app)
+    assert (
+        find_roster_package_source(
+            sqlite_session, tenant_id=app.tenant_id, agent_id=agent.id, app_id="other", include_disabled=True
+        )
+        is None
+    )
+    assert (
+        get_roster_agent_app(sqlite_session, tenant_id="other-tenant", agent_id=agent.id, include_disabled=True) is None
+    )
+    assert get_app_backing_agent(sqlite_session, tenant_id="tenant-1", app_id=app.id) is agent
 
 
 def test_roster_agent_app_rejects_historical_non_normal_app(sqlite_session: Session) -> None:

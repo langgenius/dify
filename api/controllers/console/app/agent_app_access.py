@@ -11,10 +11,11 @@ from flask_restx import Resource
 from pydantic import Field
 
 from controllers.common.rbac import AgentId, RBACCheck
-from controllers.common.schema import register_response_schema_models
+from controllers.common.schema import register_enum_models, register_response_schema_models
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission
+from enums import AppStatus
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -31,6 +32,7 @@ class AgentReferencingWorkflowResponse(ResponseModel):
     app_icon: str | None = None
     app_icon_background: str | None = None
     app_mode: str
+    app_status: AppStatus
     app_updated_at: int | None = None
     workflow_id: str
     workflow_version: str
@@ -41,6 +43,7 @@ class AgentReferencingWorkflowsResponse(ResponseModel):
     data: list[AgentReferencingWorkflowResponse] = Field(default_factory=list)
 
 
+register_enum_models(console_ns, AppStatus)
 register_response_schema_models(console_ns, AgentReferencingWorkflowsResponse)
 
 

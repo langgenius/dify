@@ -27,6 +27,8 @@ from models.model import (
     load_annotation_reply_config,
 )
 from models.workflow import Workflow
+from repositories.app.availability import available_app
+from services.app.run_recency import AppRunRecencyRecorder
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_execution_identity import build_workflow_execution_identity
 
@@ -53,11 +55,13 @@ class PluginAppInvocationService:
         execution_driver: WorkflowRunDriver,
         end_users: AppScopedEndUserProvisioner,
         knowledge_retrieval: KnowledgeRetriever,
+        run_recency: AppRunRecencyRecorder | None = None,
     ) -> None:
         self._sessions = session_factory
         self._execution_driver = execution_driver
         self._end_users = end_users
         self._knowledge_retrieval = knowledge_retrieval
+        self._run_recency = run_recency
 
     def fetch_app_info(self, app_id: str, tenant_id: str) -> Mapping:
         """
@@ -112,13 +116,16 @@ class PluginAppInvocationService:
                 user = self._end_users.get_or_create_end_user(app.tenant_id, app.id, user_id)
 
         conversation_id = conversation_id or ""
+        app_tenant_id = app.tenant_id
+        resolved_app_id = app.id
+        is_universal = app.is_universal
 
         match app.mode:
             case AppMode.ADVANCED_CHAT | AppMode.AGENT_CHAT | AppMode.CHAT:
                 if not query:
                     raise ValueError("missing query")
 
-                return self.invoke_chat_app(
+                result = self.invoke_chat_app(
                     app,
                     user,
                     conversation_id,
@@ -132,7 +139,7 @@ class PluginAppInvocationService:
                 workflow = self._get_workflow(app)
                 if not workflow:
                     raise ValueError("unexpected app type")
-                return self.invoke_workflow_app(
+                result = self.invoke_workflow_app(
                     app,
                     workflow,
                     user,
@@ -141,9 +148,12 @@ class PluginAppInvocationService:
                     files,
                 )
             case AppMode.COMPLETION:
-                return self.invoke_completion_app(app, user, stream, inputs, files, session)
+                result = self.invoke_completion_app(app, user, stream, inputs, files, session)
             case _:
                 raise ValueError("unexpected app type")
+        if self._run_recency is not None and not is_universal:
+            self._run_recency.record_app(app_tenant_id, resolved_app_id)
+        return result
 
     def invoke_chat_app(
         self,
@@ -312,7 +322,9 @@ class PluginAppInvocationService:
         """
         try:
             with self._sessions() as session:
-                app = session.scalar(select(App).where(App.id == app_id, App.tenant_id == tenant_id).limit(1))
+                app = session.scalar(
+                    select(App).where(App.id == app_id, App.tenant_id == tenant_id, available_app()).limit(1)
+                )
                 if app:
                     session.expunge(app)
         except Exception as e:

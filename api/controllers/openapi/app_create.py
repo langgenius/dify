@@ -9,7 +9,7 @@ from http import HTTPStatus
 from typing import Final, Literal
 
 from flask_restx import Resource
-from werkzeug.exceptions import ServiceUnavailable
+from werkzeug.exceptions import Forbidden, ServiceUnavailable
 
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.rbac import RBACPermission
@@ -21,6 +21,7 @@ from extensions.ext_application_services import application_services
 from machinery.context import RequestContext
 from models import AppMode
 from services.entities.app_entities import CreateAppParams
+from services.errors.base import NoPermissionError
 from services.errors.workflow_service import WorkflowDraftInitializationBusyError
 
 _CREATE_GUARDS: Final = workspace_write_guards(
@@ -35,6 +36,8 @@ def _create(
     params = CreateAppParams(mode=mode.value, **body.model_dump(exclude_none=True))
     try:
         app = application_services().apps.console.create_with_draft(ctx, params)
+    except NoPermissionError as exc:
+        raise Forbidden(str(exc)) from exc
     except WorkflowDraftInitializationBusyError as exc:
         raise ServiceUnavailable(str(exc)) from exc
     return CreatedAppResponse(app_id=app.id, mode=mode.value, name=app.name), HTTPStatus.CREATED

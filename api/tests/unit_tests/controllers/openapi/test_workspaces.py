@@ -55,6 +55,7 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.loaders import load_caller, load_workspace
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.workspaces import WorkspaceMemberApi, WorkspaceMembersApi
+from enums.account import TenantAccountJoinStatus
 from libs.oauth_bearer import AuthContext
 from models import Account, Tenant, TenantAccountJoin
 from models.account import TenantAccountRole
@@ -760,3 +761,48 @@ def test_update_role_exception_mapping(
             member_id=member_id,
             body=MemberRoleUpdatePayload(role="admin"),
         )
+
+
+def test_disabled_member_is_rejected_only_for_disabled_target_workspace(
+    admitted_bearer: AdmittedWorld, database_session: Session
+) -> None:
+    """OpenAPI checks only the target workspace's TenantAccountJoin.status and returns 403 for disabled seats."""
+    disabled_join = database_session.scalar(
+        select(TenantAccountJoin).where(TenantAccountJoin.tenant_id == admitted_bearer.workspace_id)
+    )
+    assert disabled_join is not None
+    account_id = disabled_join.account_id
+    other_ws_id = str(uuid.uuid4())
+    other_ws = Tenant(name="Other Active Workspace")
+    other_ws.id = other_ws_id
+    database_session.add(other_ws)
+    database_session.add(
+        TenantAccountJoin(
+            tenant_id=other_ws_id,
+            account_id=account_id,
+            role=TenantAccountRole.NORMAL,
+            current=False,
+            status=TenantAccountJoinStatus.ACTIVE,
+        )
+    )
+    disabled_join.status = TenantAccountJoinStatus.DISABLED
+    database_session.commit()
+
+    # Target disabled workspace: describe, member list, and switch all return dedicated 403.
+    for method, path in (
+        ("GET", f"/openapi/v1/workspaces/{admitted_bearer.workspace_id}"),
+        ("GET", f"/openapi/v1/workspaces/{admitted_bearer.workspace_id}/members"),
+        ("POST", f"/openapi/v1/workspaces/{admitted_bearer.workspace_id}:switch"),
+    ):
+        denied = admitted_bearer.client.open(path, method=method, headers=admitted_bearer.headers)
+        assert denied.status_code == 403, (method, path, denied.get_json())
+        assert ErrorBody.model_validate(denied.get_json()).code == OpenApiErrorCode.WORKSPACE_MEMBER_DISABLED
+
+    # Target active workspace: the same bearer succeeds even though the current workspace is disabled.
+    allowed = admitted_bearer.client.get(f"/openapi/v1/workspaces/{other_ws_id}", headers=admitted_bearer.headers)
+    assert allowed.status_code == 200, allowed.get_json()
+    assert allowed.get_json()["id"] == other_ws_id
+    allowed_members = admitted_bearer.client.get(
+        f"/openapi/v1/workspaces/{other_ws_id}/members", headers=admitted_bearer.headers
+    )
+    assert allowed_members.status_code == 200, allowed_members.get_json()

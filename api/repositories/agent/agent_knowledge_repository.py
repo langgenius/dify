@@ -45,7 +45,7 @@ class AgentKnowledgeRepository:
         self._session_factory = session_factory
 
     def require_execution_context(self, context: DifyExecutionContextLayerConfig) -> None:
-        """Require the active tenant App, Agent, actor and applicable execution binding.
+        """Require the active tenant App, non-archived Agent, actor and applicable execution binding.
 
         Accept a complete context and raise AgentKnowledgeContextError on an
         unavailable or mismatched owner. No ORM rows or transactions escape.
@@ -62,7 +62,7 @@ class AgentKnowledgeRepository:
                 select(Agent.app_id, Agent.backing_app_id).where(
                     Agent.id == context.agent_id,
                     Agent.tenant_id == context.tenant_id,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
             ).one_or_none()
             if app is None or agent is None:

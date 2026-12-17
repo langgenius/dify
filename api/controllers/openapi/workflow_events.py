@@ -67,8 +67,8 @@ class OpenApiWorkflowEventsApi(Resource):
         ),
         requirements=(
             CheckSubject(allowed=(AccountSubject, ExternalSsoSubject)),
-            CheckAppApiEnabled(),
             CheckWorkspaceMember(),
+            CheckAppApiEnabled(),
             CheckScope(Scope.APPS_RUN),
             CheckAppAccess(),
         ),

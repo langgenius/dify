@@ -15,9 +15,10 @@ from models.enums import TagType
 from models.external_agent import ExternalAgentHead
 from models.external_agent_trace import ExternalAgentDataTombstone
 from models.knowledge_fs import KnowledgeFSSpaceTagBinding
-from models.model import App, Tag, TagBinding
+from models.model import Tag, TagBinding
 from models.skill import Skill
 from models.snippet import CustomizedSnippet
+from repositories.app.console_visibility import console_app_exists
 from repositories.knowledge.dataset_read_repository import lock_dataset_row_for_child_write
 from services.tag_application_service import (
     CreateTagInput,
@@ -367,7 +368,7 @@ class TagRepository(TagStore):
 
     @override
     def create_bindings(self, workspace_id: str, actor_id: str, binding: TagBindingInput) -> None:
-        """Bind existing tags of this workspace and pool to an available target.
+        """Bind existing tags of this workspace and pool to a visible target.
 
         Agent-pool writes lock the workspace before target/tag validation and
         commit idempotently. A missing target rolls back; foreign-pool, foreign-
@@ -406,7 +407,7 @@ class TagRepository(TagStore):
         """Unbind only this target and pool while keeping shared tags and other targets intact.
 
         Agent writes use the same workspace lock as tag deletion and creation;
-        an unavailable target rolls back without changing any binding.
+        an invalid target rolls back without changing any binding.
         """
         with self._session_factory.begin() as session:
             self._lock_agent_tag_pool(session, workspace_id, binding.type)
@@ -450,11 +451,10 @@ class TagRepository(TagStore):
     def _ensure_target_exists(session: Session, workspace_id: str, binding: TagBindingInput) -> None:
         """Require a target in this workspace and pool before mutating bindings.
 
-        Agent targets are active Native or External roster identities, independent
-        of publication and their backing App ids. External targets additionally
-        need an owned, saved, non-deleted head and a non-retired workspace; being
-        disabled does not prevent classification. Missing, archived and workflow-only Agents raise
-        TagBindingTargetNotFoundError without changing any tags or bindings. The
+        Tags organize workspace resources without opening or running them. Quota
+        disablement does not hide an App or Roster Agent from tag management.
+        External Agents still require a saved, non-deleted head and a non-retired
+        workspace, independently of the head's manual execution switch. The
         Agent row is locked through the binding write so archival can coordinate
         its cleanup before changing the same identity's lifecycle.
         """
@@ -470,7 +470,11 @@ class TagRepository(TagStore):
                 raise TagBindingTargetNotFoundError(binding.type)
             return
         elif binding.type == "app":
-            stmt = select(App.id).where(App.tenant_id == workspace_id, App.id == binding.target_id)
+            if not console_app_exists(
+                session, workspace_id=workspace_id, app_id=binding.target_id, include_disabled=True
+            ):
+                raise TagBindingTargetNotFoundError(binding.type)
+            return
         elif binding.type == "agent":
             stmt = (
                 select(Agent.id)
@@ -499,7 +503,7 @@ class TagRepository(TagStore):
                         ),
                     ),
                     Agent.scope == AgentScope.ROSTER,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
                 .with_for_update()
             )

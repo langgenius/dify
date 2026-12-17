@@ -382,7 +382,7 @@ def test_delete_answers_404_for_a_credential_the_list_does_not_show(
 # --- Phase-two endpoints: model credential delete/activate, model delete,
 # default models, and model settings (enable + load balancing). ---
 
-from controllers.openapi._errors import ModelNotFound, ProviderNotFound  # noqa: E402
+from controllers.openapi._errors import ModelNotFound, PaidPlanRequired, ProviderNotFound  # noqa: E402
 from controllers.openapi._models import (  # noqa: E402
     DefaultModelResponse,
     LoadBalancingEntryPayload,
@@ -403,7 +403,11 @@ from controllers.openapi.model_providers import (  # noqa: E402
 )
 from services.entities.model_provider_entities import DefaultModelResponse as ServiceDefaultModelResponse  # noqa: E402
 from services.entities.model_provider_entities import SimpleProviderEntityResponse  # noqa: E402
-from services.model_load_balancing_service import LoadBalancingConfigSummaryDict, ModelLoadBalancingService  # noqa: E402
+from services.model_load_balancing_service import (  # noqa: E402
+    LoadBalancingConfigSummaryDict,
+    ModelLoadBalancingService,
+    ModelLoadBalancingSettingsState,
+)
 
 
 def _ref_query() -> ModelRefQuery:
@@ -687,13 +691,27 @@ _LB_ROWS: list[LoadBalancingConfigSummaryDict] = [
 
 
 def _stub_balancing(
-    monkeypatch: pytest.MonkeyPatch, rows: list[LoadBalancingConfigSummaryDict] | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    rows: list[LoadBalancingConfigSummaryDict] | None = None,
+    *,
+    enabled: bool = True,
+    effective_enabled: bool | None = None,
 ) -> list[dict[str, object]]:
     calls: list[dict[str, object]] = []
+    effective = enabled if effective_enabled is None else effective_enabled
+    monkeypatch.setattr(
+        ModelLoadBalancingService,
+        "get_load_balancing_settings",
+        lambda _self, **_kwargs: ModelLoadBalancingSettingsState(
+            enabled=enabled,
+            effective_enabled=effective,
+            configs=rows if rows is not None else list(_LB_ROWS),
+        ),
+    )
     monkeypatch.setattr(
         ModelLoadBalancingService,
         "get_load_balancing_configs",
-        lambda _self, **_kwargs: (True, rows if rows is not None else list(_LB_ROWS)),
+        lambda _self, **_kwargs: (enabled, rows if rows is not None else list(_LB_ROWS)),
     )
     monkeypatch.setattr(
         ModelLoadBalancingService,
@@ -720,10 +738,28 @@ def test_model_settings_describe_reports_enabled_and_never_credentials(
     assert isinstance(response, ModelSettingsResponse)
     assert response.enabled is False
     assert response.load_balancing.enabled is True
+    assert response.load_balancing.effective_enabled is True
     assert [(e.id, e.inherit) for e in response.load_balancing.entries] == [("inherit-id", True), ("row-2", False)]
     dumped = response.model_dump(mode="json")
     assert "credentials" not in dumped["load_balancing"]["entries"][0]
     assert "s3cr3t" not in str(dumped)
+
+
+def test_model_settings_describe_distinguishes_saved_toggle_from_effective_enabled(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    monkeypatch.setattr(
+        model_providers, "_provider_configuration", lambda *_a: _FakeConfiguration(_FakeSetting(enabled=True))
+    )
+    _stub_balancing(monkeypatch, enabled=True, effective_enabled=False)
+
+    api = ModelSettingsApi()
+    with app.test_request_context(f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/models/settings"):
+        response = _handler(api.get)(api, _context(sqlite_session), "ws", _OPENAI, query=_settings_query())
+
+    assert isinstance(response, ModelSettingsResponse)
+    assert response.load_balancing.enabled is True
+    assert response.load_balancing.effective_enabled is False
 
 
 def test_model_settings_describe_defaults_to_enabled_without_a_setting_row(
@@ -836,3 +872,242 @@ def test_model_settings_put_translates_entries_and_replaces_the_whole_list(
         {"name": "cred-3", "credential_id": "cred-3", "enabled": True},
     ]
     assert enabled_models == [{"tenant_id": "ws", "provider": _OPENAI, "model": "llama3", "model_type": "llm"}]
+
+
+@pytest.mark.parametrize(
+    "raw_payload",
+    [
+        pytest.param(
+            {
+                "model": "llama3",
+                "model_type": "llm",
+                "config_from": "custom-model",
+                "enabled": False,
+            },
+            id="omitted-load-balancing",
+        ),
+        pytest.param(
+            {
+                "model": "llama3",
+                "model_type": "llm",
+                "config_from": "custom-model",
+                "enabled": True,
+                "load_balancing": None,
+            },
+            id="null-load-balancing",
+        ),
+    ],
+)
+def test_model_settings_put_allows_updating_enabled_without_touching_load_balancing_when_plan_disallows(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    raw_payload: dict[str, object],
+) -> None:
+    body = ModelSettingsPutPayload.model_validate(raw_payload)
+    assert body.load_balancing is None
+
+    entitlement_calls: list[str] = []
+    update_calls: list[dict[str, object]] = []
+    toggle_calls: list[str] = []
+    model_enable_calls: list[tuple[str, dict[str, object]]] = []
+
+    def _deny(_self: ModelLoadBalancingService, tenant_id: str) -> None:
+        entitlement_calls.append(tenant_id)
+        raise AssertionError("entitlement check should not run when load_balancing is omitted")
+
+    monkeypatch.setattr(ModelLoadBalancingService, "ensure_load_balancing_modifiable", _deny)
+    monkeypatch.setattr(
+        ModelLoadBalancingService,
+        "get_load_balancing_settings",
+        lambda _self, **_kwargs: ModelLoadBalancingSettingsState(
+            enabled=True,
+            effective_enabled=False,
+            configs=list(_LB_ROWS),
+        ),
+    )
+    monkeypatch.setattr(
+        ModelLoadBalancingService,
+        "get_load_balancing_configs",
+        lambda _self, **_kwargs: (True, list(_LB_ROWS)),
+    )
+    monkeypatch.setattr(
+        ModelLoadBalancingService,
+        "update_load_balancing_configs",
+        lambda _self, **kwargs: update_calls.append(kwargs),
+    )
+    monkeypatch.setattr(
+        ModelLoadBalancingService,
+        "enable_model_load_balancing",
+        lambda *_a, **_k: toggle_calls.append("enable"),
+    )
+    monkeypatch.setattr(
+        ModelLoadBalancingService,
+        "disable_model_load_balancing",
+        lambda *_a, **_k: toggle_calls.append("disable"),
+    )
+    monkeypatch.setattr(
+        model_providers,
+        "_provider_configuration",
+        lambda *_a: _FakeConfiguration(_FakeSetting(enabled=body.enabled)),
+    )
+    monkeypatch.setattr(
+        ModelProviderService,
+        "enable_model",
+        lambda _self, **k: model_enable_calls.append(("enable", k)),
+    )
+    monkeypatch.setattr(
+        ModelProviderService,
+        "disable_model",
+        lambda _self, **k: model_enable_calls.append(("disable", k)),
+    )
+
+    api = ModelSettingsApi()
+    with app.test_request_context(f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/models/settings", method="PUT"):
+        response = _handler(api.put)(api, _context(sqlite_session), "ws", _OPENAI, body=body)
+
+    assert isinstance(response, ModelSettingsResponse)
+    assert response.enabled is body.enabled
+    assert response.load_balancing.enabled is True
+    assert response.load_balancing.effective_enabled is False
+    assert [(e.id, e.inherit) for e in response.load_balancing.entries] == [("inherit-id", True), ("row-2", False)]
+    assert entitlement_calls == []
+    assert update_calls == []
+    assert toggle_calls == []
+    expected_action = "enable" if body.enabled else "disable"
+    assert model_enable_calls == [
+        (expected_action, {"tenant_id": "ws", "provider": _OPENAI, "model": "llama3", "model_type": "llm"})
+    ]
+
+
+@pytest.mark.parametrize(
+    "load_balancing",
+    [
+        pytest.param(
+            LoadBalancingPayload(
+                enabled=True,
+                entries=[
+                    LoadBalancingEntryPayload(credential_id=None, enabled=True),
+                    LoadBalancingEntryPayload(credential_id="cred-3", enabled=True),
+                ],
+            ),
+            id="replace-entries-and-enable",
+        ),
+        pytest.param(
+            LoadBalancingPayload(enabled=False, entries=[]),
+            id="clear-entries-and-disable",
+        ),
+        pytest.param(
+            LoadBalancingPayload(enabled=True, entries=[]),
+            id="toggle-switch-with-empty-entries",
+        ),
+    ],
+)
+def test_model_settings_put_rejects_load_balancing_before_reads_and_writes_when_plan_disallows(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    load_balancing: LoadBalancingPayload,
+) -> None:
+    from services.errors.model_load_balancing import ModelLoadBalancingPlanRequiredError
+
+    side_effects: list[str] = []
+
+    def _deny(_self: ModelLoadBalancingService, _tenant_id: str) -> None:
+        raise ModelLoadBalancingPlanRequiredError()
+
+    monkeypatch.setattr(ModelLoadBalancingService, "ensure_load_balancing_modifiable", _deny)
+    monkeypatch.setattr(
+        ModelLoadBalancingService,
+        "get_load_balancing_configs",
+        lambda *_a, **_k: side_effects.append("get_load_balancing_configs"),
+    )
+    monkeypatch.setattr(
+        ModelLoadBalancingService,
+        "update_load_balancing_configs",
+        lambda *_a, **_k: side_effects.append("update_load_balancing_configs"),
+    )
+    monkeypatch.setattr(
+        ModelLoadBalancingService,
+        "enable_model_load_balancing",
+        lambda *_a, **_k: side_effects.append("enable_model_load_balancing"),
+    )
+    monkeypatch.setattr(
+        ModelLoadBalancingService,
+        "disable_model_load_balancing",
+        lambda *_a, **_k: side_effects.append("disable_model_load_balancing"),
+    )
+    monkeypatch.setattr(
+        ModelProviderService,
+        "enable_model",
+        lambda *_a, **_k: side_effects.append("enable_model"),
+    )
+    monkeypatch.setattr(
+        ModelProviderService,
+        "disable_model",
+        lambda *_a, **_k: side_effects.append("disable_model"),
+    )
+
+    body = ModelSettingsPutPayload(
+        model="llama3",
+        model_type=ModelType.LLM,
+        config_from="custom-model",
+        enabled=False,
+        load_balancing=load_balancing,
+    )
+
+    api = ModelSettingsApi()
+    with (
+        app.test_request_context(f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/models/settings", method="PUT"),
+        pytest.raises(PaidPlanRequired) as exc_info,
+    ):
+        _handler(api.put)(api, _context(sqlite_session), "ws", _OPENAI, body=body)
+
+    assert exc_info.value.code == 403
+    assert exc_info.value.error_code == "paid_plan_required"
+    assert exc_info.value.error_code != "forbidden"
+    assert side_effects == []
+
+
+def test_model_settings_put_returns_503_before_writes_when_billing_entitlement_unavailable(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+) -> None:
+    from werkzeug.exceptions import ServiceUnavailable
+
+    from services.errors.model_load_balancing import ModelLoadBalancingEntitlementUnavailableError
+
+    side_effects: list[str] = []
+
+    def _unavailable(_self: ModelLoadBalancingService, _tenant_id: str) -> None:
+        raise ModelLoadBalancingEntitlementUnavailableError()
+
+    monkeypatch.setattr(ModelLoadBalancingService, "ensure_load_balancing_modifiable", _unavailable)
+    monkeypatch.setattr(
+        ModelLoadBalancingService,
+        "get_load_balancing_configs",
+        lambda *_a, **_k: side_effects.append("get_load_balancing_configs"),
+    )
+    monkeypatch.setattr(
+        ModelProviderService,
+        "enable_model",
+        lambda *_a, **_k: side_effects.append("enable_model"),
+    )
+
+    body = ModelSettingsPutPayload(
+        model="llama3",
+        model_type=ModelType.LLM,
+        config_from="custom-model",
+        enabled=True,
+        load_balancing=LoadBalancingPayload(enabled=False, entries=[]),
+    )
+
+    api = ModelSettingsApi()
+    with (
+        app.test_request_context(f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/models/settings", method="PUT"),
+        pytest.raises(ServiceUnavailable),
+    ):
+        _handler(api.put)(api, _context(sqlite_session), "ws", _OPENAI, body=body)
+
+    assert side_effects == []

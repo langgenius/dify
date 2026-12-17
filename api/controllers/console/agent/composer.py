@@ -4,6 +4,7 @@ from http import HTTPStatus
 from uuid import UUID
 
 from flask_restx import Resource
+from werkzeug.exceptions import Forbidden
 
 from controllers.common.call_agent_publication import CALL_AGENT_PUBLICATION_ERRORS, call_agent_publication_http_error
 from controllers.common.rbac import AgentId, PlainApp, RBACCheck, Workspace
@@ -64,6 +65,7 @@ from services.entities.agent_entities import (
     WorkflowAgentComposerQuery,
     WorkflowComposerCopyFromRosterPayload,
 )
+from services.errors.base import NoPermissionError
 
 register_schema_models(
     console_ns, ComposerSavePayload, WorkflowAgentComposerQuery, WorkflowComposerCopyFromRosterPayload
@@ -112,6 +114,8 @@ def _workflow_composer_errors(context: RequestContext | None = None) -> Generato
         raise InvalidComposerConfigError(*exc.args) from exc
     except (WorkflowComposerBindingChangedError, WorkflowComposerSourceSnapshotChangedError) as exc:
         raise AgentVersionConflictError from exc
+    except NoPermissionError as exc:
+        raise Forbidden(str(exc)) from exc
     except ComposerRevisionConflictError as exc:
         raise AgentVersionConflictError from exc
     except ComposerCandidateUnavailableError as exc:
@@ -531,6 +535,8 @@ def _composer_errors() -> Generator[None]:
         raise AgentNotFoundError from exc
     except AgentComposerSnapshotMissingError as exc:
         raise AgentVersionNotFoundError from exc
+    except NoPermissionError as exc:
+        raise Forbidden(str(exc)) from exc
     except ComposerRevisionConflictError as exc:
         raise AgentVersionConflictError from exc
     except ComposerCandidateUnavailableError as exc:

@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from domain.app_quota import UNLIMITED_APP_QUOTA
 from models.agent import (
     Agent,
     AgentConfigDraftType,
@@ -299,6 +300,7 @@ class TestAgentAppBackingAgent:
             name="Iris",
             description="clarifier",
             role="research assistant",
+            quota=UNLIMITED_APP_QUOTA,
         )
 
         # Agent is bound to the app and is a roster/agent_app entry.

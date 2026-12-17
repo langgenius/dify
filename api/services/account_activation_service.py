@@ -55,7 +55,9 @@ class InvitationTokenStore(Protocol):
 
 
 class AccountActivationRepository(Protocol):
-    def resolve(self, invitation: InvitationToken) -> AccountInvitation | None: ...
+    def resolve(self, invitation: InvitationToken) -> AccountInvitation | None:
+        """Return a matching invitation unless stale or the target membership is disabled."""
+        ...
 
     def activate(
         self,
@@ -67,6 +69,8 @@ class AccountActivationRepository(Protocol):
     ) -> ActivationPersistenceResult | None:
         """Persist and commit activation.
 
+        Recheck the membership under a row lock: a disabled seat returns None
+        without applying setup or switching workspaces.
         Raise ``ActivationCommitOutcomeUnknownError`` only when the commit may
         have reached the database. Other exceptions guarantee no commit.
         """
@@ -100,7 +104,9 @@ class WorkspaceMemberAccessSync(Protocol):
 class WorkspaceMemberCapacity(Protocol):
     def acquire(self, workspace_id: str) -> AbstractContextManager[object]: ...
 
-    def can_join(self, workspace_id: str, account_id: str) -> bool: ...
+    def can_join(self, workspace_id: str, account_id: str) -> bool:
+        """Under the workspace lock, admit active members or new members with capacity, never disabled members."""
+        ...
 
 
 class InvitationWorkspaceProvisioning(Protocol):

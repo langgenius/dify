@@ -29,6 +29,10 @@ class WorkSpaceNotAllowedCreateError(WorkspaceApplicationError):
     pass
 
 
+class ActiveWorkspaceAlreadyExistsError(WorkspaceApplicationError):
+    """The account already has at least one normal workspace with an active seat."""
+
+
 class WorkspacesLimitExceededError(WorkspaceApplicationError):
     pass
 
@@ -43,6 +47,10 @@ class WorkspaceArchivedError(WorkspaceApplicationError):
 
 class WorkspaceNotLinkedError(WorkspaceApplicationError):
     pass
+
+
+class WorkspaceMemberDisabledError(WorkspaceApplicationError):
+    """The account's seat in the target workspace is disabled."""
 
 
 class WorkspaceOwnerNotFoundError(WorkspaceApplicationError):

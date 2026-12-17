@@ -38,7 +38,7 @@ from services.authorization_server.oauth import (
     verify_pkce,
 )
 from services.authorization_server.profile import ResourcePolicy, ResourceSpec
-from services.authorization_server.tokens import GrantStore, member_active
+from services.authorization_server.tokens import GrantStore, account_member_active, member_active
 
 CODE_REPLAY_MEMORY_SECONDS = 600
 _CODE_KEY = "authorization_server:code:{ref}"
@@ -223,6 +223,9 @@ class AuthorizationServer:
             self._redis.delete(used_key)
             return rejection
         with self._sessions.begin() as session:
+            if not account_member_active(session, account_id=payload["account_id"], tenant_id=payload["tenant_id"]):
+                self._redis.delete(used_key)
+                return OAuthError("invalid_grant", "The workspace membership is no longer active")
             # Connecting the same client again in the same workspace replaces the earlier connection.
             previous = session.scalars(
                 sa.select(OAuthGrant.id).where(

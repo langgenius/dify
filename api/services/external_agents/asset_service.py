@@ -407,12 +407,13 @@ class ExternalAssetService:
         self._require(context, manage=True)
         self._validate_operation_key(operation_key)
         self._validate_info(metadata, creation=True)
+        fingerprint = configuration_fingerprint({"verification": verification_id, "metadata": metadata})
         return self._store.create_asset(
             context=context,
             evidence_id=verification_id,
             metadata=metadata,
             operation_key=operation_key,
-            fingerprint=configuration_fingerprint({"verification": verification_id, "metadata": metadata}),
+            fingerprint=fingerprint,
         )
 
     def update_connection(

@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from domain.app_quota import AppQuotaAllowance
 from models.agent_config_entities import AgentSoulConfig
 from services.agent.dsl_entities import AgentPackageMetadata, AgentPackageWorkspaceSkill
 from services.entities.dsl_entities import AppDslHeader, DslImportWarning
@@ -81,8 +82,14 @@ class AgentPackageVersionMissingError(Exception):
 
 
 class RosterAgentPackageStore(Protocol):
+    def load_download_source(
+        self, *, tenant_id: str, app_id: str, agent_id: str, version_id: UUID | None
+    ) -> RosterAgentPackageSource:
+        """Load an authorized download, allowing disabled owners only for the matching App."""
+        ...
+
     def load_package_source(
-        self, *, tenant_id: str, agent_id: str, version_id: UUID | None
+        self, *, tenant_id: str, agent_id: str, version_id: UUID | None, app_id: str | None = None
     ) -> RosterAgentPackageSource:
         """Load the tenant's active roster Agent and selected configuration for an archive.
 
@@ -146,6 +153,7 @@ class RosterAgentPackageImportStore(Protocol):
         metadata: AgentPackageMetadata,
         app_metadata: AgentPackageMetadata,
         site_data: SiteDsl | None,
+        quota: AppQuotaAllowance,
         allow_premium_site_settings: bool,
         soul: AgentSoulConfig,
     ) -> tuple[str, str]:

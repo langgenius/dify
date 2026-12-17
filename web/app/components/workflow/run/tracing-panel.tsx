@@ -4,9 +4,10 @@ import type { WorkflowLogRun } from './subagent-calls/context'
 import type { WorkflowRunInfo } from './workflow-tool-tracing-context'
 import type { NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import { use, useState } from 'react'
+import { use, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BlockEnum } from '../types'
+import { AgentInputTruncationContext } from './agent-input-truncation-context'
 import { useCollapsedNodes, useLogs } from './hooks'
 import SpecialResultPanel from './special-result-panel'
 import { WorkflowSubagentCallsContext } from './subagent-calls/context'
@@ -48,6 +49,15 @@ const TracingPanel = ({
   workflowRun,
 }: TracingPanelProps) => {
   const parentTracing = use(WorkflowToolTracingContext)
+  const resolveParentNodeTitle = use(AgentInputTruncationContext)
+  const resolveNodeTitle = useMemo(() => {
+    if (!resolveParentNodeTitle) return undefined
+    const titles = new Map<string, string>()
+    for (const { node_id, title } of list) {
+      if (title) titles.set(node_id, title)
+    }
+    return (nodeId: string) => titles.get(nodeId) ?? resolveParentNodeTitle(nodeId)
+  }, [list, resolveParentNodeTitle])
   const currentWorkflowRun = workflowRun ?? parentTracing?.workflowRun
   const [workflowTool, setWorkflowTool] = useState<NodeTracing | null>(null)
   const { t } = useTranslation(['workflow'])
@@ -124,15 +134,17 @@ const TracingPanel = ({
           : null
       }
     >
-      {workflowLogRun ? (
-        <WorkflowSubagentCallsProvider {...workflowLogRun}>{content}</WorkflowSubagentCallsProvider>
-      ) : workflowDraftAppId ? (
-        <WorkflowSubagentCallsContext value={{ kind: 'draft', appId: workflowDraftAppId }}>
-          {content}
-        </WorkflowSubagentCallsContext>
-      ) : (
-        content
-      )}
+      <AgentInputTruncationContext value={resolveNodeTitle}>
+        {workflowLogRun ? (
+          <WorkflowSubagentCallsProvider {...workflowLogRun}>{content}</WorkflowSubagentCallsProvider>
+        ) : workflowDraftAppId ? (
+          <WorkflowSubagentCallsContext value={{ kind: 'draft', appId: workflowDraftAppId }}>
+            {content}
+          </WorkflowSubagentCallsContext>
+        ) : (
+          content
+        )}
+      </AgentInputTruncationContext>
     </WorkflowToolTracingContext>
   )
 }

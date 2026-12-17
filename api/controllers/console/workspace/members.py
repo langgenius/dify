@@ -40,7 +40,7 @@ from controllers.console.workspace.error import (
     PendingInvitationNotFoundError,
 )
 from controllers.console.workspace.rbac.schemas import _AccessControlLanguageQuery
-from enums.account import TenantAccountRole
+from enums.account import TenantAccountJoinStatus, TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.member_fields import AccountWithRoleListResponse, AccountWithRoleResponse
@@ -63,7 +63,14 @@ class MemberListQuery(_AccessControlLanguageQuery):
     keyword: str | None = Field(default=None, max_length=255)
 
 
-class WorkspaceMemberListResponse(AccountWithRoleListResponse):
+class WorkspaceMemberListItemResponse(AccountWithRoleResponse):
+    member_status: TenantAccountJoinStatus = Field(
+        description="Seat availability in this workspace, not account status."
+    )
+
+
+class WorkspaceMemberListResponse(ResponseModel):
+    accounts: list[WorkspaceMemberListItemResponse]
     total: int | None = None
     pending_total: int | None = None
 
@@ -151,7 +158,7 @@ class MemberInviteErrorResponse(ResponseModel):
     status: Literal[400]
 
 
-register_enum_models(console_ns, TenantAccountRole)
+register_enum_models(console_ns, TenantAccountJoinStatus, TenantAccountRole)
 register_schema_models(
     console_ns,
     MemberInvitePayload,
@@ -165,6 +172,7 @@ register_response_schema_models(
     console_ns,
     AccountWithRoleResponse,
     AccountWithRoleListResponse,
+    WorkspaceMemberListItemResponse,
     WorkspaceMemberListResponse,
     MemberActionResponse,
     PendingWorkspaceInvitationListResponse,
@@ -188,7 +196,7 @@ class MemberListApi(Resource):
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WorkspaceMemberListResponse.__name__])
     @console_account_admission()
     def get(self, request_context: RequestContext):
-        """Return the legacy roster or, when pagination/search is requested, a bounded page with its total."""
+        """Return the admitted workspace roster or a bounded search page with distinct account and seat status."""
         queries = application_services().workspaces.member_queries
         total = pending_total = None
         query = MemberListQuery.model_validate({**request.args.to_dict(), "language": rbac_language()})
@@ -214,6 +222,7 @@ class MemberListApi(Resource):
                 "role": member.role,
                 "roles": [{"id": role.id, "name": role.name} for role in member.roles],
                 "status": member.status,
+                "member_status": member.member_status,
             }
             for member in members
         ]

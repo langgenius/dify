@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from functools import singledispatchmethod
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, override
@@ -26,6 +26,7 @@ from clients.agent_backend import (
     AgentBackendTransportError,
     AgentBackendValidationError,
 )
+from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
 from core.app.file_access import bind_file_access_scope
@@ -37,6 +38,7 @@ from core.workflow.agent_log_events import (
     node_run_agent_log_event,
 )
 from core.workflow.node_execution_process_data import (
+    AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY,
     AGENT_SESSION_BRANCH_KEY,
     AGENT_SESSION_GENERATION_KEY,
     CONTINUE_AGENT_SESSION_KEY,
@@ -62,6 +64,7 @@ from graphon.nodes.base.node import Node
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from graphon.runtime.container_state import IterationFrameState, IterationRunState
 from graphon.runtime.execution import ROOT_FRAME_ID, GraphExecution
+from models.agent import AgentKind, AgentScope, AgentStatus, WorkflowAgentBindingType
 from models.agent_config_entities import WorkflowNodeJobConfig, WorkflowOutputRoutes
 from services.agent.knowledge_citations import knowledge_sources_from_stream_event
 from services.agent.prompt_mentions import extract_workflow_node_output_selectors
@@ -86,6 +89,7 @@ from .runtime_request_builder import (
     WorkflowAgentRuntimeBuildContext,
     WorkflowAgentRuntimeRequestBuilder,
     WorkflowAgentRuntimeRequestBuildError,
+    WorkflowAgentTextTruncation,
 )
 from .session_store import WorkflowAgentSessionScope, WorkflowAgentWorkspaceStore
 from .tool_activity import (
@@ -141,6 +145,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         root_runtime_state: RuntimeState | None = None,
         root_graph_config: Mapping[str, Any] | None = None,
         output_file_authority: WorkflowOutputFileAuthority | None = None,
+        record_roster_agent_run: Callable[[str, str], None] | None = None,
     ) -> None:
         super().__init__(
             node_id=node_id,
@@ -163,6 +168,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         self._session_store = session_store
         self._root_runtime_state = root_runtime_state if root_runtime_state is not None else runtime_state
         self._root_graph_config = root_graph_config if root_graph_config is not None else init_params.graph_config
+        self._record_roster_agent_run = record_roster_agent_run
 
     def _session_branch_id(self) -> str:
         """Name a parallel branch from the engine's public container ledger.
@@ -246,17 +252,53 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             }
         }
         try:
-            yield from self._run_inner(inputs=inputs, process_data=process_data, metadata=metadata)
+            for event in self._run_inner(inputs=inputs, process_data=process_data, metadata=metadata):
+                yield self._carry_input_diagnostics_through_failure_strategy(event)
         except Exception as error:
             if not process_data:
                 raise
-            yield self._failure_event(
-                inputs=inputs,
-                process_data=process_data,
-                metadata=metadata,
-                error=str(error),
-                error_type="agent_workflow_node_runtime_error",
+            yield self._carry_input_diagnostics_through_failure_strategy(
+                self._failure_event(
+                    inputs=inputs,
+                    process_data=process_data,
+                    metadata=metadata,
+                    error=str(error),
+                    error_type="agent_workflow_node_runtime_error",
+                )
             )
+
+    def _carry_input_diagnostics_through_failure_strategy(
+        self, event: NodeEventPayload | NodeRunPauseRequestedEvent
+    ) -> NodeEventPayload | NodeRunPauseRequestedEvent:
+        """Carry accepted-request diagnostics across Graphon's metadata replacement on failure.
+
+        Only a failed terminal result with an error strategy uses this internal
+        Process Data entry. Other events keep their original payloads.
+        """
+        if (
+            self.error_strategy is not None
+            and isinstance(event, StreamCompletedEvent)
+            and event.node_run_result.status == WorkflowNodeExecutionStatus.FAILED
+        ):
+            result = event.node_run_result
+            agent_log = result.metadata.get(WorkflowNodeExecutionMetadataKey.AGENT_LOG)
+            truncations = (
+                agent_log.get(WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY) if isinstance(agent_log, Mapping) else None
+            )
+            if truncations:
+                return event.model_copy(
+                    update={
+                        "node_run_result": result.model_copy(
+                            update={
+                                "process_data": {
+                                    **result.process_data,
+                                    AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY: truncations,
+                                }
+                            }
+                        )
+                    }
+                )
+        return event
 
     def _run_inner(
         self,
@@ -387,6 +429,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         )
         # ──── Retry loop (Stage 4 §7) ────
         attempt = 0
+        first_input_text_truncations: tuple[WorkflowAgentTextTruncation, ...] = ()
         current_session_snapshot = stored_session.session_snapshot
         accumulated_tool_call_limits: dict[str, ToolCallLimitSnapshot] = {}
         retry_failures: tuple[FailedOutput, ...] = ()
@@ -434,12 +477,14 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             # node's "inputs" payload that ends up in the workflow detail view.
             if attempt == 0:
                 inputs["agent_backend_request"] = runtime_request.redacted_request
-            # Only the action history spans attempts. Usage and diagnostics belong to the current run.
+            # Action history spans attempts, while usage describes the current run.
             history = {key: metadata[key] for key in ("action_logs", "action_logs_truncated") if key in metadata}
             metadata.clear()
             metadata.update(history)
             metadata.update(runtime_request.metadata)
             metadata["attempt"] = attempt
+            if first_input_text_truncations:
+                metadata[WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY] = first_input_text_truncations
             self._record_tool_call_limits(metadata, accumulated_tool_call_limits)
             evaluation_trace_collector = self._build_evaluation_trace_collector(
                 enabled=dify_ctx.capture_agent_evaluation_trace,
@@ -460,6 +505,23 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                         error_type=self._agent_backend_error_type(error),
                     )
                     return
+
+                if (
+                    attempt == 0
+                    and self._record_roster_agent_run is not None
+                    and not dify_ctx.capture_agent_evaluation_trace
+                    and dify_ctx.invoke_from.is_production_app_invoke()
+                    and bundle.binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+                    and bundle.agent.agent_kind == AgentKind.DIFY_AGENT
+                    and bundle.agent.scope == AgentScope.ROSTER
+                    and bundle.agent.status != AgentStatus.ARCHIVED
+                ):
+                    self._record_roster_agent_run(dify_ctx.tenant_id, bundle.agent.id)
+                # Builder diagnostics describe the same first request shown in Input.
+                if attempt == 0 and dify_ctx.invoke_from == InvokeFrom.DEBUGGER:
+                    first_input_text_truncations = runtime_request.input_text_truncations
+                    if first_input_text_truncations:
+                        metadata[WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY] = first_input_text_truncations
 
                 metadata["agent_backend"] = {
                     **dict(metadata.get("agent_backend") or {}),

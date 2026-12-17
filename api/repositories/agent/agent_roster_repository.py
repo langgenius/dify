@@ -143,6 +143,7 @@ def load_published_references_by_agent_id(
                 app_icon=reference.app.icon,
                 app_icon_background=reference.app.icon_background,
                 app_mode=str(reference.app.mode),
+                app_status=reference.app.status,
                 app_updated_at=to_timestamp(reference.app.updated_at),
                 workflow_id=reference.workflow_id,
                 workflow_version=reference.workflow_version,
@@ -272,7 +273,7 @@ class SQLAlchemyAgentRosterRepository:
             )
 
     def load_package_source(
-        self, *, tenant_id: str, agent_id: str, version_id: UUID | None
+        self, *, tenant_id: str, agent_id: str, version_id: UUID | None, app_id: str | None = None
     ) -> RosterAgentPackageSource:
         """Read an admitted Agent's configuration, App, Site and resource metadata together.
 
@@ -282,24 +283,42 @@ class SQLAlchemyAgentRosterRepository:
         Return only detached data after closing the read session.
         """
         with self._session_factory() as session:
-            agent, app = self._require_package_source(session, tenant_id=tenant_id, agent_id=agent_id)
-            configuration = read_agent_package_configuration(session, agent=agent, version_id=version_id)
+            agent, app = self._require_package_source(session, tenant_id=tenant_id, agent_id=agent_id, app_id=app_id)
+            return self._read_package_source(session, agent=agent, app=app, version_id=version_id)
 
-            app_data = make_app_dsl(app)
-            site = app.site_with_session(session=session)
-            site_data = SiteDsl.from_site(site) if site is not None else None
-            metadata = [dict(app_data["app"])]
-            if site_data is not None:
-                metadata.append(site_data.model_dump(mode="json"))
-            agent_source = read_agent_package_source(
-                session,
-                agent=agent,
-                soul=configuration.soul,
-                snapshot_id=configuration.snapshot_id,
-                include_draft=configuration.include_draft,
-                additional_icon_ids=package_icon_ids(metadata),
+    def load_download_source(
+        self, *, tenant_id: str, app_id: str, agent_id: str, version_id: UUID | None
+    ) -> RosterAgentPackageSource:
+        with self._session_factory() as session:
+            source = find_roster_package_source(
+                session, tenant_id=tenant_id, agent_id=agent_id, app_id=app_id, include_disabled=True
             )
-            return RosterAgentPackageSource(app_data=app_data, site=site_data, agent=agent_source)
+            if source is None:
+                raise AgentPackageSourceMissingError()
+            agent, app = source
+            return self._read_package_source(session, agent=agent, app=app, version_id=version_id)
+
+    @staticmethod
+    def _read_package_source(
+        session: Session, *, agent: Agent, app: App, version_id: UUID | None
+    ) -> RosterAgentPackageSource:
+        configuration = read_agent_package_configuration(session, agent=agent, version_id=version_id)
+
+        app_data = make_app_dsl(app)
+        site = app.site_with_session(session=session)
+        site_data = SiteDsl.from_site(site) if site is not None else None
+        metadata = [dict(app_data["app"])]
+        if site_data is not None:
+            metadata.append(site_data.model_dump(mode="json"))
+        agent_source = read_agent_package_source(
+            session,
+            agent=agent,
+            soul=configuration.soul,
+            snapshot_id=configuration.snapshot_id,
+            include_draft=configuration.include_draft,
+            additional_icon_ids=package_icon_ids(metadata),
+        )
+        return RosterAgentPackageSource(app_data=app_data, site=site_data, agent=agent_source)
 
     def load_yaml_source(self, *, tenant_id: str, agent_id: str, version_id: UUID) -> RosterAgentYamlSource:
         """Read a published roster version for YAML, omitting its file payloads.
@@ -313,9 +332,11 @@ class SQLAlchemyAgentRosterRepository:
             return read_agent_yaml_source(session, app=app, agent=agent, version_id=version_id)
 
     @staticmethod
-    def _require_package_source(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App]:
+    def _require_package_source(
+        session: Session, *, tenant_id: str, agent_id: str, app_id: str | None = None
+    ) -> tuple[Agent, App]:
         """Resolve an active Roster Agent and App in a caller-owned read, or fail."""
-        source = find_roster_package_source(session, tenant_id=tenant_id, agent_id=agent_id)
+        source = find_roster_package_source(session, tenant_id=tenant_id, agent_id=agent_id, app_id=app_id)
         if source is None:
             raise AgentPackageSourceMissingError()
         return source

@@ -3,6 +3,7 @@
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from domain.app_quota import AppQuotaAllowance
 from models.account import Account
 from models.agent import (
     AgentConfigRevisionOperation,
@@ -112,6 +113,7 @@ def stage_roster_save(
     source: WorkflowComposerRosterSource,
     settings: AppCreationSettings,
     default_model: tuple[str, str] | None,
+    quota: AppQuotaAllowance,
     stage_publication_bindings: StageAgentPublicationBindings,
 ) -> tuple[WorkflowAgentNodeBinding, WorkflowComposerCreatedApp]:
     """Stage the roster App, published version, Skills and node binding atomically.
@@ -126,7 +128,7 @@ def stage_roster_save(
     params = source.params
     initial_soul = build_initial_agent_soul(tenant_id, default_model)
     try:
-        app = ConsoleAppRepository.insert_app_record(tenant_id, params, account, settings, session=session)
+        app = ConsoleAppRepository.insert_app_record(tenant_id, params, account, settings, session=session, quota=quota)
         agent = create_backing_agent_for_app(
             session,
             tenant_id=tenant_id,
@@ -139,6 +141,7 @@ def stage_roster_save(
             icon=params.icon,
             icon_background=params.icon_background,
             initial_soul=initial_soul,
+            quota=quota,
         )
     except IntegrityError as exc:
         raise WorkflowComposerRosterNameConflictError from exc

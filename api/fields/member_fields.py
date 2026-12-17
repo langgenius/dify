@@ -4,6 +4,7 @@ from datetime import datetime
 
 from pydantic import Field, computed_field, field_validator
 
+from enums.account import TenantAccountJoinStatus
 from fields.base import ResponseModel
 from libs.helper import to_timestamp
 from services.account.avatar_url import build_account_avatar_url
@@ -56,6 +57,21 @@ class AccountProfileResponse(AccountResponse):
     has_tenant: bool | None = Field(
         default=None,
         description="Whether the Account has a tenant membership, including ownership. Null means unavailable.",
+    )
+    current_workspace_id: str | None = Field(
+        default=None,
+        description="Identifier of the resolved current normal workspace, or null when none is in scope.",
+    )
+    current_workspace_name: str | None = Field(
+        default=None,
+        description="Display name of the resolved current normal workspace, or null when none is in scope.",
+    )
+    current_workspace_member_status: TenantAccountJoinStatus | None = Field(
+        default=None,
+        description=(
+            "Plan-based seat availability in the resolved current workspace ('active' or 'disabled'). "
+            "Null when no workspace membership is in scope."
+        ),
     )
 
 

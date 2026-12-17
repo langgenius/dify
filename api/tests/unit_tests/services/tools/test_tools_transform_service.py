@@ -17,6 +17,7 @@ from core.tools.entities.tool_entities import (
     ToolProviderIdentity,
     ToolProviderType,
 )
+from enums import AppStatus
 from models.account import Account
 from models.tools import ApiToolProvider, MCPToolProvider
 from services.tools.tools_transform_service import ToolTransformService
@@ -1003,3 +1004,47 @@ class TestToolsTransformServiceCases:
                 controller = ToolTransformService.api_provider_to_controller(db_provider)
             assert controller.entity.identity.author == "Test User"
             assert [c.name for c in controller.entity.credentials_schema] == ["auth_type"]
+
+    class TestWorkflowProviderStatus:
+        def test_workflow_provider_to_user_provider_emits_workflow_app_status_in_dict(self) -> None:
+            controller = Mock()
+            controller.provider_id = "workflow-tool-1"
+            controller.entity = ToolProviderEntity(
+                identity=ToolProviderIdentity(
+                    author="Test User",
+                    name="wf_tool",
+                    description=I18nObject(en_US="Workflow tool"),
+                    icon='{"content": "🤖", "background": "#FFFFFF"}',
+                    label=I18nObject(en_US="WF Tool"),
+                    provider="workflow-tool-1",
+                ),
+                credentials_schema=[],
+            )
+            controller.need_credentials = False
+
+            entity = ToolTransformService.workflow_provider_to_user_provider(
+                provider_controller=controller,
+                labels=["automation"],
+                workflow_app_id="app-disabled",
+                workflow_app_status=AppStatus.DISABLED,
+            )
+
+            assert entity.workflow_app_id == "app-disabled"
+            assert entity.workflow_app_status == AppStatus.DISABLED
+            serialized = entity.to_dict()
+            assert serialized["workflow_app_id"] == "app-disabled"
+            assert serialized["workflow_app_status"] == "disabled"
+
+        def test_non_workflow_provider_to_dict_omits_workflow_app_status(self) -> None:
+            entity = ToolProviderApiEntity(
+                id="builtin-1",
+                author="Dify",
+                name="slack",
+                description=I18nObject(en_US="Slack"),
+                label=I18nObject(en_US="Slack"),
+                type=ToolProviderType.BUILT_IN,
+                plugin_id=None,
+                icon="icon.svg",
+            )
+
+            assert "workflow_app_status" not in entity.to_dict()

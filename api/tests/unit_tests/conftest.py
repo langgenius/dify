@@ -441,6 +441,7 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
     return build_app_services(
         workspace_skills=workspace_skills,
         database_client=sqlite_session_factory,
+        redis=redis_client,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
         agent_repository=build_agent_app_repository(database_client=sqlite_session_factory),
         rbac_members=rbac_domain.rbac.members,

@@ -152,17 +152,21 @@ class WorkflowToolContainerHandler:
         frame_registry: FrameRegistry,
         *,
         sources: Mapping[str, WorkflowToolSource],
+        require_available_app: Callable[[str, str], None],
         hidden_event_listener: Callable[[NodeEvent], None] | None = None,
         event_listener_factory: WorkflowToolEventListenerFactory | None = None,
         event_listeners: dict[str, Callable[[NodeEvent], None]] | None = None,
         execution_context_factory: Callable[[], AbstractContextManager[object]] = nullcontext,
+        record_app_run: Callable[[str, str], None] | None = None,
     ) -> None:
         self._frame_registry = frame_registry
         self._sources = sources
+        self._require_available_app = require_available_app
         self._hidden_event_listener = hidden_event_listener
         self._event_listener_factory = event_listener_factory
         self._event_listeners = event_listeners if event_listeners is not None else {}
         self._execution_context_factory = execution_context_factory
+        self._record_app_run = record_app_run
 
     def restore_frame(self, frame_state: ContainerFrameState) -> None:
         if not isinstance(frame_state, CustomContainerFrameState):
@@ -329,6 +333,8 @@ class WorkflowToolContainerHandler:
         source = self._sources.get(payload.source_workflow_id)
         if source is None or source.app_id != payload.source_app_id:
             raise ValueError("Workflow Tool source was not found")
+        # The snapshot pins code, not permission to start (or restore) this child.
+        self._require_available_app(run_context.tenant_id, source.app_id)
         graph_config = source.graph_config
         root_node_id = get_default_root_node_id(graph_config)
 
@@ -410,12 +416,20 @@ class WorkflowToolContainerHandler:
                 listener(event_to_save)
 
             self._event_listeners[frame_id] = save_child_event
-        return self._frame_registry.create(
+        frame = self._frame_registry.create(
             frame_id=frame_id,
             container_id=run_state.node_id,
             graph=graph,
             state=state,
         )
+        if (
+            runtime_data is None
+            and self._record_app_run is not None
+            and not run_context.capture_agent_evaluation_trace
+            and run_context.invoke_from.is_production_app_invoke()
+        ):
+            self._record_app_run(run_context.tenant_id, source.app_id)
+        return frame
 
     @staticmethod
     def _build_runtime_state(

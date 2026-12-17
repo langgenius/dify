@@ -1846,7 +1846,7 @@ export const zAgentSource = z.enum(['agent_app', 'imported', 'roster', 'system',
  *
  * Soft lifecycle state for Agent records.
  */
-export const zAgentStatus = z.enum(['active', 'archived'])
+export const zAgentStatus = z.enum(['active', 'archived', 'disabled'])
 
 /**
  * AgentInviteOptionResponse
@@ -2907,6 +2907,7 @@ export const zAgentAppPartial = z.object({
   published_references: z.array(zAgentAppPublishedReferenceResponse).optional(),
   reference_count: z.int().nullish(),
   role: z.string().nullish(),
+  status: zAgentStatus.nullable(),
   tags: z.array(zTag).optional(),
   updated_at: z.int().nullish(),
   updated_by: z.string().nullish(),
@@ -4688,6 +4689,7 @@ export const zAgentAppPartialWritable = z.object({
   published_references: z.array(zAgentAppPublishedReferenceResponse).optional(),
   reference_count: z.int().nullish(),
   role: z.string().nullish(),
+  status: zAgentStatus.nullable(),
   tags: z.array(zTag).optional(),
   updated_at: z.int().nullish(),
   updated_by: z.string().nullish(),

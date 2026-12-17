@@ -1,5 +1,6 @@
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
 from functools import wraps
@@ -548,6 +549,45 @@ class TrialAppRemoteFileUploadApi(Resource):
         return dump_response(FileWithSignedUrl, remote_file), HTTPStatus.CREATED
 
 
+@contextmanager
+def _trial_generation_errors() -> Generator[None]:
+    """Translate generation failures while leaving admission errors to get_trial_app."""
+    try:
+        yield
+    except TrialAppNotWorkflowError as error:
+        raise NotWorkflowAppError() from error
+    except TrialAppNotChatError as error:
+        raise NotChatAppError() from error
+    except TrialAppNotCompletionError as error:
+        raise NotCompletionAppError() from error
+    except AccountNotFoundError as error:
+        raise UnauthorizedError("Account no longer exists.") from error
+    except services.errors.conversation.ConversationNotExistsError as error:
+        raise NotFoundError("Conversation Not Exists.") from error
+    except services.errors.conversation.ConversationCompletedError as error:
+        raise ConversationCompletedError() from error
+    except services.errors.app_model_config.AppModelConfigBrokenError as error:
+        logger.exception("App model config broken.")
+        raise AppUnavailableError() from error
+    except AgentAppGeneratorError:
+        raise AppUnavailableError() from None
+    except ProviderTokenNotInitError as error:
+        raise ProviderNotInitializeError(error.description) from error
+    except QuotaExceededError as error:
+        raise ProviderQuotaExceededError() from error
+    except ModelCurrentlyNotSupportError as error:
+        raise ProviderModelCurrentlyNotSupportError() from error
+    except InvokeError as error:
+        raise CompletionRequestError(error.description) from error
+    except (AppInvokeQuotaExceededError, InvokeRateLimitError) as error:
+        raise InvokeRateLimitHttpError(error.description) from error
+    except ValueError:
+        raise
+    except Exception as error:
+        logger.exception("Trial generation failed")
+        raise InternalServerError() from error
+
+
 @console_ns.route(
     "/trial-apps/<uuid:app_id>/workflows/run",
     endpoint="trial_app_workflow_run",
@@ -571,7 +611,7 @@ class TrialAppWorkflowRunApi(Resource):
         """
         Run workflow
         """
-        try:
+        with _trial_generation_errors():
             response = application_services().trial_apps.generation.generate_workflow(
                 trial_app=trial_app,
                 account_id=request_context.account_id,
@@ -579,29 +619,6 @@ class TrialAppWorkflowRunApi(Resource):
             )
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
-        except TrialAppNotWorkflowError as error:
-            raise NotWorkflowAppError() from error
-        except AppDefinitionUnavailableError as error:
-            raise AppUnavailableError() from error
-        except AccountNotFoundError as error:
-            raise UnauthorizedError("Account no longer exists.") from error
-        except services.errors.app_model_config.AppModelConfigBrokenError as error:
-            raise AppUnavailableError() from error
-        except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description) from ex
-        except QuotaExceededError as caught_error:
-            raise ProviderQuotaExceededError() from caught_error
-        except ModelCurrentlyNotSupportError as caught_error:
-            raise ProviderModelCurrentlyNotSupportError() from caught_error
-        except InvokeError as e:
-            raise CompletionRequestError(e.description) from e
-        except (AppInvokeQuotaExceededError, InvokeRateLimitError) as ex:
-            raise InvokeRateLimitHttpError(ex.description) from ex
-        except ValueError as e:
-            raise e
-        except Exception as caught_error:
-            logger.exception("internal server error.")
-            raise InternalServerError() from caught_error
 
 
 @console_ns.route("/trial-apps/<uuid:app_id>/workflows/tasks/<string:task_id>/stop")
@@ -656,7 +673,7 @@ class TrialChatApi(Resource):
         if args.get("parent_message_id"):
             args["parent_message_id"] = uuid_value(args["parent_message_id"])
 
-        try:
+        with _trial_generation_errors():
             response = application_services().trial_apps.generation.generate_chat(
                 trial_app=trial_app,
                 account_id=request_context.account_id,
@@ -664,36 +681,6 @@ class TrialChatApi(Resource):
             )
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
-        except TrialAppNotChatError as error:
-            raise NotChatAppError() from error
-        except AppDefinitionUnavailableError as error:
-            raise AppUnavailableError() from error
-        except AccountNotFoundError as error:
-            raise UnauthorizedError("Account no longer exists.") from error
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
-            raise NotFoundError("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
-            raise ConversationCompletedError() from caught_error
-        except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
-            logger.exception("App model config broken.")
-            raise AppUnavailableError() from caught_error
-        except AgentAppGeneratorError:
-            raise AppUnavailableError() from None
-        except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description) from ex
-        except QuotaExceededError as caught_error:
-            raise ProviderQuotaExceededError() from caught_error
-        except ModelCurrentlyNotSupportError as caught_error:
-            raise ProviderModelCurrentlyNotSupportError() from caught_error
-        except InvokeError as e:
-            raise CompletionRequestError(e.description) from e
-        except (AppInvokeQuotaExceededError, InvokeRateLimitError) as ex:
-            raise InvokeRateLimitHttpError(ex.description) from ex
-        except ValueError as e:
-            raise e
-        except Exception as caught_error:
-            logger.exception("internal server error.")
-            raise InternalServerError() from caught_error
 
 
 @console_ns.route(
@@ -938,7 +925,7 @@ class TrialCompletionApi(Resource):
     @get_trial_app
     @model_validate(CompletionRequest)
     def post(self, req_data: CompletionRequest, request_context: RequestContext, trial_app: TrialAppRef) -> Response:
-        try:
+        with _trial_generation_errors():
             response = application_services().trial_apps.generation.generate_completion(
                 trial_app=trial_app,
                 account_id=request_context.account_id,
@@ -946,34 +933,6 @@ class TrialCompletionApi(Resource):
             )
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
-        except TrialAppNotCompletionError as error:
-            raise NotCompletionAppError() from error
-        except AppDefinitionUnavailableError as error:
-            raise AppUnavailableError() from error
-        except AccountNotFoundError as error:
-            raise UnauthorizedError("Account no longer exists.") from error
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
-            raise NotFoundError("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
-            raise ConversationCompletedError() from caught_error
-        except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
-            logger.exception("App model config broken.")
-            raise AppUnavailableError() from caught_error
-        except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description) from ex
-        except QuotaExceededError as caught_error:
-            raise ProviderQuotaExceededError() from caught_error
-        except ModelCurrentlyNotSupportError as caught_error:
-            raise ProviderModelCurrentlyNotSupportError() from caught_error
-        except InvokeError as e:
-            raise CompletionRequestError(e.description) from e
-        except (AppInvokeQuotaExceededError, InvokeRateLimitError) as ex:
-            raise InvokeRateLimitHttpError(ex.description) from ex
-        except ValueError as e:
-            raise e
-        except Exception as caught_error:
-            logger.exception("internal server error.")
-            raise InternalServerError() from caught_error
 
 
 @console_ns.route("/trial-apps/<uuid:app_id>/site")

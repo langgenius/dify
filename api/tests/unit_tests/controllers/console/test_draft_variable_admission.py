@@ -519,6 +519,40 @@ def test_environment_variables_come_from_the_draft_definition(harness: _Harness,
     assert (item["edited"], item["visible"], item["editable"]) == (False, True, True)
 
 
+@_each_owner
+def test_secret_environment_variables_are_masked_on_read(harness: _Harness, owner: _Owner) -> None:
+    from core.helper import encrypter
+
+    owner_id = harness.create_owner(owner)
+    workflow_row = make_workflow(
+        tenant_id=harness.tenant_id,
+        app_id=owner_id,
+        kind=owner.workflow_kind,
+        created_by=harness.account_id,
+    )
+    workflow_row.set_environment_variables(
+        [
+            variable_factory.build_environment_variable_from_mapping(
+                {"id": str(uuid4()), "name": "api_key", "value_type": "secret", "value": "plain-secret"}
+            ),
+            variable_factory.build_environment_variable_from_mapping(
+                {"id": str(uuid4()), "name": "region", "value_type": "string", "value": "eu"}
+            ),
+        ],
+        encrypt_secret=lambda token: f"ciphertext:{token}",
+    )
+    with harness.session_factory.begin() as session:
+        session.add(workflow_row)
+
+    response = harness.request("GET", owner, owner_id, "environment-variables")
+    assert response.status_code == HTTPStatus.OK
+    items = response.get_json()["items"]
+    assert [(item["name"], item["value_type"], item["value"]) for item in items] == [
+        ("api_key", "secret", encrypter.full_mask_token()),
+        ("region", "string", "eu"),
+    ]
+
+
 @pytest.mark.parametrize("owner", [_APP, _PIPELINE], ids=lambda owner: owner.name)
 def test_system_variables_are_listed_with_values(harness: _Harness, owner: _Owner) -> None:
     owner_id = harness.create_owner(owner)

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from graphon.enums import WorkflowExecutionStatus
 from models.account import Account, Tenant, TenantAccountJoin
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom, WorkflowTriggerStatus
+from models.enums import AppStatus, CreatorUserRole, WorkflowRunTriggeredFrom, WorkflowTriggerStatus
 from models.model import App, EndUser
 from models.trigger import WorkflowTriggerLog
 from models.workflow import (
@@ -510,11 +510,14 @@ class SQLAlchemyWorkflowTriggerExecutionRepository:
         """Load the legacy generator's scalar ORM fields, then detach before runtime I/O.
 
         Recheck the app, workflow and actor against the persisted trigger scope
-        at execution time, including the current workspace membership of accounts.
+        at execution time, including App availability and the current workspace membership of accounts.
+        A disabled target fails like a missing App, before the worker records recency or calls a generator.
         """
         log = execution.log
         with self._session_factory() as session:
-            app = session.scalar(select(App).where(App.id == log.app_id, App.tenant_id == log.tenant_id))
+            app = session.scalar(
+                select(App).where(App.id == log.app_id, App.tenant_id == log.tenant_id, App.status == AppStatus.NORMAL)
+            )
             if app is None:
                 raise WorkflowNotFoundError(f"App not found: {log.app_id}")
             workflow = session.scalar(

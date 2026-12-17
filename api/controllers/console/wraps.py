@@ -25,7 +25,9 @@ from libs.login import current_account_with_tenant
 from models import Account
 from models.account import AccountStatus
 from models.model import DifySetup
+from services.app_quota_service import AppQuotaService
 from services.entities.feature_entities import LicenseStatus
+from services.errors.base import NoPermissionError
 from services.errors.billing import BillingError
 from services.feature_service import FeatureService
 from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
@@ -289,15 +291,19 @@ def cloud_edition_billing_resource_check[**P, R](resource: str) -> Callable[[Cal
                     )
                 return view(*args, **kwargs)
 
+            if resource == "apps":
+                try:
+                    AppQuotaService.check_workspace_preflight_quota(tenant_id=current_tenant_id, added_slots=1)
+                except NoPermissionError as exc:
+                    abort(403, str(exc))
+                return view(*args, **kwargs)
+
             features = FeatureService.get_features(current_tenant_id, exclude_vector_space=True)
             members = features.members
-            apps = features.apps
             documents_upload_quota = features.documents_upload_quota
             annotation_quota_limit = features.annotation_quota_limit
             if resource == "members" and 0 < members.limit <= members.size:
                 abort(403, "The number of members has reached the limit of your subscription.")
-            elif resource == "apps" and 0 < apps.limit <= apps.size:
-                abort(403, "The number of apps has reached the limit of your subscription.")
             elif resource == "documents" and 0 < documents_upload_quota.limit <= documents_upload_quota.size:
                 # Shared upload routes charge only uploads for knowledge ingestion.
                 if FileUploadSource.from_request() is not None:

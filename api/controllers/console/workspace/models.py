@@ -1,10 +1,14 @@
 import logging
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Any, cast
 
 from flask_restx import Api, Resource
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
+from werkzeug.exceptions import ServiceUnavailable
 
+from controllers.common.errors import PaidPlanRequiredError
 from controllers.common.fields import SimpleResultResponse, ValidationResultResponse
 from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import (
@@ -31,6 +35,7 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.model_entities import ModelType, ParameterRule
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
+from libs.external_api import error_responses
 from libs.helper import uuid_value
 from libs.login import login_required
 from models import Account
@@ -39,10 +44,25 @@ from services.entities.model_provider_entities import (
     ModelWithProviderEntityResponse,
     ProviderWithModelsResponse,
 )
+from services.errors.model_load_balancing import (
+    ModelLoadBalancingEntitlementUnavailableError,
+    ModelLoadBalancingPlanRequiredError,
+)
 from services.model_load_balancing_service import ModelLoadBalancingService
 from services.model_provider.service import ModelProviderService
 
 logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def _model_load_balancing_errors() -> Generator[None]:
+    """Translate load-balancing plan entitlement failures into Console HTTP errors."""
+    try:
+        yield
+    except ModelLoadBalancingPlanRequiredError as exc:
+        raise PaidPlanRequiredError(str(exc)) from exc
+    except ModelLoadBalancingEntitlementUnavailableError as exc:
+        raise ServiceUnavailable(str(exc)) from exc
 
 
 class ParserGetDefault(BaseModel):
@@ -162,6 +182,7 @@ class ModelLoadBalancingConfigResponse(ResponseModel):
 
 class ModelLoadBalancingResponse(ResponseModel):
     enabled: bool
+    effective_enabled: bool
     configs: list[ModelLoadBalancingConfigResponse]
 
 
@@ -277,6 +298,7 @@ class ModelProviderModelApi(Resource):
 
     @console_ns.expect(console_ns.models[ParserPostModels.__name__])
     @console_ns.response(200, "Model updated successfully", console_ns.models[SimpleResultResponse.__name__])
+    @error_responses(PaidPlanRequiredError)
     @setup_required
     @login_required
     @is_admin_or_owner_required
@@ -287,10 +309,21 @@ class ModelProviderModelApi(Resource):
     @with_session
     def post(self, session: Session, req_data: ParserPostModels, tenant_id: str, provider: str):
         # To save the model's load balance configs
+        if req_data.config_from == "custom-model" and not req_data.credential_id:
+            raise ValueError("credential_id is required when configuring a custom-model")
+
+        load_balancing = req_data.load_balancing
+        has_lb_configs = load_balancing is not None and load_balancing.configs is not None
+        has_lb_enabled = load_balancing is not None and load_balancing.enabled is not None
+        modifies_load_balancing = has_lb_configs or has_lb_enabled
+
+        model_load_balancing_service = self._model_load_balancing_service or ModelLoadBalancingService()
+        if modifies_load_balancing:
+            with _model_load_balancing_errors():
+                model_load_balancing_service.ensure_load_balancing_modifiable(tenant_id)
 
         if req_data.config_from == "custom-model":
-            if not req_data.credential_id:
-                raise ValueError("credential_id is required when configuring a custom-model")
+            assert req_data.credential_id is not None
             service = self._model_provider_service or ModelProviderService()
             service.switch_active_custom_model_credential(
                 tenant_id=tenant_id,
@@ -300,28 +333,56 @@ class ModelProviderModelApi(Resource):
                 credential_id=req_data.credential_id,
             )
 
-        model_load_balancing_service = self._model_load_balancing_service or ModelLoadBalancingService()
+        if modifies_load_balancing:
+            assert load_balancing is not None
+            with _model_load_balancing_errors():
+                if has_lb_configs:
+                    assert load_balancing.configs is not None
+                    # save load balancing configs
+                    model_load_balancing_service.update_load_balancing_configs(
+                        tenant_id=tenant_id,
+                        provider=provider,
+                        model=req_data.model,
+                        model_type=req_data.model_type,
+                        configs=load_balancing.configs,
+                        config_from=req_data.config_from or "",
+                        session=session,
+                        check_entitlement=False,
+                    )
 
-        if req_data.load_balancing and req_data.load_balancing.configs:
-            # save load balancing configs
-            model_load_balancing_service.update_load_balancing_configs(
-                tenant_id=tenant_id,
-                provider=provider,
-                model=req_data.model,
-                model_type=req_data.model_type,
-                configs=req_data.load_balancing.configs,
-                config_from=req_data.config_from or "",
-                session=session,
-            )
-
-            if req_data.load_balancing.enabled:
-                model_load_balancing_service.enable_model_load_balancing(
-                    tenant_id=tenant_id, provider=provider, model=req_data.model, model_type=req_data.model_type
-                )
-            else:
-                model_load_balancing_service.disable_model_load_balancing(
-                    tenant_id=tenant_id, provider=provider, model=req_data.model, model_type=req_data.model_type
-                )
+                    if load_balancing.enabled:
+                        model_load_balancing_service.enable_model_load_balancing(
+                            tenant_id=tenant_id,
+                            provider=provider,
+                            model=req_data.model,
+                            model_type=req_data.model_type,
+                            check_entitlement=False,
+                        )
+                    else:
+                        model_load_balancing_service.disable_model_load_balancing(
+                            tenant_id=tenant_id,
+                            provider=provider,
+                            model=req_data.model,
+                            model_type=req_data.model_type,
+                            check_entitlement=False,
+                        )
+                elif has_lb_enabled:
+                    if load_balancing.enabled:
+                        model_load_balancing_service.enable_model_load_balancing(
+                            tenant_id=tenant_id,
+                            provider=provider,
+                            model=req_data.model,
+                            model_type=req_data.model_type,
+                            check_entitlement=False,
+                        )
+                    else:
+                        model_load_balancing_service.disable_model_load_balancing(
+                            tenant_id=tenant_id,
+                            provider=provider,
+                            model=req_data.model,
+                            model_type=req_data.model_type,
+                            check_entitlement=False,
+                        )
 
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
 
@@ -382,7 +443,7 @@ class ModelProviderModelCredentialApi(Resource):
         )
 
         model_load_balancing_service = self._model_load_balancing_service or ModelLoadBalancingService()
-        is_load_balancing_enabled, load_balancing_configs = model_load_balancing_service.get_load_balancing_configs(
+        load_balancing_state = model_load_balancing_service.get_load_balancing_settings(
             tenant_id=tenant_id,
             provider=provider,
             model=req_data.model,
@@ -419,7 +480,11 @@ class ModelProviderModelCredentialApi(Resource):
             current_credential_id=current_credential.get("current_credential_id") if current_credential else None,
             current_credential_name=current_credential.get("current_credential_name") if current_credential else None,
             load_balancing=ModelLoadBalancingResponse.model_validate(
-                {"enabled": is_load_balancing_enabled, "configs": load_balancing_configs}
+                {
+                    "enabled": load_balancing_state.enabled,
+                    "effective_enabled": load_balancing_state.effective_enabled,
+                    "configs": load_balancing_state.configs,
+                }
             ),
             available_credentials=available_credentials,
         ).model_dump(mode="json")

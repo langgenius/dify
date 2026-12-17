@@ -42,6 +42,7 @@ from services.annotation_query import (
     AnnotationRecord,
     AnnotationSettingRecord,
 )
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.errors.message import MessageNotExistsError
 
 CREATED_AT = datetime(2026, 10, 1, 12)
@@ -311,7 +312,12 @@ def test_all_queries_validate_app_tenant_and_status(
     else:
         sqlite_session.execute(text("UPDATE apps SET status = 'disabled' WHERE id = :id"), {"id": app_id})
     sqlite_session.commit()
-    with pytest.raises(AnnotationAppNotFoundError):
+    expected = (
+        ConsoleResourceQuotaDisabledError
+        if visibility == "disabled" and operation == "count"
+        else AnnotationAppNotFoundError
+    )
+    with pytest.raises(expected):
         _query(repository, operation, tenant_id=tenant_id, app_id=app_id, annotation_id=annotation.id)
 
 

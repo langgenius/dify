@@ -62,6 +62,7 @@ from services.agent.roster_package_entities import (
 )
 from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.app_dsl_service import AppDslService
+from services.app_quota_service import AppQuotaService
 from services.app_service import AppService
 from services.entities.app_entities import AppEvent
 from services.entities.dsl_entities import make_app_dsl
@@ -104,6 +105,9 @@ def _make_importer(
     """Compose the importer with a real SQLite store and test-owned storage."""
     return RosterAgentPackageImporter(
         store=build_agent_app_repository(database_client=factory),
+        check_quota=lambda tenant_id: AppQuotaService.check_preflight_quota(
+            tenant_id=tenant_id, added_slots=1, session_factory=factory
+        ),
         resources=AgentPackageResourceImporter(
             store=SQLAlchemyAgentPackageResourceRepository(factory, storage_type=StorageType.LOCAL),
             storage_backend=storage_backend,
@@ -1182,3 +1186,113 @@ def test_import_restores_app_and_agent_image_icons(
         assert (site.icon == imported_app.icon) is shared_icon
         assert site.copyright is None
         assert site.input_placeholder is None
+
+
+def test_import_rejects_when_cloud_quota_exhausted_before_uploading_resources(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    config_overrides: Callable[..., None],
+) -> None:
+    from services.entities.feature_entities import FeatureModel, LimitationModel
+    from services.errors.base import NoPermissionError
+
+    config_overrides(DEPLOYMENT_EDITION="CLOUD")
+    tenant_id = str(uuid4())
+    with sqlite_session_factory.begin() as session:
+        tenant = Tenant(name="Quota Workspace")
+        tenant.id = tenant_id
+        existing_app = App(
+            tenant_id=tenant_id,
+            name="Existing Workflow",
+            mode=AppMode.WORKFLOW,
+            enable_site=True,
+            enable_api=True,
+        )
+        existing_app.id = str(uuid4())
+        session.add_all([tenant, existing_app])
+
+    # Billing reports stale-low size=0, but the existing Workflow App already occupies the only slot.
+    monkeypatch.setattr(
+        FeatureService,
+        "get_features",
+        lambda *_args, **_kwargs: FeatureModel(apps=LimitationModel(size=0, limit=1)),
+    )
+    storage = _MemoryStorage()
+    importer = _make_importer(sqlite_session_factory, storage_backend=storage)
+
+    with pytest.raises(NoPermissionError, match="limit"):
+        importer.import_package(
+            source=io.BytesIO(_package()),
+            tenant_id=tenant_id,
+            account_id=_ACCOUNT_ID,
+            interface_language=_INTERFACE_LANGUAGE,
+        )
+
+    assert storage.save_count == 0
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(func.count(Agent.id)).where(Agent.tenant_id == tenant_id)) == 0
+        assert session.scalar(select(func.count(App.id)).where(App.tenant_id == tenant_id)) == 1
+
+
+def test_import_propagates_quota_check_error_without_wrapping(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> None:
+    from services.errors.app import AppQuotaCheckError
+
+    config_overrides(DEPLOYMENT_EDITION="CLOUD")
+
+    def _boom(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("billing unavailable")
+
+    monkeypatch.setattr(FeatureService, "get_features", _boom)
+    storage = _MemoryStorage()
+    importer = _make_importer(sqlite_session_factory, storage_backend=storage)
+
+    with pytest.raises(AppQuotaCheckError, match="Unable to check the app quota"):
+        importer.import_package(
+            source=io.BytesIO(_package()),
+            tenant_id=str(uuid4()),
+            account_id=_ACCOUNT_ID,
+            interface_language=_INTERFACE_LANGUAGE,
+        )
+
+    assert storage.save_count == 0
+
+
+def test_import_within_quota_consumes_single_shared_slot(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    config_overrides: Callable[..., None],
+) -> None:
+    from repositories.app_quota_repository import count_app_quota_resources
+    from services.entities.feature_entities import FeatureModel, LimitationModel
+
+    config_overrides(DEPLOYMENT_EDITION="CLOUD")
+    tenant_id = str(uuid4())
+    with sqlite_session_factory.begin() as session:
+        tenant = Tenant(name="Quota Workspace")
+        tenant.id = tenant_id
+        session.add(tenant)
+
+    monkeypatch.setattr(
+        FeatureService,
+        "get_features",
+        lambda *_args, **_kwargs: FeatureModel(apps=LimitationModel(size=0, limit=1)),
+    )
+    monkeypatch.setattr(FeatureService, "can_import_premium_site_settings", lambda _tenant_id: False)
+    storage = _MemoryStorage()
+    importer = _make_importer(sqlite_session_factory, storage_backend=storage)
+
+    result = importer.import_package(
+        source=io.BytesIO(_package()),
+        tenant_id=tenant_id,
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
+    )
+
+    with sqlite_session_factory() as session:
+        assert session.get(App, result.app_id) is not None
+        assert session.get(Agent, result.agent_id) is not None
+        assert count_app_quota_resources(session, tenant_id=tenant_id) == 1

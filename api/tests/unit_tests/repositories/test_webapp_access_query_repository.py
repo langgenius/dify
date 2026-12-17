@@ -23,7 +23,7 @@ from models.model import CustomizeTokenStrategy as _public_app_availability_Cust
 from models.workflow import Workflow, WorkflowType
 from repositories.web_passport_repository import WebPassportRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
-from services.webapp_access_query_service import WebAppAccessUnavailableError
+from services.webapp_access_query_service import WebAppAccessUnavailableError, WebAppQuotaDisabledError
 
 """Exercise the shared public publication gate using real persisted owner chains."""
 
@@ -197,6 +197,28 @@ def test_agent_publication_uses_owned_visible_snapshot_not_dirty_draft_flag(
         agent.backing_app_id = app.id
     sqlite_session.commit()
     _assert_readers(sqlite_session_factory, app, state == "dirty-draft")
+
+
+@pytest.mark.parametrize("published", [True, False])
+def test_disabled_roster_agent_requires_an_otherwise_public_site(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], published: bool
+) -> None:
+    app = _app(sqlite_session, AppMode.AGENT)
+    agent, _ = _agent(sqlite_session, app, published=published)
+    agent.status = AgentStatus.DISABLED
+    sqlite_session.commit()
+    if not published:
+        _assert_readers(sqlite_session_factory, app, False)
+        return
+    access = WebAppAccessQueryRepository(session_factory=sqlite_session_factory)
+    with pytest.raises(WebAppQuotaDisabledError):
+        access.find_app_id_by_code("public-code")
+    with pytest.raises(WebAppQuotaDisabledError):
+        access.is_app_available(app.id)
+    with pytest.raises(WebAppQuotaDisabledError):
+        WebPassportRepository(
+            session_factory=sqlite_session_factory, generate_session_id=lambda: "unused"
+        ).get_active_web_app("public-code")
 
 
 def test_public_predicate_does_not_change_management_visibility(sqlite_session: Session) -> None:
@@ -460,7 +482,7 @@ def test_find_app_id_by_code_maps_database_failures_to_unavailable(
     repository = WebAppAccessQueryRepository(session_factory=sqlite_session_factory)
 
     with (
-        patch.object(Session, "scalar", side_effect=database_error),
+        patch.object(Session, "execute", side_effect=database_error),
         pytest.raises(WebAppAccessUnavailableError) as raised,
     ):
         repository.find_app_id_by_code("site-code")
@@ -472,7 +494,7 @@ def test_find_app_id_by_code_does_not_hide_unknown_errors(sqlite_session_factory
     failure = TypeError("repository bug")
     repository = WebAppAccessQueryRepository(session_factory=sqlite_session_factory)
 
-    with patch.object(Session, "scalar", side_effect=failure), pytest.raises(TypeError) as raised:
+    with patch.object(Session, "execute", side_effect=failure), pytest.raises(TypeError) as raised:
         repository.find_app_id_by_code("site-code")
 
     assert raised.value is failure

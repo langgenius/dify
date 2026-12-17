@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import TypedDict
 
+from enums import AgentStatus, AppStatus
 from services.entities.app_entities import AgentAppPublicationCounts, AppRecord
 
 
@@ -15,6 +16,7 @@ class AgentReferencingWorkflow(TypedDict):
     app_icon: str | None
     app_icon_background: str | None
     app_mode: str
+    app_status: AppStatus
     app_updated_at: int | None
     workflow_id: str
     workflow_version: str
@@ -35,10 +37,11 @@ class AgentAppNameConflictError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class AgentAppListItem:
-    """A detached App projection and its active roster Agent, if still present."""
+    """A detached App projection. Agent identity and status are both absent for unresolved bindings."""
 
     app: AppRecord
     agent_id: str | None
+    agent_status: AgentStatus | None
     backing_app_id: str | None
     role: str | None
     debug_conversation_id: str | None
