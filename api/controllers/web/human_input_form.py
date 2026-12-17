@@ -20,13 +20,13 @@ from controllers.web import web_ns
 from controllers.web.error import WebFormRateLimitExceededError
 from controllers.web.site import WebAppSiteResponse
 from core.db.session_factory import session_factory
-from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
+from enums.human_input import RecipientType
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import RateLimiter, dump_response, extract_remote_ip, to_timestamp
 from models.account import Tenant, TenantStatus
-from models.human_input import RecipientType
+from models.human_input_entities import FormInputConfig, UserActionConfig
 from models.model import App, AppMode, Site
 from services.feature_service import FeatureService
 from services.human_input_service import (

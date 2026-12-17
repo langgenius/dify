@@ -25,20 +25,25 @@ from controllers.console.human_input_form import (
 from core.app.entities.task_entities import WorkflowFinishStreamResponse
 from core.rbac import RBACPermission, RBACResourceScope
 from core.repositories.human_input_repository import HumanInputFormRecord
-from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.human_input_policy import HumanInputSurface
-from core.workflow.nodes.human_input.entities import (
+from enums.creator import CreatorUserRole
+from enums.human_input import (
+    DeliveryMethodType,
+    HumanInputFormKind,
+    HumanInputFormStatus,
+    RecipientType,
+    ValueSourceType,
+)
+from graphon.enums import WorkflowExecutionStatus, WorkflowType
+from models import Account
+from models.enums import WorkflowRunTriggeredFrom
+from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient
+from models.human_input_entities import (
     FormDefinition,
     SelectInputConfig,
     StringListSource,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
-from enums.creator import CreatorUserRole
-from graphon.enums import WorkflowExecutionStatus, WorkflowType
-from models import Account
-from models.enums import WorkflowRunTriggeredFrom
-from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.workflow import WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType

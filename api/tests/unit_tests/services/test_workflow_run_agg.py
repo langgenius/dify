@@ -26,7 +26,6 @@ from core.app.layers.trigger_post_layer import TriggerPostLayer
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
-from core.workflow.nodes.human_input.entities import HumanInputNodeData, ParagraphInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_storage import storage
@@ -49,6 +48,7 @@ from models.agent import AgentWorkspace, AgentWorkspaceBinding, WorkflowAgentBin
 from models.dataset import Document
 from models.enums import AppTriggerType, CreatorUserRole, WorkflowRunTriggeredFrom, WorkflowTriggerStatus
 from models.human_input import HumanInputForm
+from models.human_input_entities import HumanInputNodeData, ParagraphInputConfig, UserActionConfig
 from models.model import App, AppMode
 from models.tools import WorkflowToolProvider
 from models.trigger import WorkflowTriggerLog
@@ -574,7 +574,7 @@ class TestWorkflowRunAggCases:
         from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner
         from core.app.entities.queue_entities import QueueHumanInputFormFilledEvent
         from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
-        from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+        from enums.human_input import HumanInputFormStatus
         from graphon.engine_events import NodeRunStartedEvent
         from tests.unit_tests.core.app.apps.test_workflow_app_runner import (
             _make_paused_workflow,
@@ -898,8 +898,8 @@ class TestWorkflowRunAggCases:
         from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
         from core.app.entities.task_entities import WorkflowPauseStreamResponse
         from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
-        from core.workflow.nodes.human_input.enums import HumanInputFormStatus
         from core.workflow.system_variables import build_system_variables
+        from enums.human_input import HumanInputFormStatus
         from graphon.entities import WorkflowStartReason
         from models.human_input import HumanInputForm
 
@@ -1032,7 +1032,7 @@ class TestWorkflowRunAggCases:
         from sqlalchemy.orm import sessionmaker
 
         from core.app.entities.queue_entities import QueueStopEvent
-        from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+        from enums.human_input import HumanInputFormStatus
         from graphon.enums import WorkflowExecutionStatus
         from models.human_input import HumanInputForm
         from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository

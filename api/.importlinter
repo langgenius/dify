@@ -2,6 +2,8 @@
 root_packages =
     adapters
     core
+    enums
+    errors
     constants
     context
     configs
@@ -192,7 +194,7 @@ ignore_imports =
     core.app.task_pipeline.message_cycle_manager -> services.annotation_service
     core.helper.credential_utils -> services.enterprise.plugin_manager_service
     core.helper.credential_utils -> services.system_feature_service
-    core.mcp.auth_client -> services
+    core.mcp.auth_client -> services.tools.mcp_tools_manage_service
     core.provider_manager -> services.credit_pool_service
     core.provider_manager -> services.feature_service
     core.rag.index_processor.index_processor -> services.vector_space_admission_service
@@ -202,8 +204,9 @@ ignore_imports =
     core.rag.index_processor.processor.qa_index_processor -> services.knowledge.summaries.adapters
     core.repositories.sqlalchemy_workflow_node_execution_repository -> services.file_service
     core.repositories.sqlalchemy_workflow_node_execution_repository -> services.variable_truncator
-    core.tools.tool_manager -> services
-    core.workflow.node_runtime -> services
+    core.tools.tool_manager -> services.tools.mcp_tools_manage_service
+    core.tools.tool_manager -> services.tools.tools_transform_service
+    core.workflow.node_runtime -> services.tools.builtin_tools_manage_service
     # Personal credential resolution is wired through the application composition root.
     core.workflow.node_runtime -> extensions.application_services.end_user_connections
     # Initial selections share the new Conversation transaction through the composition root.
@@ -215,10 +218,10 @@ ignore_imports =
     # The KnowledgeFS retrieval node is owned by services.knowledge_fs and only wired in here.
     core.workflow.node_factory -> services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter
     core.workflow.node_factory -> services.knowledge_fs.knowledge_retrieval_v2.entities
-    core.workflow.nodes.agent.message_transformer -> services
+    core.workflow.nodes.agent.message_transformer -> services.tools.builtin_tools_manage_service
     core.workflow.nodes.agent_v2.agent_node -> services.agent.knowledge_citations
     core.workflow.nodes.agent_v2.agent_node -> services.agent.prompt_mentions
-    core.workflow.nodes.agent_v2.dify_tools_builder -> services
+    core.workflow.nodes.agent_v2.dify_tools_builder -> services.tools.mcp_tools_manage_service
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.prompt_mentions
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.knowledge_runtime_config
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.skill_management_service
@@ -1993,6 +1996,25 @@ forbidden_modules =
     models
     repositories
     services.account.adapters
+    sqlalchemy
+    werkzeug
+
+[importlinter:contract:human-input-contract-boundary]
+name = Shared Human Input contracts are independent of application and persistence layers
+type = forbidden
+source_modules =
+    models.human_input_entities
+    models.human_input_delivery
+    models.human_input_contracts
+    models._human_input_exc
+    enums.human_input
+forbidden_modules =
+    core
+    services
+    repositories
+    controllers
+    extensions
+    flask
     sqlalchemy
     werkzeug
 
