@@ -4,9 +4,8 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { ChunkingMode } from '@/models/datasets'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { IndexingType } from '../../../create/step-two'
 import NewSegmentModal from '../new-segment'
 
 vi.mock('@/next/navigation', () => ({
@@ -32,7 +31,7 @@ vi.mock('@/context/dataset-detail', () => ({
 // Mock segment list context
 let mockFullScreen = false
 const mockToggleFullScreen = vi.fn()
-vi.mock('../completed', () => ({
+vi.mock('../completed/segment-list-context', () => ({
   useSegmentListContext: (
     selector: (state: { fullScreen: boolean; toggleFullScreen: () => void }) => unknown,
   ) => {

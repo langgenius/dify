@@ -16,6 +16,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { useState, useSyncExternalStore } from 'react'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { webAppQuery } from '@/service/webapp'
 import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
 import { useWebAppEntry } from '../webapp-entry'
@@ -362,11 +363,14 @@ function ConnectionSession({
           if (list.isFetchNextPageError) void list.fetchNextPage()
           else void list.refetch()
           void configuration.refetch()
-          for (const connectionId of confirmedIds)
-            void queryClient.invalidateQueries({
-              queryKey: connectionDetailQueryKey(address, authSession, connectionId),
-              exact: true,
-            })
+          if (confirmedIds.length > 0)
+            void invalidateQueryKeys(
+              queryClient,
+              confirmedIds.map((connectionId) =>
+                connectionDetailQueryKey(address, authSession, connectionId),
+              ),
+              { exact: true },
+            )
         },
       }}
     >

@@ -7,30 +7,25 @@ import type {
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ProviderConfigError } from './provider-panel'
 import type { ConfigurableTracingProvider } from './providers'
-import type { TracingResource } from './resource'
-import { cn } from '@langgenius/dify-ui/cn'
+import type { NativeTracingResource } from './resource'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { Field, FieldDescription } from '@langgenius/dify-ui/field'
-import { PopoverDescription, PopoverTitle } from '@langgenius/dify-ui/popover'
+import { PopoverDescription } from '@langgenius/dify-ui/popover'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { Switch } from '@langgenius/dify-ui/switch'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useIsMutating, useSuspenseQuery } from '@tanstack/react-query'
-import { useId, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
+import { TracingConfigPanel, TracingProviderGroups } from './config-panel'
 import { ProviderConfigModal } from './provider-config-modal'
 import { ProviderPanel } from './provider-panel'
 import { configurableProviders, hasProviderForm } from './providers'
 import { usesAgentTracePipeline } from './resource'
 import { AppContentAuthorization, TracePolicy } from './trace-policy'
-import { TracingIcon } from './tracing-icon'
 
 type ConfigPopupProps = {
-  resource: TracingResource
+  resource: NativeTracingResource
   configErrors?: Partial<Record<ConfigurableTracingProvider, ProviderConfigError>>
   readOnly: boolean
   pending: boolean
@@ -53,7 +48,6 @@ export function ConfigPopup({
   const { t } = useTranslation(['app'])
   const dialogActionsRef = useRef<DialogActions>(null)
   const firstInputRef = useRef<HTMLInputElement>(null)
-  const titleId = useId()
   const enabled = policy?.enabled ?? false
   const chosenProvider = hasProviderForm(policy?.tracing_provider) ? policy.tracing_provider : null
   const cannotEnable = !readOnly && !enabled && (!chosenProvider || !configs[chosenProvider])
@@ -99,55 +93,15 @@ export function ConfigPopup({
     >
       {({ payload: provider }) => (
         <>
-          <div className="max-h-[min(32rem,calc(100dvh-8rem))] w-105 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg p-4 shadow-xl">
-            <Field>
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <TracingIcon
-                    size="md"
-                    className="shrink-0 bg-util-colors-blue-brand-blue-brand-500"
-                  />
-                  <PopoverTitle id={titleId} className="title-2xl-semi-bold text-text-primary">
-                    {t(($) => $['tracing.tracing'])}
-                  </PopoverTitle>
-                </div>
-                <div className="flex shrink-0 items-center gap-3">
-                  <span className="flex items-center gap-1">
-                    <span className="flex size-3 items-center justify-center">
-                      <StatusDot status={enabled ? 'success' : 'disabled'} />
-                    </span>
-                    <span
-                      className={cn(
-                        'system-xs-semibold-uppercase',
-                        enabled ? 'text-util-colors-green-green-600' : 'text-text-tertiary',
-                      )}
-                    >
-                      {t(($) => $[enabled ? 'tracing.enabled' : 'tracing.disabled'])}
-                    </span>
-                  </span>
-                  <Tooltip disabled={!switchDescription}>
-                    <TooltipTrigger
-                      render={
-                        <Switch
-                          size="lg"
-                          aria-labelledby={titleId}
-                          checked={enabled}
-                          readOnly={readOnly}
-                          disabled={cannotEnable}
-                          onCheckedChange={(enabled) => {
-                            void onPolicyChange({ enabled }).catch(() => {})
-                          }}
-                        />
-                      }
-                    />
-                    <TooltipContent>{switchDescription}</TooltipContent>
-                  </Tooltip>
-                </div>
-              </div>
-              {switchDescription && (
-                <FieldDescription className="sr-only">{switchDescription}</FieldDescription>
-              )}
-            </Field>
+          <TracingConfigPanel
+            enabled={enabled}
+            readOnly={readOnly}
+            disabled={cannotEnable}
+            switchDescription={switchDescription}
+            onEnabledChange={(enabled) => {
+              void onPolicyChange({ enabled }).catch(() => {})
+            }}
+          >
             <PopoverDescription className="mt-2 system-xs-regular text-text-tertiary">
               {t(($) => $['tracing.tracingDescription'])}
             </PopoverDescription>
@@ -223,38 +177,24 @@ export function ConfigPopup({
                   if (provider) void chooseProvider(provider).catch(() => {})
                 }}
               >
-                {groups.flatMap((group, index) =>
-                  group.length > 0
-                    ? [
-                        <h4
-                          key={index === 0 ? 'configured' : 'available'}
-                          className="mt-3 system-xs-medium-uppercase text-text-tertiary"
-                        >
-                          {t(
-                            ($) =>
-                              $[
-                                `tracing.configProviderTitle.${index === 0 ? 'configured' : groups[0].length > 0 ? 'moreProviders' : 'notConfigured'}`
-                              ],
-                          )}
-                        </h4>,
-                        ...group.map((item) => (
-                          <ProviderPanel
-                            key={item}
-                            resource={resource}
-                            type={item}
-                            readOnly={readOnly}
-                            pending={pending}
-                            config={configs[item]}
-                            configError={configErrors?.[item]}
-                            isChosen={chosenProvider === item}
-                          />
-                        )),
-                      ]
-                    : [],
-                )}
+                <TracingProviderGroups
+                  configured={groups[0]}
+                  available={groups[1]}
+                  renderProvider={(item) => (
+                    <ProviderPanel
+                      resource={resource}
+                      type={item}
+                      readOnly={readOnly}
+                      pending={pending}
+                      config={configs[item]}
+                      configError={configErrors?.[item]}
+                      isChosen={chosenProvider === item}
+                    />
+                  )}
+                />
               </RadioGroup>
             )}
-          </div>
+          </TracingConfigPanel>
           {!readOnly && (
             <DialogContent initialFocus={firstInputRef} className="w-160">
               {provider && (

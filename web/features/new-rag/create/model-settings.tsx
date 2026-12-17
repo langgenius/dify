@@ -92,7 +92,7 @@ export function CreationModelField({
       {field.issue === 'load-error' && (
         <Button
           type="button"
-          size="small"
+          size="sm"
           className={cn('self-start', inline && 'col-start-2 justify-self-start')}
           loading={field.refreshing}
           disabled={disabled}

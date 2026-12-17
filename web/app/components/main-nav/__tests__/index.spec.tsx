@@ -64,7 +64,7 @@ vi.mock('@/features/agent-v2/feature-flag', () => ({
   isAgentV2Enabled: () => mockIsAgentV2Enabled(),
 }))
 
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: mockTrackEvent,
 }))
 
@@ -233,7 +233,7 @@ const renderMainNav = (
   queryClient.setQueryData(userProfileQueryOptions().queryKey, {
     profile: {
       ...mainNavUserProfile,
-      ...(currentConsoleState.userProfile ?? {}),
+      ...currentConsoleState.userProfile,
     },
     meta: {
       currentVersion: currentConsoleState.profileMeta.currentVersion,
@@ -359,9 +359,8 @@ describe('MainNav', () => {
     expect(homeLink).toHaveAttribute('href', '/')
     const studioLink = screen.getByRole('link', { name: /navigation.menus.apps/ })
     expect(studioLink).toHaveAttribute('href', '/apps')
-    const agentsLink = screen.getByRole('link', { name: /Agents/ })
+    const agentsLink = screen.getByRole('link', { name: /^Agents$/ })
     expect(agentsLink).toHaveAttribute('href', '/agents')
-    expect(screen.getByRole('link', { name: /Agents navigation.menus.status/ })).toBeInTheDocument()
     const skillsLink = screen.getByRole('link', { name: /navigation.mainNav.skills/ })
     expect(skillsLink).toHaveAttribute('href', '/skills')
     const knowledgeLink = screen.getByRole('link', { name: /navigation.menus.datasets/ })
@@ -585,14 +584,25 @@ describe('MainNav', () => {
     )
   })
 
-  it('keeps roster detail navigation hidden when Agent v2 is disabled', () => {
-    mockIsAgentV2Enabled.mockReturnValue(false)
-    mockPathname = '/agents/agent-1/configure'
+  it('keeps Agents active on external agent detail routes', () => {
+    mockPathname = '/external-agent/contract-review/overview'
 
     renderMainNav()
 
-    expect(screen.queryByRole('link', { name: /Agents/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Agents/ })).toHaveAttribute('aria-current', 'page')
   })
+
+  it.each(['/agents/agent-1/configure', '/external-agent/contract-review/overview'])(
+    'keeps roster detail navigation hidden on %s when Agent v2 is disabled',
+    (pathname) => {
+      mockIsAgentV2Enabled.mockReturnValue(false)
+      mockPathname = pathname
+
+      renderMainNav()
+
+      expect(screen.queryByRole('link', { name: /Agents/ })).not.toBeInTheDocument()
+    },
+  )
 
   it('keeps MainNav on primary navigation when it is mounted on a detail route', () => {
     mockPathname = '/app/app-1/overview'

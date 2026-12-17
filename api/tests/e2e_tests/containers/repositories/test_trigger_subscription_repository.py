@@ -6,9 +6,7 @@ from dataclasses import replace
 from threading import Barrier
 from uuid import uuid4
 
-from psycopg2.errors import UniqueViolation
 from sqlalchemy import event
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, UOWTransaction, sessionmaker
 
 from core.plugin.entities.plugin_daemon import CredentialType
@@ -19,6 +17,7 @@ from services.trigger.subscription_service import (
     TriggerSubscriptionNameConflictError,
     TriggerSubscriptionSnapshot,
 )
+from tests.helpers.db_containers import assert_unique_violation
 
 
 def test_concurrent_updates_preserve_one_complete_subscription_snapshot(db_session_with_containers: Session) -> None:
@@ -120,6 +119,4 @@ def test_concurrent_renames_translate_postgres_unique_violation(db_session_with_
             assert current == originals[index]
             assert "Shared name" in str(error)
             # Prove this exercised the database constraint, not the prequery rejection.
-            assert isinstance(error.__cause__, IntegrityError)
-            assert isinstance(error.__cause__.orig, UniqueViolation)
-            assert error.__cause__.orig.diag.constraint_name == "unique_trigger_provider"
+            assert_unique_violation(error.__cause__, constraint_name="unique_trigger_provider")

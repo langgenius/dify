@@ -84,60 +84,66 @@ describe('useLastRun', () => {
     mockFetchInspectVars.mockResolvedValue(undefined)
   })
 
-  it.each([undefined, '2'])(
-    'shows persisted variables after V2 form submission and preserves V1 last-run behavior (%s)',
-    async (version) => {
-      const queryClient = createTestQueryClient()
-      const lastRunKey = lastRunQueryKey(resource, 'human-input-node')
-      const otherLastRunKey = lastRunQueryKey(resource, 'other-node')
-      queryClient.setQueryData(lastRunKey, { id: 'run-1' })
-      queryClient.setQueryData(otherLastRunKey, { id: 'run-2' })
-      const { result, store } = renderWorkflowCanvasHook(
-        () =>
-          useLastRun({
-            id: 'human-input-node',
-            resource: {
-              kind: 'app',
-              collaborationEnabled: false,
-              appId: 'flow-id',
-              mode: 'workflow',
-            },
-
-            data: humanInputData(version),
-            defaultRunInputData: {},
-            isPaused: false,
-          }),
-        { queryClient, hooksStoreProps: { fetchInspectVars: mockFetchInspectVars } },
-      )
-      await act(async () => {
-        store.getState().setNodesWithInspectVars([
-          {
-            nodeId: 'human-input-node',
-            title: 'Human Input',
-            nodeType: BlockEnum.HumanInput,
-            nodePayload: { type: BlockEnum.HumanInput, title: 'Human Input', desc: '' },
-            vars: [],
-            isValueFetched: true,
+  async function submitHumanInputSingleRun(version?: '2') {
+    const queryClient = createTestQueryClient()
+    const lastRunKey = lastRunQueryKey(resource, 'human-input-node')
+    const otherLastRunKey = lastRunQueryKey(resource, 'other-node')
+    queryClient.setQueryData(lastRunKey, { id: 'run-1' })
+    queryClient.setQueryData(otherLastRunKey, { id: 'run-2' })
+    const { result, store } = renderWorkflowCanvasHook(
+      () =>
+        useLastRun({
+          id: 'human-input-node',
+          resource: {
+            kind: 'app',
+            collaborationEnabled: false,
+            appId: 'flow-id',
+            mode: 'workflow',
           },
-        ])
-        await result.current.handleAfterCustomSingleRun()
-      })
-      expect(mockHideSingleRun).toHaveBeenCalledOnce()
-      if (version === '2') {
-        expect(store.getState().showVariableInspectPanel).toBe(true)
-        expect(store.getState().currentFocusNodeId).toBeNull()
-        expect(mockFetchInspectVars).toHaveBeenCalledWith({})
-        expect(result.current.tabType).toBe(TabType.settings)
-        expect(queryClient.getQueryState(lastRunKey)?.isInvalidated).toBe(false)
-      } else {
-        expect(result.current.tabType).toBe(TabType.lastRun)
-        expect(store.getState().nodesWithInspectVars[0]?.isValueFetched).toBe(true)
-        expect(queryClient.getQueryState(lastRunKey)?.isInvalidated).toBe(true)
-        expect(queryClient.getQueryState(otherLastRunKey)?.isInvalidated).toBe(false)
-        expect(mockFetchInspectVars).not.toHaveBeenCalled()
-      }
-    },
-  )
+
+          data: humanInputData(version),
+          defaultRunInputData: {},
+          isPaused: false,
+        }),
+      { queryClient, hooksStoreProps: { fetchInspectVars: mockFetchInspectVars } },
+    )
+    await act(async () => {
+      store.getState().setNodesWithInspectVars([
+        {
+          nodeId: 'human-input-node',
+          title: 'Human Input',
+          nodeType: BlockEnum.HumanInput,
+          nodePayload: { type: BlockEnum.HumanInput, title: 'Human Input', desc: '' },
+          vars: [],
+          isValueFetched: true,
+        },
+      ])
+      await result.current.handleAfterCustomSingleRun()
+    })
+    expect(mockHideSingleRun).toHaveBeenCalledOnce()
+    return { queryClient, lastRunKey, otherLastRunKey, result, store }
+  }
+
+  it('preserves V1 last-run behavior after form submission', async () => {
+    const { queryClient, lastRunKey, otherLastRunKey, result, store } =
+      await submitHumanInputSingleRun(undefined)
+
+    expect(result.current.tabType).toBe(TabType.lastRun)
+    expect(store.getState().nodesWithInspectVars[0]?.isValueFetched).toBe(true)
+    expect(queryClient.getQueryState(lastRunKey)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(otherLastRunKey)?.isInvalidated).toBe(false)
+    expect(mockFetchInspectVars).not.toHaveBeenCalled()
+  })
+
+  it('shows persisted variables after V2 form submission', async () => {
+    const { queryClient, lastRunKey, result, store } = await submitHumanInputSingleRun('2')
+
+    expect(store.getState().showVariableInspectPanel).toBe(true)
+    expect(store.getState().currentFocusNodeId).toBeNull()
+    expect(mockFetchInspectVars).toHaveBeenCalledWith({})
+    expect(result.current.tabType).toBe(TabType.settings)
+    expect(queryClient.getQueryState(lastRunKey)?.isInvalidated).toBe(false)
+  })
 
   it('waits for the real variable list refresh before opening a first V2 result with no cached node', async () => {
     let resolveRefresh!: () => void

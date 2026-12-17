@@ -15,7 +15,9 @@ import {
   KnowledgeCardTitle,
 } from '@/app/components/base/knowledge-card'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import Link from '@/next/link'
+import { consoleQuery } from '@/service/console'
 import { KnowledgeSpaceIcon } from '../components/knowledge-space-icon'
 import { newKnowledgeOverviewPath } from '../routes'
 import { KnowledgeSpaceActions } from './knowledge-space-actions'
@@ -52,6 +54,17 @@ export function KnowledgeSpaceCard({
     ? knowledgeSpace.updated_at
     : formatTimeFromNow(updatedAt)
 
+  const intentHandlers = usePrefetchOnIntent({
+    enabled: Boolean(knowledgeSpace.control_space_id) && knowledgeSpace.state === 'active',
+    onPrefetch: (prefetch) => {
+      prefetch(
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.get.queryOptions({
+          input: { params: { control_space_id: knowledgeSpace.control_space_id } },
+        }),
+      )
+    },
+  })
+
   return (
     <KnowledgeCard ref={itemRef} highlighted={highlighted}>
       <KnowledgeCardLink
@@ -59,6 +72,7 @@ export function KnowledgeSpaceCard({
         aria-labelledby={nameId}
         aria-describedby={`${descriptionId} ${linkedAppsDescriptionId}`}
         className="touch-manipulation"
+        {...intentHandlers}
       >
         <KnowledgeCardHeader>
           <div title={iconName} className="relative shrink-0">

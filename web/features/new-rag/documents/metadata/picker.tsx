@@ -26,6 +26,10 @@ const metadataTypeIcon = {
   time: 'i-ri-time-line',
 } satisfies Record<DocumentMetadataType, string>
 
+function focusSearchInput(input: HTMLInputElement | null) {
+  input?.focus()
+}
+
 type DocumentMetadataPickerProps = {
   allowedExistingName?: string
   creating: boolean
@@ -67,7 +71,7 @@ export function DocumentMetadataPicker({
     >
       <PopoverTrigger
         render={
-          <Button variant="tertiary" size="small" className="w-full" disabled={disabled}>
+          <Button variant="tertiary" size="sm" className="w-full" disabled={disabled}>
             <span aria-hidden className="i-ri-add-line size-3.5" />
             <span className="truncate">
               {t(($) => $['metadata.addMetadata'], { ns: 'dataset' })}
@@ -104,8 +108,7 @@ export function DocumentMetadataPicker({
               <ComboboxInputGroup>
                 <span aria-hidden className="i-ri-search-line size-4 shrink-0 text-text-tertiary" />
                 <ComboboxInput
-                  // oxlint-disable-next-line jsx-a11y/no-autofocus -- Returning from the create view replaces the focused control in an open popover.
-                  autoFocus
+                  ref={focusSearchInput}
                   aria-label={t(($) => $['metadata.selectMetadata.search'], { ns: 'dataset' })}
                   placeholder={t(($) => $['metadata.selectMetadata.search'], { ns: 'dataset' })}
                 />
@@ -146,7 +149,7 @@ export function DocumentMetadataPicker({
                     t(($) => $.documentLoadErrorDescription, { ns: 'knowledgeCitation' }),
                   )}
                 </span>
-                <Button onClick={onRetry} size="small" variant="ghost">
+                <Button onClick={onRetry} size="sm" variant="ghost">
                   {tCommon(($) => $['operation.retry'])}
                 </Button>
               </div>

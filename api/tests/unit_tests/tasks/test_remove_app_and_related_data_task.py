@@ -9,7 +9,8 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event, func, select
+from sqlalchemy import event, func, select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 import tasks.remove_app_and_related_data_task as remove_app_task_module
@@ -819,16 +820,12 @@ class TestDeleteDraftVariableOffloadData:
             assert session.get(WorkflowDraftVariableFile, live_variable_file.id) is not None
             assert session.get(UploadFile, live_upload.id) is not None
 
-    def test_database_failure_propagates(self) -> None:
+    def test_database_failure_propagates(self, sqlite_session: Session) -> None:
         """A database failure remains visible so the Celery task can retry cleanup."""
-        database_error = RuntimeError("database unavailable")
-        mock_session_factory = MagicMock()
-        mock_session_factory.create_session.return_value.__enter__.return_value.execute.side_effect = database_error
+        sqlite_session.execute(text("DROP TABLE workflow_draft_variable_files"))
+        sqlite_session.commit()
 
-        with (
-            patch("tasks.remove_app_and_related_data_task.session_factory", mock_session_factory),
-            pytest.raises(RuntimeError, match="database unavailable"),
-        ):
+        with pytest.raises(OperationalError):
             _delete_draft_variable_offload_data(["file-1"])
 
     def test_storage_failure_preserves_owner_rows_and_missing_blob_retry_succeeds(
@@ -1037,86 +1034,71 @@ class TestDeleteDraftVariablesBatchTransactionScope:
 
 class TestDeleteWorkflowArchiveLogs:
     @pytest.mark.parametrize("sqlite_session", [(WorkflowArchiveLog,)], indirect=True)
-    @patch("tasks.remove_app_and_related_data_task._delete_records")
-    @patch("tasks.remove_app_and_related_data_task.db")
-    def test_delete_app_workflow_archive_logs_calls_delete_records(
-        self, mock_db: MagicMock, mock_delete_records: MagicMock, sqlite_session: Session
+    def test_delete_app_workflow_archive_logs_removes_only_matching_tenant_and_app(
+        self, sqlite_session: Session
     ) -> None:
         tenant_id = "tenant-1"
         app_id = "app-1"
 
+        def _make_archive_log(*, log_tenant_id: str, log_app_id: str) -> WorkflowArchiveLog:
+            return WorkflowArchiveLog(
+                tenant_id=log_tenant_id,
+                app_id=log_app_id,
+                workflow_id=str(uuid4()),
+                workflow_run_id=str(uuid4()),
+                created_by_role=CreatorUserRole.ACCOUNT,
+                created_by=str(uuid4()),
+                log_id=None,
+                log_created_at=None,
+                log_created_from=None,
+                run_version="1",
+                run_status=WorkflowExecutionStatus.SUCCEEDED,
+                run_triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                run_error=None,
+                run_elapsed_time=0,
+                run_total_tokens=0,
+                run_total_steps=1,
+                run_created_at=datetime.now(UTC),
+                run_finished_at=datetime.now(UTC),
+                run_exceptions_count=0,
+                trigger_metadata=None,
+            )
+
+        target_log = _make_archive_log(log_tenant_id=tenant_id, log_app_id=app_id)
+        other_tenant_log = _make_archive_log(log_tenant_id="tenant-2", log_app_id=app_id)
+        other_app_log = _make_archive_log(log_tenant_id=tenant_id, log_app_id="app-2")
+        sqlite_session.add_all([target_log, other_tenant_log, other_app_log])
+        sqlite_session.commit()
+
         _delete_app_workflow_archive_logs(tenant_id, app_id)
 
-        mock_delete_records.assert_called_once()
-        query_sql, params, delete_func, name = mock_delete_records.call_args[0]
-        assert "workflow_archive_logs" in query_sql
-        assert params == {"tenant_id": tenant_id, "app_id": app_id}
-        assert name == "workflow archive log"
-
-        archive_log = WorkflowArchiveLog(
-            tenant_id=str(uuid4()),
-            app_id=str(uuid4()),
-            workflow_id=str(uuid4()),
-            workflow_run_id=str(uuid4()),
-            created_by_role=CreatorUserRole.ACCOUNT,
-            created_by=str(uuid4()),
-            log_id=None,
-            log_created_at=None,
-            log_created_from=None,
-            run_version="1",
-            run_status=WorkflowExecutionStatus.SUCCEEDED,
-            run_triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-            run_error=None,
-            run_elapsed_time=0,
-            run_total_tokens=0,
-            run_total_steps=1,
-            run_created_at=datetime.now(UTC),
-            run_finished_at=datetime.now(UTC),
-            run_exceptions_count=0,
-            trigger_metadata=None,
-        )
-        sqlite_session.add(archive_log)
-        sqlite_session.commit()
-
-        delete_func(sqlite_session, archive_log.id)
-        sqlite_session.commit()
         sqlite_session.expunge_all()
-
-        assert sqlite_session.get(WorkflowArchiveLog, archive_log.id) is None
+        assert sqlite_session.get(WorkflowArchiveLog, target_log.id) is None
+        assert sqlite_session.get(WorkflowArchiveLog, other_tenant_log.id) is not None
+        assert sqlite_session.get(WorkflowArchiveLog, other_app_log.id) is not None
 
 
 class TestDeleteAppStars:
     @pytest.mark.parametrize("sqlite_session", [(AppStar,)], indirect=True)
-    @patch("tasks.remove_app_and_related_data_task._delete_records")
-    def test_delete_app_stars_calls_delete_records(
-        self, mock_delete_records: MagicMock, sqlite_session: Session
-    ) -> None:
+    def test_delete_app_stars_removes_only_matching_tenant_and_app(self, sqlite_session: Session) -> None:
         tenant_id = "tenant-1"
         app_id = "app-1"
 
+        target_star = AppStar(tenant_id=tenant_id, app_id=app_id, account_id=str(uuid4()))
+        other_tenant_star = AppStar(tenant_id="tenant-2", app_id=app_id, account_id=str(uuid4()))
+        other_app_star = AppStar(tenant_id=tenant_id, app_id="app-2", account_id=str(uuid4()))
+        sqlite_session.add_all([target_star, other_tenant_star, other_app_star])
+        sqlite_session.commit()
+
         _delete_app_stars(tenant_id, app_id)
 
-        mock_delete_records.assert_called_once()
-        query_sql, params, delete_func, name = mock_delete_records.call_args[0]
-        assert "app_stars" in query_sql
-        assert params == {"tenant_id": tenant_id, "app_id": app_id}
-        assert name == "app star"
-
-        app_star = AppStar(tenant_id=str(uuid4()), app_id=str(uuid4()), account_id=str(uuid4()))
-        sqlite_session.add(app_star)
-        sqlite_session.commit()
-
-        delete_func(sqlite_session, app_star.id)
-        sqlite_session.commit()
         sqlite_session.expunge_all()
+        assert sqlite_session.get(AppStar, target_star.id) is None
+        assert sqlite_session.get(AppStar, other_tenant_star.id) is not None
+        assert sqlite_session.get(AppStar, other_app_star.id) is not None
 
-        assert sqlite_session.get(AppStar, app_star.id) is None
 
-
-@patch("tasks.remove_app_and_related_data_task._delete_records")
-def test_personal_webapp_cleanup_keeps_other_tenants_and_apps(
-    mock_delete_records: MagicMock, sqlite_session: Session
-) -> None:
+def test_personal_webapp_cleanup_keeps_other_tenants_and_apps(sqlite_session: Session) -> None:
     tenant_id, app_id, account_id = str(uuid4()), str(uuid4()), str(uuid4())
     states = [
         AccountWebApp(tenant_id=tenant_id, app_id=app_id, account_id=account_id),
@@ -1126,12 +1108,9 @@ def test_personal_webapp_cleanup_keeps_other_tenants_and_apps(
     ]
     sqlite_session.add_all(states)
     sqlite_session.commit()
+
     _delete_account_webapps(tenant_id, app_id)
-    _, params, delete_state, _ = mock_delete_records.call_args[0]
-    assert params == {"tenant_id": tenant_id, "app_id": app_id}
-    for state in states:
-        delete_state(sqlite_session, state.id)
-    sqlite_session.commit()
+
     sqlite_session.expunge_all()
     assert sqlite_session.get(AccountWebApp, states[0].id) is None
     assert sqlite_session.get(AccountWebApp, states[1].id) is None

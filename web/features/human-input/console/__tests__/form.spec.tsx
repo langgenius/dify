@@ -1,8 +1,6 @@
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { ConsoleHumanInputV2FormDefinitionResponse } from '@dify/contracts/api/console/form/types.gen'
-import type { UseQueryOptions } from '@tanstack/react-query'
-import type { HumanInputFormDefinition } from '@/features/human-input/form/types'
-import type { consoleClient, consoleQuery } from '@/service/console'
+import type { consoleClient } from '@/service/console'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -11,8 +9,6 @@ import ConsoleHumanInputForm from '../form'
 type ConsoleFormSubmitInput = Parameters<
   typeof consoleClient.form.humanInput.v2.byFormToken.post
 >[0]
-
-type LogoutMutationOptions = Parameters<typeof consoleQuery.logout.post.mutationOptions>[0]
 
 const {
   fetchForm,
@@ -32,65 +28,30 @@ const {
   deployment: { basePath: '' },
 }))
 
-type FormQueryOptions = Omit<
-  UseQueryOptions<ConsoleHumanInputV2FormDefinitionResponse, Error, HumanInputFormDefinition>,
-  'queryKey' | 'queryFn'
-> & {
-  input: { params: { form_token: string } }
-}
-
 // Load the real code-split renderer before assertions start their interaction deadlines.
 beforeAll(async () => {
   await import('@/app/components/base/markdown/streamdown-wrapper')
 })
 
-vi.mock('@/service/console', () => ({
-  consoleClient: {
-    account: { profile: { get: fetchProfile } },
-  },
-  consoleQuery: {
-    account: {
-      profile: { get: { queryKey: () => ['account-profile'] } },
-    },
-    logout: {
-      post: {
-        mutationOptions: (options: LogoutMutationOptions) => ({
-          ...options,
-          mutationFn: logout,
-        }),
-      },
-    },
-    form: {
-      humanInput: {
-        byFormToken: {
-          get: {
-            queryOptions: ({ input, ...options }: FormQueryOptions) => ({
-              ...options,
-              queryKey: ['legacy-console-human-input-form', input.params.form_token],
-              queryFn: () => fetchLegacyForm(input.params.form_token),
-            }),
-          },
-        },
-        v2: {
-          byFormToken: {
-            get: {
-              queryOptions: ({ input, ...options }: FormQueryOptions) => ({
-                ...options,
-                queryKey: ['console-human-input-v2-form', input.params.form_token],
-                queryFn: () => fetchForm(input.params.form_token),
-              }),
-            },
-            post: {
-              mutationOptions: () => ({
-                mutationFn: (input: ConsoleFormSubmitInput) => submitForm(input),
-              }),
-            },
-          },
-        },
-      },
-    },
-  },
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'account.profile.get': fetchProfile,
+    }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'logout.post': () => logout(),
+      'form.humanInput.byFormToken.get': (input: { params: { form_token: string } }) =>
+        fetchLegacyForm(input.params.form_token),
+      'form.humanInput.v2.byFormToken.get': (input: { params: { form_token: string } }) =>
+        fetchForm(input.params.form_token),
+      'form.humanInput.v2.byFormToken.post': (input: ConsoleFormSubmitInput) => submitForm(input),
+    }),
+  }
+})
 
 vi.mock('@/service/workflow', () => ({
   submitHumanInputForm: submitLegacyForm,

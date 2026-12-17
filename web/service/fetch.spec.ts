@@ -169,7 +169,6 @@ describe('base', () => {
       })
     })
 
-    // oxlint-disable-next-line typescript/no-deprecated -- This spec directly tests legacy auth replay.
     const response = await request<Response>(
       callerRequest.url,
       {},
@@ -206,10 +205,9 @@ describe('base', () => {
         ),
       )
 
-      await expect(
-        // oxlint-disable-next-line typescript/no-deprecated -- Exercise the public auth error owner through its transport boundary.
-        request('/parameters', {}, { isPublicAPI: true }),
-      ).rejects.toMatchObject({ code: 'unauthorized' })
+      await expect(request('/parameters', {}, { isPublicAPI: true })).rejects.toMatchObject({
+        code: 'unauthorized',
+      })
 
       expect(window.location.pathname).toBe('/webapp-signin')
       expect(window.location.reload).not.toHaveBeenCalled()
@@ -232,10 +230,9 @@ describe('base', () => {
         ),
       )
 
-      await expect(
-        // oxlint-disable-next-line typescript/no-deprecated -- Exercise the public auth error owner through its transport boundary.
-        request('/connections', {}, { isPublicAPI: true }),
-      ).rejects.toMatchObject({ code: 'end_user_login_required' })
+      await expect(request('/connections', {}, { isPublicAPI: true })).rejects.toMatchObject({
+        code: 'end_user_login_required',
+      })
 
       expect(fetch).toHaveBeenCalledOnce()
       expect(refreshAccessTokenOrReLoginMock).not.toHaveBeenCalled()

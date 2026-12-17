@@ -1006,6 +1006,7 @@ class TestLlmGeneratorMissingCases:
                         tool_name="tool1",
                         tool_label="tool1",
                         description="First tool",
+                        needs_credentials=False,
                     ),
                     ToolCatalogueEntry(
                         provider_name="provider",
@@ -1014,6 +1015,7 @@ class TestLlmGeneratorMissingCases:
                         tool_name="tool2",
                         tool_label="tool2",
                         description="Second tool",
+                        needs_credentials=False,
                     ),
                 ]
 

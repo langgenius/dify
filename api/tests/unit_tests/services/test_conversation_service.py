@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 import pytest
 from sqlalchemy.orm import Session
 
+from core.agent.workspace import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from libs.datetime_utils import naive_utc_now
 from models import Account
 from models.agent import (
@@ -26,7 +27,6 @@ from models.enums import AppStatus, ConversationFromSource, ConversationStatus
 from models.model import App, AppMode, Conversation
 from repositories.conversation.lifecycle import retire_conversation
 from services import conversation_service
-from services.agent.workspace_service import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from services.conversation_service import ConversationService
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"

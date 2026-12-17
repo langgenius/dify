@@ -157,8 +157,8 @@ export function skillPolicies(
         skills: {
           put: {
             mutationOptions: {
-              // The agent's composer shows its skills.
-              meta: { alsoInvalidate: ['agent'] },
+              // The agent's composer shows its skills, and the skills list shows reference counts.
+              meta: { alsoInvalidate: ['agent', 'workspaces.current.skills'] },
               // Waits for the agent's skill bindings it replaces.
               onSuccess: (_data, { params }, _result, { client }) =>
                 invalidateQueryKeys(client, [
@@ -205,7 +205,7 @@ export function invalidateSkillVersionQueries(
 }
 
 // Refreshes the skill lists and tags; the returned promise waits for the lists only.
-function invalidateSkillListQueries(query: RouterUtils<ConsoleClient>, client: QueryClient) {
+export function invalidateSkillListQueries(query: RouterUtils<ConsoleClient>, client: QueryClient) {
   const lists = invalidateQueryKeys(client, [
     query.workspaces.current.skills.get.key({ type: 'query' }),
     query.workspaces.current.skills.get.key({ type: 'infinite' }),

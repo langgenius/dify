@@ -4,8 +4,8 @@ import type { KnowledgeFsUploadPhase } from '../upload/knowledge-fs-upload'
 import type { DocumentUploadIssue } from '../upload/policy'
 import type { FileScanFailure } from '@/features/file-scan/scan-failure'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { useTranslation } from 'react-i18next'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { createRequestId } from '../request-id'
 import { DocumentUploadFileList } from '../upload/file-list'
 import { DocumentUploadPlanNotice } from '../upload/plan-notice'
@@ -81,8 +81,8 @@ export function CreateUploadQueue({
         <FileDropTrigger
           ref={revealDropzone}
           className={cn(
-            'flex min-h-16 w-full scroll-mb-4 flex-col items-center justify-center gap-1 rounded-[10px] border border-dashed border-divider-regular bg-background-section px-4 py-2 text-center outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-state-accent-solid motion-reduce:transition-none',
-            'disabled:cursor-not-allowed disabled:opacity-60',
+            'flex min-h-16 w-full scroll-mb-4 flex-col items-center justify-center gap-1 rounded-[10px] border border-dashed border-divider-regular bg-background-section px-4 py-2 text-center transition-colors motion-reduce:transition-none',
+            'disabled:opacity-60',
             'hover:not-disabled:border-components-option-card-option-selected-border hover:not-disabled:bg-state-base-hover',
             'data-dragging:border-components-option-card-option-selected-border data-dragging:bg-state-base-hover',
           )}

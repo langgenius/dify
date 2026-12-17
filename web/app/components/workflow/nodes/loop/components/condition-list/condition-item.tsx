@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type {
   Condition,
   HandleAddSubVariableCondition,
@@ -7,12 +8,14 @@ import type {
   HandleUpdateCondition,
   HandleUpdateSubVariableCondition,
 } from '../../types'
+import type { ConditionWrapProps } from '../condition-wrap'
 import type { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import type { Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemText,
   SelectList,
@@ -20,8 +23,8 @@ import {
   SelectPortal,
   SelectPositioner,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
-import { RiDeleteBinLine } from '@remixicon/react'
 import { produce } from 'immer'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -29,7 +32,6 @@ import BoolValue from '@/app/components/workflow/panel/chat-variable-panel/compo
 import { VarType } from '@/app/components/workflow/types'
 import { ComparisonOperator } from '../../types'
 import ConditionNumberInput from '../condition-number-input'
-import ConditionWrap from '../condition-wrap'
 import { FILE_TYPE_OPTIONS, SUB_VARIABLES, TRANSFER_METHOD } from './../../default'
 import { comparisonOperatorNotRequireValue, getOperators } from './../../utils'
 import ConditionInput from './condition-input'
@@ -56,6 +58,7 @@ type ConditionItemProps = {
   availableNodes: Node[]
   numberVariables: NodeOutPutVar[]
   availableVars: NodeOutPutVar[]
+  renderConditionWrap?: (props: ConditionWrapProps) => ReactNode
 }
 const ConditionItem = ({
   className,
@@ -75,6 +78,7 @@ const ConditionItem = ({
   availableNodes,
   numberVariables,
   availableVars,
+  renderConditionWrap,
 }: ConditionItemProps) => {
   const containmentOperators: readonly ComparisonOperator[] = [
     ComparisonOperator.contains,
@@ -251,25 +255,29 @@ const ConditionItem = ({
                 <SelectTrigger
                   render={<div />}
                   nativeButton={false}
-                  className="h-6 border-0 bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent [&>*:last-child]:hidden"
+                  className="h-6 bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent"
                 >
-                  {selectedSubVarOption ? (
-                    <div className="flex cursor-pointer justify-start">
-                      <div className="inline-flex h-6 max-w-full items-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 text-text-accent shadow-xs">
+                  <SelectValue
+                    className={
+                      selectedSubVarOption
+                        ? 'flex cursor-pointer justify-start overflow-visible text-clip'
+                        : 'text-start system-sm-regular text-components-input-text-placeholder'
+                    }
+                  >
+                    {selectedSubVarOption ? (
+                      <span className="inline-flex h-6 max-w-full items-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 text-text-accent shadow-xs">
                         <span
                           aria-hidden
                           className="i-custom-vender-solid-development-variable-02 size-3.5 shrink-0 text-text-accent"
                         />
-                        <div className="ms-0.5 truncate system-xs-medium">
+                        <span className="ms-0.5 truncate system-xs-medium">
                           {selectedSubVarOption.name}
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="text-start system-sm-regular text-components-input-text-placeholder">
-                      {t(($) => $['placeholder.select'], { ns: 'common' })}
-                    </div>
-                  )}
+                        </span>
+                      </span>
+                    ) : (
+                      t(($) => $['placeholder.select'], { ns: 'common' })
+                    )}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectPortal>
                   <SelectPositioner>
@@ -363,8 +371,12 @@ const ConditionItem = ({
               value={selectedSelectOption?.value ?? null}
               onValueChange={(value) => value && handleUpdateConditionValue(value)}
             >
-              <SelectTrigger className="h-8 rounded-t-none border-0 ps-2 text-xs hover:bg-components-input-bg-normal focus-visible:bg-components-input-bg-normal">
-                {selectedSelectOption?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+              <SelectTrigger className="rounded-t-none ps-2 text-xs hover:bg-components-input-bg-normal focus-visible:bg-components-input-bg-normal">
+                <SelectValue>
+                  {selectedSelectOption?.name ??
+                    t(($) => $['placeholder.select'], { ns: 'common' })}
+                </SelectValue>
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent>
                 {selectOptions.map((option) => (
@@ -378,34 +390,33 @@ const ConditionItem = ({
         )}
         {!comparisonOperatorNotRequireValue(condition.comparison_operator) && isSubVariable && (
           <div className="p-1">
-            <ConditionWrap
-              isSubVariable
-              conditions={condition.sub_variable_condition?.conditions || []}
-              logicalOperator={condition.sub_variable_condition?.logical_operator}
-              conditionId={conditionId}
-              readOnly={!!disabled}
-              handleAddSubVariableCondition={onAddSubVariableCondition}
-              handleRemoveSubVariableCondition={onRemoveSubVariableCondition}
-              handleUpdateSubVariableCondition={onUpdateSubVariableCondition}
-              handleToggleSubVariableConditionLogicalOperator={
-                onToggleSubVariableConditionLogicalOperator
-              }
-              nodeId={nodeId}
-              availableNodes={availableNodes}
-              availableVars={availableVars}
-            />
+            {renderConditionWrap?.({
+              isSubVariable: true,
+              conditions: condition.sub_variable_condition?.conditions || [],
+              logicalOperator: condition.sub_variable_condition?.logical_operator,
+              conditionId,
+              readOnly: !!disabled,
+              handleAddSubVariableCondition: onAddSubVariableCondition,
+              handleRemoveSubVariableCondition: onRemoveSubVariableCondition,
+              handleUpdateSubVariableCondition: onUpdateSubVariableCondition,
+              handleToggleSubVariableConditionLogicalOperator:
+                onToggleSubVariableConditionLogicalOperator,
+              nodeId,
+              availableNodes,
+              availableVars,
+            })}
           </div>
         )}
       </div>
       <button
         type="button"
         aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-        className="ms-1 mt-1 flex size-6 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="ms-1 mt-1 flex size-6 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         onClick={doRemoveCondition}
       >
-        <RiDeleteBinLine className="size-4" aria-hidden />
+        <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
       </button>
     </div>
   )

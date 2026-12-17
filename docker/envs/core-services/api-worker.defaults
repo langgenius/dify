@@ -88,6 +88,9 @@ CELERY_WORKER_AMOUNT=${CELERY_WORKER_AMOUNT-4}
 # process sharing this Redis broker. It must exceed the KnowledgeFS hard task limit (7230s by
 # default). Keep unset to preserve Celery's existing default when this rollout is disabled.
 # CELERY_BROKER_VISIBILITY_TIMEOUT=10800
+# Optional Redis/Sentinel broker socket timeout in seconds. Unset waits forever, so publishing a
+# task on a connection the broker dropped without closing can block for minutes.
+# CELERY_BROKER_SOCKET_TIMEOUT=5
 # CELERY_TASK_ANNOTATIONS=null
 # CELERY_SENTINEL_PASSWORD=
 # CELERY_BACKEND=redis
@@ -134,6 +137,12 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # Opt in to post-disable scheduling only while the dedicated worker is running.
 # EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=false
 # EXTERNAL_AGENTS_QUEUE=external_agents
+# Leave empty to use the execution queue for scheduling and maintenance.
+# EXTERNAL_AGENTS_CONTROL_QUEUE=
+# Dedicated prefork recycling only: overrides generic MAX_TASKS_PER_CHILD.
+# EXTERNAL_AGENTS_MAX_TASKS_PER_CHILD=2000
+# KiB of child RSS, checked after each task; 0 disables memory-based recycling.
+# EXTERNAL_AGENTS_MAX_MEMORY_PER_CHILD=1048576
 # EXTERNAL_AGENTS_HTTP_CONNECT_SECONDS=5
 # EXTERNAL_AGENTS_HTTP_TIMEOUT_SECONDS=30
 # EXTERNAL_AGENTS_LOGICAL_BUDGET_SECONDS=3600
@@ -146,6 +155,7 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # EXTERNAL_AGENTS_BACKGROUND_MAX_QUERIES=300
 # EXTERNAL_AGENTS_WORKSPACE_QUERY_CONCURRENCY=20
 # EXTERNAL_AGENTS_ENDPOINT_QUERY_CONCURRENCY=5
+# EXTERNAL_AGENTS_QUERY_DEFER_SECONDS=2
 # EXTERNAL_AGENTS_IO_CONCURRENCY=32
 # EXTERNAL_AGENTS_MAX_FILES=5
 # EXTERNAL_AGENTS_DOCUMENT_BYTES=15728640
@@ -179,6 +189,27 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # UPLOAD_FILE_BATCH_LIMIT=5
 # UPLOAD_FILE_EXTENSION_BLACKLIST=
 # SINGLE_CHUNK_ATTACHMENT_LIMIT=10
+
+# ------------------------------
+# Agents on /openapi/v1: the MCP endpoint, run jobs and file transfers
+# ------------------------------
+# OPENAPI_MCP_ENABLED=true
+# How long a job's state is kept after its last change.
+# RUN_JOB_TTL_SECONDS=86400
+# Characters of one MCP tool result.
+# OPENAPI_MCP_RESULT_MAX_CHARS=40000
+# File transfers are on exactly while OPENAPI_MCP_ENABLED is true.
+# FILE_TRANSFER_TTL_SECONDS=1800
+# The operation that uses the file applies its own limit too: for an app's file, UPLOAD_FILE_SIZE_LIMIT
+# and the image, audio and video limits. One upload request must also fit the reverse proxy's body limit
+# (100 MB in the bundled nginx).
+# FILE_TRANSFER_MAX_BYTES=33554432
+# FILE_TRANSFER_MAX_PER_OWNER=20
+# Each request holding transfer bytes takes one of SERVER_WORKER_CONNECTIONS and the file in memory.
+# At worst one process holds FILE_TRANSFER_MAX_ACTIVE x 3 x FILE_TRANSFER_MAX_BYTES for folders (the zip,
+# its unpacked files and the copy being stored) and x 2 for single files: about 192 MiB with the defaults.
+# Each of the SERVER_WORKER_AMOUNT processes has its own slots.
+# FILE_TRANSFER_MAX_ACTIVE=2
 
 # ------------------------------
 # File malware scanning
@@ -307,6 +338,10 @@ AGENT_BACKEND_BASE_URL=${AGENT_BACKEND_BASE_URL-http://agent_backend:5050}
 # Workflow and HTTP request limits
 # ------------------------------
 # WORKFLOW_MAX_EXECUTION_STEPS=500
+# Agent V2 tool history per node across retries. Positive integers, independent of execution quotas.
+# The byte limit counts stored JSON, where each non-ASCII character is escaped to 6 or 12 bytes.
+# AGENT_V2_ACTION_LOG_MAX_BYTES=262144
+# AGENT_V2_ACTION_LOG_MAX_COUNT=100
 # Outer execution limit for Workflow and Chatflow callers. Agent Backend may
 # stop the internal model/tool loop sooner when its run timeout is lower.
 # To allow all Agent call paths to run for one hour, set this value,
@@ -328,6 +363,18 @@ AGENT_BACKEND_BASE_URL=${AGENT_BACKEND_BASE_URL-http://agent_backend:5050}
 # HTTP_REQUEST_MAX_WRITE_TIMEOUT=600
 # DSL_EXPORT_ENCRYPT_DATASET_ID=true
 # DATASET_MAX_SEGMENTS_PER_REQUEST=0
+
+# ------------------------------
+# Dify Builder (API, workers and Beat)
+# ------------------------------
+# Set DIFY_BUILDER_ENABLED=true to expose the Dify Builder feature (off by default).
+# DIFY_BUILDER_ENABLED=false
+# DIFY_BUILDER_MAX_ADVANCE_SECONDS=600
+# Notify editors of interrupted Builder sessions.
+# Requires Beat and a worker consuming the dify_builder queue.
+ENABLE_DIFY_BUILDER_RECONCILER=${ENABLE_DIFY_BUILDER_RECONCILER-false}
+# Notification sweep interval in minutes.
+# DIFY_BUILDER_RECONCILE_INTERVAL=5
 
 # ------------------------------
 # Workflow storage and retention
@@ -358,6 +405,9 @@ AGENT_BACKEND_BASE_URL=${AGENT_BACKEND_BASE_URL-http://agent_backend:5050}
 # ENABLE_UPDATE_TIDB_SERVERLESS_STATUS_TASK=false
 # ENABLE_CLEAN_MESSAGES=false
 # ENABLE_WORKFLOW_RUN_CLEANUP_TASK=false
+# Delete OAuth access tokens this many days after they expired or were revoked.
+# ENABLE_CLEAN_OAUTH_ACCESS_TOKENS_TASK=true
+# OAUTH_ACCESS_TOKEN_RETENTION_DAYS=30
 # ENABLE_MAIL_CLEAN_DOCUMENT_NOTIFY_TASK=false
 # ENABLE_DATASETS_QUEUE_MONITOR=false
 # ENABLE_CHECK_UPGRADABLE_PLUGIN_TASK=true
@@ -435,6 +485,10 @@ OPENDAL_FS_ROOT=${OPENDAL_FS_ROOT-storage}
 # S3_SECRET_KEY=
 # S3_ADDRESS_STYLE=auto
 # S3_USE_AWS_MANAGED_IAM=false
+# Connection and per-socket-read timeouts in seconds; keepalive for pooled connections.
+# S3_CONNECT_TIMEOUT=10
+# S3_READ_TIMEOUT=15
+# S3_TCP_KEEPALIVE=true
 # ARCHIVE_STORAGE_ENABLED=false
 # ARCHIVE_STORAGE_ENDPOINT=
 # ARCHIVE_STORAGE_ARCHIVE_BUCKET=

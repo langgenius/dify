@@ -48,7 +48,6 @@ from models.resource_access_token import ResourceAccessToken, ResourceAccessToke
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge.dataset_repository import (
     SQLAlchemyDatasetRepository,
-    SQLAlchemyRagPipelineDatasetUpdates,
 )
 from services.dataset_knowledge_fs_upgrade_service import KnowledgeFSUpgradeModelPreferences
 from services.enterprise import rbac_service
@@ -198,11 +197,12 @@ def _ignore_index_update(
 def rag_pipeline_updates(
     sqlite_session_factory: sessionmaker[Session],
     operations: SQLAlchemyDatasetOperations,
-) -> SQLAlchemyRagPipelineDatasetUpdates:
+) -> SQLAlchemyDatasetRepository:
     del operations
-    return SQLAlchemyRagPipelineDatasetUpdates(
+    return SQLAlchemyDatasetRepository(
         session_factory=sqlite_session_factory,
         index_update_after_commit=_ignore_index_update,
+        revoke_keys_after_commit=lambda _session, _tokens: None,
     )
 
 
@@ -212,7 +212,6 @@ def operations(
     monkeypatch: pytest.MonkeyPatch,
     application_tags: TagApplicationService,
     rbac_domain: RBACDomain,
-    mutations: SQLAlchemyDatasetRepository,
 ) -> SQLAlchemyDatasetOperations:
     apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
     with sqlite_session_factory.begin() as session:
@@ -234,7 +233,6 @@ def operations(
         tags=application_tags,
         app_queries=ConsoleAppRepository(session_factory=sqlite_session_factory),
         members=rbac_domain.rbac.members,
-        datasets=mutations,
     )
 
 
@@ -1079,44 +1077,6 @@ def test_high_quality_create_resolves_embedding_and_validates_reranking(
         assert row.is_multimodal is True
 
 
-def test_rag_pipeline_create_generates_incremental_name_and_initializes_creator_access(
-    service: DatasetApplicationService,
-    sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-    with sqlite_session_factory.begin() as session:
-        session.add(dataset(id="untitled", name="Untitled 1"))
-
-    with (
-        patch.object(rbac_service.RBACService.DatasetAccess, "replace_whitelist") as replace_whitelist,
-        patch.object(rbac_service, "sync_creator_access_policy_member_bindings") as sync_creator,
-    ):
-        result = service.create_rag_pipeline_dataset(
-            CONTEXT,
-            values={
-                "name": None,
-                "description": "Pipeline dataset",
-                "permission": "partial_members",
-                "icon_info": {"icon": "📘", "icon_type": "emoji"},
-                "partial_member_list": ["member"],
-            },
-        )
-
-    assert result["name"] == "Untitled 2"
-    replace_whitelist.assert_called_once()
-    sync_creator.assert_called_once()
-    with sqlite_session_factory() as session:
-        row = session.get(Dataset, result["id"])
-        assert row is not None
-        assert row.pipeline_id is not None
-        assert row.permission == DatasetPermissionEnum.PARTIAL_TEAM
-        assert (
-            session.scalar(select(DatasetPermission.account_id).where(DatasetPermission.dataset_id == row.id))
-            == "member"
-        )
-
-
 def test_update_model_provider_calls_run_after_snapshot_session_is_released(
     service: DatasetApplicationService,
     model_configuration: RecordingModelConfiguration,
@@ -1156,7 +1116,7 @@ def test_update_model_provider_calls_run_after_snapshot_session_is_released(
 
 
 def test_prepare_and_stage_rag_pipeline_settings_in_caller_transaction(
-    rag_pipeline_updates: SQLAlchemyRagPipelineDatasetUpdates,
+    rag_pipeline_updates: SQLAlchemyDatasetRepository,
     model_configuration: RecordingModelConfiguration,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -1195,7 +1155,7 @@ def test_prepare_and_stage_rag_pipeline_settings_in_caller_transaction(
 
 
 def test_stage_rag_pipeline_settings_rejects_a_changed_snapshot(
-    rag_pipeline_updates: SQLAlchemyRagPipelineDatasetUpdates,
+    rag_pipeline_updates: SQLAlchemyDatasetRepository,
     model_configuration: RecordingModelConfiguration,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -1255,7 +1215,7 @@ def test_stage_rag_pipeline_settings_rejects_a_changed_snapshot(
     ],
 )
 def test_published_rag_pipeline_settings_reject_incompatible_changes(
-    rag_pipeline_updates: SQLAlchemyRagPipelineDatasetUpdates,
+    rag_pipeline_updates: SQLAlchemyDatasetRepository,
     model_configuration: RecordingModelConfiguration,
     sqlite_session_factory: sessionmaker[Session],
     dataset_values: dict[str, object],

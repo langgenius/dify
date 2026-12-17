@@ -27,6 +27,22 @@ logger = logging.getLogger(__name__)
 DEFAULT_OAUTH_TTL_DAYS: Final = 14
 MIN_OAUTH_TTL_DAYS: Final = 1
 MAX_OAUTH_TTL_DAYS: Final = 365
+DEFAULT_OAUTH_REFRESH_TOKEN_IDLE_DAYS: Final = 30
+MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS: Final = 1
+MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS: Final = 365
+
+
+def _clamp_days(name: str, value: object, *, default: int, minimum: int, maximum: int) -> int:
+    # Clamp and warn instead of failing startup, so deployments with a bad value keep booting.
+    try:
+        days = int(str(value))
+    except ValueError:
+        logger.warning("%s=%r is not an int; falling back to %d", name, value, default)
+        return default
+    clamped = min(max(days, minimum), maximum)
+    if clamped != days:
+        logger.warning("%s=%d outside %d-%d; clamping to %d", name, days, minimum, maximum, clamped)
+    return clamped
 
 
 @cache
@@ -704,8 +720,9 @@ class HttpConfig(BaseSettings):
     KNOWLEDGE_AGENT_ACCESS_ENABLED: bool = Field(
         description=(
             "Let members connect personal agents (Claude Code, Codex, any MCP client) to Agent Knowledge "
-            "Bases over MCP at /mcp/knowledge, with OAuth sign-in or personal tokens. Independent of "
-            "OPENAPI_ENABLED; workspace admins can still turn it off per workspace."
+            "Bases over MCP at /openapi/v1/mcp/knowledge (also /mcp/knowledge), with OAuth sign-in or personal "
+            "tokens. Independent of OPENAPI_ENABLED, but off while Agent Knowledge Base (KNOWLEDGE_FS_ENABLED) is off; "
+            "workspace admins can still turn it off per workspace."
         ),
         validation_alias=AliasChoices("KNOWLEDGE_AGENT_ACCESS_ENABLED"),
         default=True,
@@ -722,6 +739,7 @@ class HttpConfig(BaseSettings):
     )
 
     @computed_field
+    @property
     def OPENAPI_CORS_ALLOW_ORIGINS(self) -> list[str]:
         return [o for o in self.inner_openapi_cors_allow_origins.split(",") if o]
 
@@ -1001,6 +1019,16 @@ class WorkflowConfig(BaseSettings):
     Configuration for workflow execution
     """
 
+    AGENT_V2_ACTION_LOG_MAX_BYTES: PositiveInt = Field(
+        description="Maximum stored, ASCII-escaped JSON bytes of tool history per Agent V2 node, including retries",
+        default=256 * 1024,
+    )
+
+    AGENT_V2_ACTION_LOG_MAX_COUNT: PositiveInt = Field(
+        description="Maximum saved tool calls per Agent V2 node, including retries",
+        default=100,
+    )
+
     WORKFLOW_MAX_EXECUTION_STEPS: PositiveInt = Field(
         description="Maximum number of steps allowed in a single workflow execution",
         default=500,
@@ -1035,6 +1063,18 @@ class WorkflowConfig(BaseSettings):
     GRAPH_ENGINE_MAX_WORKERS: PositiveInt = Field(
         description="Number of workers per Engine instance",
         default=10,
+    )
+
+    DIFY_BUILDER_MAX_ADVANCE_SECONDS: PositiveInt = Field(
+        description=(
+            "Max wall-clock seconds for one dify_builder advance; also the advance-lock TTL and Celery soft_time_limit."
+        ),
+        default=600,
+    )
+
+    DIFY_BUILDER_ENABLED: bool = Field(
+        description="Expose the Dify Builder feature (console routes + UI flag). Off by default; opt-in.",
+        default=False,
     )
 
 
@@ -1191,33 +1231,76 @@ class AuthConfig(BaseSettings):
     @field_validator("OAUTH_TTL_DAYS", mode="before")
     @classmethod
     def _clamp_oauth_ttl_days(cls, v: object) -> int:
-        # Clamp and warn instead of failing startup, so deployments with a bad value keep booting.
-        try:
-            value = int(str(v))
-        except ValueError:
-            logger.warning("OAUTH_TTL_DAYS=%r is not an int; falling back to %d", v, DEFAULT_OAUTH_TTL_DAYS)
-            return DEFAULT_OAUTH_TTL_DAYS
-        clamped = min(max(value, MIN_OAUTH_TTL_DAYS), MAX_OAUTH_TTL_DAYS)
-        if clamped != value:
-            logger.warning(
-                "OAUTH_TTL_DAYS=%d outside %d-%d; clamping to %d",
-                value,
-                MIN_OAUTH_TTL_DAYS,
-                MAX_OAUTH_TTL_DAYS,
-                clamped,
-            )
-        return clamped
+        return _clamp_days(
+            "OAUTH_TTL_DAYS", v, default=DEFAULT_OAUTH_TTL_DAYS, minimum=MIN_OAUTH_TTL_DAYS, maximum=MAX_OAUTH_TTL_DAYS
+        )
+
+    OAUTH_REFRESH_TOKEN_IDLE_DAYS: int = Field(
+        description="Days an MCP client's sign-in lasts without use before the client must sign in again. "
+        f"Values outside {MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS}-{MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS} are clamped; "
+        "a non-integer falls back to the default.",
+        ge=MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+        le=MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+        default=DEFAULT_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+    )
+
+    @field_validator("OAUTH_REFRESH_TOKEN_IDLE_DAYS", mode="before")
+    @classmethod
+    def _clamp_oauth_refresh_token_idle_days(cls, v: object) -> int:
+        return _clamp_days(
+            "OAUTH_REFRESH_TOKEN_IDLE_DAYS",
+            v,
+            default=DEFAULT_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+            minimum=MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+            maximum=MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+        )
+
+    OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED: bool = Field(
+        description="Let MCP clients register themselves (RFC 7591). When false, registration is refused and "
+        "clients that registered earlier cannot start a new sign-in. Existing connections keep working until "
+        "they are revoked.",
+        default=True,
+    )
+
+    inner_oauth_client_metadata_allowed_hosts: str = Field(
+        description="Comma-separated host names whose client metadata documents MCP clients may sign in with. "
+        "Default empty = any HTTPS host. Existing connections keep working until they are revoked.",
+        validation_alias=AliasChoices("OAUTH_CLIENT_METADATA_ALLOWED_HOSTS"),
+        default="",
+    )
+
+    @computed_field  # type: ignore[misc]
+    @property
+    def OAUTH_CLIENT_METADATA_ALLOWED_HOSTS(self) -> frozenset[str]:
+        hosts = (host.strip().lower() for host in self.inner_oauth_client_metadata_allowed_hosts.split(","))
+        return frozenset(host for host in hosts if host)
+
+    OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_IP_PER_HOUR: PositiveInt = Field(
+        description="Max MCP client registrations per client address per hour.",
+        default=20,
+    )
+
+    OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_HOUR: PositiveInt = Field(
+        description="Max MCP client registrations per hour for the whole deployment, whatever the address.",
+        default=400,
+    )
 
     OPENAPI_RATE_LIMIT_PER_TOKEN: NonNegativeInt = Field(
         description="Per-token rate limit on /openapi/v1/* (requests per minute). "
         "Bucket keyed on sha256(token), shared across api replicas via Redis. "
         "Set to 0 to disable the per-token limit entirely.",
-        default=60,
+        default=500,
     )
 
     DEVICE_FLOW_APPROVE_RATE_LIMIT_PER_HOUR: PositiveInt = Field(
         description="Max device-flow approve requests per session per hour on /openapi/oauth/device/approve.",
         default=10,
+    )
+
+    DEVICE_FLOW_RATE_LIMIT_PER_IP_PER_HOUR: PositiveInt = Field(
+        description="Max device-flow logins started per client address per hour, counting device code requests "
+        "and SSO sign-in starts together.",
+        default=60,
     )
 
 
@@ -1459,6 +1542,55 @@ class DataSetConfig(BaseSettings):
     )
 
 
+class OpenApiAgentConfig(BaseSettings):
+    """Settings for agents that work through /openapi/v1: the MCP endpoint, run jobs and file transfers."""
+
+    OPENAPI_MCP_ENABLED: bool = Field(
+        description="Serve the MCP endpoint, POST /openapi/v1/mcp, and file transfers. When false the endpoint "
+        "answers 404 and file transfers answer 503.",
+        default=True,
+    )
+
+    RUN_JOB_TTL_SECONDS: PositiveInt = Field(
+        description="How long a run job's state is kept after its last change, in seconds. Waiting on or stopping a "
+        "job after that answers job_not_found.",
+        default=24 * 60 * 60,
+    )
+
+    OPENAPI_MCP_RESULT_MAX_CHARS: PositiveInt = Field(
+        description="Characters of one MCP tool result. A longer result is cut there, with a note that says so.",
+        default=40_000,
+    )
+
+    FILE_TRANSFER_TTL_SECONDS: PositiveInt = Field(
+        description="How long a file transfer id can be used in calls, in seconds, before the transfer is deleted.",
+        default=1800,
+    )
+
+    FILE_TRANSFER_MAX_BYTES: PositiveInt = Field(
+        description="Largest file one transfer holds, in bytes. The operation that uses the file applies its own "
+        "limit too: for an app's file, UPLOAD_FILE_SIZE_LIMIT and the image, audio and video limits. One upload "
+        "request must also fit the reverse proxy's body limit (100 MB in the bundled nginx).",
+        default=32 * 1024 * 1024,
+    )
+
+    FILE_TRANSFER_MAX_PER_OWNER: PositiveInt = Field(
+        description="Live file transfers per owner. Creating one more first deletes the owner's expired "
+        "transfers, then its oldest.",
+        default=20,
+    )
+
+    FILE_TRANSFER_MAX_ACTIVE: PositiveInt = Field(
+        description="Max requests that hold file transfer bytes in one API process at the same time. Each holds "
+        "one of the worker's SERVER_WORKER_CONNECTIONS (10 by default) and the file in memory, so raise it only "
+        "together with that number and the process's memory. At worst one process holds this number x 3 x "
+        "FILE_TRANSFER_MAX_BYTES for folders (the zip, its unpacked files and the copy being stored) and x 2 for "
+        "single files: about 192 MiB with the defaults. Each of the SERVER_WORKER_AMOUNT processes has its own "
+        "slots.",
+        default=2,
+    )
+
+
 class SkillConfig(BaseSettings):
     ENABLE_SKILL: bool = Field(
         description="Enable or disable Skill feature entry points",
@@ -1545,6 +1677,10 @@ class CeleryBeatConfig(BaseSettings):
 
 
 class CeleryScheduleTasksConfig(BaseSettings):
+    ENABLE_LOG_EXPORT_QUEUE_RECOVERY_TASK: bool = Field(
+        description="Enable periodic recovery of log exports waiting for worker delivery",
+        default=True,
+    )
     ENABLE_TRACE_PAYLOAD_SWEEP_TASK: bool = Field(
         description="Enable the daily cleanup of trace payloads that an interrupted delivery left in storage",
         default=True,
@@ -1681,6 +1817,15 @@ class CeleryScheduleTasksConfig(BaseSettings):
     TRIGGER_PROVIDER_SUBSCRIPTION_THRESHOLD_SECONDS: int = Field(
         description="Proactive subscription refresh threshold in seconds",
         default=60 * 60,
+    )
+
+    ENABLE_DIFY_BUILDER_RECONCILER: bool = Field(
+        description="Enable the dify-builder interrupted-session reconciler (beat sweeper)",
+        default=False,
+    )
+    DIFY_BUILDER_RECONCILE_INTERVAL: PositiveInt = Field(
+        description="Minutes between dify-builder reconciler sweeps",
+        default=5,
     )
 
 
@@ -1919,6 +2064,7 @@ class FeatureConfig(
     ModelLoadBalanceConfig,
     ModerationConfig,
     MultiModalTransferConfig,
+    OpenApiAgentConfig,
     OpsTraceConfig,
     PositionConfig,
     RagEtlConfig,

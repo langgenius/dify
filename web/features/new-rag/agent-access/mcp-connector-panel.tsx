@@ -4,7 +4,6 @@ import type {
   KnowledgeAgentGrantResponse,
   KnowledgeAgentTokenCreatedResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
-import type { ReactNode } from 'react'
 import type { KnowledgeBaseOption } from './knowledge-base-options'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
@@ -24,13 +23,12 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { KNOWLEDGE_MCP_SERVER } from '@/features/mcp-connect/agents'
+import { ConnectAgent } from '@/features/mcp-connect/connect-agent'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { consoleQuery } from '@/service/console'
-import { AgentIcon } from './agent-icon'
-import { AGENTS } from './agents'
-import { grantName, useInvalidateAgentAccess } from './grants'
+import { grantName } from './grants'
 import { knowledgeBaseSummary, useKnowledgeBaseOptions } from './knowledge-base-options'
 import {
   CreateTokenDialog,
@@ -51,7 +49,7 @@ export function McpConnectorButton() {
     <>
       <Button
         variant="ghost"
-        size="small"
+        size="sm"
         className="overflow-hidden text-text-tertiary"
         onClick={() => setOpen(true)}
       >
@@ -149,7 +147,7 @@ export function McpConnectorPanel({
                           {t(($) => $['agents.connectionsTitle'])}
                         </h3>
                         <Button
-                          size="small"
+                          size="sm"
                           disabled={!mine.data.agent_access_enabled}
                           onClick={() => setCreating(true)}
                         >
@@ -202,33 +200,6 @@ function Divider() {
   return <div aria-hidden className="h-px w-full shrink-0 bg-divider-subtle" />
 }
 
-function CopyLine({ value }: { value: string }) {
-  return (
-    <div className="flex min-w-0 items-center gap-3 rounded-lg bg-background-neutral-subtle py-1.5 ps-3 pe-1.5">
-      <code
-        className="min-w-0 flex-1 truncate font-mono text-xs/4.5 text-text-primary"
-        title={value}
-        translate="no"
-      >
-        {value}
-      </code>
-      <CopyFeedback content={value} />
-    </div>
-  )
-}
-
-function CommandGroup({ children, title }: { children: ReactNode; title: string }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <span className="flex items-center gap-1.5 system-sm-medium text-text-primary">
-        <AgentIcon name={title} />
-        {title}
-      </span>
-      {children}
-    </div>
-  )
-}
-
 function ConnectSection({ mcpUrl }: { mcpUrl: string }) {
   const { t } = useTranslation(['knowledgeSpace'])
   return (
@@ -239,18 +210,7 @@ function ConnectSection({ mcpUrl }: { mcpUrl: string }) {
           {t(($) => $['agents.connectDescription'])}
         </p>
       </div>
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <span className="system-xs-medium text-text-primary">{t(($) => $['agents.mcpUrl'])}</span>
-        <CopyLine value={mcpUrl} />
-      </div>
-      {AGENTS.map(({ id, name, connectCommands, connectHint }) => (
-        <CommandGroup key={id} title={name}>
-          {connectCommands(mcpUrl).map((command) => (
-            <CopyLine key={command} value={command} />
-          ))}
-          {connectHint && <p className="system-xs-regular text-text-tertiary">{connectHint(t)}</p>}
-        </CommandGroup>
-      ))}
+      <ConnectAgent mcpUrl={mcpUrl} server={KNOWLEDGE_MCP_SERVER} />
     </section>
   )
 }
@@ -291,10 +251,10 @@ function MyConnections({
     <table className="block w-full overflow-hidden rounded-lg border border-divider-subtle">
       <thead className="block bg-background-neutral-subtle">
         <tr className="flex h-6.5 items-center gap-3 ps-2.5 pe-2 text-[11px]/4 font-medium text-text-tertiary">
-          <th scope="col" className="min-w-0 flex-1 font-medium">
+          <th scope="col" className="min-w-0 flex-1">
             {t(($) => $['agents.columnConnection'])}
           </th>
-          <th scope="col" className="w-27.5 shrink-0 font-medium">
+          <th scope="col" className="w-27.5 shrink-0">
             {t(($) => $['agents.columnExpiration'])}
           </th>
           <th scope="col" className="w-13 shrink-0">
@@ -362,7 +322,6 @@ function WorkspaceSection({
   const isManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const switchLabelId = useId()
   const switchHintId = useId()
-  const invalidate = useInvalidateAgentAccess()
   const workspace = useQuery({
     ...consoleQuery.knowledgeFs.agentAccess.workspace.get.queryOptions({
       meta: { errorToast: false },
@@ -372,7 +331,6 @@ function WorkspaceSection({
   const toggle = useMutation(
     consoleQuery.knowledgeFs.agentAccess.workspace.patch.mutationOptions({
       meta: { errorToast: false },
-      onSettled: () => invalidate(),
     }),
   )
   if (!isManager) return null
@@ -456,13 +414,13 @@ function MemberConnections({
         <table className="block w-full overflow-hidden rounded-lg border border-divider-regular">
           <thead className="block bg-background-neutral-subtle">
             <tr className="flex items-center gap-2 py-1 ps-10 pe-2 system-xs-medium text-text-tertiary">
-              <th scope="col" className="min-w-0 flex-1 font-medium">
+              <th scope="col" className="min-w-0 flex-1">
                 {t(($) => $['agents.columnMember'])}
               </th>
-              <th scope="col" className="w-22 shrink-0 font-medium">
+              <th scope="col" className="w-22 shrink-0">
                 {t(($) => $['agents.columnClient'])}
               </th>
-              <th scope="col" className="w-28 shrink-0 text-end font-medium">
+              <th scope="col" className="w-28 shrink-0 text-end">
                 {t(($) => $['agents.columnLastUsed'])}
               </th>
               <th scope="col" className="w-6 shrink-0">

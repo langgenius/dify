@@ -59,6 +59,9 @@ it('reports direct and aliased invalidateQueries calls', () => {
       'const invalidate = context.client.invalidateQueries',
       'invalidate({ queryKey })',
       ';(client.invalidateQueries)({ queryKey })',
+      "client.invalidateQueries({ queryKey, predicate: () => true, refetchType: 'none' })",
+      'client.invalidateQueries({ queryKey }, { cancelRefetch: false, throwOnError: true })',
+      'client.invalidateQueries?.({ queryKey })',
     ].join('\n'),
   )
 
@@ -71,6 +74,9 @@ it('reports direct and aliased invalidateQueries calls', () => {
     { code: 'dify(prefer-invalidate-query-keys)', line: 8 },
     { code: 'dify(prefer-invalidate-query-keys)', line: 10 },
     { code: 'dify(prefer-invalidate-query-keys)', line: 11 },
+    { code: 'dify(prefer-invalidate-query-keys)', line: 12 },
+    { code: 'dify(prefer-invalidate-query-keys)', line: 13 },
+    { code: 'dify(prefer-invalidate-query-keys)', line: 14 },
   ])
 })
 
@@ -78,6 +84,8 @@ it('allows invalidateQueryKeys, other query client methods, and unrelated local 
   const diagnostics = lintFixture(
     [
       'invalidateQueryKeys(client, [queryKey])',
+      "invalidateQueryKeys(client, [queryKey], { exact: true, predicate: () => true, refetchType: 'none' })",
+      'invalidateQueryKeys(client, [queryKey], { cancelRefetch: false, throwOnError: true })',
       'client.cancelQueries({ queryKey })',
       'client.resetQueries({ queryKey })',
       'client.removeQueries({ queryKey })',
@@ -90,8 +98,8 @@ it('allows invalidateQueryKeys, other query client methods, and unrelated local 
       '    invalidateQueries()',
       '  }',
       '}',
-      '// oxlint-disable-next-line dify/prefer-invalidate-query-keys -- intentionally defers refetch with refetchType: none',
-      "client.invalidateQueries({ queryKey, refetchType: 'none' })",
+      '// oxlint-disable-next-line dify/prefer-invalidate-query-keys -- intentionally uses unsupported filter option',
+      'client.invalidateQueries({ queryKey, stale: true })',
     ].join('\n'),
   )
 

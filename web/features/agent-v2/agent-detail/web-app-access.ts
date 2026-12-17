@@ -1,10 +1,10 @@
 'use client'
 
 import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { AccessMode, isAccessMode } from '@/models/access-control'
-import { useGetUserCanAccessApp } from '@/service/access-control/use-app-access-control'
+import { consoleQuery } from '@/service/console'
 
 export function useWebAppAccessPermission(agent: AgentAppDetailWithSite | undefined) {
   const appId = agent?.backing_app_id ?? undefined
@@ -13,14 +13,14 @@ export function useWebAppAccessPermission(agent: AgentAppDetailWithSite | undefi
     ...systemFeaturesQueryOptions(),
     select: (systemFeatures) => systemFeatures.webapp_auth.enabled,
   })
-  const { data: userCanAccessApp, refetch: refetchUserCanAccessApp } = useGetUserCanAccessApp({
-    appId,
-    enabled: Boolean(webAppAuthEnabled && appId),
-  })
+  const { data: userCanAccessApp } = useQuery(
+    consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.queryOptions({
+      input: webAppAuthEnabled && appId ? { query: { appId } } : skipToken,
+    }),
+  )
   return {
     noAccessPermission:
       webAppAuthEnabled && accessMode !== AccessMode.EXTERNAL_MEMBERS && !userCanAccessApp?.result,
-    refetchUserCanAccessApp,
   }
 }
 

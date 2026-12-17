@@ -41,9 +41,9 @@ from models.agent_config_entities import AgentSoulConfig
 from models.model import AppModelConfig, IconType, UploadFile
 from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowType
+from repositories.workflow.agent_package_import import SQLAlchemyWorkflowAgentPackageImportStore
 from services import app_dsl_service
 from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY, make_portable_agent_package
-from services.agent.dsl_service import AgentDslService
 from services.app_creation_records import create_site_record
 from services.app_dsl_service import (
     CHECK_DEPENDENCIES_REDIS_KEY_PREFIX,
@@ -60,6 +60,7 @@ from services.app_dsl_service import (
 from services.app_service import AppService, CreateAppParams
 from services.dsl_version import check_version_compatibility
 from services.errors.app import WorkflowNotFoundError
+from services.workflow.agent_package_import import import_workflow_agent_packages
 from tests.e2e_tests.containers.helpers import accounts as account_fixtures
 from tests.e2e_tests.containers.helpers import generate_valid_password
 
@@ -746,9 +747,13 @@ class TestAppDslService:
             icon_type=IconType.EMOJI,
             icon="old-icon",
             icon_background="#111111",
+            enable_site=False,
+            enable_api=False,
             updated_by=None,
             updated_at=None,
         )
+        db_session_with_containers.add(app)
+        db_session_with_containers.flush()
         service = AppDslService(db_session_with_containers)
         updated = service._create_or_update_app(
             app=app,
@@ -1065,14 +1070,19 @@ class TestAppDslService:
             )
         )
 
-        imported_graph, warnings, retirement_candidates = AgentDslService(
-            db_session_with_containers
-        ).import_workflow_packages(
-            workflow=workflow,
+        import_result = import_workflow_agent_packages(
+            store=SQLAlchemyWorkflowAgentPackageImportStore(
+                session=db_session_with_containers,
+                workflow=workflow,
+                account_id=account.id,
+            ),
+            tenant_id=app.tenant_id,
             portable_graph=graph,
             raw_packages={"agent_1": package.model_dump(mode="json")},
-            account=account,
         )
+        imported_graph = import_result.graph
+        warnings = import_result.warnings
+        retirement_candidates = import_result.retirement_candidates
         db_session_with_containers.commit()
 
         assert warnings == []
@@ -1235,7 +1245,9 @@ class TestAppDslService:
         assert source_config_file.id not in yaml_content
 
         mock_external_service_dependencies["app_was_created"].send.side_effect = (
-            lambda app, *, account, session, **_kwargs: create_site_record(app=app, account=account, session=session)
+            lambda app, *, account, session, **_kwargs: create_site_record(
+                app=app, interface_language=account.interface_language, session=session
+            )
         )
         result = AppDslService(db_session_with_containers).import_app(
             account=account,
@@ -1383,43 +1395,50 @@ class TestAppDslService:
             "graph": {
                 "nodes": [
                     {
+                        "id": "kr-node",
                         "data": {
                             "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
                             "dataset_ids": ["d1", "d2"],
-                        }
+                        },
                     },
                     {
+                        "id": "tool-node",
                         "data": {
                             "type": BuiltinNodeTypes.TOOL,
                             "credential_id": "secret",
-                        }
+                        },
                     },
                     {
+                        "id": "agent-node",
                         "data": {
                             "type": BuiltinNodeTypes.AGENT,
                             "agent_parameters": {"tools": {"value": [{"credential_id": "secret"}]}},
-                        }
+                        },
                     },
                     {
+                        "id": "schedule-node",
                         "data": {
                             "type": TRIGGER_SCHEDULE_NODE_TYPE,
                             "config": {"x": 1},
-                        }
+                        },
                     },
                     {
+                        "id": "webhook-node",
                         "data": {
                             "type": TRIGGER_WEBHOOK_NODE_TYPE,
                             "webhook_url": "x",
                             "webhook_debug_url": "y",
-                        }
+                        },
                     },
                     {
+                        "id": "plugin-node",
                         "data": {
                             "type": TRIGGER_PLUGIN_NODE_TYPE,
                             "subscription_id": "s",
-                        }
+                        },
                     },
-                ]
+                ],
+                "edges": [],
             }
         }
 
@@ -1524,39 +1543,6 @@ class TestAppDslService:
             lambda provider: f"model:{provider}",
         )
 
-        monkeypatch.setattr(
-            app_dsl_service.LLMNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m1")),
-        )
-        monkeypatch.setattr(
-            app_dsl_service.QuestionClassifierNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m2")),
-        )
-        monkeypatch.setattr(
-            app_dsl_service.ParameterExtractorNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m3")),
-        )
-
-        def kr_validate(_d):
-            return SimpleNamespace(
-                retrieval_mode="multiple",
-                multiple_retrieval_config=SimpleNamespace(
-                    reranking_mode="weighted_score",
-                    weights=SimpleNamespace(vector_setting=SimpleNamespace(embedding_provider_name="m4")),
-                    reranking_model=None,
-                ),
-                single_retrieval_config=None,
-            )
-
-        monkeypatch.setattr(
-            app_dsl_service.KnowledgeRetrievalNodeData,
-            "model_validate",
-            kr_validate,
-        )
-
         graph = {
             "nodes": [
                 {
@@ -1572,10 +1558,56 @@ class TestAppDslService:
                         "tool_parameters": {},
                     }
                 },
-                {"data": {"type": BuiltinNodeTypes.LLM}},
-                {"data": {"type": BuiltinNodeTypes.QUESTION_CLASSIFIER}},
-                {"data": {"type": BuiltinNodeTypes.PARAMETER_EXTRACTOR}},
-                {"data": {"type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL}},
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.LLM,
+                        "title": "LLM",
+                        "model": {"provider": "m1", "name": "model", "mode": "chat"},
+                        "prompt_template": [{"role": "system", "text": "x"}],
+                        "context": {"enabled": False, "variable_selector": list[str]()},
+                        "vision": {"enabled": False},
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.QUESTION_CLASSIFIER,
+                        "title": "Classifier",
+                        "query_variable_selector": ["start", "query"],
+                        "model": {"provider": "m2", "name": "model", "mode": "chat"},
+                        "classes": [{"id": "1", "name": "a"}],
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.PARAMETER_EXTRACTOR,
+                        "title": "Extractor",
+                        "query": ["start", "query"],
+                        "model": {"provider": "m3", "name": "model", "mode": "chat"},
+                        "reasoning_mode": "prompt",
+                        "parameters": list[object](),
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
+                        "title": "Retrieval",
+                        "query_variable_selector": ["start", "query"],
+                        "dataset_ids": ["dataset-1"],
+                        "retrieval_mode": "multiple",
+                        "multiple_retrieval_config": {
+                            "top_k": 3,
+                            "reranking_mode": "weighted_score",
+                            "weights": {
+                                "vector_setting": {
+                                    "vector_weight": 0.7,
+                                    "embedding_provider_name": "m4",
+                                    "embedding_model_name": "embed",
+                                },
+                                "keyword_setting": {"keyword_weight": 0.3},
+                            },
+                        },
+                    }
+                },
                 {"data": {"type": "unknown"}},
             ]
         }

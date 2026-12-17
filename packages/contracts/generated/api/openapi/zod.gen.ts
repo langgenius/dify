@@ -279,6 +279,16 @@ export const zAppDslImportPayload = z.object({
 })
 
 /**
+ * AppFileMaxBytes
+ */
+export const zAppFileMaxBytes = z.object({
+  audio: z.int(),
+  image: z.int(),
+  other: z.int(),
+  video: z.int(),
+})
+
+/**
  * AppInfo
  */
 export const zAppInfo = z.object({
@@ -674,24 +684,32 @@ export const zDeviceCodeResponse = z.object({
 })
 
 /**
+ * DeviceFlowError
+ *
+ * Device-flow error codes: the RFC 8628 ones plus Dify's own.
+ */
+export const zDeviceFlowError = z.enum([
+  'access_denied',
+  'already_resolved',
+  'approval_outcome_unknown',
+  'approval_superseded',
+  'approve_in_progress',
+  'authorization_pending',
+  'expired_or_unknown',
+  'expired_token',
+  'slow_down',
+  'state_lost',
+  'unsupported_client',
+])
+
+/**
  * DeviceFlowErrorResponse
  *
  * RFC 8628-style device-flow error. These routes keep the OAuth ``{"error": code}`` shape
  * instead of ``ErrorBody`` because device clients parse it.
  */
 export const zDeviceFlowErrorResponse = z.object({
-  error: z.enum([
-    'access_denied',
-    'already_resolved',
-    'approval_outcome_unknown',
-    'approve_in_progress',
-    'authorization_pending',
-    'expired_or_unknown',
-    'expired_token',
-    'slow_down',
-    'state_lost',
-    'unsupported_client',
-  ]),
+  error: zDeviceFlowError,
 })
 
 /**
@@ -875,7 +893,7 @@ export const zDslCheckPayload = z.object({
 /**
  * DslImportWarning
  *
- * Portable DSL reference that could not be restored in the target workspace.
+ * Something an import could not carry over as written, such as a reference missing in the target workspace.
  */
 export const zDslImportWarning = z.object({
   code: z.string(),
@@ -916,11 +934,7 @@ export const zEnvVariableListResponse = z.object({
 /**
  * EnvVariableValueType
  *
- * Value types the draft environment-variable ``set`` op accepts.
- *
- * A curated subset of ``SegmentType``: what the console's environment-variable editor
- * allows (``ENVIRONMENT_VARIABLE_SUPPORTED_TYPES`` in controllers/console/app/workflow.py).
- * Members reference ``SegmentType.*.value`` so the subset relationship is type-checked.
+ * Value types a draft environment variable can hold.
  */
 export const zEnvVariableValueType = z.enum(['number', 'secret', 'string'])
 
@@ -1221,6 +1235,34 @@ export const zInvalidInputError = zErrorBody.and(
     status: z.literal(400),
   }),
 )
+
+/**
+ * JobStatus
+ */
+export const zJobStatus = z.enum(['failed', 'paused', 'running', 'stopped', 'succeeded'])
+
+/**
+ * JobState
+ */
+export const zJobState = z.object({
+  answer: z.string().nullish(),
+  conversation_id: z.string().nullish(),
+  error: z.string().nullish(),
+  hints: z.array(zHint).optional(),
+  id: z.string(),
+  message_id: z.string().nullish(),
+  note: z.string().nullish(),
+  outputs: z.record(z.string(), z.unknown()).nullish(),
+  run_id: z.string().nullish(),
+  status: zJobStatus,
+})
+
+/**
+ * JobWaitQuery
+ */
+export const zJobWaitQuery = z.object({
+  wait_seconds: z.int().gte(0).lte(10).optional().default(10),
+})
 
 export const zJsonValue = z.unknown()
 
@@ -1965,6 +2007,7 @@ export const zNodeTypeListResponse = z.object({
 export const zOpenApiErrorCode = z.enum([
   'agent_not_published',
   'app_mode_mismatch',
+  'app_not_published',
   'app_unavailable',
   'bad_gateway',
   'bad_request',
@@ -1975,6 +2018,7 @@ export const zOpenApiErrorCode = z.enum([
   'credential_invalid',
   'credential_not_found',
   'credential_oauth_only',
+  'download_link_expired',
   'draft_changed',
   'draft_not_found',
   'dsl_invalid',
@@ -1983,11 +2027,14 @@ export const zOpenApiErrorCode = z.enum([
   'env_variable_not_found',
   'file_extension_blocked',
   'file_too_large',
+  'file_transfers_disabled',
   'filename_not_exists',
   'forbidden',
   'form_not_found',
   'internal_server_error',
   'invalid_param',
+  'job_not_found',
+  'job_not_supported',
   'knowledge_fs_access_denied',
   'knowledge_fs_conflict',
   'knowledge_fs_invalid_request',
@@ -2011,6 +2058,7 @@ export const zOpenApiErrorCode = z.enum([
   'plugin_install_forbidden',
   'plugin_not_installed',
   'plugin_service_unavailable',
+  'private_app_access_denied',
   'provider_not_found',
   'provider_not_initialize',
   'provider_quota_exceeded',
@@ -2032,11 +2080,26 @@ export const zOpenApiErrorCode = z.enum([
   'test_credentials_not_ready',
   'too_many_files',
   'too_many_requests',
+  'transfers_busy',
+  'trigger_subscription_conflict',
+  'trigger_subscription_limit_exceeded',
+  'trigger_subscription_not_found',
+  'trigger_subscription_provider_error',
   'trigger_workflow_service_mode_unavailable',
   'unauthorized',
   'unknown',
   'unsupported_file_type',
   'unsupported_media_type',
+  'upload_already_received',
+  'upload_archive_invalid',
+  'upload_field_too_long',
+  'upload_is_a_folder',
+  'upload_is_one_file',
+  'upload_link_expired',
+  'upload_not_a_zip',
+  'upload_not_found',
+  'upload_not_received',
+  'upload_too_large',
   'version_not_found',
   'version_not_restorable',
   'webapp_access_mode_console_only',
@@ -2602,27 +2665,12 @@ export const zSkillVersionListResponse = z.object({
 /**
  * SubjectType
  */
-export const zSubjectType = z.enum([
-  'account',
-  'external_sso',
-  'knowledge_agent',
-  'resource_access',
-])
+export const zSubjectType = z.enum(['account', 'external_sso', 'resource_access'])
 
 /**
  * SupportedAppType
  *
- * App types the ``app`` usage face (``get app``) lists and filters.
- *
- * A curated subset of :class:`AppMode`: the real, user-facing app categories.
- * Excludes runtime-only mode tags that are not standalone apps
- * (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the
- * roster-owned ``agent`` type (surfaced through the roster, not this list).
- *
- * Members reference ``AppMode.*.value`` so the subset relationship is
- * type-checked: dropping a member from ``AppMode`` breaks this at import.
- * This is the single source for the listable set — params, filters, and the
- * generated CLI whitelist all derive from it.
+ * App types you can list and filter by.
  */
 export const zSupportedAppType = z.enum([
   'advanced-chat',
@@ -2642,7 +2690,7 @@ export const zAppListQuery = z.object({
   mode: zSupportedAppType.nullish(),
   name: z.string().max(200).nullish(),
   page: z.int().gte(1).optional().default(1),
-  workspace_id: z.uuid(),
+  workspace_id: z.uuid().nullish(),
 })
 
 /**
@@ -2918,6 +2966,177 @@ export const zToolListQuery = z.object({
   provider: z.string().nullish(),
   provider_type: zToolSource.nullish(),
   query: z.string().optional().default(''),
+})
+
+/**
+ * TransferredFile
+ */
+export const zTransferredFile = z.object({
+  download_before: z.string(),
+  download_url: z.string(),
+  expires_at: z.string(),
+  id: z.string(),
+  name: z.string(),
+  sha256: z.string(),
+  size: z.int(),
+})
+
+/**
+ * FileResultResponse
+ */
+export const zFileResultResponse = z.object({
+  file: zTransferredFile,
+})
+
+/**
+ * TriggerApiKeySubscriptionCreatePayload
+ *
+ * API-key subscription: Dify registers the remote webhook with the provider using these credentials.
+ */
+export const zTriggerApiKeySubscriptionCreatePayload = z.object({
+  credentials: z.record(z.string(), z.unknown()),
+  name: z.string().min(1),
+  parameters: z.record(z.string(), z.unknown()).optional(),
+  verify: z.boolean().optional().default(true),
+})
+
+/**
+ * TriggerEventRow
+ */
+export const zTriggerEventRow = z.object({
+  description: z.string(),
+  label: z.string(),
+  name: z.string(),
+})
+
+/**
+ * TriggerProviderRow
+ */
+export const zTriggerProviderRow = z.object({
+  description: z.string(),
+  event_count: z.int().optional().default(0),
+  label: z.string(),
+  plugin_id: z.string().nullish(),
+  plugin_unique_identifier: z.string().nullish(),
+  provider: z.string(),
+  supported_creation_methods: z.array(z.string()).optional(),
+})
+
+/**
+ * TriggerProviderListResponse
+ */
+export const zTriggerProviderListResponse = z.object({
+  data: z.array(zTriggerProviderRow),
+  has_more: z.boolean(),
+  hints: z.array(zHint).optional(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
+ * TriggerSubscriptionCreatePayload
+ *
+ * Manual subscription: the caller supplies the provider's subscription properties.
+ */
+export const zTriggerSubscriptionCreatePayload = z.object({
+  name: z.string().min(1),
+  properties: z.record(z.string(), z.unknown()).optional(),
+})
+
+/**
+ * TriggerSubscriptionRow
+ */
+export const zTriggerSubscriptionRow = z.object({
+  credential_type: z.string(),
+  credentials: z.record(z.string(), z.unknown()).optional(),
+  endpoint: z.string(),
+  id: z.string(),
+  name: z.string(),
+  parameters: z.record(z.string(), z.unknown()).optional(),
+  properties: z.record(z.string(), z.unknown()).optional(),
+  provider: z.string(),
+  workflows_in_use: z.int().optional().default(0),
+})
+
+/**
+ * TriggerProviderDetailResponse
+ */
+export const zTriggerProviderDetailResponse = z.object({
+  credential_form: z.array(zCredentialFormField).optional(),
+  description: z.string(),
+  events: z.array(zTriggerEventRow).optional(),
+  hints: z.array(zHint).optional(),
+  label: z.string(),
+  parameter_form: z.array(zCredentialFormField).optional(),
+  plugin_id: z.string().nullish(),
+  plugin_unique_identifier: z.string().nullish(),
+  provider: z.string(),
+  subscription_form: z.array(zCredentialFormField).optional(),
+  subscriptions: z.array(zTriggerSubscriptionRow).optional(),
+  supported_creation_methods: z.array(z.string()).optional(),
+})
+
+/**
+ * TriggerSubscriptionListResponse
+ */
+export const zTriggerSubscriptionListResponse = z.object({
+  data: z.array(zTriggerSubscriptionRow),
+  has_more: z.boolean(),
+  hints: z.array(zHint).optional(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
+ * TriggerSubscriptionUpdatePayload
+ */
+export const zTriggerSubscriptionUpdatePayload = z.object({
+  credentials: z.record(z.string(), z.unknown()).nullish(),
+  name: z.string().min(1).nullish(),
+  parameters: z.record(z.string(), z.unknown()).nullish(),
+  properties: z.record(z.string(), z.unknown()).nullish(),
+})
+
+/**
+ * UploadCommands
+ */
+export const zUploadCommands = z.object({
+  powershell: z.string(),
+  sh: z.string(),
+})
+
+/**
+ * UploadPreparePayload
+ */
+export const zUploadPreparePayload = z.object({
+  folder: z.boolean().optional().default(false),
+})
+
+/**
+ * UploadPrepared
+ */
+export const zUploadPrepared = z.object({
+  app_file_max_bytes: zAppFileMaxBytes,
+  expires_at: z.string(),
+  id: z.string(),
+  max_bytes: z.int(),
+  upload_before: z.string(),
+  upload_commands: zUploadCommands,
+  upload_url: z.string(),
+})
+
+/**
+ * UploadReceived
+ */
+export const zUploadReceived = z.object({
+  expires_at: z.string(),
+  id: z.string(),
+  name: z.string(),
+  next: z.string(),
+  sha256: z.string(),
+  size: z.int(),
 })
 
 /**
@@ -3495,7 +3714,7 @@ export const zGetAppsQuery = z.object({
   mode: z.enum(['advanced-chat', 'agent-chat', 'chat', 'completion', 'workflow']).optional(),
   name: z.string().max(200).optional(),
   page: z.int().gte(1).optional().default(1),
-  workspace_id: z.uuid(),
+  workspace_id: z.uuid().optional(),
 })
 
 /**
@@ -3532,7 +3751,7 @@ export const zPostAppsByAppIdAdvancedChatRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdAdvancedChatRunResponse = zEventStreamResponse
 
@@ -3691,7 +3910,7 @@ export const zPostAppsByAppIdChatRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdChatRunResponse = zEventStreamResponse
 
@@ -3702,7 +3921,7 @@ export const zPostAppsByAppIdCompletionRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdCompletionRunResponse = zEventStreamResponse
 
@@ -3735,7 +3954,7 @@ export const zPostAppsByAppIdDraftAdvancedChatRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdDraftAdvancedChatRunResponse = zEventStreamResponse
 
@@ -3759,7 +3978,7 @@ export const zPostAppsByAppIdDraftWorkflowRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdDraftWorkflowRunResponse = zEventStreamResponse
 
@@ -3840,6 +4059,30 @@ export const zPostAppsByAppIdHumanInputFormsByFormTokenSubmitPath = z.object({
  * Form submitted
  */
 export const zPostAppsByAppIdHumanInputFormsByFormTokenSubmitResponse = zFormSubmitResponse
+
+export const zPostAppsByAppIdJobsByJobIdStopPath = z.object({
+  app_id: z.string(),
+  job_id: z.string(),
+})
+
+/**
+ * Job state
+ */
+export const zPostAppsByAppIdJobsByJobIdStopResponse = zJobState
+
+export const zGetAppsByAppIdJobsByJobIdWaitPath = z.object({
+  app_id: z.string(),
+  job_id: z.string(),
+})
+
+export const zGetAppsByAppIdJobsByJobIdWaitQuery = z.object({
+  wait_seconds: z.int().gte(0).lte(10).optional().default(10),
+})
+
+/**
+ * Job state
+ */
+export const zGetAppsByAppIdJobsByJobIdWaitResponse = zJobState
 
 export const zGetAppsByAppIdReleaseCheckPath = z.object({
   app_id: z.string(),
@@ -4171,7 +4414,7 @@ export const zPostAppsByAppIdWorkflowRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdWorkflowRunResponse = zEventStreamResponse
 
@@ -4185,6 +4428,11 @@ export const zPostAppsByAppIdPublishPath = z.object({
  * Published
  */
 export const zPostAppsByAppIdPublishResponse = zPublishResponse
+
+/**
+ * Success
+ */
+export const zPostMcpResponse = z.record(z.string(), z.unknown())
 
 /**
  * Node types
@@ -4261,6 +4509,31 @@ export const zGetPermittedExternalAppsByAppIdQuery = z.object({
  * Permitted external app description
  */
 export const zGetPermittedExternalAppsByAppIdResponse = zAppDescribeResponse
+
+export const zPostTransfersBody = zUploadPreparePayload
+
+/**
+ * Upload prepared
+ */
+export const zPostTransfersResponse = zUploadPrepared
+
+export const zGetTransfersByTransferIdPath = z.object({
+  transfer_id: z.string(),
+})
+
+/**
+ * Success
+ */
+export const zGetTransfersByTransferIdResponse = z.record(z.string(), z.unknown())
+
+export const zPostTransfersByTransferIdPath = z.object({
+  transfer_id: z.string(),
+})
+
+/**
+ * Success
+ */
+export const zPostTransfersByTransferIdResponse = z.record(z.string(), z.unknown())
 
 export const zGetWorkspacesQuery = z.object({
   limit: z.int().gte(1).lte(100).optional().default(20),
@@ -5261,6 +5534,118 @@ export const zGetWorkspacesByWorkspaceIdToolsQuery = z.object({
  * Tools
  */
 export const zGetWorkspacesByWorkspaceIdToolsResponse = zToolListResponse
+
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersPath = z.object({
+  workspace_id: z.string(),
+})
+
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).optional().default(1),
+})
+
+/**
+ * Trigger providers
+ */
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersResponse = zTriggerProviderListResponse
+
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderPath = z.object({
+  provider: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * Trigger provider
+ */
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponse =
+  zTriggerProviderDetailResponse
+
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsBody =
+  zTriggerApiKeySubscriptionCreatePayload
+
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsPath =
+  z.object({
+    provider: z.string(),
+    workspace_id: z.string(),
+  })
+
+/**
+ * Trigger subscription created
+ */
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponse =
+  zTriggerSubscriptionRow
+
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsPath = z.object({
+  provider: z.string(),
+  workspace_id: z.string(),
+})
+
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).optional().default(1),
+})
+
+/**
+ * Trigger subscriptions
+ */
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse =
+  zTriggerSubscriptionListResponse
+
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBody =
+  zTriggerSubscriptionCreatePayload
+
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsPath = z.object({
+  provider: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * Trigger subscription created
+ */
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse =
+  zTriggerSubscriptionRow
+
+export const zDeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdPath =
+  z.object({
+    provider: z.string(),
+    subscription_id: z.string(),
+    workspace_id: z.string(),
+  })
+
+/**
+ * Trigger subscription deleted
+ */
+export const zDeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse =
+  zSimpleResultResponse
+
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdPath =
+  z.object({
+    provider: z.string(),
+    subscription_id: z.string(),
+    workspace_id: z.string(),
+  })
+
+/**
+ * Trigger subscription
+ */
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse =
+  zTriggerSubscriptionRow
+
+export const zPatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdBody =
+  zTriggerSubscriptionUpdatePayload
+
+export const zPatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdPath =
+  z.object({
+    provider: z.string(),
+    subscription_id: z.string(),
+    workspace_id: z.string(),
+  })
+
+/**
+ * Trigger subscription updated
+ */
+export const zPatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse =
+  zTriggerSubscriptionRow
 
 export const zPostWorkspacesByWorkspaceIdWorkflowToolsBody = zWorkflowToolCreatePayload
 

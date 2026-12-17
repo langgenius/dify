@@ -26,6 +26,7 @@ import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import {
   knowledgeFsRequestFailureMessageKey,
@@ -148,7 +149,7 @@ function DocumentsTaskQueryRecovery() {
             aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.tasksErrorDescription)}`}
             className="mt-3"
             loading={recovery.taskFetching}
-            size="small"
+            size="sm"
             onBlur={(event) => {
               if (event.relatedTarget) retryFocusRequestedRef.current = false
             }}
@@ -172,7 +173,7 @@ function DocumentsTaskQueryRecovery() {
             aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.documentsErrorDescription)}`}
             className="mt-3"
             loading={recovery.documentFetching}
-            size="small"
+            size="sm"
             onBlur={(event) => {
               if (event.relatedTarget) retryFocusRequestedRef.current = false
             }}
@@ -341,16 +342,16 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
   // A rejected cancel or retry may still have reached the server; the fallback refreshes after
   // a successful one.
   const refreshDocumentsAndTasks = () => {
-    void Promise.allSettled([
-      queryClient.invalidateQueries({
+    void invalidateQueryKeys(
+      queryClient,
+      [
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.get.key(),
+      ],
+      {
         predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.get.key(),
-      }),
-    ])
+      },
+    ).catch(() => undefined)
   }
   const performAction = async (action: 'cancel' | 'retry') => {
     if (!canWrite || pendingActionRef.current) return
@@ -467,7 +468,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
                   ? `${retryLabel} · ${actionTarget}`
                   : undefined
             }
-            size="small"
+            size="sm"
             loading={pending}
             onClick={() => void performAction(action)}
           >
@@ -477,7 +478,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
         {!action && showRecovery && recoveryPath && recoveryLabel && (
           <Link
             aria-label={`${recoveryLabel} · ${actionTarget}`}
-            className={buttonVariants({ size: 'small' })}
+            className={buttonVariants({ size: 'sm' })}
             href={recoveryPath}
           >
             {recoveryLabel}

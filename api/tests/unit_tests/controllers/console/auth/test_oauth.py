@@ -472,6 +472,38 @@ def test_end_user_oauth_returns_to_personal_portal_with_session(
     assert any("webapp_access_token=personal-login" in cookie for cookie in response.headers.getlist("Set-Cookie"))
 
 
+@pytest.mark.parametrize("oauth_new_user", [False, True])
+def test_end_user_oauth_preserves_registration_outcome_on_signin_resume(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    oauth_new_user: bool,
+) -> None:
+    config_overrides(WEBAPP_ACCOUNT_PASSPORT_ENABLED=True, APP_WEB_URL="https://apps.example.com")
+    service = FakeOAuthService(
+        callback_result=OAuthSignInResult(
+            tokens=AccountSessionTokens("access-token", "refresh-token", "csrf-token"),
+            oauth_new_user=oauth_new_user,
+        )
+    )
+    _install_service(monkeypatch, service)
+    resume = f"/signin?{urlencode({'is_end_user': '1', 'redirect_url': '/chatbot/app-code'})}"
+    with app.test_request_context(
+        "/oauth/authorize/github",
+        query_string={"code": "code-1", "state": _end_user_state(resume)},
+        headers={"Cookie": "account_oauth_github_browser-nonce=browser-nonce"},
+    ):
+        response = narrowed(OAuthCallback().get("github"), Response)
+    target = urlsplit(response.headers["Location"])
+    query = parse_qs(target.query)
+    assert (target.netloc, target.path) == ("console.example.com", "/signin")
+    assert query == {
+        "is_end_user": ["1"],
+        "redirect_url": ["/chatbot/app-code"],
+        "oauth_new_user": [str(oauth_new_user).lower()],
+    }
+
+
 @pytest.mark.parametrize("prefix", ["", "/console"])
 def test_end_user_oauth_resumes_relative_signin_on_console(config_overrides: Callable[..., None], prefix: str) -> None:
     config_overrides(CONSOLE_WEB_URL=f"{CONSOLE_WEB_URL}/console", APP_WEB_URL="https://apps.example.com/web")

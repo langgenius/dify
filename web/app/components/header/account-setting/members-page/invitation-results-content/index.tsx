@@ -39,7 +39,7 @@ export const InvitationResultsContent = ({ invitationResults }: IInvitationResul
     <>
       <DialogHeader>
         <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl border-[0.5px] border-components-panel-border bg-background-section-burn shadow-xl">
-          <div className="i-heroicons-check-circle-solid h-5.5 w-5.5 text-[#039855]" />
+          <span aria-hidden="true" className="i-ri-checkbox-circle-fill size-5.5 text-[#039855]" />
         </div>
         <DialogTitle>
           {t(($) => $['members.invitationSent'], { ns: 'workspaceMembers' })}
@@ -96,8 +96,6 @@ export const InvitationResultsContent = ({ invitationResults }: IInvitationResul
                       <PopoverTrigger
                         type="button"
                         openOnHover
-                        delay={300}
-                        closeDelay={200}
                         className="flex min-h-6 min-w-0 items-center justify-center gap-1 rounded-sm text-start text-sm"
                       >
                         <span id={`${failedEmailId}-${index}`} className="min-w-0 wrap-anywhere">

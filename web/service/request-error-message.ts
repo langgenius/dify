@@ -118,9 +118,50 @@ function resolveForbidden(
   return { message: t(($) => $['code.forbidden']), source: 'catalog' }
 }
 
+function withCredentialValidationDetails(
+  t: RequestErrorTranslator,
+  message: string,
+  requestId?: string,
+  providerMessage?: string,
+) {
+  const parts = [message]
+  if (providerMessage) parts.push(providerMessage)
+  if (requestId && /^[0-9a-f]{10}$/.test(requestId))
+    parts.push(t(($) => $['detail.requestId'], { requestId }))
+  return parts.join(' ')
+}
+
 // Cataloged codes whose text needs values from the error's `details`, one call per key like the
 // templates so the typed `t` sees each placeholder.
 const detailedMessages = {
+  data_source_credential_validation_failed: (
+    t: RequestErrorTranslator,
+    { request_id, provider_message }: TemplateValues,
+  ) =>
+    withCredentialValidationDetails(
+      t,
+      t(($) => $['code.data_source_credential_validation_failed']),
+      request_id,
+      provider_message,
+    ),
+  data_source_credential_validation_rate_limited: (
+    t: RequestErrorTranslator,
+    { request_id }: TemplateValues,
+  ) =>
+    withCredentialValidationDetails(
+      t,
+      t(($) => $['code.data_source_credential_validation_rate_limited']),
+      request_id,
+    ),
+  data_source_credential_validation_unavailable: (
+    t: RequestErrorTranslator,
+    { request_id }: TemplateValues,
+  ) =>
+    withCredentialValidationDetails(
+      t,
+      t(($) => $['code.data_source_credential_validation_unavailable']),
+      request_id,
+    ),
   evaluation_max_concurrent_runs: (t: RequestErrorTranslator, { limit = '' }: TemplateValues) =>
     t(($) => $['code.evaluation_max_concurrent_runs'], { limit }),
 } satisfies Partial<

@@ -3,13 +3,13 @@ from __future__ import annotations
 import json
 import sys
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from inspect import unwrap
 from io import BytesIO
 
 import pytest
-from flask import Flask, Response
+from flask import Flask
 from flask_restx import Resource
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import event
@@ -19,7 +19,7 @@ from werkzeug.exceptions import BadRequest, NotFound, TooManyRequests
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi import app_run
-from controllers.openapi._errors import AppModeMismatch, TestCredentialsNotReady
+from controllers.openapi._errors import AppModeMismatch, AppNotPublished, TestCredentialsNotReady
 from controllers.openapi._models import (
     AdvancedChatRunPayload,
     ChatRunPayload,
@@ -34,6 +34,7 @@ from controllers.openapi.app_run import (
     CompletionRunApi,
     _translate_service_errors,
 )
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import Subject, subject_from_auth
 from controllers.service_api.app.error import TriggerWorkflowServiceModeUnavailableError
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
@@ -41,7 +42,6 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import AppInvokeQuotaExceededError
 from extensions.ext_application_services import ApplicationServices
 from graphon.file import FileType
-from libs.oauth_bearer import AuthContext
 from models import Account
 from models.enums import CreatorUserRole
 from models.model import App, AppMode, EndUser, UploadFile
@@ -50,6 +50,7 @@ from services.entities.upload_file import FileUploadActor
 from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
+from services.errors.app import WorkflowNotPublishedError
 from services.errors.llm import InvokeRateLimitError
 from services.workflow_test_credentials import (
     TestCredentialNotReadyError,
@@ -98,6 +99,18 @@ def test_translate_maps_value_error_to_a_fixed_bad_request() -> None:
             raise ValueError("variable 'secret_key' of node 42 is missing")
     assert exc.value.code == 400
     assert exc.value.description == "invalid run input"
+
+
+def test_translate_maps_an_unpublished_app_to_its_own_error_with_the_publish_step() -> None:
+    # Collapsing it into "invalid run input" hid the one action that fixes it.
+    with pytest.raises(AppNotPublished) as exc:
+        with _translate_service_errors():
+            raise WorkflowNotPublishedError()
+
+    assert exc.value.code == 409
+    assert exc.value.error_code == "app_not_published"
+    assert exc.value.hint is not None
+    assert "publish.console_app" in exc.value.hint
 
 
 def test_translate_keeps_unready_test_credentials_out_of_the_generic_rejection() -> None:
@@ -151,7 +164,7 @@ def _make_account() -> Account:
     return account
 
 
-def _post_handler(api: Resource) -> Callable[..., Response]:
+def _post_handler(api: Resource) -> Callable[..., Iterable[str]]:
     # The per-mode run resources are created dynamically, so pyrefly only sees `Resource`.
     return unwrap(api.post)  # pyrefly: ignore[missing-attribute]
 
@@ -327,6 +340,7 @@ def _ctx(mode: AppMode, session: Session | None = None) -> _SealableContext:
         session=session or Session(),
         subject=_subject(),
         workspace=_WorkspaceRef(id=_TEST_TENANT_ID),
+        run_plan=None,
     )
 
 
@@ -336,17 +350,19 @@ def test_run_reads_everything_off_the_context_before_streaming(
     generation = _generate_stub(monkeypatch, ["event: a\n\n", "event: b\n\n"])
     commits: list[Session] = []
     event.listen(unbound_session, "after_commit", commits.append)
+    transaction = unbound_session.begin()
     ctx = _ctx(AppMode.ADVANCED_CHAT, unbound_session)
     api = AdvancedChatRunApi()
     body = AdvancedChatRunPayload(inputs={}, query="hi")
     with app.test_request_context(f"/openapi/v1/apps/{_TEST_APP_ID}/advanced-chat:run", method="POST"):
         response = _post_handler(api)(api, ctx, app_id=_TEST_APP_ID, body=body)
         ctx.seal()
-        body = "".join(part.decode() if isinstance(part, bytes) else part for part in response.response)
+        body = "".join(response)
 
     assert body == "event: a\n\nevent: b\n\n"
     assert generation.calls[0]["streaming"] is True
     assert commits == []
+    assert unbound_session.get_transaction() is transaction
 
 
 def test_per_mode_route_refuses_an_app_of_another_mode(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -402,7 +418,7 @@ def test_chat_route_hints_the_reply_on_message_end(app: Flask, monkeypatch: pyte
     body = ChatRunPayload(inputs={}, query="hi")
     with app.test_request_context(f"/openapi/v1/apps/{_TEST_APP_ID}/chat:run", method="POST"):
         response = _post_handler(api)(api, _ctx(AppMode.CHAT), app_id=_TEST_APP_ID, body=body)
-        chunks = list(response.response)
+        chunks = list(response)
     assert chunks[0] == message
     assert json.loads(chunks[1][len("data: ") :])["hints"] == [
         {
@@ -422,7 +438,7 @@ def test_chat_route_passes_a_message_end_without_conversation_through(
     body = ChatRunPayload(inputs={}, query="hi")
     with app.test_request_context(f"/openapi/v1/apps/{_TEST_APP_ID}/chat:run", method="POST"):
         response = _post_handler(api)(api, _ctx(AppMode.CHAT), app_id=_TEST_APP_ID, body=body)
-        assert list(response.response) == [end]
+        assert list(response) == [end]
 
 
 def test_draft_runs_do_not_hint_the_form_submit_op() -> None:

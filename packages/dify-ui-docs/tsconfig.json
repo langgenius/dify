@@ -1,0 +1,17 @@
+{
+  "extends": "@dify/tsconfig/react.json",
+  "compilerOptions": {
+    "noUncheckedSideEffectImports": true,
+    "types": ["node", "vite/client"]
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "scripts/**/*.ts",
+    "content/**/*.ts",
+    "content/**/*.tsx",
+    "vite.config.ts",
+    "vitest.setup.ts"
+  ],
+  "exclude": ["node_modules", "dist", ".source", ".output"]
+}

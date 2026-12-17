@@ -51,7 +51,7 @@ function SkillGridRetryStatus({ state }: { state: SkillGridRetryState }) {
       role="alert"
     >
       <span>{t(($) => $['skillManagement.loadingError'])}</span>
-      <Button loading={state.isRetrying} size="small" variant="secondary" onClick={state.onRetry}>
+      <Button loading={state.isRetrying} size="sm" variant="secondary" onClick={state.onRetry}>
         {tCommon(($) => $['operation.retry'])}
       </Button>
     </div>
@@ -121,7 +121,6 @@ export function SkillGrid({ state }: SkillGridProps) {
             <SkillGridRetryStatus state={readyContent.refresh} />
           )}
           {/* Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility */}
-          {/* oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Dify's preflight removes list markers. */}
           <ul role="list" className={SKILL_GRID_CLASS_NAME}>
             {readyContent.skills.map((skill) => (
               <SkillCard

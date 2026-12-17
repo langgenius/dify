@@ -118,7 +118,7 @@ function DocumentQueryRecoveryNotice() {
           ref={documentsRetryButtonRef}
           aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.documentsErrorDescription)}`}
           loading={documentRecovery.isRefetching}
-          size="small"
+          size="sm"
           onBlur={(event) => {
             if (event.relatedTarget) retryFocusRequestedRef.current = false
           }}
@@ -180,7 +180,7 @@ function DependencyRecoveryBoundary({ children }: { children: React.ReactNode })
             ref={retryButtonRef}
             aria-label={`${tCommon(($) => $['operation.retry'])} · ${description}`}
             loading={retryFetching}
-            size="small"
+            size="sm"
             onBlur={(event) => {
               if (event.relatedTarget) retryFocusRequestedRef.current = false
             }}
@@ -251,7 +251,7 @@ function DocumentCollectionState({
     focusNextRecoveryTarget()
   }, [canRead, recovery.error, recovery.hasData])
 
-  if (recovery.isPending && canRead)
+  if ((recovery.isPending || (recovery.isPlaceholderData && !documents.length)) && canRead)
     return (
       <div className="flex min-h-64 flex-1 items-center justify-center">
         <LoadingPlaceholder />

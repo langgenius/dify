@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { isAbortError } from '@/service/client-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { webAppClient, webAppQuery } from '@/service/webapp'
 import { getWebAppScopeKey, resolveWebAppAddress } from '@/service/webapp-address'
 import { captureWebAppAuthSession } from '@/service/webapp-auth'
@@ -148,9 +149,7 @@ export default function useConnectionActions({
       try {
         // An in-flight write can still commit after the user switches conversations.
         if (controller.signal.aborted) {
-          await queryClient.invalidateQueries({
-            queryKey: webAppConnectionConfigurationKey(),
-          })
+          await invalidateQueryKeys(queryClient, [webAppConnectionConfigurationKey()])
         }
       } finally {
         operationRef.current = null

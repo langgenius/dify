@@ -11,8 +11,7 @@ import {
 } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VersionInfoModal from '@/app/components/app/app-publisher/version-info-modal'
 import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
@@ -22,7 +21,7 @@ import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
-import { useDeleteWorkflow, useUpdateWorkflow } from '@/service/use-workflow'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   lastRunQueryKey,
   restoreWorkflowMutationOptions,
@@ -30,11 +29,11 @@ import {
   workflowVersionHistoryKey,
 } from '@/service/workflow-queries'
 import { getErrorMessage } from '@/utils/error-message'
-import { useHooksStore } from '../../hooks-store'
+import { useHooksStore } from '../../hooks-store/store'
 import { useDSL } from '../../hooks/use-DSL'
 import { useWorkflowRefreshDraft } from '../../hooks/use-workflow-refresh-draft'
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
-import { useStore, useWorkflowStore } from '../../store'
+import { useStore, useWorkflowStore } from '../../store/workflow'
 import {
   VersionHistoryContextMenuOptions,
   WorkflowVersion,
@@ -45,6 +44,7 @@ import Empty from './empty'
 import Filter from './filter'
 import Loading from './loading'
 import RestoreConfirmModal from './restore-confirm-modal'
+import { useVersionMutations } from './use-version-mutations'
 import VersionHistoryItem from './version-history-item'
 
 const HISTORY_PER_PAGE = 10
@@ -86,7 +86,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
   const canImportExportDSL = useHooksStore((s) => s.accessControl.canImportExportDSL)
   const queryClient = useQueryClient()
   const invalidAllLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)]),
     [queryClient, resource],
   )
   const { deleteAllInspectVars } = workflowStore.getState()
@@ -210,6 +210,8 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
       case VersionHistoryContextMenuOptions.delete:
         setDeleteConfirmOpen(false)
         break
+      default:
+        break
     }
   }, [])
 
@@ -314,7 +316,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
     ],
   )
 
-  const deleteWorkflow = useDeleteWorkflow(resource)
+  const { deleteWorkflow, updateWorkflow } = useVersionMutations(resource)
 
   const handleDelete = useCallback(
     async (id: string) => {
@@ -328,7 +330,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
           showBackupDraft()
         }
         deleteAllInspectVars()
-        invalidAllLastRun()
+        // The generated delete mutation leaves the domain's last-run queries to the invalidation fallback.
       } catch (error) {
         toast.error(
           getErrorMessage(error) ??
@@ -338,17 +340,15 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         setDeleteConfirmOpen(false)
       }
     },
-    [deleteWorkflow, t, deleteAllInspectVars, invalidAllLastRun, workflowStore, showBackupDraft],
+    [deleteWorkflow, t, deleteAllInspectVars, workflowStore, showBackupDraft],
   )
-
-  const { mutateAsync: updateWorkflow } = useUpdateWorkflow()
 
   const handleUpdateWorkflow = useCallback(
     async (params: { id?: string; title: string; releaseNotes: string }) => {
       const { id, ...rest } = params
       if (!id) return
       try {
-        await updateWorkflow({ resource, versionId: id, ...rest })
+        await updateWorkflow({ versionId: id, ...rest })
       } catch (error) {
         toast.error(
           getErrorMessage(error) ??
@@ -358,7 +358,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         setEditModalOpen(false)
       }
     },
-    [resource, t, updateWorkflow],
+    [t, updateWorkflow],
   )
 
   return (
@@ -377,7 +377,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         <button
           type="button"
           aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-          className="flex size-6 items-center justify-center rounded p-0.5 outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex size-6 items-center justify-center rounded p-0.5 outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={handleClose}
         >
           <span aria-hidden className="i-ri-close-line size-4 text-text-tertiary" />
@@ -419,7 +419,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
             <button
               type="button"
               aria-busy={isFetching || undefined}
-              className="flex w-full items-center gap-x-1 rounded outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-wait"
+              className="flex w-full items-center gap-x-1 rounded outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-wait"
               disabled={isFetching}
               onClick={handleNextPage}
             >
@@ -455,8 +455,8 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         <PlanUpgradeModal
           show
           onClose={() => setIsRestorePlanUpgradeModalOpen(false)}
-          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })!}
-          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })!}
+          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
+          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
         />
       )}
       {deleteConfirmOpen && (
@@ -479,4 +479,4 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
   )
 }
 
-export default React.memo(VersionHistoryPanel)
+export default memo(VersionHistoryPanel)

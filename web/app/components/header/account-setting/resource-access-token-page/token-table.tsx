@@ -55,21 +55,21 @@ export default function ResourceAccessTokenTable({
         </colgroup>
         <thead className="sticky top-0 z-10 bg-components-panel-bg system-xs-medium-uppercase text-text-tertiary">
           <tr className="border-b border-divider-subtle">
-            <th scope="col" className="pe-4 pb-3 font-medium">
+            <th scope="col" className="pe-4 pb-3">
               {t(($) => $['resourceAccessToken.name'], { ns: 'accountSettings' })}
             </th>
-            <th scope="col" className="pe-4 pb-3 font-medium">
+            <th scope="col" className="pe-4 pb-3">
               {t(($) => $['resourceAccessToken.token'], { ns: 'accountSettings' })}
             </th>
-            <th scope="col" className="pe-4 pb-3 font-medium">
+            <th scope="col" className="pe-4 pb-3">
               {t(($) => $['resourceAccessToken.accessibleResources'], {
                 ns: 'accountSettings',
               })}
             </th>
-            <th scope="col" className="pe-4 pb-3 font-medium">
+            <th scope="col" className="pe-4 pb-3">
               {t(($) => $['resourceAccessToken.createdColumn'], { ns: 'accountSettings' })}
             </th>
-            <th scope="col" className="pb-3 font-medium">
+            <th scope="col" className="pb-3">
               {t(($) => $['resourceAccessToken.actions'], { ns: 'accountSettings' })}
             </th>
           </tr>

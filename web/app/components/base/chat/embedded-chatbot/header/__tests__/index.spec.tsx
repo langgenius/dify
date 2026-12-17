@@ -4,6 +4,7 @@ import type { AppData } from '@/models/share'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { InputVarType } from '@/app/components/workflow/types'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createEmbeddedChatbotContextFixture } from '@/test/fixtures/embedded-chatbot'
 import { EmbeddedChatbotContext } from '../../context'
@@ -16,7 +17,9 @@ const setContext = (value: Partial<EmbeddedChatbotContextValue>) => {
 let mockBranding = { enabled: true, workspace_logo: '' }
 const render = (ui: ReactElement) =>
   renderWithConsoleQuery(
-    <EmbeddedChatbotContext.Provider value={context}>{ui}</EmbeddedChatbotContext.Provider>,
+    <ContextSelectorProvider context={EmbeddedChatbotContext} value={context}>
+      {ui}
+    </ContextSelectorProvider>,
     {
       systemFeatures: { branding: { ...mockBranding } },
     },

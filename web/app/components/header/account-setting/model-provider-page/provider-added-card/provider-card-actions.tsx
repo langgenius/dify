@@ -1,6 +1,6 @@
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
 import type { ModelProviderPluginSummary } from '../index'
-import type { PluginDetail, UpdatePluginPayload } from '@/app/components/plugins/types'
+import type { PluginDetail } from '@/app/components/plugins/types'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -11,8 +11,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import {
   Menu,
   MenuContent,
@@ -21,22 +22,21 @@ import {
   MenuItem,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import Badge from '@/app/components/base/badge'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
 import { OperationMenu } from '@/app/components/plugins/plugin-detail-panel/operation-menu'
 import PluginInfoContent from '@/app/components/plugins/plugin-page/plugin-info'
+import { PluginUpgradeBadge } from '@/app/components/plugins/plugin-page/plugin-upgrade-badge'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import { PluginCategoryEnum, PluginSource } from '@/app/components/plugins/types'
-import {
-  beginGitHubPluginIntent,
-  checkGitHubPluginUpdate,
-} from '@/app/components/plugins/update-plugin/check-github-update'
+import { beginGitHubPluginIntent } from '@/app/components/plugins/update-plugin/check-github-update'
 import MarketplaceUpdateDialog from '@/app/components/plugins/update-plugin/from-market-place'
+import { useGitHubPluginUpdate } from '@/app/components/plugins/update-plugin/use-github-plugin-update'
 import { reportRequestError } from '@/app/query-error-toast'
 import {
   invalidateMarketplacePluginLists,
@@ -45,22 +45,23 @@ import {
 } from '@/features/marketplace/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
 import { isEarlierThanVersion } from '@/utils/semver'
 
 type Props =
-  | Readonly<{
+  | {
       summary: ModelProviderPluginSummary
       providerLabel: string
       onUpdate?: () => void | Promise<void>
       detail?: never
-    }>
-  | Readonly<{
+    }
+  | {
       detail: PluginDetail
       onUpdate?: () => void | Promise<void>
       summary?: never
       providerLabel?: never
-    }>
+    }
 
 const pluginSourceMap: Record<ModelProviderPluginSummary['source'], PluginSource> = {
   github: PluginSource.github,
@@ -84,7 +85,6 @@ function ProviderCardActions(props: Props) {
   const dateFormat = t(($) => $.dateTimeFormat, { ns: 'appLog' }).split(' ')[0]!
   const queryClient = useQueryClient()
   const { canDeletePlugin, canUpdatePlugin } = usePluginSettingsAccess()
-  const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
   const locale = useLocale()
   const { onUpdate } = props
   const pluginID = props.detail ? props.detail.plugin_id : props.summary.plugin_id
@@ -95,6 +95,9 @@ function ProviderCardActions(props: Props) {
     props.detail?.latest_unique_identifier ?? props.summary?.latestUniqueIdentifier
   const isFromMarketplace = source === PluginSource.marketplace
   const isFromGitHub = source === PluginSource.github
+  const { githubDialog, checkUpdate, showCheckVersion, requiresUpgrade } = useGitHubPluginUpdate(
+    canUpdatePlugin && isFromGitHub,
+  )
   const hasNewVersion = isFromMarketplace && !!latestVersion && latestVersion !== version
   const category = props.detail?.declaration.category ?? PluginCategoryEnum.model
   const autoUpgradeSettings = useQuery(
@@ -143,21 +146,13 @@ function ProviderCardActions(props: Props) {
 
   const handlePluginChanged = async () => {
     await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.modelProviders.summary.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.installedIds.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.list.latestVersions.post.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.modelProviders.get.key(),
-      }),
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.workspaces.current.modelProviders.summary.get.key(),
+        consoleQuery.workspaces.current.plugin.installedIds.get.key(),
+        consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
+        consoleQuery.workspaces.current.plugin.list.latestVersions.post.key(),
+        consoleQuery.workspaces.current.modelProviders.get.key(),
+      ]),
       invalidateMarketplacePluginLists(queryClient),
     ])
     await onUpdate?.()
@@ -187,14 +182,15 @@ function ProviderCardActions(props: Props) {
   }
   const handleUpdate = async () => {
     if (!canUpdatePlugin) return
-    const isCurrent = beginGitHubPluginIntent(queryClient)
     try {
+      if (isFromGitHub) {
+        await checkUpdate(loadDetail)
+        return
+      }
+      const isCurrent = beginGitHubPluginIntent(queryClient)
       const loaded = await loadDetail()
       if (!loaded || !isCurrent()) return
-      if (isFromGitHub) {
-        const update = await checkGitHubPluginUpdate(loaded, isCurrent)
-        if (update) githubDialog.openWithPayload(update)
-      } else if (latestVersion && latestIdentifier) {
+      if (latestVersion && latestIdentifier) {
         setUpdate({
           detail: loaded,
           target: {
@@ -221,7 +217,7 @@ function ProviderCardActions(props: Props) {
 
   return (
     <>
-      {canUpdatePlugin && isFromGitHub && (
+      {githubDialog && (
         <GitHubInstallDialog handle={githubDialog} onUpdated={handlePluginChanged} />
       )}
       <Menu open={!!version && versionMenuOpen} onOpenChange={setVersionMenuRequested}>
@@ -231,12 +227,16 @@ function ProviderCardActions(props: Props) {
               render={
                 <Button
                   variant="ghost"
-                  size="small"
+                  size="sm"
                   loading={loadingVersions}
                   className="relative h-5 overflow-visible rounded-[5px] border border-divider-deep px-1.25 system-xs-medium text-text-tertiary"
                 >
                   {hasNewVersion && (
-                    <span className="absolute -inset-e-0.5 -top-0.5 size-1.5 rounded-xs border border-components-badge-status-light-error-border-inner bg-components-badge-status-light-error-bg shadow-sm" />
+                    <StatusDot
+                      status="error"
+                      size="sm"
+                      className="absolute -inset-e-0.5 -top-0.5"
+                    />
                   )}
                   <span>{version}</span>
                   {!loadingVersions && (
@@ -246,7 +246,12 @@ function ProviderCardActions(props: Props) {
               }
             />
           ) : (
-            <Badge uppercase={false} text={version} hasRedCornerMark={hasNewVersion} />
+            <span className="relative inline-flex shrink-0">
+              <Badge size="md">{version}</Badge>
+              {hasNewVersion && (
+                <StatusDot status="error" size="sm" className="absolute -inset-e-0.5 -top-0.5" />
+              )}
+            </span>
           ))}
         <MenuContent
           className="max-h-[min(16rem,var(--available-height))]"
@@ -276,9 +281,7 @@ function ProviderCardActions(props: Props) {
                   }}
                 >
                   <span>{item.version}</span>
-                  {version === item.version && (
-                    <Badge className="shrink-0" variant="dimm" text="CURRENT" />
-                  )}
+                  {version === item.version && <Badge>CURRENT</Badge>}
                   <span className="ms-auto text-text-tertiary">
                     {formatDate(item.created_at, dateFormat)}
                   </span>
@@ -300,31 +303,30 @@ function ProviderCardActions(props: Props) {
         </MenuContent>
       </Menu>
       {source === PluginSource.debugging && (
-        <Badge
-          className="border-state-warning-active bg-state-warning-hover text-text-warning"
-          size="xs"
-          uppercase={false}
-          text={t(($) => $['operation.debugConfig'], { ns: 'appDebug' })}
-        />
+        <Badge tone="warning" size="xs">
+          {t(($) => $['operation.debugConfig'], { ns: 'appDebug' })}
+        </Badge>
       )}
-      {canUpdatePlugin && (hasNewVersion || isFromGitHub) && (
+      {((canUpdatePlugin && hasNewVersion) || showCheckVersion) && (
         <Tooltip>
           <TooltipTrigger
-            delay={300}
             render={
               <Button
                 variant="secondary-accent"
-                size="small"
+                size="sm"
                 className="h-5"
                 loading={detailQuery.isFetching && !versionMenuRequested}
                 onClick={handleUpdate}
               >
                 {t(($) => $['detailPanel.operation.update'], { ns: 'plugin' })}
+                {requiresUpgrade && <PluginUpgradeBadge />}
               </Button>
             }
           />
           <TooltipContent>
-            {t(($) => $['detailPanel.operation.updateTooltip'], { ns: 'plugin' })}
+            {requiresUpgrade
+              ? t(($) => $['compliance.sandboxUpgradeTooltip'], { ns: 'common' })
+              : t(($) => $['detailPanel.operation.updateTooltip'], { ns: 'plugin' })}
           </TooltipContent>
         </Tooltip>
       )}
@@ -344,7 +346,8 @@ function ProviderCardActions(props: Props) {
         repo={detail?.meta?.repo}
         align="start"
         destructiveRemove
-        showCheckVersion={canUpdatePlugin}
+        showCheckVersion={showCheckVersion}
+        requiresUpgrade={requiresUpgrade}
         showRemove={canDeletePlugin}
       />
       <AlertDialog

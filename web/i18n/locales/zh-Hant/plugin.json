@@ -18,7 +18,6 @@
   "auth.appUser.descriptionRequired": "需要填寫連線說明",
   "auth.appUser.enterDescription": "請輸入連線說明。",
   "auth.appUser.oauth": "透過 OAuth 授權",
-  "auth.appUser.oauthClientDescription": "使用獨立的用戶端進行應用程式使用者授權。",
   "auth.appUser.oauthDescription": "應用程式使用者連接自己的帳號。",
   "auth.appUser.selectMethod": "請至少選擇一種授權方式。",
   "auth.appUser.setupClient": "請設定 OAuth 用戶端。",

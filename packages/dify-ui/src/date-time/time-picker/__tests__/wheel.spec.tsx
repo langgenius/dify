@@ -161,10 +161,11 @@ it('commits the highlighted row when OK is clicked while a column is still scrol
 
 it('settles through the quiet fallback when scrollend is unavailable', async () => {
   let owner: object | null = HTMLElement.prototype
-  while (owner && !Object.hasOwn(owner, 'onscrollend')) owner = Object.getPrototypeOf(owner)
-  expect(owner).not.toBeNull()
-  const descriptor = Object.getOwnPropertyDescriptor(owner!, 'onscrollend')!
-  Reflect.deleteProperty(owner!, 'onscrollend')
+  while (owner && !Object.hasOwn(owner, 'onscrollend'))
+    owner = Object.getPrototypeOf(owner) as object | null
+  if (!owner) throw new Error('Expected HTMLElement prototype chain to define onscrollend.')
+  const descriptor = Object.getOwnPropertyDescriptor(owner, 'onscrollend')!
+  Reflect.deleteProperty(owner, 'onscrollend')
   try {
     const { hours, column } = await renderPicker()
     scrollColumn(column, 67)
@@ -173,6 +174,6 @@ it('settles through the quiet fallback when scrollend is unavailable', async () 
     await expect.element(fourth).toHaveFocus()
     expect(column.scrollTop).toBe(78)
   } finally {
-    Object.defineProperty(owner!, 'onscrollend', descriptor)
+    Object.defineProperty(owner, 'onscrollend', descriptor)
   }
 })

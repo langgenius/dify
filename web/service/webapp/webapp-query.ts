@@ -2,8 +2,8 @@ import type { RouterUtils } from '@orpc/tanstack-query'
 import type { QueryKey } from '@tanstack/react-query'
 import type { WebAppClient, WebAppClientContext } from './index'
 import { RECURSIVE_CLIENT_UNWRAP_KEYS } from '@orpc/client'
-import { createPolicyQueryUtils } from '../mutation-policies'
-import { invalidateQueryKeys } from '../query-invalidation'
+import { createPolicyQueryUtils } from '@/service/mutation-policies'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 type ScopedQueryOptionsInput = {
   queryKey?: QueryKey
@@ -27,6 +27,16 @@ const PROCEDURE_LEAF_KEYS = new Set([
   'mutationKey',
   'mutationOptions',
 ])
+
+const WEB_APP_QUERY_NAMESPACE = 'webapp'
+
+/** Matches both legacy `['webapp', ...]` keys and generated `webAppQuery` oRPC keys. */
+export function isWebAppQueryKey(queryKey: readonly unknown[]) {
+  return (
+    queryKey[0] === WEB_APP_QUERY_NAMESPACE ||
+    (Array.isArray(queryKey[0]) && queryKey[0][0] === WEB_APP_QUERY_NAMESPACE)
+  )
+}
 
 function isObject(value: unknown): value is object {
   return typeof value === 'object' && value !== null
@@ -80,7 +90,7 @@ export function createWebAppQuery(client: WebAppClient) {
   })
   const webAppQuery = withWebAppQueryScope(
     createPolicyQueryUtils(client, {
-      path: ['webapp'],
+      path: [WEB_APP_QUERY_NAMESPACE],
       experimental_defaults: {
         account: {
           changeEmail: {
@@ -146,6 +156,13 @@ export function createWebAppQuery(client: WebAppClient) {
                     ]),
                 },
               },
+            },
+          },
+        },
+        webapp: {
+          permission: {
+            get: {
+              queryOptions: { staleTime: 0, gcTime: 0 },
             },
           },
         },

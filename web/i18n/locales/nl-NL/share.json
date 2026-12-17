@@ -54,7 +54,7 @@
   "connections.setup.required_other": "Alle {{count}} verbindingen zijn vereist.",
   "connections.setup.selectConnection": "Selecteer een verbinding",
   "connections.setup.startUsingApp": "App gaan gebruiken",
-  "connections.setup.title": "Verbind diensten om te beginnen met chatten",
+  "connections.setup.title": "Verbind diensten om deze app te gaan gebruiken",
   "generation.batchFailed.info": "{{num}} failed executions",
   "generation.batchFailed.outputPlaceholder": "No output content",
   "generation.batchFailed.retry": "Retry",

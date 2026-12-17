@@ -1,7 +1,7 @@
 'use client'
 
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useQueryStates } from 'nuqs'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -17,7 +17,7 @@ export default function MyApps() {
   const { t, i18n } = useTranslation(['app'])
   const [filter, setFilter] = useQueryStates(myAppsQueryParsers)
   const searchInputRef = useRef<HTMLInputElement>(null)
-  const name = useDebounce(filter.q.trim(), { wait: 300 })
+  const name = useDebouncedValue(filter.q.trim(), 300)
   const authSession = useSyncExternalStore(
     subscribeWebAppAuthSession,
     getWebAppAuthSessionSnapshot,

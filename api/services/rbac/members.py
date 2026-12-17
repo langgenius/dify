@@ -75,6 +75,12 @@ class MemberService:
             )
         return builtin_permissions(self._members.member_role(workspace_id, account_id))
 
+    def dataset_permission_keys(self, context: RequestContext, dataset_id: str) -> list[str]:
+        permissions = self.resource_permissions(
+            context.active_workspace_id, context.account_id, RBACResourceType.DATASET, [dataset_id]
+        )
+        return permissions.get(dataset_id, [])
+
     def resource_permissions(
         self,
         workspace_id: str,

@@ -6,7 +6,7 @@ import SuggestedAction from '../suggested-action'
 it('reveals supporting copy on native keyboard focus and exposes a separate trailing action', async () => {
   const screen = await render(
     <div style={{ width: 400 }}>
-      <button>Before actions</button>
+      <button type="button">Before actions</button>
       <SuggestedAction
         link="/app/app-1/deploy"
         description="Push versions to environments"
@@ -18,7 +18,7 @@ it('reveals supporting copy on native keyboard focus and exposes a separate trai
       >
         Deploy
       </SuggestedAction>
-      <button>After actions</button>
+      <button type="button">After actions</button>
     </div>,
   )
   const link = screen.getByRole('link', { name: 'Deploy' })
@@ -47,7 +47,7 @@ it('reveals supporting copy on native keyboard focus and exposes a separate trai
 it('skips both unavailable actions in the native tab order and exposes no navigable link', async () => {
   const screen = await render(
     <>
-      <button>Before actions</button>
+      <button type="button">Before actions</button>
       <SuggestedAction
         link="https://example.com/app"
         disabled
@@ -55,7 +55,7 @@ it('skips both unavailable actions in the native tab order and exposes no naviga
       >
         Open web app
       </SuggestedAction>
-      <button>After actions</button>
+      <button type="button">After actions</button>
     </>,
   )
   await expect.element(screen.getByRole('button', { name: 'Open web app' })).toBeDisabled()
@@ -71,12 +71,12 @@ it('keeps an explained unavailable action focusable without activating it', asyn
     const [activated, setActivated] = useState(false)
     return (
       <>
-        <button>Before actions</button>
+        <button type="button">Before actions</button>
         <SuggestedAction disabled focusableWhenDisabled onClick={() => setActivated(true)}>
           Unavailable action
         </SuggestedAction>
         {activated && <p>Action activated</p>}
-        <button>After actions</button>
+        <button type="button">After actions</button>
       </>
     )
   }
