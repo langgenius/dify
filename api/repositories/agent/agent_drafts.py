@@ -16,6 +16,7 @@ from models.agent import (
     AgentScope,
 )
 from models.agent_config_entities import AgentSoulConfig
+from models.agent_soul_state import agent_soul_has_model
 from repositories.agent.agent_roster_queries import find_agent_draft
 from repositories.file.upload_file_repository import lock_added_upload_file_references
 from services.agent.build_session_store import AgentBuildAgentNotFoundError, AgentBuildBaseUnavailableError
@@ -285,6 +286,40 @@ def create_composer_snapshot(
     )
     session.add(revision)
     session.flush()
+    return version
+
+
+def save_agent_version(
+    session: Session,
+    *,
+    agent: Agent,
+    previous: AgentConfigSnapshot,
+    agent_soul: AgentSoulConfig,
+    account_id: str,
+    operation: AgentConfigRevisionOperation,
+    version_note: str | None,
+) -> AgentConfigSnapshot:
+    """Append ``agent_soul`` as the Agent's next version after ``previous`` and make it the active version.
+
+    Preconditions: the caller holds the Agent's row lock and ``previous`` is one of its snapshots.
+    Postconditions: a new snapshot and its revision are staged, keeping ``previous``'s home; the Agent's active
+    version, model flag and published flag describe the new snapshot. Nothing is committed.
+    """
+    version = create_composer_snapshot(
+        session,
+        tenant_id=agent.tenant_id,
+        agent_id=agent.id,
+        account_id=account_id,
+        agent_soul=agent_soul,
+        operation=operation,
+        version_note=version_note,
+        previous_snapshot_id=previous.id,
+        home_snapshot_id=previous.home_snapshot_id,
+    )
+    agent.active_config_snapshot_id = version.id
+    agent.active_config_has_model = agent_soul_has_model(agent_soul)
+    agent.active_config_is_published = True
+    agent.updated_by = account_id
     return version
 
 

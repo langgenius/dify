@@ -29,7 +29,6 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig, effective_declared_outputs
-from models.agent_soul_state import agent_soul_has_model
 from models.model import AppMode
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowDraftVariable
@@ -42,10 +41,10 @@ from repositories.agent.agent_app_composer_queries import (
 )
 from repositories.agent.agent_debug_conversations import count_agent_debug_conversation_messages
 from repositories.agent.agent_drafts import (
-    create_composer_snapshot,
     find_agent_snapshot,
     preserve_omitted_config_files,
     rebase_workflow_only_normal_draft,
+    save_agent_version,
 )
 from repositories.agent.agent_roster_queries import find_agent_draft
 from repositories.agent.agent_runtime_app import create_workflow_only_agent, get_or_create_agent_build_conversation
@@ -301,21 +300,15 @@ class WorkflowComposerRepository:
             if payload.save_strategy == ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION
             else AgentConfigRevisionOperation.SAVE_NEW_VERSION
         )
-        version = create_composer_snapshot(
+        version = save_agent_version(
             session,
-            tenant_id=tenant_id,
-            agent_id=agent.id,
-            account_id=account_id,
+            agent=agent,
+            previous=snapshot,
             agent_soul=soul,
+            account_id=account_id,
             operation=operation,
             version_note=payload.version_note,
-            previous_snapshot_id=snapshot.id,
-            home_snapshot_id=snapshot.home_snapshot_id,
         )
-        agent.active_config_snapshot_id = version.id
-        agent.active_config_has_model = agent_soul_has_model(soul)
-        agent.active_config_is_published = True
-        agent.updated_by = account_id
         if publication_app_id is not None:
             if self._stage_publication_bindings is None:
                 raise RuntimeError("Workflow Composer publication requires a KnowledgeFS binding participant")
@@ -677,21 +670,15 @@ def stage_workflow_node_job(
                 else current_snapshot.config_snapshot_dict
             )
             agent_soul = preserve_omitted_config_files(payload.agent_soul, current_soul)
-            version = create_composer_snapshot(
-                session=session,
-                tenant_id=current_snapshot.tenant_id,
-                agent_id=current_snapshot.agent_id,
-                previous_snapshot_id=current_snapshot.id,
-                home_snapshot_id=current_snapshot.home_snapshot_id,
-                account_id=account_id,
+            version = save_agent_version(
+                session,
+                agent=agent,
+                previous=current_snapshot,
                 agent_soul=agent_soul,
+                account_id=account_id,
                 operation=AgentConfigRevisionOperation.SAVE_CURRENT_VERSION,
                 version_note=payload.version_note,
             )
-            agent.active_config_snapshot_id = version.id
-            agent.active_config_has_model = agent_soul_has_model(agent_soul)
-            agent.active_config_is_published = True
-            agent.updated_by = account_id
             binding.current_snapshot_id = version.id
             if normal_draft is not None and rebase_workflow_only_normal_draft(
                 session=session,
