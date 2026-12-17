@@ -17,7 +17,7 @@ from services.entities.dsl_import_status import ImportStatus
 from services.errors.app import AppImportListModeMismatchError
 
 if TYPE_CHECKING:
-    from services.agent.package_store import AgentPackageExportSource
+    from services.agent.package_store import AgentsInPlace
 
 
 def dsl_app_mode(data: object) -> AppMode | None:
@@ -142,9 +142,9 @@ class AppImportPackage(Protocol):
     def materialize_icons(self, *, data: dict[str, Any], tenant_id: str, account_id: str) -> None: ...
 
     def materialize_agents(
-        self, *, tenant_id: str, account_id: str, saved_agents: "Mapping[str, AgentPackageExportSource] | None"
+        self, *, tenant_id: str, account_id: str, in_place: "AgentsInPlace | None"
     ) -> tuple[dict[str, Any], list[DslImportWarning]]:
-        """``saved_agents`` maps package ref to the saved Agent an in-place update writes over; None otherwise."""
+        """``in_place`` carries what an in-place update keeps and the transaction it writes in; None otherwise."""
         ...
 
     def open_workflow_tool(self, tool: PackagedWorkflowTool) -> "AppImportPackage": ...

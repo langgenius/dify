@@ -90,6 +90,9 @@ class _MemoryStorage:
         self.files[filename] = data
         self.saved.append(filename)
 
+    def delete(self, filename: str) -> None:
+        del self.files[filename]
+
 
 def _skill(name: str, marker: str) -> bytes:
     output = io.BytesIO()
@@ -373,6 +376,7 @@ def storage(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> _MemorySt
     backend = _MemoryStorage()
     monkeypatch.setattr("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine))
     monkeypatch.setattr("services.app_package_service.storage", backend)
+    monkeypatch.setattr("services.app_dsl_service.storage", backend)
     monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", lambda **_kwargs: [])
     return backend
 
@@ -1834,7 +1838,7 @@ class TestInPlaceUpdateCases:
         assert [name for name in old_ids if old_ids[name] != new_ids[name]] == ["research"]
 
     @staticmethod
-    def test_a_kept_value_changed_before_the_write_refuses_the_save(
+    def test_a_save_refused_after_storing_a_skill_leaves_neither_its_blob_nor_its_record(
         sqlite_session: Session, storage: _MemoryStorage, app_id: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from services import app_dsl_service
@@ -1851,11 +1855,16 @@ class TestInPlaceUpdateCases:
 
         monkeypatch.setattr(app_dsl_service, "read_saved_app", read_then_change_secret)
         folder = _edited(_export_folder(sqlite_session, storage, app_id), _set_prompt("Answer in French."))
+        folder["agents/inline-1/skills/research/scripts/run.py"] = b"print('changed')\n"
 
         with pytest.raises(DraftChangedError):
             _save_in_place(sqlite_session, folder, app_id)
         sqlite_session.rollback()
+
         assert _connections(sqlite_session, app_id)["secret variable"] == "rotated"
+        assert len(storage.saved) == 1
+        assert storage.saved[0] not in storage.files
+        assert sqlite_session.scalar(select(ToolFile.id).where(ToolFile.file_key == storage.saved[0])) is None
 
     @staticmethod
     @pytest.mark.usefixtures("retired")

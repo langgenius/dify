@@ -1,11 +1,13 @@
 """Read Agent package configuration and register resource metadata without storage I/O."""
 
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Final
 from uuid import UUID
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session, SessionTransaction
 
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
@@ -53,6 +55,8 @@ from services.agent.package_store import (
 )
 from services.entities.dsl_entities import make_app_dsl
 from services.entities.site_dsl import SiteDsl
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,36 +226,117 @@ class SQLAlchemyAgentPackageResourceRepository:
         the existing lifecycle for unreferenced storage objects. No session escapes.
         """
         with self._session_factory() as session, session.begin():
-            for file in files:
-                row: ToolFile | UploadFile
-                if isinstance(file, PackageImportedToolFile):
-                    row = ToolFile(
-                        user_id=account_id,
-                        tenant_id=tenant_id,
-                        conversation_id=None,
-                        file_key=file.storage_key,
-                        mimetype=file.mime_type,
-                        name=file.name,
-                        size=file.size,
-                        original_url=None,
-                    )
-                else:
-                    row = UploadFile(
-                        tenant_id=tenant_id,
-                        storage_type=self._storage_type,
-                        key=file.storage_key,
-                        name=file.name,
-                        size=file.size,
-                        extension=file.extension,
-                        mime_type=file.mime_type,
-                        created_by_role=CreatorUserRole.ACCOUNT,
-                        created_by=account_id,
-                        created_at=file.created_at,
-                        used=False,
-                        hash=file.content_hash,
-                    )
-                row.id = file.id
-                session.add(row)
+            session.add_all(
+                _resource_row(file, tenant_id=tenant_id, account_id=account_id, storage_type=self._storage_type)
+                for file in files
+            )
+
+
+class SessionAgentPackageResourceRecords:
+    """Register stored package files in the caller's transaction, so they commit with what references them.
+
+    Invariant: a blob whose record this adds outlives the transaction only if the transaction commits. When the
+    outermost transaction ends any other way, including a Session closed without a commit, the blob is deleted.
+    """
+
+    def __init__(self, session: Session, *, storage_type: StorageType, delete_blob: Callable[[str], None]) -> None:
+        """Keep the caller's Session; nothing is added until files are registered."""
+        self._session = session
+        self._storage_type = storage_type
+        self._delete_blob = delete_blob
+
+    def persist_resources(
+        self,
+        *,
+        tenant_id: str,
+        account_id: str,
+        files: Sequence[PackageImportedToolFile | PackageImportedUploadFile],
+    ) -> None:
+        """Add a record for each already saved file to the caller's Session without flushing or committing.
+
+        Postconditions: the records are pending in the Session; each blob is deleted when the outermost
+        transaction ends without a commit, and kept when it commits.
+        """
+        self._session.add_all(
+            _resource_row(file, tenant_id=tenant_id, account_id=account_id, storage_type=self._storage_type)
+            for file in files
+        )
+        _uncommitted_blobs(self._session).extend((file.storage_key, self._delete_blob) for file in files)
+        if not event.contains(self._session, "after_commit", _keep_committed_blobs):
+            event.listen(self._session, "after_commit", _keep_committed_blobs)
+            event.listen(self._session, "after_transaction_end", _delete_uncommitted_blobs)
+
+
+_UNCOMMITTED_BLOBS: Final = "agent_package_uncommitted_blobs"
+_PendingBlob = tuple[str, Callable[[str], None]]
+
+
+def _uncommitted_blobs(session: Session) -> list[_PendingBlob]:
+    """The Session's blobs waiting for their records to commit; installs an empty list on first use."""
+    pending = session.info.setdefault(_UNCOMMITTED_BLOBS, [])
+    if not isinstance(pending, list):
+        raise TypeError(f"Invalid {_UNCOMMITTED_BLOBS} Session state")
+    return pending
+
+
+def _keep_committed_blobs(session: Session) -> None:
+    """Forget the pending blobs once the outermost transaction commits their records."""
+    # A released savepoint also emits after_commit; only the outermost commit makes the records durable.
+    if not session.in_nested_transaction():
+        session.info.pop(_UNCOMMITTED_BLOBS, None)
+
+
+def _delete_uncommitted_blobs(session: Session, transaction: SessionTransaction) -> None:
+    """Delete the blobs still pending when the outermost transaction ends; their records never committed.
+
+    A storage failure is logged: an unreferenced blob is safe to leave for the orphan-storage maintenance command.
+    """
+    if transaction.parent is not None:
+        return
+    for key, delete_blob in session.info.pop(_UNCOMMITTED_BLOBS, []):
+        try:
+            delete_blob(key)
+        except Exception:
+            logger.exception("An uncommitted package file left an orphaned blob, key=%s", key)
+
+
+def _resource_row(
+    file: PackageImportedToolFile | PackageImportedUploadFile,
+    *,
+    tenant_id: str,
+    account_id: str,
+    storage_type: StorageType,
+) -> ToolFile | UploadFile:
+    """The destination record of one stored package file, keeping the file's id."""
+    row: ToolFile | UploadFile
+    if isinstance(file, PackageImportedToolFile):
+        row = ToolFile(
+            user_id=account_id,
+            tenant_id=tenant_id,
+            conversation_id=None,
+            file_key=file.storage_key,
+            mimetype=file.mime_type,
+            name=file.name,
+            size=file.size,
+            original_url=None,
+        )
+    else:
+        row = UploadFile(
+            tenant_id=tenant_id,
+            storage_type=storage_type,
+            key=file.storage_key,
+            name=file.name,
+            size=file.size,
+            extension=file.extension,
+            mime_type=file.mime_type,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by=account_id,
+            created_at=file.created_at,
+            used=False,
+            hash=file.content_hash,
+        )
+    row.id = file.id
+    return row
 
 
 def load_package_soul_facts(session: Session, *, tenant_id: str, soul: AgentSoulConfig) -> PackageSoulFacts:

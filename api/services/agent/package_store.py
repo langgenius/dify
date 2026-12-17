@@ -198,13 +198,26 @@ class AgentPackageResourceStore(Protocol):
         account_id: str,
         files: Sequence[PackageImportedToolFile | PackageImportedUploadFile],
     ) -> None:
-        """Commit the complete batch of files under the supplied destination owner.
+        """Register the complete batch of files under the supplied destination owner, as one batch.
 
         Preconditions: all storage keys identify newly saved files for this import.
-        Postconditions: every supplied ID is available for destination package references;
-        no partial metadata batch is committed on failure. No storage I/O occurs here.
+        Postconditions: every supplied ID is available for destination package references once the batch's
+        transaction commits, whether the store's own or the caller's; no partial metadata batch is committed on
+        failure.
         """
         ...
+
+
+@dataclass(frozen=True)
+class AgentsInPlace:
+    """What an in-place update gives the import of its Agents' skills and files.
+
+    ``saved`` maps package ref to the Agent the update writes over, so unchanged skills and files are not stored
+    again. ``records`` registers the new ones in the update's own transaction, so they commit with the draft.
+    """
+
+    saved: Mapping[str, AgentPackageExportSource]
+    records: AgentPackageResourceStore
 
 
 @dataclass(frozen=True, slots=True)

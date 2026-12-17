@@ -1,7 +1,7 @@
-"""Golden: how package import registers saved resources today, before it joins the caller's transaction.
+"""How package import registers saved resources.
 
-``persist_resources`` opens its own session and commits on its own. The package import will move to one
-transaction; these tests pin the rows it writes and its current transaction boundary.
+A plain import registers each batch in a session of its own. An in-place update registers it in the caller's
+transaction, so the records commit with the draft, and a blob whose record never commits is deleted.
 """
 
 from datetime import UTC, datetime
@@ -15,7 +15,10 @@ from extensions.storage.storage_type import StorageType
 from models.enums import CreatorUserRole
 from models.model import UploadFile
 from models.tools import ToolFile
-from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
+from repositories.agent.agent_package_resources import (
+    SessionAgentPackageResourceRecords,
+    SQLAlchemyAgentPackageResourceRepository,
+)
 from services.agent.package_store import PackageImportedToolFile, PackageImportedUploadFile
 
 TENANT_ID = "tenant-2"
@@ -140,3 +143,95 @@ def test_a_failing_batch_leaves_no_rows(sqlite_session_factory: sessionmaker[Ses
     with sqlite_session_factory() as session:
         assert session.scalars(select(ToolFile.id)).all() == []
         assert session.scalars(select(UploadFile.id)).all() == []
+
+
+class _Blobs:
+    """Records each deleted storage key; ``failing`` keys raise as a broken storage does."""
+
+    def __init__(self, *failing: str) -> None:
+        self.failing = set(failing)
+        self.deleted: list[str] = []
+
+    def delete(self, key: str) -> None:
+        self.deleted.append(key)
+        if key in self.failing:
+            raise OSError("storage unavailable")
+
+
+def _join(session: Session, blobs: _Blobs) -> None:
+    SessionAgentPackageResourceRecords(
+        session, storage_type=StorageType.OPENDAL, delete_blob=blobs.delete
+    ).persist_resources(tenant_id=TENANT_ID, account_id=ACCOUNT_ID, files=[SKILL, GUIDE])
+
+
+def _rows(factory: sessionmaker[Session]) -> list[str]:
+    with factory() as session:
+        return [*session.scalars(select(ToolFile.id)), *session.scalars(select(UploadFile.id))]
+
+
+def test_joined_records_commit_with_the_callers_transaction_and_keep_their_blobs(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    blobs = _Blobs()
+    with sqlite_session_factory() as session:
+        _join(session, blobs)
+        assert _rows(sqlite_session_factory) == []
+        session.commit()
+
+    assert _rows(sqlite_session_factory) == [SKILL.id, GUIDE.id]
+    assert blobs.deleted == []
+
+
+@pytest.mark.parametrize("end", [Session.rollback, Session.close], ids=["rollback", "close"])
+def test_joined_records_that_never_commit_delete_their_blobs(
+    sqlite_session_factory: sessionmaker[Session], end: object
+) -> None:
+    blobs = _Blobs()
+    session = sqlite_session_factory()
+    _join(session, blobs)
+    session.flush()
+    assert callable(end)
+
+    end(session)
+    session.close()
+
+    assert _rows(sqlite_session_factory) == []
+    assert blobs.deleted == [SKILL.storage_key, GUIDE.storage_key]
+
+
+def test_a_released_savepoint_is_not_a_commit(sqlite_session_factory: sessionmaker[Session]) -> None:
+    blobs = _Blobs()
+    with sqlite_session_factory() as session:
+        with session.begin_nested():
+            _join(session, blobs)
+        assert blobs.deleted == []
+        session.rollback()
+
+    assert blobs.deleted == [SKILL.storage_key, GUIDE.storage_key]
+
+
+def test_a_reused_session_deletes_only_what_its_ended_transaction_left(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    blobs = _Blobs()
+    with sqlite_session_factory() as session:
+        _join(session, blobs)
+        session.rollback()
+        deleted_by_rollback = list(blobs.deleted)
+        _join(session, blobs)
+        session.commit()
+
+    assert deleted_by_rollback == [SKILL.storage_key, GUIDE.storage_key]
+    assert blobs.deleted == deleted_by_rollback
+    assert _rows(sqlite_session_factory) == [SKILL.id, GUIDE.id]
+
+
+def test_a_blob_storage_cannot_delete_is_left_and_the_rest_are_still_deleted(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    blobs = _Blobs(SKILL.storage_key)
+    with sqlite_session_factory() as session:
+        _join(session, blobs)
+        session.rollback()
+
+    assert blobs.deleted == [SKILL.storage_key, GUIDE.storage_key]

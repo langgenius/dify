@@ -38,6 +38,8 @@ from enums import DeploymentEdition
 from events.app_event import app_model_config_was_updated, app_was_created
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_redis import redis_client
+from extensions.ext_storage import storage
+from extensions.storage.storage_type import StorageType
 from factories import variable_factory
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.llm.entities import ModelConfig
@@ -52,6 +54,7 @@ from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import AppModelConfig, AppModelConfigDict, IconType, load_annotation_reply_config
 from models.workflow import Workflow
 from repositories.agent.agent_package_resources import (
+    SessionAgentPackageResourceRecords,
     SQLAlchemyAgentAppYamlImportStore,
     read_agent_app_yaml_source,
 )
@@ -68,7 +71,7 @@ from services.agent.dsl_entities import (
 )
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.package_resource import AgentPackageResourceExporter
-from services.agent.package_store import AgentPackageSourceMissingError, AgentPackageVersionMissingError
+from services.agent.package_store import AgentPackageSourceMissingError, AgentPackageVersionMissingError, AgentsInPlace
 from services.agent.roster_package import import_agent_app_yaml_package
 from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
@@ -446,7 +449,7 @@ class AppDslService:
                 agents, self._warnings = package.materialize_agents(
                     tenant_id=tenant_id,
                     account_id=account.id,
-                    saved_agents=saved_app.agents_by_package_ref(data["workflow"]) if saved_app is not None else None,
+                    in_place=self._agents_in_place(saved_app, data["workflow"]) if saved_app is not None else None,
                 )
                 if agents:
                     data["agent_packages"] = agents
@@ -770,6 +773,19 @@ class AppDslService:
         nodes = data.get("workflow", {}).get("graph", {}).get("nodes", [])
         if any(node.get("data", {}).get("type") in invalid_types for node in nodes):
             raise ValueError("Workflow contains node types incompatible with the target App")
+
+    def _agents_in_place(self, saved_app: SavedApp, workflow: Mapping[str, Any]) -> AgentsInPlace:
+        """What the Agents of ``workflow`` keep from ``saved_app``, with their new file records in this Session.
+
+        Postconditions: file records join this service's transaction, and a blob stored for them is deleted
+        when that transaction ends without a commit.
+        """
+        return AgentsInPlace(
+            saved=saved_app.agents_by_package_ref(workflow),
+            records=SessionAgentPackageResourceRecords(
+                self._session, storage_type=StorageType(dify_config.STORAGE_TYPE), delete_blob=storage.delete
+            ),
+        )
 
     def _lock_draft_matching(self, *, app: App | None, draft_hash: str | None, kept_token: str | None) -> Workflow:
         """Lock the draft the caller exported, or raise DraftChangedError when it has moved on.
