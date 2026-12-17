@@ -29,6 +29,7 @@ from libs.login import (
     current_account_with_tenant,
     current_account_with_tenant_optional,
     login_required,
+    login_required_allowing_disabled_member,
 )
 from libs.oauth_bearer import bearer_feature_required
 from libs.token import extract_console_cookie_token, is_admin_api_key_request
@@ -103,8 +104,10 @@ def console_email_registration_admission[T, **P, R](
 def console_account_admission[T, **P, R](
     *,
     editions: frozenset[DeploymentEdition] | None = None,
+    require_feature: Callable[[], bool] | None = None,
     require_change_email_enabled: bool = False,
     require_initialized: bool = True,
+    require_active_account: bool = False,
     require_valid_enterprise_license: bool = False,
     require_owner_transfer_enabled: bool = False,
     billing_resource: str | None = None,
@@ -113,18 +116,21 @@ def console_account_admission[T, **P, R](
     allowed_roles: frozenset[TenantAccountRole] | None = None,
     rbac_checks: Sequence[RBACCheck] | None = None,
     require_active_workspace: bool = True,
+    allow_disabled_workspace_member: bool = False,
 ) -> Callable[
     [Callable[Concatenate[T, RequestContext, P], R]],
     Callable[Concatenate[T, P], R | Response],
 ]:
     """Declare Console account admission and inject a stable RequestContext.
 
-    Checks run in a fixed order: setup, login/CSRF, optional account
-    initialization, edition, license, feature and billing/rate-limit checks, role/RBAC
+    Checks run in a fixed order: setup, login/CSRF (and active workspace seat unless
+    ``allow_disabled_workspace_member=True`` or ``require_active_workspace=False``), optional
+    account initialization and active status, edition, license, feature and billing/rate-limit checks, role/RBAC
     checks, then context construction.
 
-    With ``require_active_workspace=False`` an account without a current workspace is admitted
-    with an empty ``active_workspace_id``; role and RBAC checks cannot be combined with it.
+    With ``require_active_workspace=False`` an account without a current workspace (or with a
+    disabled seat in its current workspace) is admitted via the account-only loader with an empty
+    ``active_workspace_id``; role and RBAC checks cannot be combined with it.
     """
     if not require_active_workspace and (allowed_roles is not None or rbac_checks is not None):
         raise ValueError("Workspace role checks require an active workspace.")
@@ -146,6 +152,8 @@ def console_account_admission[T, **P, R](
                     raise AccountNotInitializedError()
                 account = signed_in
                 tenant_id = current_tenant_id or ""
+            if require_active_account and account.status != AccountStatus.ACTIVE:
+                raise Unauthorized("Active account required.")
             if allowed_roles is not None and not dify_config.RBAC_ENABLED and account.role not in allowed_roles:
                 raise Forbidden()
             if rbac_checks is not None:
@@ -179,16 +187,32 @@ def console_account_admission[T, **P, R](
             admitted = bearer_feature_required(admitted)
         if require_valid_enterprise_license:
             admitted = enterprise_license_required(admitted)
+        if require_feature is not None:
+            admitted = enforce_feature(admitted)
         if editions is not None:
             admitted = enforce_edition(admitted)
         if require_initialized and require_active_workspace:
             admitted = account_initialization_required(admitted)
-        admitted = login_required(admitted)
+        if allow_disabled_workspace_member or not require_active_workspace:
+            admitted = login_required_allowing_disabled_member(admitted)
+        else:
+            admitted = login_required(admitted)
         admitted = setup_required(admitted)
         if not require_active_workspace:
             setattr(admitted, ACCOUNT_ONLY_ADMISSION_ATTR, True)
 
         return admitted
+
+    def enforce_feature(
+        admitted: Callable[Concatenate[T, P], R | Response],
+    ) -> Callable[Concatenate[T, P], R | Response]:
+        @wraps(admitted)
+        def checked(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R | Response:
+            if require_feature is not None and not require_feature():
+                abort(HTTPStatus.NOT_FOUND)
+            return admitted(self, *args, **kwargs)
+
+        return checked
 
     def enforce_edition(
         admitted: Callable[Concatenate[T, P], R | Response],

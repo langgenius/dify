@@ -25,7 +25,12 @@ from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
 from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
-from services.app_definition_query_service import require_service_api_end_user_workflow_access
+from repositories.app.availability import is_app_available
+from services.app.run_recency import AppRunRecencyRecorder
+from services.app_definition_query_service import (
+    AppExecutionUnavailableError,
+    require_service_api_end_user_workflow_access,
+)
 from services.consumer_service import CONSUMER_APP_MODES
 from services.end_user_connection_execution_adapters import (
     prepare_installed_connection_execution,
@@ -83,8 +88,21 @@ def _release_session_connection(session: Session) -> None:
 
 
 class AppGenerateService:
-    def __init__(self, *, knowledge_retrieval: KnowledgeRetriever) -> None:
+    def __init__(
+        self,
+        *,
+        knowledge_retrieval: KnowledgeRetriever,
+        run_recency: AppRunRecencyRecorder | None = None,
+        app_available: Callable[[str, str], bool] = is_app_available,
+    ) -> None:
         self._knowledge_retrieval = knowledge_retrieval
+        self._run_recency = run_recency
+        self._app_available = app_available
+
+    def _require_available(self, app: App) -> None:
+        """Given a resolved target, reject stale admission before any execution, charge or recency write."""
+        if not self._app_available(app.tenant_id, app.id):
+            raise AppExecutionUnavailableError("App unavailable")
 
     @staticmethod
     def _build_streaming_task_on_subscribe(
@@ -140,11 +158,13 @@ class AppGenerateService:
         session: Session,
         streaming: bool = True,
         root_node_id: str | None = None,
+        record_run_start: bool = True,
         streamed_run_id: str | None = None,
         stream_idle_timeout: float | None = None,
     ):
         """
-        App Content Generate
+        Admit a fresh read of the execution target before quota, rate limits or run recency.
+        Unavailable targets fail without starting a run or changing their configuration.
         Record personal use only after an Account-linked Browser WebApp request
         is accepted. Rejected requests and other invocation sources do not record
         use; preference failures do not change the accepted execution result.
@@ -158,7 +178,13 @@ class AppGenerateService:
             ends; core's default when None
         :return:
         """
+        self._require_available(app_model)
         used_at = naive_utc_now()
+        tenant_id = app_model.tenant_id
+        app_id = app_model.id
+        is_universal = app_model.is_universal
+        is_agent_mode = app_model.mode == AppMode.AGENT
+        production = record_run_start and invoke_from.is_production_app_invoke()
         result = self._run_with_guardrails(
             app_model=app_model,
             streaming=streaming,
@@ -172,10 +198,13 @@ class AppGenerateService:
                 session=session,
                 rate_limit=rate_limit,
                 request_id=request_id,
+                record_run_start=production,
                 streamed_run_id=streamed_run_id,
                 stream_idle_timeout=stream_idle_timeout,
             ),
         )
+        if production and self._run_recency is not None and not is_universal and not is_agent_mode:
+            self._run_recency.record_app(tenant_id, app_id)
         if (
             invoke_from == InvokeFrom.WEB_APP
             and isinstance(user, EndUser)
@@ -244,6 +273,7 @@ class AppGenerateService:
         session: Session,
         rate_limit: RateLimit,
         request_id: str,
+        record_run_start: bool = False,
         streamed_run_id: str | None = None,
         stream_idle_timeout: float | None = None,
     ):
@@ -296,6 +326,11 @@ class AppGenerateService:
                             invoke_from=invoke_from,
                             session=session,
                             streaming=streaming,
+                            on_roster_agent_run=(
+                                self._run_recency.record_roster_agent
+                                if record_run_start and self._run_recency is not None
+                                else None
+                            ),
                         ),
                     ),
                     request_id,
@@ -554,6 +589,7 @@ class AppGenerateService:
         session: Session,
         streaming: bool = True,
     ):
+        self._require_available(app_model)
         match app_model.mode:
             case AppMode.COMPLETION | AppMode.CHAT | AppMode.AGENT_CHAT:
                 raise ValueError(f"Invalid app mode {app_model.mode}")
@@ -617,6 +653,7 @@ class AppGenerateService:
         session: Session,
         streaming: bool = True,
     ):
+        self._require_available(app_model)
         match app_model.mode:
             case AppMode.COMPLETION | AppMode.CHAT | AppMode.AGENT_CHAT:
                 raise ValueError(f"Invalid app mode {app_model.mode}")

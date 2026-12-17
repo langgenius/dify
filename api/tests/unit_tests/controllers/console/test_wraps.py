@@ -242,7 +242,10 @@ class TestCurrentContextInjection:
 
         with (
             patch("controllers.console.flask_admission.setup_required", side_effect=lambda view: view),
-            patch("controllers.console.flask_admission.login_required", side_effect=lambda view: view),
+            patch(
+                "controllers.console.flask_admission.login_required_allowing_disabled_member",
+                side_effect=lambda view: view,
+            ),
             patch(
                 "controllers.console.flask_admission.account_initialization_required", side_effect=lambda view: view
             ) as account_initialization_required,

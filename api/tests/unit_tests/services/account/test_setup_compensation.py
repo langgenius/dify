@@ -207,6 +207,8 @@ def test_workspace_commit_with_lost_ack_is_reconciled_from_attempt_account(
         owner_id: str | None,
         account: AccountCreation | None = None,
         only_if_no_active_workspace: bool = False,
+        only_if_no_usable_workspace: bool = False,
+        set_as_current: bool = False,
         before_commit: Callable[[], None],
         first_workspace_after_joining: str | None = None,
     ) -> Never:
@@ -216,6 +218,8 @@ def test_workspace_commit_with_lost_ack_is_reconciled_from_attempt_account(
             owner_id=owner_id,
             account=account,
             only_if_no_active_workspace=only_if_no_active_workspace,
+            only_if_no_usable_workspace=only_if_no_usable_workspace,
+            set_as_current=set_as_current,
             before_commit=before_commit,
             first_workspace_after_joining=first_workspace_after_joining,
         )

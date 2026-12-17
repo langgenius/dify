@@ -59,13 +59,13 @@ from libs.helper import dump_response
 from machinery.context import RequestContext
 from models import DatasetPermissionEnum
 from models.account import TenantAccountRole
+from models.enums import AppStatus
 from models.model import IconType
 from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
 from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError, RosterAgentPackageExportFailedError
 from services.app.console_service import (
     AppExportAgentNotFoundError,
     AppExportPaidPlanRequiredError,
-    ConsoleAppNotFoundError,
     CreatorsPlatformDisabledError,
     InvalidAppAccessModesError,
     InvalidAppExportError,
@@ -105,7 +105,7 @@ from services.knowledge.entities.knowledge_entities import (
     WeightVectorSetting,
 )
 
-register_enum_models(console_ns, IconType)
+register_enum_models(console_ns, AppStatus, IconType)
 
 DEFAULT_APP_LIST_MODE: AppListMode = "all"
 APP_LIST_QUERY_ARRAY_FIELDS = ("tag_ids", "creator_ids")
@@ -327,10 +327,6 @@ class AppResource(Resource):
             raise AgentNameConflictError from error
         except AgentAppAccessNotReadyError as error:
             raise AgentAccessNotReadyError from error
-        except AppExportAgentNotFoundError as error:
-            raise NotFound(str(error)) from error
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
         except (InvalidAppExportError, InvalidAppAccessModesError) as error:
             raise BadRequest(str(error)) from error
         except (AppExportPaidPlanRequiredError, NoPermissionError) as error:
@@ -531,9 +527,12 @@ class AppExportApi(AppResource):
     )
     def get(self, context: RequestContext, app_id: uuid.UUID):
         query = validate_request(AppExportQuery)
-        exported = application_services().apps.console.export(
-            context, str(app_id), AppExportOptions(**query.model_dump())
-        )
+        try:
+            exported = application_services().apps.console.export(
+                context, str(app_id), AppExportOptions(**query.model_dump())
+            )
+        except AppExportAgentNotFoundError as error:
+            raise NotFound(str(error)) from error
         if isinstance(exported, str):
             return AppExportResponse(data=exported).model_dump(mode="json")
         try:

@@ -28,6 +28,7 @@ from libs.orjson import orjson_dumps
 from libs.stream import close_stream
 from models.model import AppMode, AppModelConfigDict
 from models.utils.file_input_compat import build_file_from_stored_mapping
+from services.app.run_recency import AppRunRecencyRecorder
 from services.entities.message_entities import MessageAccount, MessageActor
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.message_more_like_this_service import (
@@ -66,9 +67,16 @@ class _MoreLikeThisEventStream:
 
 
 class MessageMoreLikeThisGenerator:
-    def __init__(self, *, session_factory: sessionmaker[Session], knowledge_retrieval: KnowledgeRetriever) -> None:
+    def __init__(
+        self,
+        *,
+        session_factory: sessionmaker[Session],
+        knowledge_retrieval: KnowledgeRetriever,
+        run_recency: AppRunRecencyRecorder | None = None,
+    ) -> None:
         self._session_factory = session_factory
         self._knowledge_retrieval = knowledge_retrieval
+        self._run_recency = run_recency
         self._file_access_controller = DatabaseFileAccessController()
 
     def generate(
@@ -135,6 +143,8 @@ class MessageMoreLikeThisGenerator:
             response = CompletionAppGenerator(knowledge_retrieval=self._knowledge_retrieval).generate_from_entity(
                 entity, session_factory=self._session_factory
             )
+            if self._run_recency is not None:
+                self._run_recency.record_app(source.tenant_id, source.app_id)
             return response if isinstance(response, Mapping) else _MoreLikeThisEventStream(response)
 
 

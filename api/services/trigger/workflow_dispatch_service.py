@@ -71,7 +71,10 @@ class PluginTriggerWorkflowDispatchService:
         event_name: str,
         request_id: str,
     ) -> int:
-        """Process triggered workflows.
+        """Process only subscribers with an available published Workflow.
+
+        An unavailable subscriber creates no end user, charge or execution log
+        and does not prevent other subscribers from receiving the event.
 
         Args:
             user_id: The ID of the user who activated the trigger
@@ -94,13 +97,15 @@ class PluginTriggerWorkflowDispatchService:
             return 0
 
         dispatched_count = 0
-        prepared_event = self._events.prepare(subscription=subscription, event_name=event_name, request_id=request_id)
-        definition = prepared_event.definition
-
         workflows = self._workflows.get_published_trigger_workflows(
             tenant_id=subscription.tenant_id, app_ids=[subscriber.app_id for subscriber in subscribers]
         )
 
+        subscribers = [subscriber for subscriber in subscribers if subscriber.app_id in workflows]
+        if not subscribers:
+            return 0
+        prepared_event = self._events.prepare(subscription=subscription, event_name=event_name, request_id=request_id)
+        definition = prepared_event.definition
         end_users_by_app = self._end_users.create_trigger_end_users(
             tenant_id=subscription.tenant_id,
             app_ids=[plugin_trigger.app_id for plugin_trigger in subscribers],
@@ -108,13 +113,7 @@ class PluginTriggerWorkflowDispatchService:
         )
 
         for plugin_trigger in subscribers:
-            workflow = workflows.get(plugin_trigger.app_id)
-            if not workflow:
-                logger.error(
-                    "Workflow not found for app %s",
-                    plugin_trigger.app_id,
-                )
-                continue
+            workflow = workflows[plugin_trigger.app_id]
 
             event_node = None
             for node in json.loads(workflow.graph)["nodes"]:

@@ -73,6 +73,47 @@ Cloud activation SHALL require a workspace name of 1 to 255 characters that is n
 - **WHEN** Cloud activation is attempted
 - **THEN** activation is rejected with no changes persisted
 
+### Requirement: Self-create a Sandbox workspace when no usable workspace exists
+
+An initialized active account without any non-archived workspace whose member seat is active SHALL be able to create a Sandbox workspace with a trimmed 1-to-255-character name as its sole current owner workspace, re-checking eligibility atomically under the account lock alongside creation policy and capacity limits. Accounts with only disabled memberships SHALL still sign in via password, email code, or OAuth without auto-provisioning so they can reach recovery.
+
+#### Scenario: Account without a usable workspace creates a Sandbox and switches to it
+
+- **GIVEN** an initialized active account whose memberships are all disabled or archived (or that has no workspace memberships) and workspace creation is allowed
+- **WHEN** the account submits a valid workspace name to self-create a workspace
+- **THEN** a new Sandbox workspace is created with the caller as an active owner and marked as the sole current workspace, clearing any previous current selection while preserving any recorded first-workspace creation time
+
+#### Scenario: Self-service Sandbox creation is rejected when an active workspace exists or races
+
+- **GIVEN** an account that already has at least one non-archived workspace with an active seat, or two concurrent self-create requests for an eligible account
+- **WHEN** self-service workspace creation is attempted
+- **THEN** at most one workspace is created and any request observing an existing usable workspace is rejected without creating an extra workspace or running post-creation side effects
+
+#### Scenario: Disabled-only members can still sign in to reach workspace recovery
+
+- **GIVEN** an active account whose only non-archived workspace memberships have disabled seats
+- **WHEN** the user signs in with password, email verification code, or OAuth
+- **THEN** sign-in succeeds and issues an account session without automatically creating a workspace, allowing the account to inspect its restricted status and self-create a Sandbox workspace
+
+### Requirement: Save personal preferences without a usable workspace
+
+An authenticated active account SHALL be able to update its own language, theme and time zone without a usable workspace. Saving preferences SHALL NOT provision or select a workspace, change a seat, or grant workspace access. Other profile changes SHALL still require an available seat.
+
+#### Scenario: Save preferences with a disabled seat
+
+- **WHEN** an active account saves preferences while its current seat is disabled
+- **THEN** the preferences persist and access to that workspace remains disabled
+
+#### Scenario: Save preferences without a workspace
+
+- **WHEN** an active account without a workspace saves preferences
+- **THEN** the account retains the preferences without acquiring a workspace
+
+#### Scenario: Reject mixed profile edits without seat access
+
+- **WHEN** a restricted member submits preferences together with a name or avatar change
+- **THEN** the entire update is rejected and all profile fields remain unchanged
+
 ### Requirement: Provision a personal workspace after invitation acceptance
 
 When configured, accepting an invitation SHALL attempt to create the invitee's first owned personal workspace only if the account is active, has never created a workspace before, and currently belongs only to the joined workspace.

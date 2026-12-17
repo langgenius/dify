@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from functools import singledispatchmethod
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, override
@@ -63,6 +63,7 @@ from graphon.nodes.base.node import Node
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from graphon.runtime.container_state import IterationFrameState, IterationRunState
 from graphon.runtime.execution import ROOT_FRAME_ID, GraphExecution
+from models.agent import AgentKind, AgentScope, AgentStatus, WorkflowAgentBindingType
 from models.agent_config_entities import WorkflowNodeJobConfig, WorkflowOutputRoutes
 from services.agent.knowledge_citations import knowledge_sources_from_stream_event
 from services.agent.prompt_mentions import extract_workflow_node_output_selectors
@@ -136,6 +137,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         session_store: WorkflowAgentWorkspaceStore,
         root_runtime_state: RuntimeState | None = None,
         root_graph_config: Mapping[str, Any] | None = None,
+        record_roster_agent_run: Callable[[str, str], None] | None = None,
     ) -> None:
         super().__init__(
             node_id=node_id,
@@ -157,6 +159,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         self._session_store = session_store
         self._root_runtime_state = root_runtime_state if root_runtime_state is not None else runtime_state
         self._root_graph_config = root_graph_config if root_graph_config is not None else init_params.graph_config
+        self._record_roster_agent_run = record_roster_agent_run
 
     def _session_branch_id(self) -> str:
         """Name a parallel branch from the engine's public container ledger.
@@ -491,6 +494,17 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 )
                 return
 
+            if (
+                attempt == 0
+                and self._record_roster_agent_run is not None
+                and not dify_ctx.capture_agent_evaluation_trace
+                and dify_ctx.invoke_from.is_production_app_invoke()
+                and bundle.binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+                and bundle.agent.agent_kind == AgentKind.DIFY_AGENT
+                and bundle.agent.scope == AgentScope.ROSTER
+                and bundle.agent.status != AgentStatus.ARCHIVED
+            ):
+                self._record_roster_agent_run(dify_ctx.tenant_id, bundle.agent.id)
             # Builder diagnostics describe the same first request shown in Input.
             if attempt == 0 and dify_ctx.invoke_from == InvokeFrom.DEBUGGER:
                 first_input_text_truncations = runtime_request.input_text_truncations

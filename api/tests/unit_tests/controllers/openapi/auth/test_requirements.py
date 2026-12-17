@@ -1895,31 +1895,31 @@ _REQ_DSL_WORKSPACE = (
 )
 _REQ_DSL_APP = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
+    CheckAppApiEnabled(),
     CheckScope(Scope.APPS_READ),
     CheckRBACPermission(RBACCheck(RBACPermission.APP_IMPORT_EXPORT_DSL, PlainApp())),
     CheckWorkspaceRole(_EDITOR_UP),
 )
 _REQ_APP_DESCRIBE = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
+    CheckAppApiEnabled(),
     CheckScope(Scope.APPS_READ),
     CheckRBACPermission(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())),
 )
 _REQ_RUN = (
     CheckSubject(allowed=_ACCOUNT_OR_EXTERNAL),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
+    CheckAppApiEnabled(),
     CheckScope(Scope.APPS_RUN),
     CheckAppAccess(),
 )
 _REQ_RUN_FORM = (*_REQ_RUN, CheckFormSurface())
 _REQ_RELEASE = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
+    CheckAppApiEnabled(),
     CheckAppMode(_auth_matrix_AppMode.WORKFLOW, _auth_matrix_AppMode.ADVANCED_CHAT),
     CheckScope(Scope.WORKSPACE_WRITE),
     CheckRBACPermission(RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp())),
@@ -1927,8 +1927,8 @@ _REQ_RELEASE = (
 )
 _REQ_VERSION_READ = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
+    CheckAppApiEnabled(),
     CheckAppMode(_auth_matrix_AppMode.WORKFLOW, _auth_matrix_AppMode.ADVANCED_CHAT),
     CheckScope(Scope.APPS_READ),
     CheckRBACPermission(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())),
@@ -1936,8 +1936,8 @@ _REQ_VERSION_READ = (
 )
 _REQ_ENV_WRITE = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
+    CheckAppApiEnabled(),
     CheckAppMode(_auth_matrix_AppMode.WORKFLOW, _auth_matrix_AppMode.ADVANCED_CHAT),
     CheckScope(Scope.WORKSPACE_WRITE),
     CheckRBACPermission(RBACCheck(RBACPermission.APP_EDIT, PlainApp())),
@@ -1945,16 +1945,16 @@ _REQ_ENV_WRITE = (
 )
 _REQ_RUN_HISTORY = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
+    CheckAppApiEnabled(),
     CheckAppMode(_auth_matrix_AppMode.WORKFLOW, _auth_matrix_AppMode.ADVANCED_CHAT),
     CheckScope(Scope.APPS_READ),
     CheckRBACPermission(RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())),
 )
 _REQ_DRAFT_RUN = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
+    CheckAppApiEnabled(),
     CheckScope(Scope.APPS_RUN),
     CheckRBACPermission(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp())),
     CheckWorkspaceRole(_EDITOR_UP),
@@ -1980,8 +1980,8 @@ _REQ_APP_CREATE = (
 )
 _REQ_FILES = (
     CheckSubject(allowed=_ACCOUNT_OR_EXTERNAL),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
+    CheckAppApiEnabled(),
     CheckScope(Scope.APPS_RUN),
     CheckAppAccess(),
 )
@@ -2081,8 +2081,8 @@ def _settings_req(
 
 _RESOURCE_JOB = (
     CheckSubject(allowed=(*_ACCOUNT_OR_EXTERNAL, ResourceAccessSubject)),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
+    CheckAppApiEnabled(),
     CheckScope(Scope.APPS_RUN),
 )
 _RESOURCE_RUN = (*_RESOURCE_JOB, CheckAppAccess())
@@ -2858,7 +2858,7 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
         {"200", "422", "default"}
     ),
     ("put", "/workspaces/{workspace_id}/model-providers/{provider}/models/settings"): frozenset(
-        {"200", "422", "default"}
+        {"200", "403", "422", "default"}
     ),
     ("get", "/workspaces/{workspace_id}/default-models/{model_type}"): frozenset({"200", "default"}),
     ("put", "/workspaces/{workspace_id}/default-models/{model_type}"): frozenset({"200", "422", "default"}),

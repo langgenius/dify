@@ -14,7 +14,7 @@ import contextvars
 import logging
 import threading
 import uuid
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from typing import Any, Literal
 
 from flask import Flask, current_app
@@ -61,6 +61,7 @@ from models.agent import (
     AgentConfigDraftType,
     AgentConfigSnapshot,
     AgentConfigVersionKind,
+    AgentKind,
     AgentScope,
     AgentStatus,
     AgentWorkspaceBinding,
@@ -84,6 +85,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         invoke_from: InvokeFrom,
         session: Session,
         streaming: bool = True,
+        on_roster_agent_run: Callable[[str, str], None] | None = None,
     ) -> Mapping[str, Any] | Generator[Mapping | str]:
         if not streaming:
             raise AgentAppGeneratorError("Agent App only supports streaming mode")
@@ -209,6 +211,14 @@ class AgentAppGenerator(MessageBasedAppGenerator):
             },
         )
         worker_thread.start()
+        if (
+            on_roster_agent_run is not None
+            and agent.scope == AgentScope.ROSTER
+            and agent.agent_kind == AgentKind.DIFY_AGENT
+            and agent.status != AgentStatus.ARCHIVED
+            and agent_config_version_kind == AgentConfigVersionKind.SNAPSHOT
+        ):
+            on_roster_agent_run(app_model.tenant_id, agent.id)
 
         response = self._handle_response(
             application_generate_entity=application_generate_entity,

@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from constants.trigger import TRIGGER_NODE_TYPES
 from core.app.public_runtime import published_app_filter
+from domain.app_quota import AppQuotaAllowance
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import PaginatedResult, paginate_query
 from machinery.context import AppRequestContext, RequestContext
@@ -44,14 +45,17 @@ from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconTyp
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow
 from repositories.agent.agent_app_queries import (
-    active_app_backed_agent_filter,
+    app_backed_agent_filter,
     find_app_roster_agent,
     is_agent_app_access_ready,
 )
 from repositories.agent.agent_runtime_app import sync_backing_agent_identity
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.app.availability import available_app
+from repositories.app.console_visibility import find_console_app
 from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import load_app_parameter_config
+from repositories.app_quota_repository import backfill_deleted_app_slot, create_app_record, releases_available_slot
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.tag_repository import TagRepository
 from repositories.workflow.draft_variable_repository import find_draft_workflow_id
@@ -120,26 +124,13 @@ class StageTargetEvaluationCleanup(Protocol):
         ...
 
 
-def find_console_app(session: Session, *, workspace_id: str, app_id: str) -> App | None:
-    """Shared normal-app lookup, including the hidden workflow backing-app gate."""
-    app = session.scalar(
-        select(App)
-        .where(
-            App.id == app_id,
-            App.tenant_id == workspace_id,
-            App.status == AppStatus.NORMAL,
-        )
-        .limit(1)
+def require_console_app(
+    session: Session, context: RequestContext, app_id: str, *, include_disabled: bool = False
+) -> App:
+    """Resolve a visible workspace App, allowing disabled targets only for authorized management operations."""
+    app = find_console_app(
+        session, workspace_id=context.active_workspace_id, app_id=app_id, include_disabled=include_disabled
     )
-    if app is not None:
-        binding = app.agent_app_binding_with_session(session=session, include_archived=True)
-        if binding is not None and binding.scope == AgentScope.WORKFLOW_ONLY:
-            return None
-    return app
-
-
-def require_console_app(session: Session, context: RequestContext, app_id: str) -> App:
-    app = find_console_app(session, workspace_id=context.active_workspace_id, app_id=app_id)
     if app is None:
         raise ConsoleAppNotFoundError("App not found")
     return app
@@ -464,14 +455,12 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 select(Agent.created_by).where(
                     Agent.id == agent_id,
                     Agent.tenant_id == workspace_id,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
             )
 
-    def get_maintainer_id(self, workspace_id: str, resource_id: str, *, normal_only: bool = False) -> str | None:
+    def get_maintainer_id(self, workspace_id: str, resource_id: str) -> str | None:
         statement = select(App.maintainer).where(App.id == resource_id, App.tenant_id == workspace_id)
-        if normal_only:
-            statement = statement.where(App.status == AppStatus.NORMAL)
         with self._session_factory() as session:
             return session.scalar(statement)
 
@@ -552,6 +541,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                             id=app.id,
                             name=app.name,
                             mode_compatible_with_agent=app.mode,
+                            status=app.status,
                             maintainer=app.maintainer,
                             enable_api=app.enable_api,
                         )
@@ -661,9 +651,9 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 self.unstar_app(app=app, account_id=context.account_id, session=session)
 
     @override
-    def get_reference(self, context: RequestContext, app_id: str) -> AppReference:
+    def get_reference(self, context: RequestContext, app_id: str, *, for_export: bool = False) -> AppReference:
         with self._session_factory() as session:
-            app = require_console_app(session, context, app_id)
+            app = require_console_app(session, context, app_id, include_disabled=for_export)
             return AppReference(
                 id=app.id, name=app.name, mode=app.mode, bound_agent_id=app.bound_agent_id_with_session(session=session)
             )
@@ -701,7 +691,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
     @staticmethod
     def _agent_app_exists_filter(tenant_id: str, *, is_published: bool | None = None) -> sa.Exists:
         agent_filters = [
-            active_app_backed_agent_filter(tenant_id),
+            app_backed_agent_filter(tenant_id),
             Agent.app_id == App.id,
         ]
         if is_published is not None:
@@ -793,7 +783,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                             select(Agent.app_id).where(
                                 Agent.tenant_id == tenant_id,
                                 Agent.scope == AgentScope.ROSTER,
-                                Agent.status == AgentStatus.ACTIVE,
+                                Agent.status != AgentStatus.ARCHIVED,
                                 Agent.id.in_(target_ids),
                             )
                         )
@@ -806,12 +796,20 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         return filters
 
     @staticmethod
-    def _build_app_list_order_by(sort_by: AppListSortBy) -> sa.ColumnElement[Any]:
-        return {
+    def _build_app_list_order_by(sort_by: AppListSortBy) -> tuple[sa.ColumnElement[Any], sa.ColumnElement[Any]]:
+        """Build Studio app list ordering with available apps placed before disabled ones.
+
+        Preconditions: ``sort_by`` is a validated Studio list sort key.
+        Postconditions: returns ``(availability_order, sort_order)`` where ``AppStatus.NORMAL``
+        ranks before non-normal statuses and ties within each status group follow ``sort_by``.
+        """
+        availability_order = sa.case((App.status == AppStatus.NORMAL, 0), else_=1)
+        sort_order = {
             "last_modified": App.updated_at.desc(),
             "recently_created": App.created_at.desc(),
             "earliest_created": App.created_at.asc(),
         }[sort_by]
+        return availability_order, sort_order
 
     @staticmethod
     def get_starred_app_ids(
@@ -835,10 +833,6 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         return set(starred_app_ids)
 
     @staticmethod
-    def get_console_app_by_id(app_id: str, workspace_id: str, session: Session) -> App | None:
-        return find_console_app(session, workspace_id=workspace_id, app_id=app_id)
-
-    @staticmethod
     def get_visible_app_by_id(
         app_id: str,
         session: Session,
@@ -846,9 +840,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         tenant_id: str,
     ) -> App | None:
         """Find a visible normal app within the admitted tenant."""
-        statement = apply_openapi_gate(
-            select(App).where(App.id == app_id, App.tenant_id == tenant_id, App.status == AppStatus.NORMAL)
-        )
+        statement = apply_openapi_gate(select(App).where(App.id == app_id, App.tenant_id == tenant_id, available_app()))
         return session.scalar(statement)
 
     @staticmethod
@@ -868,27 +860,29 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         params: AppListParams,
         session: Session,
     ) -> PaginatedResult | None:
-        """
-        Get app list with pagination, filters, and explicit sort order.
-        :param user_id: user id
-        :param tenant_id: tenant id
-        :param params: query parameters
-        :return:
+        """Get app list with pagination, filters, and explicit sort order.
+
+        Preconditions: ``params`` is validated and ``session`` is caller-owned.
+        Postconditions: workspace and resource visibility filters are preserved for both normal
+        and disabled apps; Studio list queries order normal apps before disabled apps before
+        applying ``params.sort_by`` and ``App.id`` pagination tie-breaking.
         """
         filters = cls._build_app_list_filters(user_id, tenant_id, params, session)
         if not filters:
             return None
 
         order_by = (
-            App.name.collate(
-                {"sqlite": "BINARY", "postgresql": "C", "mysql": "utf8mb4_bin"}[session.get_bind().dialect.name]
+            (
+                App.name.collate(
+                    {"sqlite": "BINARY", "postgresql": "C", "mysql": "utf8mb4_bin"}[session.get_bind().dialect.name]
+                ),
             )
             if params.for_selection
             else cls._build_app_list_order_by(params.sort_by)
         )
 
         app_models = paginate_query(
-            sa.select(App).where(*filters).order_by(order_by, App.id),
+            sa.select(App).where(*filters).order_by(*order_by, App.id),
             page=params.page,
             per_page=params.limit,
             session=session,
@@ -944,7 +938,12 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         params: AppListParams,
         session: Session,
     ) -> list[RecentAppListItem]:
-        """Return recently modified apps as one lightweight, non-paginated projection."""
+        """Return recently modified apps as one lightweight, non-paginated projection.
+
+        Preconditions: ``params`` is validated and ``session`` is caller-owned.
+        Postconditions: returns at most ``params.limit`` visible workspace apps in descending
+        ``updated_at`` order with persisted ``App.status`` projected in a single query.
+        """
         filters = cls._build_app_list_filters(user_id, tenant_id, params, session)
         if not filters:
             return []
@@ -957,6 +956,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 App.icon,
                 App.icon_background,
                 App.mode,
+                App.status,
                 Account.name.label("author_name"),
                 App.updated_at,
                 App.maintainer,
@@ -976,6 +976,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 icon=icon,
                 icon_background=icon_background,
                 mode=cast(RecentAppMode, mode),
+                status=status,
                 author_name=author_name,
                 updated_at=updated_at,
                 maintainer=maintainer,
@@ -987,6 +988,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 icon,
                 icon_background,
                 mode,
+                status,
                 author_name,
                 updated_at,
                 maintainer,
@@ -1001,8 +1003,11 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         params: StarredAppListParams,
         session: Session,
     ) -> PaginatedResult | None:
-        """
-        Get apps starred by the current account with pagination, filters, and explicit sort order.
+        """Get apps starred by the current account with pagination, filters, and explicit sort order.
+
+        Preconditions: ``params`` is validated and ``session`` is caller-owned.
+        Postconditions: orders normal apps before disabled apps before applying ``params.sort_by``
+        and ``App.id`` tie-breaking.
         """
         filters = cls._build_app_list_filters(user_id, tenant_id, params, session)
         if not filters:
@@ -1020,7 +1025,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 ),
             )
             .where(AppStar.tenant_id == tenant_id, *filters)
-            .order_by(order_by),
+            .order_by(*order_by, App.id),
             page=params.page,
             per_page=params.limit,
             session=session,
@@ -1067,27 +1072,41 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
 
     @staticmethod
     def insert_app_record(
-        tenant_id: str, params: CreateAppParams, account: Account, settings: AppCreationSettings, *, session: Session
+        tenant_id: str,
+        params: CreateAppParams,
+        account: Account,
+        settings: AppCreationSettings,
+        *,
+        session: Session,
+        quota: AppQuotaAllowance,
     ) -> App:
         """Persist the App aggregate and required records before any external creation hooks."""
         app_mode = AppMode.value_of(params.mode)
-        app = App(**settings.app)
-        app.name = params.name
-        app.description = params.description or ""
-        app.mode = app_mode
-        app.icon_type = IconType(params.icon_type) if params.icon_type else IconType.EMOJI
-        app.icon = params.icon
-        app.icon_background = params.icon_background
-        app.tenant_id = tenant_id
-        app.api_rph = params.api_rph
-        app.api_rpm = params.api_rpm
-        app.max_active_requests = params.max_active_requests
-        app.created_by = account.id
-        app.maintainer = account.id
-        app.updated_by = account.id
-
-        session.add(app)
-        session.flush()
+        app_settings = settings.app
+        app = create_app_record(
+            session,
+            tenant_id=tenant_id,
+            name=params.name,
+            description=params.description or "",
+            mode=app_mode,
+            enable_site=bool(app_settings.get("enable_site", app_mode != AppMode.AGENT)),
+            enable_api=bool(app_settings.get("enable_api", app_mode != AppMode.AGENT)),
+            icon_type=IconType(params.icon_type) if params.icon_type else IconType.EMOJI,
+            icon=params.icon,
+            icon_background=params.icon_background,
+            api_rph=params.api_rph,
+            api_rpm=params.api_rpm,
+            is_demo=bool(app_settings.get("is_demo", False)),
+            is_public=bool(app_settings.get("is_public", False)),
+            is_universal=bool(app_settings.get("is_universal", False)),
+            max_active_requests=params.max_active_requests,
+            created_by=account.id,
+            maintainer=account.id,
+            updated_by=account.id,
+            use_icon_as_answer_icon=bool(app_settings.get("use_icon_as_answer_icon", False)),
+            status=app_settings.get("status", AppStatus.NORMAL),
+            quota=quota,
+        )
         if app.icon_type == IconType.IMAGE and app.icon:
             lock_and_validate_owned_upload_files_in_session(
                 session,
@@ -1327,9 +1346,13 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         account_id: str | None,
         session: Session,
         stage_evaluation_cleanup: StageTargetEvaluationCleanup,
+        backfill: bool,
         expected_agent_id: str | None = None,
     ) -> AppDeletion:
-        """Stage App deletion, evaluation cleanup and resource retirement together.
+        """Stage deletion, cleanup and at most one replacement together.
+
+        Backfill requires the workspace lock before target lookup. A failed
+        restoration aborts the transaction.
 
         Preconditions: app belongs to the admitted tenant's write transaction
         and the caller supplies its evaluation cleanup adapter. Postconditions:
@@ -1344,12 +1367,13 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         if app.mode == AppMode.AGENT:
             # Binding writes lock this same row before checking the active
             # target. Recheck ownership when taking the lock for archival.
-            stmt = select(Agent).where(active_app_backed_agent_filter(app.tenant_id), Agent.app_id == app.id)
+            stmt = select(Agent).where(app_backed_agent_filter(app.tenant_id), Agent.app_id == app.id)
             if expected_agent_id is not None:
                 stmt = stmt.where(Agent.id == expected_agent_id)
             backing_agent = session.scalar(stmt.limit(1).with_for_update().execution_options(populate_existing=True))
         if expected_agent_id is not None and backing_agent is None:
             raise AgentAppNotFoundError
+        released = backfill and releases_available_slot(app, backing_agent)
         if backing_agent is not None:
             stage_evaluation_cleanup(
                 session=session,
@@ -1363,7 +1387,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                     Agent.tenant_id == app.tenant_id,
                     Agent.app_id == app.id,
                     Agent.scope == AgentScope.WORKFLOW_ONLY,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
             ).all()
         )
@@ -1433,6 +1457,8 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             else []
         )
         retired_workspace_ids = resources.retire_all_for_app(tenant_id=app.tenant_id, app_id=app.id)
+        if released:
+            backfill_deleted_app_slot(session, tenant_id=app.tenant_id)
         return AppDeletion(
             app=app_event,
             workflow_agent_ids=workflow_agent_ids,

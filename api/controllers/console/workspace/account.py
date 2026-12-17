@@ -8,7 +8,7 @@ from uuid import UUID
 from flask import Response, after_this_request, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, RootModel, field_validator, model_validator
-from werkzeug.exceptions import NotFound
+from werkzeug.exceptions import NotFound, Unauthorized
 
 from constants.languages import supported_language
 from controllers.common.account import AccountProfilePatchPayload
@@ -21,7 +21,12 @@ from controllers.common.fields import (
     VerificationTokenResponse,
 )
 from controllers.common.file_response import harden_active_content_response
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.schema import (
+    query_params_from_model,
+    register_enum_models,
+    register_response_schema_models,
+    register_schema_models,
+)
 from controllers.console import console_ns
 from controllers.console.auth.error import (
     EmailAlreadyInUseError,
@@ -63,10 +68,11 @@ from controllers.console.wraps import (
     model_validate,
     setup_required,
 )
+from enums.account import TenantAccountJoinStatus
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.member_fields import AccountProfileResponse, AccountResponse
-from libs.exception import BaseHTTPException
+from libs.exception import BaseHTTPException, WorkspaceMemberDisabledError
 from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import EmailStr, dump_response, extract_remote_ip, timezone, to_timestamp
@@ -232,6 +238,7 @@ class EducationAutocompleteResponse(ResponseModel):
     has_next: bool
 
 
+register_enum_models(console_ns, TenantAccountJoinStatus)
 register_response_schema_models(
     console_ns,
     AccountResponse,
@@ -281,12 +288,17 @@ class AccountInitApi(Resource):
 
 @console_ns.route("/account/profile")
 class AccountProfileApi(Resource):
-    @console_ns.doc(description="Get the Console Account profile. A session without an active workspace returns 401.")
+    @console_ns.doc(
+        description=(
+            "Get the Console Account profile, including current workspace member availability. "
+            "A session without an active workspace returns 401."
+        )
+    )
     @error_responses(AccountNotFound)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountProfileResponse.__name__])
-    @console_account_admission(require_valid_enterprise_license=True)
+    @console_account_admission(require_valid_enterprise_license=True, allow_disabled_workspace_member=True)
     def get(self, request_context: RequestContext):
-        """Return the profile for an admitted Console workspace without provisioning one."""
+        """Return the profile and current workspace seat status without provisioning or Billing lookups."""
         try:
             account = application_services().accounts.profile.get(request_context)
         except account_errors.AccountNotFoundError as error:
@@ -296,11 +308,20 @@ class AccountProfileApi(Resource):
     @error_responses(AccountNotFound)
     @console_ns.expect(console_ns.models[AccountProfilePatchPayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(require_active_workspace=False, require_active_account=True)
     @model_validate(AccountProfilePatchPayload)
     def patch(self, args: AccountProfilePatchPayload, request_context: RequestContext):
+        """Update personal preferences without a workspace; require an active seat for all other fields."""
+        profile = application_services().accounts.profile
+        fields = args.model_fields_set
+        if not fields or not fields.issubset({"interface_language", "interface_theme", "timezone"}):
+            seat = profile.console_seat_status(request_context)
+            if seat is None:
+                raise Unauthorized()
+            if seat != TenantAccountJoinStatus.ACTIVE:
+                raise WorkspaceMemberDisabledError()
         try:
-            account = application_services().accounts.profile.update(request_context, args.to_changes())
+            account = profile.update(request_context, args.to_changes())
         except account_errors.AccountNotFoundError as error:
             raise AccountNotFound() from error
         except account_errors.AvatarFileNotFoundError as error:

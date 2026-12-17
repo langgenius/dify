@@ -183,6 +183,7 @@ class ModelSettings(BaseModel):
     model_type: ModelType
     enabled: bool = True
     load_balancing_enabled: bool = False
+    load_balancing_entitled: bool = True
     load_balancing_configs: list[ModelLoadBalancingConfiguration] = []
 
     # pydantic configs

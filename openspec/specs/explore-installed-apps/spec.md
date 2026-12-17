@@ -24,7 +24,14 @@ Creating a workspace app SHALL provision an installation record in that workspac
 
 ### Requirement: Paginate, sort, and indicate editability on installed apps
 
-Default ordering SHALL sort pinned installations first, then `last_used_at` descending (nulls last), then installation ID ascending; explicit `sort_by` (`created_at`, `earliest_created`, `last_modified`) SHALL sort by app timestamp and installation ID ascending. Sort-bound opaque cursors SHALL reject cross-order reuse, scans SHALL fill pages across denied items without leaking counts, and `editable` SHALL be true only for `owner` or `admin`.
+Installed-app listing SHALL report each app's `status` (`normal` or `disabled`), retain disabled published apps, and order available apps before disabled apps before default (pinned, `last_used_at` descending nulls last, ID ascending) or `sort_by` (`recently_created`, `earliest_created`, `last_modified`, ID ascending) ordering. Sort-bound cursors SHALL reject cross-order reuse; `editable` SHALL be true only for `owner` or `admin`.
+
+#### Scenario: Available installed apps precede disabled apps with status preserved across pages
+
+- **GIVEN** a workspace with published available and disabled installed apps, including pinned or more recently modified disabled apps
+- **WHEN** a workspace member pages through installed apps using default ordering or an explicit `sort_by`
+- **THEN** every returned item reports its app `status` (`normal` or `disabled`)
+- **AND** all available apps appear before all disabled apps while preserving the selected ordering within each group without duplicates or skipped items
 
 #### Scenario: Reusing a pagination cursor across sort modes is rejected
 

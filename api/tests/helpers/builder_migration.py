@@ -35,7 +35,10 @@ def resolve_single_head_after_final_merge(scripts: ScriptDirectory) -> tuple[str
         f"Single head {head_revision} is not a descendant of {FINAL_MERGE_REVISION}"
     )
     post_merge = [
-        revision.revision for revision in reversed(list(scripts.iterate_revisions(head_revision, FINAL_MERGE_REVISION)))
+        revision.revision
+        for revision in reversed(
+            list(scripts.iterate_revisions(head_revision, FINAL_MERGE_REVISION, implicit_base=True))
+        )
     ]
     return head_revision, post_merge
 

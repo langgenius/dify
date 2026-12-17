@@ -20,8 +20,8 @@ def get_preview_app[T, **P, R](
             raise RuntimeError("The app preview admission route must provide app_id")
         try:
             app = application_services().app_previews.get_access(app_id=str(app_id))
+            return view(self, app, *args, **kwargs)
         except AppPreviewUnavailableError as error:
             raise AppNotFoundError() from error
-        return view(self, app, *args, **kwargs)
 
     return document_errors(decorated, AppNotFoundError)

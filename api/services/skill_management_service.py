@@ -65,7 +65,6 @@ from models.agent import (
     AgentConfigDraft,
     AgentConfigDraftType,
     AgentConfigSnapshot,
-    AgentKind,
     AgentScope,
     AgentSource,
     AgentStatus,
@@ -99,6 +98,8 @@ from repositories.agent.agent_skill_bindings import (
     publish_agent_bindings,
     read_workspace_skill_sources,
 )
+from repositories.agent.console_visibility import find_console_agent
+from repositories.app_quota_repository import create_workflow_only_agent_record
 from repositories.tag_repository import replace_skill_tag_bindings
 from services.agent.config_assets_store import SkillIdentity, WorkspaceSkillSelection
 from services.agent.workspace_skills import resolve_workspace_skills, validate_skill_name
@@ -1662,20 +1663,16 @@ class SkillManagementService:
                 description="Internal assistant for drafting workspace Skills.",
                 icon="✨",
             )
-            agent = Agent(
+            agent = create_workflow_only_agent_record(
+                session,
                 tenant_id=tenant_id,
                 name="Skill Authoring Assistant",
                 role=_SKILL_ASSISTANT_ROLE,
-                agent_kind=AgentKind.DIFY_AGENT,
-                scope=AgentScope.WORKFLOW_ONLY,
                 source=AgentSource.WORKFLOW,
-                status=AgentStatus.ACTIVE,
                 backing_app_id=app.id,
                 created_by=user_id,
                 updated_by=user_id,
             )
-            session.add(agent)
-            session.flush()
             config = AgentSoulConfig(
                 prompt=AgentSoulPromptConfig(system_prompt=_SKILL_ASSISTANT_SYSTEM_PROMPT),
                 model=model_config,
@@ -2494,7 +2491,7 @@ class SkillManagementService:
         if len(set(skill_ids)) != len(skill_ids):
             raise SkillManagementServiceError("duplicate_skill_binding", "skill binding list contains duplicates")
         with self._session_scope() as session:
-            agent = session.scalar(select(Agent).where(Agent.id == agent_id, Agent.tenant_id == tenant_id))
+            agent = find_console_agent(session, tenant_id=tenant_id, agent_id=agent_id, include_archived=True)
             if agent is None:
                 raise SkillManagementServiceError("agent_not_found", "agent not found", status_code=404)
             skills = list(session.scalars(select(Skill).where(Skill.tenant_id == tenant_id, Skill.id.in_(skill_ids))))

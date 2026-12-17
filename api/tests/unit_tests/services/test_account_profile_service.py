@@ -26,20 +26,26 @@ def accounts(sqlite_session_factory: sessionmaker[Session]) -> SQLAlchemyAccount
 
 
 @pytest.mark.parametrize(
-    "context",
-    [_context(), AccountRequestContext(request_id="request-1", trace_id="trace-1", account_id="account-1")],
+    ("context", "expected_workspace_id"),
+    [
+        (_context(), "workspace-1"),
+        (AccountRequestContext(request_id="request-1", trace_id="trace-1", account_id="account-1"), None),
+    ],
 )
 def test_get_returns_framework_neutral_account_snapshot(
-    accounts: SQLAlchemyAccountRepository, mocker: MockerFixture, context: AccountRequestContext | RequestContext
+    accounts: SQLAlchemyAccountRepository,
+    mocker: MockerFixture,
+    context: AccountRequestContext | RequestContext,
+    expected_workspace_id: str | None,
 ) -> None:
-    expected = accounts.get_profile("account-1")
+    expected = accounts.get_profile("account-1", workspace_id=expected_workspace_id)
     lookup = mocker.spy(accounts, "get_profile")
     service = AccountProfileService(accounts=accounts)
 
     result = service.get(context)
 
     assert result == expected
-    lookup.assert_called_once_with("account-1")
+    lookup.assert_called_once_with("account-1", workspace_id=expected_workspace_id)
 
 
 def test_get_rejects_missing_account(sqlite_session_factory: sessionmaker[Session]) -> None:

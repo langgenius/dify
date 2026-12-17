@@ -97,6 +97,7 @@ from repositories.annotation_import_job_repository import RedisAnnotationImportJ
 from repositories.annotation_reply_job_repository import RedisAnnotationReplyJobRepository
 from repositories.annotation_repository import AnnotationRepository
 from repositories.api_based_extension_repository import APIBasedExtensionRepository
+from repositories.app.availability import is_app_available
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.mcp_server_repository import AppMCPServerRepository
 from repositories.app.site_command_repository import AppSiteCommandRepository
@@ -104,6 +105,7 @@ from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfi
 from repositories.app.workflow_comment_repository import WorkflowCommentRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
+from repositories.app_quota_repository import load_app_retention_candidate_metadata
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from repositories.app_statistic_query_repository import AppStatisticQueryRepository
 from repositories.conversation.message_file_preview_repository import MessageFilePreviewQueryRepository
@@ -186,6 +188,8 @@ from services.app_generate_service import AppGenerateService
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
 from services.app_preview_details_service import AppPreviewDetails
 from services.app_preview_query_service import AppPreviewQueryService
+from services.app_quota_service import AppQuotaService
+from services.app_retention_adjustment_service import AppRetentionAdjustmentService
 from services.app_scoped_end_user_query_service import AppScopedEndUserQueryService
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.app_site_service import AppSiteService
@@ -466,6 +470,7 @@ class ApplicationServices:
     app_statistics: AppStatisticQuery
     app_tracing_configs: AppTracingConfigService
     agent_tracing_configs: AgentTracingConfigService
+    app_retention_adjustment: AppRetentionAdjustmentService
     billing_portal: BillingPortalService
     compliance_downloads: ComplianceDownloadService
     conversation_names: ConversationNameService
@@ -736,6 +741,7 @@ def build_application_services(
     )
     apps = build_app_services(
         database_client=database_client,
+        redis=redis,
         oauth=oauth_server,
         recommended_packages=recommended_app_packages,
         agent_packages=agent_package_exporter,
@@ -767,7 +773,11 @@ def build_application_services(
         subscription_limits=FeatureService.has_knowledge_subscription_limits(deployment_edition=deployment_edition),
         retire_workflow_agents=workflow_agent_retirement.retire_unowned,
     )
-    app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval)
+    app_generation = AppGenerateService(
+        knowledge_retrieval=knowledge.retrieval,
+        run_recency=apps.run_recency,
+        app_available=lambda tenant_id, app_id: is_app_available(tenant_id, app_id, sessions=database_client),
+    )
     app_scoped_end_user_repository = AppScopedEndUserRepo(session_factory=database_client)
     app_scoped_end_users = AppScopedEndUserServices(
         commands=AppScopedEndUserService(end_users=app_scoped_end_user_repository),
@@ -838,6 +848,7 @@ def build_application_services(
         provider_loader=trigger_providers,
         workflow_queries=app_definition_repository,
         mark_rate_limited=apps.trigger_status.mark_tenant_triggers_rate_limited,
+        run_recency=apps.run_recency,
         trigger_end_users=AppScopedTriggerEndUsers(
             end_users=AppScopedEndUserService(end_users=app_scoped_end_user_repository)
         ),
@@ -1005,6 +1016,7 @@ def build_application_services(
             execution_driver=WorkflowRunAgg.run,
             end_users=app_scoped_end_users.commands,
             knowledge_retrieval=knowledge.retrieval,
+            run_recency=apps.run_recency,
         ),
         plugin_nodes=PluginNodeInvocationService(
             workflow=workflow_service,
@@ -1111,6 +1123,18 @@ def build_application_services(
             settings=apps.console,
             configs=tracing_configs,
         ),
+        app_retention_adjustment=AppRetentionAdjustmentService(
+            is_enabled=FeatureService.has_app_subscription_limits,
+            get_adjustment=BillingService.get_app_retention_adjustment,
+            confirm_adjustment=BillingService.confirm_app_retention_adjustment,
+            load_candidate_metadata=lambda *, tenant_id, app_ids, agent_ids: load_app_retention_candidate_metadata(
+                database_client,
+                tenant_id=tenant_id,
+                app_ids=app_ids,
+                agent_ids=agent_ids,
+            ),
+            invalidate_billing_cache=AppQuotaService.invalidate_billing_cache,
+        ),
         billing_portal=BillingPortalService(
             accounts=accounts,
             get_subscription=BillingService.get_subscription,
@@ -1201,6 +1225,7 @@ def build_application_services(
             generator=MessageMoreLikeThisGenerator(
                 session_factory=database_client,
                 knowledge_retrieval=knowledge.retrieval,
+                run_recency=apps.run_recency,
             ),
         ),
         message_suggested_questions=MessageSuggestedQuestionsService(

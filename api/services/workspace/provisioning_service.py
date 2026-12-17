@@ -10,6 +10,7 @@ from services.account.contracts import AccountCreation
 from services.account_errors import AccountNormalizedEmailAlreadyInUseError, AccountNotFoundError
 from services.entities.account_entities import AccountSnapshot
 from services.errors.workspace import (
+    ActiveWorkspaceAlreadyExistsError,
     InvalidWorkspaceMemberRoleError,
     WorkSpaceNotAllowedCreateError,
     WorkspaceNotFoundError,
@@ -56,6 +57,8 @@ class WorkspaceProvisioningStore(Protocol):
         owner_id: str | None,
         account: AccountCreation | None = None,
         only_if_no_active_workspace: bool = False,
+        only_if_no_usable_workspace: bool = False,
+        set_as_current: bool = False,
         before_commit: Callable[[], None],
         first_workspace_after_joining: str | None = None,
     ) -> CreatedWorkspace | None:
@@ -63,7 +66,9 @@ class WorkspaceProvisioningStore(Protocol):
 
         If a joined workspace ID is supplied, create only for an existing active
         account with no recorded creation and no active membership other than
-        that workspace. Ineligible calls skip preparation and return None.
+        that workspace. If ``only_if_no_usable_workspace`` is set, create only
+        for an active account with no ``normal`` workspace where its seat is
+        ``active``. Ineligible calls skip preparation and return None.
         """
         ...
 
@@ -109,6 +114,28 @@ class WorkspaceProvisioningService:
         self._quota_guard = quota_guard
         self._memberships = memberships
         self._members = members
+
+    def create_sandbox_if_no_usable_workspace(self, account_id: str, *, name: str) -> CreatedWorkspace:
+        """Create a Sandbox owner workspace and make it current when the account has no usable workspace.
+
+        Preconditions: ``account_id`` identifies an admitted active account and ``name`` is already
+        validated by the caller.
+        Postconditions: holds the account row lock (and global quota guard when configured) while
+        re-checking that no ``Tenant.status == normal`` membership has ``TenantAccountJoin.status == active``,
+        commits the new owner workspace as ``current=True`` (clearing previous ``current`` flags),
+        and publishes post-commit notifications. Raises ``ActiveWorkspaceAlreadyExistsError`` when
+        a usable workspace already exists or was created concurrently.
+        """
+        workspace = self._create(
+            name=name,
+            owner_id=account_id,
+            enforce_capacity=True,
+            only_if_no_usable_workspace=True,
+            set_as_current=True,
+        )
+        if workspace is None:
+            raise ActiveWorkspaceAlreadyExistsError()
+        return workspace
 
     def activate(self, account_id: str, *, name: str | None = None) -> WorkspaceActivation:
         """Create a workspace only if the admitted Account has no usable membership.
@@ -206,10 +233,14 @@ class WorkspaceProvisioningService:
         enforce_capacity: bool,
         account: AccountCreation | None = None,
         only_if_no_active_workspace: bool = False,
+        only_if_no_usable_workspace: bool = False,
+        set_as_current: bool = False,
         first_workspace_after_joining: str | None = None,
     ) -> CreatedWorkspace | None:
         def provision(before_commit: Callable[[], None]) -> CreatedWorkspace | None:
-            conditional_creation = only_if_no_active_workspace or first_workspace_after_joining is not None
+            conditional_creation = (
+                only_if_no_active_workspace or only_if_no_usable_workspace or first_workspace_after_joining is not None
+            )
             if enforce_capacity and not conditional_creation and not self._policies.has_workspace_capacity():
                 raise WorkspacesLimitExceededError()
 
@@ -231,6 +262,8 @@ class WorkspaceProvisioningService:
                 owner_id=owner_id,
                 account=account,
                 only_if_no_active_workspace=only_if_no_active_workspace,
+                only_if_no_usable_workspace=only_if_no_usable_workspace,
+                set_as_current=set_as_current,
                 before_commit=before_commit,
                 first_workspace_after_joining=first_workspace_after_joining,
             )

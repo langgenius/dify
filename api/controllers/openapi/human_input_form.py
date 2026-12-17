@@ -158,8 +158,8 @@ class OpenApiWorkflowHumanInputFormApi(Resource):
         ),
         requirements=(
             CheckSubject(allowed=(AccountSubject, ExternalSsoSubject)),
-            CheckAppApiEnabled(),
             CheckWorkspaceMember(),
+            CheckAppApiEnabled(),
             CheckScope(Scope.APPS_RUN),
             CheckAppAccess(),
             CheckFormSurface(),
@@ -223,8 +223,8 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
         ),
         requirements=(
             CheckSubject(allowed=(AccountSubject, ExternalSsoSubject)),
-            CheckAppApiEnabled(),
             CheckWorkspaceMember(),
+            CheckAppApiEnabled(),
             CheckScope(Scope.APPS_RUN),
             CheckAppAccess(),
             CheckFormSurface(),

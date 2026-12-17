@@ -65,6 +65,16 @@ class InvokeFrom(StrEnum):
         by app runners without caller metadata and MCP identity forwarding."""
         return self in (InvokeFrom.DEBUGGER, InvokeFrom.EXPLORE)
 
+    def is_production_app_invoke(self) -> bool:
+        """Whether this invocation source represents a production App/Agent run."""
+        return self in {
+            InvokeFrom.SERVICE_API,
+            InvokeFrom.OPENAPI,
+            InvokeFrom.WEB_APP,
+            InvokeFrom.EXPLORE,
+            InvokeFrom.TRIGGER,
+        }
+
 
 def get_credit_usage_app_type(app_mode: AppMode | str | None) -> CreditUsageAppType:
     """Return the top-level application type for an app mode."""

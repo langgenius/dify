@@ -14,12 +14,14 @@ from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound, Servi
 from controllers.common.schema import (
     query_params_from_model,
     query_params_from_request,
+    register_enum_models,
     register_response_schema_models,
     register_schema_models,
 )
 from controllers.console import console_ns
 from controllers.console.agent.external_errors import ExternalAgentVerificationHTTPError
 from controllers.console.flask_admission import console_account_admission
+from enums import AppStatus
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -185,6 +187,7 @@ class ExternalAgentAppReferenceResponse(ResponseModel):
     app_id: str
     name: str
     mode: str
+    status: AppStatus
     node_ids: tuple[str, ...]
     icon_type: str | None = Field(description="Current App icon type; null when unset.")
     icon: str | None = Field(description="Current App emoji, image upload ID or link; null when unset.")
@@ -197,6 +200,7 @@ class ExternalAgentReferencesResponse(ResponseModel):
     may_have_in_flight: bool
 
 
+register_enum_models(console_ns, AppStatus)
 register_schema_models(
     console_ns,
     ExternalAgentListQuery,

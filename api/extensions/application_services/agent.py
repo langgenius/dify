@@ -80,6 +80,7 @@ from services.app.console_gateway import (
     notify_app_deleted,
 )
 from services.app_generate_service import AppGenerateService
+from services.app_quota_service import AppQuotaService
 from services.app_service import AppService
 from services.entities.app_entities import AppEvent
 from services.evaluation_service import EvaluationService
@@ -204,6 +205,7 @@ def build_workflow_composer(
         authorize_knowledge=knowledge.authorize,
         authorize_publication_bindings=authorize_bindings,
         prepare_app_creation=AppService.prepare_creation,
+        check_quota=lambda tenant_id: AppQuotaService.check_workspace_preflight_quota(tenant_id=tenant_id),
         resolve_default_model=partial(
             ModelProviderService().resolve_default_model_selection,
             model_type=ModelType.LLM,
@@ -238,7 +240,9 @@ def build_agent_app_services(
     knowledge_authorization = build_agent_knowledge_authorization(
         database_client=database_client, store=knowledge_store
     )
-    deletion_service = AgentAppDeletionService(store=apps, notify_deleted=notify_app_deleted)
+    deletion_service = AgentAppDeletionService(
+        store=apps, notify_deleted=notify_app_deleted, backfill=FeatureService.has_app_subscription_limits()
+    )
     detail = AgentAppDetailService(
         store=apps,
         presentation=AgentAppDetailPresentationGateway(members=rbac_members),
@@ -261,6 +265,7 @@ def build_agent_app_services(
             notify_created=notify_app_created,
             detail=detail,
             inherit_webapp_access=inherit_agent_webapp_access,
+            resolve_quota=AppQuotaService.resolve_quota,
         ),
         features=AgentAppFeatureConfigService(features=apps, validator=AgentAppFeatureValidator()),
         runtime=AgentConsoleRuntime(

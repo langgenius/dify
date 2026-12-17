@@ -2240,3 +2240,34 @@ def test_get_provider_model_available_credentials_lists_matching_credentials_new
         (newer.id, "newer"),
         (older.id, "older"),
     ]
+
+
+def test_load_provider_catalog_records_marks_unentitled_load_balancing(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    sqlite_session.add(
+        ProviderModelSetting(
+            tenant_id="tenant-id",
+            provider_name="openai",
+            model_name="gpt-4",
+            model_type=ModelType.LLM,
+            enabled=True,
+            load_balancing_enabled=True,
+        )
+    )
+    sqlite_session.commit()
+
+    manager = _build_provider_manager(sqlite_session_factory)
+    billing = ProviderCatalogBilling("tenant-id")
+    with (
+        patch("core.provider_manager.redis_client.get", return_value=b"False"),
+        patch.object(manager, "_get_all_providers", return_value={}),
+        patch.object(manager, "_get_all_provider_models", return_value={}),
+        patch.object(manager, "_get_all_preferred_model_providers", return_value={}),
+        patch.object(manager, "_get_all_provider_model_credentials", return_value={}),
+        patch.object(manager, "_get_all_provider_credentials", return_value={}),
+    ):
+        catalog = manager._load_provider_catalog_records("tenant-id", billing)
+
+    assert catalog.load_balancing_entitled is False
+    assert catalog.load_balancing_configs == {}

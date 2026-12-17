@@ -1,13 +1,16 @@
 """Workspace management and listing use cases with application-owned ports."""
 
 from collections.abc import Iterator, Mapping, Sequence
+from datetime import datetime
 from typing import Protocol
 
 from enums import CloudPlan
+from enums.account import TenantAccountJoinStatus, TenantAccountRole
 from machinery.context import RequestContext
 from services.errors.file import UnsupportedFileTypeError
 from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError
 from services.workspace.contracts import (
+    CreatedWorkspace,
     EffectiveCreditPool,
     WorkspaceCustomConfig,
     WorkspaceCustomConfigChanges,
@@ -119,7 +122,8 @@ class WorkspaceService:
         return self._tenant_info(workspace)
 
     def custom_config(self, context: RequestContext) -> WorkspaceCustomConfig:
-        return self._public_config(self._current(context))
+        workspace = self._current(context)
+        return self._public_config(workspace.id, workspace.custom_config)
 
     def update_custom_config(self, context: RequestContext, changes: WorkspaceCustomConfigChanges) -> dict[str, object]:
         current = self._current(context).custom_config
@@ -150,30 +154,66 @@ class WorkspaceService:
     def permission(self, context: RequestContext) -> WorkspacePermission:
         return self._features.get_permission(context.active_workspace_id)
 
-    def _public_config(self, workspace: WorkspaceSnapshot) -> WorkspaceCustomConfig:
+    def describe_created_owner_workspace(self, workspace: CreatedWorkspace) -> dict[str, object]:
+        """Build the Console tenant info response for a newly created owner workspace after commit."""
+        replace_logo = workspace.custom_config.get("replace_webapp_logo")
+        custom_config = WorkspaceCustomConfig(
+            remove_webapp_brand=bool(workspace.custom_config.get("remove_webapp_brand", False)),
+            replace_webapp_logo=replace_logo if isinstance(replace_logo, str) else None,
+        )
+        return self._format_tenant_info(
+            workspace_id=workspace.id,
+            name=workspace.name,
+            status=workspace.status,
+            created_at=workspace.created_at,
+            role=TenantAccountRole.OWNER.value,
+            custom_config=custom_config,
+            has_privileged_member=True,
+        )
+
+    def _public_config(self, workspace_id: str, custom_config: WorkspaceCustomConfig) -> WorkspaceCustomConfig:
         return WorkspaceCustomConfig(
-            remove_webapp_brand=workspace.custom_config.remove_webapp_brand,
-            replace_webapp_logo=self._features.logo_url(workspace.id)
-            if workspace.custom_config.replace_webapp_logo
-            else None,
+            remove_webapp_brand=custom_config.remove_webapp_brand,
+            replace_webapp_logo=self._features.logo_url(workspace_id) if custom_config.replace_webapp_logo else None,
         )
 
     def _tenant_info(self, workspace: WorkspaceSnapshot) -> dict[str, object]:
+        return self._format_tenant_info(
+            workspace_id=workspace.id,
+            name=workspace.name,
+            status=workspace.status,
+            created_at=workspace.created_at,
+            role=workspace.role,
+            custom_config=workspace.custom_config,
+            has_privileged_member=workspace.has_privileged_member,
+        )
+
+    def _format_tenant_info(
+        self,
+        *,
+        workspace_id: str,
+        name: str,
+        status: str,
+        created_at: datetime | None,
+        role: str | None,
+        custom_config: WorkspaceCustomConfig,
+        has_privileged_member: bool,
+    ) -> dict[str, object]:
         # Repository writes have committed and closed before Feature/Billing I/O.
-        features = self._features.get_features(workspace.id)
+        features = self._features.get_features(workspace_id)
         credits = features.credits
         info: dict[str, object] = {
-            "id": workspace.id,
-            "name": workspace.name,
-            "status": workspace.status,
-            "created_at": workspace.created_at,
-            "role": workspace.role,
+            "id": workspace_id,
+            "name": name,
+            "status": status,
+            "created_at": created_at,
+            "role": role,
             "plan": credits.plan,
             "trial_end_reason": None,
         }
         # Preserve the existing workspace-wide privileged-member check.
-        if features.can_replace_logo and workspace.has_privileged_member:
-            info["custom_config"] = self._public_config(workspace)
+        if features.can_replace_logo and has_privileged_member:
+            info["custom_config"] = self._public_config(workspace_id, custom_config)
         if credits.plan is not None:
             info["next_credit_reset_date"] = credits.next_credit_reset_date
             if credits.quota_limit is not None:
@@ -203,6 +243,7 @@ class WorkspaceQueryService:
         self._plans = plans
 
     def list_for_account(self, context: RequestContext) -> tuple[WorkspaceSummary, ...]:
+        """List normal workspaces for the account, marking only an active current workspace as ``current``."""
         records = tuple(self._workspaces.list_for_account(context.account_id))
 
         # The repository closes its read Session before plan resolution
@@ -217,7 +258,11 @@ class WorkspaceQueryService:
                 status=record.status,
                 created_at=record.created_at,
                 last_opened_at=record.last_opened_at,
-                current=record.id == context.active_workspace_id,
+                current=(
+                    (record.id == context.active_workspace_id if context.active_workspace_id else record.current)
+                    and record.member_status == TenantAccountJoinStatus.ACTIVE
+                ),
+                member_status=record.member_status,
             )
             for record in records
         )

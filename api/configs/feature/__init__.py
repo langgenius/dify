@@ -131,6 +131,17 @@ class AppExecutionConfig(BaseSettings):
         ge=1,
     )
 
+    ENABLE_APP_RUN_RECENCY: bool = Field(
+        description="Record throttled production last_run_at timestamps for Apps and Roster Agents",
+        default=True,
+    )
+    APP_RUN_RECENCY_THROTTLE_SECONDS: NonNegativeInt = Field(
+        description=(
+            "Minimum seconds between last_run_at database updates per App or Roster Agent (0 disables throttle)"
+        ),
+        default=300,
+    )
+
 
 class CodeExecutionSandboxConfig(BaseSettings):
     """

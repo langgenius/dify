@@ -6,10 +6,10 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
-from models.agent import Agent, AgentScope
+from models.agent import Agent, AgentScope, AgentStatus
 from models.enums import ApiTokenType
 from models.model import ApiToken, App, AppMode
-from repositories.agent.agent_app_queries import active_app_backed_agent_filter, find_roster_agent_app_id
+from repositories.agent.agent_app_queries import app_backed_agent_filter, find_roster_agent_app_id
 from services.app.api_key_service import AppApiKeyAccessState, AppApiKeyStore
 from services.auth.api_key_contracts import (
     ApiKeyLimitExceededError,
@@ -26,7 +26,7 @@ class AppApiKeyRepository(AppApiKeyStore):
     @override
     def resolve_agent_app_id(self, workspace_id: str, agent_id: str) -> str:
         with self._session_factory() as session:
-            app_id = find_roster_agent_app_id(session, tenant_id=workspace_id, agent_id=agent_id)
+            app_id = find_roster_agent_app_id(session, tenant_id=workspace_id, agent_id=agent_id, include_disabled=True)
             if app_id is None:
                 raise ApiKeyResourceNotFoundError("Agent not found.")
             return app_id
@@ -40,8 +40,9 @@ class AppApiKeyRepository(AppApiKeyStore):
             published = session.scalar(
                 select(Agent.id)
                 .where(
-                    active_app_backed_agent_filter(workspace_id),
+                    app_backed_agent_filter(workspace_id),
                     Agent.app_id == app_id,
+                    Agent.status == AgentStatus.ACTIVE,
                     workflow_callable_active_snapshot_filter(),
                 )
                 .limit(1)

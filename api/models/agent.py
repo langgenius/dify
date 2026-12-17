@@ -7,12 +7,15 @@ import sqlalchemy as sa
 from sqlalchemy import DateTime, Index, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
+from enums import AgentStatus as _AgentStatus
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 
 from .agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from .base import DefaultFieldsDCMixin, TypeBase
 from .types import AdjustedJSON, EnumText, JSONModelColumn, LongText, StringUUID
+
+AgentStatus = _AgentStatus
 
 
 class AgentKind(StrEnum):
@@ -68,15 +71,6 @@ class AgentIconType(StrEnum):
     EMOJI = "emoji"
     # ``icon`` stores an external image URL.
     LINK = "link"
-
-
-class AgentStatus(StrEnum):
-    """Soft lifecycle state for Agent records."""
-
-    # Available for roster lookup, composer use, and workflow binding.
-    ACTIVE = "active"
-    # Hidden from active roster queries while preserving historical bindings.
-    ARCHIVED = "archived"
 
 
 class AgentConfigRevisionOperation(StrEnum):
@@ -251,9 +245,10 @@ class Agent(AgentDefaultFieldsDCMixin, TypeBase, kw_only=True):
     status: Mapped[AgentStatus] = mapped_column(
         EnumText(AgentStatus, length=32), nullable=False, default=AgentStatus.ACTIVE
     )
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, init=False)
     roster_unique_name: Mapped[str | None] = mapped_column(
         String(255),
-        sa.Computed("CASE WHEN scope = 'roster' AND status = 'active' THEN name ELSE NULL END"),
+        sa.Computed("CASE WHEN scope = 'roster' AND status IN ('active', 'disabled') THEN name ELSE NULL END"),
         nullable=True,
         init=False,
     )

@@ -809,3 +809,128 @@ def test_schema_selection_and_cache_boundary(service: ServiceFixture) -> None:
     with patch("services.model_load_balancing_service.ProviderCredentialsCache") as cache:
         svc._clear_credentials_cache("tenant-1", "config-1")
     cache.return_value.delete.assert_called_once()
+
+
+def test_mutations_reject_when_plan_disallows_load_balancing(
+    service: ServiceFixture,
+    sqlite_session: Session,
+) -> None:
+    from services.errors.model_load_balancing import ModelLoadBalancingPlanRequiredError
+
+    _, manager, _ = service
+    existing = _config(sqlite_session, name="keep")
+    svc = ModelLoadBalancingService(provider_manager=manager, can_modify_load_balancing=lambda _tenant_id: False)
+
+    with pytest.raises(ModelLoadBalancingPlanRequiredError):
+        svc.ensure_load_balancing_modifiable("tenant-1")
+    with pytest.raises(ModelLoadBalancingPlanRequiredError):
+        svc.update_load_balancing_configs(
+            "tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, [], "custom-model", sqlite_session
+        )
+    with pytest.raises(ModelLoadBalancingPlanRequiredError):
+        svc.enable_model_load_balancing("tenant-1", "openai", "gpt-4o-mini", ModelType.LLM)
+    with pytest.raises(ModelLoadBalancingPlanRequiredError):
+        svc.disable_model_load_balancing("tenant-1", "openai", "gpt-4o-mini", ModelType.LLM)
+
+    manager.get_configurations.assert_not_called()
+    sqlite_session.expire_all()
+    assert sqlite_session.get(LoadBalancingModelConfig, existing.id) is not None
+
+
+def test_mutations_fail_closed_when_billing_entitlement_check_errors(
+    service: ServiceFixture,
+    sqlite_session: Session,
+) -> None:
+    from services.errors.billing import BillingUpstreamUnavailableError
+    from services.errors.model_load_balancing import ModelLoadBalancingEntitlementUnavailableError
+
+    _, manager, _ = service
+
+    def _raise_billing(_tenant_id: str) -> bool:
+        raise BillingUpstreamUnavailableError("billing unavailable")
+
+    svc = ModelLoadBalancingService(provider_manager=manager, can_modify_load_balancing=_raise_billing)
+
+    with pytest.raises(ModelLoadBalancingEntitlementUnavailableError):
+        svc.ensure_load_balancing_modifiable("tenant-1")
+    with pytest.raises(ModelLoadBalancingEntitlementUnavailableError):
+        svc.update_load_balancing_configs(
+            "tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, [], "custom-model", sqlite_session
+        )
+
+    manager.get_configurations.assert_not_called()
+
+
+def test_get_settings_reports_effective_enabled_and_skips_inherit_init_when_plan_disallows(
+    monkeypatch: pytest.MonkeyPatch,
+    service: ServiceFixture,
+    sqlite_session: Session,
+) -> None:
+    from services.feature_service import ModelLoadBalancingReadPolicy
+
+    _, manager, configuration = service
+    configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={})
+    sqlite_session.add(
+        ProviderModelSetting(
+            tenant_id="tenant-1",
+            provider_name="openai",
+            model_name="gpt-4o-mini",
+            model_type=ModelType.LLM,
+            load_balancing_enabled=True,
+        )
+    )
+    sqlite_session.commit()
+    saved = _config(sqlite_session, credential_id="cred-1", source=CredentialSourceType.PROVIDER, name="backup")
+    monkeypatch.setattr(
+        "services.model_load_balancing_service.encrypter.get_decrypt_decoding", lambda _tenant: ("rsa", "cipher")
+    )
+    monkeypatch.setattr(
+        "services.model_load_balancing_service.encrypter.decrypt_token_with_decoding",
+        lambda _value, _decoding: "super-secret-token",
+    )
+    monkeypatch.setattr(
+        "services.model_load_balancing_service.LBModelManager.get_config_in_cooldown_and_ttl",
+        lambda **_kwargs: (False, 0),
+    )
+
+    policy_calls: list[str] = []
+
+    def _denied_policy(tenant_id: str) -> ModelLoadBalancingReadPolicy:
+        policy_calls.append(tenant_id)
+        return ModelLoadBalancingReadPolicy(effective=False, allow_inherit_init=False)
+
+    svc = ModelLoadBalancingService(provider_manager=manager, read_policy_provider=_denied_policy)
+    state = svc.get_load_balancing_settings(
+        "tenant-1",
+        "openai",
+        "gpt-4o-mini",
+        ModelType.LLM,
+        config_from="predefined-model",
+        session=sqlite_session,
+    )
+
+    assert state.enabled is True
+    assert state.effective_enabled is False
+    assert [config["id"] for config in state.configs] == [saved.id]
+    assert "super-secret-token" not in str(state.configs)
+    assert policy_calls == ["tenant-1"]
+    assert (
+        sqlite_session.scalar(select(LoadBalancingModelConfig).where(LoadBalancingModelConfig.name == "__inherit__"))
+        is None
+    )
+
+    entitled_svc = ModelLoadBalancingService(
+        provider_manager=manager,
+        read_policy_provider=lambda _tenant_id: ModelLoadBalancingReadPolicy(effective=True, allow_inherit_init=True),
+    )
+    entitled_state = entitled_svc.get_load_balancing_settings(
+        "tenant-1",
+        "openai",
+        "gpt-4o-mini",
+        ModelType.LLM,
+        config_from="predefined-model",
+        session=sqlite_session,
+    )
+    assert entitled_state.enabled is True
+    assert entitled_state.effective_enabled is True
+    assert [config["name"] for config in entitled_state.configs] == ["__inherit__", "backup"]

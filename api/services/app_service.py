@@ -18,6 +18,7 @@ from constants.resource_access_token import ResourceAccessTokenResourceType
 from core.agent.tool_configuration import mask_agent_tool_parameters
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
+from domain.app_quota import AppQuotaAllowance
 from enums import DeploymentEdition
 from events.app_event import app_was_created, app_was_deleted, app_was_updated
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
@@ -40,14 +41,17 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.agent_soul_state import build_initial_agent_soul
+from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, IconType, Site, load_annotation_reply_config
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow, resolve_workflow_kind
 from repositories.agent.agent_app_queries import find_app_roster_agent, is_agent_app_access_ready
 from repositories.agent.agent_runtime_app import create_backing_agent_for_app, sync_backing_agent_identity
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.app_quota_repository import create_app_record
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
+from services.app_quota_service import AppQuotaService
 from services.billing_service import BillingService
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
@@ -234,6 +238,7 @@ class AppService:
         account: Account,
         *,
         session: Session,
+        quota: AppQuotaAllowance | None = None,
     ) -> App:
         """
         Create app
@@ -243,6 +248,15 @@ class AppService:
         """
         app_mode = AppMode.value_of(params.mode)
         app_template = default_app_templates[app_mode]
+        app_defaults = app_template["app"]
+        resolved_quota = (
+            quota
+            if quota is not None
+            else AppQuotaService.resolve_quota_for_app(
+                tenant_id,
+                is_universal=bool(app_defaults.get("is_universal", False)),
+            )
+        )
         initial_agent_soul = self.prepare_agent_soul(tenant_id, session=session) if app_mode == AppMode.AGENT else None
 
         # get model config
@@ -311,23 +325,30 @@ class AppService:
 
             default_model_config["model"] = json.dumps(default_model_dict)
 
-        app = App(**app_template["app"])
-        app.name = params.name
-        app.description = params.description or ""
-        app.mode = app_mode
-        app.icon_type = IconType(params.icon_type) if params.icon_type else IconType.EMOJI
-        app.icon = params.icon
-        app.icon_background = params.icon_background
-        app.tenant_id = tenant_id
-        app.api_rph = params.api_rph
-        app.api_rpm = params.api_rpm
-        app.max_active_requests = params.max_active_requests
-        app.created_by = account.id
-        app.maintainer = account.id
-        app.updated_by = account.id
-
-        session.add(app)
-        session.flush()
+        app = create_app_record(
+            session,
+            tenant_id=tenant_id,
+            name=params.name,
+            description=params.description or "",
+            mode=app_mode,
+            enable_site=bool(app_defaults.get("enable_site", app_mode != AppMode.AGENT)),
+            enable_api=bool(app_defaults.get("enable_api", app_mode != AppMode.AGENT)),
+            icon_type=IconType(params.icon_type) if params.icon_type else IconType.EMOJI,
+            icon=params.icon,
+            icon_background=params.icon_background,
+            api_rph=params.api_rph,
+            api_rpm=params.api_rpm,
+            is_demo=bool(app_defaults.get("is_demo", False)),
+            is_public=bool(app_defaults.get("is_public", False)),
+            is_universal=bool(app_defaults.get("is_universal", False)),
+            max_active_requests=params.max_active_requests,
+            created_by=account.id,
+            maintainer=account.id,
+            updated_by=account.id,
+            use_icon_as_answer_icon=bool(app_defaults.get("use_icon_as_answer_icon", False)),
+            status=app_defaults.get("status", AppStatus.NORMAL),
+            quota=resolved_quota,
+        )
         if app.icon_type == IconType.IMAGE and app.icon:
             lock_and_validate_owned_upload_files_in_session(
                 session,
@@ -377,6 +398,7 @@ class AppService:
                     icon=params.icon,
                     icon_background=params.icon_background,
                     initial_soul=initial_agent_soul,
+                    quota=resolved_quota,
                 )
             except IntegrityError as exc:
                 session.rollback()
@@ -547,7 +569,7 @@ class AppService:
                     Agent.tenant_id == app.tenant_id,
                     Agent.app_id == app.id,
                     Agent.scope == AgentScope.WORKFLOW_ONLY,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
             ).all()
         )

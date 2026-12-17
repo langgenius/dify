@@ -7,8 +7,10 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums import AppStatus
 from models import App
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentScope, AgentStatus
+from repositories.app.console_visibility import find_console_app
 from services.network_access_group_service import (
     NetworkAccessGroupAppQuery,
     NetworkAccessGroupAppQueryError,
@@ -24,25 +26,15 @@ class SQLAlchemyNetworkAccessGroupAppRepository(NetworkAccessGroupAppQuery):
     def get_manageable_app(self, *, workspace_id: str, app_id: str) -> NetworkAccessGroupAppRecord | None:
         try:
             with self._session_factory() as session:
-                app = session.scalar(
-                    select(App)
-                    .where(
-                        App.id == app_id,
-                        App.tenant_id == workspace_id,
-                        App.status == "normal",
-                    )
-                    .limit(1)
-                )
+                app = find_console_app(session, workspace_id=workspace_id, app_id=app_id)
                 if app is None:
                     return None
                 binding = app.agent_app_binding_with_session(session=session, include_archived=True)
-                if binding is not None and binding.scope == AgentScope.WORKFLOW_ONLY:
-                    return None
                 bound_agent_id = (
                     str(binding.id)
                     if binding is not None
                     and binding.scope == AgentScope.ROSTER
-                    and binding.status == AgentStatus.ACTIVE
+                    and binding.status != AgentStatus.ARCHIVED
                     else None
                 )
                 return self._to_record(app, bound_agent_id=bound_agent_id)
@@ -65,7 +57,7 @@ class SQLAlchemyNetworkAccessGroupAppRepository(NetworkAccessGroupAppQuery):
                         select(App).where(
                             App.tenant_id == workspace_id,
                             App.id.in_(app_ids),
-                            App.status == "normal",
+                            App.status.in_((AppStatus.NORMAL, AppStatus.DISABLED)),
                         )
                     ).all()
                 )
@@ -79,7 +71,7 @@ class SQLAlchemyNetworkAccessGroupAppRepository(NetworkAccessGroupAppQuery):
                         or_(
                             and_(
                                 Agent.scope == AgentScope.ROSTER,
-                                Agent.status == AgentStatus.ACTIVE,
+                                Agent.status != AgentStatus.ARCHIVED,
                                 Agent.source.in_(APP_BACKED_AGENT_SOURCES),
                                 Agent.app_id.in_(resolved_app_ids),
                             ),
@@ -118,4 +110,5 @@ class SQLAlchemyNetworkAccessGroupAppRepository(NetworkAccessGroupAppQuery):
             icon_type=app.icon_type.value if app.icon_type is not None else None,
             icon_background=app.icon_background,
             bound_agent_id=bound_agent_id,
+            status=app.status,
         )

@@ -22,11 +22,12 @@ from models.agent import (
     AgentDebugConversation,
     AgentScope,
     AgentSource,
+    AgentStatus,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
-from models.enums import TagType
+from models.enums import AppStatus, TagType
 from models.model import App, AppMode, AppModelConfig, Conversation, Tag, TagBinding
 from models.provider import TenantDefaultModel
 from repositories.agent.agent_app_repository import AgentAppRepository
@@ -42,6 +43,7 @@ from tests.unit_tests.controllers.console.agent.test_api_access import Harness
 pytest_plugins = ("tests.unit_tests.controllers.console.agent.test_api_access",)
 
 
+# spec: agent-v2-lifecycle/list-a-disabled-agent-with-an-available-backing-app
 def test_list_paginates_agents_and_counts_published_and_draft_apps(harness: Harness) -> None:
     first_id, first_app = harness.create_agent(published=True)
     with harness.sessions.begin() as session:
@@ -49,6 +51,7 @@ def test_list_paginates_agents_and_counts_published_and_draft_apps(harness: Harn
         assert first is not None
         first.name = "Published Agent"
         first.active_config_is_published = True
+        first.status = AgentStatus.DISABLED
     second_id, second_app = harness.create_agent()
     response = harness.client.get("/console/api/agent?limit=10", headers=harness.headers)
     assert response.status_code == HTTPStatus.OK
@@ -59,6 +62,10 @@ def test_list_paginates_agents_and_counts_published_and_draft_apps(harness: Harn
     by_id = {item["id"]: item for item in body["data"]}
     assert set(by_id) == {first_id, second_id}
     assert by_id[first_id]["app_id"] == first_app
+    detail = harness.client.get(f"/console/api/agent/{first_id}", headers=harness.headers)
+    assert detail.status_code == HTTPStatus.FORBIDDEN
+    assert detail.get_json()["code"] == "agent_disabled"
+    assert harness.client.get(f"/console/api/agent/{second_id}", headers=harness.headers).status_code == HTTPStatus.OK
     assert by_id[second_id]["app_id"] == second_app
     assert by_id[first_id]["active_config_is_published"] is True
     assert by_id[second_id]["active_config_is_published"] is False
@@ -66,6 +73,8 @@ def test_list_paginates_agents_and_counts_published_and_draft_apps(harness: Harn
     assert by_id[first_id]["debug_conversation_id"]
     assert by_id[second_id]["debug_conversation_id"]
     assert "bound_agent_id" not in by_id[first_id]
+    assert by_id[first_id]["status"] == "disabled"
+    assert by_id[second_id]["status"] == "active"
     assert isinstance(by_id[first_id]["permission_keys"], list)
     with harness.sessions() as session:
         mappings = session.scalars(
@@ -250,7 +259,8 @@ def test_list_excludes_agents_from_another_workspace(harness: Harness) -> None:
     assert foreign_id != own_id
 
 
-def test_invite_options_includes_roster_agent_without_app(harness: Harness) -> None:
+@pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.DISABLED])
+def test_invite_options_includes_roster_agent_without_app(harness: Harness, status: AgentStatus) -> None:
     agent_id, snapshot_id = str(uuid4()), str(uuid4())
     with harness.sessions.begin() as session:
         session.add(
@@ -258,6 +268,7 @@ def test_invite_options_includes_roster_agent_without_app(harness: Harness) -> N
                 id=agent_id,
                 tenant_id=harness.tenant_id,
                 name="Roster Agent",
+                status=status,
                 source=AgentSource.ROSTER,
                 scope=AgentScope.ROSTER,
                 active_config_snapshot_id=snapshot_id,
@@ -278,6 +289,7 @@ def test_invite_options_includes_roster_agent_without_app(harness: Harness) -> N
     assert response.status_code == HTTPStatus.OK
     [item] = response.get_json()["data"]
     assert item["id"] == agent_id
+    assert item["status"] == status.value
     assert item["app_id"] is None
     assert item["backing_app_id"] is None
 
@@ -614,6 +626,89 @@ def test_list_includes_distinct_published_workflow_references(harness: Harness) 
     assert len(item["published_references"]) == 1
     assert item["published_references"][0]["app_id"] == workflow_app_id
     assert item["published_references"][0]["app_name"] == "Example Flow"
+    assert item["published_references"][0]["app_status"] == "normal"
+
+
+def test_list_includes_disabled_published_workflow_references_with_app_status(harness: Harness) -> None:
+    agent_id, _ = harness.create_agent(published=True)
+    normal_app_id, normal_wf_id = str(uuid4()), str(uuid4())
+    disabled_app_id, disabled_wf_id = str(uuid4()), str(uuid4())
+    with harness.sessions.begin() as session:
+        session.add_all(
+            [
+                App(
+                    id=normal_app_id,
+                    tenant_id=harness.tenant_id,
+                    name="Active Flow",
+                    mode=AppMode.WORKFLOW,
+                    status=AppStatus.NORMAL,
+                    workflow_id=normal_wf_id,
+                    enable_site=False,
+                    enable_api=False,
+                    created_by=harness.account_id,
+                    maintainer=harness.account_id,
+                ),
+                App(
+                    id=disabled_app_id,
+                    tenant_id=harness.tenant_id,
+                    name="Disabled Flow",
+                    mode=AppMode.WORKFLOW,
+                    status=AppStatus.DISABLED,
+                    workflow_id=disabled_wf_id,
+                    enable_site=False,
+                    enable_api=False,
+                    created_by=harness.account_id,
+                    maintainer=harness.account_id,
+                ),
+                make_workflow(
+                    workflow_id=normal_wf_id,
+                    tenant_id=harness.tenant_id,
+                    app_id=normal_app_id,
+                    version="v1",
+                    created_by=harness.account_id,
+                ),
+                make_workflow(
+                    workflow_id=disabled_wf_id,
+                    tenant_id=harness.tenant_id,
+                    app_id=disabled_app_id,
+                    version="v1",
+                    created_by=harness.account_id,
+                ),
+                WorkflowAgentNodeBinding(
+                    tenant_id=harness.tenant_id,
+                    agent_id=agent_id,
+                    app_id=normal_app_id,
+                    workflow_id=normal_wf_id,
+                    workflow_version="v1",
+                    node_id="node-normal",
+                    binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                    current_snapshot_id=str(uuid4()),
+                    node_job_config=WorkflowNodeJobConfig(),
+                ),
+                WorkflowAgentNodeBinding(
+                    tenant_id=harness.tenant_id,
+                    agent_id=agent_id,
+                    app_id=disabled_app_id,
+                    workflow_id=disabled_wf_id,
+                    workflow_version="v1",
+                    node_id="node-disabled",
+                    binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                    current_snapshot_id=str(uuid4()),
+                    node_job_config=WorkflowNodeJobConfig(),
+                ),
+            ]
+        )
+
+    response = harness.client.get("/console/api/agent", headers=harness.headers)
+    assert response.status_code == HTTPStatus.OK
+    [item] = response.get_json()["data"]
+    assert item["status"] == "active"
+    assert item["reference_count"] == 2
+    assert item["published_reference_count"] == 2
+    assert {ref["app_id"]: ref["app_status"] for ref in item["published_references"]} == {
+        normal_app_id: "normal",
+        disabled_app_id: "disabled",
+    }
 
 
 def test_create_returns_agent_detail_and_commits_app_and_agent(harness: Harness) -> None:

@@ -28,6 +28,7 @@ from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import (
     query_params_from_model,
     query_params_from_request,
+    register_enum_models,
     register_response_schema_models,
     register_schema_models,
 )
@@ -68,7 +69,7 @@ from core.tools.entities.tool_entities import (
     ToolProviderType,
     WorkflowToolParameterConfiguration,
 )
-from enums import DeploymentEdition
+from enums import AppStatus, DeploymentEdition
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -409,6 +410,7 @@ class ToolProviderApiEntityResponse(ResponseModel):
     )
     identity_mode: str = Field(default="off", description="Identity-forwarding mechanism: 'off' or 'idp_token'")
     workflow_app_id: str | None = Field(default=None, description="The app id of the workflow tool")
+    workflow_app_status: AppStatus | None = Field(default=None, description="The app status of the workflow tool")
 
     @field_validator("tools", mode="before")
     @classmethod
@@ -445,6 +447,7 @@ class WorkflowToolDetailResponse(ResponseModel):
     label: str
     workflow_tool_id: str
     workflow_app_id: str
+    workflow_app_status: AppStatus
     icon: ToolEmojiIcon
     description: str
     parameters: list[WorkflowToolParameterConfiguration]
@@ -454,6 +457,7 @@ class WorkflowToolDetailResponse(ResponseModel):
     privacy_policy: str | None = None
 
 
+register_enum_models(console_ns, AppStatus)
 register_schema_models(
     console_ns,
     ToolProviderListQuery,

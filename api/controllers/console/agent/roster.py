@@ -7,12 +7,13 @@ from uuid import UUID
 from flask import abort, request
 from flask_restx import Resource
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError, field_validator
-from werkzeug.exceptions import UnprocessableEntity
+from werkzeug.exceptions import Forbidden, UnprocessableEntity
 
 from controllers.common.rbac import AgentId, RBACCheck, Workspace
 from controllers.common.schema import (
     query_params_from_model,
     query_params_from_request,
+    register_enum_models,
     register_response_schema_models,
     register_schema_models,
 )
@@ -35,9 +36,6 @@ from controllers.console.app.app import (
     AppPagination as GenericAppPagination,
 )
 from controllers.console.app.app import (
-    AppPartial as GenericAppPartial,
-)
-from controllers.console.app.app import (
     UpdateAppPayload as GenericUpdateAppPayload,
 )
 from controllers.console.app.response import app_detail_response
@@ -49,7 +47,7 @@ from controllers.console.wraps import (
     rbac_permission_required,
     validate_request,
 )
-from enums import IconType
+from enums import AgentStatus, AppStatus, IconType
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.agent_fields import (
@@ -67,6 +65,7 @@ from fields.agent_fields import (
     AgentStatisticSummaryEnvelopeResponse,
 )
 from fields.api_key_fields import ApiKeyItem, ApiKeyList
+from fields.app_fields import AppPartialBase
 from fields.base import ResponseModel
 from fields.log_export_fields import MAX_LOG_FILTER_IDS
 from libs.external_api import error_responses
@@ -109,6 +108,7 @@ from services.agent.version_store import (
 from services.entities.agent_entities import RosterListQuery
 from services.entities.app_entities import AppListParams, CreateAppParams, UpdateAppParams
 from services.entities.log_identity import ConsoleLogIdentitySource
+from services.errors.base import NoPermissionError
 
 _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
 
@@ -180,6 +180,7 @@ class AgentAppCopyPayload(BaseModel):
 class AgentAppPublishedReferenceResponse(BaseModel):
     app_id: str
     app_name: str
+    app_status: AppStatus
     app_icon_type: str | None = None
     app_icon: str | None = None
     app_icon_background: str | None = None
@@ -311,7 +312,8 @@ class AgentLogIdentitySearchResponse(ResponseModel):
     data: list[AgentLogIdentityOptionResponse]
 
 
-class AgentAppPartial(GenericAppPartial):
+class AgentAppPartial(AppPartialBase):
+    status: AgentStatus | None = Field(description="Roster Agent status, or null if its identity cannot be resolved.")
     permission_keys: list[str]
     app_id: str | None = None
     backing_app_id: str | None = None
@@ -373,6 +375,7 @@ class AgentAppPagination(GenericAppPagination):
     )
 
 
+register_enum_models(console_ns, AgentStatus, AppStatus)
 register_schema_models(
     console_ns,
     AgentAppCreatePayload,
@@ -427,7 +430,7 @@ def _agent_app_detail_response(detail: AgentAppDetail) -> dict[str, object]:
 
 
 def _agent_app_list_response(page: AgentAppListPage) -> dict[str, object]:
-    """Render detached App records with their Agent-specific list fields."""
+    """Render a detached page with Agent status, never the backing App status, even for unresolved bindings."""
     payload = GenericAppPagination.model_validate(
         {
             "page": page.page,
@@ -443,6 +446,7 @@ def _agent_app_list_response(page: AgentAppListPage) -> dict[str, object]:
     }
     for item, record in zip(payload["data"], page.data, strict=True):
         item.pop("bound_agent_id", None)
+        item["status"] = record.agent_status
         if record.agent_id:
             item.update(
                 app_id=record.app.id,
@@ -458,7 +462,14 @@ def _agent_app_list_response(page: AgentAppListPage) -> dict[str, object]:
                 published_references=[
                     {
                         key: reference[key]
-                        for key in ("app_id", "app_name", "app_icon_type", "app_icon", "app_icon_background")
+                        for key in (
+                            "app_id",
+                            "app_name",
+                            "app_status",
+                            "app_icon_type",
+                            "app_icon",
+                            "app_icon_background",
+                        )
                     }
                     for reference in record.published_references
                 ],
@@ -538,6 +549,8 @@ class AgentAppListApi(Resource):
         )
         try:
             detail = application_services().agent_apps.collection.create(context, params)
+        except NoPermissionError as exc:
+            raise Forbidden(str(exc)) from exc
         except AgentAppNotFoundError as exc:
             raise AgentNotFoundError from exc
         except AgentAppNameConflictError as exc:
@@ -684,6 +697,8 @@ class AgentAppCopyApi(Resource):
                     icon_background=req_data.icon_background,
                 ),
             )
+        except NoPermissionError as exc:
+            raise Forbidden(str(exc)) from exc
         except AgentAppNameConflictError as exc:
             raise AgentNameConflictError from exc
         except AgentAppNotFoundError as exc:

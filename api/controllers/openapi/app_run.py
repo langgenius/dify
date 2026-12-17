@@ -12,6 +12,7 @@ from flask_restx import Resource
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import (
     BadRequest,
+    Forbidden,
     HTTPException,
     InternalServerError,
     NotFound,
@@ -80,6 +81,7 @@ from core.errors.error import (
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from models.model import App, AppMode
+from services.app_definition_query_service import AppExecutionUnavailableError
 from services.app_task_service import WorkflowStopOutcome
 from services.entities.upload_file import FileUploadActor
 from services.errors.app import (
@@ -103,9 +105,13 @@ _INVALID_RUN_INPUT: Final = "invalid run input"
 
 
 @contextmanager
-def _translate_service_errors() -> Generator[None]:
+def _translate_service_errors(*, resource_token: bool = False) -> Generator[None]:
     try:
         yield
+    except AppExecutionUnavailableError as ex:
+        if resource_token:
+            raise Forbidden("resource_not_authorized") from ex
+        raise NotFound("app not found") from ex
     except WorkflowNotFoundError as ex:
         raise NotFound(str(ex)) from ex
     except (IsDraftWorkflowError, WorkflowIdFormatError) as ex:
@@ -159,8 +165,8 @@ def _translate_service_errors() -> Generator[None]:
 # A job is found only by its owner, so the job routes need no web-access check: a draft test has none.
 JOB_GUARDS: Final = (
     CheckSubject(allowed=(AccountSubject, ExternalSsoSubject, ResourceAccessSubject)),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
+    CheckAppApiEnabled(),
     CheckScope(Scope.APPS_RUN),
 )
 RUN_GUARDS: Final = (*JOB_GUARDS, CheckAppAccess())
@@ -211,7 +217,7 @@ def generate_args(ctx: Context, payload: RunPayloadBase, *, exclude: Collection[
 
 
 def run_stream(ctx: Context, args: dict[str, Any], invoke_from: InvokeFrom):
-    with _translate_service_errors():
+    with _translate_service_errors(resource_token=isinstance(ctx.subject, ResourceAccessSubject)):
         return _generate(ctx.app, ctx.caller, args, ctx.session, invoke_from, ctx.run_plan)
 
 

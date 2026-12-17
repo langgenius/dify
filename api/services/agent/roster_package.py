@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from configs import dify_config
 from core.plugin.entities.plugin import PluginDependency
+from domain.app_quota import AppQuotaAllowance
 from enums import IconType
 from services.agent.agent_app_contracts import AgentAppNameConflictError
 from services.agent.dependency_service import extract_agent_soul_dependencies
@@ -49,6 +50,7 @@ from services.agent.package_store import (
     AgentPackageSourceMissingError,
     AgentPackageVersionMissingError,
     RosterAgentPackageImportStore,
+    RosterAgentPackageSource,
     RosterAgentPackageStore,
 )
 from services.agent.roster_package_entities import (
@@ -66,6 +68,8 @@ from services.app_import_source import download_app_import_source
 from services.entities.app_entities import AppEvent
 from services.entities.dsl_entities import DslImportWarning, serialize_app_dsl
 from services.entities.site_dsl import SiteDsl
+from services.errors.app import AppQuotaCheckError
+from services.errors.base import NoPermissionError
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAgentPackageSource
 
@@ -89,8 +93,22 @@ class RosterAgentPackageExporter:
         self._storage = storage_backend
         self._dependency_provider = dependency_provider or DependenciesAnalysisService.generate_dependencies
 
-    def export(self, *, tenant_id: str, agent_id: str, version_id: UUID | None) -> RosterAgentPackageExport:
-        app, resources = self.collect(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
+    def export(
+        self, *, tenant_id: str, agent_id: str, version_id: UUID | None, app_id: str | None = None
+    ) -> RosterAgentPackageExport:
+        app, resources = self.collect(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id, app_id=app_id)
+        return self._build_archive(app=app, resources=resources)
+
+    def export_for_download(
+        self, *, tenant_id: str, app_id: str, agent_id: str, version_id: UUID | None
+    ) -> RosterAgentPackageExport:
+        """Download the admitted App's bound Agent even when disabled, but never when archived."""
+        app, resources = self._collect(
+            tenant_id,
+            lambda: self._store.load_download_source(
+                tenant_id=tenant_id, app_id=app_id, agent_id=agent_id, version_id=version_id
+            ),
+        )
         return self._build_archive(app=app, resources=resources)
 
     def export_yaml(self, *, tenant_id: str, agent_id: str, version_id: UUID) -> str:
@@ -118,15 +136,25 @@ class RosterAgentPackageExporter:
         return serialize_app_dsl(app.to_yaml_data(), dependencies)
 
     def collect(
-        self, *, tenant_id: str, agent_id: str, version_id: UUID | None
+        self, *, tenant_id: str, agent_id: str, version_id: UUID | None, app_id: str | None = None
     ) -> tuple[AgentAppDsl, AgentPackageResourceExporter]:
         """Collect a detached source and prepare package-local resource references.
 
         An absent version selects the shared draft, with an active snapshot
         fallback. All storage and plugin operations run after the store's read.
         """
+        return self._collect(
+            tenant_id,
+            lambda: self._store.load_package_source(
+                tenant_id=tenant_id, app_id=app_id, agent_id=agent_id, version_id=version_id
+            ),
+        )
+
+    def _collect(
+        self, tenant_id: str, load_source: Callable[[], RosterAgentPackageSource]
+    ) -> tuple[AgentAppDsl, AgentPackageResourceExporter]:
         try:
-            source = self._store.load_package_source(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
+            source = load_source()
         except AgentPackageSourceMissingError as exc:
             raise AgentNotFoundError() from exc
         except AgentPackageVersionMissingError as exc:
@@ -228,6 +256,7 @@ class RosterAgentPackageImporter:
         self,
         *,
         store: RosterAgentPackageImportStore,
+        check_quota: Callable[[str], AppQuotaAllowance],
         resources: AgentPackageResourceImporter,
         allow_premium_site_settings: Callable[[str], bool],
         notify_created: Callable[[AppEvent, str, str], None],
@@ -238,6 +267,7 @@ class RosterAgentPackageImporter:
         self._resources = resources
         self._allow_premium_site_settings = allow_premium_site_settings
         self._notify_created = notify_created
+        self._check_quota = check_quota
         self._cache_dependencies = cache_dependencies
 
     def import_template(
@@ -391,6 +421,7 @@ class RosterAgentPackageImporter:
 
         try:
             # Resolve billing before uploading package members or opening the write transaction.
+            quota = self._check_quota(tenant_id)
             allow_premium_site_settings = app_dsl.site is None or self._allow_premium_site_settings(tenant_id)
             materialized_icons = self._resources.materialize_icon_resources(
                 read_member=read_member, icons=icons, tenant_id=tenant_id, account_id=account_id
@@ -442,6 +473,7 @@ class RosterAgentPackageImporter:
                 site_data=site_data,
                 allow_premium_site_settings=allow_premium_site_settings,
                 soul=resolved_soul,
+                quota=quota,
             )
         except Exception as exc:
             if isinstance(exc, AgentAppNameConflictError):
@@ -450,6 +482,8 @@ class RosterAgentPackageImporter:
                 exc,
                 (
                     AgentNameConflictError,
+                    AppQuotaCheckError,
+                    NoPermissionError,
                     InvalidRosterAgentPackageError,
                     RosterAgentPackageTooLargeError,
                     RosterAgentPackageResourceUnavailableError,

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.plugin.entities.plugin import PluginDependency, PluginInstallation
 from core.plugin.impl.plugin import PluginInstaller
+from domain.app_quota import UNLIMITED_APP_QUOTA
 from enums import CloudPlan, DeploymentEdition
 from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.application_services.app import AppServices, build_roster_agent_package_importer
@@ -597,6 +598,7 @@ def test_real_dsl_export_releases_connection_before_plugin_request(
                 account_id=actor,
                 app_id=app_id,
                 name="Example",
+                quota=UNLIMITED_APP_QUOTA,
                 initial_soul=AgentSoulConfig(
                     model=AgentSoulModelConfig(
                         plugin_id="langgenius/openai",

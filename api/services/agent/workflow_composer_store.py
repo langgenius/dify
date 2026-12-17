@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import NamedTuple, Protocol, TypedDict
 
+from domain.app_quota import AppQuotaAllowance
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from services.agent.app_composer_store import AgentComposerDatasetLabel, AgentComposerIdentity, AgentComposerSnapshot
 from services.entities.agent_entities import ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
@@ -223,6 +224,7 @@ class WorkflowComposerStore(Protocol):
         source: WorkflowComposerRosterSource,
         settings: AppCreationSettings,
         default_model: tuple[str, str] | None,
+        quota: AppQuotaAllowance,
     ) -> WorkflowComposerRosterSaved:
         """Commit roster creation and node replacement together after rechecking the prepared source."""
         ...

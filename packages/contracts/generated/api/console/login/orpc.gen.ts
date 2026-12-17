@@ -15,6 +15,7 @@ import {
   zLimitExceededError,
   zNotAllowedCreateWorkspaceError,
   zWebLoginUnavailableError,
+  zWebappDisabledError,
 } from './zod.gen.ts'
 import { zGetLoginQuery, zGetLoginResponse, zPostLoginBody, zPostLoginResponse } from './zod.gen.ts'
 
@@ -37,7 +38,10 @@ export const get = oc
   })
   .input(z.object({ query: zGetLoginQuery.optional() }).optional())
   .output(zGetLoginResponse)
-  .errors({ web_login_unavailable: { status: 503, data: zWebLoginUnavailableError } })
+  .errors({
+    web_login_unavailable: { status: 503, data: zWebLoginUnavailableError },
+    webapp_disabled: { status: 403, data: zWebappDisabledError },
+  })
 
 /**
  * Authenticate user and login

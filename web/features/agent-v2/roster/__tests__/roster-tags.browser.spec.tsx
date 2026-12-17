@@ -21,13 +21,16 @@ const compliance = {
   type: 'agent',
 }
 const deletedTagId = '00000000-0000-4000-8000-000000000014'
-const analyst = createAgentFixture({
-  id: TEST_AGENT_ID,
-  name: 'Analyst',
-  tags: [research],
-  permission_keys: [AgentPermission.Edit],
-})
-const reviewer = {
+const analyst: AgentAppPartial = {
+  ...createAgentFixture({
+    id: TEST_AGENT_ID,
+    name: 'Analyst',
+    tags: [research],
+    permission_keys: [AgentPermission.Edit],
+  }),
+  status: 'active',
+}
+const reviewer: AgentAppPartial = {
   ...createAgentFixture({
     id: '00000000-0000-4000-8000-000000000002',
     name: 'Reviewer',
@@ -35,6 +38,7 @@ const reviewer = {
     permission_keys: [AgentPermission.AccessPointView],
   }),
   active_config_is_published: true,
+  status: 'active',
 }
 
 function rosterPage(data: AgentAppPartial[], pageNumber = 1, hasMore = false) {

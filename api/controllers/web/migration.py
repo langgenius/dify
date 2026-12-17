@@ -35,6 +35,7 @@ from services.web_passport_service import (
     WebPassportNotFoundError,
     WebPassportUnauthorizedError,
 )
+from services.webapp_access_query_service import WebAppQuotaDisabledError
 
 
 class ConnectionClaimPayload(BaseModel):
@@ -118,7 +119,7 @@ def claim_error_response(failure: ConnectionClaimFailure) -> ConnectionClaimErro
         return ConnectionClaimErrorResponse(code=ConnectionClaimErrorCode.END_USER_BUSY, status=409, message=str(error))
     if isinstance(error, ConnectionIdentityError):
         return ConnectionClaimErrorResponse(code=ConnectionClaimErrorCode.UNAUTHORIZED, status=401, message=str(error))
-    if isinstance(error, WebPassportNotFoundError):
+    if isinstance(error, (WebPassportNotFoundError, WebAppQuotaDisabledError)):
         return ConnectionClaimErrorResponse(
             code=ConnectionClaimErrorCode.APP_NOT_FOUND, status=404, message=str(WebAppNotFoundError.description)
         )

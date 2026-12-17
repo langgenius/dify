@@ -33,6 +33,7 @@ const agent = (key: string, name: string): AgentAppPartial => ({
   active_config_is_published: false,
   is_starred: false,
   published_reference_count: 0,
+  status: 'active',
 })
 const agentPage = (data: AgentAppPartial[]) =>
   zAgentAppPagination.parse({

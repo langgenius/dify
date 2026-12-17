@@ -1,3 +1,4 @@
+from collections import OrderedDict
 from types import ModuleType
 
 from flask import Blueprint
@@ -10,6 +11,7 @@ from controllers.common.errors import (
     UnauthorizedError,
     register_moderation_error_handlers,
 )
+from controllers.common.web_login import WebAppQuotaDisabledHTTPError
 from controllers.console.error import NotInitValidateError, NotSetupError
 from controllers.web.error import (
     WebAppAccessServiceUnavailableError,
@@ -18,6 +20,7 @@ from controllers.web.error import (
     WebAppNotFoundError,
 )
 from libs.external_api import ExternalApi
+from services.webapp_access_query_service import WebAppQuotaDisabledError
 
 bp = Blueprint("web", __name__, url_prefix="/api")
 register_app_access_error_metadata(bp, surface="web")
@@ -36,6 +39,7 @@ register_moderation_error_handlers(api)
 api.document_generic_errors(
     NotSetupError,
     NotInitValidateError,
+    WebAppQuotaDisabledHTTPError,
     WebAppNotFoundError,
     WebAppAuthRequiredError,
     WebAppAuthAccessDeniedError,
@@ -44,6 +48,18 @@ api.document_generic_errors(
     UnauthorizedError,
     InternalServerError,
 )
+
+
+@api.errorhandler(WebAppQuotaDisabledError)  # pyrefly: ignore[not-callable] - Flask-RESTX decorator typing
+def _handle_webapp_disabled(_error: WebAppQuotaDisabledError):
+    error = WebAppQuotaDisabledHTTPError()
+    return error.data, error.code, {"Cache-Control": "no-store"}
+
+
+# Flask-RESTX uses registration order, not exception specificity.
+_handlers: object = api.error_handlers
+assert isinstance(_handlers, OrderedDict)
+_handlers.move_to_end(WebAppQuotaDisabledError, last=False)
 
 # Create namespace
 web_ns = Namespace("web", description="Web application API operations", path="/")

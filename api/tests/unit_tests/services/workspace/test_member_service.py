@@ -11,6 +11,7 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums import DeploymentEdition
+from enums.account import TenantAccountJoinStatus
 from enums.account import TenantAccountRole as _workspace_member_query_service_TenantAccountRole
 from extensions.ext_redis import RedisClientWrapper
 from machinery.context import RequestContext
@@ -1464,6 +1465,7 @@ def make_member(
         created_at=created_at,
         status=status,
         legacy_role=legacy_role,
+        member_status=TenantAccountJoinStatus.ACTIVE,
     )
 
 
@@ -1555,6 +1557,7 @@ class TestWorkspaceMemberQueryServiceCases:
                 WorkspaceMemberRole(id="workspace.editor", name="Editor"),
             ),
             status=active.status,
+            member_status=active.member_status,
         )
         assert by_id["pending"].status == "pending"
         assert by_id["pending"].roles == ()

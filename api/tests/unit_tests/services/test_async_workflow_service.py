@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
-from models.enums import CreatorUserRole, WorkflowTriggerStatus
+from models.enums import AppStatus, CreatorUserRole, WorkflowTriggerStatus
 from models.model import App
 from models.trigger import WorkflowTriggerLog
 from models.workflow import Workflow
@@ -160,7 +160,7 @@ def test_serialization_failure_records_failed_log_and_refunds_quota(
     assert not any(billing.open_transactions)
 
 
-@pytest.mark.parametrize("missing", ["app", "tenant", "workflow", "selected-workflow", "default-workflow"])
+@pytest.mark.parametrize("missing", ["app", "disabled", "tenant", "workflow", "selected-workflow", "default-workflow"])
 def test_missing_or_foreign_ownership_is_rejected_before_billing(
     harness: _Harness,
     dispatch: _Dispatch,
@@ -178,7 +178,10 @@ def test_missing_or_foreign_ownership_is_rejected_before_billing(
         with harness.session_factory.begin() as session:
             app = session.get(App, dispatch.app_id)
             assert app is not None
-            if missing == "default-workflow":
+            if missing == "disabled":
+                app.status = AppStatus.DISABLED
+                workflow_id = app.workflow_id
+            elif missing == "default-workflow":
                 app.workflow_id = None
             else:
                 workflow_id = app.workflow_id

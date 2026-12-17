@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from domain.app_quota import UNLIMITED_APP_QUOTA
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -378,6 +379,7 @@ def test_workflow_composer_roster_save_retains_omitted_node_job(
         source=source,
         settings=AppService.prepare_creation(tenant_id, source.params),
         default_model=None,
+        quota=UNLIMITED_APP_QUOTA,
     )
 
     assert saved.displaced_inline_agent_id == inline_agent.id
@@ -441,6 +443,7 @@ def test_workflow_composer_roster_save_rejects_revised_binding(
             source=source,
             settings=settings,
             default_model=None,
+            quota=UNLIMITED_APP_QUOTA,
         )
 
     with sqlite_session_factory() as observer:

@@ -16,6 +16,7 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from repositories.agent.agent_version_queries import find_visible_agent_snapshot, visible_version_ids
+from repositories.agent.console_visibility import find_console_agent
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.version_store import (
     AgentVersionDetail,
@@ -128,7 +129,11 @@ class SQLAlchemyAgentVersionRepository:
         unavailable snapshot or upload leaves the previous draft unchanged.
         """
         with self._session_factory.begin() as session:
-            agent = _agent(session, tenant_id, agent_id)
+            agent = find_console_agent(
+                session, tenant_id=tenant_id, agent_id=agent_id, scope=AgentScope.ROSTER, include_archived=True
+            )
+            if agent is None:
+                raise VersionAgentNotFoundError
             snapshot = find_visible_agent_snapshot(session, tenant_id=tenant_id, agent=agent, version_id=version_id)
             if snapshot is None:
                 raise AgentVersionUnavailableError

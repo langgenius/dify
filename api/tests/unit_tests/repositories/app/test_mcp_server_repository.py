@@ -12,6 +12,7 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from machinery.context import RequestContext
 from models.model import App, AppMCPServer
 from repositories.app.mcp_server_repository import AppMCPServerRepository
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.app.mcp_server_service import (
     AppMCPServerAlreadyExistsError,
     AppMCPServerDraft,
@@ -23,7 +24,11 @@ from services.app.mcp_server_service import (
     PublishedApp,
 )
 from tests.helpers.unit.model_factories import make_app
-from tests.helpers.unit.repositories.app.console_visibility import UNADDRESSABLE_IN_WORKSPACE, MakeUnaddressable
+from tests.helpers.unit.repositories.app.console_visibility import (
+    UNADDRESSABLE_IN_WORKSPACE,
+    MakeUnaddressable,
+    disable,
+)
 
 WORKSPACE_ID = "tenant-1"
 DRAFT = AppMCPServerDraft(
@@ -308,4 +313,8 @@ def test_find_app_hides_unaddressable_apps(
     with sqlite_session_factory.begin() as session:
         make_unaddressable(session, configured_app.id)
 
-    assert repository.find_app(workspace_id=WORKSPACE_ID, app_id=configured_app.id) is None
+    if make_unaddressable is disable:
+        with pytest.raises(ConsoleResourceQuotaDisabledError):
+            repository.find_app(workspace_id=WORKSPACE_ID, app_id=configured_app.id)
+    else:
+        assert repository.find_app(workspace_id=WORKSPACE_ID, app_id=configured_app.id) is None

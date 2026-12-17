@@ -4,13 +4,15 @@ from datetime import datetime
 from itertools import starmap
 from typing import cast, override
 
-from sqlalchemy import ColumnElement, UnaryExpression, and_, exists, or_, select, update
+from sqlalchemy import ColumnElement, UnaryExpression, and_, case, exists, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
 from libs.helper import escape_like_pattern
+from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, InstalledApp
 from models.workflow import Workflow
+from repositories.app.availability import available_app
 from services.entities.app_list_entities import AppListSortBy
 from services.installed_app_access_service import InstalledAppAccessStore, InstalledAppNotFoundError, InstalledAppRef
 from services.installed_app_generation_service import InstalledAppUsageRecorder
@@ -48,44 +50,76 @@ def _installed_app_sort_column(sort_by: AppListSortBy) -> InstrumentedAttribute[
 
 
 def _installed_app_cursor_filter(cursor: InstalledAppPageCursor) -> ColumnElement[bool]:
-    """Match rows strictly after a validated cursor in its ordering, including ID ties."""
+    """Match rows strictly after a validated cursor in its ordering, including availability and ID ties.
+
+    Preconditions: ``cursor`` was validated for the query's ``sort_by`` mode.
+    Postconditions: rows with ``AppStatus.NORMAL`` precede disabled rows; within each status group,
+    rows strictly follow the cursor's pin/usage or timestamp key and ``InstalledApp.id``.
+    """
     if isinstance(cursor, InstalledAppSortCursor):
         column = _installed_app_sort_column(cursor.sort_by)
         later_timestamp = (
             column > cursor.timestamp if cursor.sort_by == "earliest_created" else column < cursor.timestamp
         )
-        return or_(later_timestamp, and_(column == cursor.timestamp, InstalledApp.id > cursor.installed_app_id))
-    same_pin_group = InstalledApp.is_pinned == cursor.is_pinned
-    if cursor.last_used_at is None:
-        later_in_pin_group = and_(
-            InstalledApp.last_used_at.is_(None),
-            InstalledApp.id > cursor.installed_app_id,
+        later_in_status_group: ColumnElement[bool] = or_(
+            later_timestamp, and_(column == cursor.timestamp, InstalledApp.id > cursor.installed_app_id)
         )
     else:
-        later_in_pin_group = or_(
-            InstalledApp.last_used_at < cursor.last_used_at,
-            InstalledApp.last_used_at.is_(None),
-            and_(
-                InstalledApp.last_used_at == cursor.last_used_at,
+        same_pin_group = InstalledApp.is_pinned == cursor.is_pinned
+        if cursor.last_used_at is None:
+            later_in_pin_group: ColumnElement[bool] = and_(
+                InstalledApp.last_used_at.is_(None),
                 InstalledApp.id > cursor.installed_app_id,
-            ),
+            )
+        else:
+            later_in_pin_group = or_(
+                InstalledApp.last_used_at < cursor.last_used_at,
+                InstalledApp.last_used_at.is_(None),
+                and_(
+                    InstalledApp.last_used_at == cursor.last_used_at,
+                    InstalledApp.id > cursor.installed_app_id,
+                ),
+            )
+        if cursor.is_pinned:
+            later_in_status_group = or_(InstalledApp.is_pinned.is_(False), and_(same_pin_group, later_in_pin_group))
+        else:
+            later_in_status_group = and_(same_pin_group, later_in_pin_group)
+
+    if cursor.is_available:
+        return or_(
+            App.status != AppStatus.NORMAL,
+            and_(App.status == AppStatus.NORMAL, later_in_status_group),
         )
-    if cursor.is_pinned:
-        return or_(InstalledApp.is_pinned.is_(False), and_(same_pin_group, later_in_pin_group))
-    return and_(same_pin_group, later_in_pin_group)
+    return and_(App.status != AppStatus.NORMAL, later_in_status_group)
 
 
 def _installed_app_order_by(
     sort_by: AppListSortBy | None,
 ) -> tuple[
-    UnaryExpression[bool] | UnaryExpression[datetime] | UnaryExpression[datetime | None] | UnaryExpression[str], ...
+    UnaryExpression[int]
+    | UnaryExpression[bool]
+    | UnaryExpression[datetime]
+    | UnaryExpression[datetime | None]
+    | UnaryExpression[str],
+    ...,
 ]:
-    """Return stable ordering for a validated sort; None retains legacy pin/usage order."""
+    """Return stable ordering placing normal apps before disabled ones, then the selected sort.
+
+    Preconditions: ``sort_by`` is ``None`` or a validated Studio list sort key.
+    Postconditions: uses dialect-portable keys without ``NULLS LAST`` so SQLite, PostgreSQL,
+    and MySQL produce identical page order.
+    """
+    availability_order = case((App.status == AppStatus.NORMAL, 0), else_=1).asc()
     if sort_by is not None:
         column = _installed_app_sort_column(sort_by)
-        return (column.asc() if sort_by == "earliest_created" else column.desc(), InstalledApp.id.asc())
+        return (
+            availability_order,
+            column.asc() if sort_by == "earliest_created" else column.desc(),
+            InstalledApp.id.asc(),
+        )
     # Sort null dates last with a boolean key: MySQL has no NULLS LAST.
     return (
+        availability_order,
         InstalledApp.is_pinned.desc(),
         InstalledApp.last_used_at.is_(None).asc(),
         InstalledApp.last_used_at.desc(),
@@ -94,7 +128,7 @@ def _installed_app_order_by(
 
 
 def _to_record(installed_app: InstalledApp, app: App) -> InstalledAppRecord:
-    """Detach loaded installation/app fields, including pagination timestamps, without further I/O."""
+    """Detach loaded installation/app fields, including status and pagination timestamps, without further I/O."""
     return InstalledAppRecord(
         id=installed_app.id,
         app=InstalledAppInfo(
@@ -102,6 +136,7 @@ def _to_record(installed_app: InstalledApp, app: App) -> InstalledAppRecord:
             name=app.name,
             description=app.description,
             mode=app.mode,
+            status=app.status,
             icon_type=app.icon_type,
             icon=app.icon,
             icon_background=app.icon_background,
@@ -133,11 +168,16 @@ class SQLAlchemyInstalledAppRepository(InstalledAppAccessStore, InstalledAppUsag
             # An installed public app can belong to another workspace. Admission
             # preserves the existence check; publication policy belongs to its callers.
             app = session.execute(
-                select(App.id, App.tenant_id, App.mode).where(App.id == installed_app.app_id).limit(1)
+                select(App.id, App.tenant_id, App.mode, available_app().label("available"))
+                .where(App.id == installed_app.app_id)
+                .limit(1)
             ).first()
             if app is None:
                 session.delete(installed_app)
                 session.commit()
+                return None
+            if not app.available:
+                # A temporary quota restriction does not uninstall the App.
                 return None
 
             return InstalledAppRef(

@@ -16,6 +16,7 @@ from controllers.common.errors import (
 from controllers.common.schema import (
     query_params_from_model,
     query_params_from_request,
+    register_enum_models,
     register_response_schema_models,
     register_schema_models,
 )
@@ -26,11 +27,17 @@ from controllers.console.error import (
     NotAllowedCreateWorkspace,
     WorkspacesLimitExceeded,
 )
+from controllers.console.error import (
+    WorkspaceMemberDisabledError as WorkspaceMemberDisabledHttpError,
+)
 from controllers.console.flask_admission import console_account_admission, console_admin_admission
+from controllers.console.workspace.error import (
+    ActiveWorkspaceAlreadyExistsError as ActiveWorkspaceAlreadyExistsHttpError,
+)
 from controllers.console.workspace.error import CurrentWorkspaceArchivedError
 from controllers.console.wraps import model_validate
 from enums import CloudPlan, DeploymentEdition
-from enums.account import TenantAccountRole
+from enums.account import TenantAccountJoinStatus, TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -38,7 +45,9 @@ from libs.helper import dump_response, to_timestamp
 from machinery.context import RequestContext
 from services.errors import file as file_errors
 from services.errors.workspace import (
+    ActiveWorkspaceAlreadyExistsError,
     WorkspaceArchivedError,
+    WorkspaceMemberDisabledError,
     WorkSpaceNotAllowedCreateError,
     WorkspaceNotFoundError,
     WorkspaceNotLinkedError,
@@ -72,6 +81,17 @@ class WorkspaceInfoPayload(BaseModel):
 
 
 class WorkspaceActivationPayload(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Workspace name must not be blank.")
+        return value.strip()
+
+
+class CreateWorkspacePayload(BaseModel):
     name: str = Field(min_length=1, max_length=255)
 
     @field_validator("name")
@@ -138,6 +158,10 @@ class TenantListItemResponse(ResponseModel):
     created_at: int | None = None
     last_opened_at: int | None = None
     current: bool
+    member_status: TenantAccountJoinStatus = Field(
+        default=TenantAccountJoinStatus.ACTIVE,
+        description="Plan-based seat availability for the current account in this workspace ('active' or 'disabled').",
+    )
 
     @field_validator("status", mode="before")
     @classmethod
@@ -224,7 +248,9 @@ register_schema_models(
     WorkspaceCustomConfigPayload,
     WorkspaceInfoPayload,
     WorkspaceActivationPayload,
+    CreateWorkspacePayload,
 )
+register_enum_models(console_ns, TenantAccountJoinStatus)
 register_response_schema_models(
     console_ns,
     CurrentWorkspaceSummaryResponse,
@@ -270,10 +296,39 @@ class WorkspaceActivationApi(Resource):
 @console_ns.route("/workspaces")
 class TenantListApi(Resource):
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[TenantListResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(require_active_workspace=False)
     def get(self, request_context: RequestContext):
         workspaces = application_services().workspaces.queries.list_for_account(request_context)
         return dump_response(TenantListResponse, {"workspaces": workspaces}), HTTPStatus.OK
+
+    @error_responses(
+        AccountNotFound,
+        ActiveWorkspaceAlreadyExistsHttpError,
+        NotAllowedCreateWorkspace,
+        WorkspacesLimitExceeded,
+    )
+    @console_ns.expect(console_ns.models[CreateWorkspacePayload.__name__])
+    @console_ns.response(
+        HTTPStatus.CREATED, "Workspace created", console_ns.models[WorkspaceTenantResultResponse.__name__]
+    )
+    @console_account_admission(require_active_workspace=False)
+    @model_validate(CreateWorkspacePayload)
+    def post(self, args: CreateWorkspacePayload, request_context: RequestContext):
+        try:
+            workspace = application_services().workspaces.provisioning.create_sandbox_if_no_usable_workspace(
+                request_context.account_id,
+                name=args.name,
+            )
+        except WorkspaceOwnerNotFoundError as error:
+            raise AccountNotFound() from error
+        except WorkSpaceNotAllowedCreateError as error:
+            raise NotAllowedCreateWorkspace() from error
+        except WorkspacesLimitExceededError as error:
+            raise WorkspacesLimitExceeded() from error
+        except ActiveWorkspaceAlreadyExistsError as error:
+            raise ActiveWorkspaceAlreadyExistsHttpError() from error
+        tenant = application_services().workspaces.management.describe_created_owner_workspace(workspace)
+        return dump_response(WorkspaceTenantResultResponse, {"result": "success", "tenant": tenant}), HTTPStatus.CREATED
 
 
 @console_ns.route("/all-workspaces")
@@ -305,16 +360,18 @@ class CurrentWorkspaceSummaryApi(Resource):
 
 @console_ns.route("/workspaces/switch")
 class SwitchWorkspaceApi(Resource):
-    @error_responses(AccountNotLinkTenantError)
+    @error_responses(AccountNotLinkTenantError, WorkspaceMemberDisabledHttpError)
     @console_ns.expect(console_ns.models[SwitchWorkspacePayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SwitchWorkspaceResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(require_active_workspace=False)
     def post(self, context: RequestContext):
         args = SwitchWorkspacePayload.model_validate(console_ns.payload or {})
         try:
             tenant = application_services().workspaces.management.switch(context, args.tenant_id)
         except WorkspaceNotLinkedError as exc:
             raise AccountNotLinkTenantError("Account not link tenant") from exc
+        except WorkspaceMemberDisabledError as exc:
+            raise WorkspaceMemberDisabledHttpError() from exc
         except WorkspaceNotFoundError as exc:
             raise NotFound() from exc
         return dump_response(SwitchWorkspaceResponse, {"result": "success", "new_tenant": tenant})

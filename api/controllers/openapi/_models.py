@@ -1578,6 +1578,9 @@ class LoadBalancingEntry(BaseModel):
 
 class LoadBalancingSettings(BaseModel):
     enabled: bool
+    effective_enabled: bool = Field(
+        description="Whether load balancing is currently active under the workspace's plan and saved toggle"
+    )
     entries: list[LoadBalancingEntry]
 
 
@@ -1604,10 +1607,15 @@ class LoadBalancingPayload(BaseModel):
 
 class ModelSettingsPutPayload(ModelSettingsQuery):
     enabled: bool
-    load_balancing: LoadBalancingPayload = Field(description="Load-balancing settings to replace the stored ones")
+    load_balancing: LoadBalancingPayload | None = Field(
+        default=None,
+        description="Load-balancing settings to replace the stored ones; omit or send null to leave them unchanged",
+    )
 
     @model_validator(mode="after")
     def _unique_credentials(self) -> Self:
+        if self.load_balancing is None:
+            return self
         seen: set[str] = set()
         inherit = 0
         for entry in self.load_balancing.entries:

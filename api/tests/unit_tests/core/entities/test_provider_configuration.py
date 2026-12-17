@@ -764,6 +764,60 @@ class TestEntitiesProviderConfigurationCases:
         assert invalid_lb_map["custom-model"] is True
 
     @staticmethod
+    def test_get_custom_provider_models_does_not_flag_invalid_lb_when_plan_is_not_entitled() -> None:
+        configuration = _build_provider_configuration()
+        configuration.using_provider_type = ProviderType.CUSTOM
+        configuration.custom_configuration.provider = CustomProviderConfiguration(
+            credentials={"api_key": "provider-key"}
+        )
+        configuration.custom_configuration.models = [
+            CustomModelConfiguration(
+                model="custom-model",
+                model_type=ModelType.LLM,
+                credentials={"api_key": "custom-key"},
+                available_model_credentials=[CredentialConfiguration(credential_id="c-1", credential_name="first")],
+            )
+        ]
+        provider_schema = ProviderEntity(
+            provider="openai",
+            label=I18nObject(en_US="OpenAI"),
+            supported_model_types=[ModelType.LLM],
+            configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
+            models=[_build_ai_model("base-model")],
+        )
+        model_setting_map = {
+            ModelType.LLM: {
+                "base-model": ModelSettings(
+                    model="base-model",
+                    model_type=ModelType.LLM,
+                    enabled=True,
+                    load_balancing_enabled=True,
+                    load_balancing_entitled=False,
+                    load_balancing_configs=[],
+                ),
+                "custom-model": ModelSettings(
+                    model="custom-model",
+                    model_type=ModelType.LLM,
+                    enabled=True,
+                    load_balancing_enabled=True,
+                    load_balancing_entitled=False,
+                    load_balancing_configs=[],
+                ),
+            }
+        }
+
+        with patch.object(ProviderConfiguration, "get_model_schema", return_value=_build_ai_model("custom-model")):
+            models = configuration._get_custom_provider_models(
+                model_types=[ModelType.LLM],
+                provider_schema=provider_schema,
+                model_setting_map=model_setting_map,
+            )
+
+        invalid_lb_map = {model.model: model.has_invalid_load_balancing_configs for model in models}
+        assert invalid_lb_map["base-model"] is False
+        assert invalid_lb_map["custom-model"] is False
+
+    @staticmethod
     def test_get_custom_provider_models_filters_requested_base_model() -> None:
         configuration = _build_provider_configuration()
         configuration.using_provider_type = ProviderType.CUSTOM

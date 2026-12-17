@@ -16,7 +16,7 @@ from controllers.common.fields import (
     SimpleResultResponse,
 )
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
-from controllers.common.web_login import WebLoginUnavailableHTTPError, web_login_errors
+from controllers.common.web_login import WebAppQuotaDisabledHTTPError, WebLoginUnavailableHTTPError, web_login_errors
 from controllers.console import console_ns
 from controllers.console.auth.error import (
     AuthenticationFailedError,
@@ -235,7 +235,7 @@ class LoginApi(Resource):
     )
     @console_ns.doc(params=query_params_from_model(WebAppAccountSessionQuery))
     @console_ns.response(200, "Existing Account session", console_ns.models[WebAppAccountSessionResponse.__name__])
-    @error_responses(WebLoginUnavailableHTTPError)
+    @error_responses(WebLoginUnavailableHTTPError, WebAppQuotaDisabledHTTPError)
     @model_validate(WebAppAccountSessionQuery)
     def get(self, query: WebAppAccountSessionQuery):
         """Resolve a trusted return target and reuse a Console account without workspace admission."""
