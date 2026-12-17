@@ -231,6 +231,7 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
         logger.exception("Failed to fence external invocations for app %s", app_id)
         raise self.retry(exc=error, countdown=60) from error
 
+    session_maker = session_factory.get_session_maker()
     run = _AppCleanupRun(tenant_id=tenant_id, app_id=app_id)
     storage_evidence = ("app storage",)
     run.step(
@@ -240,50 +241,84 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
     run.step("app storage", lambda: cleanup_app_storage(tenant_id, app_id))
     # Delete related data
     run.step("evaluation data", lambda: _delete_app_evaluation_data(tenant_id, app_id))
-    run.step("app model configs", lambda: _delete_app_model_configs(tenant_id, app_id))
-    run.step("site", lambda: _delete_app_site(tenant_id, app_id))
-    run.step("mcp servers", lambda: _delete_app_mcp_servers(tenant_id, app_id))
-    run.step("api tokens", lambda: _delete_app_api_tokens(tenant_id, app_id))
+    run.step("app model configs", lambda: _delete_app_model_configs(tenant_id, app_id, session_maker=session_maker))
+    run.step("site", lambda: _delete_app_site(tenant_id, app_id, session_maker=session_maker))
+    run.step("mcp servers", lambda: _delete_app_mcp_servers(tenant_id, app_id, session_maker=session_maker))
+    run.step("api tokens", lambda: _delete_app_api_tokens(tenant_id, app_id, session_maker=session_maker))
     run.step(
         "resource access token relations",
         lambda: _delete_app_resource_access_token_relations(tenant_id, app_id),
     )
-    run.step("installed apps", lambda: _delete_installed_apps(tenant_id, app_id))
-    run.step("app stars", lambda: _delete_app_stars(tenant_id, app_id))
-    run.step("account webapps", lambda: _delete_account_webapps(tenant_id, app_id))
-    run.step("installed app connections", lambda: _delete_installed_app_connections(tenant_id, app_id))
+    run.step("installed apps", lambda: _delete_installed_apps(tenant_id, app_id, session_maker=session_maker))
+    run.step("app stars", lambda: _delete_app_stars(tenant_id, app_id, session_maker=session_maker))
+    run.step("account webapps", lambda: _delete_account_webapps(tenant_id, app_id, session_maker=session_maker))
+    run.step(
+        "installed app connections",
+        lambda: _delete_installed_app_connections(tenant_id, app_id, session_maker=session_maker),
+    )
     run.step("app connections", lambda: _delete_app_connections(tenant_id, app_id))
-    run.step("recommended apps", lambda: _delete_recommended_apps(tenant_id, app_id))
-    run.step("annotation data", lambda: _delete_app_annotation_data(tenant_id, app_id))
-    run.step("dataset joins", lambda: _delete_app_dataset_joins(tenant_id, app_id))
+    run.step("recommended apps", lambda: _delete_recommended_apps(tenant_id, app_id, session_maker=session_maker))
+    run.step("annotation data", lambda: _delete_app_annotation_data(tenant_id, app_id, session_maker=session_maker))
+    run.step("dataset joins", lambda: _delete_app_dataset_joins(tenant_id, app_id, session_maker=session_maker))
     run.step("workflow agent node bindings", lambda: _delete_workflow_agent_node_bindings(tenant_id, app_id))
-    run.step("workflows", lambda: _delete_app_workflows(tenant_id, app_id), requires=storage_evidence)
+    run.step(
+        "workflows",
+        lambda: _delete_app_workflows(tenant_id, app_id, session_maker=session_maker),
+        requires=storage_evidence,
+    )
     run.step(
         "workflow node executions",
         lambda: _delete_app_workflow_node_executions(tenant_id, app_id),
         requires=storage_evidence,
     )
     run.step("workflow runs", lambda: _delete_app_workflow_runs(tenant_id, app_id), requires=storage_evidence)
-    run.step("workflow app logs", lambda: _delete_app_workflow_app_logs(tenant_id, app_id))
+    run.step("workflow app logs", lambda: _delete_app_workflow_app_logs(tenant_id, app_id, session_maker=session_maker))
     if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and dify_config.ARCHIVE_STORAGE_ENABLED:
-        run.step("workflow archive logs", lambda: _delete_app_workflow_archive_logs(tenant_id, app_id))
+        run.step(
+            "workflow archive logs",
+            lambda: _delete_app_workflow_archive_logs(tenant_id, app_id, session_maker=session_maker),
+        )
         run.step("archived workflow run files", lambda: _delete_archived_workflow_run_files(tenant_id, app_id))
-    run.step("conversations", lambda: _delete_app_conversations(tenant_id, app_id), requires=storage_evidence)
-    run.step("messages", lambda: _delete_app_messages(tenant_id, app_id), requires=storage_evidence)
-    run.step("workflow tool providers", lambda: _delete_workflow_tool_providers(tenant_id, app_id))
-    run.step("tag bindings", lambda: _delete_app_tag_bindings(tenant_id, app_id))
-    run.step("trace app configs", lambda: _delete_trace_app_configs(tenant_id, app_id))
+    run.step(
+        "conversations",
+        lambda: _delete_app_conversations(tenant_id, app_id, session_maker=session_maker),
+        requires=storage_evidence,
+    )
+    run.step(
+        "messages",
+        lambda: _delete_app_messages(tenant_id, app_id, session_maker=session_maker),
+        requires=storage_evidence,
+    )
+    run.step(
+        "workflow tool providers",
+        lambda: _delete_workflow_tool_providers(tenant_id, app_id, session_maker=session_maker),
+    )
+    run.step("tag bindings", lambda: _delete_app_tag_bindings(tenant_id, app_id, session_maker=session_maker))
+    run.step("trace app configs", lambda: _delete_trace_app_configs(tenant_id, app_id, session_maker=session_maker))
     run.step("conversation variables", lambda: _delete_conversation_variables(app_id=app_id))
-    run.step("draft variables", lambda: _delete_draft_variables(app_id))
-    run.step("app triggers", lambda: _delete_app_triggers(tenant_id, app_id))
-    run.step("workflow plugin triggers", lambda: _delete_workflow_plugin_triggers(tenant_id, app_id))
-    run.step("workflow webhook triggers", lambda: _delete_workflow_webhook_triggers(tenant_id, app_id))
-    run.step("workflow schedule plans", lambda: _delete_workflow_schedule_plans(tenant_id, app_id))
-    run.step("workflow trigger logs", lambda: _delete_workflow_trigger_logs(tenant_id, app_id))
+    run.step("draft variables", lambda: _delete_draft_variables(app_id, session_maker=session_maker))
+    run.step("app triggers", lambda: _delete_app_triggers(tenant_id, app_id, session_maker=session_maker))
+    run.step(
+        "workflow plugin triggers",
+        lambda: _delete_workflow_plugin_triggers(tenant_id, app_id, session_maker=session_maker),
+    )
+    run.step(
+        "workflow webhook triggers",
+        lambda: _delete_workflow_webhook_triggers(tenant_id, app_id, session_maker=session_maker),
+    )
+    run.step(
+        "workflow schedule plans",
+        lambda: _delete_workflow_schedule_plans(tenant_id, app_id, session_maker=session_maker),
+    )
+    run.step(
+        "workflow trigger logs", lambda: _delete_workflow_trigger_logs(tenant_id, app_id, session_maker=session_maker)
+    )
     run.step("app uploads", lambda: cleanup_app_uploads(tenant_id, app_id))
     # EndUser rows are the last evidence that rediscovers App-owned uploads and
     # tool files; an incomplete attempt must leave them for its retry.
-    run.step("end users", lambda: _delete_end_users(tenant_id, app_id), requires_clean_run=True)
+    run.step(
+        "end users", lambda: _delete_end_users(tenant_id, app_id, session_maker=session_maker), requires_clean_run=True
+    )
     if run.failures:
         error = AppCleanupIncompleteError(run.failures)
         error.__cause__ = run.first_error
@@ -309,7 +344,7 @@ def _delete_app_evaluation_data(tenant_id: str, app_id: str) -> None:
         session.commit()
 
 
-def _delete_app_model_configs(tenant_id: str, app_id: str):
+def _delete_app_model_configs(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_model_config(session: Session, model_config_id: str):
         session.execute(
             delete(AppModelConfig)
@@ -322,10 +357,11 @@ def _delete_app_model_configs(tenant_id: str, app_id: str):
         {"app_id": app_id},
         del_model_config,
         "app model config",
+        session_maker=session_maker,
     )
 
 
-def _delete_app_site(tenant_id: str, app_id: str):
+def _delete_app_site(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_site(session: Session, site_id: str):
         site = session.get(Site, site_id)
         if site is not None:
@@ -336,10 +372,11 @@ def _delete_app_site(tenant_id: str, app_id: str):
         {"app_id": app_id},
         del_site,
         "site",
+        session_maker=session_maker,
     )
 
 
-def _delete_app_mcp_servers(tenant_id: str, app_id: str):
+def _delete_app_mcp_servers(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_mcp_server(session: Session, mcp_server_id: str):
         session.execute(
             delete(AppMCPServer).where(AppMCPServer.id == mcp_server_id).execution_options(synchronize_session=False)
@@ -350,10 +387,11 @@ def _delete_app_mcp_servers(tenant_id: str, app_id: str):
         {"app_id": app_id},
         del_mcp_server,
         "app mcp server",
+        session_maker=session_maker,
     )
 
 
-def _delete_app_api_tokens(tenant_id: str, app_id: str):
+def _delete_app_api_tokens(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_api_token(session: Session, api_token_id: str):
         # Fetch token details for cache invalidation
         token_obj = session.scalar(select(ApiToken).where(ApiToken.id == api_token_id).limit(1))
@@ -370,6 +408,7 @@ def _delete_app_api_tokens(tenant_id: str, app_id: str):
         {"app_id": app_id},
         del_api_token,
         "api token",
+        session_maker=session_maker,
     )
 
 
@@ -381,7 +420,7 @@ def _delete_app_resource_access_token_relations(tenant_id: str, app_id: str):
         session.commit()
 
 
-def _delete_installed_apps(tenant_id: str, app_id: str):
+def _delete_installed_apps(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_installed_app(session: Session, installed_app_id: str):
         session.execute(
             delete(InstalledApp).where(InstalledApp.id == installed_app_id).execution_options(synchronize_session=False)
@@ -392,10 +431,11 @@ def _delete_installed_apps(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_installed_app,
         "installed app",
+        session_maker=session_maker,
     )
 
 
-def _delete_account_webapps(tenant_id: str, app_id: str) -> None:
+def _delete_account_webapps(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
     def delete_state(session: Session, state_id: str) -> None:
         session.execute(
             delete(AccountWebApp).where(
@@ -408,10 +448,11 @@ def _delete_account_webapps(tenant_id: str, app_id: str) -> None:
         {"tenant_id": tenant_id, "app_id": app_id},
         delete_state,
         "personal WebApp",
+        session_maker=session_maker,
     )
 
 
-def _delete_installed_app_connections(tenant_id: str, app_id: str) -> None:
+def _delete_installed_app_connections(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
     def delete_state(session: Session, state_id: str) -> None:
         session.execute(
             delete(InstalledAppConnectionConfiguration).where(
@@ -427,6 +468,7 @@ def _delete_installed_app_connections(tenant_id: str, app_id: str) -> None:
         {"tenant_id": tenant_id, "app_id": app_id},
         delete_state,
         "installed App member Connection",
+        session_maker=session_maker,
     )
 
 
@@ -437,7 +479,7 @@ def _delete_app_connections(tenant_id: str, app_id: str) -> None:
     logger.info("Deleted %s Connection selections for tenant %s App %s", deleted_count, tenant_id, app_id)
 
 
-def _delete_app_stars(tenant_id: str, app_id: str):
+def _delete_app_stars(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_app_star(session, app_star_id: str):
         session.execute(delete(AppStar).where(AppStar.id == app_star_id).execution_options(synchronize_session=False))
 
@@ -446,10 +488,11 @@ def _delete_app_stars(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_app_star,
         "app star",
+        session_maker=session_maker,
     )
 
 
-def _delete_recommended_apps(tenant_id: str, app_id: str):
+def _delete_recommended_apps(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_recommended_app(session: Session, recommended_app_id: str):
         session.execute(
             delete(RecommendedApp)
@@ -462,10 +505,11 @@ def _delete_recommended_apps(tenant_id: str, app_id: str):
         {"app_id": app_id},
         del_recommended_app,
         "recommended app",
+        session_maker=session_maker,
     )
 
 
-def _delete_app_annotation_data(tenant_id: str, app_id: str):
+def _delete_app_annotation_data(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_annotation_hit_history(session: Session, annotation_hit_history_id: str):
         session.execute(
             delete(AppAnnotationHitHistory)
@@ -478,6 +522,7 @@ def _delete_app_annotation_data(tenant_id: str, app_id: str):
         {"app_id": app_id},
         del_annotation_hit_history,
         "annotation hit history",
+        session_maker=session_maker,
     )
 
     def del_annotation_setting(session: Session, annotation_setting_id: str):
@@ -492,10 +537,11 @@ def _delete_app_annotation_data(tenant_id: str, app_id: str):
         {"app_id": app_id},
         del_annotation_setting,
         "annotation setting",
+        session_maker=session_maker,
     )
 
 
-def _delete_app_dataset_joins(tenant_id: str, app_id: str):
+def _delete_app_dataset_joins(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_dataset_join(session: Session, dataset_join_id: str):
         session.execute(
             delete(AppDatasetJoin)
@@ -508,10 +554,11 @@ def _delete_app_dataset_joins(tenant_id: str, app_id: str):
         {"app_id": app_id},
         del_dataset_join,
         "dataset join",
+        session_maker=session_maker,
     )
 
 
-def _delete_app_workflows(tenant_id: str, app_id: str):
+def _delete_app_workflows(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_workflow(session: Session, workflow_id: str):
         session.execute(delete(Workflow).where(Workflow.id == workflow_id).execution_options(synchronize_session=False))
 
@@ -520,6 +567,7 @@ def _delete_app_workflows(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_workflow,
         "workflow",
+        session_maker=session_maker,
     )
 
 
@@ -562,7 +610,7 @@ def _delete_app_workflow_node_executions(tenant_id: str, app_id: str):
     logger.info("Deleted %s workflow node executions for app %s", deleted_count, app_id)
 
 
-def _delete_app_workflow_app_logs(tenant_id: str, app_id: str):
+def _delete_app_workflow_app_logs(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_workflow_app_log(session: Session, workflow_app_log_id: str):
         session.execute(
             delete(WorkflowAppLog)
@@ -575,10 +623,11 @@ def _delete_app_workflow_app_logs(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_workflow_app_log,
         "workflow app log",
+        session_maker=session_maker,
     )
 
 
-def _delete_app_workflow_archive_logs(tenant_id: str, app_id: str):
+def _delete_app_workflow_archive_logs(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_workflow_archive_log(session: Session, workflow_archive_log_id: str):
         session.execute(
             delete(WorkflowArchiveLog)
@@ -591,6 +640,7 @@ def _delete_app_workflow_archive_logs(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_workflow_archive_log,
         "workflow archive log",
+        session_maker=session_maker,
     )
 
 
@@ -625,7 +675,7 @@ def _delete_archived_workflow_run_files(tenant_id: str, app_id: str):
         raise AppCleanupIncompleteError(failures)
 
 
-def _delete_app_conversations(tenant_id: str, app_id: str):
+def _delete_app_conversations(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_conversation(session: Session, conversation_id: str):
         session.execute(
             delete(PinnedConversation)
@@ -641,6 +691,7 @@ def _delete_app_conversations(tenant_id: str, app_id: str):
         {"app_id": app_id},
         del_conversation,
         "conversation",
+        session_maker=session_maker,
     )
 
 
@@ -652,7 +703,7 @@ def _delete_conversation_variables(*, app_id: str):
         logger.info(click.style(f"Deleted conversation variables for app {app_id}", fg="green"))
 
 
-def _delete_app_messages(tenant_id: str, app_id: str):
+def _delete_app_messages(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_message(session: Session, message_id: str):
         session.execute(
             delete(MessageFeedback)
@@ -689,10 +740,11 @@ def _delete_app_messages(tenant_id: str, app_id: str):
         {"app_id": app_id},
         del_message,
         "message",
+        session_maker=session_maker,
     )
 
 
-def _delete_workflow_tool_providers(tenant_id: str, app_id: str):
+def _delete_workflow_tool_providers(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_tool_provider(session: Session, tool_provider_id: str):
         session.execute(
             delete(WorkflowToolProvider)
@@ -705,10 +757,11 @@ def _delete_workflow_tool_providers(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_tool_provider,
         "tool workflow provider",
+        session_maker=session_maker,
     )
 
 
-def _delete_app_tag_bindings(tenant_id: str, app_id: str):
+def _delete_app_tag_bindings(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_tag_binding(session: Session, tag_binding_id: str):
         session.execute(
             delete(TagBinding).where(TagBinding.id == tag_binding_id).execution_options(synchronize_session=False)
@@ -719,10 +772,11 @@ def _delete_app_tag_bindings(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_tag_binding,
         "tag binding",
+        session_maker=session_maker,
     )
 
 
-def _delete_end_users(tenant_id: str, app_id: str):
+def _delete_end_users(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_end_user(session: Session, end_user_id: str):
         session.execute(delete(EndUser).where(EndUser.id == end_user_id).execution_options(synchronize_session=False))
 
@@ -731,10 +785,11 @@ def _delete_end_users(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_end_user,
         "end user",
+        session_maker=session_maker,
     )
 
 
-def _delete_trace_app_configs(tenant_id: str, app_id: str):
+def _delete_trace_app_configs(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_trace_app_config(session: Session, trace_app_config_id: str):
         session.execute(
             delete(TraceAppConfig)
@@ -747,15 +802,32 @@ def _delete_trace_app_configs(tenant_id: str, app_id: str):
         {"app_id": app_id},
         del_trace_app_config,
         "trace app config",
+        session_maker=session_maker,
     )
 
 
-def _delete_draft_variables(app_id: str):
+def _open_session(session_maker: sessionmaker[Session]) -> Session:
+    """Open one short-lived session from the required maker.
+
+    Preconditions: ``session_maker`` is bound. Postcondition: the returned session
+    is open and has not begun a transaction; the caller closes it with the session
+    context manager. The Celery task and the retention command choose the
+    process-wide factory and pass it in. This helper does not read that global.
+    """
+    return session_maker()
+
+
+def _delete_draft_variables(app_id: str, *, session_maker: sessionmaker[Session]):
     """Delete all workflow draft variables for an app in batches."""
-    return delete_draft_variables_batch(app_id, batch_size=1000)
+    return delete_draft_variables_batch(app_id, batch_size=1000, session_maker=session_maker)
 
 
-def delete_draft_variables_batch(app_id: str, batch_size: int = 1000) -> int:
+def delete_draft_variables_batch(
+    app_id: str,
+    batch_size: int = 1000,
+    *,
+    session_maker: sessionmaker[Session],
+) -> int:
     """
     Delete draft variables for an app in batches.
 
@@ -764,9 +836,20 @@ def delete_draft_variables_batch(app_id: str, batch_size: int = 1000) -> int:
     - UploadFile records
     - Object storage files
 
+    Each database unit opens its own session and closes it before object storage
+    is touched. ``session_maker`` supplies those sessions and the offload cleanup
+    that runs between them. The Celery task and the retention command pass the
+    process-wide factory.
+
+    Preconditions: ``batch_size`` is positive and ``session_maker`` is bound.
+    Postconditions: every draft variable whose offload blob was deleted, or that
+    had no offload file, is deleted. A blob that cannot be deleted keeps its rows,
+    and ``AppCleanupIncompleteError`` lists those failures.
+
     Args:
         app_id: The ID of the app whose draft variables should be deleted
         batch_size: Number of records to delete per batch
+        session_maker: Bound maker for the short-lived sessions this batch opens.
 
     Returns:
         Total number of records deleted
@@ -785,7 +868,7 @@ def delete_draft_variables_batch(app_id: str, batch_size: int = 1000) -> int:
     while has_more:
         # Read the batch in a transaction of its own: the offload cleanup in between
         # must run with no transaction open.
-        with session_factory.create_session() as session:
+        with _open_session(session_maker) as session:
             query = select(WorkflowDraftVariable.id, WorkflowDraftVariable.file_id).where(
                 WorkflowDraftVariable.app_id == app_id
             )
@@ -803,7 +886,7 @@ def delete_draft_variables_batch(app_id: str, batch_size: int = 1000) -> int:
             # remain visible if the storage cleanup has to be retried.
             if file_ids:
                 try:
-                    total_files_deleted += _delete_draft_variable_offload_data(file_ids)
+                    total_files_deleted += _delete_draft_variable_offload_data(file_ids, session_maker=session_maker)
                 except _DraftVariableOffloadCleanupError as error:
                     total_files_deleted += error.files_deleted
                     failed_file_ids = frozenset(error.failed_file_ids)
@@ -814,7 +897,7 @@ def delete_draft_variables_batch(app_id: str, batch_size: int = 1000) -> int:
 
             # Delete the draft variables
             if draft_var_ids:
-                with session_factory.create_session() as session, session.begin():
+                with _open_session(session_maker) as session, session.begin():
                     deleted_result = session.execute(
                         delete(WorkflowDraftVariable).where(
                             WorkflowDraftVariable.app_id == app_id,
@@ -840,7 +923,11 @@ def delete_draft_variables_batch(app_id: str, batch_size: int = 1000) -> int:
     return total_deleted
 
 
-def _delete_draft_variable_offload_data(file_ids: list[str]) -> int:
+def _delete_draft_variable_offload_data(
+    file_ids: list[str],
+    *,
+    session_maker: sessionmaker[Session],
+) -> int:
     """Delete exclusively owned draft-variable offload files and their metadata.
 
     ``DraftVariableSaver`` creates a fresh UploadFile for every offload record;
@@ -853,6 +940,11 @@ def _delete_draft_variable_offload_data(file_ids: list[str]) -> int:
     still deleted together with its metadata, the failing record keeps both of
     its rows as evidence, and ``_DraftVariableOffloadCleanupError`` reports the
     failed variable-file ids once the rest is committed.
+
+    Preconditions: ``session_maker`` is bound. An empty or all-blank ``file_ids``
+    list opens no session. Postconditions: metadata for blobs that were deleted,
+    or were already missing, is removed in one transaction after storage returns.
+    A storage failure leaves that record's rows in place.
     """
 
     unique_file_ids = tuple(dict.fromkeys(file_id for file_id in file_ids if file_id))
@@ -860,7 +952,7 @@ def _delete_draft_variable_offload_data(file_ids: list[str]) -> int:
         return 0
     from extensions.ext_storage import storage
 
-    with session_factory.create_session() as session:
+    with _open_session(session_maker) as session:
         records = session.execute(
             select(
                 WorkflowDraftVariableFile.id.label("variable_file_id"),
@@ -894,7 +986,7 @@ def _delete_draft_variable_offload_data(file_ids: list[str]) -> int:
     failed = frozenset(failed_file_ids)
     cleaned_records = [record for record in records if record.variable_file_id not in failed]
     cleaned_file_ids = [file_id for file_id in unique_file_ids if file_id not in failed]
-    with session_factory.create_session() as session, session.begin():
+    with _open_session(session_maker) as session, session.begin():
         upload_file_ids = tuple(dict.fromkeys(record.upload_file_id for record in cleaned_records))
         if upload_file_ids:
             session.execute(delete(UploadFile).where(UploadFile.id.in_(upload_file_ids)))
@@ -906,7 +998,7 @@ def _delete_draft_variable_offload_data(file_ids: list[str]) -> int:
     return len(records)
 
 
-def _delete_app_triggers(tenant_id: str, app_id: str):
+def _delete_app_triggers(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_app_trigger(session: Session, trigger_id: str):
         session.execute(
             delete(AppTrigger).where(AppTrigger.id == trigger_id).execution_options(synchronize_session=False)
@@ -917,10 +1009,11 @@ def _delete_app_triggers(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_app_trigger,
         "app trigger",
+        session_maker=session_maker,
     )
 
 
-def _delete_workflow_plugin_triggers(tenant_id: str, app_id: str):
+def _delete_workflow_plugin_triggers(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_plugin_trigger(session: Session, trigger_id: str):
         session.execute(
             delete(WorkflowPluginTrigger)
@@ -933,10 +1026,11 @@ def _delete_workflow_plugin_triggers(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_plugin_trigger,
         "workflow plugin trigger",
+        session_maker=session_maker,
     )
 
 
-def _delete_workflow_webhook_triggers(tenant_id: str, app_id: str):
+def _delete_workflow_webhook_triggers(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_webhook_trigger(session: Session, trigger_id: str):
         session.execute(
             delete(WorkflowWebhookTrigger)
@@ -949,10 +1043,11 @@ def _delete_workflow_webhook_triggers(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_webhook_trigger,
         "workflow webhook trigger",
+        session_maker=session_maker,
     )
 
 
-def _delete_workflow_schedule_plans(tenant_id: str, app_id: str):
+def _delete_workflow_schedule_plans(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_schedule_plan(session: Session, plan_id: str):
         session.execute(
             delete(WorkflowSchedulePlan)
@@ -965,10 +1060,11 @@ def _delete_workflow_schedule_plans(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_schedule_plan,
         "workflow schedule plan",
+        session_maker=session_maker,
     )
 
 
-def _delete_workflow_trigger_logs(tenant_id: str, app_id: str):
+def _delete_workflow_trigger_logs(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     def del_trigger_log(session: Session, log_id: str):
         session.execute(
             delete(WorkflowTriggerLog)
@@ -981,27 +1077,34 @@ def _delete_workflow_trigger_logs(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_trigger_log,
         "workflow trigger log",
+        session_maker=session_maker,
     )
 
 
 def _delete_records(
-    query_sql: str, params: dict[str, Any], delete_func: Callable[[Session, str], None], name: str
+    query_sql: str,
+    params: dict[str, Any],
+    delete_func: Callable[[Session, str], None],
+    name: str,
+    *,
+    session_maker: sessionmaker[Session],
 ) -> None:
     """Commit each deletion, skip failing records, and report them once at the end.
 
-    Postconditions: every selected record that can be deleted is committed
-    deleted. A record whose deletion fails is rolled back, remembered, and not
-    attempted again in this call, so re-selecting it cannot loop forever; the
-    loop stops as soon as a pass deletes nothing. If any record failed,
-    ``AppCleanupIncompleteError`` lists them so the retrying task never marks
-    an incomplete App cleanup completed. A later attempt reads only the
-    remaining records.
+    Preconditions: ``session_maker`` is bound. Postconditions: every selected
+    record that can be deleted is committed deleted. A record whose deletion
+    fails is rolled back, remembered, and not attempted again in this call, so
+    re-selecting it cannot loop forever; the loop stops as soon as a pass
+    deletes nothing. If any record failed, ``AppCleanupIncompleteError`` lists
+    them so the retrying task never marks an incomplete App cleanup completed.
+    A later attempt reads only the remaining records. Callers pass the maker
+    they received; the Celery task is what selects the process-wide factory.
     """
     failed: dict[str, str] = {}
     progressed = True
     while progressed:
         progressed = False
-        with session_factory.create_session() as session:
+        with _open_session(session_maker) as session:
             rs = session.execute(sa.text(query_sql), params)
             rows = rs.fetchall()
             rs.close()
