@@ -209,7 +209,16 @@ def _setup_list_providers_from_api_mocks(
     monkeypatch.setattr(
         ToolManager,
         "list_default_builtin_providers",
-        Mock(return_value=[SimpleNamespace(provider="code")]),
+        Mock(
+            return_value=[
+                _builtin_provider(
+                    provider_id="00000000-0000-0000-0000-000000000008",
+                    tenant_id="00000000-0000-0000-0000-000000000001",
+                    provider="code",
+                    name="Code credentials",
+                )
+            ]
+        ),
     )
     monkeypatch.setattr("core.tools.tool_manager.is_filtered", lambda *args, **kwargs: False)
     monkeypatch.setattr(
