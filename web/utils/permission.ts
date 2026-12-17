@@ -108,89 +108,44 @@ const shouldGrantMaintainerPermissions = (
   )
 }
 
-const hasResourcePermission = (
+const createResourcePermissionChecker = (
   permissionKeys: readonly PermissionKey[] | null | undefined,
-  permissionKey: PermissionKey,
-  hasMaintainerPermissions: boolean,
-) => hasMaintainerPermissions || hasPermission(permissionKeys, permissionKey)
+  options: ResourceMaintainerPermissionOptions | undefined,
+  createPermissionKey: PermissionKey,
+) => {
+  const hasMaintainerPermissions = shouldGrantMaintainerPermissions(options, createPermissionKey)
+  return (permissionKey: PermissionKey) =>
+    hasMaintainerPermissions || hasPermission(permissionKeys, permissionKey)
+}
 
 export const getAppACLCapabilities = (
   permissionKeys: readonly PermissionKey[] | null | undefined,
   options?: ResourceMaintainerPermissionOptions,
 ): AppACLCapabilities => {
-  const hasMaintainerPermissions = shouldGrantMaintainerPermissions(
+  const can = createResourcePermissionChecker(
+    permissionKeys,
     options,
     'app.create_and_management',
   )
-  const canViewLayout = hasResourcePermission(
-    permissionKeys,
-    AppACLPermission.ViewLayout,
-    hasMaintainerPermissions,
-  )
-  const canTestAndRun = hasResourcePermission(
-    permissionKeys,
-    AppACLPermission.TestAndRun,
-    hasMaintainerPermissions,
-  )
-  const canEdit = hasResourcePermission(
-    permissionKeys,
-    AppACLPermission.Edit,
-    hasMaintainerPermissions,
-  )
+  const canViewLayout = can(AppACLPermission.ViewLayout)
+  const canTestAndRun = can(AppACLPermission.TestAndRun)
+  const canEdit = can(AppACLPermission.Edit)
   return {
-    canManageAccessPoint: hasResourcePermission(
-      permissionKeys,
-      AppACLPermission.AccessPointManage,
-      hasMaintainerPermissions,
-    ),
-    canViewAccessPoint: hasResourcePermission(
-      permissionKeys,
-      AppACLPermission.AccessPointView,
-      hasMaintainerPermissions,
-    ),
+    canManageAccessPoint: can(AppACLPermission.AccessPointManage),
+    canViewAccessPoint: can(AppACLPermission.AccessPointView),
     canViewLayout,
     canTestAndRun,
     canEdit,
     canAccessLayout: canViewLayout || canTestAndRun || canEdit,
     canPreviewApp: canViewLayout || canTestAndRun,
-    canImportExportDSL: hasResourcePermission(
-      permissionKeys,
-      AppACLPermission.ImportExportDSL,
-      hasMaintainerPermissions,
-    ),
-    canDelete: hasResourcePermission(
-      permissionKeys,
-      AppACLPermission.Delete,
-      hasMaintainerPermissions,
-    ),
-    canReleaseAndVersion: hasResourcePermission(
-      permissionKeys,
-      AppACLPermission.ReleaseAndVersion,
-      hasMaintainerPermissions,
-    ),
+    canImportExportDSL: can(AppACLPermission.ImportExportDSL),
+    canDelete: can(AppACLPermission.Delete),
+    canReleaseAndVersion: can(AppACLPermission.ReleaseAndVersion),
     canDeploy: hasPermission(permissionKeys, AppACLPermission.Deploy),
-    canMonitor: hasResourcePermission(
-      permissionKeys,
-      AppACLPermission.Monitor,
-      hasMaintainerPermissions,
-    ),
-    canConfigureTracing: hasResourcePermission(
-      permissionKeys,
-      AppACLPermission.TracingConfig,
-      hasMaintainerPermissions,
-    ),
-    canAccessLogAndAnnotation: hasResourcePermission(
-      permissionKeys,
-      AppACLPermission.LogAndAnnotation,
-      hasMaintainerPermissions,
-    ),
-    canAccessConfig:
-      Boolean(options?.isRbacEnabled) &&
-      hasResourcePermission(
-        permissionKeys,
-        AppACLPermission.AccessConfig,
-        hasMaintainerPermissions,
-      ),
+    canMonitor: can(AppACLPermission.Monitor),
+    canConfigureTracing: can(AppACLPermission.TracingConfig),
+    canAccessLogAndAnnotation: can(AppACLPermission.LogAndAnnotation),
+    canAccessConfig: Boolean(options?.isRbacEnabled) && can(AppACLPermission.AccessConfig),
   }
 }
 
@@ -198,68 +153,23 @@ export const getDatasetACLCapabilities = (
   permissionKeys: readonly PermissionKey[] | null | undefined,
   options?: ResourceMaintainerPermissionOptions,
 ): DatasetACLCapabilities => {
-  const hasMaintainerPermissions = shouldGrantMaintainerPermissions(
+  const can = createResourcePermissionChecker(
+    permissionKeys,
     options,
     'dataset.create_and_management',
   )
 
   return {
-    canReadonly: hasResourcePermission(
-      permissionKeys,
-      DatasetACLPermission.Readonly,
-      hasMaintainerPermissions,
-    ),
-    canEdit: hasResourcePermission(
-      permissionKeys,
-      DatasetACLPermission.Edit,
-      hasMaintainerPermissions,
-    ),
-    canImportExportDSL: hasResourcePermission(
-      permissionKeys,
-      DatasetACLPermission.ImportExportDSL,
-      hasMaintainerPermissions,
-    ),
-    canPipelineTest: hasResourcePermission(
-      permissionKeys,
-      DatasetACLPermission.PipelineTest,
-      hasMaintainerPermissions,
-    ),
-    canDocumentDownload: hasResourcePermission(
-      permissionKeys,
-      DatasetACLPermission.DocumentDownload,
-      hasMaintainerPermissions,
-    ),
-    canRetrievalRecall: hasResourcePermission(
-      permissionKeys,
-      DatasetACLPermission.RetrievalRecall,
-      hasMaintainerPermissions,
-    ),
-    canUse: hasResourcePermission(
-      permissionKeys,
-      DatasetACLPermission.Use,
-      hasMaintainerPermissions,
-    ),
-    canDeleteFile: hasResourcePermission(
-      permissionKeys,
-      DatasetACLPermission.DeleteFile,
-      hasMaintainerPermissions,
-    ),
-    canPipelineRelease: hasResourcePermission(
-      permissionKeys,
-      DatasetACLPermission.PipelineRelease,
-      hasMaintainerPermissions,
-    ),
-    canDelete: hasResourcePermission(
-      permissionKeys,
-      DatasetACLPermission.Delete,
-      hasMaintainerPermissions,
-    ),
-    canAccessConfig:
-      Boolean(options?.isRbacEnabled) &&
-      hasResourcePermission(
-        permissionKeys,
-        DatasetACLPermission.AccessConfig,
-        hasMaintainerPermissions,
-      ),
+    canReadonly: can(DatasetACLPermission.Readonly),
+    canEdit: can(DatasetACLPermission.Edit),
+    canImportExportDSL: can(DatasetACLPermission.ImportExportDSL),
+    canPipelineTest: can(DatasetACLPermission.PipelineTest),
+    canDocumentDownload: can(DatasetACLPermission.DocumentDownload),
+    canRetrievalRecall: can(DatasetACLPermission.RetrievalRecall),
+    canUse: can(DatasetACLPermission.Use),
+    canDeleteFile: can(DatasetACLPermission.DeleteFile),
+    canPipelineRelease: can(DatasetACLPermission.PipelineRelease),
+    canDelete: can(DatasetACLPermission.Delete),
+    canAccessConfig: Boolean(options?.isRbacEnabled) && can(DatasetACLPermission.AccessConfig),
   }
 }
