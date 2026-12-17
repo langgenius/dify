@@ -78,19 +78,19 @@ def _persist_end_user(
 class TestTenantUserPayload:
     """Test TenantUserPayload Pydantic model"""
 
-    def test_valid_payload(self):
+    def test_valid_payload(self) -> None:
         """Test valid payload passes validation"""
         data = {"tenant_id": "tenant123", "user_id": "user456"}
         payload = TenantUserPayload.model_validate(data)
         assert payload.tenant_id == "tenant123"
         assert payload.user_id == "user456"
 
-    def test_missing_tenant_id(self):
+    def test_missing_tenant_id(self) -> None:
         """Test missing tenant_id raises ValidationError"""
         with pytest.raises(ValidationError):
             TenantUserPayload.model_validate({"user_id": "user456"})
 
-    def test_missing_user_id(self):
+    def test_missing_user_id(self) -> None:
         """Test missing user_id raises ValidationError"""
         with pytest.raises(ValidationError):
             TenantUserPayload.model_validate({"tenant_id": "tenant123"})
@@ -99,7 +99,7 @@ class TestTenantUserPayload:
 class TestGetUser:
     """Test get_user function"""
 
-    def test_should_return_existing_user_by_id(self, sqlite_plugin_engine: Engine, app: Flask):
+    def test_should_return_existing_user_by_id(self, sqlite_plugin_engine: Engine, app: Flask) -> None:
         """Test returning existing user when found by ID"""
         _persist_end_user(
             sqlite_plugin_engine,
@@ -117,7 +117,7 @@ class TestGetUser:
         self,
         sqlite_plugin_engine: Engine,
         app: Flask,
-    ):
+    ) -> None:
         """Test that explicit user IDs remain scoped to the current tenant."""
         _persist_end_user(
             sqlite_plugin_engine,
@@ -140,7 +140,7 @@ class TestGetUser:
         self,
         sqlite_plugin_engine: Engine,
         app: Flask,
-    ):
+    ) -> None:
         """Non-anonymous user_id misses on EndUser.id but hits on
         EndUser.session_id — this is the plugin-daemon Reverse Invocation
         case where the daemon sends a stable session-derived UUID that
@@ -164,7 +164,7 @@ class TestGetUser:
         self,
         sqlite_plugin_engine: Engine,
         app: Flask,
-    ):
+    ) -> None:
         """Service actor names must not be compared with the UUID primary key."""
         _persist_end_user(
             sqlite_plugin_engine,
@@ -197,7 +197,7 @@ class TestGetUser:
         self,
         sqlite_plugin_engine: Engine,
         app: Flask,
-    ):
+    ) -> None:
         """Test returning existing anonymous user by session_id"""
         _persist_end_user(
             sqlite_plugin_engine,
@@ -215,7 +215,7 @@ class TestGetUser:
         self,
         sqlite_plugin_engine: Engine,
         app: Flask,
-    ):
+    ) -> None:
         """Test creating new user when not found in database"""
         with app.app_context():
             result = get_user("tenant123", "user123")
@@ -231,7 +231,7 @@ class TestGetUser:
         self,
         sqlite_plugin_engine: Engine,
         app: Flask,
-    ):
+    ) -> None:
         """Test using default session ID when user_id is None"""
         _persist_end_user(
             sqlite_plugin_engine,
@@ -246,10 +246,10 @@ class TestGetUser:
         assert result.id == "default-user-id"
         assert result.session_id == DEFAULT_END_USER_SESSION_ID
 
-    def test_should_raise_error_on_database_exception(self, sqlite_plugin_engine: Engine, app: Flask):
+    def test_should_raise_error_on_database_exception(self, sqlite_plugin_engine: Engine, app: Flask) -> None:
         """Test raising ValueError when database operation fails"""
 
-        def _raise_database_error(*_args, **_kwargs):
+        def _raise_database_error(*_args, **_kwargs) -> None:
             raise RuntimeError("Database error")
 
         event.listen(sqlite_plugin_engine, "before_cursor_execute", _raise_database_error)
@@ -271,12 +271,18 @@ class TestGetUserTenant:
         sqlite_plugin_engine: Engine,
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         """Test that decorator injects tenant_model and user_model into kwargs"""
 
         # Arrange
         @get_user_tenant
-        def protected_view(tenant_model, user_model, **kwargs):
+        def protected_view(
+            tenant_model: Tenant | None = None,
+            user_model: EndUser | None = None,
+            **kwargs: object,
+        ) -> dict[str, object]:
+            assert tenant_model is not None
+            assert user_model is not None
             return {"tenant": tenant_model, "user": user_model}
 
         _persist_tenant(sqlite_plugin_engine)
@@ -291,15 +297,23 @@ class TestGetUserTenant:
             with patch("controllers.inner_api.plugin.wraps.user_logged_in"):
                 result = protected_view()
 
-        assert result["tenant"].id == "tenant123"
-        assert result["user"].id == _USER_UUID
+        tenant_model = result["tenant"]
+        user_model = result["user"]
+        assert isinstance(tenant_model, Tenant)
+        assert isinstance(user_model, EndUser)
+        assert tenant_model.id == "tenant123"
+        assert user_model.id == _USER_UUID
 
-    def test_should_raise_error_when_tenant_id_missing(self, app: Flask):
+    def test_should_raise_error_when_tenant_id_missing(self, app: Flask) -> None:
         """Test that Pydantic ValidationError is raised when tenant_id is missing from payload"""
 
         # Arrange
         @get_user_tenant
-        def protected_view(tenant_model, user_model, **kwargs):
+        def protected_view(
+            tenant_model: Tenant | None = None,
+            user_model: EndUser | None = None,
+            **kwargs: object,
+        ) -> str:
             return "success"
 
         # Act & Assert - Pydantic validates payload before manual check
@@ -307,12 +321,16 @@ class TestGetUserTenant:
             with pytest.raises(ValidationError):
                 protected_view()
 
-    def test_should_raise_error_when_tenant_not_found(self, sqlite_plugin_engine: Engine, app: Flask):
+    def test_should_raise_error_when_tenant_not_found(self, sqlite_plugin_engine: Engine, app: Flask) -> None:
         """Test that ValueError is raised when tenant is not found"""
 
         # Arrange
         @get_user_tenant
-        def protected_view(tenant_model, user_model, **kwargs):
+        def protected_view(
+            tenant_model: Tenant | None = None,
+            user_model: EndUser | None = None,
+            **kwargs: object,
+        ) -> str:
             return "success"
 
         with app.test_request_context(json={"tenant_id": "nonexistent", "user_id": "user456"}):
@@ -324,12 +342,18 @@ class TestGetUserTenant:
         sqlite_plugin_engine: Engine,
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
-    ):
+    ) -> None:
         """Test that default session ID is used when user_id is empty string"""
 
         # Arrange
         @get_user_tenant
-        def protected_view(tenant_model, user_model, **kwargs):
+        def protected_view(
+            tenant_model: Tenant | None = None,
+            user_model: EndUser | None = None,
+            **kwargs: object,
+        ) -> dict[str, object]:
+            assert tenant_model is not None
+            assert user_model is not None
             return {"tenant": tenant_model, "user": user_model}
 
         _persist_tenant(sqlite_plugin_engine)
@@ -345,31 +369,39 @@ class TestGetUserTenant:
             with patch("controllers.inner_api.plugin.wraps.user_logged_in"):
                 result = protected_view()
 
-        assert result["tenant"].id == "tenant123"
-        assert result["user"].id == "default-user-id"
-        assert result["user"].session_id == DEFAULT_END_USER_SESSION_ID
+        tenant_model = result["tenant"]
+        user_model = result["user"]
+        assert isinstance(tenant_model, Tenant)
+        assert isinstance(user_model, EndUser)
+        assert tenant_model.id == "tenant123"
+        assert user_model.id == "default-user-id"
+        assert user_model.session_id == DEFAULT_END_USER_SESSION_ID
 
 
 class PluginTestPayload:
     """Simple test payload class"""
 
-    def __init__(self, data: dict[str, Any]):
+    def __init__(self, data: dict[str, Any]) -> None:
         self.value = data.get("value")
 
     @classmethod
-    def model_validate(cls, data: dict[str, Any]):
+    def model_validate(cls, data: dict[str, Any]) -> "PluginTestPayload":
         return cls(data)
 
 
 class TestPluginData:
     """Test plugin_data decorator"""
 
-    def test_should_inject_valid_payload(self, app: Flask):
+    def test_should_inject_valid_payload(self, app: Flask) -> None:
         """Test that valid payload is injected into kwargs"""
 
         # Arrange
-        @plugin_data(payload_type=PluginTestPayload)
-        def protected_view(payload, **kwargs):
+        @plugin_data(payload_type=PluginTestPayload)  # pyrefly: ignore[bad-argument-type]
+        def protected_view(
+            payload: PluginTestPayload | None = None,
+            **kwargs: object,
+        ) -> PluginTestPayload:
+            assert payload is not None
             return payload
 
         # Act
@@ -379,12 +411,16 @@ class TestPluginData:
         # Assert
         assert result.value == "test_data"
 
-    def test_should_raise_error_on_invalid_json(self, app: Flask):
+    def test_should_raise_error_on_invalid_json(self, app: Flask) -> None:
         """Test that ValueError is raised when JSON parsing fails"""
 
         # Arrange
-        @plugin_data(payload_type=PluginTestPayload)
-        def protected_view(payload, **kwargs):
+        @plugin_data(payload_type=PluginTestPayload)  # pyrefly: ignore[bad-argument-type]
+        def protected_view(
+            payload: PluginTestPayload | None = None,
+            **kwargs: object,
+        ) -> PluginTestPayload:
+            assert payload is not None
             return payload
 
         # Act & Assert - Malformed JSON triggers ValueError
@@ -395,17 +431,21 @@ class TestPluginData:
             assert exc_info.value.__cause__ is not None
             assert isinstance(exc_info.value.__cause__, Exception)
 
-    def test_should_raise_error_on_invalid_payload(self, app: Flask):
+    def test_should_raise_error_on_invalid_payload(self, app: Flask) -> None:
         """Test that ValueError is raised when payload validation fails"""
 
         # Arrange
         class InvalidPayload:
             @classmethod
-            def model_validate(cls, data: dict[str, Any]):
+            def model_validate(cls, data: dict[str, Any]) -> None:
                 raise Exception("Validation failed")
 
-        @plugin_data(payload_type=InvalidPayload)
-        def protected_view(payload, **kwargs):
+        @plugin_data(payload_type=InvalidPayload)  # pyrefly: ignore[bad-argument-type]
+        def protected_view(
+            payload: PluginTestPayload | None = None,
+            **kwargs: object,
+        ) -> PluginTestPayload:
+            assert payload is not None
             return payload
 
         # Act & Assert
@@ -416,12 +456,16 @@ class TestPluginData:
             assert exc_info.value.__cause__ is not None
             assert str(exc_info.value.__cause__) == "Validation failed"
 
-    def test_should_work_as_parameterized_decorator(self, app: Flask):
+    def test_should_work_as_parameterized_decorator(self, app: Flask) -> None:
         """Test that decorator works when used with parentheses"""
 
         # Arrange
-        @plugin_data(payload_type=PluginTestPayload)
-        def protected_view(payload, **kwargs):
+        @plugin_data(payload_type=PluginTestPayload)  # pyrefly: ignore[bad-argument-type]
+        def protected_view(
+            payload: PluginTestPayload | None = None,
+            **kwargs: object,
+        ) -> PluginTestPayload:
+            assert payload is not None
             return payload
 
         # Act
