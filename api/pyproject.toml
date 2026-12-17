@@ -46,7 +46,7 @@ dependencies = [
     "zstandard==0.25.0",
     # Emerging: newer and fast-moving, use compatible pins
     "fastopenapi[flask]==0.7.0",
-    "graphon==0.7.0",
+    "graphon==0.7.0.post1",
     "httpx-sse==0.4.3",
     "json-repair==0.60.1",
     "yarl>=1.25.1,<2.0.0",
@@ -69,6 +69,8 @@ exclude = ["providers/vdb/__pycache__", "providers/trace/__pycache__"]
 [tool.uv.sources]
 dify-agent = { path = "../dify-agent", editable = true }
 flask-restx = { git = "https://github.com/asukaminato0721/flask-restx", rev = "27758e26f8f740d7525d5039c51a9e524b6e2b68" }
+# GraphOn v0.7.0-fix.1 restores conversation variable writes in Iteration and is only available from source.
+graphon = { url = "https://github.com/langgenius/graphon/archive/1e50dba336281331fe1ef089131f0aa2cec9e4a7.tar.gz" }
 dify-vdb-alibabacloud-mysql = { workspace = true }
 dify-vdb-analyticdb = { workspace = true }
 dify-vdb-baidu = { workspace = true }

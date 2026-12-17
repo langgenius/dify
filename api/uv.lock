@@ -1717,7 +1717,7 @@ requires-dist = [
     { name = "gmpy2", specifier = ">=2.3.0,<3.0.0" },
     { name = "google-api-python-client", specifier = ">=2.200.0,<3.0.0" },
     { name = "google-cloud-aiplatform", specifier = ">=2.1.0,<3.0.0" },
-    { name = "graphon", specifier = "==0.7.0" },
+    { name = "graphon", url = "https://github.com/langgenius/graphon/archive/1e50dba336281331fe1ef089131f0aa2cec9e4a7.tar.gz" },
     { name = "gunicorn", specifier = ">=26.2.0,<27.0.0" },
     { name = "httpx", extras = ["socks"], specifier = "==0.28.1" },
     { name = "httpx-sse", specifier = "==0.4.3" },
@@ -3076,8 +3076,8 @@ httpx = [
 
 [[package]]
 name = "graphon"
-version = "0.7.0"
-source = { registry = "https://pypi.org/simple" }
+version = "0.7.0.post1"
+source = { url = "https://github.com/langgenius/graphon/archive/1e50dba336281331fe1ef089131f0aa2cec9e4a7.tar.gz" }
 dependencies = [
     { name = "charset-normalizer" },
     { name = "httpx" },
@@ -3098,9 +3098,28 @@ dependencies = [
     { name = "unstructured", extra = ["docx", "epub", "md", "ppt", "pptx"] },
     { name = "webvtt-py" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6a/c6/6f16398e28bceb11304f8dd743d5f4f2c1e1aedf20eef6531764edb40a7e/graphon-0.7.0.tar.gz", hash = "sha256:e3f19284432d6e4a947fb285ef36bc79eb48c41af36867b03c0d70f062fe8563", size = 266715, upload-time = "2026-07-29T10:00:51.303Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/9c/9b/3b02d944a20b3693bb5bb77cbb16b3afed44a965096970c47625560c0235/graphon-0.7.0-py3-none-any.whl", hash = "sha256:6f7608aaaa65607c4935735137ed4b7029b1e6ca80202cbe829af3370cf4404e", size = 380138, upload-time = "2026-07-29T10:00:49.654Z" },
+sdist = { hash = "sha256:b6091dbcdae4712983a36d6c68e60612ecbb7a198a4cd84a3fae61d42ea045b0" }
+
+[package.metadata]
+requires-dist = [
+    { name = "charset-normalizer", specifier = ">=2.1" },
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "json-repair", specifier = ">=0.55" },
+    { name = "jsonschema", specifier = ">=4" },
+    { name = "orjson", specifier = ">=3" },
+    { name = "pandas", extras = ["excel"], specifier = ">=2.1" },
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "pydantic-extra-types", specifier = ">=2" },
+    { name = "pypandoc", specifier = ">=1.13" },
+    { name = "pypdf", specifier = ">=6.14.2" },
+    { name = "pypdfium2", specifier = ">=5" },
+    { name = "python-docx", specifier = ">=1.2" },
+    { name = "pyyaml", specifier = ">=6" },
+    { name = "tiktoken", specifier = ">=0.12" },
+    { name = "transformers", specifier = ">=4" },
+    { name = "typing-extensions", specifier = ">=4.10.0" },
+    { name = "unstructured", extras = ["docx", "epub", "md", "ppt", "pptx"], specifier = ">=0.21" },
+    { name = "webvtt-py", specifier = ">=0.5" },
 ]
 
 [[package]]
