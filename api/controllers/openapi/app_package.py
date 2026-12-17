@@ -13,26 +13,29 @@ from werkzeug.exceptions import NotFound
 from configs import dify_config
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
+from controllers.common.errors import ForbiddenError
 from controllers.common.fields import BinaryFileResponse
 from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
 from controllers.openapi._archive import FolderUpload
-from controllers.openapi._contract import Example, Kind, endpoint
+from controllers.openapi._contract import Effect, Example, Kind, endpoint
 from controllers.openapi._errors import (
     AppFolderInvalid,
     AppFolderNotExportable,
     AppFolderTooLarge,
+    DraftChanged,
     DraftNotFound,
     ErrorDetail,
     OpenApiErrorCode,
 )
-from controllers.openapi._models import AppPackageCheckPayload, AppPackageCheckResponse, FolderChangeRow, FolderIssueRow
+from controllers.openapi._models import AppFolderPayload, AppPackageCheckResponse, AppPackageImportResponse
 from controllers.openapi.auth.requirements import EDITOR_ROLES, account_app_guards
 from extensions.ext_application_services import application_services
 from machinery.context import RequestContext
 from services.app.console_service import ConsoleAppNotFoundError
 from services.app.package_folder_service import FolderNotExportableError
-from services.errors.app import WorkflowNotFoundError
+from services.errors.app import DraftChangedError, WorkflowNotFoundError
+from services.errors.base import NoPermissionError
 from services.workflow.graph_check import GRAPH_MODES
 
 _FOLDER_MEDIA_TYPE: Final = "application/zip"
@@ -41,8 +44,12 @@ _READ_GUARDS: Final = account_app_guards(
     RBACPermission.APP_IMPORT_EXPORT_DSL, scope=Scope.APPS_READ, roles=EDITOR_ROLES, modes=GRAPH_MODES
 )
 
+_WRITE_GUARDS: Final = account_app_guards(
+    RBACPermission.APP_IMPORT_EXPORT_DSL, scope=Scope.WORKSPACE_WRITE, roles=EDITOR_ROLES, modes=GRAPH_MODES
+)
+
 _FOLDER: Final = FolderUpload(
-    payload=AppPackageCheckPayload,
+    payload=AppFolderPayload,
     noun="app folder",
     max_entries=lambda: dify_config.AGENT_PACKAGE_MAX_ENTRIES,
     max_bytes=lambda: dify_config.AGENT_PACKAGE_MAX_BYTES,
@@ -106,6 +113,7 @@ class AppPackageCheckApi(Resource):
         op="check.console_app.package",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
+        effect=Effect.READ,
         summary="Check an edited app folder without saving: every problem, and what saving would change",
         examples=(
             Example(
@@ -113,10 +121,10 @@ class AppPackageCheckApi(Resource):
             ),
         ),
         requirements=(*_READ_GUARDS, _FOLDER.cap()),
-        body=AppPackageCheckPayload,
+        body=AppFolderPayload,
         returns=(HTTPStatus.OK, AppPackageCheckResponse, "Check result"),
     )
-    def post(self, ctx: RequestContext, app_id: str, *, body: AppPackageCheckPayload):
+    def post(self, ctx: RequestContext, app_id: str, *, body: AppFolderPayload):
         folder = _FOLDER.files(body.files)
         try:
             result = application_services().apps.package_folders.check_folder(ctx, app_id, folder)
@@ -124,9 +132,43 @@ class AppPackageCheckApi(Resource):
             raise NotFound(str(error)) from error
         except WorkflowNotFoundError as error:
             raise DraftNotFound() from error
-        response = AppPackageCheckResponse(
-            valid=result.valid,
-            changes=[FolderChangeRow.of(change) for change in result.changes],
-            issues=[FolderIssueRow.of(issue) for issue in result.issues],
-        )
-        return response, HTTPStatus.OK
+        return AppPackageCheckResponse.of(result), HTTPStatus.OK
+
+
+@openapi_ns.route("/apps/<string:app_id>/package:import")
+class AppPackageImportApi(Resource):
+    """Save an edited app folder over the app's draft, in place.
+
+    Runs the same check first and saves only a folder without errors that changes something. Accounts, secrets,
+    schedules and each Agent's history are kept wherever the folder still shows what export gave. The last save
+    wins: edits made on the canvas since the folder was exported are overwritten, so export again before editing.
+    """
+
+    @endpoint(
+        context="workspace",
+        op="import.console_app.package",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
+        kind=Kind.OBJECT,
+        summary="Save an edited app folder over the draft, keeping accounts, secrets and each Agent's history",
+        examples=(
+            Example(
+                title="Save an edited folder", input={"app_id": "<app_id>", "files": {"app.yaml": "./app/app.yaml"}}
+            ),
+        ),
+        requirements=(*_WRITE_GUARDS, _FOLDER.cap()),
+        body=AppFolderPayload,
+        returns=(HTTPStatus.OK, AppPackageImportResponse, "The check, and whether the folder was saved"),
+    )
+    def post(self, ctx: RequestContext, app_id: str, *, body: AppFolderPayload):
+        folder = _FOLDER.files(body.files)
+        try:
+            result = application_services().apps.package_folders.import_folder(ctx, app_id, folder)
+        except ConsoleAppNotFoundError as error:
+            raise NotFound(str(error)) from error
+        except WorkflowNotFoundError as error:
+            raise DraftNotFound() from error
+        except NoPermissionError as error:
+            raise ForbiddenError(str(error)) from error
+        except DraftChangedError as error:
+            raise DraftChanged() from error
+        return AppPackageImportResponse.of_import(result), HTTPStatus.OK

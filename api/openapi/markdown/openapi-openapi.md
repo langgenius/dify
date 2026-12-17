@@ -812,13 +812,34 @@ job is missing, expired or not the caller's for this app.
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **multipart/form-data**: [AppPackageCheckPayload](#apppackagecheckpayload)<br> |
+|  Yes | **multipart/form-data**: [AppFolderPayload](#appfolderpayload)<br> |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Check result | **application/json**: [AppPackageCheckResponse](#apppackagecheckresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /apps/{app_id}/package:import
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **multipart/form-data**: [AppFolderPayload](#appfolderpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | The check, and whether the folder was saved | **application/json**: [AppPackageImportResponse](#apppackageimportresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -3789,6 +3810,12 @@ Request body for POST /workspaces/<workspace_id>/apps/imports.
 | other | integer | The largest file of any other type an app takes from this upload, in bytes | Yes |
 | video | integer | The largest video file an app takes from this upload, in bytes | Yes |
 
+#### AppFolderPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| files | object | The app folder from export.console_app.package, edited; app.yaml at its root | Yes |
+
 #### AppInfo
 
 | Name | Type | Description | Required |
@@ -3850,12 +3877,6 @@ mode is a closed enum of listable app types.
 | ---- | ---- | ----------- | -------- |
 | AppMode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "channel", "chat", "completion", "rag-pipeline", "workflow" |  |  |
 
-#### AppPackageCheckPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| files | object | The app folder from export.console_app.package, edited; app.yaml at its root | Yes |
-
 #### AppPackageCheckResponse
 
 | Name | Type | Description | Required |
@@ -3863,6 +3884,16 @@ mode is a closed enum of listable app types.
 | changes | [ [FolderChangeRow](#folderchangerow) ] | What saving the folder would change; empty when nothing | Yes |
 | hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
 | issues | [ [FolderIssueRow](#folderissuerow) ] |  | Yes |
+| valid | boolean | No error-severity issues | Yes |
+
+#### AppPackageImportResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| changes | [ [FolderChangeRow](#folderchangerow) ] | What saving the folder would change; empty when nothing | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| issues | [ [FolderIssueRow](#folderissuerow) ] |  | Yes |
+| saved | boolean | The folder was saved over the draft. False when it has errors, changes nothing, or the save failed | Yes |
 | valid | boolean | No error-severity issues | Yes |
 
 #### AppSettingsInfo

@@ -115,6 +115,9 @@ def test_every_guarded_route_declares_catalog_meta_once(app: Flask, ops: dict[st
         ("stop.run", Effect.DESTRUCTIVE),
         ("stop.task", Effect.DESTRUCTIVE),
         ("check.console_app.dsl", Effect.READ),
+        ("check.console_app.package", Effect.READ),
+        # Unlike the YAML import, saving a folder keeps accounts, secrets and history, so it is a plain write.
+        ("import.console_app.package", Effect.WRITE),
         ("run.console_app.chat", Effect.WRITE),
         ("get.run.event", Effect.READ),
     ],

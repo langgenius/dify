@@ -1,19 +1,24 @@
-"""Edit a workflow or chatflow as a folder: export the folder, and check an edited one before saving it.
+"""Edit a workflow or chatflow as a folder: export the folder, check an edited one, and save it.
 
 Export gives the app's draft as the folder of its package (``package_folder``), so an agent edits files instead
 of calling one operation per change. Check turns an edited folder back into a package and reports, without
 saving anything, every problem the package, its skills and its graph have, and what saving would change.
-Roster Agent steps stay links, shared skills stay read only, and a workflow called as a tool stays a reference.
+Import runs the same check and saves a valid folder over the draft in place, keeping accounts, secrets,
+schedules and each Agent's history. Roster Agent steps stay links, shared skills stay read only, and a workflow
+called as a tool stays a reference.
 
-Invariant: check reports ``valid`` only when the folder packs into a package that keeps all of its files,
-passes every check an import makes before writing, and changes nothing the folder may not change.
+Invariants:
+- Check reports ``valid`` only when the folder packs into a package that keeps all of its files, passes every
+  check an import makes before writing, and changes nothing the folder may not change.
+- Import saves only a folder check reports valid and changed. The last save wins: there is no merge with edits
+  made since the folder was exported.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Protocol
+from typing import Final, Protocol
 
 from machinery.context import RequestContext
 from services.agent.roster_package_entities import RosterAgentPackageExport
@@ -34,6 +39,7 @@ from services.app.package_folder import (
 )
 from services.app_package_service import PackageValidation
 from services.entities.app_entities import AppExportOptions
+from services.errors.app import DraftChangedError
 from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphIssue, IssueCode, IssueSeverity
 
@@ -42,6 +48,8 @@ _PACKAGE_EXTENSION = ".ifpkg"
 _EXPORT_OPTIONS = AppExportOptions(
     format="ifpkg", preserve_agent_bindings=True, bundle_workflow_tools=False, keep_schedules=True
 )
+# A save reads the values it keeps before its transaction; another save landing in between makes it read again.
+_SAVE_ATTEMPTS: Final = 3
 
 
 class AppPackageExports(Protocol):
@@ -58,6 +66,25 @@ class AppPackageExports(Protocol):
 class AppPackageValidator(Protocol):
     def validate_package(self, package: bytes) -> PackageValidation:
         """Every check an import makes before writing; never raises for an invalid package."""
+        ...
+
+
+@dataclass(frozen=True)
+class PackageSave:
+    """What saving a package in place did. ``error`` is absent when it saved; ``warnings`` name what the saved
+    app still needs connected, such as a new tool's account."""
+
+    error: str | None
+    warnings: tuple[str, ...]
+
+
+class AppPackageSaves(Protocol):
+    def save_app_package(self, context: RequestContext, app_id: str, package: bytes) -> PackageSave:
+        """Save the app's own edited package over its draft in place, keeping what the package does not show.
+
+        Raises DraftChangedError when a value the save keeps changed while it ran, ConsoleAppNotFoundError for an
+        app outside the caller's workspace and NoPermissionError when the caller may not overwrite it.
+        """
         ...
 
 
@@ -84,14 +111,21 @@ class FolderNotExportableError(Exception):
 
 
 class FolderIssueCode(StrEnum):
-    FOLDER_INVALID = "folder_invalid"
-    PACKAGE_INVALID = "package_invalid"
-    SKILL_INVALID = "skill_invalid"
-    APP_UNREADABLE = "app_unreadable"
+    # Annotation-only names are not members; they declare what `__new__` attaches.
+    severity: IssueSeverity
 
-    @property
-    def severity(self) -> IssueSeverity:
-        return IssueSeverity.ERROR
+    FOLDER_INVALID = ("folder_invalid", IssueSeverity.ERROR)
+    PACKAGE_INVALID = ("package_invalid", IssueSeverity.ERROR)
+    SKILL_INVALID = ("skill_invalid", IssueSeverity.ERROR)
+    APP_UNREADABLE = ("app_unreadable", IssueSeverity.ERROR)
+    SAVE_FAILED = ("save_failed", IssueSeverity.ERROR)
+    NEEDS_CONNECTING = ("needs_connecting", IssueSeverity.WARNING)
+
+    def __new__(cls, value: str, severity: IssueSeverity) -> FolderIssueCode:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.severity = severity
+        return member
 
 
 @dataclass(frozen=True)
@@ -130,6 +164,15 @@ class FolderCheck:
 
 
 @dataclass(frozen=True)
+class FolderImport:
+    """The check of a sent folder and whether it was saved. A folder with errors or no changes is not saved;
+    ``check`` then also carries why a save failed or what the saved app still needs connected."""
+
+    check: FolderCheck
+    saved: bool
+
+
+@dataclass(frozen=True)
 class FolderExport:
     filename: str
     content: bytes
@@ -141,11 +184,13 @@ class AppPackageFolderService:
         *,
         packages: AppPackageExports,
         validator: AppPackageValidator,
+        saves: AppPackageSaves,
         graph: GraphCheck,
         limits: FolderLimits,
     ) -> None:
         self._packages = packages
         self._validator = validator
+        self._saves = saves
         self._graph = graph
         self._limits = limits
 
@@ -192,23 +237,55 @@ class AppPackageFolderService:
         Saves nothing. Changes compare the app's folder with the sent folder after packing and unpacking it,
         so values packing fills in are no change. Raises what ``AppPackageExports`` raises for the app.
         """
+        check, _ = self._checked(context, app_id, folder)
+        return check
+
+    def import_folder(self, context: RequestContext, app_id: str, folder: Folder) -> FolderImport:
+        """Check ``folder`` and, when it is valid and changes something, save it over the app's draft in place.
+
+        Postconditions: nothing is written unless the check is valid and has changes. A save that fails, for
+        example on a skill the import cannot read, leaves the draft as it was and adds a ``save_failed`` error.
+        When another save lands while this one runs, it is tried again up to ``_SAVE_ATTEMPTS`` times and then
+        raises DraftChangedError. Raises what ``AppPackageExports`` and ``AppPackageSaves`` raise for the app.
+        """
+        check, packed = self._checked(context, app_id, folder)
+        if packed is None or not check.valid or not check.changes:
+            return FolderImport(check=check, saved=False)
+        result = self._save(context, app_id, packed.package, attempts=_SAVE_ATTEMPTS)
+        failed = [] if result.error is None else [FolderIssue(FolderIssueCode.SAVE_FAILED, result.error, None)]
+        connect = [FolderIssue(FolderIssueCode.NEEDS_CONNECTING, warning, APP_FILE) for warning in result.warnings]
+        saved_check = FolderCheck(changes=check.changes, issues=[*check.issues, *failed, *connect])
+        return FolderImport(check=saved_check, saved=result.error is None)
+
+    def _save(self, context: RequestContext, app_id: str, package: bytes, *, attempts: int) -> PackageSave:
+        try:
+            return self._saves.save_app_package(context, app_id, package)
+        except DraftChangedError:
+            if attempts <= 1:
+                raise
+            return self._save(context, app_id, package, attempts=attempts - 1)
+
+    def _checked(self, context: RequestContext, app_id: str, folder: Folder) -> tuple[FolderCheck, PackedFolder | None]:
+        """The check of ``folder``, and its package when the folder packs; None when it does not."""
         current_package, _ = self._current_package(context, app_id)
         try:
             sent_app = load_app_document(folder)
         except FolderRefusedError as error:
-            return FolderCheck(changes=[], issues=[FolderIssue.of_problem(problem) for problem in error.problems])
+            return FolderCheck(changes=[], issues=[FolderIssue.of_problem(problem) for problem in error.problems]), None
         current = folder_of_package(current_package, like=sent_app)
         issues = [FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)]
+        packed: PackedFolder | None
         try:
             packed = package_of_folder(folder)
         except FolderRefusedError as error:
             issues.extend(FolderIssue.of_problem(problem) for problem in error.problems)
+            packed = None
             compared = folder
         else:
             issues.extend(self._package_issues(packed))
             compared = folder_of_package(packed.package, like=sent_app)
         issues.extend(self._graph_issues(context, app_id, folder[APP_FILE]))
-        return FolderCheck(changes=folder_changes(current, compared), issues=issues)
+        return FolderCheck(changes=folder_changes(current, compared), issues=issues), packed
 
     def _package_issues(self, packed: PackedFolder) -> list[FolderIssue]:
         validation = self._validator.validate_package(packed.package)

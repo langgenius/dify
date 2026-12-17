@@ -274,6 +274,12 @@ export type AppFileMaxBytes = {
   video: number
 }
 
+export type AppFolderPayload = {
+  files: {
+    [key: string]: Blob | File | Array<Blob | File>
+  }
+}
+
 export type AppInfo = {
   description?: string | null
   id: string
@@ -327,16 +333,18 @@ export type AppMode =
   | 'rag-pipeline'
   | 'workflow'
 
-export type AppPackageCheckPayload = {
-  files: {
-    [key: string]: Blob | File | Array<Blob | File>
-  }
-}
-
 export type AppPackageCheckResponse = {
   changes: Array<FolderChangeRow>
   hints?: Array<Hint>
   issues: Array<FolderIssueRow>
+  valid: boolean
+}
+
+export type AppPackageImportResponse = {
+  changes: Array<FolderChangeRow>
+  hints?: Array<Hint>
+  issues: Array<FolderIssueRow>
+  saved: boolean
   valid: boolean
 }
 
@@ -3650,7 +3658,7 @@ export type GetAppsByAppIdPackageResponse =
   GetAppsByAppIdPackageResponses[keyof GetAppsByAppIdPackageResponses]
 
 export type PostAppsByAppIdPackageCheckData = {
-  body: AppPackageCheckPayload
+  body: AppFolderPayload
   path: {
     app_id: string
   }
@@ -3672,6 +3680,30 @@ export type PostAppsByAppIdPackageCheckResponses = {
 
 export type PostAppsByAppIdPackageCheckResponse =
   PostAppsByAppIdPackageCheckResponses[keyof PostAppsByAppIdPackageCheckResponses]
+
+export type PostAppsByAppIdPackageImportData = {
+  body: AppFolderPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/package:import'
+}
+
+export type PostAppsByAppIdPackageImportErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdPackageImportError =
+  PostAppsByAppIdPackageImportErrors[keyof PostAppsByAppIdPackageImportErrors]
+
+export type PostAppsByAppIdPackageImportResponses = {
+  200: AppPackageImportResponse
+}
+
+export type PostAppsByAppIdPackageImportResponse =
+  PostAppsByAppIdPackageImportResponses[keyof PostAppsByAppIdPackageImportResponses]
 
 export type GetAppsByAppIdReleaseCheckData = {
   body?: never

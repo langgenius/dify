@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import io
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
@@ -47,10 +48,11 @@ from services.app.console_service import (
     InvalidAppAccessModesError,
 )
 from services.app.import_service import AppDefinitionImports
+from services.app.package_folder_service import PackageSave
 from services.app.response_gateway import AppResponseGateway
 from services.app_dsl_service import AppDslService, initialize_imported_app_creator_access
 from services.app_import_source import download_app_import_source, try_read_yaml
-from services.app_package_service import AppPackageService
+from services.app_package_service import NOT_AN_APP_PACKAGE, AppPackageService
 from services.app_service import AppService
 from services.enterprise import rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
@@ -73,6 +75,7 @@ from services.entities.dsl_entities import (
     ImportStatus,
     PackagedWorkflowTool,
 )
+from services.entities.dsl_import_status import ImportMode
 from services.errors.app import WorkflowHashNotEqualError
 from services.errors.base import NoPermissionError
 from services.feature_service import FeatureService
@@ -524,6 +527,35 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
             preserve_agent_bindings=options.preserve_agent_bindings,
             keep_schedules=options.keep_schedules,
             may_bundle=lambda called_app: options.bundle_workflow_tools and self._may_export_app(context, called_app),
+        )
+
+    def save_app_package(self, context: RequestContext, app_id: str, package: bytes) -> PackageSave:
+        """Save the app's own edited package over its draft in place, in one session that commits only a save.
+
+        Roster links are kept as links. A failed save is rolled back and reported in ``error``; DraftChangedError,
+        ConsoleAppNotFoundError and NoPermissionError propagate with nothing written.
+        """
+        prepared = self._packages.read_package(io.BytesIO(package), accept_roster_references=True)
+        if prepared is None:
+            return PackageSave(error=NOT_AN_APP_PACKAGE, warnings=())
+        account = self._import_actor(context)
+        with prepared, self._session_factory() as session:
+            result = self._dsl_factory(session).import_app(
+                account=account,
+                import_mode=ImportMode.YAML_CONTENT,
+                yaml_content=prepared.dsl,
+                app_id=app_id,
+                package=prepared,
+                preserve_agent_bindings=True,
+                update_in_place=True,
+            )
+            if result.status in _DISCARDED_IMPORT_STATUSES:
+                session.rollback()
+            else:
+                session.commit()
+        return PackageSave(
+            error=result.error if result.status in _DISCARDED_IMPORT_STATUSES else None,
+            warnings=tuple(warning.message for warning in result.warnings),
         )
 
     @staticmethod

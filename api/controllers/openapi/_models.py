@@ -46,7 +46,7 @@ from libs.helper import EmailStr, UUIDStr, UUIDStrOrEmpty, alphanumeric, to_time
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType
 from services.app.package_folder import ChangeKind, FolderChange
-from services.app.package_folder_service import FolderIssue
+from services.app.package_folder_service import FolderCheck, FolderImport, FolderIssue
 from services.entities.app_entities import SupportedAppType
 from services.entities.dsl_entities import CheckDependenciesResult, Import
 from services.entities.dsl_import_status import ImportMode
@@ -787,7 +787,7 @@ class DslCheckResponse(Hinted):
     issues: list[DslIssueRow]
 
 
-class AppPackageCheckPayload(BaseModel):
+class AppFolderPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     files: UploadParts = Field(
@@ -828,6 +828,24 @@ class AppPackageCheckResponse(Hinted):
     valid: bool = Field(description="No error-severity issues")
     changes: list[FolderChangeRow] = Field(description="What saving the folder would change; empty when nothing")
     issues: list[FolderIssueRow]
+
+    @classmethod
+    def of(cls, check: FolderCheck) -> AppPackageCheckResponse:
+        return cls(
+            valid=check.valid,
+            changes=[FolderChangeRow.of(change) for change in check.changes],
+            issues=[FolderIssueRow.of(issue) for issue in check.issues],
+        )
+
+
+class AppPackageImportResponse(AppPackageCheckResponse):
+    saved: bool = Field(
+        description="The folder was saved over the draft. False when it has errors, changes nothing, or the save failed"
+    )
+
+    @classmethod
+    def of_import(cls, result: FolderImport) -> AppPackageImportResponse:
+        return cls(**AppPackageCheckResponse.of(result.check).model_dump(), saved=result.saved)
 
 
 class ReleaseCheckName(StrEnum):

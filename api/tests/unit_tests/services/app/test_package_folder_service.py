@@ -12,13 +12,16 @@ from services.app.package_folder import APP_FILE, ChangeKind, FolderChange, Fold
 from services.app.package_folder_service import (
     AppPackageFolderService,
     FolderCheck,
+    FolderImport,
     FolderIssue,
     FolderIssueCode,
     FolderLimits,
     FolderNotExportableError,
+    PackageSave,
 )
 from services.app_package_service import AppPackageService
 from services.entities.app_entities import AppExportOptions
+from services.errors.app import DraftChangedError
 from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphIssue, IssueCode, IssueSeverity
 
@@ -99,14 +102,38 @@ class _GraphCheck:
         return self.issues
 
 
+@dataclass
+class _Saves:
+    """Records each package saved; answers with ``result``, after raising DraftChangedError ``conflicts`` times."""
+
+    result: PackageSave = field(default_factory=lambda: PackageSave(error=None, warnings=()))
+    conflicts: int = 0
+    saved: list[bytes] = field(default_factory=list)
+
+    def save_app_package(self, context: RequestContext, app_id: str, package: bytes) -> PackageSave:
+        assert (context, app_id) == (_CONTEXT, _APP_ID)
+        self.saved.append(package)
+        if len(self.saved) <= self.conflicts:
+            raise DraftChangedError()
+        return self.result
+
+
 _LIMITS = FolderLimits(max_entries=100, max_bytes=1024 * 1024)
 
 
 def _service(
-    exports: _Exports, graph: _GraphCheck | None = None, *, limits: FolderLimits = _LIMITS
+    exports: _Exports,
+    graph: _GraphCheck | None = None,
+    *,
+    limits: FolderLimits = _LIMITS,
+    saves: _Saves | None = None,
 ) -> AppPackageFolderService:
     return AppPackageFolderService(
-        packages=exports, validator=AppPackageService(), graph=graph or _GraphCheck(), limits=limits
+        packages=exports,
+        validator=AppPackageService(),
+        saves=saves or _Saves(),
+        graph=graph or _GraphCheck(),
+        limits=limits,
     )
 
 
@@ -306,3 +333,87 @@ def test_check_reports_changes_the_folder_may_not_make() -> None:
         in result.issues
     )
     assert not result.valid
+
+
+def _import(sent: dict[str, bytes], saves: _Saves, *, graph: _GraphCheck | None = None) -> FolderImport:
+    return _service(_Exports(folder=_folder()), graph, saves=saves).import_folder(_CONTEXT, _APP_ID, sent)
+
+
+def test_import_saves_a_valid_changed_folder_as_its_package() -> None:
+    saves = _Saves()
+    sent = _folder(title="Refund helper")
+
+    result = _import(sent, saves)
+
+    assert result == FolderImport(
+        check=FolderCheck(changes=[FolderChange(ChangeKind.CHANGED, "step Refund helper")], issues=[]), saved=True
+    )
+    assert saves.saved == [package_of_folder(sent).package]
+
+
+@pytest.mark.parametrize(
+    ("sent", "graph"),
+    [
+        pytest.param(_folder(), None, id="nothing changed"),
+        pytest.param({**_folder(title="Refund helper"), "notes.md": b"todo"}, None, id="folder problem"),
+        pytest.param(
+            _folder(title="Refund helper"),
+            _GraphCheck(issues=[GraphIssue(IssueCode.GRAPH_INVALID, "No start step")]),
+            id="graph error",
+        ),
+    ],
+)
+def test_import_saves_nothing_without_changes_or_with_errors(sent: dict[str, bytes], graph: _GraphCheck | None) -> None:
+    saves = _Saves()
+
+    result = _import(sent, saves, graph=graph)
+
+    assert result.saved is False
+    assert saves.saved == []
+
+
+def test_a_warning_alone_does_not_stop_a_save() -> None:
+    saves = _Saves()
+    graph = _GraphCheck(issues=[GraphIssue(IssueCode.RESOURCE_UNAVAILABLE, "No model account")])
+
+    result = _import(_folder(title="Refund helper"), saves, graph=graph)
+
+    assert result.saved is True
+
+
+def test_a_failed_save_is_an_error_and_what_needs_connecting_is_a_warning() -> None:
+    failed = _import(
+        _folder(title="Refund helper"), _Saves(result=PackageSave(error="Skill 'research' can't be read", warnings=()))
+    )
+    connect = _import(
+        _folder(title="Refund helper"),
+        _Saves(result=PackageSave(error=None, warnings=("Agent tool 'post' requires authorization.",))),
+    )
+
+    assert failed.saved is False
+    assert failed.check.issues == [FolderIssue(FolderIssueCode.SAVE_FAILED, "Skill 'research' can't be read", None)]
+    assert connect.saved is True
+    assert connect.check.issues == [
+        FolderIssue(FolderIssueCode.NEEDS_CONNECTING, "Agent tool 'post' requires authorization.", APP_FILE)
+    ]
+    assert [issue.severity for issue in [*failed.check.issues, *connect.check.issues]] == [
+        IssueSeverity.ERROR,
+        IssueSeverity.WARNING,
+    ]
+
+
+def test_a_save_another_save_overtook_is_tried_again() -> None:
+    saves = _Saves(conflicts=2)
+
+    result = _import(_folder(title="Refund helper"), saves)
+
+    assert result.saved is True
+    assert len(saves.saved) == 3
+
+
+def test_a_save_overtaken_every_time_gives_up() -> None:
+    saves = _Saves(conflicts=3)
+
+    with pytest.raises(DraftChangedError):
+        _import(_folder(title="Refund helper"), saves)
+    assert len(saves.saved) == 3

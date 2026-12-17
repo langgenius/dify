@@ -119,6 +119,7 @@ def build_app_services(
         package_folders=AppPackageFolderService(
             packages=transfers,
             validator=AppPackageService(),
+            saves=transfers,
             graph=dsl_imports,
             limits=FolderLimits(
                 max_entries=dify_config.AGENT_PACKAGE_MAX_ENTRIES, max_bytes=dify_config.AGENT_PACKAGE_MAX_BYTES

@@ -289,6 +289,19 @@ export const zAppFileMaxBytes = z.object({
 })
 
 /**
+ * AppFolderPayload
+ */
+export const zAppFolderPayload = z.object({
+  files: z.record(
+    z.string(),
+    z.union([
+      z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
+      z.array(z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File)),
+    ]),
+  ),
+})
+
+/**
  * AppInfo
  */
 export const zAppInfo = z.object({
@@ -335,19 +348,6 @@ export const zAppListRow = z.object({
   updated_at: z.string().nullish(),
   workspace_id: z.string().nullish(),
   workspace_name: z.string().nullish(),
-})
-
-/**
- * AppPackageCheckPayload
- */
-export const zAppPackageCheckPayload = z.object({
-  files: z.record(
-    z.string(),
-    z.union([
-      z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
-      z.array(z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File)),
-    ]),
-  ),
 })
 
 /**
@@ -1135,6 +1135,17 @@ export const zAppPackageCheckResponse = z.object({
   changes: z.array(zFolderChangeRow),
   hints: z.array(zHint).optional(),
   issues: z.array(zFolderIssueRow),
+  valid: z.boolean(),
+})
+
+/**
+ * AppPackageImportResponse
+ */
+export const zAppPackageImportResponse = z.object({
+  changes: z.array(zFolderChangeRow),
+  hints: z.array(zHint).optional(),
+  issues: z.array(zFolderIssueRow),
+  saved: z.boolean(),
   valid: z.boolean(),
 })
 
@@ -4161,7 +4172,7 @@ export const zGetAppsByAppIdPackagePath = z.object({
  */
 export const zGetAppsByAppIdPackageResponse = zBinaryFileResponse
 
-export const zPostAppsByAppIdPackageCheckBody = zAppPackageCheckPayload
+export const zPostAppsByAppIdPackageCheckBody = zAppFolderPayload
 
 export const zPostAppsByAppIdPackageCheckPath = z.object({
   app_id: z.string(),
@@ -4171,6 +4182,17 @@ export const zPostAppsByAppIdPackageCheckPath = z.object({
  * Check result
  */
 export const zPostAppsByAppIdPackageCheckResponse = zAppPackageCheckResponse
+
+export const zPostAppsByAppIdPackageImportBody = zAppFolderPayload
+
+export const zPostAppsByAppIdPackageImportPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * The check, and whether the folder was saved
+ */
+export const zPostAppsByAppIdPackageImportResponse = zAppPackageImportResponse
 
 export const zGetAppsByAppIdReleaseCheckPath = z.object({
   app_id: z.string(),

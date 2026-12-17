@@ -45,6 +45,7 @@ from services.app import console_gateway
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app.console_service import ConsoleAppNotFoundError, InvalidAppAccessModesError
 from services.app.export_service import AppExportService
+from services.app.package_folder_service import PackageSave
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService, PreparedAppPackage
 from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
@@ -57,12 +58,13 @@ from services.entities.dsl_entities import (
     AppImportPackage,
     AppImportParams,
     DraftGuardedImportParams,
+    DslImportWarning,
     Import,
     ImportStatus,
 )
 from services.evaluation_service import EvaluationService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
-from services.recommended_app_package_service import RecommendedAppPackageService
+from services.recommended_app_package_service import RecommendedAgentPackageSource, RecommendedAppPackageService
 from services.system_feature_service import SystemFeatureService
 from services.workflow_service import WorkflowService
 from tests.helpers.unit.audio_runtime_fixtures import record_calls
@@ -1068,3 +1070,84 @@ def test_inherit_access_preserves_copy_contract(
     else:
         assert gateway.inherit_access("source", "target") is None
     assert calls == ([] if outcome == "disabled" else ["GET", "POST"])
+
+
+_NEEDS_AUTH = "Agent tool 'post' requires authorization."
+
+
+class _NoRecommendedSources:
+    def get_package_source(self, app_id: str, version_id: UUID) -> RecommendedAgentPackageSource | None:
+        del app_id, version_id
+        raise AssertionError("saving an app package reads no recommended package")
+
+
+def _package_saves(factory: sessionmaker[Session]) -> AppTransferGateway:
+    workspace_skills = build_workspace_skill_reader(database_client=factory)
+    agent_packages = RosterAgentPackageExporter(
+        workspace_skills=workspace_skills,
+        storage_backend=storage,
+        store=SQLAlchemyAgentRosterRepository(session_factory=factory),
+    )
+    return AppTransferGateway(
+        workspace_skills=workspace_skills,
+        session_factory=factory,
+        dsl_factory=AppDslService,
+        packages=AppPackageService(),
+        agent_packages=agent_packages,
+        agent_importer=build_roster_agent_package_importer(
+            database_client=factory, repository=build_agent_app_repository(database_client=factory)
+        ),
+        recommended_packages=RecommendedAppPackageService(sources=_NoRecommendedSources(), exporter=agent_packages),
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        pytest.param(
+            ImportStatus.COMPLETED,
+            PackageSave(error=None, warnings=(_NEEDS_AUTH,)),
+            id="saved",
+        ),
+        pytest.param(
+            ImportStatus.FAILED,
+            PackageSave(error="Skill 'research' can't be read", warnings=(_NEEDS_AUTH,)),
+            id="failed",
+        ),
+    ],
+)
+def test_saving_a_package_imports_it_in_place_and_commits_only_a_save(
+    sqlite_session_factory: sessionmaker[Session],
+    copy_source: tuple[RequestContext, str],
+    monkeypatch: pytest.MonkeyPatch,
+    status: ImportStatus,
+    expected: PackageSave,
+) -> None:
+    context, app_id = copy_source
+    dsl = "kind: app\napp: {mode: workflow}\nworkflow: {graph: {nodes: [], edges: []}}\n"
+    calls: list[dict[str, object]] = []
+
+    def import_app(dsl_service: AppDslService, *, package: AppImportPackage | None, **kwargs: object) -> Import:
+        assert isinstance(package, PreparedAppPackage)
+        assert not package.archive.closed
+        calls.append({**kwargs, "dsl": package.dsl})
+        app = dsl_service._session.get(App, app_id)
+        assert app is not None
+        app.name = "Saved"
+        warning = DslImportWarning(code="tool", path="agent", message=_NEEDS_AUTH)
+        return Import(id="import-1", status=status, error=expected.error or "", warnings=[warning])
+
+    monkeypatch.setattr(AppDslService, "import_app", import_app)
+    with AppPackageService().export(dsl=dsl, name="Example", workflow_tools=[]) as exported:
+        package = exported.archive.read()
+
+    result = _package_saves(sqlite_session_factory).save_app_package(context, app_id, package)
+
+    assert result == expected
+    forwarded = [(call["app_id"], call["preserve_agent_bindings"], call["update_in_place"]) for call in calls]
+    assert forwarded == [(app_id, True, True)]
+    assert [call["dsl"] for call in calls] == [dsl]
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(App.name).where(App.id == app_id)) == (
+            "Saved" if status is ImportStatus.COMPLETED else "Original"
+        )
