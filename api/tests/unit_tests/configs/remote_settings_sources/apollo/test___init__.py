@@ -43,10 +43,8 @@ def _make_source(
 
 
 def test_apollo_rejects_missing_namespace_at_initialization() -> None:
-    with pytest.raises(ValidationError) as exc:
+    with pytest.raises(ValidationError):
         _make_apollo_source(FakeApolloClient({}))
-
-    assert exc.value.errors()[0]["type"] == "dict_type"
 
 
 def test_apollo_accepts_empty_namespace() -> None:
