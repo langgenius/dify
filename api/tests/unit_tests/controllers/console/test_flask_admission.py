@@ -574,6 +574,9 @@ def test_disabled_member_profile_exposes_status_and_blocks_workspace_routes_with
     browser.set_cookie("refresh_token", "known-token")
     refreshed = browser.post("/console/api/refresh-token")
     assert refreshed.status_code == 200, refreshed.json
+    csrf_cookie = browser.get_cookie("csrf_token")
+    assert csrf_cookie is not None
+    browser.environ_base["HTTP_X_CSRF_TOKEN"] = csrf_cookie.value
 
     # Switching to the current or another disabled workspace returns 403 without mutating current or calling Billing.
     for disabled_target in (restricted_id, other_disabled_id):
