@@ -17,7 +17,7 @@ from core.workflow.nodes.knowledge_retrieval.knowledge_retrieval_node import (
 from core.workflow.system_variables import build_system_variables
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMUsage
-from graphon.runtime import RuntimeState, VariablePool
+from graphon.runtime import InitParams, RuntimeState, VariablePool
 from graphon.variables import ArrayObjectSegment, SecretSegment, SecretVariable, StringSegment
 from services.errors.knowledge_retrieval import RateLimitExceededError
 from services.knowledge.entities.metadata import Condition, MetadataFilteringCondition
@@ -76,7 +76,7 @@ def _source() -> Source:
 
 
 @pytest.fixture
-def mock_graph_init_params():
+def mock_graph_init_params() -> InitParams:
     """Create mock InitParams."""
     return build_test_graph_init_params(
         workflow_id=str(uuid.uuid4()),
@@ -91,7 +91,7 @@ def mock_graph_init_params():
 
 
 @pytest.fixture
-def mock_graph_runtime_state():
+def mock_graph_runtime_state() -> RuntimeState:
     """Create mock RuntimeState."""
     variable_pool = VariablePool.from_bootstrap(
         system_variables=build_system_variables(user_id=str(uuid.uuid4()), files=[]),
@@ -109,7 +109,7 @@ def mock_rag_retrieval() -> RecordingKnowledgeRetriever:
 
 
 @pytest.fixture
-def sample_node_data():
+def sample_node_data() -> KnowledgeRetrievalNodeData:
     """Create sample KnowledgeRetrievalNodeData."""
     return KnowledgeRetrievalNodeData(
         title="Knowledge Retrieval",
@@ -142,11 +142,11 @@ class TestKnowledgeRetrievalNode:
 
     def test_run_with_no_query_or_attachment(
         self,
-        mock_graph_init_params,
-        mock_graph_runtime_state,
-        mock_rag_retrieval,
-        sample_node_data,
-    ):
+        mock_graph_init_params: InitParams,
+        mock_graph_runtime_state: RuntimeState,
+        mock_rag_retrieval: RecordingKnowledgeRetriever,
+        sample_node_data: KnowledgeRetrievalNodeData,
+    ) -> None:
         """Test _run returns success when no query or attachment is provided."""
         # Arrange
         sample_node_data.query_variable_selector = None
@@ -176,10 +176,10 @@ class TestKnowledgeRetrievalNode:
 
     def test_run_with_query_variable_single_mode(
         self,
-        mock_graph_init_params,
-        mock_graph_runtime_state,
-        mock_rag_retrieval,
-    ):
+        mock_graph_init_params: InitParams,
+        mock_graph_runtime_state: RuntimeState,
+        mock_rag_retrieval: RecordingKnowledgeRetriever,
+    ) -> None:
         """Test _run with query variable in single mode."""
         # Arrange
         from graphon.nodes.llm.entities import ModelConfig
@@ -235,11 +235,11 @@ class TestKnowledgeRetrievalNode:
 
     def test_run_with_query_variable_multiple_mode(
         self,
-        mock_graph_init_params,
-        mock_graph_runtime_state,
-        mock_rag_retrieval,
-        sample_node_data,
-    ):
+        mock_graph_init_params: InitParams,
+        mock_graph_runtime_state: RuntimeState,
+        mock_rag_retrieval: RecordingKnowledgeRetriever,
+        sample_node_data: KnowledgeRetrievalNodeData,
+    ) -> None:
         """Test _run with query variable in multiple mode."""
         # Arrange
         query = "What is Python?"
@@ -277,11 +277,11 @@ class TestKnowledgeRetrievalNode:
 
     def test_run_with_invalid_query_variable_type(
         self,
-        mock_graph_init_params,
-        mock_graph_runtime_state,
-        mock_rag_retrieval,
-        sample_node_data,
-    ):
+        mock_graph_init_params: InitParams,
+        mock_graph_runtime_state: RuntimeState,
+        mock_rag_retrieval: RecordingKnowledgeRetriever,
+        sample_node_data: KnowledgeRetrievalNodeData,
+    ) -> None:
         """Test _run fails when query variable is not StringSegment."""
         # Arrange
         query_selector = ["start", "query"]
@@ -313,11 +313,11 @@ class TestKnowledgeRetrievalNode:
 
     def test_run_with_invalid_attachment_variable_type(
         self,
-        mock_graph_init_params,
-        mock_graph_runtime_state,
-        mock_rag_retrieval,
-        sample_node_data,
-    ):
+        mock_graph_init_params: InitParams,
+        mock_graph_runtime_state: RuntimeState,
+        mock_rag_retrieval: RecordingKnowledgeRetriever,
+        sample_node_data: KnowledgeRetrievalNodeData,
+    ) -> None:
         """Test _run fails when attachment variable is not FileSegment or ArrayFileSegment."""
         # Arrange
         attachment_selector = ["start", "attachments"]
@@ -349,11 +349,11 @@ class TestKnowledgeRetrievalNode:
 
     def test_run_with_rate_limit_exceeded(
         self,
-        mock_graph_init_params,
-        mock_graph_runtime_state,
-        mock_rag_retrieval,
-        sample_node_data,
-    ):
+        mock_graph_init_params: InitParams,
+        mock_graph_runtime_state: RuntimeState,
+        mock_rag_retrieval: RecordingKnowledgeRetriever,
+        sample_node_data: KnowledgeRetrievalNodeData,
+    ) -> None:
         """Test _run handles RateLimitExceededError properly."""
         # Arrange
         query = "What is Python?"
@@ -388,11 +388,11 @@ class TestKnowledgeRetrievalNode:
 
     def test_run_with_generic_exception(
         self,
-        mock_graph_init_params,
-        mock_graph_runtime_state,
-        mock_rag_retrieval,
-        sample_node_data,
-    ):
+        mock_graph_init_params: InitParams,
+        mock_graph_runtime_state: RuntimeState,
+        mock_rag_retrieval: RecordingKnowledgeRetriever,
+        sample_node_data: KnowledgeRetrievalNodeData,
+    ) -> None:
         """Test _run handles generic exceptions properly."""
         # Arrange
         query = "What is Python?"
@@ -425,7 +425,7 @@ class TestKnowledgeRetrievalNode:
         assert result.status == WorkflowNodeExecutionStatus.FAILED
         assert "Unexpected error" in result.error
 
-    def test_extract_variable_selector_to_variable_mapping(self):
+    def test_extract_variable_selector_to_variable_mapping(self) -> None:
         """Test _extract_variable_selector_to_variable_mapping class method."""
         # Arrange
         node_id = "knowledge_node_1"
@@ -458,10 +458,10 @@ class TestRetrieve:
 
     def test_fetch_dataset_retriever_single_mode(
         self,
-        mock_graph_init_params,
-        mock_graph_runtime_state,
-        mock_rag_retrieval,
-    ):
+        mock_graph_init_params: InitParams,
+        mock_graph_runtime_state: RuntimeState,
+        mock_rag_retrieval: RecordingKnowledgeRetriever,
+    ) -> None:
         """Test _fetch_dataset_retriever in single mode."""
         # Arrange
         from graphon.nodes.llm.entities import ModelConfig
@@ -509,11 +509,11 @@ class TestRetrieve:
 
     def test_fetch_dataset_retriever_multiple_mode_with_reranking(
         self,
-        mock_graph_init_params,
-        mock_graph_runtime_state,
-        mock_rag_retrieval,
-        sample_node_data,
-    ):
+        mock_graph_init_params: InitParams,
+        mock_graph_runtime_state: RuntimeState,
+        mock_rag_retrieval: RecordingKnowledgeRetriever,
+        sample_node_data: KnowledgeRetrievalNodeData,
+    ) -> None:
         """Test _fetch_dataset_retriever in multiple mode with reranking."""
         # Arrange
         query = "What is Python?"
@@ -551,10 +551,10 @@ class TestRetrieve:
 
     def test_fetch_dataset_retriever_multiple_mode_without_reranking(
         self,
-        mock_graph_init_params,
-        mock_graph_runtime_state,
-        mock_rag_retrieval,
-    ):
+        mock_graph_init_params: InitParams,
+        mock_graph_runtime_state: RuntimeState,
+        mock_rag_retrieval: RecordingKnowledgeRetriever,
+    ) -> None:
         """Test _fetch_dataset_retriever in multiple mode without reranking."""
         # Arrange
         query = "What is Python?"
@@ -603,10 +603,10 @@ class TestRetrieve:
 
     def test_resolve_metadata_filtering_conditions_templates(
         self,
-        mock_graph_init_params,
-        mock_graph_runtime_state,
-        mock_rag_retrieval,
-    ):
+        mock_graph_init_params: InitParams,
+        mock_graph_runtime_state: RuntimeState,
+        mock_rag_retrieval: RecordingKnowledgeRetriever,
+    ) -> None:
         """_resolve_metadata_filtering_conditions should expand {{#...#}} and keep numbers/None unchanged."""
         # Arrange
         node_id = str(uuid.uuid4())
@@ -644,17 +644,19 @@ class TestRetrieve:
 
         # Assert
         assert resolved.logical_operator == "and"
-        assert resolved.conditions[0].value == "readme"
-        assert isinstance(resolved.conditions[1].value, list)
-        assert resolved.conditions[1].value[1] == "readme"
-        assert resolved.conditions[2].value == 2025
+        resolved_conditions = resolved.conditions
+        assert resolved_conditions is not None
+        assert resolved_conditions[0].value == "readme"
+        assert isinstance(resolved_conditions[1].value, list)
+        assert resolved_conditions[1].value[1] == "readme"
+        assert resolved_conditions[2].value == 2025
 
     def test_fetch_passes_resolved_metadata_conditions(
         self,
-        mock_graph_init_params,
-        mock_graph_runtime_state,
-        mock_rag_retrieval,
-    ):
+        mock_graph_init_params: InitParams,
+        mock_graph_runtime_state: RuntimeState,
+        mock_rag_retrieval: RecordingKnowledgeRetriever,
+    ) -> None:
         """_fetch_dataset_retriever should pass resolved metadata conditions into request."""
         # Arrange
         query = "hi"
@@ -700,4 +702,6 @@ class TestRetrieve:
         # Assert the passed request has resolved value
         request, _ = mock_rag_retrieval.requests[-1]
         assert request.metadata_filtering_conditions is not None
-        assert request.metadata_filtering_conditions.conditions[0].value == "readme"
+        passed_conditions = request.metadata_filtering_conditions.conditions
+        assert passed_conditions is not None
+        assert passed_conditions[0].value == "readme"
