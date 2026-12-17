@@ -8,7 +8,7 @@ from uuid import UUID
 from flask import Response, after_this_request, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, RootModel, field_validator, model_validator
-from werkzeug.exceptions import NotFound
+from werkzeug.exceptions import NotFound, Unauthorized
 
 from constants.languages import supported_language
 from controllers.common.account import AccountProfilePatchPayload
@@ -72,7 +72,7 @@ from enums.account import TenantAccountJoinStatus
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.member_fields import AccountProfileResponse, AccountResponse
-from libs.exception import BaseHTTPException
+from libs.exception import BaseHTTPException, WorkspaceMemberDisabledError
 from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import EmailStr, dump_response, extract_remote_ip, timezone, to_timestamp
@@ -308,11 +308,20 @@ class AccountProfileApi(Resource):
     @error_responses(AccountNotFound)
     @console_ns.expect(console_ns.models[AccountProfilePatchPayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(require_active_workspace=False, require_active_account=True)
     @model_validate(AccountProfilePatchPayload)
     def patch(self, args: AccountProfilePatchPayload, request_context: RequestContext):
+        """Update personal preferences without a workspace; require an active seat for all other fields."""
+        profile = application_services().accounts.profile
+        fields = args.model_fields_set
+        if not fields or not fields.issubset({"interface_language", "interface_theme", "timezone"}):
+            seat = profile.console_seat_status(request_context)
+            if seat is None:
+                raise Unauthorized()
+            if seat != TenantAccountJoinStatus.ACTIVE:
+                raise WorkspaceMemberDisabledError()
         try:
-            account = application_services().accounts.profile.update(request_context, args.to_changes())
+            account = profile.update(request_context, args.to_changes())
         except account_errors.AccountNotFoundError as error:
             raise AccountNotFound() from error
         except account_errors.AvatarFileNotFoundError as error:
