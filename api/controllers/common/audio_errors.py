@@ -13,6 +13,7 @@ from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.audio import (
     AudioInputError,
+    AudioProviderError,
     AudioTooLargeServiceError,
     NoAudioUploadedServiceError,
     SpeechToTextDisabledServiceError,
@@ -59,6 +60,9 @@ def audio_errors(errors: AudioErrors) -> Generator[None]:
         raise errors.ProviderModelCurrentlyNotSupportError() from exc
     except InvokeError:
         raise errors.CompletionRequestError() from None
+    except AudioProviderError:
+        # The gateway already logged the failure before redacting it.
+        raise InternalServerError() from None
     except (AudioInputError, BaseHTTPException):
         raise
     except Exception as exc:

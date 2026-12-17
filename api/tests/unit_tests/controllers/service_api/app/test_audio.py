@@ -20,6 +20,7 @@ from controllers.service_api.app.error import (
     ProviderQuotaExceededError,
 )
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from core.logging.context import get_request_id
 from core.plugin.entities.plugin_daemon import PluginDaemonInnerError, TTSAudioChunk
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError
@@ -126,6 +127,7 @@ def test_audio_failure_mapping(
     speech_input: bool,
     failure: Exception,
     expected: type[Exception],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     audio_runtime.lookup_error = failure
     if speech_input:
@@ -139,6 +141,17 @@ def test_audio_failure_mapping(
     else:
         with app.test_request_context("/text-to-audio", method="POST", json={"text": "hello"}), pytest.raises(expected):
             TextApi().post()
+    if expected in (InternalServerError, ProviderNotInitializeError, CompletionRequestError):
+        [record] = [r for r in caplog.records if r.name == "services.app.audio.provider_gateway"]
+        assert record.__dict__["attributes"] == {
+            "stage": "speech_to_text" if speech_input else "text_to_speech",
+            "error_type": type(failure).__name__,
+            "tenant_id": "owner",
+            "app_id": "app-1",
+            "request_id": get_request_id(),
+        }
+        assert record.exc_info is None
+        assert "private" not in caplog.text
 
 
 @pytest.mark.usefixtures("admitted")
@@ -158,7 +171,7 @@ def test_tts_changed_owner_is_unavailable_before_provider(
 @pytest.mark.usefixtures("admitted")
 @pytest.mark.parametrize("kind", ["authorization", "plugin", "mime"])
 def test_tts_late_plugin_failure_does_not_expose_detail(
-    app: Flask, audio_runtime: AudioRuntimeObservations, kind: str
+    app: Flask, audio_runtime: AudioRuntimeObservations, kind: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     closed = False
 
@@ -183,3 +196,15 @@ def test_tts_late_plugin_failure_does_not_expose_detail(
             result.get_data()
         assert "private_marker" not in "".join(traceback.format_exception(failure.value))
         assert closed
+    assert "private_marker" not in caplog.text
+    if kind != "mime":
+        [record] = [r for r in caplog.records if r.name == "services.app.audio.provider_gateway"]
+        attributes = record.__dict__["attributes"]
+        assert attributes["stage"] == "tts_stream"
+        assert attributes["app_id"] == "app-1"
+        if kind == "authorization":
+            assert attributes["error_type"] == "InvokeAuthorizationError"
+        else:
+            assert attributes["error_type"] == "ValueError"
+            assert attributes["cause_type"] == "PluginDaemonInnerError"
+        assert record.exc_info is None

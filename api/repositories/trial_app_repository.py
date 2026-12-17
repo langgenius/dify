@@ -1,5 +1,6 @@
 """Query trial app eligibility and record account usage in independent sessions."""
 
+import logging
 from collections.abc import Generator, Sequence, Set
 from contextlib import contextmanager
 from typing import override
@@ -22,6 +23,8 @@ from services.trial_app_access_service import (
     TrialAppUsageLimitExceededError,
 )
 from services.trial_app_usage import TrialAppUsage, TrialReservation
+
+logger = logging.getLogger(__name__)
 
 
 class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery, TrialAppUsage):
@@ -122,6 +125,8 @@ class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery, TrialAppUsage):
 
         The conditional increment also acquires SQLite's writer lock before checking
         for a missing counter. An unrecorded first use is allowed at a zero limit.
+        A failed refund must preserve an in-flight operation error. On cancellation
+        alone, the caller needs to know if the refund failed.
         """
         usage = AccountTrialAppRecord
         owner = (usage.app_id == app_id, usage.account_id == account_id)
@@ -136,15 +141,27 @@ class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery, TrialAppUsage):
                     raise TrialAppUsageLimitExceededError()
                 session.add(AccountTrialAppRecord(app_id=app_id, account_id=account_id, count=1))
 
+        def refund() -> None:
+            # Preserve concurrent successes and restore the first-use allowance.
+            with self._session_factory.begin() as session:
+                connection = session.connection()
+                connection.execute(update(usage).where(*owner, usage.count > 0).values(count=usage.count - 1))
+                connection.execute(delete(usage).where(*owner, usage.count == 0))
+
         reservation = TrialReservation()
-        completed = False
         try:
             yield reservation
-            completed = not reservation.cancelled
-        finally:
-            if not completed:
-                # Preserve concurrent successes and restore the first-use allowance.
-                with self._session_factory.begin() as session:
-                    connection = session.connection()
-                    connection.execute(update(usage).where(*owner, usage.count > 0).values(count=usage.count - 1))
-                    connection.execute(delete(usage).where(*owner, usage.count == 0))
+        except BaseException:
+            try:
+                refund()
+            except Exception as exc:
+                # The exception chain can include private provider diagnostics.
+                logger.log(
+                    logging.ERROR,
+                    "Trial quota refund failed (%s)",
+                    type(exc).__name__,
+                    extra={"attributes": {"app_id": app_id, "account_id": account_id}},
+                )
+            raise
+        if reservation.cancelled:
+            refund()

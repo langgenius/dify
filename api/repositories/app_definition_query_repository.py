@@ -16,7 +16,7 @@ from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPu
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.agent import AgentScope, AgentStatus
 from models.agent_config_entities import AgentSoulConfig
-from models.enums import ApiTokenType
+from models.enums import ApiTokenType, AppStatus
 from models.model import ApiToken, App, AppMode, AppModelConfig, Site, load_annotation_reply_config
 from models.resource_access_token import (
     ResourceAccessToken,
@@ -213,7 +213,10 @@ def require_published_app(session: Session, ref: AudioAppRef) -> App:
     elif isinstance(ref, ServiceApiAudioAppRef):
         app = _service_api_audio_app(session, ref)
     else:
-        app = session.get(App, ref.app_id)
+        # Filter historical statuses before the ORM tries to decode the enum.
+        app = session.scalar(
+            select(App).where(App.id == ref.app_id, App.tenant_id == ref.tenant_id, App.status == AppStatus.NORMAL)
+        )
     if app is None or app.tenant_id != ref.tenant_id or app.mode != ref.app_mode:
         raise AppDefinitionUnavailableError("The admitted App is no longer available.")
     return app

@@ -7,7 +7,7 @@ from typing import override
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
@@ -274,8 +274,9 @@ def test_tts_unavailable_message_does_not_fall_back_to_text_or_invoke_provider(
     harness.assert_database_closed()
 
 
-@pytest.mark.parametrize("case", ["id", "missing", "tenant", "mode"])
-def test_both_methods_revalidate_app_owner_and_mode_before_audio_work(
+@pytest.mark.parametrize("case", ["id", "missing", "tenant", "mode", "abnormal", "empty"])
+# spec: explore-recommendations-and-trials/trial-audio-requires-a-normal-app
+def test_trial_audio_revalidates_app_owner_mode_and_status(
     harness: _Harness, sqlite_session_factory: sessionmaker[Session], case: str
 ) -> None:
     with sqlite_session_factory.begin() as session:
@@ -288,8 +289,14 @@ def test_both_methods_revalidate_app_owner_and_mode_before_audio_work(
             session.delete(app)
         elif case == "tenant":
             app.tenant_id = str(uuid4())
-        else:
+        elif case == "mode":
             app.mode = AppMode.COMPLETION
+        else:
+            # Historical values cannot be written through the current AppStatus enum.
+            session.execute(
+                text("UPDATE apps SET status = :status WHERE id = :app_id"),
+                {"status": "disabled" if case == "abnormal" else "", "app_id": app.id},
+            )
     with pytest.raises(AppDefinitionUnavailableError):
         harness.asr()
     with pytest.raises(AppDefinitionUnavailableError):

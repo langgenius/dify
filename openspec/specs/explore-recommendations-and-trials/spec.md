@@ -69,6 +69,12 @@ Trial apps MUST be enabled for execution, audio, suggestions, uploads and stop. 
 - **WHEN** the account runs a chat generation, then attempts a second chat generation, and then stops an active task
 - **THEN** the first generation succeeds and increments usage to `1`, the second generation is rejected as trial limit exceeded, and task stop is admitted without quota rejection
 
+#### Scenario: Trial audio requires a normal app
+
+- **GIVEN** a listed trial app whose status is no longer normal
+- **WHEN** a member requests transcription or speech synthesis
+- **THEN** the app is unavailable and no model is invoked
+
 #### Scenario: A voice cannot enable disabled trial speech
 
 - **GIVEN** a trial app whose published text-to-speech feature is disabled

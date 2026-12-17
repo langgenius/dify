@@ -5,7 +5,8 @@ from uuid import uuid4
 
 import pytest
 from pytest_mock import MockerFixture
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, event, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
@@ -265,6 +266,43 @@ def test_trial_refund_keeps_success_and_restores_first_use(sqlite_session_factor
     record = _record(sqlite_session_factory, app_id=_APP_ID, account_id=_ACCOUNT_ID)
     assert record is not None
     assert record.count == 1
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_refund_failure_preserves_an_existing_error(
+    sqlite_session_factory: sessionmaker[Session], cancelled: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        _add_trial(session)
+    repository = TrialAppRepository(sqlite_session_factory)
+    original = RuntimeError("private provider failure")
+    db_error = OperationalError("private query", {}, RuntimeError("database unavailable"))
+
+    def fail_commit(_session: Session) -> None:
+        raise db_error
+
+    def use_trial() -> None:
+        with repository.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID) as reservation:
+            event.listen(sqlite_session_factory, "before_commit", fail_commit)
+            if not cancelled:
+                raise original
+            reservation.cancel()
+
+    expected = db_error if cancelled else original
+    try:
+        with pytest.raises(type(expected)) as caught:
+            use_trial()
+    finally:
+        event.remove(sqlite_session_factory, "before_commit", fail_commit)
+
+    assert caught.value is expected
+    record = _record(sqlite_session_factory, app_id=_APP_ID, account_id=_ACCOUNT_ID)
+    assert record is not None
+    assert record.count == 1
+    if not cancelled:
+        assert "Trial quota refund failed (OperationalError)" in caplog.text
+        assert "private" not in caplog.text
+        assert caplog.records[-1].__dict__["attributes"] == {"app_id": _APP_ID, "account_id": _ACCOUNT_ID}
 
 
 def test_record_does_not_commit_caller_session(sqlite_session_factory: sessionmaker[Session]) -> None:

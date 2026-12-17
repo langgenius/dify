@@ -341,6 +341,8 @@ def test_actual_execution_route_rejects_personal_auth_in_historical_version(
         ('{"user":"n1","text":{}}', 422),
         ('{"user":"n1","message_id":"not-a-uuid","text":"valid"}', 422),
         ('{"user":"n1","message_id":""}', 422),
+        ('{"message_id":"","text":"valid"}', 422),
+        ('{"user":null,"text":"valid"}', 400),
         ('{"user":{},"text":"ok"}', 400),
     ],
 )
@@ -400,10 +402,15 @@ def test_asr_accepts_client_detected_media_type(
 
 @pytest.mark.parametrize("admission_app", [(AppMode.CHAT, "app", WhereisUserArg.FORM)], indirect=True)
 @pytest.mark.parametrize(
-    ("data", "mime", "status"),
-    [(None, "audio/mp3", 400), (b"", "audio/mp3", 400), (b"a", "video/mp4", 415), (b"12345", "audio/mp3", 413)],
+    ("data", "mime", "status", "code"),
+    [
+        (None, "audio/mp3", 400, "no_audio_uploaded"),
+        (b"", "audio/mp3", 400, "no_audio_uploaded"),
+        (b"a", "video/mp4", 415, "unsupported_audio_type"),
+        (b"12345", "audio/mp3", 413, "audio_too_large"),
+    ],
 )
-def test_asr_rejects_invalid_upload_before_identity(
+def test_asr_rejects_invalid_upload_before_identity_and_feature_check(
     admission_app: AdmissionApp,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -411,6 +418,7 @@ def test_asr_rejects_invalid_upload_before_identity(
     data: bytes | None,
     mime: str,
     status: int,
+    code: str,
 ) -> None:
     monkeypatch.setattr(audio_upload, "FILE_SIZE_LIMIT", 4)
     admission_app.flask.register_blueprint(service_api_blueprint)
@@ -421,6 +429,7 @@ def test_asr_rejects_invalid_upload_before_identity(
         "/v1/audio-to-text", data=fields, headers={"Authorization": f"Bearer {admission_app.token}"}
     )
     assert response.status_code == status, response.data
+    assert response.get_json()["code"] == code
     assert not admission_app.logins
     assert not audio_runtime.resolutions
     with sqlite_session_factory() as session:
@@ -542,15 +551,17 @@ def test_valid_missing_message_is_null_without_model(
 
 @pytest.mark.parametrize("admission_app", [(AppMode.ADVANCED_CHAT, "app", WhereisUserArg.JSON)], indirect=True)
 @pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("graph", ["", "internal_graph_marker"])
 def test_service_audio_lifecycle_precedes_graph_decoding(
     admission_app: AdmissionApp,
     sqlite_session_factory: sessionmaker[Session],
     audio_runtime: AudioRuntimeObservations,
     enabled: bool,
+    graph: str,
 ) -> None:
     workflow_id = _publish(admission_app, sqlite_session_factory, credential_source="workspace")
     with sqlite_session_factory.begin() as session:
-        session.get_one(Workflow, workflow_id).graph = "internal_graph_marker"
+        session.get_one(Workflow, workflow_id).graph = graph
         session.get_one(App, admission_app.app_id).enable_api = enabled
     admission_app.flask.register_blueprint(service_api_blueprint)
     response = admission_app.flask.test_client().post(
