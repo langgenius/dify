@@ -88,7 +88,7 @@ export function EmbeddedVersionSelection({
       <header className="shrink-0 px-3 pt-3.5 pb-1">
         <Button
           type="button"
-          size="small"
+          size="sm"
           variant="ghost-accent"
           className="-ms-1 h-6 gap-1 px-1 system-xs-semibold-uppercase"
           onClick={onBack}

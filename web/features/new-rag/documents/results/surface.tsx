@@ -118,7 +118,7 @@ function DocumentQueryRecoveryNotice() {
           ref={documentsRetryButtonRef}
           aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.documentsErrorDescription)}`}
           loading={documentRecovery.isRefetching}
-          size="small"
+          size="sm"
           onBlur={(event) => {
             if (event.relatedTarget) retryFocusRequestedRef.current = false
           }}
@@ -180,7 +180,7 @@ function DependencyRecoveryBoundary({ children }: { children: React.ReactNode })
             ref={retryButtonRef}
             aria-label={`${tCommon(($) => $['operation.retry'])} · ${description}`}
             loading={retryFetching}
-            size="small"
+            size="sm"
             onBlur={(event) => {
               if (event.relatedTarget) retryFocusRequestedRef.current = false
             }}

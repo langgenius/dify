@@ -155,7 +155,7 @@ it('allows placement, visibility, and pulsing on StatusDot and StatusDotSkeleton
     import { StatusDot, StatusDotSkeleton } from '@langgenius/dify-ui/status-dot'
     const examples = <>
       <StatusDot status="success" />
-      <StatusDot status="warning" size="small" className="absolute -inset-e-px -top-px shrink-0" />
+      <StatusDot status="warning" size="sm" className="absolute -inset-e-px -top-px shrink-0" />
       <StatusDot status="normal" className="ms-1 me-2 hidden sm:block opacity-75 animate-pulse motion-reduce:animate-none" />
       <StatusDotSkeleton className="mt-1.5 shrink-0 animate-pulse motion-reduce:animate-none" />
     </>

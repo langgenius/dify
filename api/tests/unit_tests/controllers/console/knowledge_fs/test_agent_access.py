@@ -154,6 +154,7 @@ _update_grant = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentGrantAp
 _disconnect = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentGrantApi.delete))
 
 
+# spec: knowledge-agent-access/narrow-a-connection
 def test_a_member_creates_lists_narrows_and_disconnects_a_personal_token(app: Flask, signed_in: SignedIn) -> None:
     service = signed_in.world.service
     with _console_request(app, "POST", {"name": "Laptop", "knowledge_base_ids": ["kb-handbook", "kb-finance"]}):
@@ -186,6 +187,7 @@ def test_a_member_creates_lists_narrows_and_disconnects_a_personal_token(app: Fl
     assert not isinstance(service.authenticate(token), KnowledgeAgentPrincipal)
 
 
+# spec: knowledge-agent-access/someone-else-s-connection
 def test_other_members_are_refused_and_workspace_admins_may_only_disconnect(app: Flask, signed_in: SignedIn) -> None:
     service = signed_in.world.service
     with _console_request(app, "POST", {"name": "Laptop", "knowledge_base_ids": ["kb-handbook"]}):
@@ -234,6 +236,7 @@ def _relayed(error: RelayedHTTPError) -> dict[str, object]:
     return {**data, "status": error.code}
 
 
+# spec: knowledge-agent-access/blocked-knowledge-base-in-the-picker
 def test_the_consent_page_names_only_blocked_bases_the_member_can_read(app: Flask, signed_in: SignedIn) -> None:
     """Regression: the authorize route described the request without saying which member asked."""
     world = signed_in.world
@@ -277,6 +280,8 @@ def _refused(call: Callable[[], object]) -> dict[str, object]:
     return _relayed(error.value)
 
 
+# spec: knowledge-agent-access/member-connections-list
+# spec: knowledge-agent-access/switch-the-workspace-off-and-on
 def test_a_workspace_admin_sees_every_connection_and_switches_agents_off_and_on(
     app: Flask, signed_in: SignedIn
 ) -> None:
@@ -319,6 +324,7 @@ def test_a_workspace_admin_sees_every_connection_and_switches_agents_off_and_on(
     assert isinstance(world.service.authenticate(created["token"]), KnowledgeAgentPrincipal)
 
 
+# spec: knowledge-agent-access/non-admin
 def test_an_account_without_a_workspace_role_is_not_a_workspace_admin(
     app: Flask, signed_in: SignedIn, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -343,6 +349,7 @@ def _authorization_request(world: World) -> dict[str, str]:
     }
 
 
+# spec: knowledge-agent-access/approve-chosen-knowledge-bases
 def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(app: Flask, signed_in: SignedIn) -> None:
     world = signed_in.world
     verifier, challenge = pkce()
@@ -372,6 +379,7 @@ def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(app: 
     assert (principal.account_id, principal.control_space_ids) == (world.member, ("kb-finance",))
 
 
+# spec: knowledge-agent-access/deny
 def test_denying_sends_the_browser_back_without_a_code(app: Flask, signed_in: SignedIn) -> None:
     world = signed_in.world
     with _console_request(app, "POST", {**_authorization_request(world), "approve": False}):
@@ -383,6 +391,8 @@ def test_denying_sends_the_browser_back_without_a_code(app: Flask, signed_in: Si
     assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
 
 
+# spec: knowledge-agent-access/a-chosen-knowledge-base-became-unavailable
+# spec: knowledge-agent-access/a-chosen-knowledge-base-has-personal-agents-turned-off
 def test_a_decision_the_service_refuses_keeps_its_code_and_details(app: Flask, signed_in: SignedIn) -> None:
     world = signed_in.world
     request = _authorization_request(world)
@@ -425,6 +435,7 @@ def test_a_decision_the_service_refuses_keeps_its_code_and_details(app: Flask, s
         (module.KnowledgeAgentAuthorizeApi, "post", ()),
     ],
 )
+# spec: knowledge-agent-access/feature-disabled
 @pytest.mark.usefixtures("signed_in")
 def test_every_route_is_a_404_while_agent_knowledge_base_is_off(
     app: Flask,

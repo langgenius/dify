@@ -173,6 +173,10 @@ class OAuthDeviceTokenIssuanceGateway(OAuthDeviceTokenIssuer):
     def rollback_token(self, token: IssuedOAuthToken) -> bool:
         return self._tokens.rollback_rotation(token.rotation)
 
+    @override
+    def token_is_live(self, *, token_id: str, token: str) -> bool:
+        return self._tokens.is_live(token_id=token_id, token_hash=sha256_hex(token))
+
 
 class _ExternalSubjectAssertionPayload(BaseModel):
     email: str = _EMAIL_FIELD

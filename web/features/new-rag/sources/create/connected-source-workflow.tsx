@@ -565,7 +565,7 @@ function ResourceList({
                 {expanded && pageBranch?.error && resource.kind === 'page' && (
                   <Button
                     type="button"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={() => onRetryPageBranch(resource)}
                   >
@@ -586,7 +586,7 @@ function ResourceList({
                 >
                   <Button
                     type="button"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={() => onLoadMorePageBranch(parent)}
                   >
@@ -602,7 +602,7 @@ function ResourceList({
         <div className="border-t border-divider-subtle px-3 py-2 text-center">
           <Button
             type="button"
-            size="small"
+            size="sm"
             variant="ghost"
             loading={loadingMore}
             onClick={onLoadMore}

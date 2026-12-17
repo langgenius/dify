@@ -684,24 +684,32 @@ export const zDeviceCodeResponse = z.object({
 })
 
 /**
+ * DeviceFlowError
+ *
+ * Device-flow error codes: the RFC 8628 ones plus Dify's own.
+ */
+export const zDeviceFlowError = z.enum([
+  'access_denied',
+  'already_resolved',
+  'approval_outcome_unknown',
+  'approval_superseded',
+  'approve_in_progress',
+  'authorization_pending',
+  'expired_or_unknown',
+  'expired_token',
+  'slow_down',
+  'state_lost',
+  'unsupported_client',
+])
+
+/**
  * DeviceFlowErrorResponse
  *
  * RFC 8628-style device-flow error. These routes keep the OAuth ``{"error": code}`` shape
  * instead of ``ErrorBody`` because device clients parse it.
  */
 export const zDeviceFlowErrorResponse = z.object({
-  error: z.enum([
-    'access_denied',
-    'already_resolved',
-    'approval_outcome_unknown',
-    'approve_in_progress',
-    'authorization_pending',
-    'expired_or_unknown',
-    'expired_token',
-    'slow_down',
-    'state_lost',
-    'unsupported_client',
-  ]),
+  error: zDeviceFlowError,
 })
 
 /**

@@ -175,7 +175,7 @@ export function AgentLogSourcePicker({
                     : null}
               </ComboboxStatus>
               {isError && (
-                <Button variant="secondary" size="small" onClick={onRetry}>
+                <Button variant="secondary" size="sm" onClick={onRetry}>
                   {t(($) => $['operation.retry'], { ns: 'common' })}
                 </Button>
               )}

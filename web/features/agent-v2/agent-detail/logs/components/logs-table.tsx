@@ -131,7 +131,7 @@ function AgentLogsTableBody({
         <LogsStateRow>
           <div className="flex items-center justify-start gap-2 lg:justify-center">
             <span>{t(($) => $['agentDetail.logs.loadFailed'])}</span>
-            <Button variant="secondary" size="small" onClick={onRetry}>
+            <Button variant="secondary" size="sm" onClick={onRetry}>
               {tCommon(($) => $['operation.retry'])}
             </Button>
           </div>

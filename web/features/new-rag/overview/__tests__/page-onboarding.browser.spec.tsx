@@ -160,6 +160,7 @@ describe('KnowledgeOverviewPage onboarding', () => {
     vi.restoreAllMocks()
   })
 
+  // spec: knowledge-spaces/read-only-member-opens-an-empty-knowledge-base
   it('hides onboarding actions from a read-only member', async () => {
     emptyKnowledgeBase()
     await renderOverview({ spacePermissions: ['knowledge_space_read'] })
@@ -233,6 +234,7 @@ describe('KnowledgeOverviewPage onboarding', () => {
     await expect.element(page.getByRole('tablist')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/starting-an-onboarding-action-twice
   it('disables both onboarding entries after starting navigation', async () => {
     emptyKnowledgeBase()
     await renderOverview()

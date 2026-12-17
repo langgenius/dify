@@ -1,8 +1,9 @@
+import type { ReactElement } from 'react'
 import type { MetaData, PluginCategoryEnum } from '../../types'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { renderWithConfigurationModals as render } from '@/test/configuration-modals'
+import { renderWithConfigurationModals } from '@/test/configuration-modals'
 import { createDeferred } from '@/test/deferred'
 import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
 import Action from '../action'
@@ -71,6 +72,9 @@ const createActionProps = (overrides: Partial<ActionProps> = {}): ActionProps =>
   },
   ...overrides,
 })
+
+const render = (ui: ReactElement) =>
+  renderWithConfigurationModals(ui, { features: { plugin_github_install_enabled: true } })
 
 const deleteButton = () => screen.getByRole('button', { name: 'plugin.action.delete' })
 const updateButton = () => screen.getByRole('button', { name: 'plugin.action.checkForUpdates' })

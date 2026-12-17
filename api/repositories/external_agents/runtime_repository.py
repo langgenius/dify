@@ -1132,6 +1132,11 @@ class ExternalRuntimeRepository:
     def lease_command(
         self, scope: RuntimeScope, command_id: str, *, now: datetime, lease_seconds: int
     ) -> LeasedCommand | None:
+        """Fence a due, owned command or defer publication when a query must wait.
+
+        Query admission failures update publication time without acquiring or
+        modifying an execution lease.
+        """
         with self._sessions() as session, session.begin():
             self._owner(session, scope)
             session.scalar(select(Tenant.id).where(Tenant.id == scope.tenant_id).with_for_update())
@@ -1171,6 +1176,8 @@ class ExternalRuntimeRepository:
                     .with_for_update()
                 )
             if row.kind in {CommandKind.POLL, CommandKind.CANCEL}:
+                defer_seconds = max(1, min(self._settings.query_defer_seconds, lease_seconds))
+                publish_after = _db_time(now + timedelta(seconds=defer_seconds))
                 if (
                     row.background
                     and session.scalar(
@@ -1186,6 +1193,7 @@ class ExternalRuntimeRepository:
                     )
                     is not None
                 ):
+                    row.publish_after = publish_after
                     return None
                 endpoint = session.scalar(
                     select(ExternalAgentConnectionRevision.interface_url).where(
@@ -1208,6 +1216,7 @@ class ExternalRuntimeRepository:
                     or sum(item.endpoint_key == endpoint_key for item in active)
                     >= self._settings.endpoint_query_concurrency
                 ):
+                    row.publish_after = publish_after
                     return None
                 row.endpoint_key = endpoint_key
             row.state = "leased"

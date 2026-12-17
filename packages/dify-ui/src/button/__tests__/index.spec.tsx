@@ -38,14 +38,16 @@ describe('Button', () => {
       await expect.element(screen.getByRole('button')).toHaveAttribute('type', 'submit')
     })
 
-    it('renders a non-native button via render prop', async () => {
+    it('renders a non-native button via render prop without leaking a type attribute', async () => {
       const screen = await render(
         <Button nativeButton={false} render={<div />}>
           Custom button
         </Button>,
       )
-      const button = screen.getByRole('button', { name: 'Custom button' }).element()
-      expect(button.tagName).toBe('DIV')
+      const button = screen.getByRole('button', { name: 'Custom button' })
+      expect(button.element().tagName).toBe('DIV')
+      await expect.element(button).toHaveAttribute('role', 'button')
+      await expect.element(button).not.toHaveAttribute('type')
     })
 
     it('styles native links via buttonVariants without changing anchor semantics', async () => {
@@ -154,6 +156,34 @@ describe('Button', () => {
         expect([style.backgroundColor, style.boxShadow]).toEqual(resting)
       }
     })
+
+    it('outlines a disabled destructive primary button with the disabled border token', async () => {
+      const previousTheme = document.documentElement.getAttribute('data-theme')
+      document.documentElement.setAttribute('data-theme', 'dark')
+      try {
+        const screen = await render(
+          <div>
+            <Button variant="primary" tone="destructive" disabled>
+              Delete
+            </Button>
+            <span
+              data-testid="token"
+              style={{
+                color: 'var(--color-components-button-destructive-primary-border-disabled)',
+              }}
+            />
+          </div>,
+        )
+        const borderColor = getComputedStyle(screen.getByTestId('token').element()).color
+
+        expect(getComputedStyle(screen.getByRole('button').element()).boxShadow).toContain(
+          `${borderColor} 0px 0px 0px 0.5px inset`,
+        )
+      } finally {
+        if (previousTheme === null) document.documentElement.removeAttribute('data-theme')
+        else document.documentElement.setAttribute('data-theme', previousTheme)
+      }
+    })
   })
 
   describe('events', () => {
@@ -201,10 +231,10 @@ describe('Button', () => {
             <Button variant="ghost" tone="destructive">
               Cancel
             </Button>
-            <Button variant="primary" size="small">
+            <Button variant="primary" size="sm">
               Small
             </Button>
-            <Button variant="primary" size="large">
+            <Button variant="primary" size="lg">
               Large
             </Button>
             <Button variant="primary" disabled>

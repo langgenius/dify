@@ -36,7 +36,7 @@ const ManageCustomModelCredentials = ({
         <Button
           {...triggerProps}
           variant="ghost"
-          size="small"
+          size="sm"
           className={cn('me-0.5 text-text-tertiary', open && 'bg-components-button-ghost-bg-hover')}
         >
           {t(($) => $['modelProvider.auth.manageCredentials'], { ns: 'modelProvider' })}

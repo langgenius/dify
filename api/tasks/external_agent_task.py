@@ -24,6 +24,7 @@ def execute_external_command(scope: dict, command_id: str) -> None:
 
 @shared_task(ignore_result=True, soft_time_limit=100, time_limit=110)
 def drain_external_commands() -> None:
+    """Publish due, durably claimed commands with expiry matching their publication lease."""
     services = external_agent_task_services()
     now = datetime.now(UTC)
     batch = dify_config.EXTERNAL_AGENTS_WORKER_BATCH
@@ -39,7 +40,7 @@ def drain_external_commands() -> None:
             "tasks.external_agent_task.execute_external_command",
             args=(asdict(scope), command_id),
             queue=dify_config.EXTERNAL_AGENTS_QUEUE,
-            expires=60,
+            expires=services.runtime.command_lease_seconds,
         )
 
 

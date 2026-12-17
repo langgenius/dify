@@ -142,12 +142,14 @@ class ExternalAgentServices:
         """Wake this capability's dedicated consumer without activating legacy cleanup.
 
         Commands are already durable before publication. Broker failure leaves
-        them available to the same queue's periodic sweep; it never authorizes a
+        them available to the control queue's periodic sweep; it never authorizes a
         second business Send or requires consuming unrelated retention work.
         """
         try:
             celery_app.send_task(
-                "tasks.external_agent_task.drain_external_commands", queue=dify_config.EXTERNAL_AGENTS_QUEUE
+                "tasks.external_agent_task.drain_external_commands",
+                queue=dify_config.external_agents_control_queue,
+                expires=30,
             )
         except Exception:
             # Durable Commands are the source of truth; beat recovers a missed wakeup.
@@ -227,6 +229,7 @@ def _build_runtime(
         max_background_queries=dify_config.EXTERNAL_AGENTS_BACKGROUND_MAX_QUERIES,
         workspace_query_concurrency=dify_config.EXTERNAL_AGENTS_WORKSPACE_QUERY_CONCURRENCY,
         endpoint_query_concurrency=dify_config.EXTERNAL_AGENTS_ENDPOINT_QUERY_CONCURRENCY,
+        query_defer_seconds=dify_config.EXTERNAL_AGENTS_QUERY_DEFER_SECONDS,
     )
     file_limits = FileLimits(
         max_files=min(dify_config.EXTERNAL_AGENTS_MAX_FILES, dify_config.UPLOAD_FILE_BATCH_LIMIT),
@@ -251,6 +254,7 @@ def _build_runtime(
         background_max_queries=limits.max_background_queries,
         workspace_query_concurrency=limits.workspace_query_concurrency,
         endpoint_query_concurrency=limits.endpoint_query_concurrency,
+        query_defer_seconds=limits.query_defer_seconds,
     )
     transport_settings = {
         "max_concurrent_io": dify_config.EXTERNAL_AGENTS_IO_CONCURRENCY,

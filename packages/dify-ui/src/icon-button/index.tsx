@@ -103,18 +103,9 @@ type IconButtonProps = Omit<BaseButton.Props, 'aria-label' | 'aria-labelledby' |
  *
  * Upstream: [Base UI Button](https://base-ui.com/react/components/button)
  */
-function IconButton({
-  className,
-  variant,
-  tone,
-  size,
-  type = 'button',
-  children,
-  ...props
-}: IconButtonProps) {
+function IconButton({ className, variant, tone, size, children, ...props }: IconButtonProps) {
   return (
     <BaseButton
-      type={type}
       className={(state) =>
         cn(iconButtonVariants({ variant, tone, size }), resolveClassName(className, state))
       }

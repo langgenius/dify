@@ -129,7 +129,7 @@ function PlatformContactPickerContent({
               )}
             </p>
             <Button
-              size="small"
+              size="sm"
               onClick={() => {
                 void candidates.refetch()
               }}
