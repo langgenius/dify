@@ -1,4 +1,5 @@
 import datetime
+from collections.abc import Callable
 from inspect import unwrap
 from types import SimpleNamespace
 from unittest.mock import MagicMock, create_autospec, patch
@@ -77,7 +78,7 @@ DOC = UUID(int=2)
 
 
 @pytest.fixture
-def documents(monkeypatch):
+def documents(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     documents = create_autospec(DatasetDocumentApplicationService, instance=True, spec_set=True)
     monkeypatch.setattr(
         controller, "application_services", lambda: SimpleNamespace(knowledge=SimpleNamespace(documents=documents))
@@ -104,7 +105,7 @@ def test_document_processing_only_registers_static_handlers() -> None:
         adapter.match(f"{base_path}/invalid", method="PATCH")
 
 
-def test_process_rule_authorizes_document_dataset_before_read(app, documents):
+def test_process_rule_authorizes_document_dataset_before_read(app: Flask, documents: MagicMock) -> None:
     with (
         app.test_request_context(f"/?document_id={DOC}"),
         patch.object(controller, "enforce_rbac_checks", side_effect=Forbidden) as enforce_checks,
@@ -123,10 +124,10 @@ def test_process_rule_authorizes_document_dataset_before_read(app, documents):
     documents.get_process_rule.assert_not_called()
 
 
-def test_default_process_rule_does_not_require_dataset_permission(app, documents):
+def test_default_process_rule_does_not_require_dataset_permission(app: Flask, documents: MagicMock) -> None:
     documents.get_process_rule.return_value = {
         "mode": "automatic",
-        "rules": {},
+        "rules": dict[str, object](),
         "limits": {"indexing_max_segmentation_tokens_length": 4000},
     }
     with app.test_request_context("/"), patch.object(controller, "enforce_rbac_checks") as enforce_checks:
@@ -255,7 +256,14 @@ def test_default_process_rule_does_not_require_dataset_permission(app, documents
         ),
     ],
 )
-def test_endpoints_pass_request_context_and_map_application_errors(app, documents, resource, verb, operation, kwargs):
+def test_endpoints_pass_request_context_and_map_application_errors(
+    app: Flask,
+    documents: MagicMock,
+    resource: type[object],
+    verb: Callable[..., object],
+    operation: Callable[[MagicMock], MagicMock],
+    kwargs: dict[str, object],
+) -> None:
     operation(documents).side_effect = DocumentNotFoundError("Document not found.")
     with app.test_request_context(
         "/?document_id=" + str(DOC), json={"indexing_technique": "economy", "document_ids": [str(DOC)]}
@@ -272,8 +280,16 @@ def test_endpoints_pass_request_context_and_map_application_errors(app, document
 
 
 @pytest.mark.parametrize(("fetch", "expected"), [("true", True), ("YES", True), ("false", False), ("invalid", False)])
-def test_list_preserves_filters_pagination_and_fetch_parsing(app, documents, fetch, expected):
-    documents.list_documents.return_value = {"data": [], "has_more": False, "page": 2, "limit": 3, "total": 3}
+def test_list_preserves_filters_pagination_and_fetch_parsing(
+    app: Flask, documents: MagicMock, fetch: str, expected: bool
+) -> None:
+    documents.list_documents.return_value = {
+        "data": list[object](),
+        "has_more": False,
+        "page": 2,
+        "limit": 3,
+        "total": 3,
+    }
     with app.test_request_context(f"/?page=2&limit=3&keyword=needle&status=available&sort=hit_count&fetch={fetch}"):
         response = unwrap(DatasetDocumentListApi.get)(DatasetDocumentListApi(), CONTEXT, DS)
     documents.list_documents.assert_called_once_with(
@@ -283,20 +299,20 @@ def test_list_preserves_filters_pagination_and_fetch_parsing(app, documents, fet
             page=2, limit=3, search="needle", status="available", sort="hit_count", fetch=expected
         ),
     )
-    assert response == {"data": [], "has_more": False, "page": 2, "limit": 3, "total": 3}
+    assert response == {"data": list[object](), "has_more": False, "page": 2, "limit": 3, "total": 3}
 
 
 @pytest.mark.parametrize("metadata", ["only", "without", "all"])
-def test_document_detail_metadata_projection_and_raw_source(app, documents, metadata):
+def test_document_detail_metadata_projection_and_raw_source(app: Flask, documents: MagicMock, metadata: str) -> None:
     documents.get_document.return_value = {
         "id": str(DOC),
         "doc_type": "others",
-        "doc_metadata": [],
+        "doc_metadata": list[object](),
         "name": "Name",
         "enabled": True,
         "error": "provider unavailable",
         "data_source_info": {"file_path": "/path/to/local/file"},
-        "data_source_detail_dict": {},
+        "data_source_detail_dict": dict[str, object](),
     }
     with app.test_request_context(f"/?metadata={metadata}"):
         response, status = unwrap(DocumentApi.get)(DocumentApi(), CONTEXT, DS, DOC)
@@ -305,7 +321,7 @@ def test_document_detail_metadata_projection_and_raw_source(app, documents, meta
         CONTEXT, dataset_id=str(DS), document_id=str(DOC), metadata_only=metadata == "only"
     )
     if metadata == "only":
-        assert response == {"id": str(DOC), "doc_type": "others", "doc_metadata": []}
+        assert response == {"id": str(DOC), "doc_type": "others", "doc_metadata": list[object]()}
     else:
         assert response["data_source_info"] == {"file_path": "/path/to/local/file"}
         assert response["enabled"] is True
@@ -313,7 +329,7 @@ def test_document_detail_metadata_projection_and_raw_source(app, documents, meta
         assert ("doc_metadata" in response) is (metadata == "all")
 
 
-def test_invalid_metadata_fails_before_application_call(app, documents):
+def test_invalid_metadata_fails_before_application_call(app: Flask, documents: MagicMock) -> None:
     with app.test_request_context("/?metadata=invalid"), pytest.raises(InvalidMetadataError):
         unwrap(DocumentApi.get)(DocumentApi(), CONTEXT, DS, DOC)
     documents.get_document.assert_not_called()
@@ -330,7 +346,9 @@ def test_invalid_metadata_fails_before_application_call(app, documents):
     ],
 )
 @pytest.mark.usefixtures("documents")
-def test_no_content_mutations_return_empty_204(app, resource, verb, kwargs):
+def test_no_content_mutations_return_empty_204(
+    app: Flask, resource: type[object], verb: Callable[..., object], kwargs: dict[str, object]
+) -> None:
     with app.test_request_context("/?document_id=" + str(DOC)):
         result = unwrap(verb)(resource(), request_context=CONTEXT, dataset_id=DS, **kwargs)
     assert result == ("", 204)
@@ -354,7 +372,14 @@ def test_no_content_mutations_return_empty_204(app, resource, verb, kwargs):
         ),
     ],
 )
-def test_success_mutations_return_success_response(app, documents, resource, verb, operation, kwargs):
+def test_success_mutations_return_success_response(
+    app: Flask,
+    documents: MagicMock,
+    resource: type[object],
+    verb: Callable[..., object],
+    operation: Callable[[MagicMock], MagicMock],
+    kwargs: dict[str, object],
+) -> None:
     with app.test_request_context("/?document_id=" + str(DOC)):
         result = unwrap(verb)(resource(), request_context=CONTEXT, dataset_id=DS, **kwargs)
     assert result == ({"result": "success"}, 200)
@@ -362,7 +387,9 @@ def test_success_mutations_return_success_response(app, documents, resource, ver
 
 
 @pytest.mark.parametrize("resource", [DatasetInitApi, DatasetDocumentListApi])
-def test_creation_serializes_materialized_dataset_and_documents(app, documents, resource):
+def test_creation_serializes_materialized_dataset_and_documents(
+    app: Flask, documents: MagicMock, resource: type[object]
+) -> None:
     operation = documents.initialize_dataset if resource is DatasetInitApi else documents.create_documents
     operation.return_value = {
         "dataset": {"id": str(DS), "name": "Dataset", "created_at": datetime.datetime(2024, 1, 1, tzinfo=datetime.UTC)},
@@ -370,15 +397,15 @@ def test_creation_serializes_materialized_dataset_and_documents(app, documents, 
             {
                 "id": str(DOC),
                 "name": "Document",
-                "data_source_detail_dict": {},
-                "data_source_info_dict": {},
-                "doc_metadata_details": [],
+                "data_source_detail_dict": dict[str, object](),
+                "data_source_info_dict": dict[str, object](),
+                "doc_metadata_details": list[object](),
             }
         ],
         "batch": "batch-1",
     }
     with app.test_request_context("/", json={"indexing_technique": "economy"}):
-        response = unwrap(resource.post)(
+        response = unwrap(resource.post)(  # pyrefly: ignore[missing-attribute]
             resource(), request_context=CONTEXT, **({} if resource is DatasetInitApi else {"dataset_id": DS})
         )
     assert response["dataset"]["created_at"] == 1704067200
@@ -388,7 +415,9 @@ def test_creation_serializes_materialized_dataset_and_documents(app, documents, 
 
 
 @pytest.mark.parametrize("resource", [DocumentIndexingStatusApi, DocumentBatchIndexingStatusApi])
-def test_indexing_status_keeps_timestamps_counts_and_error_fields(app, documents, resource):
+def test_indexing_status_keeps_timestamps_counts_and_error_fields(
+    app: Flask, documents: MagicMock, resource: type[object]
+) -> None:
     value = {
         "id": str(DOC),
         "indexing_status": "paused",
@@ -413,7 +442,7 @@ def test_indexing_status_keeps_timestamps_counts_and_error_fields(app, documents
     operation = documents.get_batch_indexing_status if batch else documents.get_indexing_status
     operation.return_value = {"data": [value]} if batch else value
     with app.test_request_context("/"):
-        response = unwrap(resource.get)(
+        response = unwrap(resource.get)(  # pyrefly: ignore[missing-attribute]
             resource(),
             request_context=CONTEXT,
             dataset_id=DS,
@@ -448,19 +477,21 @@ def test_indexing_status_keeps_timestamps_counts_and_error_fields(app, documents
         (controller._raise_document_archive_error, DatasetNotFoundError(), NotFound),
     ],
 )
-def test_document_errors_are_mapped_at_transport_boundary(translate, error, http_error):
+def test_document_errors_are_mapped_at_transport_boundary(
+    translate: Callable[[Exception], object], error: Exception, http_error: type[Exception]
+) -> None:
     with pytest.raises(http_error):
         translate(error)
 
 
-def test_scope_translator_does_not_map_other_operations_errors():
+def test_scope_translator_does_not_map_other_operations_errors() -> None:
     error = DocumentInvalidActionError("invalid")
     with pytest.raises(DocumentInvalidActionError) as raised:
         controller._raise_document_error(error)
     assert raised.value is error
 
 
-def test_unexpected_error_is_not_hidden():
+def test_unexpected_error_is_not_hidden() -> None:
     error = RuntimeError("unexpected")
     with pytest.raises(RuntimeError) as raised:
         controller._raise_document_error(error)
@@ -549,7 +580,7 @@ class TestIndexingEstimateExceptionMapping:
         DocumentSummaryStatusApi.get,
     ],
 )
-def test_document_read_routes_require_dataset_readonly_permission(method) -> None:
+def test_document_read_routes_require_dataset_readonly_permission(method: Callable[..., object]) -> None:
     [check] = rbac_checks(method)
 
     assert check.scene is RBACPermission.DATASET_READONLY
@@ -560,7 +591,7 @@ def test_document_read_routes_require_dataset_readonly_permission(method) -> Non
     "method",
     [DocumentIndexingEstimateApi.get, DocumentBatchIndexingEstimateApi.get],
 )
-def test_document_indexing_estimates_require_dataset_use_permission(method) -> None:
+def test_document_indexing_estimates_require_dataset_use_permission(method: Callable[..., object]) -> None:
     [check] = rbac_checks(method)
 
     assert check.scene is RBACPermission.DATASET_USE
@@ -576,7 +607,9 @@ def test_document_indexing_estimates_require_dataset_use_permission(method) -> N
         (DocumentBatchDownloadZipApi.post, RBACPermission.DATASET_DOCUMENT_DOWNLOAD),
     ],
 )
-def test_document_mutation_routes_require_operation_specific_permissions(method, expected_scene) -> None:
+def test_document_mutation_routes_require_operation_specific_permissions(
+    method: Callable[..., object], expected_scene: RBACPermission
+) -> None:
     [check] = rbac_checks(method)
 
     assert check.scene is expected_scene
