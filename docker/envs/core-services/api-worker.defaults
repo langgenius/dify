@@ -578,7 +578,7 @@ OPENDAL_FS_ROOT=${OPENDAL_FS_ROOT-storage}
 # Set VECTOR_STORE and COMPOSE_PROFILES in docker/.env to select a bundled provider.
 # Compose loads that provider's ../vectorstores/<VECTOR_STORE>.defaults automatically.
 # Provider .env overrides reach API, workers and Beat; api-worker.env overrides remain supported.
-# KnowledgeFS uses the API vector bridge, not its own vector provider connection.
+# For KnowledgeFS direct clients, put endpoint and credentials in the provider .env or docker/.env.
 VECTOR_STORE=${VECTOR_STORE-weaviate}
 # Prefix used to create collection names in the vector database.
 # VECTOR_INDEX_NAME_PREFIX=Vector_index

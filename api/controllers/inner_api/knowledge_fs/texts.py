@@ -6,13 +6,13 @@ from uuid import uuid4
 
 from flask import Response, after_this_request, request
 from flask_restx import Resource
-from pydantic import ValidationError
+from pydantic import Field, FiniteFloat, ValidationError
+from pydantic.json_schema import SkipJsonSchema
 from werkzeug.exceptions import BadRequest, ServiceUnavailable
 
 from configs import dify_config
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.inner_api import inner_api_ns
-from controllers.inner_api.knowledge_fs.vectors import VectorMatchResponse
 from controllers.inner_api.wraps import knowledge_fs_inner_api_only
 from fields.base import ResponseModel
 from libs.helper import dump_response
@@ -28,9 +28,17 @@ from services.knowledge_fs.text_store_diagnostics import text_backend_diagnostic
 from services.tidb_binding_service import TidbBindingPendingError
 
 
+class TextMatchResponse(ResponseModel):
+    id: str
+    score: FiniteFloat | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None
+    )
+
+
 class TextResponse(ResponseModel):
     points: list[TextPoint]
-    matches: list[VectorMatchResponse]
+    matches: list[TextMatchResponse]
+    match_batches: list[list[TextMatchResponse]] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 register_schema_models(inner_api_ns, TextPayload)
@@ -77,7 +85,7 @@ class KnowledgeFSTextApi(Resource):
                             **({"deadline": deadline} if deadline else {}),
                         ) as client,
                     ):
-                        result = execute_text_request(client, payload)
+                        result = execute_text_request(client, payload, deadline)
             except (TidbBindingPendingError, TextIndexPendingError) as error:
                 diagnostics.log_failure(error, outcome="pending")
                 raise ServiceUnavailable("KnowledgeFS full-text index is being initialized", retry_after=5) from None

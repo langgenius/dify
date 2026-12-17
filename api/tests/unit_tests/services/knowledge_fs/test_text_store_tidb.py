@@ -370,7 +370,7 @@ def test_search_connection_and_each_sql_share_the_remaining_deadline(tenant_bind
     from services.knowledge_fs.text_search_deadline import TextSearchDeadline
 
     with (
-        patch("services.knowledge_fs.text_search_deadline.time.monotonic", return_value=100) as clock,
+        patch("services.knowledge_fs.search_deadline.time.monotonic", return_value=100) as clock,
         patch("services.tidb_binding_service.resolve_tidb_auth_binding", return_value=tenant_binding),
         patch("services.knowledge_fs.text_store_tidb._sql_endpoint", return_value=("tenant.test", 4000)),
         patch("pymysql.connect") as connect,
@@ -440,3 +440,31 @@ def test_search_deadline_closes_real_pymysql_socket_when_server_never_replies(
     finally:
         server_socket.close()
         client_socket.close()
+
+
+def test_raw_tidb_native_query_binds_original_text_and_ids_without_like(
+    store: TidbTextStore, cursor: _FakeCursor
+) -> None:
+    from tests.unit_tests.services.knowledge_fs.test_text_store import B, raw_request
+
+    cursor.fetchall_value = [(A, 1.25)]
+    query = "如何申请退款？ Refund_100%"
+    assert execute_text_request(store, raw_request("search", ids=[A, B], query=query, limit=64))["matches"] == [
+        {"id": A, "score": 1.25}
+    ]
+    sql, params = cursor.executed[-1]
+    assert "id IN (%s,%s)" in sql
+    assert "LIKE" not in sql
+    assert "fts_match_word(%s,text)" in sql
+    assert "READ_FROM_STORAGE(TIFLASH[" in sql
+    assert params == (query, query, A, B, 64)
+
+
+def test_legacy_tidb_repeated_long_query_binds_each_distinct_like_once(
+    store: TidbTextStore, cursor: _FakeCursor
+) -> None:
+    query = " ".join("退款" * 8000)
+    execute_text_request(store, request("search", ids=[A], query=query))
+    sql, params = cursor.executed[-1]
+    assert sql.count("LIKE %s") == 2
+    assert params == (query, query, A, "% 款 %", "% 退 %", 10)
