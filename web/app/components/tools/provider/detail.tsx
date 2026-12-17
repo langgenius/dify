@@ -25,6 +25,7 @@ import {
   DrawerContent,
   DrawerPopup,
   DrawerPortal,
+  DrawerTitle,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -40,7 +41,6 @@ import { modelProviderDetailsQueryOptions } from '@/app/components/header/accoun
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import Description from '@/app/components/plugins/card/base/description'
 import OrgInfo from '@/app/components/plugins/card/base/org-info'
-import Title from '@/app/components/plugins/card/base/title'
 import EditCustomToolModal from '@/app/components/tools/edit-custom-collection-modal'
 import { useCanManageTools } from '@/app/components/tools/hooks/use-tool-permissions'
 import {
@@ -355,7 +355,12 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
                     />
                     <div className="ms-3 w-0 grow">
                       <div className="flex h-5 items-center">
-                        <Title title={collection.label[language]!} />
+                        <DrawerTitle
+                          className="truncate system-md-semibold text-text-secondary"
+                          title={collection.label[language]}
+                        >
+                          {collection.label[language]}
+                        </DrawerTitle>
                       </div>
                       <div className="mt-0.5 mb-1 flex h-4 items-center justify-between">
                         {collection.type === CollectionType.workflow ||
