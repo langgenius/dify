@@ -59,6 +59,14 @@ class PackageStorageReader(Protocol):
     def load_stream(self, filename: str) -> Generator[bytes]: ...
 
 
+def package_file_extension(filename: str) -> str:
+    """The extension a packaged file's member path gets: the name's own when it is short and plain, else ``.bin``."""
+    extension = os.path.splitext(filename)[1].lower()
+    if not extension or not re.fullmatch(r"\.[a-z0-9]{1,16}", extension):
+        return ".bin"
+    return extension
+
+
 @dataclass(frozen=True)
 class _SkillSource:
     path: str
@@ -356,7 +364,7 @@ class AgentPackageResourceExporter:
             if file_ref.is_missing:
                 continue
             resource_id = f"f_{file_offset + len(file_sources) + 1:06d}"
-            extension = self._safe_extension(file_ref.name)
+            extension = package_file_extension(file_ref.name)
             path = f"{resource_id}{extension}"
             files = metadata.tool_files if file_ref.file_kind == "tool_file" else metadata.upload_files
             stored_file = files.get(file_ref.file_id)
@@ -401,13 +409,6 @@ class AgentPackageResourceExporter:
         except Exception as exc:
             raise RosterAgentPackageExportFailedError(f"Unable to read package resource {path!r}") from exc
         return size, digest.hexdigest()
-
-    @staticmethod
-    def _safe_extension(filename: str) -> str:
-        extension = os.path.splitext(filename)[1].lower()
-        if not extension or not re.fullmatch(r"\.[a-z0-9]{1,16}", extension):
-            return ".bin"
-        return extension
 
 
 class PackageStorageWriter(Protocol):

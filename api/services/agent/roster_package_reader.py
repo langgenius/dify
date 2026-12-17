@@ -348,8 +348,7 @@ class RosterAgentPackageReader:
         if resource is not None and digest != resource.sha256:
             raise InvalidRosterAgentPackageError(f"Roster Agent package {path} failed integrity checks")
         try:
-            # The custom SafeLoader also rejects duplicate keys and aliases.
-            return yaml.load(payload, Loader=_PackageYamlLoader), size  # noqa: S506
+            return load_package_yaml(payload), size
         except (UnicodeDecodeError, yaml.YAMLError, ValueError, RecursionError) as exc:
             raise InvalidRosterAgentPackageError(
                 f"Roster Agent package {path.removesuffix('.yaml')} is invalid"
@@ -378,4 +377,10 @@ class _PackageYamlLoader(yaml.SafeLoader):
         return result
 
 
-__all__ = ["RosterAgentPackageReader"]
+def load_package_yaml(content: bytes | str) -> Any:
+    """Parse an untrusted package document. Raises yaml.YAMLError, or ValueError for a duplicate key, an alias
+    or a non-string key, which a plain safe load would accept or silently collapse."""
+    return yaml.load(content, Loader=_PackageYamlLoader)  # noqa: S506
+
+
+__all__ = ["RosterAgentPackageReader", "load_package_yaml"]
