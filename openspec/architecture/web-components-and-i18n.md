@@ -242,6 +242,8 @@ terminology.
 - `7ae3af472c7` fix(i18n/zh-Hant): use Taiwan terminology and fix Simplified strings (#44175);
   `32b610710b9` fix(i18n): repair broken tr-TR date formats and glued fragments (#41484).
 - `712f601dff3` fix(api): add zh-Hans account deletion success template (#43504).
+- `96f7e3fee55` introduced “Published apps” in navigation (#47264). The Studio card menu kept
+  “Open Sidebar Web App” (#48702) even though every locale had a translation for the action.
 
 **Test case.** `pnpm -C web i18n:check` (`web/scripts/generate-i18n-types.ts --check` and
 `web/scripts/check-i18n.js`); CI "Check generated i18n types"; lint rules
