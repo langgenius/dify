@@ -4,7 +4,6 @@ import queue
 import threading
 import time
 from collections.abc import Callable, Iterator
-from typing import cast
 from unittest.mock import patch
 
 import httpx
@@ -605,7 +604,8 @@ class TestWaitForEndpoint:
         status_queue: StatusQueue = queue.Queue()
 
         # Put an object that is neither _StatusReady nor _StatusError
-        status_queue.put(cast("object", "unexpected_value"))  # pyrefly: ignore[bad-argument-type] - rejected before use.
+        unexpected_status: object = "unexpected_value"
+        status_queue.put(unexpected_status)  # pyrefly: ignore[bad-argument-type] - rejected before use.
 
         with pytest.raises(ValueError, match="failed to get endpoint URL"):
             transport._wait_for_endpoint(status_queue)
