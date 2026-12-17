@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import re
 import tempfile
 import zipfile
@@ -155,6 +156,18 @@ class PreparedAppPackage(PreparedPackageArchive):
 
 
 @dataclass(frozen=True)
+class PackageValidation:
+    """What validating an App package without importing it found.
+
+    ``error`` is absent when the package and its Agents pass every check an import makes before writing.
+    ``invalid_skills`` maps a skill resource id to the reason the import would refuse that skill.
+    """
+
+    error: str | None
+    invalid_skills: Mapping[str, str]
+
+
+@dataclass(frozen=True)
 class _WorkflowToolExport:
     definition: dict[str, Any]
     package: RosterAgentPackageExport
@@ -166,6 +179,23 @@ class AppPackageService(RosterAgentPackageReader):
     def read_package(self, source: BinaryIO, *, accept_roster_references: bool = False) -> PreparedAppPackage | None:
         """Validate an App archive, or rewind a Roster package for its importer."""
         return self._read_package(source, bundled=False, accept_roster_references=accept_roster_references)
+
+    def validate_package(self, package: bytes) -> PackageValidation:
+        """Run the reader's checks and each Agent's pre-write import checks on an App package; writes nothing.
+
+        Roster links are accepted. Never raises for an invalid package; the result carries the reason.
+        """
+        try:
+            prepared = self.read_package(io.BytesIO(package), accept_roster_references=True)
+            if prepared is None:
+                return PackageValidation(error="The folder is not an App folder", invalid_skills={})
+            with prepared:
+                importer = _package_resource_importer()
+                for ref, resources in prepared.agent_resources.items():
+                    importer.validate(resources=resources, agent_package=prepared.agents[ref])
+                return PackageValidation(error=None, invalid_skills=dict(prepared.invalid_skills))
+        except (InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError) as error:
+            return PackageValidation(error=str(error.description), invalid_skills={})
 
     def read_workflow_tool(self, package: PreparedPackageArchive, tool: PackagedWorkflowTool) -> PreparedAppPackage:
         """Validate the nested archive of a workflow called through a packaged Workflow Tool."""
