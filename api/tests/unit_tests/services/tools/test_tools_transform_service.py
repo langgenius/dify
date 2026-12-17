@@ -8,6 +8,7 @@ from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
 from core.mcp.types import Tool as MCPTool
+from core.plugin.plugin_service import PluginService
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
@@ -855,14 +856,6 @@ class TestToolsTransformServiceCases:
             assert ToolTransformService.get_tool_provider_icon_url("unknown", "x", "i") == ""
 
     class TestRepackProvider:
-        def test_repacks_dict_provider_icon(self) -> None:
-            provider = {"type": "builtin", "name": "google", "icon": "old"}
-            with patch.object(ToolTransformService, "get_tool_provider_icon_url", return_value="/new-url") as mock_fn:
-                ToolTransformService.repack_provider("t1", provider)
-
-            assert provider["icon"] == "/new-url"
-            mock_fn.assert_called_once_with(provider_type="builtin", provider_name="google", icon="old")
-
         def test_repacks_tool_provider_api_entity_without_plugin(self) -> None:
             entity = ToolProviderApiEntity(
                 id="slack",
@@ -881,6 +874,49 @@ class TestToolsTransformServiceCases:
 
             assert entity.icon == "/url"
             assert entity.icon_dark == "/url"
+
+        def test_repacks_plugin_provider_icon_through_explicit_callback(self) -> None:
+            entity = ToolProviderApiEntity(
+                id="plugin",
+                author="test_author",
+                name="plugin",
+                description=I18nObject(en_US="Plugin"),
+                label=I18nObject(en_US="Plugin"),
+                type=ToolProviderType.BUILT_IN,
+                plugin_id="org/plugin",
+                icon="icon.svg",
+                icon_dark="dark.svg",
+            )
+            calls: list[tuple[str, str]] = []
+
+            def get_plugin_icon_url(tenant_id: str, filename: str) -> str:
+                calls.append((tenant_id, filename))
+                return f"/icons/{tenant_id}/{filename}"
+
+            ToolTransformService.repack_provider("t1", entity, get_plugin_icon_url=get_plugin_icon_url)
+
+            assert calls == [("t1", "icon.svg"), ("t1", "dark.svg")]
+            assert entity.icon == "/icons/t1/icon.svg"
+            assert entity.icon_dark == "/icons/t1/dark.svg"
+
+        def test_default_icon_callback_resolves_plugin_service_per_call(self) -> None:
+            entity = ToolProviderApiEntity(
+                id="plugin",
+                author="test_author",
+                name="plugin",
+                description=I18nObject(en_US="Plugin"),
+                label=I18nObject(en_US="Plugin"),
+                type=ToolProviderType.BUILT_IN,
+                plugin_id="org/plugin",
+                icon="icon.svg",
+                icon_dark="",
+            )
+
+            with patch.object(PluginService, "get_plugin_icon_url", return_value="/late") as resolver:
+                ToolTransformService.repack_provider("t1", entity)
+
+            resolver.assert_called_once_with("t1", "icon.svg")
+            assert entity.icon == "/late"
 
     class TestConvertMcpSchemaToParameter:
         def test_simple_object_schema(self) -> None:
