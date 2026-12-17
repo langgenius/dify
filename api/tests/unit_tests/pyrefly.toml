@@ -22,7 +22,6 @@ project-excludes = [
   "controllers/mcp/test_mcp.py",
   "controllers/service_api/app/test_completion.py",
   "controllers/service_api/dataset/test_segment.py",
-  "controllers/service_api/dataset/test_document.py",
   "controllers/service_api/test_wraps.py",
   "controllers/service_api/test___init__.py",
   "core/agent/test_cot_agent_runner.py",
@@ -88,7 +87,6 @@ project-excludes = [
   "services/test_snippet_generate_service.py",
   "services/test_snippet_service.py",
   "services/test_workflow_service.py",
-  "tasks/app_generate/test_workflow_execute_task.py",
 ]
 
 [errors]

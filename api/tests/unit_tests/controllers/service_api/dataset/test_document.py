@@ -606,13 +606,13 @@ class TestDocumentControllerDelegation:
 
 class TestDocumentAdmissionPolicies:
     def test_create_by_text_declares_rate_and_billing_checks(self) -> None:
-        policy = DocumentAddByTextApi.post.__dataset_admission_policy__
+        policy = DocumentAddByTextApi.post.__dataset_admission_policy__  # pyrefly: ignore[missing-attribute]
 
         assert policy.rate_limit is True
         assert policy.billing_resources == ("vector_space", "documents")
 
     def test_delete_declares_rate_limit(self) -> None:
-        policy = DocumentApi.delete.__dataset_admission_policy__
+        policy = DocumentApi.delete.__dataset_admission_policy__  # pyrefly: ignore[missing-attribute]
 
         assert policy.rate_limit is True
         assert policy.billing_resources == ()
@@ -620,16 +620,22 @@ class TestDocumentAdmissionPolicies:
 
 class TestDocumentRouteDeprecation:
     def test_create_by_text_legacy_alias_is_deprecated(self) -> None:
-        assert DeprecatedDocumentAddByTextApi.post.__apidoc__["deprecated"] is True
-        assert DocumentAddByTextApi.post.__apidoc__.get("deprecated") is not True
+        deprecated_doc = DeprecatedDocumentAddByTextApi.post.__apidoc__  # pyrefly: ignore[missing-attribute]
+        current_doc = DocumentAddByTextApi.post.__apidoc__  # pyrefly: ignore[missing-attribute]
+        assert deprecated_doc["deprecated"] is True
+        assert current_doc.get("deprecated") is not True
 
     def test_update_by_text_legacy_alias_is_deprecated(self) -> None:
-        assert DeprecatedDocumentUpdateByTextApi.post.__apidoc__["deprecated"] is True
-        assert DocumentUpdateByTextApi.post.__apidoc__.get("deprecated") is not True
+        deprecated_doc = DeprecatedDocumentUpdateByTextApi.post.__apidoc__  # pyrefly: ignore[missing-attribute]
+        current_doc = DocumentUpdateByTextApi.post.__apidoc__  # pyrefly: ignore[missing-attribute]
+        assert deprecated_doc["deprecated"] is True
+        assert current_doc.get("deprecated") is not True
 
     def test_update_by_file_legacy_aliases_are_deprecated(self) -> None:
-        assert DeprecatedDocumentUpdateByFileApi.post.__apidoc__["deprecated"] is True
-        assert DocumentApi.patch.__apidoc__.get("deprecated") is not True
+        deprecated_doc = DeprecatedDocumentUpdateByFileApi.post.__apidoc__  # pyrefly: ignore[missing-attribute]
+        current_doc = DocumentApi.patch.__apidoc__  # pyrefly: ignore[missing-attribute]
+        assert deprecated_doc["deprecated"] is True
+        assert current_doc.get("deprecated") is not True
 
 
 @pytest.mark.parametrize("legacy_alias", [False, True])
@@ -693,7 +699,8 @@ def test_download_stream_retains_archive_until_response_closes(
         assert response.mimetype == "application/zip"
         assert "selection.zip" in response.headers["Content-Disposition"]
         assert archive.exists()
-        assert b"".join(response.response) == b"PK\x03\x04payload"
+        chunks = [chunk if isinstance(chunk, bytes) else chunk.encode() for chunk in response.response]
+        assert b"".join(chunks) == b"PK\x03\x04payload"
         response.close()
         assert not archive.exists()
     assert documents.calls == [
@@ -705,7 +712,8 @@ def test_batch_status_preserves_empty_results_and_maps_a_missing_dataset(
     app: Flask, request_context: RequestContext, documents: RecordingDocuments
 ) -> None:
     dataset_id = uuid4()
-    documents.responses["get_batch_indexing_status"] = {"data": []}
+    empty_batch: list[object] = []
+    documents.responses["get_batch_indexing_status"] = {"data": empty_batch}
     with app.test_request_context():
         assert DocumentIndexingStatusApi().get(request_context, dataset_id, "batch") == {"data": []}
         documents.errors["get_batch_indexing_status"] = DatasetNotFoundError()

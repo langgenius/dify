@@ -915,8 +915,8 @@ def test_non_pipe_publish_failure_propagates_after_fallback(
         redis_errors.AuthenticationError("authentication failed"),
         redis_errors.AuthorizationError("unauthorized"),
         redis_errors.BusyLoadingError("loading"),
-        redis_errors.MaxConnectionsError("pool exhausted"),
-        redis_errors.MaxClientsReachedError("server full"),
+        redis_errors.MaxConnectionsError("pool exhausted"),  # pyrefly: ignore[missing-attribute]
+        redis_errors.MaxClientsReachedError("server full"),  # pyrefly: ignore[missing-attribute]
         ConnectionRefusedError(errno.ECONNREFUSED, "refused"),
     ],
     ids=lambda failure: type(failure).__name__,
@@ -939,7 +939,7 @@ def test_redis_reconnect_failure_propagates_after_old_socket_breaks(
     with socket.socket() as old_socket:
         monkeypatch.setattr(connection, "_sock", old_socket)
         with pytest.raises(redis_errors.ConnectionError) as reconnect_error:
-            ConnectionPool().ensure_connection(connection)
+            ConnectionPool().ensure_connection(connection)  # pyrefly: ignore[missing-attribute]
 
     assert failure.__context__ is pipe
     if isinstance(failure, ConnectionRefusedError):
@@ -1163,7 +1163,12 @@ def test_publish_streaming_response_publishes_failed_terminal_without_duplicate_
                 "event": "workflow_started",
                 "task_id": "task-id",
                 "workflow_run_id": "workflow-run-id",
-                "data": {"id": "workflow-run-id", "workflow_id": "workflow-id", "inputs": {}, "created_at": 1},
+                "data": {
+                    "id": "workflow-run-id",
+                    "workflow_id": "workflow-id",
+                    "inputs": dict[str, object](),
+                    "created_at": 1,
+                },
             },
             {"event": "node_started", "task_id": "task-id"},
         ]
@@ -1253,7 +1258,12 @@ def test_publish_streaming_response_publishes_failed_terminal_on_exhaustion_with
                 "event": "workflow_started",
                 "task_id": "task-id",
                 "workflow_run_id": "workflow-run-id",
-                "data": {"id": "workflow-run-id", "workflow_id": "workflow-id", "inputs": {}, "created_at": 1},
+                "data": {
+                    "id": "workflow-run-id",
+                    "workflow_id": "workflow-id",
+                    "inputs": dict[str, object](),
+                    "created_at": 1,
+                },
             }
         ]
     )
@@ -1317,7 +1327,12 @@ def test_publish_streaming_response_does_not_publish_synthetic_failure_after_ter
                 "event": "workflow_started",
                 "task_id": "task-id",
                 "workflow_run_id": "workflow-run-id",
-                "data": {"id": "workflow-run-id", "workflow_id": "workflow-id", "inputs": {}, "created_at": 1},
+                "data": {
+                    "id": "workflow-run-id",
+                    "workflow_id": "workflow-id",
+                    "inputs": dict[str, object](),
+                    "created_at": 1,
+                },
             },
             {
                 "event": "workflow_finished",
@@ -1327,16 +1342,16 @@ def test_publish_streaming_response_does_not_publish_synthetic_failure_after_ter
                     "id": "workflow-run-id",
                     "workflow_id": "workflow-id",
                     "status": WorkflowExecutionStatus.SUCCEEDED,
-                    "outputs": {},
+                    "outputs": dict[str, object](),
                     "error": None,
                     "elapsed_time": 0.1,
                     "total_tokens": 1,
                     "total_steps": 1,
-                    "created_by": {},
+                    "created_by": dict[str, object](),
                     "created_at": 1,
                     "finished_at": 2,
                     "exceptions_count": 0,
-                    "files": [],
+                    "files": list[object](),
                 },
             },
         ]
@@ -1392,7 +1407,7 @@ def test_publish_streaming_response_preserves_failure_for_incomplete_or_failed_c
     response_publisher: _ResponsePublisher,
     events: list[Mapping[str, object]],
     app_mode: AppMode,
-):
+) -> None:
     def response_stream() -> Generator[Mapping[str, object]]:
         yield from events
 
@@ -1420,7 +1435,7 @@ def test_publish_streaming_response_preserves_failure_for_incomplete_or_failed_c
 
 def test_publish_streaming_response_does_not_complete_chat_after_event_encoding_failure(
     response_publisher: _ResponsePublisher,
-):
+) -> None:
     unencodable_event: dict[str, object] = {"event": "workflow_started"}
     unencodable_event["data"] = unencodable_event
 
@@ -1444,7 +1459,7 @@ def test_publish_streaming_response_does_not_complete_chat_after_event_encoding_
 
 def test_publish_streaming_response_preserves_failure_when_iteration_raises_after_message_end(
     response_publisher: _ResponsePublisher,
-):
+) -> None:
     def response_stream() -> Generator[Mapping[str, object]]:
         yield {"event": "message_end"}
         raise RuntimeError("stream exploded")
