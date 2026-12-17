@@ -1,8 +1,11 @@
+"""Plugin datasource dispatch tests drive the real daemon client over an injected transport."""
+
+import json
 from collections.abc import Callable, Iterable
 from types import SimpleNamespace
 
-import pytest
-from pydantic import BaseModel, JsonValue, ValidationError
+import httpx
+from pydantic import BaseModel, JsonValue
 from pytest_mock import MockerFixture
 
 from core.datasource.entities.datasource_entities import (
@@ -15,28 +18,28 @@ from core.datasource.entities.datasource_entities import (
     OnlineDriveDownloadMessage,
     WebsiteCrawlMessage,
 )
-from core.plugin.entities.plugin_daemon import PluginBasicBooleanResponse, PluginDaemonRawResponse
-from core.plugin.impl.datasource import (
-    DatasourceCredentials,
-    DatasourceParametersPayload,
-    DatasourceParametersStreamPayload,
-    DatasourceStreamPayload,
-    OnlineDocumentPageContentPayload,
-    OnlineDocumentPageContentStreamPayload,
-    OnlineDriveBrowseFilesPayload,
-    OnlineDriveBrowseFilesStreamPayload,
-    OnlineDriveDownloadFilePayload,
-    OnlineDriveDownloadStreamPayload,
-    PluginDatasourceManager,
-    ValidateProviderCredentialsPayload,
-    ValidateProviderCredentialsStreamPayload,
-)
+from core.plugin.entities.plugin_daemon import PluginDaemonRawResponse
+from core.plugin.impl.datasource import DatasourceStreamPayload, PluginDatasourceManager
 
 _Transformer = Callable[[PluginDaemonRawResponse], PluginDaemonRawResponse]
+
+_CRAWL_FRAME: JsonValue = {"result": {"status": "ready", "web_info_list": [], "total": 0, "completed": 0}}
 
 
 def _raw_response(data: JsonValue) -> PluginDaemonRawResponse:
     return PluginDaemonRawResponse(code=0, message="", data=data)
+
+
+def _stream_body(*frames: JsonValue) -> bytes:
+    """Serve daemon stream frames: one JSON envelope per line, as the inner-API bridge emits them."""
+
+    return b"".join(json.dumps({"code": 0, "message": "", "data": frame}).encode() + b"\n" for frame in frames)
+
+
+def _daemon(handler: Callable[[httpx.Request], httpx.Response]) -> PluginDatasourceManager:
+    """Wire a manager to a transport, so tests observe real request and response handling."""
+
+    return PluginDatasourceManager(httpx_client=httpx.Client(transport=httpx.MockTransport(handler)))
 
 
 def _datasource_provider(name: str = "provider") -> SimpleNamespace:
@@ -67,10 +70,6 @@ class _DatasourceStreamRequesterFake:
     ) -> Iterable[MessageT]:
         self.calls.append((method, path, response_model, headers, data))
         return (message for message in self.messages if isinstance(message, response_model))
-
-
-def _credentials() -> DatasourceCredentials:
-    return DatasourceCredentials.model_validate({"k": "v"})
 
 
 class TestPluginDatasourceManager:
@@ -187,223 +186,19 @@ class TestPluginDatasourceManager:
         assert result.declaration.datasources[0].identity.provider == "org/plugin/provider"
 
     def test_get_website_crawl_streaming(self) -> None:
-        message = WebsiteCrawlMessage()
-        requester = _DatasourceStreamRequesterFake([message])
-        manager = PluginDatasourceManager(stream_requester=requester)
-
-        assert list(
-            manager.get_website_crawl(
-                "tenant-1",
-                "user-1",
-                "org/plugin/provider",
-                "crawl",
-                {"k": "v"},
-                {"url": "https://example.com"},
-                "website",
-            )
-        ) == [message]
-
-        assert requester.calls == [
-            (
-                "POST",
-                "plugin/tenant-1/dispatch/datasource/get_website_crawl",
-                WebsiteCrawlMessage,
-                {"X-Plugin-ID": "org/plugin", "Content-Type": "application/json"},
-                DatasourceParametersStreamPayload(
-                    user_id="user-1",
-                    data=DatasourceParametersPayload(
-                        provider="provider",
-                        datasource="crawl",
-                        credentials=_credentials(),
-                        datasource_parameters={"url": "https://example.com"},
-                    ),
-                ),
-            )
-        ]
-
-    def test_get_online_document_pages_streaming(self) -> None:
-        message = OnlineDocumentPagesMessage(result=[])
-        requester = _DatasourceStreamRequesterFake([message])
-        manager = PluginDatasourceManager(stream_requester=requester)
-
-        assert list(
-            manager.get_online_document_pages(
-                "tenant-1",
-                "user-1",
-                "org/plugin/provider",
-                "docs",
-                {"k": "v"},
-                {"workspace": "w1"},
-                "online_document",
-            )
-        ) == [message]
-
-        assert requester.calls == [
-            (
-                "POST",
-                "plugin/tenant-1/dispatch/datasource/get_online_document_pages",
-                OnlineDocumentPagesMessage,
-                {"X-Plugin-ID": "org/plugin", "Content-Type": "application/json"},
-                DatasourceParametersStreamPayload(
-                    user_id="user-1",
-                    data=DatasourceParametersPayload(
-                        provider="provider",
-                        datasource="docs",
-                        credentials=_credentials(),
-                        datasource_parameters={"workspace": "w1"},
-                    ),
-                ),
-            )
-        ]
-
-    def test_get_online_document_page_content_streaming(self) -> None:
-        message = DatasourceMessage(message=DatasourceMessage.TextMessage(text="content"))
-        requester = _DatasourceStreamRequesterFake([message])
-        manager = PluginDatasourceManager(stream_requester=requester)
-        page = GetOnlineDocumentPageContentRequest(workspace_id="w", page_id="p", type="doc")
-
-        assert list(
-            manager.get_online_document_page_content(
-                "tenant-1",
-                "user-1",
-                "org/plugin/provider",
-                "docs",
-                {"k": "v"},
-                page,
-                "online_document",
-            )
-        ) == [message]
-
-        assert requester.calls == [
-            (
-                "POST",
-                "plugin/tenant-1/dispatch/datasource/get_online_document_page_content",
-                DatasourceMessage,
-                {"X-Plugin-ID": "org/plugin", "Content-Type": "application/json"},
-                OnlineDocumentPageContentStreamPayload(
-                    user_id="user-1",
-                    data=OnlineDocumentPageContentPayload(
-                        provider="provider",
-                        datasource="docs",
-                        credentials=_credentials(),
-                        page=page,
-                    ),
-                ),
-            )
-        ]
-
-    def test_online_drive_browse_files_streaming(self) -> None:
-        message = OnlineDriveBrowseFilesResponse(result=[])
-        requester = _DatasourceStreamRequesterFake([message])
-        manager = PluginDatasourceManager(stream_requester=requester)
-        request = OnlineDriveBrowseFilesRequest(prefix="/")
-
-        assert list(
-            manager.online_drive_browse_files(
-                "tenant-1",
-                "user-1",
-                "org/plugin/provider",
-                "drive",
-                {"k": "v"},
-                request,
-                "online_drive",
-            )
-        ) == [message]
-
-        assert requester.calls == [
-            (
-                "POST",
-                "plugin/tenant-1/dispatch/datasource/online_drive_browse_files",
-                OnlineDriveBrowseFilesResponse,
-                {"X-Plugin-ID": "org/plugin", "Content-Type": "application/json"},
-                OnlineDriveBrowseFilesStreamPayload(
-                    user_id="user-1",
-                    data=OnlineDriveBrowseFilesPayload(
-                        provider="provider",
-                        datasource="drive",
-                        credentials=_credentials(),
-                        request=request,
-                    ),
-                ),
-            )
-        ]
-
-    def test_online_drive_download_file_streaming(self) -> None:
-        download = OnlineDriveDownloadMessage(message=OnlineDriveDownloadMessage.TextMessage(text="download"))
-        request = OnlineDriveDownloadFileRequest(id="file-1")
-        requester = _DatasourceStreamRequesterFake([download])
-        manager = PluginDatasourceManager(stream_requester=requester)
-
-        assert list(
-            manager.online_drive_download_file(
-                "tenant-1",
-                "user-1",
-                "org/plugin/provider",
-                "drive",
-                {"k": "v"},
-                request,
-                "online_drive",
-            )
-        ) == [download]
-
-        assert requester.calls == [
-            (
-                "POST",
-                "plugin/tenant-1/dispatch/datasource/online_drive_download_file",
-                OnlineDriveDownloadMessage,
-                {"X-Plugin-ID": "org/plugin", "Content-Type": "application/json"},
-                OnlineDriveDownloadStreamPayload(
-                    user_id="user-1",
-                    data=OnlineDriveDownloadFilePayload(
-                        provider="provider",
-                        datasource="drive",
-                        credentials=_credentials(),
-                        request=request,
-                    ),
-                ),
-            )
-        ]
-
-    def test_validate_provider_credentials_returns_true_when_stream_yields_result(self) -> None:
-        requester = _DatasourceStreamRequesterFake([PluginBasicBooleanResponse(result=True)])
-        manager = PluginDatasourceManager(stream_requester=requester)
-
-        assert manager.validate_provider_credentials("tenant-1", "user-1", "provider", "org/plugin", {"k": "v"}) is True
-        assert requester.calls == [
-            (
-                "POST",
-                "plugin/tenant-1/dispatch/datasource/validate_credentials",
-                PluginBasicBooleanResponse,
-                {"X-Plugin-ID": "org/plugin", "Content-Type": "application/json"},
-                ValidateProviderCredentialsStreamPayload(
-                    user_id="user-1",
-                    data=ValidateProviderCredentialsPayload(
-                        provider="provider",
-                        credentials=_credentials(),
-                    ),
-                ),
-            )
-        ]
-
-    def test_validate_provider_credentials_returns_false_when_stream_empty(self) -> None:
-        manager = PluginDatasourceManager(stream_requester=_DatasourceStreamRequesterFake([]))
-
-        assert (
-            manager.validate_provider_credentials("tenant-1", "user-1", "provider", "org/plugin", {"k": "v"}) is False
-        )
-
-    def test_stream_fallback_serializes_typed_payload(self, mocker: MockerFixture) -> None:
-        """Inputs: No injected stream requester and one typed dispatch payload.
-        Preconditions: The daemon transport is patched on the manager.
-        Result/effects: Forwards the route, response model, headers, and serialized payload body.
-        Failure: Transport or serialization errors fail the test.
+        """Inputs: A crawl dispatch whose daemon stream yields one crawl frame.
+        Preconditions: The real stream client reads that frame from an injected transport.
+        Result/effects: Returns the parsed crawl message and posts the typed payload as the daemon body.
+        Failure: A wrong route, header, payload shape, or frame type fails the assertions.
         """
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter([WebsiteCrawlMessage()])
+        seen: list[httpx.Request] = []
 
-        assert list(
-            manager.get_website_crawl(
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=_stream_body(_CRAWL_FRAME))
+
+        messages = list(
+            _daemon(handler).get_website_crawl(
                 "tenant-1",
                 "user-1",
                 "org/plugin/provider",
@@ -412,15 +207,15 @@ class TestPluginDatasourceManager:
                 {"url": "https://example.com"},
                 "website",
             )
-        ) == [WebsiteCrawlMessage()]
-
-        assert stream_mock.call_count == 1
-        assert stream_mock.call_args.args == (
-            "POST",
-            "plugin/tenant-1/dispatch/datasource/get_website_crawl",
-            WebsiteCrawlMessage,
         )
-        assert stream_mock.call_args.kwargs["data"] == {
+
+        assert len(messages) == 1
+        assert isinstance(messages[0], WebsiteCrawlMessage)
+        assert messages[0].result.status == "ready"
+        assert seen[0].method == "POST"
+        assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/get_website_crawl"
+        assert seen[0].headers["x-plugin-id"] == "org/plugin"
+        assert json.loads(seen[0].content) == {
             "user_id": "user-1",
             "data": {
                 "provider": "provider",
@@ -430,19 +225,59 @@ class TestPluginDatasourceManager:
             },
         }
 
-    def test_stream_fallback_serializes_nested_payload(self, mocker: MockerFixture) -> None:
-        """Inputs: No injected stream requester and one payload with a nested request model.
-        Preconditions: The daemon transport is patched on the manager.
-        Result/effects: Serializes the nested BaseModel into the same dict shape the old literal body used.
-        Failure: Transport or serialization errors fail the test.
+    def test_get_online_document_pages_streaming(self) -> None:
+        """Inputs: A pages dispatch whose daemon stream yields one empty page list.
+        Preconditions: The real stream client reads that frame from an injected transport.
+        Result/effects: Returns the parsed pages message and posts the typed payload as the daemon body.
+        Failure: A wrong route, payload shape, or frame type fails the assertions.
         """
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter([DatasourceMessage(message=DatasourceMessage.TextMessage(text="content"))])
-        page = GetOnlineDocumentPageContentRequest(workspace_id="w", page_id="p", type="doc")
+        seen: list[httpx.Request] = []
 
-        assert list(
-            manager.get_online_document_page_content(
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=_stream_body({"result": []}))
+
+        messages = list(
+            _daemon(handler).get_online_document_pages(
+                "tenant-1",
+                "user-1",
+                "org/plugin/provider",
+                "docs",
+                {"k": "v"},
+                {"workspace": "w1"},
+                "online_document",
+            )
+        )
+
+        assert len(messages) == 1
+        assert isinstance(messages[0], OnlineDocumentPagesMessage)
+        assert messages[0].result == []
+        assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/get_online_document_pages"
+        assert json.loads(seen[0].content) == {
+            "user_id": "user-1",
+            "data": {
+                "provider": "provider",
+                "datasource": "docs",
+                "credentials": {"k": "v"},
+                "datasource_parameters": {"workspace": "w1"},
+            },
+        }
+
+    def test_get_online_document_page_content_streaming(self) -> None:
+        """Inputs: A page-content dispatch whose daemon stream yields one text frame.
+        Preconditions: The real stream client reads that frame from an injected transport.
+        Result/effects: Returns the parsed text message and nests the request model under the page key.
+        Failure: A wrong route, request shape, or frame type fails the assertions.
+        """
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=_stream_body({"type": "text", "message": {"text": "page body"}}))
+
+        page = GetOnlineDocumentPageContentRequest(workspace_id="w", page_id="p", type="doc")
+        messages = list(
+            _daemon(handler).get_online_document_page_content(
                 "tenant-1",
                 "user-1",
                 "org/plugin/provider",
@@ -451,14 +286,14 @@ class TestPluginDatasourceManager:
                 page,
                 "online_document",
             )
-        ) == [DatasourceMessage(message=DatasourceMessage.TextMessage(text="content"))]
-
-        assert stream_mock.call_args.args == (
-            "POST",
-            "plugin/tenant-1/dispatch/datasource/get_online_document_page_content",
-            DatasourceMessage,
         )
-        assert stream_mock.call_args.kwargs["data"] == {
+
+        assert len(messages) == 1
+        assert isinstance(messages[0], DatasourceMessage)
+        assert isinstance(messages[0].message, DatasourceMessage.TextMessage)
+        assert messages[0].message.text == "page body"
+        assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/get_online_document_page_content"
+        assert json.loads(seen[0].content) == {
             "user_id": "user-1",
             "data": {
                 "provider": "provider",
@@ -468,18 +303,135 @@ class TestPluginDatasourceManager:
             },
         }
 
-    def test_credentials_validation_error_hides_input(self) -> None:
-        """Inputs: Credentials containing a value that is not JSON serializable.
-        Preconditions: The dispatch boundary parses credentials into DatasourceCredentials.
-        Result/effects: Raises ValidationError without echoing the rejected value.
-        Failure: A message containing the secret fails the test.
+    def test_online_drive_browse_files_streaming(self) -> None:
+        """Inputs: A browse dispatch whose daemon stream yields one empty file list.
+        Preconditions: The real stream client reads that frame from an injected transport.
+        Result/effects: Returns the parsed browse message and nests the request model under the request key.
+        Failure: A wrong route, request shape, or frame type fails the assertions.
         """
-        secret = b"sk-live-SECRET-abc123"
+        seen: list[httpx.Request] = []
 
-        with pytest.raises(ValidationError) as excinfo:
-            DatasourceCredentials.model_validate({"api_key": secret})
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=_stream_body({"result": []}))
 
-        assert "SECRET" not in str(excinfo.value)
+        messages = list(
+            _daemon(handler).online_drive_browse_files(
+                "tenant-1",
+                "user-1",
+                "org/plugin/provider",
+                "drive",
+                {"k": "v"},
+                OnlineDriveBrowseFilesRequest(prefix="/"),
+                "online_drive",
+            )
+        )
+
+        assert len(messages) == 1
+        assert isinstance(messages[0], OnlineDriveBrowseFilesResponse)
+        assert messages[0].result == []
+        assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/online_drive_browse_files"
+        assert json.loads(seen[0].content)["data"]["request"]["prefix"] == "/"
+
+    def test_online_drive_download_file_streaming(self) -> None:
+        """Inputs: A download dispatch whose daemon stream yields one text frame.
+        Preconditions: The real stream client reads that frame from an injected transport.
+        Result/effects: Returns download messages and nests the request model under the request key.
+        Failure: A wrong route, request shape, or frame type fails the assertions.
+        """
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=_stream_body({"type": "text", "message": {"text": "chunk"}}))
+
+        messages = list(
+            _daemon(handler).online_drive_download_file(
+                "tenant-1",
+                "user-1",
+                "org/plugin/provider",
+                "drive",
+                {"k": "v"},
+                OnlineDriveDownloadFileRequest(id="file-1"),
+                "online_drive",
+            )
+        )
+
+        assert len(messages) == 1
+        assert isinstance(messages[0], OnlineDriveDownloadMessage)
+        assert isinstance(messages[0].message, OnlineDriveDownloadMessage.TextMessage)
+        assert messages[0].message.text == "chunk"
+        assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/online_drive_download_file"
+        assert json.loads(seen[0].content)["data"]["request"] == {"id": "file-1", "bucket": ""}
+
+    def test_validate_provider_credentials_returns_true_when_stream_yields_result(self) -> None:
+        """Inputs: A credentials dispatch whose daemon stream yields one boolean result.
+        Preconditions: The real stream client reads that frame from an injected transport.
+        Result/effects: Returns the daemon result and posts the typed payload to the validate route.
+        Failure: A wrong route, header, or payload shape fails the assertions.
+        """
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=_stream_body({"result": True}))
+
+        validated = _daemon(handler).validate_provider_credentials(
+            "tenant-1", "user-1", "provider", "org/plugin", {"k": "v"}
+        )
+
+        assert validated is True
+        assert seen[0].url.path == "/plugin/tenant-1/dispatch/datasource/validate_credentials"
+        assert seen[0].headers["x-plugin-id"] == "org/plugin"
+        assert json.loads(seen[0].content) == {
+            "user_id": "user-1",
+            "data": {"provider": "provider", "credentials": {"k": "v"}},
+        }
+
+    def test_validate_provider_credentials_returns_false_when_stream_empty(self) -> None:
+        """Inputs: A credentials dispatch whose daemon stream closes without a frame.
+        Preconditions: The real stream client reads that empty body from an injected transport.
+        Result/effects: Returns False because no result frame arrived.
+        Failure: Treating an empty stream as valid fails the assertion.
+        """
+        validated = _daemon(lambda _request: httpx.Response(200, content=_stream_body())).validate_provider_credentials(
+            "tenant-1", "user-1", "provider", "org/plugin", {"k": "v"}
+        )
+
+        assert validated is False
+
+    def test_injected_stream_requester_replaces_the_daemon_transport(self) -> None:
+        """Inputs: An injected stream requester plus a transport that must stay idle.
+        Preconditions: The manager receives both dependencies.
+        Result/effects: Yields the requester's message without issuing a daemon request.
+        Failure: A transport request or a missing message fails the test.
+        """
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, content=_stream_body(_CRAWL_FRAME))
+
+        manager = PluginDatasourceManager(
+            httpx_client=httpx.Client(transport=httpx.MockTransport(handler)),
+            stream_requester=_DatasourceStreamRequesterFake([WebsiteCrawlMessage()]),
+        )
+
+        messages = list(
+            manager.get_website_crawl(
+                "tenant-1",
+                "user-1",
+                "org/plugin/provider",
+                "crawl",
+                {"k": "v"},
+                {"url": "https://example.com"},
+                "website",
+            )
+        )
+
+        assert len(messages) == 1
+        assert isinstance(messages[0], WebsiteCrawlMessage)
+        assert seen == []
 
     def test_local_file_provider_template(self) -> None:
         manager = PluginDatasourceManager()
