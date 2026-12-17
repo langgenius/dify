@@ -2,7 +2,6 @@ import threading
 import time
 from collections.abc import Callable, Generator
 from datetime import timedelta
-from typing import cast
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -433,7 +432,8 @@ class TestRateLimitGenerator:
         generator = sample_generator()
         request_id = "test_request"
 
-        wrapped_gen = cast("RateLimitGenerator", rate_limit.generate(generator, request_id))
+        wrapped_gen = rate_limit.generate(generator, request_id)
+        assert isinstance(wrapped_gen, RateLimitGenerator)
         result = list(wrapped_gen)
 
         assert result == ["item1", "item2", "item3"]
@@ -462,7 +462,8 @@ class TestRateLimitGenerator:
         generator = sample_generator(raise_error=True)
         request_id = "test_request"
 
-        wrapped_gen = cast("RateLimitGenerator", rate_limit.generate(generator, request_id))
+        wrapped_gen = rate_limit.generate(generator, request_id)
+        assert isinstance(wrapped_gen, RateLimitGenerator)
 
         with pytest.raises(ValueError, match="Test error"):
             list(wrapped_gen)
@@ -485,7 +486,8 @@ class TestRateLimitGenerator:
         generator = sample_generator()
         request_id = "test_request"
 
-        wrapped_gen = cast("RateLimitGenerator", rate_limit.generate(generator, request_id))
+        wrapped_gen = rate_limit.generate(generator, request_id)
+        assert isinstance(wrapped_gen, RateLimitGenerator)
         wrapped_gen.close()
 
         redis_patch.hdel.assert_called_once()
@@ -539,7 +541,8 @@ class TestRateLimitGenerator:
         rate_limit = RateLimit("test_client", 5)
         generator = sample_generator()
 
-        wrapped_gen = cast("RateLimitGenerator", rate_limit.generate(generator, "test_request"))
+        wrapped_gen = rate_limit.generate(generator, "test_request")
+        assert isinstance(wrapped_gen, RateLimitGenerator)
         wrapped_gen.close()
 
         with pytest.raises(StopIteration):
