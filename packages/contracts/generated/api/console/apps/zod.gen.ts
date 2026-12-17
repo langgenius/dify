@@ -5247,7 +5247,7 @@ export const zAppMetadataConditionPayload = z
     id: z.string().optional(),
     metadata_id: z.string().optional(),
     name: z.string(),
-    value: z.union([z.string(), z.array(z.string()), z.int(), z.number()]).nullish(),
+    value: z.union([z.string(), z.int(), z.number(), z.array(z.string())]).nullish(),
   })
   .catchall(z.json())
 

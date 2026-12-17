@@ -25734,7 +25734,7 @@ Publication state of a Dify app exposed as an MCP server; only ACTIVE servers ac
 | id | string |  | No |
 | metadata_id | string |  | No |
 | name | string |  | Yes |
-| value | string<br>[ string ]<br>integer<br>number |  | No |
+| value | string<br>integer<br>number<br>[ string ] |  | No |
 
 #### AppMetadataConditionResponse
 

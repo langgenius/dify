@@ -4411,7 +4411,7 @@ export type AppMetadataConditionPayload = {
   id?: string
   metadata_id?: string
   name: string
-  value?: string | Array<string> | number | number | null
+  value?: string | number | number | Array<string> | null
   [key: string]:
     | AppConfigJsonValue
     | '<'
@@ -4434,9 +4434,9 @@ export type AppMetadataConditionPayload = {
     | '≥'
     | string
     | string
+    | number
+    | number
     | Array<string>
-    | number
-    | number
     | null
     | undefined
 }
