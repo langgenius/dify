@@ -83,7 +83,7 @@ Popups such as Dialog, Popover and Select render through a portal into `document
 
 ### iOS 26+ Safari
 
-Starting with iOS 26, Safari shows page content beneath its browser chrome, where a `fixed` element does not reach. Modal backdrops in Dify UI are `fixed` by default and switch to `absolute` with `min-h-dvh` on iOS so they cover that area too. Positioning `body` keeps that backdrop covering the full viewport after the page has scrolled:
+Starting with iOS 26, Safari shows page content beneath its browser chrome. Positioning `body` lets modal backdrops cover that area, including after the page has scrolled:
 
 ```css title="globals.css"
 body {
