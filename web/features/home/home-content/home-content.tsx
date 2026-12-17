@@ -30,6 +30,7 @@ import { STEP_BY_STEP_TOUR_TASKS } from '@/app/components/step-by-step-tour/task
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { useCanImportAgents } from '@/features/agent-v2/permissions'
 import { TemplateCreateDialog } from '@/features/app-creation/template-create-dialog'
+import { AppRetention } from '@/features/subscription-downgrade/app-retention'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
@@ -38,7 +39,6 @@ import { HomeIntro } from '../home-intro'
 import { HomeShell } from '../home-shell'
 import { homeExploreAppsQueryOptions, homeRecentAppsQueryOptions } from '../queries'
 import { TemplateCard } from '../template-card'
-import { HomeAppRetentionPreview } from './app-retention-preview'
 import { HomeRecommendations } from './recommendations'
 import { HomeTemplatesHeader } from './templates-header'
 
@@ -294,7 +294,7 @@ export function HomeContent() {
     <HomeShell>
       <div className="flex flex-1 flex-col overflow-y-auto">
         <HomeIntro />
-        <HomeAppRetentionPreview recentApps={continueWorkApps} />
+        <AppRetention />
         {systemFeatures.enable_explore_banner && <HomeBanner />}
         <HomeRecommendations
           canCreate={canCreateApp}

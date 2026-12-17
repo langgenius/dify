@@ -99,6 +99,23 @@ An initialized active account without any non-archived workspace whose member se
 
 An authenticated active account SHALL be able to update its own language, theme and time zone without a usable workspace. Saving preferences SHALL NOT provision or select a workspace, change a seat, or grant workspace access. Other profile changes SHALL still require an available seat.
 
+#### Scenario: Disabled current workspace opens recovery in an existing Console session
+
+- **GIVEN** an active account already using the Console
+- **WHEN** a workspace request is denied because its seat was disabled
+- **THEN** the Console verifies the account's current workspace seat and opens recovery if that seat is disabled
+
+#### Scenario: Restored current workspace returns from recovery
+
+- **WHEN** workspace recovery verifies that the current workspace seat is available again
+- **THEN** the account returns to the Console for the restored workspace
+
+#### Scenario: Recovery refreshes choices when a usable workspace already exists
+
+- **WHEN** workspace creation in recovery is rejected because a usable workspace already exists
+- **THEN** recovery refreshes the current workspace status and available choices
+- **AND** a usable current workspace returns to the Console while other usable workspaces remain available to select
+
 #### Scenario: Save preferences with a disabled seat
 
 - **WHEN** an active account saves preferences while its current seat is disabled

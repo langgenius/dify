@@ -32,7 +32,12 @@ export default function AppAccessBoundary({ children }: PropsWithChildren) {
   }, [pathname, search])
 
   if (denial && denial.scope.key === scopeKey)
-    return <AppNotAccessible clientIp={denial.clientIp} />
+    return (
+      <AppNotAccessible
+        clientIp={denial.clientIp}
+        quotaDisabled={denial.reason === 'webapp_disabled'}
+      />
+    )
 
   return children
 }

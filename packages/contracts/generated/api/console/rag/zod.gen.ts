@@ -809,6 +809,13 @@ export const zToolProviderType = z.enum([
 ])
 
 /**
+ * AppStatus
+ *
+ * App Status Enum
+ */
+export const zAppStatus = z.enum(['disabled', 'normal'])
+
+/**
  * PipelineDataset
  */
 export const zPipelineDataset = z.object({
@@ -1270,6 +1277,7 @@ export const zToolProviderApiEntityResponse = z.object({
   type: zToolProviderType,
   updated_at: z.int().optional(),
   workflow_app_id: z.string().nullish(),
+  workflow_app_status: zAppStatus.nullish(),
 })
 
 /**

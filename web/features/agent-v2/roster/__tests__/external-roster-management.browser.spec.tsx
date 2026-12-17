@@ -87,6 +87,7 @@ it('shows zero references as text and loads permitted apps only when their menu 
         {
           app_id: '55555555-5555-4555-8555-555555555555',
           name: 'Contract workspace',
+          status: 'normal',
           mode: 'workflow',
           node_ids: ['11111111-1111-4111-8111-111111111111'],
           icon_type: 'emoji',

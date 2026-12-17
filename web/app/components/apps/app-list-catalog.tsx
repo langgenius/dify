@@ -28,7 +28,6 @@ import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-se
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { AppImportFileDropHint } from '@/features/app-creation/app-import-file-drop'
 import { AppPlanLockDialog } from '@/features/subscription-downgrade/app-plan-lock-dialog'
-import { subscriptionDowngradePreview } from '@/features/subscription-downgrade/preview-config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
@@ -59,6 +58,7 @@ type AppListCatalogProps = {
   appListQuery: AppListQuery
   canCreateApp: boolean
   canUpgrade: boolean
+  creationRestricted: boolean
   hasActiveFilters: boolean
   isBuilderEnabled: boolean
   isBuilderFeaturePending?: boolean
@@ -101,6 +101,7 @@ function AppListCatalogContent({
   appListPages,
   canCreateApp,
   canUpgrade,
+  creationRestricted,
   hasActiveFilters,
   hasNextPage,
   isFetchNextPageError,
@@ -149,13 +150,14 @@ function AppListCatalogContent({
   )
 
   const apps = useMemo(() => appListPages.flatMap(({ data: pageApps }) => pageApps), [appListPages])
-  // TODO(subscription-downgrade-preview): Use the app's lock state once the API provides it.
-  const disableFirstApp =
-    subscriptionDowngradePreview.enabled && subscriptionDowngradePreview.disableFirstApp
+  const hasLockedApps =
+    apps.some((app) => app.status === 'disabled') ||
+    starredApps.some((app) => app.status === 'disabled')
   const workflowOnlineUserAppIds = useMemo(() => {
     const appIds = new Set<string>()
     apps.forEach((app) => {
-      if (app.mode === 'workflow' || app.mode === 'advanced-chat') appIds.add(app.id)
+      if (app.status !== 'disabled' && (app.mode === 'workflow' || app.mode === 'advanced-chat'))
+        appIds.add(app.id)
     })
     return Array.from(appIds)
   }, [apps])
@@ -210,6 +212,7 @@ function AppListCatalogContent({
           {starredApps.length > 0 && (
             <StarredAppList
               apps={starredApps}
+              planLockDialog={planLockDialog}
               dialogs={appListDialogs}
               onDelete={openDeleteDialog}
               stepByStepTourCardTarget={
@@ -253,7 +256,7 @@ function AppListCatalogContent({
                   <AppCard
                     key={app.id}
                     app={app}
-                    previewLockDialog={index === 0 && disableFirstApp ? planLockDialog : undefined}
+                    planLockDialog={planLockDialog}
                     dialogs={appListDialogs}
                     onDelete={(item) => openDeleteDialog(app, item)}
                     onlineUsers={workflowOnlineUsersMap[app.id]}
@@ -329,13 +332,13 @@ function AppListCatalogContent({
         </>
       )}
 
-      {canCreateApp && !showFirstEmptyState && (
+      {canCreateApp && !creationRestricted && !showFirstEmptyState && (
         <AppImportFileDropHint>
           {t(($) => $['newApp.dropDSLToCreateApp'], { ns: 'app' })}
         </AppImportFileDropHint>
       )}
       <AppListDialogs handles={appListDialogs} />
-      {disableFirstApp && <AppPlanLockDialog handle={planLockDialog} canUpgrade={canUpgrade} />}
+      {hasLockedApps && <AppPlanLockDialog handle={planLockDialog} canUpgrade={canUpgrade} />}
       <AlertDialog
         handle={deleteDialog}
         onOpenChange={(open, details) => {
@@ -392,6 +395,7 @@ export function AppListCatalog(props: AppListCatalogProps) {
     appListQuery,
     canCreateApp,
     canUpgrade,
+    creationRestricted,
     hasActiveFilters,
     isBuilderEnabled,
     isBuilderFeaturePending,
@@ -435,6 +439,7 @@ export function AppListCatalog(props: AppListCatalogProps) {
       appListPages={appList.data.pages}
       canCreateApp={canCreateApp}
       canUpgrade={canUpgrade}
+      creationRestricted={creationRestricted}
       hasActiveFilters={hasActiveFilters}
       hasNextPage={appList.hasNextPage}
       isFetchNextPageError={appList.isFetchNextPageError}

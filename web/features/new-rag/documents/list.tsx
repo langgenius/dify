@@ -31,9 +31,8 @@ import { Translation, useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SearchInput } from '@/app/components/base/search-input'
 import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { useKnowledgeUploadLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
-import { canManageDowngradeBilling } from '@/features/subscription-downgrade/upgrade-permission'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import Link from '@/next/link'
 import { newKnowledgeDocumentDetailPath } from '../routes'
@@ -65,11 +64,7 @@ import {
   toggleAllFilteredDocumentsAtom,
   toggleDocumentSelectionAtom,
 } from './state/selection'
-import {
-  documentUploadAvailability,
-  documentUploadingAtom,
-  documentUploadPreviewRestrictedAtom,
-} from './state/upload'
+import { documentUploadAvailability, documentUploadingAtom } from './state/upload'
 import { DocumentGraphStatus } from './tasks/graph-status'
 
 const DOCUMENT_RENDER_BATCH_SIZE = 100
@@ -350,8 +345,8 @@ export function DocumentsEmpty() {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments'])
   const canWrite = useAtomValueRawSync(documentCanWriteAtom)
   const uploadAvailable = useAtomValueRawSync(knowledgeFsUploadEnabledAtom)
-  const uploadPreviewRestricted = useAtomValueRawSync(documentUploadPreviewRestrictedAtom)
   const { canUpload } = documentUploadAvailability(canWrite, uploadAvailable)
+  const { uploadsRestricted } = useKnowledgeUploadLimit(canUpload)
 
   return (
     <div className="flex min-h-96 flex-1 flex-col items-center justify-center gap-4 overflow-clip p-6 text-center">
@@ -364,7 +359,7 @@ export function DocumentsEmpty() {
       <p className="w-115 max-w-full text-[13px] leading-4 font-normal text-text-tertiary">
         {t(($) => $.documentsEmptyDescription)}
       </p>
-      {canUpload && !uploadPreviewRestricted && (
+      {canUpload && !uploadsRestricted && (
         <p className="system-xs-regular text-text-quaternary">
           {t(($) => $.documentsDropHint, { ns: 'knowledgeDocuments' })}
         </p>
@@ -385,14 +380,12 @@ export function DocumentsToolbar() {
   const canWrite = useAtomValueRawSync(documentCanWriteAtom)
   const uploadAvailable = useAtomValueRawSync(knowledgeFsUploadEnabledAtom)
   const uploading = useAtomValueRawSync(documentUploadingAtom)
-  const uploadPreviewRestricted = useAtomValueRawSync(documentUploadPreviewRestrictedAtom)
-  const isWorkspaceManager = useAtomValueRawSync(isCurrentWorkspaceManagerAtom)
   const [uploadLimitDialog] = useState(() => createDialogHandle())
   const { canUpload, restrictionReasonId: uploadRestrictionReasonId } = documentUploadAvailability(
     canWrite,
     uploadAvailable,
   )
-  const canUpgrade = uploadPreviewRestricted && canManageDowngradeBilling(isWorkspaceManager)
+  const { canUpgrade, uploadsRestricted } = useKnowledgeUploadLimit(canUpload)
   const addDocumentButton = (
     <Button
       className="gap-1 ps-3"
@@ -400,7 +393,7 @@ export function DocumentsToolbar() {
       disabled={!canUpload}
       loading={uploading}
       aria-describedby={!canUpload ? uploadRestrictionReasonId : undefined}
-      onClick={uploadPreviewRestricted ? undefined : () => void setUploadRequest('1')}
+      onClick={uploadsRestricted ? undefined : () => void setUploadRequest('1')}
     >
       <span aria-hidden className="i-ri-add-line size-4" />
       {t(($) => $.addDocument)}
@@ -454,7 +447,7 @@ export function DocumentsToolbar() {
         <span aria-hidden className="i-ri-file-text-line size-4" />
         {t(($) => $.metadata)}
       </Button>
-      {uploadPreviewRestricted ? (
+      {uploadsRestricted ? (
         <DialogTrigger
           disabled={!canUpload || uploading}
           handle={uploadLimitDialog}
@@ -463,7 +456,7 @@ export function DocumentsToolbar() {
       ) : (
         addDocumentButton
       )}
-      {uploadPreviewRestricted && (
+      {uploadsRestricted && (
         <PlanLimitDialog
           handle={uploadLimitDialog}
           title={t(($) => $['vectorSpace.documentLimitTitle'], { ns: 'billing' })}

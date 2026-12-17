@@ -32,11 +32,14 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-const agent = createAgentFixture({
-  id: 'agent-1',
-  name: 'Research Agent',
-  permission_keys: [AgentPermission.Delete],
-})
+const agent = {
+  ...createAgentFixture({
+    id: 'agent-1',
+    name: 'Research Agent',
+    permission_keys: [AgentPermission.Delete],
+  }),
+  status: 'active' as const,
+}
 
 async function openDeletion(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'More actions for Research Agent' }))

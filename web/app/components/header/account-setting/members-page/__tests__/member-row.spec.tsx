@@ -1,11 +1,11 @@
-import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { WorkspaceMemberListItemResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { MemberRow } from '../member-row'
 
-const member: AccountWithRoleResponse = {
+const member: WorkspaceMemberListItemResponse = {
   id: 'member-1',
   name: 'Member User',
   email: 'member@example.com',
@@ -17,11 +17,12 @@ const member: AccountWithRoleResponse = {
   last_login_at: 1731000000,
   created_at: 1731000000,
   status: 'active',
+  member_status: 'active',
 }
 
 const renderMemberRow = (onRemove = vi.fn()) => {
   renderWithConsoleQuery(
-    <Dialog<AccountWithRoleResponse>>
+    <Dialog<WorkspaceMemberListItemResponse>>
       {({ payload }) => (
         <>
           <table>
@@ -30,7 +31,6 @@ const renderMemberRow = (onRemove = vi.fn()) => {
                 onRemove={onRemove}
                 member={member}
                 isCurrentUser={false}
-                isDisabled={false}
                 canManage
                 canTransferOwnership={false}
                 allowMultipleRoles={false}

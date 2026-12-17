@@ -481,27 +481,6 @@ export const zPersonalAccessTokenCreatedResponse = z.object({
 })
 
 /**
- * AccountProfileResponse
- */
-export const zAccountProfileResponse = z.object({
-  avatar: z.string().nullish(),
-  avatar_url: z.string().nullable(),
-  created_at: z.int().nullish(),
-  email: z.string(),
-  first_workspace_created_at: z.int().nullish(),
-  has_owned_tenant: z.boolean().nullish(),
-  has_tenant: z.boolean().nullish(),
-  id: z.string(),
-  interface_language: z.string().nullish(),
-  interface_theme: z.string().nullish(),
-  is_password_set: z.boolean(),
-  last_login_at: z.int().nullish(),
-  last_login_ip: z.string().nullish(),
-  name: z.string(),
-  timezone: z.string().nullish(),
-})
-
-/**
  * AccountProfilePatchPayload
  */
 export const zAccountProfilePatchPayload = z
@@ -648,6 +627,37 @@ export const zPersonalAccessTokenWorkspaceScopePayload = z.object({
 })
 
 /**
+ * TenantAccountJoinStatus
+ *
+ * Plan-based seat availability, independent of role and account or tenant lifecycle.
+ */
+export const zTenantAccountJoinStatus = z.enum(['active', 'disabled'])
+
+/**
+ * AccountProfileResponse
+ */
+export const zAccountProfileResponse = z.object({
+  avatar: z.string().nullish(),
+  avatar_url: z.string().nullable(),
+  created_at: z.int().nullish(),
+  current_workspace_id: z.string().nullish(),
+  current_workspace_member_status: zTenantAccountJoinStatus.nullish(),
+  current_workspace_name: z.string().nullish(),
+  email: z.string(),
+  first_workspace_created_at: z.int().nullish(),
+  has_owned_tenant: z.boolean().nullish(),
+  has_tenant: z.boolean().nullish(),
+  id: z.string(),
+  interface_language: z.string().nullish(),
+  interface_theme: z.string().nullish(),
+  is_password_set: z.boolean(),
+  last_login_at: z.int().nullish(),
+  last_login_ip: z.string().nullish(),
+  name: z.string(),
+  timezone: z.string().nullish(),
+})
+
+/**
  * PersonalAccessTokenResourcePayload
  */
 export const zPersonalAccessTokenResourcePayload = z.object({
@@ -710,6 +720,9 @@ export const zAccountResponseWritable = z.object({
 export const zAccountProfileResponseWritable = z.object({
   avatar: z.string().nullish(),
   created_at: z.int().nullish(),
+  current_workspace_id: z.string().nullish(),
+  current_workspace_member_status: zTenantAccountJoinStatus.nullish(),
+  current_workspace_name: z.string().nullish(),
   email: z.string(),
   first_workspace_created_at: z.int().nullish(),
   has_owned_tenant: z.boolean().nullish(),

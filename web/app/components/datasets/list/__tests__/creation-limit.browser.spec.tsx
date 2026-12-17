@@ -7,15 +7,6 @@ import { createTestNavigation } from '@/test/next-navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import List from '../index'
 
-// boundary: Exercise the real storage limit independently of the local downgrade preview.
-vi.mock(import('@/features/subscription-downgrade/preview-config'), async (importOriginal) => {
-  const actual = await importOriginal()
-  return {
-    ...actual,
-    subscriptionDowngradePreview: { ...actual.subscriptionDowngradePreview, enabled: false },
-  }
-})
-
 setupFakeApi({
   console: {
     datasets: {

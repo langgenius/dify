@@ -1485,29 +1485,6 @@ export const zMessageFile = z.object({
 })
 
 /**
- * AgentReferencingWorkflowResponse
- */
-export const zAgentReferencingWorkflowResponse = z.object({
-  app_icon: z.string().nullish(),
-  app_icon_background: z.string().nullish(),
-  app_icon_type: z.string().nullish(),
-  app_id: z.string(),
-  app_mode: z.string(),
-  app_name: z.string(),
-  app_updated_at: z.int().nullish(),
-  node_ids: z.array(z.string()).optional(),
-  workflow_id: z.string(),
-  workflow_version: z.string(),
-})
-
-/**
- * AgentReferencingWorkflowsResponse
- */
-export const zAgentReferencingWorkflowsResponse = z.object({
-  data: z.array(zAgentReferencingWorkflowResponse).optional(),
-})
-
-/**
  * SandboxFileEntryResponse
  */
 export const zSandboxFileEntryResponse = z.object({
@@ -1608,15 +1585,11 @@ export const zTraceRunStatusResponse = z.object({
 })
 
 /**
- * AgentAppPublishedReferenceResponse
+ * AgentStatus
+ *
+ * Soft lifecycle state for Agent records.
  */
-export const zAgentAppPublishedReferenceResponse = z.object({
-  app_icon: z.string().nullish(),
-  app_icon_background: z.string().nullish(),
-  app_icon_type: z.string().nullish(),
-  app_id: z.string(),
-  app_name: z.string(),
-})
+export const zAgentStatus = z.enum(['active', 'archived', 'disabled'])
 
 /**
  * AppAnnotationReplyDisabledResponse
@@ -1698,22 +1671,6 @@ export const zAppDetailSiteResponse = z.object({
 export const zAgentKind = z.enum(['dify_agent', 'external_a2a'])
 
 /**
- * AgentPublishedReferenceResponse
- */
-export const zAgentPublishedReferenceResponse = z.object({
-  app_icon: z.string().nullish(),
-  app_icon_background: z.string().nullish(),
-  app_icon_type: z.string().nullish(),
-  app_id: z.string(),
-  app_mode: z.string(),
-  app_name: z.string(),
-  app_updated_at: z.int().nullish(),
-  node_ids: z.array(z.string()).optional(),
-  workflow_id: z.string(),
-  workflow_version: z.string(),
-})
-
-/**
  * AgentScope
  *
  * Visibility and lifecycle scope of an Agent record.
@@ -1726,63 +1683,6 @@ export const zAgentScope = z.enum(['roster', 'workflow_only'])
  * Origin that created or imported the Agent.
  */
 export const zAgentSource = z.enum(['agent_app', 'imported', 'roster', 'system', 'workflow'])
-
-/**
- * AgentStatus
- *
- * Soft lifecycle state for Agent records.
- */
-export const zAgentStatus = z.enum(['active', 'archived', 'disabled'])
-
-/**
- * AgentInviteOptionResponse
- */
-export const zAgentInviteOptionResponse = z.object({
-  active_config_is_published: z.boolean().optional().default(false),
-  active_config_snapshot: zAgentConfigSnapshotSummaryResponse.nullish(),
-  active_config_snapshot_id: z.string().nullish(),
-  agent_kind: zAgentKind,
-  app_id: z.string().nullish(),
-  archived_at: z.int().nullish(),
-  archived_by: z.string().nullish(),
-  backing_app_id: z.string().nullish(),
-  created_at: z.int().nullish(),
-  created_by: z.string().nullish(),
-  description: z.string(),
-  existing_node_ids: z.array(z.string()).optional(),
-  hidden_app_backed: z.boolean().optional().default(false),
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
-  icon_type: zAgentIconType.nullish(),
-  id: z.string(),
-  in_current_workflow_count: z.int().optional().default(0),
-  is_in_current_workflow: z.boolean().optional().default(false),
-  name: z.string(),
-  published_node_reference_count: z.int().optional().default(0),
-  published_reference_count: z.int().optional().default(0),
-  published_references: z.array(zAgentPublishedReferenceResponse).optional(),
-  reference_count: z.int().nullish(),
-  role: z.string().optional().default(''),
-  scope: zAgentScope,
-  source: zAgentSource,
-  status: zAgentStatus,
-  tags: z.array(zTag).optional(),
-  updated_at: z.int().nullish(),
-  updated_by: z.string().nullish(),
-  workflow_id: z.string().nullish(),
-  workflow_node_id: z.string().nullish(),
-})
-
-/**
- * AgentInviteOptionsResponse
- */
-export const zAgentInviteOptionsResponse = z.object({
-  data: z.array(zAgentInviteOptionResponse),
-  has_more: z.boolean(),
-  limit: z.int(),
-  page: z.int(),
-  total: z.int(),
-})
 
 /**
  * AgentComposerAgentResponse
@@ -2249,6 +2149,116 @@ export const zRetrievalSourceMetadata = z.object({
   summary: z.string().nullish(),
   title: z.string().nullish(),
   word_count: z.int().nullish(),
+})
+
+/**
+ * AppStatus
+ *
+ * App Status Enum
+ */
+export const zAppStatus = z.enum(['disabled', 'normal'])
+
+/**
+ * AgentReferencingWorkflowResponse
+ */
+export const zAgentReferencingWorkflowResponse = z.object({
+  app_icon: z.string().nullish(),
+  app_icon_background: z.string().nullish(),
+  app_icon_type: z.string().nullish(),
+  app_id: z.string(),
+  app_mode: z.string(),
+  app_name: z.string(),
+  app_status: zAppStatus,
+  app_updated_at: z.int().nullish(),
+  node_ids: z.array(z.string()).optional(),
+  workflow_id: z.string(),
+  workflow_version: z.string(),
+})
+
+/**
+ * AgentReferencingWorkflowsResponse
+ */
+export const zAgentReferencingWorkflowsResponse = z.object({
+  data: z.array(zAgentReferencingWorkflowResponse).optional(),
+})
+
+/**
+ * AgentAppPublishedReferenceResponse
+ */
+export const zAgentAppPublishedReferenceResponse = z.object({
+  app_icon: z.string().nullish(),
+  app_icon_background: z.string().nullish(),
+  app_icon_type: z.string().nullish(),
+  app_id: z.string(),
+  app_name: z.string(),
+  app_status: zAppStatus,
+})
+
+/**
+ * AgentPublishedReferenceResponse
+ */
+export const zAgentPublishedReferenceResponse = z.object({
+  app_icon: z.string().nullish(),
+  app_icon_background: z.string().nullish(),
+  app_icon_type: z.string().nullish(),
+  app_id: z.string(),
+  app_mode: z.string(),
+  app_name: z.string(),
+  app_status: zAppStatus,
+  app_updated_at: z.int().nullish(),
+  node_ids: z.array(z.string()).optional(),
+  workflow_id: z.string(),
+  workflow_version: z.string(),
+})
+
+/**
+ * AgentInviteOptionResponse
+ */
+export const zAgentInviteOptionResponse = z.object({
+  active_config_is_published: z.boolean().optional().default(false),
+  active_config_snapshot: zAgentConfigSnapshotSummaryResponse.nullish(),
+  active_config_snapshot_id: z.string().nullish(),
+  agent_kind: zAgentKind,
+  app_id: z.string().nullish(),
+  archived_at: z.int().nullish(),
+  archived_by: z.string().nullish(),
+  backing_app_id: z.string().nullish(),
+  created_at: z.int().nullish(),
+  created_by: z.string().nullish(),
+  description: z.string(),
+  existing_node_ids: z.array(z.string()).optional(),
+  hidden_app_backed: z.boolean().optional().default(false),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: zAgentIconType.nullish(),
+  id: z.string(),
+  in_current_workflow_count: z.int().optional().default(0),
+  is_in_current_workflow: z.boolean().optional().default(false),
+  name: z.string(),
+  published_node_reference_count: z.int().optional().default(0),
+  published_reference_count: z.int().optional().default(0),
+  published_references: z.array(zAgentPublishedReferenceResponse).optional(),
+  reference_count: z.int().nullish(),
+  role: z.string().optional().default(''),
+  scope: zAgentScope,
+  source: zAgentSource,
+  status: zAgentStatus,
+  tags: z.array(zTag).optional(),
+  updated_at: z.int().nullish(),
+  updated_by: z.string().nullish(),
+  workflow_id: z.string().nullish(),
+  workflow_node_id: z.string().nullish(),
+})
+
+/**
+ * AgentInviteOptionsResponse
+ */
+export const zAgentInviteOptionsResponse = z.object({
+  data: z.array(zAgentInviteOptionResponse),
+  has_more: z.boolean(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
 })
 
 /**

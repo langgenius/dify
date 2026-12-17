@@ -98,13 +98,16 @@ function AppCardOperationsMenuItems({
   const { t } = useTranslation(['app', 'common', 'navigation'])
   const openAsyncWindow = useAsyncWindowOpen()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const isLocked = app.status === 'disabled'
   const { data: userCanAccessApp, isLoading: isGettingUserCanAccessApp } = useQuery(
     consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.queryOptions({
-      input: systemFeatures.webapp_auth.enabled ? { query: { appId: app.id } } : skipToken,
+      input:
+        systemFeatures.webapp_auth.enabled && !isLocked ? { query: { appId: app.id } } : skipToken,
     }),
   )
   const needsPublishBeforeExplore = requiresPublishedWorkflowInExplore(app) && !app.workflow?.id
   const shouldShowOpenInExploreOption =
+    !isLocked &&
     !app.has_draft_trigger &&
     app.access_mode !== AccessMode.EXTERNAL_MEMBERS &&
     (needsPublishBeforeExplore ||
@@ -365,12 +368,13 @@ export function AppCardInteractions({
     [app.id, isLatestLocalSequence, queryClient, starAppAsync, starSequenceKey, unstarAppAsync],
   )
 
-  const shouldShowEditOption = appACLCapabilities.canEdit
-  const shouldShowDuplicateOption = canCreateApp
+  const isLocked = app.status === 'disabled'
+  const shouldShowEditOption = !isLocked && appACLCapabilities.canEdit
+  const shouldShowDuplicateOption = !isLocked && canCreateApp
   const shouldShowExportOption = appACLCapabilities.canImportExportDSL
   const shouldShowSwitchOption =
-    appACLCapabilities.canEdit && (app.mode === 'completion' || app.mode === 'chat')
-  const shouldShowAccessConfigOption = appACLCapabilities.canAccessConfig
+    shouldShowEditOption && (app.mode === 'completion' || app.mode === 'chat')
+  const shouldShowAccessConfigOption = !isLocked && appACLCapabilities.canAccessConfig
   const shouldShowDeleteOption = appACLCapabilities.canDelete
   const shouldShowOperationsMenu =
     shouldShowEditOption ||
@@ -397,6 +401,8 @@ export function AppCardInteractions({
     onDelete,
     onAccessConfig: () => push(`/app/${app.id}/access-config`),
   }
+
+  if (isLocked && !shouldShowOperationsMenu) return children
 
   return (
     <>
@@ -426,30 +432,32 @@ export function AppCardInteractions({
               : 'pointer-events-none group-focus-within:pointer-events-auto group-hover:pointer-events-auto has-data-popup-open:pointer-events-auto [@media(hover:none)]:pointer-events-auto',
           )}
         >
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Toggle
-                  pressed={isStarred}
-                  disabled={isTogglingStar}
-                  onPressedChange={handleToggleStar}
-                  render={
-                    <IconButton
-                      size="lg"
-                      aria-label={starToggleAccessibleLabel}
-                      className="group disabled:opacity-70"
-                    >
-                      <span
-                        aria-hidden
-                        className="i-custom-vender-solid-general-star size-4.5 text-text-tertiary group-data-pressed:text-text-warning-secondary"
-                      />
-                    </IconButton>
-                  }
-                />
-              }
-            />
-            <TooltipContent>{starToggleLabel}</TooltipContent>
-          </Tooltip>
+          {!isLocked && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Toggle
+                    pressed={isStarred}
+                    disabled={isTogglingStar}
+                    onPressedChange={handleToggleStar}
+                    render={
+                      <IconButton
+                        size="lg"
+                        aria-label={starToggleAccessibleLabel}
+                        className="group disabled:opacity-70"
+                      >
+                        <span
+                          aria-hidden
+                          className="i-custom-vender-solid-general-star size-4.5 text-text-tertiary group-data-pressed:text-text-warning-secondary"
+                        />
+                      </IconButton>
+                    }
+                  />
+                }
+              />
+              <TooltipContent>{starToggleLabel}</TooltipContent>
+            </Tooltip>
+          )}
           {shouldShowOperationsMenu && (
             <Menu
               modal={false}

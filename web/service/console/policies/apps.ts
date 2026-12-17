@@ -429,7 +429,16 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
       },
       delete: {
         mutationOptions: {
-          meta: { alsoInvalidate: ['features', 'workspaces.current.logExports'] },
+          // An available App can hand its slot to a disabled native Agent.
+          meta: {
+            alsoInvalidate: [
+              'features',
+              'workspaces.current.logExports',
+              'billing.appRetentionAdjustment.get',
+              'agent.get',
+              'agent.byAgentId.get',
+            ],
+          },
           onMutate: ({ params }) => markAppDeletionStarted(params.app_id),
           onError: (_error, { params }) => markAppDeletionFailed(params.app_id),
           onSuccess: (_data, { params }, _onMutateResult, context) => {

@@ -4,8 +4,25 @@ export type ClientOptions = {
   baseUrl: `${string}://${string}/console/api` | (string & {})
 }
 
-export type BillingInvoiceResponse = {
-  url: string
+export type AppRetentionAdjustmentResponse = {
+  active_count: number
+  adjustment_id?: string | null
+  can_confirm: boolean
+  candidates: Array<AppRetentionCandidateResponse>
+  confirmed_at?: string | null
+  deadline_at?: string | null
+  disabled_count: number
+  limit: number
+  selected_agent_ids: Array<string>
+  selected_app_ids: Array<string>
+  status: AppRetentionViewStatus
+  total_count: number
+  window_started_at?: string | null
+}
+
+export type AppRetentionSelectionForbiddenError = ErrorResponse & {
+  code: 'app_retention_selection_forbidden'
+  status: 403
 }
 
 export type ErrorResponse = {
@@ -40,6 +57,46 @@ export type BillingUnavailableError = ErrorResponse & {
   status: 503
 }
 
+export type ConfirmAppRetentionAdjustmentPayload = {
+  adjustment_id: string
+  agent_ids?: Array<string>
+  app_ids?: Array<string>
+}
+
+export type AppRetentionAdjustmentAlreadyConfirmedError = ErrorResponse & {
+  code: 'app_retention_adjustment_already_confirmed'
+  status: 409
+}
+
+export type AppRetentionAdjustmentExpiredError = ErrorResponse & {
+  code: 'app_retention_adjustment_expired'
+  status: 409
+}
+
+export type AppRetentionAdjustmentStaleError = ErrorResponse & {
+  code: 'app_retention_adjustment_stale'
+  status: 409
+}
+
+export type AppRetentionAdjustmentUnavailableError = ErrorResponse & {
+  code: 'app_retention_adjustment_unavailable'
+  status: 409
+}
+
+export type AppRetentionSelectionInvalidError = ErrorResponse & {
+  code: 'app_retention_selection_invalid'
+  status: 422
+}
+
+export type AppRetentionSelectionLimitExceededError = ErrorResponse & {
+  code: 'app_retention_selection_limit_exceeded'
+  status: 422
+}
+
+export type BillingInvoiceResponse = {
+  url: string
+}
+
 export type BillingSubscriptionResponse = {
   url: string
 }
@@ -60,6 +117,114 @@ export type BillingUnprocessableEntityErrorResponse = {
   message: string
   status: 422
 }
+
+export type AppRetentionCandidateResponse = {
+  created_at: string
+  enabled: boolean
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: string | null
+  readonly icon_url: string | null
+  id: string
+  kind: ResourceKind
+  last_run_at?: string | null
+  mode: string
+  name: string
+  status: string
+  updated_at: string
+}
+
+export type AppRetentionViewStatus = 'confirmed' | 'expired' | 'open' | 'unavailable'
+
+export type ResourceKind = 'agent' | 'app'
+
+export type AppRetentionAdjustmentResponseWritable = {
+  active_count: number
+  adjustment_id?: string | null
+  can_confirm: boolean
+  candidates: Array<AppRetentionCandidateResponseWritable>
+  confirmed_at?: string | null
+  deadline_at?: string | null
+  disabled_count: number
+  limit: number
+  selected_agent_ids: Array<string>
+  selected_app_ids: Array<string>
+  status: AppRetentionViewStatus
+  total_count: number
+  window_started_at?: string | null
+}
+
+export type AppRetentionCandidateResponseWritable = {
+  created_at: string
+  enabled: boolean
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: string | null
+  id: string
+  kind: ResourceKind
+  last_run_at?: string | null
+  mode: string
+  name: string
+  status: string
+  updated_at: string
+}
+
+export type GetBillingAppRetentionAdjustmentData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/billing/app-retention-adjustment'
+}
+
+export type GetBillingAppRetentionAdjustmentErrors = {
+  403: AppRetentionSelectionForbiddenError | ErrorResponse
+  404: ErrorResponse
+  502: BillingOperationFailedErrorResponse | BillingOperationFailedError | ErrorResponse
+  503: BillingUnavailableErrorResponse | BillingUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetBillingAppRetentionAdjustmentError =
+  GetBillingAppRetentionAdjustmentErrors[keyof GetBillingAppRetentionAdjustmentErrors]
+
+export type GetBillingAppRetentionAdjustmentResponses = {
+  200: AppRetentionAdjustmentResponse
+}
+
+export type GetBillingAppRetentionAdjustmentResponse =
+  GetBillingAppRetentionAdjustmentResponses[keyof GetBillingAppRetentionAdjustmentResponses]
+
+export type PostBillingAppRetentionAdjustmentConfirmData = {
+  body: ConfirmAppRetentionAdjustmentPayload
+  path?: never
+  query?: never
+  url: '/billing/app-retention-adjustment/confirm'
+}
+
+export type PostBillingAppRetentionAdjustmentConfirmErrors = {
+  403: AppRetentionSelectionForbiddenError | ErrorResponse
+  404: ErrorResponse
+  409:
+    | AppRetentionAdjustmentAlreadyConfirmedError
+    | AppRetentionAdjustmentExpiredError
+    | AppRetentionAdjustmentStaleError
+    | AppRetentionAdjustmentUnavailableError
+    | ErrorResponse
+  422: AppRetentionSelectionInvalidError | AppRetentionSelectionLimitExceededError | ErrorResponse
+  502: BillingOperationFailedErrorResponse | BillingOperationFailedError | ErrorResponse
+  503: BillingUnavailableErrorResponse | BillingUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostBillingAppRetentionAdjustmentConfirmError =
+  PostBillingAppRetentionAdjustmentConfirmErrors[keyof PostBillingAppRetentionAdjustmentConfirmErrors]
+
+export type PostBillingAppRetentionAdjustmentConfirmResponses = {
+  200: AppRetentionAdjustmentResponse
+}
+
+export type PostBillingAppRetentionAdjustmentConfirmResponse =
+  PostBillingAppRetentionAdjustmentConfirmResponses[keyof PostBillingAppRetentionAdjustmentConfirmResponses]
 
 export type GetBillingInvoicesData = {
   body?: never

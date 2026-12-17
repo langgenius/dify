@@ -723,6 +723,13 @@ export const zAppMode = z.enum([
 ])
 
 /**
+ * AppStatus
+ *
+ * App Status Enum
+ */
+export const zAppStatus = z.enum(['disabled', 'normal'])
+
+/**
  * InstalledAppInfoResponse
  */
 export const zInstalledAppInfoResponse = z.object({
@@ -734,6 +741,7 @@ export const zInstalledAppInfoResponse = z.object({
   id: z.string(),
   mode: zAppMode,
   name: z.string(),
+  status: zAppStatus,
   use_icon_as_answer_icon: z.boolean(),
 })
 
@@ -1610,6 +1618,7 @@ export const zInstalledAppInfoResponseWritable = z.object({
   id: z.string(),
   mode: zAppMode,
   name: z.string(),
+  status: zAppStatus,
   use_icon_as_answer_icon: z.boolean(),
 })
 

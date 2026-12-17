@@ -1,6 +1,6 @@
 'use client'
 
-import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { WorkspaceMemberListItemResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Avatar, AvatarFallback, AvatarGroup, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -85,7 +85,7 @@ export function CreatorFilter({ value, onChange }: CreatorFilterProps) {
   }
 
   return (
-    <Combobox<string, true, AccountWithRoleResponse>
+    <Combobox<string, true, WorkspaceMemberListItemResponse>
       multiple
       autoHighlight
       items={creatorItems}
@@ -197,7 +197,7 @@ export function CreatorFilter({ value, onChange }: CreatorFilterProps) {
                 <ComboboxEmpty>
                   {tCommon(($) => $['operation.noSearchResults'], { content: label })}
                 </ComboboxEmpty>
-                <ComboboxList<AccountWithRoleResponse> className="max-h-60">
+                <ComboboxList<WorkspaceMemberListItemResponse> className="max-h-60">
                   {(creator) => {
                     const selectionDisabled = selectionAtLimit && !value.includes(creator.id)
                     return (

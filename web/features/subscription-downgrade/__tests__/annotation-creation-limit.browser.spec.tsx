@@ -1,8 +1,9 @@
+import type { ComponentProps } from 'react'
 import { noop } from '@tanstack/react-query'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { render } from 'vitest-browser-react'
-import { chatAnnotationControls } from '@/app/components/app/annotation/chat-controls'
+import { useChatAnnotationControls } from '@/app/components/app/annotation/chat-controls'
 import HeaderOptions from '@/app/components/app/annotation/header-opts'
 import Operation from '@/app/components/base/chat/chat/answer/operation'
 import { ChatContextProvider } from '@/app/components/base/chat/chat/context-provider'
@@ -18,11 +19,6 @@ import { createChatAnnotationFixture, createChatConfigFixture } from '@/test/fix
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 
 vi.unmock('react-i18next')
-
-// boundary: Exercise the temporary restriction independently of the local preview settings.
-vi.mock('../preview-config', () => ({
-  subscriptionDowngradePreview: { enabled: true, hideAnnotationCreation: true },
-}))
 
 const question = 'How can I change my email address?'
 const content = 'Open your account settings.'
@@ -57,6 +53,7 @@ async function createEnglishI18n() {
 async function renderHeader(role: 'normal' | 'owner' | 'admin') {
   const { wrapper: QueryProvider } = createConsoleQueryWrapper({
     currentWorkspace: { role },
+    features: { annotation_quota_limit: { size: 10, limit: 10 } },
     systemFeatures: { deployment_edition: 'CLOUD' },
   })
   const { wrapper: UrlState } = createNuqsTestWrapper()
@@ -127,8 +124,15 @@ it.each(['owner', 'admin'] as const)(
   },
 )
 
+function QuotaAwareChat(props: ComponentProps<typeof ChatContextProvider>) {
+  const annotationControls = useChatAnnotationControls()
+  return <ChatContextProvider {...props} annotationControls={annotationControls} />
+}
+
 it('hides creation from chat answers and keeps existing annotations editable', async () => {
-  const { wrapper: QueryProvider } = createConsoleQueryWrapper()
+  const { wrapper: QueryProvider } = createConsoleQueryWrapper({
+    features: { annotation_quota_limit: { size: 10, limit: 10 } },
+  })
   const config = createChatConfigFixture({
     appId: TEST_APP_ID,
     supportAnnotation: true,
@@ -145,10 +149,9 @@ it('hides creation from chat answers and keeps existing annotations editable', a
   const screen = await render(
     <QueryProvider>
       <I18nextProvider i18n={i18n}>
-        <ChatContextProvider
+        <QuotaAwareChat
           chatList={[unannotated, annotated]}
           config={config}
-          annotationControls={chatAnnotationControls}
           onAnnotationAdded={noop}
           onAnnotationEdited={noop}
           onAnnotationRemoved={noop}
@@ -166,7 +169,7 @@ it('hides creation from chat answers and keeps existing annotations editable', a
               />
             </article>
           ))}
-        </ChatContextProvider>
+        </QuotaAwareChat>
       </I18nextProvider>
     </QueryProvider>,
   )

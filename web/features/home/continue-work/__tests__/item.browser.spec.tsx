@@ -21,11 +21,6 @@ import { ContinueWork } from '../continue-work'
 import { ContinueWorkItem } from '../item'
 
 vi.unmock('react-i18next')
-const preview = vi.hoisted(() => ({ enabled: false, canUpgrade: false, disableFirstApp: true }))
-// boundary: The local configuration varies across the preview scenarios.
-vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
-  subscriptionDowngradePreview: preview,
-}))
 
 const createApp = (overrides: Partial<RecentAppResponse> = {}): RecentAppResponse => ({
   id: 'app-1',
@@ -36,13 +31,19 @@ const createApp = (overrides: Partial<RecentAppResponse> = {}): RecentAppRespons
   icon_background: '#FFEAD5',
   icon_url: null,
   mode: 'chat',
+  status: 'normal',
   maintainer: 'maintainer-1',
   updated_at: Date.parse('2026-11-12T12:00:00Z') / 1000,
   permission_keys: [AppACLPermission.Edit],
   ...overrides,
 })
 
-async function renderRecents(content: ReactNode, apps: RecentAppResponse[], rbacEnabled = true) {
+async function renderRecents(
+  content: ReactNode,
+  apps: RecentAppResponse[],
+  rbacEnabled = true,
+  role: 'owner' | 'editor' = 'owner',
+) {
   onTestFinished(guardUnexpectedFetch())
   const i18n = createInstance()
   await i18n.init({
@@ -54,7 +55,7 @@ async function renderRecents(content: ReactNode, apps: RecentAppResponse[], rbac
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
     accountProfile: { id: 'user-1' },
     workspacePermissionKeys: ['app.create_and_management'],
-    currentWorkspace: { role: 'owner' },
+    currentWorkspace: { role },
     systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: rbacEnabled },
   })
   for (const app of apps) {
@@ -80,8 +81,6 @@ const renderItem = (app: RecentAppResponse, rbacEnabled = true) =>
   renderRecents(<ContinueWorkItem app={app} />, [app], rbacEnabled)
 
 beforeEach(() => {
-  preview.enabled = false
-  preview.canUpgrade = false
   vi.setSystemTime(new Date('2026-11-12T12:05:00Z'))
 })
 afterEach(() => vi.useRealTimers())
@@ -135,13 +134,16 @@ it('explains preview-only access through the real notification for pointer, Ente
 })
 
 it.each([true, false])(
-  'locks only the first recent app with upgrade permission %s',
+  'locks the disabled recent app with upgrade permission %s',
   async (canUpgrade) => {
-    preview.enabled = true
-    preview.canUpgrade = canUpgrade
-    const apps = [createApp(), createApp({ id: 'app-2', name: 'Other app' })]
-    const screen = await renderRecents(<ContinueWork apps={apps} />, apps)
-    const card = screen.getByRole('button', { name: 'Continue App Chatbot', exact: true })
+    const apps = [createApp(), createApp({ id: 'app-2', name: 'Disabled app', status: 'disabled' })]
+    const screen = await renderRecents(
+      <ContinueWork apps={apps} />,
+      apps,
+      true,
+      canUpgrade ? 'owner' : 'editor',
+    )
+    const card = screen.getByRole('button', { name: 'Disabled app Chatbot', exact: true })
     await card.click()
     const dialog = screen.getByRole('dialog', { name: appMessages['studio.planLocked.title'] })
     await expect
@@ -156,8 +158,8 @@ it.each([true, false])(
     await dialog.getByRole('button', { name: 'Close' }).click()
     await expect.element(card).toHaveFocus()
     await expect
-      .element(screen.getByRole('link', { name: 'Other app Chatbot', exact: true }))
-      .toHaveAttribute('href', '/app/app-2/configuration')
+      .element(screen.getByRole('link', { name: 'Continue App Chatbot', exact: true }))
+      .toHaveAttribute('href', '/app/app-1/configuration')
   },
 )
 

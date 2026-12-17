@@ -1,7 +1,7 @@
 'use client'
 
-import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { PopoverActions } from '@langgenius/dify-ui/popover'
+import type { AppPickerItem } from './app-picker'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useRef, useState } from 'react'
@@ -27,27 +27,31 @@ type AppSelectorProps = {
 export function AppSelector({ value, disabled, onSelect }: AppSelectorProps) {
   const { t } = useTranslation(['app'])
   const pickerActionsRef = useRef<PopoverActions>(null)
-  const [selectedApp, setSelectedApp] = useState<AppPartial>()
+  const [selectedApp, setSelectedApp] = useState<AppPickerItem>()
   const { data } = useInfiniteQuery(appListOptions())
+  const pages = data?.pages
+  const appId = value?.app_id
+  const inputs = value?.inputs
+  const files = value?.files
 
   const { data: selectedAppDetail } = useQuery(
     consoleQuery.apps.byAppId.get.queryOptions({
-      input: value?.app_id ? { params: { app_id: value.app_id } } : skipToken,
+      input: appId ? { params: { app_id: appId } } : skipToken,
     }),
   )
 
   const currentAppInfo = useMemo(() => {
-    if (!value?.app_id) return undefined
+    if (!appId) return undefined
 
     return (
       selectedAppDetail ||
-      (selectedApp?.id === value.app_id ? selectedApp : undefined) ||
-      data?.pages.flatMap((page) => page.data).find((app) => app.id === value.app_id)
+      (selectedApp?.id === appId ? selectedApp : undefined) ||
+      pages?.flatMap((page) => page.data).find((app) => app.id === appId)
     )
-  }, [data?.pages, selectedApp, selectedAppDetail, value?.app_id])
+  }, [appId, pages, selectedApp, selectedAppDetail])
 
   const handleSelectApp = useCallback(
-    (app: AppPartial) => {
+    (app: AppPickerItem) => {
       setSelectedApp(app)
       pickerActionsRef.current?.close()
       const shouldClearValue = app.id !== value?.app_id
@@ -78,10 +82,10 @@ export function AppSelector({ value, disabled, onSelect }: AppSelectorProps) {
 
   const formattedInputs = useMemo(
     () => ({
-      ...value?.inputs,
-      ...(value?.files?.length ? { '#image#': value.files[0] } : {}),
+      ...inputs,
+      ...(files?.length ? { '#image#': files[0] } : {}),
     }),
-    [value?.inputs, value?.files],
+    [inputs, files],
   )
 
   return (

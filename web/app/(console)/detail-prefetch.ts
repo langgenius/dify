@@ -3,6 +3,7 @@ import { cache } from 'react'
 import { getQueryClient } from '@/app/get-query-client'
 import { consoleQuery } from '@/service/console'
 import { resolveServerConsoleApiUrl } from '@/service/console/server'
+import { requireServerConsoleWorkspace } from './workspace-access'
 
 /** The browser repeats a failed detail request and redirects on these, so they are not errors here. */
 const DETAIL_PREFETCH_EXPECTED_ERROR_STATUSES = [403, 404] as const
@@ -13,7 +14,10 @@ async function dehydrateServerQuery(
 ) {
   const queryClient = getQueryClient()
 
-  if (apiPath && resolveServerConsoleApiUrl(apiPath)) await prefetch(queryClient).catch(noop)
+  if (apiPath && resolveServerConsoleApiUrl(apiPath)) {
+    await requireServerConsoleWorkspace()
+    await prefetch(queryClient).catch(noop)
+  }
 
   return dehydrate(queryClient)
 }

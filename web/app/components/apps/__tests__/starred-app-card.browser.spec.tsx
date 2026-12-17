@@ -36,7 +36,8 @@ it('keeps the status clear of touch controls when a starred workflow has a long 
     <NavigationProvider>
       <I18nextProvider i18n={i18n}>
         <StarredAppList
-          apps={[{ ...app, is_starred: true }]}
+          apps={[{ ...app, is_starred: true, status: 'normal' }]}
+          planLockDialog={createDialogHandle()}
           dialogs={{
             edit: createDialogHandle(),
             duplicate: createDialogHandle(),

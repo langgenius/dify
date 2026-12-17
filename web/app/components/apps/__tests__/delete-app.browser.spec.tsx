@@ -28,6 +28,7 @@ const uuidFor = (key: string) =>
     .padStart(12, '0')}`
 const app = (key: string, name: string): AppPartial => ({
   ...createAppDetailFixture({ id: uuidFor(key), name, maintainer: 'user-1' }),
+  status: 'normal',
   permission_keys: [AppACLPermission.Delete],
 })
 const appPage = (data: AppPartial[]) =>

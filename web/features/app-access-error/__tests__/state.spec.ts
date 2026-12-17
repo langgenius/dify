@@ -1,3 +1,10 @@
+import { QueryObserver } from '@tanstack/react-query'
+import { getQueryClient } from '@/app/get-query-client'
+import { consoleQuery } from '@/service/console'
+import { isErrorHandled } from '@/service/handled-error'
+import { captureRequestGuard } from '@/service/request-guard'
+import { createAgentFixture } from '@/test/fixtures/agent'
+import { createAppDetailFixture } from '@/test/fixtures/app'
 import {
   appAccessErrorAtom,
   appAccessStore,
@@ -78,6 +85,83 @@ describe('WebApp IP denial scope', () => {
     expect(hasAppAccessError(other)).toBe(false)
     expect(appAccessStore.get(appAccessErrorAtom)).toBeNull()
   })
+
+  it('marks a quota-disabled Web App response as the current visitor-facing error', () => {
+    const scope = navigate('/chat/quota-disabled')
+    const error = new Response('', { status: 403 })
+
+    expect(handleAppAccessError(403, { code: 'webapp_disabled' }, scope, error)).toBe(true)
+    expect(appAccessStore.get(appAccessErrorAtom)?.reason).toBe('webapp_disabled')
+    expect(isAppAccessError(error)).toBe(true)
+  })
+
+  it.each([
+    ['/app/quota-disabled/workflow', 'app_disabled'],
+    ['/agents/quota-disabled/access', 'agent_disabled'],
+  ])(
+    'lets %s show a restricted detail view while other requests remain available',
+    (path, code) => {
+      const scope = navigate(path)
+      const error = { status: 403, code }
+
+      expect(handleAppAccessError(403, error, scope, error, true)).toBe(true)
+      expect(isErrorHandled(error)).toBe(true)
+      expect(hasAppAccessError(scope)).toBe(false)
+    },
+  )
+
+  it.each([
+    {
+      route: '/app/quota-disabled/workflow',
+      api: '/console/api/apps/quota-disabled',
+      suffix: '/workflows/draft',
+      code: 'app_disabled',
+      detail: createAppDetailFixture({ id: 'quota-disabled' }),
+      detailKey: consoleQuery.apps.byAppId.get.queryKey({
+        input: { params: { app_id: 'quota-disabled' } },
+      }),
+    },
+    {
+      route: '/agents/quota-disabled/configure',
+      api: '/console/api/agent/quota-disabled',
+      suffix: '/composer',
+      code: 'agent_disabled',
+      detail: createAgentFixture({ id: 'quota-disabled' }),
+      detailKey: consoleQuery.agent.byAgentId.get.queryKey({
+        input: { params: { agent_id: 'quota-disabled' } },
+      }),
+    },
+  ])(
+    'rechecks $route when a protected request encounters a quota lock',
+    async ({ route, api, suffix, code, detail, detailKey }) => {
+      navigate(route)
+      const client = getQueryClient()
+      const queryFn = vi.fn(async () => detail)
+      client.setQueryData(detailKey, detail)
+      const observer = new QueryObserver(client, { queryKey: detailKey, queryFn })
+      const unsubscribe = observer.subscribe(() => {})
+      onTestFinished(() => {
+        unsubscribe()
+        client.removeQueries({ queryKey: detailKey, exact: true })
+      })
+
+      const detailRequest = captureRequestGuard(api, false, 'GET')
+      const protectedRequest = captureRequestGuard(`${api}${suffix}`, false, 'POST')
+      const lock = { code }
+      expect(detailRequest?.handleError(403, lock, lock)).toBe(true)
+      expect(queryFn).not.toHaveBeenCalled()
+
+      expect(protectedRequest?.handleError(403, lock, lock)).toBe(true)
+      expect(protectedRequest?.handleError(403, lock, lock)).toBe(true)
+      await vi.waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false))
+      expect(queryFn).toHaveBeenCalledTimes(1)
+
+      navigate('/apps')
+      navigate(route)
+      expect(protectedRequest?.handleError(403, lock, lock)).toBe(true)
+      expect(queryFn).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it.each([
     [401, { code: 'unauthorized' }],

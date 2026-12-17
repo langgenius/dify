@@ -125,7 +125,8 @@ const namedPolicies: ConsolePolicies = {
         },
       },
     },
-    // Both reload the page once they succeed.
+    // These writes reload the page once they succeed.
+    post: skip,
     info: { post: skip },
     switch: { post: skip },
   },

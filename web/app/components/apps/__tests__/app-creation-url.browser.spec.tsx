@@ -22,7 +22,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createDeferred } from '@/test/deferred'
 import { apiError, installFakeApi } from '@/test/fake-api'
-import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createAppDetailFixture, unavailableAppRetentionAdjustment } from '@/test/fixtures/app'
 import { createTestNavigation } from '@/test/next-navigation'
 import { List } from '../list'
 
@@ -35,22 +35,6 @@ const api = vi.hoisted(() => ({
 vi.unmock('react-i18next')
 vi.mock('@/utils/create-app-tracking', () => ({ trackCreateApp: vi.fn() }))
 
-// TODO(subscription-downgrade-preview): Replace preview cases with real downgrade and permission responses.
-const preview = vi.hoisted(() => ({
-  enabled: false,
-  canUpgrade: undefined as boolean | undefined,
-  disableFirstApp: false,
-}))
-// boundary: Each scenario configures the local preview independently of the checked-in default.
-vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
-  subscriptionDowngradePreview: preview,
-}))
-
-beforeEach(() => {
-  preview.enabled = false
-  preview.canUpgrade = undefined
-  preview.disableFirstApp = false
-})
 const testPageUrl = window.location.href
 const currentUrl = () => `${window.location.pathname}${window.location.search}`
 afterEach(() => window.history.replaceState(null, '', testPageUrl))
@@ -63,8 +47,10 @@ async function setup(
     systemFeatures,
     currentWorkspace = { role: 'owner' },
     apps = [],
+    starredApps = [],
   }: Pick<ConsoleQueryTestOptions, 'features' | 'systemFeatures' | 'currentWorkspace'> & {
     apps?: AppPartial[]
+    starredApps?: AppPartial[]
   } = {},
 ) {
   await page.viewport(1280, 800)
@@ -86,7 +72,15 @@ async function setup(
           get: () => appPage,
           post: ({ body }) => api.create({ body }),
           imports: { post: ({ body }) => api.import({ body }) },
-          starred: { get: () => noApps },
+          starred: { get: () => ({ ...noApps, data: starredApps, total: starredApps.length }) },
+          byAppId: {
+            get: ({ params }) => createAppDetailFixture({ id: params.app_id }),
+          },
+        },
+        billing: {
+          appRetentionAdjustment: {
+            get: () => unavailableAppRetentionAdjustment,
+          },
         },
         explore: { apps: { get: () => ({ recommended_apps: [], categories: [] }) } },
         features: { get: () => api.features() },
@@ -280,7 +274,6 @@ const withCloudAppQuota = (size: number, limit: number) => ({
 })
 
 it('offers pricing to the workspace owner when usage exceeds the app limit', async () => {
-  preview.canUpgrade = false
   const { screen } = await setup('/apps', withCloudAppQuota(7, 5))
   await expect.element(screen.getByText('Active app limit reached')).toBeVisible()
   await expect.element(screen.getByText('Some apps are disabled.')).not.toBeInTheDocument()
@@ -289,11 +282,12 @@ it('offers pricing to the workspace owner when usage exceeds the app limit', asy
 })
 
 it.each([true, false])(
-  'applies the preview upgrade permission %s below quota',
+  'applies workspace upgrade permission %s above quota',
   async (canUpgrade) => {
-    preview.enabled = true
-    preview.canUpgrade = canUpgrade
-    const { screen } = await setup('/apps', withCloudAppQuota(2, 5))
+    const { screen } = await setup('/apps', {
+      ...withCloudAppQuota(7, 5),
+      currentWorkspace: { role: canUpgrade ? 'owner' : 'editor' },
+    })
     await expect.element(screen.getByText('Active app limit reached')).toBeVisible()
     const upgrade = screen.getByRole('button', { name: 'Upgrade', exact: true })
     await expect.poll(() => upgrade.elements().length).toBe(Number(canUpgrade))
@@ -360,38 +354,49 @@ it.each([
       'This app is unavailable due to plan limits. Contact workspace owner or an admin to upgrade plan',
   },
 ])(
-  'opens the locked app dialog from the tag area with upgrade permission $canUpgrade',
+  'opens the API-disabled app and starred-app dialogs with upgrade permission $canUpgrade',
   async ({ canUpgrade, description }) => {
-    preview.enabled = true
-    preview.canUpgrade = canUpgrade
-    preview.disableFirstApp = true
     const { screen } = await setup('/apps', {
       ...withCloudAppQuota(2, 5),
+      currentWorkspace: { role: canUpgrade ? 'owner' : 'editor' },
       apps: [
-        createAppDetailFixture({ id: '00000000-0000-4000-8000-000000000001', name: 'Locked app' }),
-        createAppDetailFixture({
-          id: '00000000-0000-4000-8000-000000000002',
-          name: 'Available app',
-        }),
+        {
+          ...createAppDetailFixture({
+            id: '00000000-0000-4000-8000-000000000002',
+            name: 'Available app',
+          }),
+          status: 'normal',
+        },
+        {
+          ...createAppDetailFixture({
+            id: '00000000-0000-4000-8000-000000000001',
+            name: 'Locked app',
+          }),
+          status: 'disabled',
+        },
+      ],
+      starredApps: [
+        {
+          ...createAppDetailFixture({
+            id: '00000000-0000-4000-8000-000000000003',
+            name: 'Locked starred app',
+          }),
+          status: 'disabled',
+        },
       ],
     })
-    const lockedApp = screen.getByRole('button', { name: 'Locked app' })
     const addTags = screen.getByRole('combobox', { name: 'Add tags: Locked app' })
-    await expect.element(addTags).toBeDisabled()
-    const cardRect = lockedApp.element().getBoundingClientRect()
-    const tagRect = addTags.element().getBoundingClientRect()
-    await lockedApp.click({
-      position: {
-        x: tagRect.left + tagRect.width / 2 - cardRect.left,
-        y: tagRect.top + tagRect.height / 2 - cardRect.top,
-      },
-    })
-    const dialog = screen.getByRole('dialog', { name: 'This app is unavailable' })
-    await expect.element(dialog).toHaveAccessibleDescription(description)
-    const upgrade = dialog.getByRole('button', { name: 'Upgrade', exact: true })
-    await expect.poll(() => upgrade.elements().length).toBe(Number(canUpgrade))
-    await dialog.getByRole('button', { name: 'Close' }).click()
-    await expect.element(lockedApp).toHaveFocus()
+    await expect.element(addTags).toBeEnabled()
+    for (const name of ['Locked app', 'Locked starred app']) {
+      const lockedApp = screen.getByRole('button', { name, exact: true })
+      await lockedApp.click()
+      const dialog = screen.getByRole('dialog', { name: 'This app is unavailable' })
+      await expect.element(dialog).toHaveAccessibleDescription(description)
+      const upgrade = dialog.getByRole('button', { name: 'Upgrade', exact: true })
+      await expect.poll(() => upgrade.elements().length).toBe(Number(canUpgrade))
+      await dialog.getByRole('button', { name: 'Close' }).click()
+      await expect.element(lockedApp).toHaveFocus()
+    }
     await expect.element(screen.getByRole('link', { name: 'Available app' })).toBeVisible()
   },
 )
@@ -539,7 +544,7 @@ it('closes the Builder starter and opens templates from its template entry', asy
   await expect.element(screen.getByRole('dialog', { name: 'Create from Template' })).toBeVisible()
 })
 
-it('honors the Cloud app quota inside the original form for a workspace editor', async () => {
+it('shows the plan-limit contact prompt when an editor opens a direct creation link at quota', async () => {
   const { screen } = await setup('/apps?create=blank', {
     features: {
       apps: { size: 10, limit: 10 },
@@ -548,10 +553,14 @@ it('honors the Cloud app quota inside the original form for a workspace editor',
     currentWorkspace: { role: 'editor' },
     systemFeatures: { deployment_edition: 'CLOUD' },
   })
-  const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
-  await blank.getByRole('textbox', { name: 'App name' }).fill('Quota test')
-  await expect.element(blank.getByRole('meter', { name: 'Apps' })).toBeVisible()
-  await expect.element(blank.getByRole('button', { name: /^Create\b/ })).toBeDisabled()
+  const dialog = screen.getByRole('dialog', { name: 'App limit reached' })
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription(billing['planLimit.contactWorkspaceAdmin'])
+  await expect.element(dialog.getByRole('button', { name: 'Upgrade plan' })).not.toBeInTheDocument()
+  await expect
+    .element(screen.getByRole('dialog', { name: 'Create from Blank' }))
+    .not.toBeInTheDocument()
   expect(api.create).not.toHaveBeenCalled()
 })
 

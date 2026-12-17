@@ -81,7 +81,8 @@ export function CreatorsFilterControl({
   options: creatorOptions,
   value,
   onChange,
-}: CreatorsFilterProps & { options: readonly CreatorOption[] }) {
+  disabled,
+}: CreatorsFilterProps & { options: readonly CreatorOption[]; disabled?: boolean }) {
   const { t } = useTranslation(['app', 'common'])
   const triggerRef = useRef<HTMLButtonElement>(null)
 
@@ -132,6 +133,7 @@ export function CreatorsFilterControl({
       <div className="relative inline-flex h-8 items-stretch">
         <ComboboxTrigger
           ref={triggerRef}
+          disabled={disabled}
           aria-label={creatorFilterLabel}
           className={cn(
             baseChipClassName,

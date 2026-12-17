@@ -36,10 +36,6 @@ const api = vi.hoisted(() => ({
   replace: vi.fn(),
   searchParams: new URLSearchParams(),
 }))
-// boundary: This suite exercises Studio with the temporary downgrade preview off.
-vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
-  subscriptionDowngradePreview: { enabled: false },
-}))
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
   useRouter: () => ({ push: api.push, replace: api.replace }),
@@ -49,9 +45,11 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { unavailableAppRetentionAdjustment } = await import('@/test/fixtures/app')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'billing.appRetentionAdjustment.get': async () => unavailableAppRetentionAdjustment,
       'features.get': async () => createFeaturesFixture(),
       'apps.get': api.apps,
       'apps.byAppId.delete': api.delete,
@@ -68,6 +66,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 
 const app = (overrides: Partial<AppPartial> = {}) => ({
   ...createAppDetailFixture({ id: 'app-1', name: 'Chat app', maintainer: 'creator-1' }),
+  status: 'normal' as const,
   permission_keys: [AppACLPermission.Edit],
   ...overrides,
 })
@@ -130,6 +129,7 @@ async function setup(
         name: 'Alice',
         avatar_url: null,
         status: 'active',
+        member_status: 'active',
         email: 'alice@example.test',
         role: 'admin',
       },

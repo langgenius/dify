@@ -9,18 +9,6 @@ import {
   spacesPage,
 } from './new-knowledge-list-test-env'
 
-// TODO(subscription-downgrade-preview): Use real downgrade and role states after API integration.
-const preview = vi.hoisted(() => ({ enabled: false, canUpgrade: false }))
-// boundary: These scenarios set the temporary preview independently of the local defaults.
-vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
-  subscriptionDowngradePreview: preview,
-}))
-
-beforeEach(() => {
-  preview.enabled = false
-  preview.canUpgrade = false
-})
-
 const fake = setupFakeApi(() => ({
   console: {
     knowledgeFs: {
@@ -192,17 +180,15 @@ it('keeps the creation link when vector storage usage is unknown', async () => {
 })
 
 it.each([true, false])(
-  'previews the Knowledge creation limit with upgrade permission %s',
+  'shows the Knowledge creation limit with upgrade permission %s',
   async (canUpgrade) => {
-    preview.enabled = true
-    preview.canUpgrade = canUpgrade
     fake.use({
       console: {
-        features: { vectorSpace: { get: () => ({ size: 1, limit: 50 }) } },
+        features: { vectorSpace: { get: () => ({ size: 50, limit: 50 }) } },
       },
     })
     await setup({
-      currentWorkspace: { role: 'owner' },
+      currentWorkspace: { role: canUpgrade ? 'owner' : 'normal' },
       systemFeatures: { deployment_edition: 'CLOUD' },
     })
 

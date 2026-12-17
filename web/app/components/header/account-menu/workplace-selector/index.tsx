@@ -74,7 +74,9 @@ export const WorkplaceSelectorContent = memo(
     align,
     unavailableWorkspace,
   }: WorkplaceSelectorContentProps) => {
-    const { t } = useTranslation(['common'])
+    const { t } = useTranslation(['common', 'billing'])
+    const unavailableLabel =
+      unavailableWorkspace?.label ?? t(($) => $['plansCommon.unavailable'], { ns: 'billing' })
 
     return (
       <SelectContent align={align} className={popupClassName}>
@@ -88,7 +90,9 @@ export const WorkplaceSelectorContent = memo(
               workspace={workspace}
               showSelectionIndicator={unavailableWorkspace !== undefined}
               unavailableLabel={
-                workspace.id === unavailableWorkspace?.id ? unavailableWorkspace.label : undefined
+                workspace.member_status === 'disabled' || workspace.id === unavailableWorkspace?.id
+                  ? unavailableLabel
+                  : undefined
               }
             />
           ))}

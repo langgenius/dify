@@ -2,7 +2,7 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { proxy } from '@/proxy'
-import { APP_UNAVAILABLE_IP_HEADER } from '../document-constants'
+import { APP_UNAVAILABLE_IP_HEADER, APP_UNAVAILABLE_REASON_HEADER } from '../document-constants'
 import { getWebAppDocumentResponse } from '../document-response'
 
 const configuration = vi.hoisted(() => ({
@@ -134,14 +134,37 @@ describe('WebApp document admission', () => {
     expect(forwarded.has('x-dify-webapp-client-ip')).toBe(false)
   })
 
-  it('clears fabricated internal IP data on a direct error-page visit', async () => {
+  // spec: webapp-auth-and-passport/public-visits-show-a-quota-disabled-web-app-as-unavailable
+  it('rewrites a quota-disabled app to the unavailable page with its 403 status', async () => {
+    fetchMock.mockResolvedValue(
+      Response.json(
+        { code: 'webapp_disabled', status: 403, message: 'App unavailable' },
+        { status: 403 },
+      ),
+    )
+    const incoming = request('/workflow/code')
+    const forwarded = new Headers(incoming.headers)
+    const result = await getWebAppDocumentResponse(incoming, forwarded)
+
+    expect(result?.status).toBe(403)
+    expect(result?.headers.get('x-middleware-rewrite')).toBe(
+      'https://apps.example/webapp-unavailable',
+    )
+    expect(result?.headers.get('cache-control')).toBe('no-store')
+    expect(forwarded.get(APP_UNAVAILABLE_REASON_HEADER)).toBe('webapp_disabled')
+    expect(forwarded.has(APP_UNAVAILABLE_IP_HEADER)).toBe(false)
+  })
+
+  it('clears fabricated internal data on a direct error-page visit', async () => {
     const incoming = request('/webapp-unavailable?client_ip=198.51.100.1', {
       [APP_UNAVAILABLE_IP_HEADER]: '198.51.100.2',
+      [APP_UNAVAILABLE_REASON_HEADER]: 'webapp_disabled',
     })
     const forwarded = new Headers(incoming.headers)
     const result = await getWebAppDocumentResponse(incoming, forwarded)
     expect(result?.status).toBe(404)
     expect(forwarded.has(APP_UNAVAILABLE_IP_HEADER)).toBe(false)
+    expect(forwarded.has(APP_UNAVAILABLE_REASON_HEADER)).toBe(false)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

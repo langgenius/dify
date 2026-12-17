@@ -17,7 +17,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@langgenius/dify-ui/context-menu'
-import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
@@ -31,6 +31,7 @@ import { toast } from '@/app/notifications'
 import { getAgentACLCapabilities, getAgentDefaultSection } from '@/features/agent-v2/acl'
 import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
 import { useCanCreateAgents } from '@/features/agent-v2/permissions'
+import { AppPlanLockDialog } from '@/features/subscription-downgrade/app-plan-lock-dialog'
 import useTimestamp from '@/hooks/use-timestamp'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
@@ -61,6 +62,8 @@ export type AgentRosterListState =
 type AgentRosterListProps = {
   state: AgentRosterListState
   onOpenTagManagement: () => void
+  canUpgrade?: boolean
+  creationRestricted?: boolean
 } & Pick<ComponentProps<'div'>, 'aria-labelledby'>
 
 type DeleteAgentDialogPayload = Pick<AgentAppPartial, 'id' | 'name'> & {
@@ -183,12 +186,16 @@ function AgentRosterItem({
   agent,
   duplicateDialog,
   editDialog,
+  planLockDialog,
+  creationRestricted,
   onDelete,
   onOpenTagManagement,
 }: {
   agent: AgentAppPartial
   duplicateDialog: DialogHandle<AgentAppPartial>
   editDialog: DialogHandle<AgentAppPartial>
+  planLockDialog: DialogHandle
+  creationRestricted: boolean
   onDelete: (item: HTMLLIElement | null) => void
   onOpenTagManagement: () => void
 }) {
@@ -202,12 +209,12 @@ function AgentRosterItem({
   const { exportAppDsl, isExporting } = useExportAppDsl()
   const capabilities = getAgentACLCapabilities(agent.permission_keys)
   const isPreviewOnly = agent.permission_keys?.length === 1 && capabilities.canPreview
-  const canDuplicate = useCanCreateAgents() && capabilities.canPreview
-  const hasActions =
-    capabilities.canEdit ||
-    canDuplicate ||
-    capabilities.canImportExportDSL ||
-    capabilities.canDelete
+  const isLocked = agent.status === 'disabled'
+  const canEdit = capabilities.canEdit && !isLocked
+  const canDuplicate =
+    useCanCreateAgents() && capabilities.canPreview && !isLocked && !creationRestricted
+  const canExport = capabilities.canImportExportDSL && (!isLocked || !!agent.app_id)
+  const hasActions = canEdit || canDuplicate || canExport || capabilities.canDelete
   const defaultSection = getAgentDefaultSection(capabilities)
   const updatedAt =
     agent.updated_at != null
@@ -233,7 +240,7 @@ function AgentRosterItem({
       return
     }
 
-    return exportAppDsl({
+    void exportAppDsl({
       format: 'ifpkg',
       appId: agent.app_id,
       appName: agent.name,
@@ -269,7 +276,7 @@ function AgentRosterItem({
       )}
     </>
   )
-  const cardClassName = 'flex h-full min-w-0 flex-col rounded-xl pb-9 outline-hidden'
+  const cardClassName = 'flex h-full min-w-0 flex-col rounded-xl pb-9'
 
   return (
     <li
@@ -278,20 +285,33 @@ function AgentRosterItem({
       aria-describedby={defaultSection ? undefined : accessibleDescriptionIds || undefined}
       className={cn(
         "group relative isolate col-span-1 h-43 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid has-[>button:focus-visible]:after:outline-2 has-[>button:focus-visible]:after:-outline-offset-2 has-[>button:focus-visible]:after:outline-state-accent-solid has-[>button:focus-visible]:after:outline-solid motion-reduce:transition-none",
-        isPreviewOnly
-          ? 'opacity-60'
-          : 'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
+        isPreviewOnly && !isLocked && 'opacity-60',
+        !isPreviewOnly &&
+          !isLocked &&
+          'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
       )}
     >
       <ContextMenu>
         <ContextMenuTrigger
           render={
-            defaultSection ? (
+            isLocked ? (
+              <DialogTrigger
+                handle={planLockDialog}
+                aria-labelledby={nameId}
+                aria-describedby={accessibleDescriptionIds || undefined}
+                className={cn(
+                  cardClassName,
+                  'w-full touch-manipulation text-start opacity-60 focus-visible:-outline-offset-2',
+                )}
+              >
+                {cardContent}
+              </DialogTrigger>
+            ) : defaultSection ? (
               <Link
                 href={`/agents/${agent.id}/${defaultSection}`}
                 aria-labelledby={nameId}
                 aria-describedby={accessibleDescriptionIds || undefined}
-                className={cn(cardClassName, 'touch-manipulation')}
+                className={cn(cardClassName, 'touch-manipulation outline-hidden')}
               >
                 {cardContent}
               </Link>
@@ -300,7 +320,7 @@ function AgentRosterItem({
                 type="button"
                 aria-labelledby={nameId}
                 aria-describedby={accessibleDescriptionIds || undefined}
-                className={cn(cardClassName, 'w-full cursor-not-allowed text-start')}
+                className={cn(cardClassName, 'w-full cursor-not-allowed text-start outline-hidden')}
                 onClick={showPreviewOnlyAccessWarning}
               >
                 {cardContent}
@@ -315,9 +335,9 @@ function AgentRosterItem({
             <AgentCardActionMenuItems
               kind="context"
               isExporting={isExporting}
-              onEdit={capabilities.canEdit ? () => editDialog.openWithPayload(agent) : undefined}
+              onEdit={canEdit ? () => editDialog.openWithPayload(agent) : undefined}
               onDuplicate={canDuplicate ? () => duplicateDialog.openWithPayload(agent) : undefined}
-              onExport={capabilities.canImportExportDSL ? handleExport : undefined}
+              onExport={canExport ? handleExport : undefined}
               onDelete={capabilities.canDelete ? () => onDelete(itemRef.current) : undefined}
             />
           </ContextMenuContent>
@@ -345,13 +365,11 @@ function AgentRosterItem({
                 <AgentCardActionMenuItems
                   kind="menu"
                   isExporting={isExporting}
-                  onEdit={
-                    capabilities.canEdit ? () => editDialog.openWithPayload(agent) : undefined
-                  }
+                  onEdit={canEdit ? () => editDialog.openWithPayload(agent) : undefined}
                   onDuplicate={
                     canDuplicate ? () => duplicateDialog.openWithPayload(agent) : undefined
                   }
-                  onExport={capabilities.canImportExportDSL ? handleExport : undefined}
+                  onExport={canExport ? handleExport : undefined}
                   onDelete={capabilities.canDelete ? () => onDelete(itemRef.current) : undefined}
                 />
               </MenuContent>
@@ -403,6 +421,7 @@ function AgentRosterItem({
             </>
           )}
         </div>
+        {isLocked && <span aria-hidden className="i-ri-lock-line size-4 shrink-0" />}
       </div>
     </li>
   )
@@ -411,6 +430,8 @@ function AgentRosterItem({
 export function AgentRosterList({
   state,
   onOpenTagManagement,
+  canUpgrade = false,
+  creationRestricted = false,
   'aria-labelledby': ariaLabelledBy,
 }: AgentRosterListProps) {
   const { t } = useTranslation(['agentRoster'])
@@ -420,6 +441,9 @@ export function AgentRosterList({
   const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteAgentDialogPayload>())
   const [editDialog] = useState(() => createDialogHandle<AgentAppPartial>())
   const [duplicateDialog] = useState(() => createDialogHandle<AgentAppPartial>())
+  const [planLockDialog] = useState(() => createDialogHandle())
+  const hasLockedAgents =
+    state.status === 'ready' && state.agents.some((agent) => agent.status === 'disabled')
   const agentUpdate = useMutation(consoleQuery.agent.byAgentId.put.mutationOptions())
   const agentCopy = useMutation(consoleQuery.agent.byAgentId.copy.post.mutationOptions())
   const editPreparingRef = useRef(false)
@@ -477,6 +501,8 @@ export function AgentRosterList({
                 agent={agent}
                 duplicateDialog={duplicateDialog}
                 editDialog={editDialog}
+                planLockDialog={planLockDialog}
+                creationRestricted={creationRestricted}
                 onOpenTagManagement={onOpenTagManagement}
                 onDelete={(item) => {
                   deleteDialog.openWithPayload({
@@ -511,6 +537,7 @@ export function AgentRosterList({
           </div>
         )}
       </div>
+      {hasLockedAgents && <AppPlanLockDialog handle={planLockDialog} canUpgrade={canUpgrade} />}
       <Dialog
         handle={editDialog}
         disablePointerDismissal

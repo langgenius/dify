@@ -3,15 +3,7 @@
 import { useTranslation } from 'react-i18next'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 
-export function AppListPlanNotice({
-  limit,
-  canUpgrade,
-  preview,
-}: {
-  limit: number
-  canUpgrade: boolean
-  preview: boolean
-}) {
+export function AppListPlanNotice({ limit, canUpgrade }: { limit: number; canUpgrade: boolean }) {
   const { t } = useTranslation(['app', 'billing'])
   return (
     <div className="px-8 pt-2 pb-3">
@@ -31,9 +23,7 @@ export function AppListPlanNotice({
             </p>
             <p className="text-[13px]/5 wrap-break-word text-text-tertiary">
               {t(($) => $['studio.activeAppLimit.description'], { count: limit })}
-              {/* TODO(subscription-downgrade-preview): Replace preview with the real locked-app status. */}
-              {preview && <> {t(($) => $['studio.activeAppLimit.lockedApps'])}</>}
-              {preview && !canUpgrade && (
+              {!canUpgrade && (
                 <> {t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })}</>
               )}
             </p>

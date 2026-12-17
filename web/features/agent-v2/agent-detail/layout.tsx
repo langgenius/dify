@@ -7,6 +7,8 @@ import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getAgentDefaultSection, getAgentSectionAccess } from '@/features/agent-v2/acl'
 import { useAgentPermissions } from '@/features/agent-v2/permissions'
+import { AppPlanLockedDetails } from '@/features/subscription-downgrade/app-plan-locked-details'
+import { isQuotaLockedConsoleResource } from '@/features/subscription-downgrade/locked-resource-error'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { usePathname, useRouter } from '@/next/navigation'
 import { isNotFoundError } from '@/service/http-error'
@@ -53,6 +55,9 @@ export function AgentDetailLayout({ agentId, children }: AgentDetailLayoutProps)
   }, [router, redirectPath])
 
   if (agentQuery.isPending) return <LoadingPlaceholder className="h-full" />
+  if (isQuotaLockedConsoleResource(agentQuery.error)) {
+    return <AppPlanLockedDetails returnToAgents />
+  }
   if (redirectPath) return null
   if (agentQuery.isError) {
     return (

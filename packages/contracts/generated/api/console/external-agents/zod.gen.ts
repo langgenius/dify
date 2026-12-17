@@ -274,28 +274,6 @@ export const zExternalMonitoringResponse = z.object({
 })
 
 /**
- * ExternalAgentAppReferenceResponse
- */
-export const zExternalAgentAppReferenceResponse = z.object({
-  app_id: z.string(),
-  icon: z.string().nullable(),
-  icon_background: z.string().nullable(),
-  icon_type: z.string().nullable(),
-  icon_url: z.string().nullable(),
-  mode: z.string(),
-  name: z.string(),
-  node_ids: z.array(z.string()),
-})
-
-/**
- * ExternalAgentReferencesResponse
- */
-export const zExternalAgentReferencesResponse = z.object({
-  apps: z.array(zExternalAgentAppReferenceResponse),
-  may_have_in_flight: z.boolean(),
-})
-
-/**
  * ExternalTestStatisticsResponse
  */
 export const zExternalTestStatisticsResponse = z.object({
@@ -409,6 +387,36 @@ export const zExternalAgentConnectionResponse = z.object({
 export const zExternalAgentDetailResponse = z.object({
   asset: zExternalAgentAssetResponse,
   connection: zExternalAgentConnectionResponse,
+})
+
+/**
+ * AppStatus
+ *
+ * App Status Enum
+ */
+export const zAppStatus = z.enum(['disabled', 'normal'])
+
+/**
+ * ExternalAgentAppReferenceResponse
+ */
+export const zExternalAgentAppReferenceResponse = z.object({
+  app_id: z.string(),
+  icon: z.string().nullable(),
+  icon_background: z.string().nullable(),
+  icon_type: z.string().nullable(),
+  icon_url: z.string().nullable(),
+  mode: z.string(),
+  name: z.string(),
+  node_ids: z.array(z.string()),
+  status: zAppStatus,
+})
+
+/**
+ * ExternalAgentReferencesResponse
+ */
+export const zExternalAgentReferencesResponse = z.object({
+  apps: z.array(zExternalAgentAppReferenceResponse),
+  may_have_in_flight: z.boolean(),
 })
 
 export const zExternalAgentJsonValue = z

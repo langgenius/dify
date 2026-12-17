@@ -20,6 +20,16 @@ The system SHALL present the access options available for a published Agent and 
 - **WHEN** a caller uses Console Service API access management to read or change access for an Agent outside their current workspace
 - **THEN** the system reports the Agent as not found and does not change its access settings
 
+### Requirement: Present quota-locked Roster Agents as unavailable
+
+A quota-locked native Roster Agent SHALL open a restricted detail view with a way back to the Roster. The view SHALL provide plan upgrade guidance appropriate to the user's workspace role and SHALL protect Agent editing and access settings.
+
+#### Scenario: Show a restricted Roster Agent detail
+
+- **WHEN** a user follows a direct link to a quota-locked native Roster Agent
+- **THEN** the Console presents the restricted detail view and provides a way back to the Roster
+- **AND** the native Agent's controls are unavailable
+
 ## Verification References
 
 - [Console Agent API tests](../../../api/tests/unit_tests/controllers/console/agent/test_api_access.py) cover read-only access, unpublished Agents, and workspace isolation for the Service API toggle. [Conversation Runtime](../agent-v2-conversation-runtime/spec.md) defines snapshot selection once a request is admitted.

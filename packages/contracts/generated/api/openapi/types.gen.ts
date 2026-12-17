@@ -1226,6 +1226,7 @@ export type LoadBalancingPayload = {
 }
 
 export type LoadBalancingSettings = {
+  effective_enabled: boolean
   enabled: boolean
   entries: Array<LoadBalancingEntry>
 }
@@ -1439,7 +1440,7 @@ export type ModelRow = {
 export type ModelSettingsPutPayload = {
   config_from: ModelConfigFrom
   enabled: boolean
-  load_balancing: LoadBalancingPayload
+  load_balancing?: LoadBalancingPayload | null
   model: string
   model_type: ModelType
 }
@@ -1551,6 +1552,7 @@ export type OpenApiErrorCode =
   | 'node_type_not_found'
   | 'not_acceptable'
   | 'not_found'
+  | 'paid_plan_required'
   | 'plugin_install_forbidden'
   | 'plugin_not_installed'
   | 'plugin_service_unavailable'
@@ -1602,6 +1604,7 @@ export type OpenApiErrorCode =
   | 'webapp_access_requires_ee'
   | 'webapp_access_unavailable'
   | 'webapp_public_access_disabled'
+  | 'workspace_member_disabled'
 
 export type OpenApiFormSubmitPayload = {
   action: string
@@ -6187,6 +6190,7 @@ export type PutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsData
 }
 
 export type PutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsErrors = {
+  403: PaidPlanRequiredError | ErrorBody
   422: ErrorBody
   default: ErrorBody
 }

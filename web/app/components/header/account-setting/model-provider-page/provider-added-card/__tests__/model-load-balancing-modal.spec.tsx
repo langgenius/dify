@@ -97,6 +97,7 @@ const holdCredentialReads = (read: Promise<typeof credentialData>) =>
   api.credentials.mockReturnValueOnce(read).mockReturnValueOnce(read)
 const renderModal = (
   configurateMethod: ConfigurationMethodEnum = ConfigurationMethodEnum.predefinedModel,
+  modelLoadBalancingEnabled = true,
 ) => {
   const onSave = vi.fn()
   const onClose = vi.fn()
@@ -126,7 +127,7 @@ const renderModal = (
     </NuqsTestingAdapter>,
     {
       queryClient,
-      features: { model_load_balancing_enabled: true },
+      features: { model_load_balancing_enabled: modelLoadBalancingEnabled },
       workspacePermissionKeys: ['credential.use', 'credential.create', 'credential.manage'],
     },
   )
@@ -140,6 +141,7 @@ beforeEach(() => {
     credentials: {},
     load_balancing: {
       enabled: true,
+      effective_enabled: true,
       configs: [
         {
           in_cooldown: false,
@@ -203,6 +205,26 @@ beforeEach(() => {
 afterEach(() => act(() => toast.dismiss()))
 
 describe('ModelLoadBalancingModal', () => {
+  it('saves the default credential without changing retained load balancing settings', async () => {
+    credentialData.load_balancing.effective_enabled = false
+    const { user } = renderModal(ConfigurationMethodEnum.customizableModel, false)
+
+    expect(await screen.findByTestId('load-balancing-main-panel')).toHaveAttribute('inert')
+    expect(screen.getByText('modelProvider.modelProvider.auth.configModel')).toBeVisible()
+    await user.click(saveButton())
+
+    expect(api.save).toHaveBeenCalledExactlyOnceWith({
+      params: { provider: 'test-provider' },
+      body: {
+        config_from: 'custom-model',
+        credential_id: 'cred-1',
+        model: mockModel.model,
+        model_type: mockModel.model_type,
+      },
+    })
+    expect(credentialData.load_balancing.enabled).toBe(true)
+  })
+
   it('waits for credentials before offering save', async () => {
     const request = createDeferred<typeof credentialData>()
     api.credentials.mockReturnValue(request.promise)

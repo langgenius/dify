@@ -310,6 +310,9 @@ export type AccountProfileResponse = {
   avatar?: string | null
   readonly avatar_url: string | null
   created_at?: number | null
+  current_workspace_id?: string | null
+  current_workspace_member_status?: TenantAccountJoinStatus | null
+  current_workspace_name?: string | null
   email: string
   first_workspace_created_at?: number | null
   has_owned_tenant?: boolean | null
@@ -394,6 +397,8 @@ export type PersonalAccessTokenWorkspaceScopePayload = {
   workspace_ids?: Array<string>
 }
 
+export type TenantAccountJoinStatus = 'active' | 'disabled'
+
 export type PersonalAccessTokenResourcePayload = {
   resource_id: string
   resource_type: 'app' | 'app_deployment' | 'dataset'
@@ -417,6 +422,9 @@ export type AccountResponseWritable = {
 export type AccountProfileResponseWritable = {
   avatar?: string | null
   created_at?: number | null
+  current_workspace_id?: string | null
+  current_workspace_member_status?: TenantAccountJoinStatus | null
+  current_workspace_name?: string | null
   email: string
   first_workspace_created_at?: number | null
   has_owned_tenant?: boolean | null

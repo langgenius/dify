@@ -34,6 +34,14 @@ const zNotAllowedCreateWorkspaceError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zActiveWorkspaceAlreadyExistsError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('active_workspace_already_exists'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zInvalidRequestError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -509,6 +517,8 @@ export const delete9Errors = {
   member_not_found: { status: 404, data: zMemberNotFoundError },
 }
 
+export const post38Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }
+
 export const get40Errors = {
   network_access_role_denied: { status: 403, data: zNetworkAccessRoleDeniedError },
 }
@@ -737,3 +747,10 @@ export const post98Errors = {
 }
 
 export const get140Errors = { forbidden: { status: 403, data: zForbiddenError } }
+
+export const post99Errors = {
+  account_not_found: { status: 400, data: zAccountNotFoundError },
+  active_workspace_already_exists: { status: 409, data: zActiveWorkspaceAlreadyExistsError },
+  limit_exceeded: { status: 400, data: zLimitExceededError },
+  not_allowed_create_workspace: { status: 400, data: zNotAllowedCreateWorkspaceError },
+}

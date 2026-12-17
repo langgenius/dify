@@ -1641,7 +1641,9 @@ describe('consoleQuery agent mutation defaults', () => {
         hidden_app_backed: false,
         is_starred: false,
         published_reference_count: 1,
-        published_references: [{ app_id: 'workflow-1', app_name: 'Research Workflow' }],
+        published_references: [
+          { app_id: 'workflow-1', app_name: 'Research Workflow', app_status: 'normal' as const },
+        ],
       }
       const otherAgent = {
         ...createAgent({ id: 'agent-2', name: 'Other Agent' }),

@@ -103,6 +103,7 @@ const workspaceMembers = [
     avatar_url: null,
     role: 'owner',
     status: 'active',
+    member_status: 'active' as const,
   },
   {
     id: 'account-2',
@@ -111,6 +112,7 @@ const workspaceMembers = [
     avatar_url: null,
     role: 'normal',
     status: 'active',
+    member_status: 'active' as const,
   },
 ]
 

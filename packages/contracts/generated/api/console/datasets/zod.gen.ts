@@ -1550,6 +1550,13 @@ export const zAppMode = z.enum([
 ])
 
 /**
+ * AppStatus
+ *
+ * App Status Enum
+ */
+export const zAppStatus = z.enum(['disabled', 'normal'])
+
+/**
  * RelatedAppResponse
  */
 export const zRelatedAppResponse = z.object({
@@ -1561,6 +1568,7 @@ export const zRelatedAppResponse = z.object({
   id: z.string(),
   mode: zAppMode,
   name: z.string(),
+  status: zAppStatus,
 })
 
 /**

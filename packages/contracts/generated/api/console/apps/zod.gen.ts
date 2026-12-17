@@ -2053,30 +2053,6 @@ export const zAppImportListModeMismatchError = zErrorResponse.and(
 )
 
 /**
- * RecentAppResponse
- */
-export const zRecentAppResponse = z.object({
-  author_name: z.string().nullish(),
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
-  icon_type: zIconType.nullish(),
-  icon_url: z.string().nullable(),
-  id: z.string(),
-  maintainer: z.string().nullish(),
-  mode: z.enum(['advanced-chat', 'agent-chat', 'chat', 'completion', 'workflow']),
-  name: z.string(),
-  permission_keys: z.array(z.string()).optional(),
-  updated_at: z.int(),
-})
-
-/**
- * RecentAppListResponse
- */
-export const zRecentAppListResponse = z.object({
-  data: z.array(zRecentAppResponse),
-})
-
-/**
  * DebugChannel
  *
  * Delivery selection for editor debugging, resolved to current channel configuration.
@@ -3492,6 +3468,38 @@ export const zTriggerNodeLimitExceededError = zErrorResponse.and(
 )
 
 /**
+ * AppStatus
+ *
+ * App Status Enum
+ */
+export const zAppStatus = z.enum(['disabled', 'normal'])
+
+/**
+ * RecentAppResponse
+ */
+export const zRecentAppResponse = z.object({
+  author_name: z.string().nullish(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: zIconType.nullish(),
+  icon_url: z.string().nullable(),
+  id: z.string(),
+  maintainer: z.string().nullish(),
+  mode: z.enum(['advanced-chat', 'agent-chat', 'chat', 'completion', 'workflow']),
+  name: z.string(),
+  permission_keys: z.array(z.string()).optional(),
+  status: zAppStatus,
+  updated_at: z.int(),
+})
+
+/**
+ * RecentAppListResponse
+ */
+export const zRecentAppListResponse = z.object({
+  data: z.array(zRecentAppResponse),
+})
+
+/**
  * AppAnnotationReplyDisabledResponse
  */
 export const zAppAnnotationReplyDisabledResponse = z.object({
@@ -4899,6 +4907,8 @@ export const zModelConfigPartial = z.object({
 
 /**
  * AppPartial
+ *
+ * Studio app list item including persisted quota status ('normal' or 'disabled').
  */
 export const zAppPartial = z.object({
   access_mode: zWebAppAccessMode.nullish(),
@@ -4922,6 +4932,7 @@ export const zAppPartial = z.object({
   model_config: zModelConfigPartial.nullish(),
   name: z.string(),
   permission_keys: z.array(z.string()).optional(),
+  status: zAppStatus,
   tags: z.array(zTag).optional(),
   updated_at: z.int().nullish(),
   updated_by: z.string().nullish(),
@@ -7111,6 +7122,8 @@ export const zTestCredentialPreflightResponseWritable = z.object({
 
 /**
  * AppPartial
+ *
+ * Studio app list item including persisted quota status ('normal' or 'disabled').
  */
 export const zAppPartialWritable = z.object({
   access_mode: zWebAppAccessMode.nullish(),
@@ -7133,6 +7146,7 @@ export const zAppPartialWritable = z.object({
   model_config: zModelConfigPartial.nullish(),
   name: z.string(),
   permission_keys: z.array(z.string()).optional(),
+  status: zAppStatus,
   tags: z.array(zTag).optional(),
   updated_at: z.int().nullish(),
   updated_by: z.string().nullish(),
@@ -7231,6 +7245,7 @@ export const zRecentAppResponseWritable = z.object({
   mode: z.enum(['advanced-chat', 'agent-chat', 'chat', 'completion', 'workflow']),
   name: z.string(),
   permission_keys: z.array(z.string()).optional(),
+  status: zAppStatus,
   updated_at: z.int(),
 })
 

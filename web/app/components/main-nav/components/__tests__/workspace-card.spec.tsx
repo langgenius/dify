@@ -1,7 +1,5 @@
-import type {
-  GetWorkspacesCurrentSummaryResponse,
-  TenantListItemResponse,
-} from '@dify/contracts/api/console/workspaces/types.gen'
+import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { consoleClient } from '@/service/console'
 import { zLicenseStatus } from '@dify/contracts/api/console/system-features/zod.gen'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -47,7 +45,7 @@ const workspaceMenuAccessibleName = new RegExp(
 )
 
 let mockCurrentWorkspace: GetWorkspacesCurrentSummaryResponse | undefined = currentWorkspaceValue
-let mockWorkspaces: TenantListItemResponse[] = []
+let mockWorkspaces: Awaited<ReturnType<typeof consoleClient.workspaces.get>>['workspaces'] = []
 
 const mockCurrentWorkspaceQuery = (
   data: GetWorkspacesCurrentSummaryResponse | undefined = currentWorkspaceValue,
@@ -101,6 +99,7 @@ describe('WorkspaceCard', () => {
         status: 'normal',
         created_at: 0,
         current: true,
+        member_status: 'active',
       },
       {
         id: 'workspace-2',
@@ -109,6 +108,7 @@ describe('WorkspaceCard', () => {
         status: 'normal',
         created_at: 0,
         current: false,
+        member_status: 'active',
       },
     ]
     mockFetchWorkspaces.mockResolvedValue({ workspaces: mockWorkspaces })
@@ -367,6 +367,7 @@ describe('WorkspaceCard', () => {
         created_at: 1,
         last_opened_at: 20,
         current: true,
+        member_status: 'active',
       },
       {
         id: 'workspace-2',
@@ -376,6 +377,7 @@ describe('WorkspaceCard', () => {
         created_at: 3,
         last_opened_at: null,
         current: false,
+        member_status: 'active',
       },
       {
         id: 'workspace-3',
@@ -385,6 +387,7 @@ describe('WorkspaceCard', () => {
         created_at: 2,
         last_opened_at: 30,
         current: false,
+        member_status: 'active',
       },
     ]
     renderWorkspaceCard()

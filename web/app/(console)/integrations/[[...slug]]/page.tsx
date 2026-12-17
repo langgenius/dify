@@ -1,4 +1,5 @@
 import type { IntegrationRouteSearchParams } from '@/app/components/integrations/routes'
+import { requireServerConsoleWorkspace } from '@/app/(console)/workspace-access'
 import {
   buildIntegrationPath,
   getIntegrationRouteTargetBySlug,
@@ -23,6 +24,7 @@ const IntegrationsRoutePage = async ({ params, searchParams }: IntegrationsRoute
 
   // The malware scanners section only exists in workspaces that have the feature turned on.
   if (target.section === 'file-scan') {
+    await requireServerConsoleWorkspace()
     const features = await consoleClient.features.get()
     if (!features.enable_file_scan) redirect(buildIntegrationPath('provider'))
   }

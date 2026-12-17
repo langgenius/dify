@@ -22,14 +22,13 @@ import { jsonToCSV } from 'react-papaparse'
 import { useLocale } from '#i18n'
 import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { subscriptionDowngradePreview } from '@/features/subscription-downgrade/preview-config'
-import { canManageDowngradeBilling } from '@/features/subscription-downgrade/upgrade-permission'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { LanguagesSupported } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import AddAnnotationDialog from '../add-annotation-modal'
 import BatchAddModal from '../batch-add-annotation-modal'
+import { useAnnotationQuotaReached } from '../chat-controls'
 import { ClearAllAnnotationsConfirmContent } from '../clear-all-annotations-confirm-modal'
 
 const CSV_HEADER_QA_EN = ['Question', 'Answer']
@@ -142,7 +141,7 @@ function AnnotationCreationLimitDialog({
   const { t } = useTranslation(['billing'])
   const isWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
-  const canUpgrade = deploymentEdition === 'CLOUD' && canManageDowngradeBilling(isWorkspaceManager)
+  const canUpgrade = deploymentEdition === 'CLOUD' && isWorkspaceManager
 
   return (
     <PlanLimitDialog
@@ -162,9 +161,7 @@ function AnnotationCreationLimitDialog({
 const HeaderOptions = ({ appId, onAdded }: Props) => {
   const { t } = useTranslation(['appAnnotation', 'common'])
   const locale = useLocale()
-  const creationRestricted =
-    subscriptionDowngradePreview.enabled &&
-    subscriptionDowngradePreview.hideAnnotationCreation === true
+  const creationRestricted = useAnnotationQuotaReached()
   const [creationLimitDialog] = useState(() => createDialogHandle())
   const creationLimitReturnFocusRef = useRef<HTMLElement>(null)
   const moreMenuTriggerRef = useRef<HTMLButtonElement>(null)

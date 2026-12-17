@@ -2,17 +2,12 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { ALL_PLANS } from '@/app/components/billing/config'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { subscriptionDowngradePreview } from '@/features/subscription-downgrade/preview-config'
-import { canManageDowngradeBilling } from '@/features/subscription-downgrade/upgrade-permission'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 
 export function useAppListPlanLimits() {
-  // TODO(subscription-downgrade-preview): Remove the display-only overrides after API integration.
-  const preview = subscriptionDowngradePreview.enabled
   const isWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const { data: isCloud } = useQuery({
     ...systemFeaturesQueryOptions(),
@@ -20,19 +15,15 @@ export function useAppListPlanLimits() {
   })
   const { data: quota } = useQuery(
     consoleQuery.features.get.queryOptions({
-      enabled: isCloud || preview,
+      enabled: isCloud === true,
       select: ({ apps }) => getCountQuota(apps),
     }),
   )
   const finiteLimit = typeof quota?.limit === 'number' ? quota.limit : null
-  const canUpgrade = isCloud === true && canManageDowngradeBilling(isWorkspaceManager)
-  const isOverLimit = isCloud && quota && finiteLimit !== null && quota.usage > finiteLimit
-
   return {
-    canUpgrade,
-    preview,
-    showNotice: preview || !!isOverLimit,
-    limit: finiteLimit ?? ALL_PLANS.sandbox.buildApps,
-    showCreationLimit: preview || (canUpgrade && !!quota && isQuotaReached(quota)),
+    canUpgrade: isCloud === true && isWorkspaceManager,
+    exceededLimit:
+      isCloud && quota && finiteLimit !== null && quota.usage > finiteLimit ? finiteLimit : null,
+    showCreationLimit: isCloud === true && !!quota && isQuotaReached(quota),
   }
 }

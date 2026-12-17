@@ -39,6 +39,7 @@ import { ExternalLinkIndicator, MenuItemContent } from './menu-item-content'
 
 type AccountMenuProps = {
   trigger: (props: { ariaLabel: string }) => ReactElement
+  preferencesOnly?: boolean
 }
 
 const mainNavMenuPopupClassName = 'w-60 max-w-80 overflow-hidden p-0'
@@ -105,9 +106,10 @@ function AppearanceSubmenu() {
 
 type MainNavMenuContentProps = {
   onLogout: () => void
+  preferencesOnly: boolean
 }
 
-function MainNavMenuContent({ onLogout }: MainNavMenuContentProps) {
+function MainNavMenuContent({ onLogout, preferencesOnly }: MainNavMenuContentProps) {
   const { t } = useTranslation(['common', 'accountSettings', 'navigation'])
   const { data: userProfile } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -115,12 +117,13 @@ function MainNavMenuContent({ onLogout }: MainNavMenuContentProps) {
   })
   const { data: enableEducationPlan } = useQuery(
     consoleQuery.features.get.queryOptions({
+      enabled: !preferencesOnly,
       select: (features) => features.education.enabled,
     }),
   )
   const { data: isEducationAccount = false } = useQuery(
     consoleQuery.account.education.get.queryOptions({
-      enabled: enableEducationPlan === true,
+      enabled: !preferencesOnly && enableEducationPlan === true,
       select: ({ is_student }) => is_student ?? false,
     }),
   )
@@ -138,7 +141,7 @@ function MainNavMenuContent({ onLogout }: MainNavMenuContentProps) {
               >
                 {userProfile.name}
               </div>
-              {isEducationAccount && (
+              {!preferencesOnly && isEducationAccount && (
                 <PremiumBadge size="s" color="blue" className="shrink-0 px-2!">
                   <span aria-hidden className="me-1 i-ri-graduation-cap-fill size-3" />
                   <span className="system-2xs-medium">EDU</span>
@@ -159,20 +162,22 @@ function MainNavMenuContent({ onLogout }: MainNavMenuContentProps) {
         </div>
       </MenuGroup>
       <MenuGroup className="py-1">
-        <MenuLinkItem className="justify-between px-3 py-1" render={<Link href="/account" />}>
-          <MenuItemContent
-            iconClassName="i-ri-account-circle-line"
-            label={t(($) => $['account.account'], { ns: 'accountSettings' })}
-            trailing={<ExternalLinkIndicator />}
-          />
-        </MenuLinkItem>
+        {!preferencesOnly && (
+          <MenuLinkItem className="justify-between px-3 py-1" render={<Link href="/account" />}>
+            <MenuItemContent
+              iconClassName="i-ri-account-circle-line"
+              label={t(($) => $['account.account'], { ns: 'accountSettings' })}
+              trailing={<ExternalLinkIndicator />}
+            />
+          </MenuLinkItem>
+        )}
         <MenuItem className="px-3 py-1" onClick={() => setSettingsDestination('preferences')}>
           <MenuItemContent
             iconClassName="i-ri-equalizer-2-line"
             label={t(($) => $['settings.preferences'], { ns: 'navigation' })}
           />
         </MenuItem>
-        <AppearanceSubmenu />
+        {!preferencesOnly && <AppearanceSubmenu />}
       </MenuGroup>
       <MenuSeparator className="my-0" />
       <MenuGroup className="py-1">
@@ -182,7 +187,7 @@ function MainNavMenuContent({ onLogout }: MainNavMenuContentProps) {
   )
 }
 
-export default function AccountMenu({ trigger }: AccountMenuProps) {
+export default function AccountMenu({ trigger, preferencesOnly = false }: AccountMenuProps) {
   const isHydrating = useSyncExternalStore(
     subscribeHydrationState,
     getHydrationSnapshot,
@@ -208,7 +213,7 @@ export default function AccountMenu({ trigger }: AccountMenuProps) {
           alignOffset={4}
           className={mainNavMenuPopupClassName}
         >
-          <MainNavMenuContent onLogout={() => logout()} />
+          <MainNavMenuContent onLogout={() => logout()} preferencesOnly={preferencesOnly} />
         </MenuContent>
       </Menu>
     </div>

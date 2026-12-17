@@ -8,11 +8,15 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useQueryState, useQueryStates } from 'nuqs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AppListPlanNotice } from '@/app/components/apps/app-list-plan-notice'
+import { useAppListPlanLimits } from '@/app/components/apps/use-app-list-plan-limits'
+import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
 import {
   AppImportFileDrop,
   AppImportFileDropHint,
 } from '@/features/app-creation/app-import-file-drop'
 import CreateFromDSLDialog from '@/features/app-creation/dsl-dialog'
+import { AppRetention } from '@/features/subscription-downgrade/app-retention'
 import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
 import { consoleQuery } from '@/service/console'
 import { useCanImportAgents } from '../permissions'
@@ -40,9 +44,11 @@ const EMPTY_PUBLICATION_COUNTS: AgentPublicationCountsResponse = {
 }
 
 export function DifyRoster({ labelledBy }: { labelledBy: string }) {
-  const { t } = useTranslation(['agentRoster'])
+  const { t } = useTranslation(['agentRoster', 'app', 'billing'])
   const queryClient = useQueryClient()
   const canImport = useCanImportAgents()
+  const plan = useAppListPlanLimits()
+  const [showCreationLimitDialog, setShowCreationLimitDialog] = useState(false)
   // DSL import has no URL; it holds the file dropped on the roster, if any.
   const [dslImport, setDSLImport] = useState<{ droppedFile?: File } | null>(null)
   const [filters, setFilters] = useQueryStates(rosterFilters)
@@ -146,7 +152,7 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
   return (
     <>
       <AppImportFileDrop
-        disabled={!canImport}
+        disabled={!canImport || plan.showCreationLimit}
         onFileSelect={(file) => setDSLImport({ droppedFile: file })}
         className="flex min-h-0 flex-1 flex-col"
       >
@@ -173,15 +179,27 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
               }}
               onOpenTagManagement={openTagManagement}
               onImportDSL={canImport ? () => setDSLImport({}) : undefined}
+              onOpenCreationLimit={
+                plan.showCreationLimit ? () => setShowCreationLimitDialog(true) : undefined
+              }
             />
           </div>
+          <AppRetention
+            fallback={
+              plan.exceededLimit !== null && (
+                <AppListPlanNotice limit={plan.exceededLimit} canUpgrade={plan.canUpgrade} />
+              )
+            }
+          />
 
           <AgentRosterList
             aria-labelledby={labelledBy}
             state={listState}
             onOpenTagManagement={openTagManagement}
+            canUpgrade={plan.canUpgrade}
+            creationRestricted={plan.showCreationLimit}
           />
-          {canImport && rosterItems.length > 0 && (
+          {canImport && !plan.showCreationLimit && rosterItems.length > 0 && (
             <AppImportFileDropHint>
               {t(($) => $['roster.dropDSLToCreateAgent'])}
             </AppImportFileDropHint>
@@ -191,7 +209,7 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
           <TagManagementDialogContent type="agent" />
         </Dialog>
       </AppImportFileDrop>
-      {canImport && (
+      {canImport && !plan.showCreationLimit && (
         <CreateFromDSLDialog
           open={dslImport !== null}
           listMode="agent"
@@ -199,6 +217,19 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
           onOpenChange={(open) => {
             if (!open) setDSLImport(null)
           }}
+        />
+      )}
+      {plan.showCreationLimit && (
+        <PlanLimitDialog
+          title={t(($) => $['studio.activeAppLimit.dialogTitle'], { ns: 'app' })}
+          description={
+            plan.canUpgrade
+              ? t(($) => $['studio.activeAppLimit.dialogDescription'], { ns: 'app' })
+              : t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })
+          }
+          upgradeLabelKey={plan.canUpgrade ? undefined : null}
+          open={showCreationLimitDialog}
+          onClose={() => setShowCreationLimitDialog(false)}
         />
       )}
     </>

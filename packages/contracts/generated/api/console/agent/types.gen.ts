@@ -1454,6 +1454,7 @@ export type AgentReferencingWorkflowResponse = {
   app_id: string
   app_mode: string
   app_name: string
+  app_status: AppStatus
   app_updated_at?: number | null
   node_ids?: Array<string>
   workflow_id: string
@@ -1536,7 +1537,10 @@ export type AgentAppPublishedReferenceResponse = {
   app_icon_type?: string | null
   app_id: string
   app_name: string
+  app_status: AppStatus
 }
+
+export type AgentStatus = 'active' | 'archived' | 'disabled'
 
 export type AppAgentModeResponse = {
   enabled: boolean
@@ -1713,6 +1717,7 @@ export type AgentPublishedReferenceResponse = {
   app_id: string
   app_mode: string
   app_name: string
+  app_status: AppStatus
   app_updated_at?: number | null
   node_ids?: Array<string>
   workflow_id: string
@@ -1722,8 +1727,6 @@ export type AgentPublishedReferenceResponse = {
 export type AgentScope = 'roster' | 'workflow_only'
 
 export type AgentSource = 'agent_app' | 'imported' | 'roster' | 'system' | 'workflow'
-
-export type AgentStatus = 'active' | 'archived' | 'disabled'
 
 export type AgentSoulAppFeaturesConfig = {
   file_upload?: AgentFileUploadFeatureConfig
@@ -2043,6 +2046,8 @@ export type KnowledgeFsCitation = {
   space_name: string
   start_offset?: number | null
 }
+
+export type AppStatus = 'disabled' | 'normal'
 
 export type AgentAverageResponseTimeStatisticResponse = {
   date: string

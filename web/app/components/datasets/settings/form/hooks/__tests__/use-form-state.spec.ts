@@ -69,6 +69,7 @@ const renderHook = (callback: () => ReturnType<typeof useFormState>) => {
         last_login_at: 0,
         created_at: 0,
         status: 'active',
+        member_status: 'active',
       },
       {
         id: 'user-2',
@@ -80,6 +81,7 @@ const renderHook = (callback: () => ReturnType<typeof useFormState>) => {
         last_login_at: 0,
         created_at: 0,
         status: 'active',
+        member_status: 'active',
       },
     ],
   })

@@ -95,20 +95,6 @@ const toastMocks = vi.hoisted(() => ({
 
 vi.mock('@/app/notifications', () => ({ toast: toastMocks }))
 
-// boundary: The page suite exercises ordinary Recents cards alongside the retention notice.
-vi.mock(import('@/features/subscription-downgrade/preview-config'), async (importOriginal) => {
-  const actual = await importOriginal()
-  return {
-    ...actual,
-    subscriptionDowngradePreview: {
-      ...actual.subscriptionDowngradePreview,
-      enabled: true,
-      disableFirstApp: false,
-      showAppRetentionNotice: true,
-    },
-  }
-})
-
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
   useRouter: () => ({ push }),
@@ -123,9 +109,11 @@ vi.mock('@/app/components/base/amplitude/utils', async (importOriginal) => ({
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { unavailableAppRetentionAdjustment } = await import('@/test/fixtures/app')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'billing.appRetentionAdjustment.get': async () => unavailableAppRetentionAdjustment,
       'onboarding.stepByStepTour.state.get': async () => mockStepByStepTour.state,
       'onboarding.stepByStepTour.state.patch': (input) => mockStepByStepTour.patchState(input),
       'explore.banners.get': async () => mockBanners,
@@ -226,6 +214,7 @@ const createWorkspaceApp = (overrides: Partial<RecentAppResponse> = {}): RecentA
   icon_background: overrides.icon_background ?? '#fff',
   icon_url: overrides.icon_url ?? null,
   mode: overrides.mode ?? 'chat',
+  status: overrides.status ?? 'normal',
   updated_at: overrides.updated_at ?? 1704153600,
   maintainer: overrides.maintainer ?? 'user-1',
   permission_keys: overrides.permission_keys,
@@ -391,14 +380,6 @@ describe('HomeContent', () => {
   })
 
   describe('Rendering', () => {
-    it('mounts the app retention notice on the home page when the preview is enabled', () => {
-      renderHomeContent()
-
-      expect(
-        screen.getByRole('button', { name: 'explore.appRetention.chooseApps' }),
-      ).toBeInTheDocument()
-    })
-
     it('should always render the page intro as the only h1 when the banner is disabled', () => {
       renderHomeContent()
 

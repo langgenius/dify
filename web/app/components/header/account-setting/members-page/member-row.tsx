@@ -1,5 +1,5 @@
 'use client'
-import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { WorkspaceMemberListItemResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { MouseEvent, Ref } from 'react'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -15,10 +15,9 @@ import { RoleBadges } from './role-badges'
 
 type MemberRowProps = {
   ref?: Ref<HTMLTableRowElement>
-  member: AccountWithRoleResponse
+  member: WorkspaceMemberListItemResponse
   onRemove: (row: HTMLTableRowElement | null) => void
   isCurrentUser: boolean
-  isDisabled: boolean
   canManage: boolean
   canTransferOwnership: boolean
   allowMultipleRoles: boolean
@@ -29,7 +28,6 @@ export const MemberRow = ({
   member,
   onRemove,
   isCurrentUser,
-  isDisabled,
   canManage,
   canTransferOwnership,
   allowMultipleRoles,
@@ -40,6 +38,7 @@ export const MemberRow = ({
   const detailsTriggerRef = useRef<HTMLButtonElement>(null)
   const { formatTimeFromNow } = useFormatTimeFromNow()
 
+  const isDisabled = member.member_status === 'disabled'
   const roleNames = (member.roles ?? []).map((role) => role.name)
 
   const handleRowClick = (event: MouseEvent<HTMLTableRowElement>) => {

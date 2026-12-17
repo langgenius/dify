@@ -16,7 +16,7 @@ import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import dynamic from 'next/dynamic'
 import { useCallback, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { chatAnnotationControls } from '@/app/components/app/annotation/chat-controls'
+import { useChatAnnotationControls } from '@/app/components/app/annotation/chat-controls'
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
 import { useChat } from '@/app/components/base/chat/chat/hooks'
 import { getLastAnswer, isValidGeneratedAnswer } from '@/app/components/base/chat/utils'
@@ -125,6 +125,7 @@ export function AgentPreviewChatConversation({
   onSendInterrupted?: () => void
 }) {
   const { t } = useTranslation(['agentV2'])
+  const chatAnnotationControls = useChatAnnotationControls()
   const docLink = useDocLink()
   const queryClient = useQueryClient()
   const { data: userProfile } = useSuspenseQuery({

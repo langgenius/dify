@@ -5,6 +5,7 @@ import * as z from 'zod'
 import {
   zAccountNotFoundError,
   zAccountNotLinkTenantError,
+  zActiveWorkspaceAlreadyExistsError,
   zAgentNotFoundError,
   zAppNotFoundError,
   zBillingOperationFailedError,
@@ -405,6 +406,7 @@ import {
   zPatchWorkspacesCurrentSkillsBySkillIdVersionsByVersionIdResponse,
   zPostWorkspacesActivateBody,
   zPostWorkspacesActivateResponse,
+  zPostWorkspacesBody,
   zPostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeBody,
   zPostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokePath,
   zPostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeResponse,
@@ -630,6 +632,7 @@ import {
   zPostWorkspacesCustomConfigWebappLogoUploadResponse,
   zPostWorkspacesInfoBody,
   zPostWorkspacesInfoResponse,
+  zPostWorkspacesResponse,
   zPostWorkspacesSwitchBody,
   zPostWorkspacesSwitchResponse,
   zPutWorkspacesCurrentAgentsByAgentIdSkillsBody,
@@ -2297,7 +2300,7 @@ export const byMemberId = {
 }
 
 /**
- * Return the legacy roster or, when pagination/search is requested, a bounded page with its total
+ * Return the admitted workspace roster or a bounded search page with distinct account and seat status
  */
 export const get30 = oc
   .route({
@@ -2306,7 +2309,7 @@ export const get30 = oc
     operationId: 'getWorkspacesCurrentMembers',
     path: '/workspaces/current/members',
     summary:
-      'Return the legacy roster or, when pagination/search is requested, a bounded page with its total',
+      'Return the admitted workspace roster or a bounded search page with distinct account and seat status',
     tags: ['console'],
   })
   .input(z.object({ query: zGetWorkspacesCurrentMembersQuery.optional() }).optional())
@@ -2757,6 +2760,7 @@ export const post38 = oc
     }),
   )
   .output(zPostWorkspacesCurrentModelProvidersByProviderModelsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const models = {
   delete: delete12,
@@ -6755,8 +6759,27 @@ export const get141 = oc
   })
   .output(zGetWorkspacesResponse)
 
+export const post99 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postWorkspaces',
+    path: '/workspaces',
+    successStatus: 201,
+    tags: ['console'],
+  })
+  .input(z.object({ body: zPostWorkspacesBody }))
+  .output(zPostWorkspacesResponse)
+  .errors({
+    account_not_found: { status: 400, data: zAccountNotFoundError },
+    active_workspace_already_exists: { status: 409, data: zActiveWorkspaceAlreadyExistsError },
+    limit_exceeded: { status: 400, data: zLimitExceededError },
+    not_allowed_create_workspace: { status: 400, data: zNotAllowedCreateWorkspaceError },
+  })
+
 export const workspaces = {
   get: get141,
+  post: post99,
   activate,
   current,
   customConfig,

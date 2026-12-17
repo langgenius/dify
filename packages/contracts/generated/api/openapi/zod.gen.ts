@@ -1605,6 +1605,7 @@ export const zLoadBalancingPayload = z.object({
  * LoadBalancingSettings
  */
 export const zLoadBalancingSettings = z.object({
+  effective_enabled: z.boolean(),
   enabled: z.boolean(),
   entries: z.array(zLoadBalancingEntry),
 })
@@ -1886,7 +1887,7 @@ export const zModelRefQuery = z.object({
 export const zModelSettingsPutPayload = z.object({
   config_from: zModelConfigFrom,
   enabled: z.boolean(),
-  load_balancing: zLoadBalancingPayload,
+  load_balancing: zLoadBalancingPayload.nullish(),
   model: z.string(),
   model_type: zModelType,
 })
@@ -2058,6 +2059,7 @@ export const zOpenApiErrorCode = z.enum([
   'node_type_not_found',
   'not_acceptable',
   'not_found',
+  'paid_plan_required',
   'plugin_install_forbidden',
   'plugin_not_installed',
   'plugin_service_unavailable',
@@ -2109,6 +2111,7 @@ export const zOpenApiErrorCode = z.enum([
   'webapp_access_requires_ee',
   'webapp_access_unavailable',
   'webapp_public_access_disabled',
+  'workspace_member_disabled',
 ])
 
 /**

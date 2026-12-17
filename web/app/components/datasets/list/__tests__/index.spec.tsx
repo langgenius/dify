@@ -104,6 +104,7 @@ beforeEach(() => {
         name: 'Ada',
         role: 'normal',
         status: 'active',
+        member_status: 'active',
       },
     ],
   })

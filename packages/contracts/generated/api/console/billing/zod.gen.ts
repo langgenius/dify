@@ -3,13 +3,6 @@
 import * as z from 'zod'
 
 /**
- * BillingInvoiceResponse
- */
-export const zBillingInvoiceResponse = z.object({
-  url: z.string(),
-})
-
-/**
  * ErrorResponse
  *
  * Documented non-2xx body emitted by ``register_external_error_handlers``.
@@ -24,6 +17,18 @@ export const zErrorResponse = z.object({
   params: z.string().optional(),
   status: z.int(),
 })
+
+/**
+ * AppRetentionSelectionForbiddenError
+ *
+ * Only the workspace owner can perform this action.
+ */
+export const zAppRetentionSelectionForbiddenError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_retention_selection_forbidden'),
+    status: z.literal(403),
+  }),
+)
 
 /**
  * BillingOperationFailedErrorResponse
@@ -68,6 +73,94 @@ export const zBillingUnavailableError = zErrorResponse.and(
 )
 
 /**
+ * ConfirmAppRetentionAdjustmentPayload
+ */
+export const zConfirmAppRetentionAdjustmentPayload = z.object({
+  adjustment_id: z.uuid(),
+  agent_ids: z.array(z.uuid()).optional(),
+  app_ids: z.array(z.uuid()).optional(),
+})
+
+/**
+ * AppRetentionAdjustmentAlreadyConfirmedError
+ *
+ * This workspace has already confirmed its retention selection for the current plan change.
+ */
+export const zAppRetentionAdjustmentAlreadyConfirmedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_retention_adjustment_already_confirmed'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * AppRetentionAdjustmentExpiredError
+ *
+ * The seven-day retention adjustment window has expired.
+ */
+export const zAppRetentionAdjustmentExpiredError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_retention_adjustment_expired'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * AppRetentionAdjustmentStaleError
+ *
+ * This retention adjustment is no longer current. Refresh and try again.
+ */
+export const zAppRetentionAdjustmentStaleError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_retention_adjustment_stale'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * AppRetentionAdjustmentUnavailableError
+ *
+ * Retention adjustment is not available because there are no quota-disabled resources.
+ */
+export const zAppRetentionAdjustmentUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_retention_adjustment_unavailable'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * AppRetentionSelectionInvalidError
+ *
+ * The submitted retention selection contains invalid, duplicate, or out-of-scope resources.
+ */
+export const zAppRetentionSelectionInvalidError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_retention_selection_invalid'),
+    status: z.literal(422),
+  }),
+)
+
+/**
+ * AppRetentionSelectionLimitExceededError
+ *
+ * The submitted retention selection exceeds the current workspace app limit.
+ */
+export const zAppRetentionSelectionLimitExceededError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_retention_selection_limit_exceeded'),
+    status: z.literal(422),
+  }),
+)
+
+/**
+ * BillingInvoiceResponse
+ */
+export const zBillingInvoiceResponse = z.object({
+  url: z.string(),
+})
+
+/**
  * BillingSubscriptionResponse
  */
 export const zBillingSubscriptionResponse = z.object({
@@ -103,6 +196,105 @@ export const zBillingUnprocessableEntityErrorResponse = z.object({
   message: z.string(),
   status: z.literal(422),
 })
+
+/**
+ * AppRetentionViewStatus
+ */
+export const zAppRetentionViewStatus = z.enum(['confirmed', 'expired', 'open', 'unavailable'])
+
+/**
+ * ResourceKind
+ *
+ * The two resource kinds counted against the Apps quota.
+ */
+export const zResourceKind = z.enum(['agent', 'app'])
+
+/**
+ * AppRetentionCandidateResponse
+ */
+export const zAppRetentionCandidateResponse = z.object({
+  created_at: z.iso.datetime(),
+  enabled: z.boolean(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.string().nullish(),
+  icon_url: z.string().nullable(),
+  id: z.string(),
+  kind: zResourceKind,
+  last_run_at: z.iso.datetime().nullish(),
+  mode: z.string(),
+  name: z.string(),
+  status: z.string(),
+  updated_at: z.iso.datetime(),
+})
+
+/**
+ * AppRetentionAdjustmentResponse
+ */
+export const zAppRetentionAdjustmentResponse = z.object({
+  active_count: z.int(),
+  adjustment_id: z.string().nullish(),
+  can_confirm: z.boolean(),
+  candidates: z.array(zAppRetentionCandidateResponse),
+  confirmed_at: z.iso.datetime().nullish(),
+  deadline_at: z.iso.datetime().nullish(),
+  disabled_count: z.int(),
+  limit: z.int(),
+  selected_agent_ids: z.array(z.string()),
+  selected_app_ids: z.array(z.string()),
+  status: zAppRetentionViewStatus,
+  total_count: z.int(),
+  window_started_at: z.iso.datetime().nullish(),
+})
+
+/**
+ * AppRetentionCandidateResponse
+ */
+export const zAppRetentionCandidateResponseWritable = z.object({
+  created_at: z.iso.datetime(),
+  enabled: z.boolean(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.string().nullish(),
+  id: z.string(),
+  kind: zResourceKind,
+  last_run_at: z.iso.datetime().nullish(),
+  mode: z.string(),
+  name: z.string(),
+  status: z.string(),
+  updated_at: z.iso.datetime(),
+})
+
+/**
+ * AppRetentionAdjustmentResponse
+ */
+export const zAppRetentionAdjustmentResponseWritable = z.object({
+  active_count: z.int(),
+  adjustment_id: z.string().nullish(),
+  can_confirm: z.boolean(),
+  candidates: z.array(zAppRetentionCandidateResponseWritable),
+  confirmed_at: z.iso.datetime().nullish(),
+  deadline_at: z.iso.datetime().nullish(),
+  disabled_count: z.int(),
+  limit: z.int(),
+  selected_agent_ids: z.array(z.string()),
+  selected_app_ids: z.array(z.string()),
+  status: zAppRetentionViewStatus,
+  total_count: z.int(),
+  window_started_at: z.iso.datetime().nullish(),
+})
+
+/**
+ * Success
+ */
+export const zGetBillingAppRetentionAdjustmentResponse = zAppRetentionAdjustmentResponse
+
+export const zPostBillingAppRetentionAdjustmentConfirmBody = zConfirmAppRetentionAdjustmentPayload
+
+/**
+ * Success
+ */
+export const zPostBillingAppRetentionAdjustmentConfirmResponse = zAppRetentionAdjustmentResponse
 
 /**
  * Success

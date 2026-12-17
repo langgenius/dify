@@ -8,20 +8,13 @@ import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { DocumentResultsSurface } from '../results/surface'
 import { DocumentsStateBoundary } from '../state/boundary'
 
-// TODO(subscription-downgrade-preview): Replace the preview with backend restriction fixtures.
-const preview = vi.hoisted(() => ({ enabled: true, canUpgrade: true }))
-// boundary: Each role scenario sets the temporary permission independently of local config.
-vi.mock('@/features/subscription-downgrade/preview-config', () => ({
-  subscriptionDowngradePreview: preview,
-}))
-
 it.each([true, false])(
-  'keeps Cloud Knowledge upload in the plan limit dialog with upgrade permission %s',
+  'uses the Cloud document quota and real upgrade permission %s',
   async (canUpgrade) => {
-    preview.canUpgrade = canUpgrade
     onTestFinished(
       installFakeApi({
         console: {
+          features: { vectorSpace: { get: () => ({ size: 0, limit: 50 }) } },
           knowledgeFs: {
             spaces: {
               byControlSpaceId: {
@@ -54,9 +47,9 @@ it.each([true, false])(
       }),
     )
     const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
-      currentWorkspace: { role: canUpgrade ? 'normal' : 'owner' },
+      currentWorkspace: { role: canUpgrade ? 'owner' : 'normal' },
       systemFeatures: { deployment_edition: 'CLOUD' },
-      features: { enable_knowledge_fs: true },
+      features: { enable_knowledge_fs: true, documents_upload_quota: { size: 10, limit: 10 } },
       knowledgeFsFeatures: { upload_enabled: true },
     })
     onTestFinished(() => queryClient.clear())

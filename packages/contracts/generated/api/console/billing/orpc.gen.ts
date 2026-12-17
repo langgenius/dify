@@ -4,16 +4,91 @@ import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
   zAnnualDiscountActiveError,
+  zAppRetentionAdjustmentAlreadyConfirmedError,
+  zAppRetentionAdjustmentExpiredError,
+  zAppRetentionAdjustmentStaleError,
+  zAppRetentionAdjustmentUnavailableError,
+  zAppRetentionSelectionForbiddenError,
+  zAppRetentionSelectionInvalidError,
+  zAppRetentionSelectionLimitExceededError,
   zBillingOperationFailedError,
   zBillingUnavailableError,
 } from './zod.gen.ts'
 import {
+  zGetBillingAppRetentionAdjustmentResponse,
   zGetBillingInvoicesResponse,
   zGetBillingSubscriptionQuery,
   zGetBillingSubscriptionResponse,
+  zPostBillingAppRetentionAdjustmentConfirmBody,
+  zPostBillingAppRetentionAdjustmentConfirmResponse,
 } from './zod.gen.ts'
 
+/**
+ * Confirm the complete workspace App & Roster Agent retention list once for the current plan change
+ */
+export const post = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postBillingAppRetentionAdjustmentConfirm',
+    path: '/billing/app-retention-adjustment/confirm',
+    summary:
+      'Confirm the complete workspace App & Roster Agent retention list once for the current plan change',
+    tags: ['console'],
+  })
+  .input(z.object({ body: zPostBillingAppRetentionAdjustmentConfirmBody }))
+  .output(zPostBillingAppRetentionAdjustmentConfirmResponse)
+  .errors({
+    app_retention_adjustment_already_confirmed: {
+      status: 409,
+      data: zAppRetentionAdjustmentAlreadyConfirmedError,
+    },
+    app_retention_adjustment_expired: { status: 409, data: zAppRetentionAdjustmentExpiredError },
+    app_retention_adjustment_stale: { status: 409, data: zAppRetentionAdjustmentStaleError },
+    app_retention_adjustment_unavailable: {
+      status: 409,
+      data: zAppRetentionAdjustmentUnavailableError,
+    },
+    app_retention_selection_forbidden: { status: 403, data: zAppRetentionSelectionForbiddenError },
+    app_retention_selection_invalid: { status: 422, data: zAppRetentionSelectionInvalidError },
+    app_retention_selection_limit_exceeded: {
+      status: 422,
+      data: zAppRetentionSelectionLimitExceededError,
+    },
+    billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
+    billing_unavailable: { status: 503, data: zBillingUnavailableError },
+  })
+
+export const confirm = {
+  post,
+}
+
+/**
+ * Return workspace retention adjustment state and preset-ordered candidates with enabled status
+ */
 export const get = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getBillingAppRetentionAdjustment',
+    path: '/billing/app-retention-adjustment',
+    summary:
+      'Return workspace retention adjustment state and preset-ordered candidates with enabled status',
+    tags: ['console'],
+  })
+  .output(zGetBillingAppRetentionAdjustmentResponse)
+  .errors({
+    app_retention_selection_forbidden: { status: 403, data: zAppRetentionSelectionForbiddenError },
+    billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
+    billing_unavailable: { status: 503, data: zBillingUnavailableError },
+  })
+
+export const appRetentionAdjustment = {
+  get,
+  confirm,
+}
+
+export const get2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -28,10 +103,10 @@ export const get = oc
   })
 
 export const invoices = {
-  get,
+  get: get2,
 }
 
-export const get2 = oc
+export const get3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -48,10 +123,11 @@ export const get2 = oc
   })
 
 export const subscription = {
-  get: get2,
+  get: get3,
 }
 
 export const billing = {
+  appRetentionAdjustment,
   invoices,
   subscription,
 }

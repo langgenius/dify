@@ -3057,11 +3057,6 @@
       "count": 6
     }
   },
-  "web/app/components/plugins/plugin-detail-panel/app-selector/index.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 3
-    }
-  },
   "web/app/components/plugins/plugin-detail-panel/detail-header/__tests__/index.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 3
@@ -5654,11 +5649,6 @@
   "web/features/agent-v2/roster/components/__tests__/roster-toolbar.spec.tsx": {
     "react/button-has-type": {
       "count": 1
-    }
-  },
-  "web/features/agent-v2/roster/components/agent-roster-list.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/features/agent-v2/roster/components/create-agent-dialog.tsx": {

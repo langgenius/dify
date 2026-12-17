@@ -12,16 +12,6 @@ import { createTestNavigation } from '@/test/next-navigation'
 import { DatasetACLPermission } from '@/utils/permission'
 import Documents from '../index'
 
-const preview = vi.hoisted(() => ({ enabled: false }))
-// boundary: Exercise both downgrade and an exhausted quota independently of local preview defaults.
-vi.mock(import('@/features/subscription-downgrade/preview-config'), async (importOriginal) => {
-  const actual = await importOriginal()
-  return {
-    ...actual,
-    subscriptionDowngradePreview: preview,
-  }
-})
-
 setupFakeApi({
   console: {
     datasets: {
@@ -37,19 +27,19 @@ setupFakeApi({
 })
 
 it.each([
-  { scenario: 'downgrade preview', downgrade: true, size: 5 },
-  { scenario: 'exhausted storage quota', downgrade: false, size: 50 },
+  { scenario: 'exhausted document quota', documentCount: 10, storageUsed: 5 },
+  { scenario: 'exhausted storage quota', documentCount: 1, storageUsed: 50 },
 ])(
   'opens the upload limit from either Add file button under $scenario',
-  async ({ downgrade, size }) => {
-    preview.enabled = downgrade
+  async ({ documentCount, storageUsed }) => {
     await page.viewport(1299, 772)
     const { wrapper: ConsoleProvider, queryClient } = createConsoleQueryWrapper({
       currentWorkspace: { role: 'owner' },
+      features: { documents_upload_quota: { size: documentCount, limit: 10 } },
       systemFeatures: { deployment_edition: 'CLOUD' },
     })
     queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryKey(), {
-      size,
+      size: storageUsed,
       limit: 50,
       usage_unknown: false,
     })

@@ -10,8 +10,6 @@ import { useTranslation } from 'react-i18next'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { AppPlanLockDialog } from '@/features/subscription-downgrade/app-plan-lock-dialog'
-import { subscriptionDowngradePreview } from '@/features/subscription-downgrade/preview-config'
-import { canManageDowngradeBilling } from '@/features/subscription-downgrade/upgrade-permission'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import Link from '@/next/link'
 import { ContinueWorkItem } from './item'
@@ -25,19 +23,14 @@ function RecentAppPlanLockDialog({ handle }: { handle: DialogHandle }) {
   const isWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const edition = useAtomValue(deploymentEditionAtom)
   return (
-    <AppPlanLockDialog
-      canUpgrade={edition === 'CLOUD' && canManageDowngradeBilling(isWorkspaceManager)}
-      handle={handle}
-    />
+    <AppPlanLockDialog canUpgrade={edition === 'CLOUD' && isWorkspaceManager} handle={handle} />
   )
 }
 
 export function ContinueWork({ apps, className }: ContinueWorkProps) {
   const { t } = useTranslation(['explore'])
   const [planLockDialog] = useState(() => createDialogHandle())
-  // TODO(subscription-downgrade-preview): Use the app's lock state once the API provides it.
-  const disableFirstApp =
-    subscriptionDowngradePreview.enabled && subscriptionDowngradePreview.disableFirstApp
+  const hasLockedApps = apps.some((app) => app.status === 'disabled')
 
   if (apps.length === 0) return null
 
@@ -62,15 +55,15 @@ export function ContinueWork({ apps, className }: ContinueWorkProps) {
         </Link>
       </div>
       <div className={cn('gap-2.5 pt-2', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}>
-        {apps.map((app, index) => (
+        {apps.map((app) => (
           <ContinueWorkItem
             key={app.id}
             app={app}
-            previewLockDialog={index === 0 && disableFirstApp ? planLockDialog : undefined}
+            planLockDialog={app.status === 'disabled' ? planLockDialog : undefined}
           />
         ))}
       </div>
-      {disableFirstApp && <RecentAppPlanLockDialog handle={planLockDialog} />}
+      {hasLockedApps && <RecentAppPlanLockDialog handle={planLockDialog} />}
     </section>
   )
 }

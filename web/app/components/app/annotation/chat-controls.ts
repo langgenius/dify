@@ -1,11 +1,23 @@
 import type { ChatProps } from '@/app/components/base/chat/chat'
-import { subscriptionDowngradePreview } from '@/features/subscription-downgrade/preview-config'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
+import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
+import { consoleQuery } from '@/service/console'
 import EditAnnotationDialog from './edit-annotation-modal'
 
-export const chatAnnotationControls = {
-  // TODO(subscription-downgrade-preview): Use the real annotation quota once available.
-  canCreate: !(
-    subscriptionDowngradePreview.enabled && subscriptionDowngradePreview.hideAnnotationCreation
-  ),
-  EditAnnotation: EditAnnotationDialog,
-} satisfies NonNullable<ChatProps['annotationControls']>
+export function useAnnotationQuotaReached() {
+  const { data } = useQuery(
+    consoleQuery.features.get.queryOptions({
+      select: ({ annotation_quota_limit }) => isQuotaReached(getCountQuota(annotation_quota_limit)),
+    }),
+  )
+  return data === true
+}
+
+export function useChatAnnotationControls() {
+  const quotaReached = useAnnotationQuotaReached()
+  return useMemo<NonNullable<ChatProps['annotationControls']>>(
+    () => ({ canCreate: !quotaReached, EditAnnotation: EditAnnotationDialog }),
+    [quotaReached],
+  )
+}

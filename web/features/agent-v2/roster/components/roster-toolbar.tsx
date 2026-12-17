@@ -26,6 +26,7 @@ type RosterToolbarProps = {
   onTagIdsChange: (tagIds: string[]) => void
   onOpenTagManagement: () => void
   onImportDSL?: () => void
+  onOpenCreationLimit?: () => void
 }
 
 type RosterFilterItemProps = {
@@ -130,6 +131,7 @@ export function RosterToolbar({
   onTagIdsChange,
   onOpenTagManagement,
   onImportDSL,
+  onOpenCreationLimit,
 }: RosterToolbarProps) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -149,7 +151,7 @@ export function RosterToolbar({
       </div>
       <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
         <RosterSortSelect />
-        <RosterCreateMenu onImportDSL={onImportDSL} />
+        <RosterCreateMenu onImportDSL={onImportDSL} onOpenCreationLimit={onOpenCreationLimit} />
       </div>
     </div>
   )

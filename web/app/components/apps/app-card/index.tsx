@@ -36,8 +36,7 @@ const EMPTY_ONLINE_USERS: WorkflowOnlineUser[] = []
 
 type AppCardProps = {
   app: AppPartial
-  // TODO(subscription-downgrade-preview): Remove the preview-only card override after API integration.
-  previewLockDialog?: DialogHandle
+  planLockDialog?: DialogHandle
   dialogs: AppListDialogHandles
   onDelete: (item: HTMLLIElement | null) => void
   onlineUsers?: WorkflowOnlineUser[]
@@ -51,7 +50,7 @@ type AppCardProps = {
 export const AppCard = memo(
   ({
     app,
-    previewLockDialog,
+    planLockDialog,
     dialogs,
     onDelete,
     onlineUsers = EMPTY_ONLINE_USERS,
@@ -112,7 +111,9 @@ export const AppCard = memo(
           return app.workflow_kind === 'evaluation'
             ? t(($) => $['types.evaluationWorkflow'], { ns: 'app' })
             : t(($) => $['types.workflow'], { ns: 'app' })
-        default:
+        case 'agent':
+        case 'channel':
+        case 'rag-pipeline':
           return app.mode
       }
     }, [app.mode, app.workflow_kind, t])
@@ -134,12 +135,12 @@ export const AppCard = memo(
       [publishStatusId, app.description && appDescriptionId].filter(Boolean).join(' ') || undefined
 
     const appHref = getRedirectionPath(app, maintainerPermissionOptions)
-    const disabledForPreview = previewLockDialog !== undefined
-    const isUnavailable = isPreviewOnly || disabledForPreview
+    const isLocked = app.status === 'disabled'
+    const isUnavailable = isPreviewOnly || isLocked
     const appCardClassName = cn(
       'inline-flex h-full w-full touch-manipulation flex-col rounded-xl outline-hidden',
-      disabledForPreview && 'opacity-60',
-      isPreviewOnly && !disabledForPreview && 'cursor-not-allowed bg-background-section-burn',
+      isLocked && 'opacity-60',
+      isPreviewOnly && !isLocked && 'cursor-not-allowed bg-background-section-burn',
     )
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
@@ -175,7 +176,7 @@ export const AppCard = memo(
         <div
           className={cn(
             'mt-auto flex min-w-0 shrink-0 items-center overflow-hidden ps-4 pe-4 pt-8.5 pb-3 system-xs-regular text-text-tertiary',
-            disabledForPreview && 'pe-10',
+            isLocked && 'pe-10',
           )}
         >
           <div className="flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap">
@@ -199,7 +200,7 @@ export const AppCard = memo(
         data-step-by-step-tour-target={stepByStepTourCardTarget}
         data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
         className={cn(appCardClassName, 'text-start')}
-        onClick={disabledForPreview ? undefined : showPreviewOnlyAccessWarning}
+        onClick={isLocked ? undefined : showPreviewOnlyAccessWarning}
       >
         {appCardContent}
       </button>
@@ -219,12 +220,8 @@ export const AppCard = memo(
             {t(($) => $['common.unpublished'], { ns: 'workflow' })}
           </CardStatus>
         )}
-        {isUnavailable ? (
-          previewLockDialog ? (
-            <DialogTrigger handle={previewLockDialog} render={unavailableButton} />
-          ) : (
-            unavailableButton
-          )
+        {isPreviewOnly && !isLocked ? (
+          unavailableButton
         ) : (
           <AppCardInteractions
             app={app}
@@ -233,28 +230,31 @@ export const AppCard = memo(
             stepByStepTourActionMenuOpen={stepByStepTourActionMenuOpen}
             stepByStepTourActionMenuHighlightPart={stepByStepTourActionMenuHighlightPart}
           >
-            <StudioListLink
-              href={appHref}
-              aria-labelledby={appNameId}
-              aria-describedby={describedBy}
-              data-step-by-step-tour-target={stepByStepTourCardTarget}
-              data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-              className={appCardClassName}
-              {...intentHandlers}
-            >
-              {appCardContent}
-            </StudioListLink>
+            {isLocked ? (
+              <DialogTrigger handle={planLockDialog} render={unavailableButton} />
+            ) : (
+              <StudioListLink
+                href={appHref}
+                aria-labelledby={appNameId}
+                aria-describedby={describedBy}
+                data-step-by-step-tour-target={stepByStepTourCardTarget}
+                data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
+                className={appCardClassName}
+                {...intentHandlers}
+              >
+                {appCardContent}
+              </StudioListLink>
+            )}
           </AppCardInteractions>
         )}
         <div
           className={cn(
             'absolute inset-s-3 inset-e-3 bottom-9 flex h-6.5 min-w-0 items-start',
-            disabledForPreview && 'pointer-events-none opacity-60',
+            isLocked && 'opacity-60',
           )}
         >
           <TagSelector
             type="app"
-            disabled={disabledForPreview}
             targetId={app.id}
             contextLabel={app.name}
             value={app.tags ?? []}
@@ -262,7 +262,7 @@ export const AppCard = memo(
             onOpenTagManagement={onOpenTagManagement}
           />
         </div>
-        {disabledForPreview && (
+        {isLocked && (
           <span
             aria-hidden
             className="pointer-events-none absolute inset-e-3 bottom-3 i-ri-lock-line size-4 text-text-tertiary"

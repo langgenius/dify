@@ -1,7 +1,7 @@
 'use client'
 import type { MemberInviteResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
-import type { Ref } from 'react'
+import type { Ref, RefObject } from 'react'
 import type { EmailRecipient } from './email-recipients'
 import { Alert, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
@@ -35,7 +35,10 @@ import { EmailRecipientsField } from './email-recipients-field'
 import { RoleSelector } from './role-selector'
 
 type InvitationResults = MemberInviteResponse['invitation_results']
+type SeatAllowance = number | 'unlimited'
 type InviteModalProps = {
+  seatAllowance?: SeatAllowance
+  fallbackFocus?: RefObject<HTMLElement | null>
   onSend: (emails: string[]) => void
 }
 
@@ -48,6 +51,7 @@ type InviteFormValues = {
 type InviteFieldErrorCode = 'invalid_role' | 'limit_exceeded'
 type InviteFormProps = {
   ref: Ref<HTMLFormElement>
+  seatAllowance?: SeatAllowance
   isEmailSetup: boolean
   isPending: boolean
   errorCode: InviteFieldErrorCode | null
@@ -63,6 +67,7 @@ type InviteFormProps = {
 
 function InviteForm({
   ref,
+  seatAllowance,
   isEmailSetup,
   isPending,
   errorCode,
@@ -104,19 +109,22 @@ function InviteForm({
       )
     : undefined
   const remainingSeats =
-    memberLimit && memberLimit.limit !== 'unlimited'
+    seatAllowance ??
+    (memberLimit && memberLimit.limit !== 'unlimited'
       ? Math.max(memberLimit.limit - memberLimit.usage - reservedSeats, 0)
-      : null
+      : 'unlimited')
   const effectiveRecipients = mergeEmailRecipients(recipients, draft)
   const validRecipientCount = effectiveRecipients.filter(({ isValid }) => isValid).length
-  const exceedsRemainingSeats = remainingSeats !== null && validRecipientCount > remainingSeats
+  const exceedsRemainingSeats =
+    remainingSeats !== 'unlimited' && validRecipientCount > remainingSeats
+  const inviteUnavailable = seatAllowance === 0
 
   const dismissEmailError = () => {
     if (fieldErrors?.emails) onDismissError()
   }
 
   const handleSubmit = ({ role }: InviteFormValues) => {
-    if (isPending) return
+    if (isPending || inviteUnavailable) return
 
     // Keep keyboard submission focused before pending disables the email composer.
     submitButtonRef.current?.focus()
@@ -163,7 +171,7 @@ function InviteForm({
           disabled={isPending}
         />
         <RoleSelector hasServerError={Boolean(fieldErrors?.role)} disabled={isPending} />
-        {exceedsRemainingSeats && (
+        {remainingSeats !== 'unlimited' && (inviteUnavailable || exceedsRemainingSeats) && (
           <Alert type="warning">
             <AlertTitle>
               {remainingSeats === 0
@@ -232,6 +240,7 @@ function InviteForm({
           type="submit"
           variant="primary"
           className="w-full"
+          disabled={inviteUnavailable}
           loading={isPending}
         >
           {validRecipientCount > 0
@@ -246,7 +255,7 @@ function InviteForm({
   )
 }
 
-export function InviteModal({ onSend }: InviteModalProps) {
+export function InviteModal({ seatAllowance, fallbackFocus, onSend }: InviteModalProps) {
   const { t } = useTranslation(['common', 'workspaceMembers'])
   const locale = useLocale()
   const actionsRef = useRef<DialogActions>(null)
@@ -284,6 +293,7 @@ export function InviteModal({ onSend }: InviteModalProps) {
   }
   const linkResults =
     data && showsInvitationLinks(data.invitation_results) ? data.invitation_results : undefined
+  const inviteUnavailable = seatAllowance === 0
 
   return (
     <>
@@ -300,9 +310,10 @@ export function InviteModal({ onSend }: InviteModalProps) {
           }
         }}
       >
-        <DialogTrigger render={<InviteButton />} />
+        {!inviteUnavailable && <DialogTrigger className="shrink-0" render={<InviteButton />} />}
         <DialogContent
           backdropProps={{ forceRender: true }}
+          finalFocus={inviteUnavailable ? fallbackFocus : undefined}
           initialFocus={() => {
             const emailInput = formRef.current?.elements.namedItem('emails')
             return emailInput instanceof HTMLInputElement ? emailInput : true
@@ -326,6 +337,7 @@ export function InviteModal({ onSend }: InviteModalProps) {
               </DialogHeader>
               <InviteForm
                 ref={formRef}
+                seatAllowance={seatAllowance}
                 isEmailSetup={isEmailSetup}
                 isPending={isBusy}
                 // The link marks a documented code as defined, so `error.code` narrows to the invite contract.

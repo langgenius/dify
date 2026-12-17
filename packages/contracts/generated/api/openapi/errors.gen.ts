@@ -93,3 +93,5 @@ export const post18Errors = {
   paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
   service_api_disabled: { status: 403, data: zServiceApiDisabledError },
 }
+
+export const put7Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }

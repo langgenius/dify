@@ -1,4 +1,7 @@
-import type { NetworkAccessGroupListResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type {
+  NetworkAccessGroupListResponse,
+  WorkspaceMemberListItemResponse,
+} from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Resource } from 'i18next'
 import type { UrlUpdateEvent } from 'nuqs/adapters/testing'
 import type { AccountSettingTab } from '../constants'
@@ -20,17 +23,8 @@ import AccountSetting from '../index'
 
 vi.unmock('react-i18next')
 const mocks = vi.hoisted(() => ({ loadResource: vi.fn() }))
-const preview = vi.hoisted(() => ({
-  enabled: false,
-  canUpgrade: true,
-  showMemberLimitNotice: false,
-}))
 // boundary: defer the external translation load while keeping i18next and its consumers real.
 vi.mock('@/i18n/load-resource', () => ({ loadI18nResource: mocks.loadResource }))
-// boundary: These cases pick the preview state independently of the checkout configuration.
-vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
-  subscriptionDowngradePreview: preview,
-}))
 
 const resources: Resource = {
   'en-US': {
@@ -85,7 +79,7 @@ function renderSettings(
     currentWorkspace: { id: TEST_WORKSPACE_ID, name: 'Workspace', role: 'owner' },
     workspacePermissionKeys: ['workspace.member.manage'],
     systemFeatures: { deployment_edition: 'CLOUD', is_email_setup: true, ...systemFeatures },
-    features: { billing: { subscription: { plan: 'team' } } },
+    features: { billing: { subscription: { plan: 'team' } }, members: { size: 1, limit: 10 } },
   })
   return render(
     <Wrapper>
@@ -119,6 +113,19 @@ function deferNamespace(namespace: string) {
   return { started, finishLoading }
 }
 
+const member: WorkspaceMemberListItemResponse = {
+  id: '6c7d8e9f-0a1b-4c2d-9e3f-4a5b6c7d8e9f',
+  name: 'Ada',
+  email: 'ada@example.com',
+  avatar_url: null,
+  role: 'admin',
+  status: 'active',
+  member_status: 'active',
+  created_at: 1731000000,
+  last_active_at: 1731000000,
+  roles: [{ id: 'admin', name: 'Admin' }],
+}
+
 const fake = setupFakeApi(() => ({
   console: {
     workspaces: {
@@ -132,21 +139,7 @@ const fake = setupFakeApi(() => ({
           currentIp: { get: () => ({ client_ip: '203.0.113.42' }) },
         },
         members: {
-          get: () => ({
-            accounts: [
-              {
-                id: '6c7d8e9f-0a1b-4c2d-9e3f-4a5b6c7d8e9f',
-                name: 'Ada',
-                email: 'ada@example.com',
-                avatar_url: null,
-                role: 'admin',
-                status: 'active',
-                created_at: 1731000000,
-                last_active_at: 1731000000,
-                roles: [{ id: 'admin', name: 'Admin' }],
-              },
-            ],
-          }),
+          get: () => ({ accounts: [member] }),
         },
         rbac: {
           members: {
@@ -182,8 +175,6 @@ const fake = setupFakeApi(() => ({
 describe('Settings content loading', () => {
   beforeEach(() => {
     mocks.loadResource.mockReset()
-    preview.enabled = false
-    preview.showMemberLimitNotice = false
   })
 
   it('keeps the IP Policies deep link stable through loading, dismissal and first creation', async () => {
@@ -287,8 +278,9 @@ describe('Settings content loading', () => {
 
   it('places the member access notice above the table and opens pricing from its upgrade action', async () => {
     await page.viewport(1790, 772)
-    preview.enabled = true
-    preview.showMemberLimitNotice = true
+    fake.console.workspaces.current.members.get.mockResolvedValueOnce({
+      accounts: [{ ...member, member_status: 'disabled' }],
+    })
     const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>()
     await renderSettings(ACCOUNT_SETTING_TAB.MEMBERS, {}, onUrlUpdate)
 

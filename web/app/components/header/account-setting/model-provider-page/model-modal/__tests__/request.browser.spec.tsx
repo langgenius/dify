@@ -32,7 +32,7 @@ const fake = setupFakeApi(() => ({
                 get: () => ({
                   credentials: {},
                   available_credentials: [credential],
-                  load_balancing: { enabled: false, configs: [] },
+                  load_balancing: { enabled: false, effective_enabled: false, configs: [] },
                 }),
                 post: () => ({ result: 'success' }),
                 switch: { post: () => ({ result: 'success' }) },

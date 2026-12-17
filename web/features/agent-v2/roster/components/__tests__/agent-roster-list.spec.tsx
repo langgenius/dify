@@ -206,6 +206,7 @@ describe('AgentRosterList', () => {
             app_icon_background: '#E9F8D8',
             app_icon_type: 'emoji',
             app_name: 'RFP Review Flow',
+            app_status: 'normal',
           },
         ],
       }),

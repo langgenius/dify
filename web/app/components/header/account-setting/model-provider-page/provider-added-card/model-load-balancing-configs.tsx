@@ -25,8 +25,6 @@ import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import s from '@/app/components/custom/style.module.css'
 import AddCredentialInLoadBalancing from '@/app/components/header/account-setting/model-provider-page/model-auth/add-credential-in-load-balancing'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { subscriptionDowngradePreview } from '@/features/subscription-downgrade/preview-config'
-import { canManageDowngradeBilling } from '@/features/subscription-downgrade/upgrade-permission'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { ConfigurationMethodEnum } from '../declarations'
@@ -74,9 +72,8 @@ const ModelLoadBalancingConfigs = ({
       select: (features) => features.model_load_balancing_enabled,
     }),
   )
-  // TODO(subscription-downgrade-preview): Use the real plan entitlement and upgrade permission once available.
-  const preview = deploymentEdition === 'CLOUD' && subscriptionDowngradePreview.enabled
-  const canUpgrade = !preview || canManageDowngradeBilling(isCurrentWorkspaceManager)
+  const restrictedByPlan = deploymentEdition === 'CLOUD' && modelLoadBalancingEnabled === false
+  const canUpgrade = restrictedByPlan && isCurrentWorkspaceManager
 
   const updateConfigEntry = useCallback(
     (
@@ -121,7 +118,7 @@ const ModelLoadBalancingConfigs = ({
 
   const toggleModalBalancing = useCallback(
     (enabled: boolean) => {
-      if ((modelLoadBalancingEnabled || !enabled) && draftConfig) {
+      if (modelLoadBalancingEnabled && draftConfig) {
         setDraftConfig({
           ...draftConfig,
           enabled,
@@ -178,13 +175,13 @@ const ModelLoadBalancingConfigs = ({
       <div
         className={cn(
           'relative min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
-          withSwitch || !draftConfig.enabled
+          withSwitch || !draftConfig.enabled || restrictedByPlan
             ? 'border-components-panel-border'
             : 'border-util-colors-blue-blue-600',
           className,
         )}
         data-testid="load-balancing-main-panel"
-        inert={preview || undefined}
+        inert={!modelLoadBalancingEnabled && draftConfig.enabled ? true : undefined}
       >
         {!withSwitch && !draftConfig.enabled && modelLoadBalancingEnabled && (
           <button
@@ -225,7 +222,7 @@ const ModelLoadBalancingConfigs = ({
               checked={Boolean(draftConfig.enabled)}
               size="lg"
               className="ms-3 justify-self-end"
-              disabled={!modelLoadBalancingEnabled && !draftConfig.enabled}
+              disabled={!modelLoadBalancingEnabled}
               onCheckedChange={(value) => toggleModalBalancing(value)}
               data-testid="load-balancing-switch-main"
             />
@@ -352,7 +349,7 @@ const ModelLoadBalancingConfigs = ({
         )}
       </div>
 
-      {deploymentEdition === 'CLOUD' && (preview || modelLoadBalancingEnabled === false) && (
+      {restrictedByPlan && (
         <GridMask canvasClassName="rounded-xl!">
           <div className="mt-2 flex h-14 items-center justify-between rounded-xl border-[0.5px] border-components-panel-border px-4 shadow-md">
             <div className={cn('text-gradient text-sm/tight font-semibold', s.textGradient)}>

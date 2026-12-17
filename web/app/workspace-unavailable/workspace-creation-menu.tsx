@@ -30,21 +30,42 @@ import {
   MenuRadioItemIndicator,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
+import { isDefinedError } from '@orpc/client'
+import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
+import { consoleQuery } from '@/service/console'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
+import { returnToConsole } from './return-to-console'
 
 type WorkspaceCreationMenuProps = {
   currentWorkspace?: Pick<TenantListItemResponse, 'id' | 'name'>
+  onEligibilityChanged: () => Promise<void>
 }
 
-export function WorkspaceCreationMenu({ currentWorkspace }: WorkspaceCreationMenuProps) {
+export function WorkspaceCreationMenu({
+  currentWorkspace,
+  onEligibilityChanged,
+}: WorkspaceCreationMenuProps) {
   const { t } = useTranslation(['navigation', 'common', 'billing'])
   const [createDialog] = useState(() => createDialogHandle())
   const switchTriggerRef = useRef<HTMLButtonElement>(null)
   const workspaceName = currentWorkspace?.name || currentWorkspace?.id
   const nameLabel = t(($) => $['workspaceUnavailable.workspaceName'])
   const createLabel = t(($) => $['workspaceUnavailable.createWorkspace'])
+  const creation = useMutation(
+    consoleQuery.workspaces.post.mutationOptions({
+      meta: { errorToast: false },
+      onSuccess: returnToConsole,
+      onError: (error) => {
+        if (isDefinedError(error) && error.code === 'active_workspace_already_exists')
+          return onEligibilityChanged()
+      },
+    }),
+  )
+  const error = useRequestErrorMessage(creation.error)
+  const submitting = creation.isPending || creation.isSuccess
 
   return (
     <>
@@ -86,7 +107,10 @@ export function WorkspaceCreationMenu({ currentWorkspace }: WorkspaceCreationMen
                 buttonVariants({ variant: 'tertiary' }),
                 'mx-2.5 mt-1.5 flex data-highlighted:bg-components-button-tertiary-bg-hover',
               )}
-              onClick={() => createDialog.open(null)}
+              onClick={() => {
+                creation.reset()
+                createDialog.open(null)
+              }}
             >
               <span aria-hidden className="i-ri-add-line size-4" />
               {createLabel}
@@ -95,7 +119,13 @@ export function WorkspaceCreationMenu({ currentWorkspace }: WorkspaceCreationMen
         </MenuContent>
       </Menu>
 
-      <Dialog handle={createDialog}>
+      <Dialog
+        handle={createDialog}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && submitting) details.cancel()
+        }}
+      >
         <DialogPortal>
           <DialogBackdrop className="bg-background-gradient-mask-side-panel-2" />
           <DialogViewport className="flex items-center justify-center overflow-hidden p-4">
@@ -103,7 +133,13 @@ export function WorkspaceCreationMenu({ currentWorkspace }: WorkspaceCreationMen
               className="flex max-h-full w-120 max-w-full flex-col overflow-hidden rounded-[10px] bg-components-panel-bg shadow-lg"
               finalFocus={switchTriggerRef}
             >
-              <Form className="contents" onFormSubmit={() => createDialog.close()}>
+              <Form<{ name: string }>
+                className="contents"
+                onFormSubmit={({ name }) => {
+                  const trimmedName = name.trim()
+                  if (!submitting && trimmedName) creation.mutate({ body: { name: trimmedName } })
+                }}
+              >
                 <DialogHeader>
                   <DialogTitle>
                     {t(($) => $['workspaceUnavailable.createWorkspaceTitle'])}
@@ -113,6 +149,7 @@ export function WorkspaceCreationMenu({ currentWorkspace }: WorkspaceCreationMen
                   </DialogDescription>
                   <DialogHeaderCloseButton
                     aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+                    disabled={submitting}
                   />
                 </DialogHeader>
                 <div className="min-h-0 overflow-y-auto px-6 pt-2">
@@ -126,6 +163,9 @@ export function WorkspaceCreationMenu({ currentWorkspace }: WorkspaceCreationMen
                     <Input
                       required
                       pattern=".*\S.*"
+                      maxLength={255}
+                      readOnly={submitting}
+                      autoComplete="organization"
                       placeholder={t(($) => $['workspaceUnavailable.workspaceNamePlaceholder'])}
                       className="h-9 rounded-[10px] px-3.5 py-0 system-md-regular"
                     />
@@ -133,12 +173,17 @@ export function WorkspaceCreationMenu({ currentWorkspace }: WorkspaceCreationMen
                       {t(($) => $['errorMsg.fieldRequired'], { ns: 'common', field: nameLabel })}
                     </FieldError>
                   </Field>
+                  {error && (
+                    <p role="alert" className="mt-2 system-sm-regular text-text-destructive">
+                      {error}
+                    </p>
+                  )}
                 </div>
                 <DialogFooter>
-                  <DialogClose render={<Button className="min-w-18" />}>
+                  <DialogClose disabled={submitting} render={<Button className="min-w-18" />}>
                     {t(($) => $['operation.cancel'], { ns: 'common' })}
                   </DialogClose>
-                  <Button type="submit" variant="primary" className="min-w-18">
+                  <Button type="submit" variant="primary" className="min-w-18" loading={submitting}>
                     {createLabel}
                   </Button>
                 </DialogFooter>

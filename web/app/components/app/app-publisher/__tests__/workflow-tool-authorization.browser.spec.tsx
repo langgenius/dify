@@ -44,6 +44,7 @@ it.each([false, true])(
       ReturnType<typeof consoleClient.workspaces.current.toolProvider.workflow.get.get>
     > = {
       workflow_app_id: 'app-1',
+      workflow_app_status: 'normal',
       workflow_tool_id: 'tool-1',
       description: '',
       icon: { content: '🔧', background: '#ffffff' },

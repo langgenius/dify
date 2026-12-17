@@ -77,6 +77,7 @@ function createApp(
       icon_url: null,
       name: `Assistant ${label}`,
       description: 'Published assistant',
+      status: 'normal',
       use_icon_as_answer_icon: false,
     },
   }

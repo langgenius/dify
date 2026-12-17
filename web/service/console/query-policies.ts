@@ -6,6 +6,7 @@ import { accountPolicies, authPolicies } from './policies/account'
 import { agentPolicies } from './policies/agents'
 import { apiBasedExtensionPolicies } from './policies/api-based-extensions'
 import { appPolicies } from './policies/apps'
+import { billingPolicies } from './policies/billing'
 import { dataSourceAuthPolicies } from './policies/data-source-auth'
 import { datasetPolicies } from './policies/datasets'
 import { difyBuilderPolicies } from './policies/dify-builder'
@@ -37,6 +38,7 @@ export function createConsolePolicies(query: RouterUtils<ConsoleClient>) {
       workspaces: workspacePolicies(query),
       account: accountPolicies(query),
       apps: appPolicies(query),
+      billing: billingPolicies(query),
       byEvaluateTargetType: evaluationPolicies(query),
       knowledgeFs: knowledgeFsPolicies(query),
       datasets: datasetPolicies(query),

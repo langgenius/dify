@@ -19,8 +19,7 @@ import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
-import { useKnowledgeStorageLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
-import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
+import { useKnowledgeUploadLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
 import { toCreationDataSourceType } from '@/app/components/datasets/dataset-fields'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -192,17 +191,8 @@ const Documents = ({ datasetId }: IDocumentsProps) => {
     onUpdateDocList: invalidDocumentList,
   })
 
-  const { canCheckQuota, canUpgrade, storageLimit } = useKnowledgeStorageLimit(
-    datasetACLCapabilities.canUse,
-  )
-  const { data: documentsAtLimit } = useQuery(
-    consoleQuery.features.get.queryOptions({
-      enabled: canCheckQuota,
-      select: ({ documents_upload_quota }) => isQuotaReached(getCountQuota(documents_upload_quota)),
-    }),
-  )
+  const { canUpgrade, uploadsRestricted } = useKnowledgeUploadLimit(datasetACLCapabilities.canUse)
   const [documentLimitDialog] = useState(() => createDialogHandle())
-  const uploadsRestricted = storageLimit !== null || (canCheckQuota && documentsAtLimit === true)
   const uploadLimitDialog = uploadsRestricted ? documentLimitDialog : undefined
 
   // Route to document creation page

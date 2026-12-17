@@ -31,11 +31,10 @@ const appModeLabelKeys = {
 
 type ContinueWorkItemProps = {
   app: RecentAppResponse
-  // TODO(subscription-downgrade-preview): Remove the preview-only card override after API integration.
-  previewLockDialog?: DialogHandle
+  planLockDialog?: DialogHandle
 }
 
-export function ContinueWorkItem({ app, previewLockDialog }: ContinueWorkItemProps) {
+export function ContinueWorkItem({ app, planLockDialog }: ContinueWorkItemProps) {
   const { t } = useTranslation(['app', 'explore'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const { data: currentUserId } = useSuspenseQuery({
@@ -52,7 +51,7 @@ export function ContinueWorkItem({ app, previewLockDialog }: ContinueWorkItemPro
   const updatedAt = app.updated_at * 1000
   const appModeLabel = t(($) => $[appModeLabelKeys[app.mode]], { ns: 'app' })
   const isPreviewOnly = hasOnlyAppPreviewPermission(app.permission_keys)
-  const isLockedForPreview = previewLockDialog !== undefined
+  const isLocked = app.status === 'disabled'
   const href = getRedirectionPath(app, {
     currentUserId,
     resourceMaintainer: app.maintainer,
@@ -61,7 +60,7 @@ export function ContinueWorkItem({ app, previewLockDialog }: ContinueWorkItemPro
   })
   const cardClassName = cn(
     'relative flex min-w-0 items-center gap-3 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg px-4 pt-4 pb-4 text-start shadow-xs shadow-shadow-shadow-3',
-    isPreviewOnly && !isLockedForPreview && 'cursor-not-allowed opacity-60',
+    isPreviewOnly && !isLocked && 'cursor-not-allowed opacity-60',
   )
 
   const showPreviewOnlyAccessWarning = () => {
@@ -69,7 +68,7 @@ export function ContinueWorkItem({ app, previewLockDialog }: ContinueWorkItemPro
   }
 
   const intentHandlers = usePrefetchOnIntent({
-    enabled: !isPreviewOnly && !isLockedForPreview && Boolean(app.id),
+    enabled: !isPreviewOnly && !isLocked && Boolean(app.id),
     onPrefetch: (prefetch) => {
       prefetch(
         consoleQuery.apps.byAppId.get.queryOptions({
@@ -81,7 +80,7 @@ export function ContinueWorkItem({ app, previewLockDialog }: ContinueWorkItemPro
 
   const cardContent = (
     <>
-      <div className={cn('relative shrink-0', isLockedForPreview && 'opacity-60')}>
+      <div className={cn('relative shrink-0', isLocked && 'opacity-60')}>
         <AppIcon size="large" icon={app} />
         <AppTypeIcon
           type={app.mode}
@@ -89,7 +88,7 @@ export function ContinueWorkItem({ app, previewLockDialog }: ContinueWorkItemPro
           className="size-3"
         />
       </div>
-      <div className={cn('min-w-0 py-px', isLockedForPreview && 'pe-6 opacity-60')}>
+      <div className={cn('min-w-0 py-px', isLocked && 'pe-6 opacity-60')}>
         <h3 id={appNameId} className="truncate system-md-semibold text-text-secondary">
           {app.name}
         </h3>
@@ -119,7 +118,7 @@ export function ContinueWorkItem({ app, previewLockDialog }: ContinueWorkItemPro
     </>
   )
 
-  if (isPreviewOnly || isLockedForPreview) {
+  if (isPreviewOnly || isLocked) {
     const unavailableButton = (
       <button
         type="button"
@@ -127,20 +126,20 @@ export function ContinueWorkItem({ app, previewLockDialog }: ContinueWorkItemPro
         aria-describedby={appMetadataId}
         className={cn(
           'absolute inset-0 z-10 touch-manipulation appearance-none rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-          !isLockedForPreview && 'cursor-not-allowed',
+          !isLocked && 'cursor-not-allowed',
         )}
-        onClick={isLockedForPreview ? undefined : showPreviewOnlyAccessWarning}
+        onClick={isLocked ? undefined : showPreviewOnlyAccessWarning}
       />
     )
     return (
       <div className={cardClassName}>
-        {previewLockDialog ? (
-          <DialogTrigger handle={previewLockDialog} render={unavailableButton} />
+        {isLocked ? (
+          <DialogTrigger handle={planLockDialog} render={unavailableButton} />
         ) : (
           unavailableButton
         )}
         {cardContent}
-        {isLockedForPreview && (
+        {isLocked && (
           <span
             aria-hidden
             className="pointer-events-none absolute inset-e-4 top-5 i-ri-lock-line size-4 text-text-tertiary"

@@ -73,6 +73,11 @@ const ModelLoadBalancingModal = ({
   const [removedCredentialIds, setRemovedCredentialIds] = useState<string[]>([])
   const providerFormSchemaPredefined = configurateMethod === ConfigurationMethodEnum.predefinedModel
   const configFrom = providerFormSchemaPredefined ? 'predefined-model' : 'custom-model'
+  const { data: hasLoadBalancingEntitlement } = useQuery(
+    consoleQuery.features.get.queryOptions({
+      select: (features) => features.model_load_balancing_enabled,
+    }),
+  )
   const { data, refetch } = useQuery({
     ...consoleQuery.workspaces.current.modelProviders.byProvider.models.credentials.get.queryOptions(
       {
@@ -140,14 +145,14 @@ const ModelLoadBalancingModal = ({
   }, [originalConfig, draftIdentity])
   const toggleModalBalancing = useCallback(
     (enabled: boolean) => {
-      if (draftConfig) {
+      if (hasLoadBalancingEntitlement && draftConfig) {
         setDraftConfig({
           ...draftConfig,
           enabled,
         })
       }
     },
-    [draftConfig],
+    [draftConfig, hasLoadBalancingEntitlement],
   )
   const extendedSecretFormSchemas = useMemo(() => {
     if (providerFormSchemaPredefined) {
@@ -197,6 +202,12 @@ const ModelLoadBalancingModal = ({
     initialCustomModelCredential,
   )
   const credentialIdToSave = customModelCredential?.credential_id || current_credential_id
+  const loadBalancingSelected =
+    hasLoadBalancingEntitlement === true &&
+    (draftConfig === originalConfig ? data?.load_balancing.effective_enabled : draftConfig?.enabled)
+  const canSaveModelSettings =
+    hasLoadBalancingEntitlement === true ||
+    (hasLoadBalancingEntitlement === false && !providerFormSchemaPredefined)
   const saveBlockedByCredentialChange =
     doingAction ||
     pendingDraftSyncs > 0 ||
@@ -204,7 +215,7 @@ const ModelLoadBalancingModal = ({
     Boolean(credentialIdToSave && removedCredentialIds.includes(credentialIdToSave))
   const { handleRefreshModel } = useRefreshModel()
   const handleSave = async () => {
-    if (saveBlockedByCredentialChange || loading || !draftConfig) return
+    if (!canSaveModelSettings || saveBlockedByCredentialChange || loading || !draftConfig) return
     try {
       setLoading(true)
       const res = await updateModelLoadBalancingConfig({
@@ -214,11 +225,12 @@ const ModelLoadBalancingModal = ({
           config_from: configFrom,
           model: model.model,
           model_type: model.model_type,
-          load_balancing: {
-            ...draftConfig,
-            configs: draftConfig.configs.map(encodeConfigEntrySecretValues),
-            enabled: Boolean(draftConfig?.enabled),
-          },
+          ...(hasLoadBalancingEntitlement && {
+            load_balancing: {
+              configs: draftConfig.configs.map(encodeConfigEntrySecretValues),
+              enabled: Boolean(draftConfig.enabled),
+            },
+          }),
         },
       })
       if (res.result === 'success') {
@@ -352,7 +364,7 @@ const ModelLoadBalancingModal = ({
         <DialogContent className="w-160">
           <DialogHeader>
             <DialogTitle>
-              {draftConfig?.enabled
+              {loadBalancingSelected
                 ? t(($) => $['modelProvider.auth.configLoadBalancing'], { ns: 'modelProvider' })
                 : t(($) => $['modelProvider.auth.configModel'], { ns: 'modelProvider' })}
             </DialogTitle>
@@ -381,12 +393,12 @@ const ModelLoadBalancingModal = ({
                   className={cn(
                     'relative min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
                     loading && 'opacity-60',
-                    draftConfig.enabled
+                    loadBalancingSelected
                       ? 'border-components-panel-border'
                       : 'cursor-default border-util-colors-blue-blue-600',
                   )}
                 >
-                  {draftConfig.enabled && (
+                  {loadBalancingSelected && (
                     <button
                       type="button"
                       className="absolute inset-0 z-10 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
@@ -488,7 +500,9 @@ const ModelLoadBalancingModal = ({
                   onClick={handleSave}
                   loading={loading}
                   disabled={
-                    (draftConfig?.enabled &&
+                    !canSaveModelSettings ||
+                    (hasLoadBalancingEntitlement &&
+                      draftConfig.enabled &&
                       (draftConfig?.configs.filter((config) => config.enabled).length ?? 0) < 2) ||
                     saveBlockedByCredentialChange
                   }

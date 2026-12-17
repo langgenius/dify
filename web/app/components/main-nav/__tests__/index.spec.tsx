@@ -1,12 +1,10 @@
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
 import type { GetVersionResponse } from '@dify/contracts/api/console/version/types.gen'
-import type {
-  GetWorkspacesCurrentSummaryResponse,
-  TenantListItemResponse,
-} from '@dify/contracts/api/console/workspaces/types.gen'
+import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
 import type { Mock } from 'vite-plus/test'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
+import type { consoleClient } from '@/service/console'
 import type { ConsoleStateFixture } from '@/test/console/state-fixture'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -143,7 +141,7 @@ vi.mock('@/config', async (importOriginal) => {
 const mockPush = vi.fn()
 
 let mockPathname = '/apps'
-let mockWorkspaces: TenantListItemResponse[] = []
+let mockWorkspaces: Awaited<ReturnType<typeof consoleClient.workspaces.get>>['workspaces'] = []
 
 const ownerWorkspacePermissionKeys = [
   'workspace.member.manage',
@@ -309,6 +307,7 @@ describe('MainNav', () => {
         status: 'normal',
         created_at: 0,
         current: true,
+        member_status: 'active',
       },
       {
         id: 'workspace-2',
@@ -317,6 +316,7 @@ describe('MainNav', () => {
         status: 'normal',
         created_at: 0,
         current: false,
+        member_status: 'active',
       },
     ]
     mockStepByStepTour.reset()

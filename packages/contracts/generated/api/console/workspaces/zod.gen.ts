@@ -19,18 +19,10 @@ export const zErrorResponse = z.object({
 })
 
 /**
- * WorkspaceActivationPayload
+ * CreateWorkspacePayload
  */
-export const zWorkspaceActivationPayload = z.object({
+export const zCreateWorkspacePayload = z.object({
   name: z.string().min(1).max(255),
-})
-
-/**
- * WorkspaceActivationResponse
- */
-export const zWorkspaceActivationResponse = z.object({
-  first_workspace_created_at: z.int().nullable(),
-  workspace_id: z.string(),
 })
 
 /**
@@ -68,6 +60,33 @@ export const zNotAllowedCreateWorkspaceError = zErrorResponse.and(
     status: z.literal(400),
   }),
 )
+
+/**
+ * ActiveWorkspaceAlreadyExistsError
+ *
+ * An active workspace already exists for this account.
+ */
+export const zActiveWorkspaceAlreadyExistsError = zErrorResponse.and(
+  z.object({
+    code: z.literal('active_workspace_already_exists'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * WorkspaceActivationPayload
+ */
+export const zWorkspaceActivationPayload = z.object({
+  name: z.string().min(1).max(255),
+})
+
+/**
+ * WorkspaceActivationResponse
+ */
+export const zWorkspaceActivationResponse = z.object({
+  first_workspace_created_at: z.int().nullable(),
+  workspace_id: z.string(),
+})
 
 /**
  * AgentSkillBindingsPayload
@@ -2699,23 +2718,38 @@ export const zSkillReferenceListResponse = z.object({
 export const zCloudPlan = z.enum(['professional', 'sandbox', 'team'])
 
 /**
- * TenantListItemResponse
+ * TenantInfoResponse
  */
-export const zTenantListItemResponse = z.object({
+export const zTenantInfoResponse = z.object({
   created_at: z.int().nullish(),
-  current: z.boolean(),
+  custom_config: zWorkspaceCustomConfigResponse.nullish(),
   id: z.string(),
-  last_opened_at: z.int().nullish(),
+  in_trial: z.boolean().nullish(),
   name: z.string().nullish(),
+  next_credit_reset_date: z.int().nullish(),
   plan: zCloudPlan.nullish(),
+  role: z.string().nullish(),
   status: z.string().nullish(),
+  trial_credits: z.int().nullish(),
+  trial_credits_exhausted_at: z.int().nullish(),
+  trial_credits_used: z.int().nullish(),
+  trial_end_reason: z.string().nullish(),
 })
 
 /**
- * TenantListResponse
+ * WorkspaceTenantResultResponse
  */
-export const zTenantListResponse = z.object({
-  workspaces: z.array(zTenantListItemResponse),
+export const zWorkspaceTenantResultResponse = z.object({
+  result: z.string(),
+  tenant: zTenantInfoResponse,
+})
+
+/**
+ * SwitchWorkspaceResponse
+ */
+export const zSwitchWorkspaceResponse = z.object({
+  new_tenant: zTenantInfoResponse,
+  result: z.string(),
 })
 
 /**
@@ -2959,6 +2993,13 @@ export const zToolProviderType = z.enum([
 ])
 
 /**
+ * AppStatus
+ *
+ * App Status Enum
+ */
+export const zAppStatus = z.enum(['disabled', 'normal'])
+
+/**
  * IdentityMode
  *
  * How Dify forwards the end-user's identity to an MCP server.
@@ -3044,41 +3085,6 @@ export const zTriggerProviderSubscriptionListResponse = z.array(
 )
 
 /**
- * TenantInfoResponse
- */
-export const zTenantInfoResponse = z.object({
-  created_at: z.int().nullish(),
-  custom_config: zWorkspaceCustomConfigResponse.nullish(),
-  id: z.string(),
-  in_trial: z.boolean().nullish(),
-  name: z.string().nullish(),
-  next_credit_reset_date: z.int().nullish(),
-  plan: zCloudPlan.nullish(),
-  role: z.string().nullish(),
-  status: z.string().nullish(),
-  trial_credits: z.int().nullish(),
-  trial_credits_exhausted_at: z.int().nullish(),
-  trial_credits_used: z.int().nullish(),
-  trial_end_reason: z.string().nullish(),
-})
-
-/**
- * WorkspaceTenantResultResponse
- */
-export const zWorkspaceTenantResultResponse = z.object({
-  result: z.string(),
-  tenant: zTenantInfoResponse,
-})
-
-/**
- * SwitchWorkspaceResponse
- */
-export const zSwitchWorkspaceResponse = z.object({
-  new_tenant: zTenantInfoResponse,
-  result: z.string(),
-})
-
-/**
  * PendingWorkspaceInvitationResponse
  */
 export const zPendingWorkspaceInvitationResponse = z.object({
@@ -3092,6 +3098,34 @@ export const zPendingWorkspaceInvitationResponse = z.object({
  */
 export const zPendingWorkspaceInvitationListResponse = z.object({
   invitations: z.array(zPendingWorkspaceInvitationResponse),
+})
+
+/**
+ * TenantAccountJoinStatus
+ *
+ * Plan-based seat availability, independent of role and account or tenant lifecycle.
+ */
+export const zTenantAccountJoinStatus = z.enum(['active', 'disabled'])
+
+/**
+ * TenantListItemResponse
+ */
+export const zTenantListItemResponse = z.object({
+  created_at: z.int().nullish(),
+  current: z.boolean(),
+  id: z.string(),
+  last_opened_at: z.int().nullish(),
+  member_status: zTenantAccountJoinStatus.optional().default('active'),
+  name: z.string().nullish(),
+  plan: zCloudPlan.nullish(),
+  status: z.string().nullish(),
+})
+
+/**
+ * TenantListResponse
+ */
+export const zTenantListResponse = z.object({
+  workspaces: z.array(zTenantListItemResponse),
 })
 
 /**
@@ -3174,10 +3208,28 @@ export const zAccountWithRoleListResponse = z.object({
 })
 
 /**
+ * WorkspaceMemberListItemResponse
+ */
+export const zWorkspaceMemberListItemResponse = z.object({
+  avatar: z.string().nullish(),
+  avatar_url: z.string().nullable(),
+  created_at: z.int().nullish(),
+  email: z.string(),
+  id: z.string(),
+  last_active_at: z.int().nullish(),
+  last_login_at: z.int().nullish(),
+  member_status: zTenantAccountJoinStatus,
+  name: z.string(),
+  role: z.string(),
+  roles: z.array(zMemberRoleSummaryResponse).optional(),
+  status: z.string(),
+})
+
+/**
  * WorkspaceMemberListResponse
  */
 export const zWorkspaceMemberListResponse = z.object({
-  accounts: z.array(zAccountWithRoleResponse),
+  accounts: z.array(zWorkspaceMemberListItemResponse),
   pending_total: z.int().nullish(),
   total: z.int().nullish(),
 })
@@ -3924,6 +3976,7 @@ export const zModelLoadBalancingConfigResponse = z.object({
  */
 export const zModelLoadBalancingResponse = z.object({
   configs: z.array(zModelLoadBalancingConfigResponse),
+  effective_enabled: z.boolean(),
   enabled: z.boolean(),
 })
 
@@ -4069,6 +4122,7 @@ export const zNetworkAccessGroupAppResponse = z.object({
   id: z.string(),
   mode: z.string(),
   name: z.string(),
+  status: zAppStatus,
 })
 
 /**
@@ -5927,6 +5981,7 @@ export const zToolProviderApiEntityResponse = z.object({
   type: zToolProviderType,
   updated_at: z.int().optional(),
   workflow_app_id: z.string().nullish(),
+  workflow_app_status: zAppStatus.nullish(),
 })
 
 /**
@@ -5943,6 +5998,7 @@ export const zWorkflowToolDetailResponse = z.object({
   synced: z.boolean(),
   tool: zToolApiEntity,
   workflow_app_id: z.string(),
+  workflow_app_status: zAppStatus,
   workflow_tool_id: z.string(),
 })
 
@@ -6515,10 +6571,27 @@ export const zAccountWithRoleListResponseWritable = z.object({
 })
 
 /**
+ * WorkspaceMemberListItemResponse
+ */
+export const zWorkspaceMemberListItemResponseWritable = z.object({
+  avatar: z.string().nullish(),
+  created_at: z.int().nullish(),
+  email: z.string(),
+  id: z.string(),
+  last_active_at: z.int().nullish(),
+  last_login_at: z.int().nullish(),
+  member_status: zTenantAccountJoinStatus,
+  name: z.string(),
+  role: z.string(),
+  roles: z.array(zMemberRoleSummaryResponse).optional(),
+  status: z.string(),
+})
+
+/**
  * WorkspaceMemberListResponse
  */
 export const zWorkspaceMemberListResponseWritable = z.object({
-  accounts: z.array(zAccountWithRoleResponseWritable),
+  accounts: z.array(zWorkspaceMemberListItemResponseWritable),
   pending_total: z.int().nullish(),
   total: z.int().nullish(),
 })
@@ -6756,6 +6829,13 @@ export const zInteractiveSurfaceDeliveryConfigWritable = z.record(z.string(), z.
  * Success
  */
 export const zGetWorkspacesResponse = zTenantListResponse
+
+export const zPostWorkspacesBody = zCreateWorkspacePayload
+
+/**
+ * Workspace created
+ */
+export const zPostWorkspacesResponse = zWorkspaceTenantResultResponse
 
 export const zPostWorkspacesActivateBody = zWorkspaceActivationPayload
 

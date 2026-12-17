@@ -377,6 +377,93 @@ describe('mutation invalidation fallback', () => {
     expect(client.getQueryCache().find({ queryKey: unobservedKey, exact: true })).toBeUndefined()
   })
 
+  // spec: agent-v2-lifecycle/restore-across-resource-kinds
+  it.each(['App', 'Agent'] as const)(
+    'refreshes both resource catalogs and quota after deleting an available %s',
+    async (kind) => {
+      const client = createClient()
+      const studio = await mountQuery(client, appsListKey())
+      const starred = await mountQuery(client, consoleQuery.apps.starred.get.queryKey())
+      const recent = await mountQuery(client, consoleQuery.apps.recent.get.queryKey())
+      const roster = vi.fn(async () => ({ data: [], total: 0 }))
+      const rosterObserver = new QueryObserver(client, {
+        queryKey: consoleQuery.agent.get.queryKey(),
+        queryFn: roster,
+      })
+      cleanups.push(rosterObserver.subscribe(() => undefined))
+      await vi.waitFor(() => expect(rosterObserver.getCurrentResult().isSuccess).toBe(true))
+      const quota = await mountQuery(client, featuresKey())
+      const retention = await mountQuery(
+        client,
+        consoleQuery.billing.appRetentionAdjustment.get.queryKey(),
+      )
+      const restoredDetail = await mountQuery(
+        client,
+        kind === 'App'
+          ? consoleQuery.agent.byAgentId.get.queryKey({
+              input: { params: { agent_id: 'restored-agent' } },
+            })
+          : consoleQuery.apps.byAppId.get.queryKey({
+              input: { params: { app_id: 'restored-app' } },
+            }),
+      )
+      const unrelated = await mountQuery(client, datasetsListKey())
+
+      if (kind === 'App')
+        await new MutationObserver(
+          client,
+          consoleQuery.apps.byAppId.delete.mutationOptions({ mutationFn: async () => undefined }),
+        ).mutate({ params: { app_id: 'deleted-app' } })
+      else
+        await new MutationObserver(
+          client,
+          consoleQuery.agent.byAgentId.delete.mutationOptions({
+            mutationFn: async () => undefined,
+          }),
+        ).mutate({ params: { agent_id: 'deleted-agent' } })
+      await settle()
+
+      for (const query of [studio, starred, recent, roster, quota, retention, restoredDetail])
+        expect(query.mock.calls.length).toBeGreaterThan(1)
+      expect(unrelated).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('stores a confirmed adjustment and refreshes the affected resource queries', async () => {
+    const client = createClient()
+    const procedure = consoleQuery.billing.appRetentionAdjustment
+    const retentionKey = procedure.get.queryKey()
+    const studio = await mountQuery(client, appsListKey())
+    const starred = await mountQuery(client, consoleQuery.apps.starred.get.queryKey())
+    const recent = await mountQuery(client, consoleQuery.apps.recent.get.queryKey())
+    const roster = await mountQuery(client, consoleQuery.agent.get.queryKey())
+    const quota = await mountQuery(client, featuresKey())
+    const unrelated = await mountQuery(client, datasetsListKey())
+    const confirmed = {
+      status: 'confirmed' as const,
+      can_confirm: false,
+      candidates: [],
+      limit: 1,
+      active_count: 1,
+      disabled_count: 1,
+      total_count: 2,
+      selected_app_ids: ['app-1'],
+      selected_agent_ids: [],
+    }
+
+    await new MutationObserver(
+      client,
+      procedure.confirm.post.mutationOptions({ mutationFn: async () => confirmed }),
+    ).mutate({ body: { adjustment_id: 'adjustment-1', app_ids: ['app-1'], agent_ids: [] } })
+
+    expect(client.getQueryData(retentionKey)).toEqual(confirmed)
+    await vi.waitFor(() => {
+      for (const query of [studio, starred, recent, roster, quota])
+        expect(query).toHaveBeenCalledTimes(2)
+    })
+    expect(unrelated).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps refreshing the parent record after deleting one of its children', async () => {
     const client = createClient()
     const datasetKey = consoleQuery.datasets.byDatasetId.get.queryKey({

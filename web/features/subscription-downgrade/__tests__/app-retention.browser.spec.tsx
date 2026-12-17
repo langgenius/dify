@@ -1,0 +1,239 @@
+import type {
+  AppRetentionAdjustmentResponse,
+  AppRetentionCandidateResponse,
+} from '@dify/contracts/api/console/billing/types.gen'
+import { createInstance } from 'i18next'
+import { I18nextProvider } from 'react-i18next'
+import { render } from 'vitest-browser-react'
+import app from '@/i18n/locales/en-US/app.json'
+import common from '@/i18n/locales/en-US/common.json'
+import explore from '@/i18n/locales/en-US/explore.json'
+import requestErrors from '@/i18n/locales/en-US/request-errors.json'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { apiError, setupFakeApi } from '@/test/fake-api'
+import { AppRetention } from '../app-retention'
+
+vi.unmock('react-i18next')
+
+const appId = '10000000-0000-4000-8000-000000000001'
+const workflowId = '10000000-0000-4000-8000-000000000002'
+const agentId = '10000000-0000-4000-8000-000000000003'
+const adjustmentId = '10000000-0000-4000-8000-000000000004'
+const windowStarted = new Date()
+const deadline = new Date(windowStarted.getTime() + 6 * 24 * 60 * 60 * 1000)
+
+function candidate(
+  id: string,
+  name: string,
+  mode: string,
+  enabled: boolean,
+): AppRetentionCandidateResponse {
+  return {
+    id,
+    name,
+    mode,
+    kind: mode === 'agent' ? 'agent' : 'app',
+    created_at: windowStarted.toISOString(),
+    updated_at: windowStarted.toISOString(),
+    enabled,
+    status: enabled ? 'normal' : 'disabled',
+    icon_url: null,
+  }
+}
+
+const openAdjustment: AppRetentionAdjustmentResponse = {
+  adjustment_id: adjustmentId,
+  window_started_at: windowStarted.toISOString(),
+  deadline_at: deadline.toISOString(),
+  status: 'open',
+  can_confirm: true,
+  limit: 2,
+  total_count: 3,
+  active_count: 2,
+  disabled_count: 1,
+  selected_app_ids: [appId, workflowId],
+  selected_agent_ids: [],
+  candidates: [
+    candidate(appId, 'Support Assistant', 'chat', true),
+    candidate(workflowId, 'Sales Workflow', 'workflow', true),
+    candidate(agentId, 'Research Agent', 'agent', false),
+  ],
+}
+
+const fake = setupFakeApi(() => {
+  let adjustment = openAdjustment
+  return {
+    console: {
+      billing: {
+        appRetentionAdjustment: {
+          get: () => adjustment,
+          confirm: {
+            post: ({ body }) => {
+              adjustment = {
+                ...adjustment,
+                status: 'confirmed',
+                can_confirm: false,
+                selected_app_ids: body.app_ids ?? [],
+                selected_agent_ids: body.agent_ids ?? [],
+              }
+              return adjustment
+            },
+          },
+        },
+      },
+    },
+  }
+})
+
+async function renderRetention(role: 'owner' | 'admin' = 'owner') {
+  const { wrapper } = createConsoleQueryWrapper({
+    currentWorkspace: { role },
+    systemFeatures: { deployment_edition: 'CLOUD' },
+  })
+  const i18n = createInstance()
+  await i18n.init({
+    lng: 'en-US',
+    resources: { 'en-US': { app, common, explore, requestErrors } },
+    keySeparator: false,
+  })
+  return render(
+    <I18nextProvider i18n={i18n}>
+      <AppRetention fallback={<p>App limit reached</p>} />
+    </I18nextProvider>,
+    { wrapper },
+  )
+}
+
+it('keeps the existing quota notice for an Admin', async () => {
+  const screen = await renderRetention('admin')
+  await expect.element(screen.getByText('App limit reached')).toBeVisible()
+  expect(fake.console.billing.appRetentionAdjustment.get).not.toHaveBeenCalled()
+})
+
+it('keeps the existing quota notice after the window closes', async () => {
+  fake.use({
+    console: {
+      billing: {
+        appRetentionAdjustment: {
+          get: () => ({
+            ...openAdjustment,
+            status: 'expired',
+            can_confirm: false,
+          }),
+        },
+      },
+    },
+  })
+
+  const screen = await renderRetention()
+  await expect.poll(() => fake.console.billing.appRetentionAdjustment.get.mock.calls.length).toBe(1)
+  await expect.element(screen.getByText('App limit reached')).toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: 'Choose apps to keep' }))
+    .not.toBeInTheDocument()
+})
+
+// spec: app-availability/filter-a-retention-selection-without-losing-choices
+it('uses the service defaults and preserves selections through type filtering and search', async () => {
+  const screen = await renderRetention()
+  const trigger = screen.getByRole('button', { name: 'Choose apps to keep' })
+  await trigger.click()
+  const dialog = screen.getByRole('dialog', { name: 'Choose apps to keep' })
+  await expect.element(dialog.getByRole('checkbox', { name: /Sales Workflow/ })).toBeChecked()
+  await expect.element(dialog.getByRole('checkbox', { name: /Research Agent/ })).toBeDisabled()
+  await expect.element(dialog.getByRole('combobox', { name: 'Tags' })).toBeDisabled()
+  await expect.element(dialog.getByRole('combobox', { name: 'Creators' })).toBeDisabled()
+  await dialog.getByRole('checkbox', { name: /Support Assistant/ }).click()
+  await dialog.getByRole('combobox', { name: 'Types' }).click()
+  await screen.getByRole('option', { name: 'Agent' }).click()
+  await dialog.getByRole('searchbox', { name: 'Search apps' }).fill('research')
+  await dialog.getByRole('checkbox', { name: /Research Agent/ }).click()
+  await expect.element(dialog.getByText('2 of 2 selected')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect.element(trigger).toHaveFocus()
+  expect(fake.console.billing.appRetentionAdjustment.confirm.post).not.toHaveBeenCalled()
+})
+
+// spec: app-availability/confirm-a-shared-retention-selection-once
+it('submits app and agent IDs to the current adjustment and removes the notice on success', async () => {
+  const screen = await renderRetention()
+  await screen.getByRole('button', { name: 'Choose apps to keep' }).click()
+  const dialog = screen.getByRole('dialog', { name: 'Choose apps to keep' })
+  await dialog.getByRole('checkbox', { name: /Support Assistant/ }).click()
+  await dialog.getByRole('checkbox', { name: /Research Agent/ }).click()
+  await dialog.getByRole('button', { name: 'Confirm selection' }).click()
+
+  await expect.element(dialog).not.toBeInTheDocument()
+  await expect.element(screen.getByText('App limit reached')).toBeVisible()
+  expect(fake.console.billing.appRetentionAdjustment.confirm.post).toHaveBeenCalledExactlyOnceWith({
+    body: { adjustment_id: adjustmentId, app_ids: [workflowId], agent_ids: [agentId] },
+  })
+})
+
+// spec: app-availability/reject-a-changed-retention-window-without-resubmitting-an-earlier-draft
+it('refreshes the selection when another session already confirmed the adjustment', async () => {
+  let confirmed = false
+  fake.use({
+    console: {
+      billing: {
+        appRetentionAdjustment: {
+          get: () =>
+            confirmed
+              ? { ...openAdjustment, status: 'confirmed', can_confirm: false }
+              : openAdjustment,
+          confirm: {
+            post: () => {
+              confirmed = true
+              throw apiError({
+                status: 409,
+                code: 'app_retention_adjustment_already_confirmed',
+                message: 'The selection has already been confirmed.',
+              })
+            },
+          },
+        },
+      },
+    },
+  })
+  const screen = await renderRetention()
+  await screen.getByRole('button', { name: 'Choose apps to keep' }).click()
+  await screen.getByRole('button', { name: 'Confirm selection' }).click()
+
+  await expect.element(screen.getByText('App limit reached')).toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: 'Choose apps to keep' }))
+    .not.toBeInTheDocument()
+  expect(fake.console.billing.appRetentionAdjustment.confirm.post).toHaveBeenCalledTimes(1)
+})
+
+it('retains the draft when the confirmation can be retried', async () => {
+  fake.use({
+    console: {
+      billing: {
+        appRetentionAdjustment: {
+          confirm: {
+            post: () => {
+              throw apiError({
+                status: 503,
+                code: 'billing_unavailable',
+                message: 'Billing is temporarily unavailable.',
+              })
+            },
+          },
+        },
+      },
+    },
+  })
+  const screen = await renderRetention()
+  await screen.getByRole('button', { name: 'Choose apps to keep' }).click()
+  const dialog = screen.getByRole('dialog', { name: 'Choose apps to keep' })
+  await dialog.getByRole('checkbox', { name: /Support Assistant/ }).click()
+  await dialog.getByRole('checkbox', { name: /Research Agent/ }).click()
+  await dialog.getByRole('button', { name: 'Confirm selection' }).click()
+
+  await expect
+    .element(dialog.getByRole('alert'))
+    .toHaveTextContent(requestErrors['code.billing_unavailable'])
+  await expect.element(dialog.getByRole('checkbox', { name: /Research Agent/ })).toBeChecked()
+  await expect.element(dialog.getByRole('button', { name: 'Confirm selection' })).toBeEnabled()
+})

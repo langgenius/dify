@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useKnowledgeUploadLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
 import { toast } from '@/app/notifications'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
@@ -34,7 +35,7 @@ import {
   ensureDocumentModelReadyAtom,
 } from '../state/runtime'
 import { documentBulkActionsVisibleAtom } from '../state/selection'
-import { documentUploadAvailability, documentUploadPreviewRestrictedAtom } from '../state/upload'
+import { documentUploadAvailability } from '../state/upload'
 import { queryKeyMatchesKnowledgeSpace } from '../tasks/recovery'
 import { DocumentStagingCanceledError } from './model'
 import { useDocumentUploadSession } from './use-document-upload-session'
@@ -84,7 +85,6 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
   const ensureModelReady = useSetAtom(ensureDocumentModelReadyAtom)
   const supportBatchUpload = useKnowledgeBatchUpload()
   const uploadAvailable = useAtomValueRawSync(knowledgeFsUploadEnabledAtom)
-  const uploadPreviewRestricted = useAtomValueRawSync(documentUploadPreviewRestrictedAtom)
   const uploadRequest = useAtomValueRawSync(documentUploadAtom)
   const setUploadRequest = useSetAtom(documentUploadAtom)
   const [formInitialFiles, setFormInitialFiles] = useState<File[]>([])
@@ -101,7 +101,8 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
     uploading,
   } = useDocumentUploadSession()
   const { canUpload } = documentUploadAvailability(canWrite, uploadAvailable)
-  const uploadEnabled = canUpload && !uploadPreviewRestricted
+  const { uploadsRestricted } = useKnowledgeUploadLimit(canUpload)
+  const uploadEnabled = canUpload && !uploadsRestricted
   const formOpen = uploadEnabled && uploadRequest === '1'
 
   const refreshDocuments = useCallback(() => {

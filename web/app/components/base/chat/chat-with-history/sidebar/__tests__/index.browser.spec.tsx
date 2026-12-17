@@ -137,6 +137,7 @@ it('keeps the build link, connection warning and public Console discovery out of
     last_used_at: null,
     app: {
       id: 'source-app-1',
+      status: 'normal',
       name: 'Installed App',
       description: '',
       mode: 'chat',

@@ -25,6 +25,7 @@ import { getClientIp } from './state'
 
 type AppNotAccessibleProps = {
   clientIp?: string
+  quotaDisabled?: boolean
   account?: Pick<GetAccountProfileResponse, 'name' | 'avatar_url'>
   /** A dialog supplies its own landmarks and close control. */
   embedded?: boolean
@@ -35,7 +36,7 @@ type AppNotAccessibleProps = {
   initialResources?: Resource
 }
 
-function PageContent({ clientIp, embedded, account }: AppNotAccessibleProps) {
+function PageContent({ clientIp, quotaDisabled, embedded, account }: AppNotAccessibleProps) {
   const { t, i18n } = useTranslation(['share', 'login'])
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -43,7 +44,8 @@ function PageContent({ clientIp, embedded, account }: AppNotAccessibleProps) {
   const returnTo = `${pathname}${query ? `?${query}` : ''}`
   const signInHref = `${basePath}/signin?${new URLSearchParams({ redirect_url: returnTo })}`
   const [copyrightYear] = useState(() => new Date().getFullYear())
-  const title = t(($) => $['appNotAccessible.documentTitle'])
+  const unavailableText = t(($) => $['common.appUnavailable'])
+  const title = quotaDisabled ? unavailableText : t(($) => $['appNotAccessible.documentTitle'])
   const ip = getClientIp({ client_ip: clientIp })
   const Content = embedded ? 'div' : 'main'
 
@@ -124,11 +126,13 @@ function PageContent({ clientIp, embedded, account }: AppNotAccessibleProps) {
               className="mb-6 size-46 max-w-full object-contain"
             />
             <h1 className="text-base leading-[1.2] font-semibold wrap-break-word text-text-primary">
-              {t(($) => $['appNotAccessible.title'])}
+              {quotaDisabled ? unavailableText : t(($) => $['appNotAccessible.title'])}
             </h1>
-            <p className="mt-2 system-md-regular text-text-primary">
-              {t(($) => $['appNotAccessible.description'])}
-            </p>
+            {!quotaDisabled && (
+              <p className="mt-2 system-md-regular text-text-primary">
+                {t(($) => $['appNotAccessible.description'])}
+              </p>
+            )}
             {ip && (
               <p className="mt-8 max-w-full system-md-regular text-text-primary">
                 <Trans

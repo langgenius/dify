@@ -41,8 +41,7 @@ import {
   PaginationPrevious,
 } from '@/app/components/base/pagination'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
-import { ALL_PLANS } from '@/app/components/billing/config'
-import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
+import { getCountQuota } from '@/app/components/billing/quota'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -54,8 +53,6 @@ import {
 } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { isContactsManagementEnabled } from '@/features/contacts/management/feature-flag'
-import { subscriptionDowngradePreview } from '@/features/subscription-downgrade/preview-config'
-import { canManageDowngradeBilling } from '@/features/subscription-downgrade/upgrade-permission'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getAccessControlTemplateLanguage, LanguagesSupported } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
@@ -161,30 +158,20 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
     }),
   )
   const joinedAccounts = accounts.filter((account) => account.status !== 'pending')
-
-  // TODO(subscription-downgrade-preview): Use the real member limit and upgrade permission once available.
-  const preview =
-    systemFeatures.deployment_edition === 'CLOUD' && subscriptionDowngradePreview.enabled
-  // TODO(subscription-downgrade-preview): Show the notice from the workspace member lock state.
-  const showMemberLimitNotice = preview && subscriptionDowngradePreview.showMemberLimitNotice
-  // TODO(subscription-downgrade-preview): Replace the example status with the workspace member lock state.
-  const previewDisabledMemberId =
-    preview && page === 1
-      ? joinedAccounts.find((account) => account.role !== 'owner')?.id
-      : undefined
-  const canUpgrade = !preview || canManageDowngradeBilling(isCurrentWorkspaceManager)
+  const isCloud = systemFeatures.deployment_edition === 'CLOUD'
+  const showMemberLimitNotice =
+    isCloud && joinedAccounts.some((account) => account.member_status === 'disabled')
+  const canUpgrade = isCloud && isCurrentWorkspaceManager
   const memberLimit =
     features.plan !== 'team' && features.members.limit !== 'unlimited'
       ? features.members.limit
-      : preview
-        ? ALL_PLANS.sandbox.teamMembers
-        : null
+      : null
   const detailsActionsRef = useRef<DialogActions>(null)
 
   const joinedTotal = total - pendingTotal
   const invitedTotal = pendingTotal + invitations.length
-  const usedSeats = total + invitations.length
-  const totalPages = Math.max(1, Math.ceil(usedSeats / PAGE_SIZE))
+  const usedSeats = Math.max(features.members.usage, total) + invitations.length
+  const totalPages = Math.max(1, Math.ceil((total + invitations.length) / PAGE_SIZE))
   if (page > totalPages) setPage(totalPages)
   const firstInvitation = Math.max(0, (page - 1) * PAGE_SIZE - total)
   const visibleInvitations = invitations.slice(
@@ -206,10 +193,12 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
       expiresAt: invitation.expires_at,
     })),
   ]
-  const isMemberFull =
-    preview ||
-    (features.plan !== 'team' &&
-      isQuotaReached({ usage: usedSeats, limit: features.members.limit }))
+  const seatAllowance = isCloud
+    ? features.members.limit === 'unlimited'
+      ? 'unlimited'
+      : Math.max(features.members.limit - usedSeats, 0)
+    : undefined
+  const isMemberFull = seatAllowance === 0
   const [revokeDialog] = useState(() => createAlertDialogHandle<Invitee>())
   const revocation = useMutation(
     consoleQuery.workspaces.byWorkspaceId.members.pendingInvitations.revoke.post.mutationOptions({
@@ -334,23 +323,24 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                   </div>
                 </div>
               </div>
-              {!showMemberLimitNotice && (
-                <div className="flex flex-wrap items-center gap-3">
-                  {isMemberFull &&
-                    (canUpgrade ? (
-                      <UpgradeBtn className="shrink-0" loc="member-invite" />
-                    ) : (
-                      <span className="system-xs-regular text-text-tertiary">
-                        {t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })}
-                      </span>
-                    ))}
-                  {canManageMembers && !preview && (
-                    <div className="shrink-0">
-                      <InviteModal onSend={(emails) => setInvitedEmails(new Set(emails))} />
-                    </div>
-                  )}
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-3 empty:hidden">
+                {isMemberFull &&
+                  !showMemberLimitNotice &&
+                  (canUpgrade ? (
+                    <UpgradeBtn className="shrink-0" loc="member-invite" />
+                  ) : (
+                    <span className="system-xs-regular text-text-tertiary">
+                      {t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })}
+                    </span>
+                  ))}
+                {canManageMembers && (
+                  <InviteModal
+                    seatAllowance={seatAllowance}
+                    fallbackFocus={listRef}
+                    onSend={(emails) => setInvitedEmails(new Set(emails))}
+                  />
+                )}
+              </div>
             </MembersHeaderCard>
             {showMemberLimitNotice && <MemberAccessNotice canUpgrade={canUpgrade} />}
             <div
@@ -412,7 +402,6 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                         })
                       }}
                       isCurrentUser={userProfileEmail === account.email}
-                      isDisabled={account.id === previewDisabledMemberId}
                       canManage={canManageMembers}
                       canTransferOwnership={
                         isCurrentWorkspaceOwner && features.is_allow_transfer_workspace

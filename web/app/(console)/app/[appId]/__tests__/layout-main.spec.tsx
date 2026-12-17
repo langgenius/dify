@@ -1,5 +1,5 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { focusManager, useSuspenseQuery } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import { Suspense } from 'react'
 import { consoleQuery } from '@/service/console'
@@ -44,12 +44,6 @@ const render = (
 }
 
 vi.mock('@/next/navigation', () => mockNavigation)
-
-// boundary: Enable the temporary downgrade preview for one fixture app.
-vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
-  isAppDisabledForDowngradePreview: (appId: string) => appId === 'locked-app',
-  subscriptionDowngradePreview: { enabled: true, canUpgrade: false },
-}))
 
 const mockUsePathname = mockNavigation.usePathname
 const mockRedirect = mockNavigation.redirect
@@ -100,13 +94,58 @@ describe('AppDetailLayout', () => {
     })
   })
 
-  it('replaces the configured app workflow with the locked details and allowed export', async () => {
+  it('shows the quota lock after loading and restores the open editor when focus returns', async () => {
     mockPathname = '/app/locked-app/workflow'
     mockAppResponse.mockResolvedValue(
       createAppDetail({
         id: 'locked-app',
         permission_keys: [AppACLPermission.ViewLayout, AppACLPermission.ImportExportDSL],
       }),
+    )
+
+    const { queryClient } = render(
+      <AppDetailLayout appId="locked-app">
+        <div>Workflow editor</div>
+      </AppDetailLayout>,
+    )
+    expect(await screen.findByText('Workflow editor')).toBeVisible()
+    mockAppResponse.mockImplementation(async () =>
+      Response.json({ code: 'app_disabled', status: 403 }, { status: 403 }),
+    )
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: consoleQuery.apps.byAppId.get.queryKey({
+          input: { params: { app_id: 'locked-app' } },
+        }),
+      })
+    })
+
+    expect(
+      await screen.findByRole('heading', { name: 'app.studio.planLocked.title' }),
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'common.operation.export' })).toBeVisible()
+    expect(
+      screen.getByRole('link', { name: 'app.studio.planLocked.backToStudio' }),
+    ).toHaveAttribute('href', '/apps')
+    expect(screen.queryByText('Workflow editor')).not.toBeInTheDocument()
+
+    mockAppResponse.mockResolvedValue(createAppDetail({ id: 'locked-app' }))
+    onTestFinished(() => focusManager.setFocused(undefined))
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    expect(await screen.findByText('Workflow editor')).toBeVisible()
+    expect(
+      screen.queryByRole('heading', { name: 'app.studio.planLocked.title' }),
+    ).not.toBeInTheDocument()
+  })
+
+  // spec: app-availability/show-a-restricted-console-page-on-quota-lock
+  it('renders a locked direct link even when detail metadata is unavailable', async () => {
+    mockPathname = '/app/locked-app/workflow'
+    mockAppResponse.mockResolvedValue(
+      Response.json({ code: 'app_disabled', status: 403 }, { status: 403 }),
     )
 
     render(
@@ -118,11 +157,11 @@ describe('AppDetailLayout', () => {
     expect(
       await screen.findByRole('heading', { name: 'app.studio.planLocked.title' }),
     ).toBeVisible()
-    expect(screen.getByRole('button', { name: 'common.operation.export' })).toBeVisible()
     expect(
-      screen.getByRole('link', { name: 'app.studio.planLocked.backToStudio' }),
-    ).toHaveAttribute('href', '/apps')
+      screen.queryByRole('button', { name: 'common.operation.export' }),
+    ).not.toBeInTheDocument()
     expect(screen.queryByText('Workflow editor')).not.toBeInTheDocument()
+    expect(mockRedirect).not.toHaveBeenCalled()
   })
 
   it('shares the app detail request with the overview observer', async () => {

@@ -5,6 +5,7 @@ describe('LinkedAppsPanel Component', () => {
   const mockRelatedApps = [
     {
       id: 'app-1',
+      status: 'normal' as const,
       name: 'Chatbot App',
       description: '',
       mode: 'chat' as const,
@@ -15,6 +16,7 @@ describe('LinkedAppsPanel Component', () => {
     },
     {
       id: 'app-2',
+      status: 'normal' as const,
       name: 'Workflow App',
       description: '',
       mode: 'workflow' as const,
@@ -25,6 +27,7 @@ describe('LinkedAppsPanel Component', () => {
     },
     {
       id: 'app-3',
+      status: 'normal' as const,
       name: '',
       description: '',
       mode: 'agent-chat' as const,

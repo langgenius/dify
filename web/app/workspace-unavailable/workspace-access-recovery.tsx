@@ -1,42 +1,78 @@
 'use client'
 
-import type { GetWorkspacesResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { Select, SelectTrigger } from '@langgenius/dify-ui/select'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId } from 'react'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useEffect, useId, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import { WorkplaceSelectorContent } from '@/app/components/header/account-menu/workplace-selector'
+import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
+import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorMessage } from '@/service/use-request-error-message'
-import { basePath } from '@/utils/var'
+import { returnToConsole } from './return-to-console'
 import { WorkspaceCreationMenu } from './workspace-creation-menu'
-
-const selectWorkspaces = ({ workspaces }: GetWorkspacesResponse) =>
-  [...workspaces].sort((a, b) => Number(b.current) - Number(a.current))
 
 export function WorkspaceAccessRecovery() {
   const { t } = useTranslation(['navigation', 'billing', 'common'])
   const switchLabelId = useId()
+  const focusSwitchTriggerOnMountRef = useRef(false)
   const workspacesQuery = useQuery(
     consoleQuery.workspaces.get.queryOptions({
       meta: { errorToast: false },
-      select: selectWorkspaces,
+      refetchOnWindowFocus: 'always',
     }),
   )
+  const { data: profile, refetch: refreshProfile } = useSuspenseQuery({
+    ...userProfileQueryOptions(),
+    select: ({ profile }) => profile,
+    refetchOnWindowFocus: 'always',
+  })
+  const reconcileWorkspaces = () => Promise.all([refreshProfile(), workspacesQuery.refetch()])
+  const reconcileCreationConflict = async () => {
+    focusSwitchTriggerOnMountRef.current = true
+    const [, workspaces] = await reconcileWorkspaces()
+    if (
+      workspaces.isError ||
+      !workspaces.data?.workspaces.some((item) => item.member_status === 'active')
+    )
+      focusSwitchTriggerOnMountRef.current = false
+  }
   const switchWorkspace = useMutation(
     consoleQuery.workspaces.switch.post.mutationOptions({
       meta: { errorToast: false },
-      onSuccess: () => location.assign(`${location.origin}${basePath}/`),
+      onSuccess: returnToConsole,
+      onError: (error) => {
+        const status = getHttpErrorStatus(error)
+        if (status === 403 || status === 404) return reconcileWorkspaces()
+      },
     }),
   )
-  const workspaces = workspacesQuery.data ?? []
-  const currentWorkspace = workspaces.find((workspace) => workspace.current)
-  const canSwitchWorkspace = workspaces.some((workspace) => !workspace.current)
+  const currentSeatAvailable = profile.current_workspace_member_status === 'active'
+  useEffect(() => {
+    if (currentSeatAvailable) returnToConsole()
+  }, [currentSeatAvailable])
+
   const error = useRequestErrorMessage(
     switchWorkspace.error ?? (workspacesQuery.isLoadingError ? workspacesQuery.error : null),
   )
+  if (currentSeatAvailable) return null
+
+  const workspaces = workspacesQuery.data?.workspaces ?? []
+  // The listing omits the current marker for disabled seats. The profile still identifies it.
+  const currentWorkspaceId =
+    profile.current_workspace_id ?? workspaces.find((workspace) => workspace.current)?.id
+  const listedCurrentWorkspace = workspaces.find((workspace) => workspace.id === currentWorkspaceId)
+  const workspaceName = profile.current_workspace_name ?? listedCurrentWorkspace?.name
+  const currentWorkspace = currentWorkspaceId
+    ? { id: currentWorkspaceId, name: workspaceName }
+    : undefined
+  const switchDestinations = workspaces.filter(
+    (workspace) => workspace.id !== currentWorkspaceId && workspace.member_status !== 'disabled',
+  )
+  const canSwitchWorkspace = switchDestinations.length > 0
+  const switching = switchWorkspace.isPending || switchWorkspace.isSuccess
 
   return (
     <main className="row-start-2 flex min-w-0 flex-col items-center gap-10 p-4 text-center">
@@ -47,11 +83,11 @@ export function WorkspaceAccessRecovery() {
             {t(($) => $['workspaceUnavailable.title'])}
           </h1>
           <p className="system-md-regular wrap-break-word text-text-tertiary">
-            {currentWorkspace?.name ? (
+            {workspaceName ? (
               <Trans
                 ns="navigation"
                 i18nKey={($) => $['workspaceUnavailable.description']}
-                values={{ workspaceName: currentWorkspace.name }}
+                values={{ workspaceName }}
                 components={{ workspace: <strong className="font-semibold text-text-secondary" /> }}
               />
             ) : (
@@ -62,25 +98,36 @@ export function WorkspaceAccessRecovery() {
       </div>
       <div className="flex min-w-0 flex-col items-center gap-2">
         {workspacesQuery.data !== undefined && !canSwitchWorkspace ? (
-          <WorkspaceCreationMenu currentWorkspace={currentWorkspace} />
+          <WorkspaceCreationMenu
+            currentWorkspace={currentWorkspace}
+            onEligibilityChanged={reconcileCreationConflict}
+          />
         ) : (
           <Select<string>
-            value={currentWorkspace?.id ?? null}
+            value={currentWorkspaceId ?? null}
             onValueChange={(workspaceId) => {
-              if (workspaceId && workspaceId !== currentWorkspace?.id && !switchWorkspace.isPending)
-                switchWorkspace.mutate({ body: { tenant_id: workspaceId } })
+              if (!workspaceId || switching) return
+              if (!switchDestinations.some((workspace) => workspace.id === workspaceId)) return
+              switchWorkspace.mutate({ body: { tenant_id: workspaceId } })
             }}
           >
             <SelectTrigger
+              ref={(trigger) => {
+                if (!trigger || !focusSwitchTriggerOnMountRef.current) return
+                focusSwitchTriggerOnMountRef.current = false
+                trigger.focus()
+              }}
               size="lg"
-              disabled={!canSwitchWorkspace || switchWorkspace.isPending}
+              disabled={!canSwitchWorkspace || switching}
               aria-labelledby={switchLabelId}
               className="w-fit bg-components-button-tertiary-bg ps-4 pe-2 system-md-medium text-components-button-tertiary-text data-placeholder:text-components-button-tertiary-text"
             >
               <span id={switchLabelId}>{t(($) => $['workspaceUnavailable.switchWorkspace'])}</span>
             </SelectTrigger>
             <WorkplaceSelectorContent
-              workspaces={workspaces}
+              workspaces={[...workspaces].sort(
+                (a, b) => Number(b.id === currentWorkspaceId) - Number(a.id === currentWorkspaceId),
+              )}
               unavailableWorkspace={
                 currentWorkspace && {
                   id: currentWorkspace.id,
@@ -98,7 +145,7 @@ export function WorkspaceAccessRecovery() {
           </p>
         )}
         {workspacesQuery.isLoadingError && (
-          <Button variant="ghost" onClick={() => void workspacesQuery.refetch()}>
+          <Button variant="ghost" onClick={() => void reconcileWorkspaces()}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         )}

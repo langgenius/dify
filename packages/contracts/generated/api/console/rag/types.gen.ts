@@ -536,6 +536,7 @@ export type ToolProviderApiEntityResponse = {
   type: ToolProviderType
   updated_at?: number
   workflow_app_id?: string | null
+  workflow_app_status?: AppStatus | null
 }
 
 export type WorkflowRunForListResponse = {
@@ -741,6 +742,8 @@ export type ToolProviderType =
   | 'mcp'
   | 'plugin'
   | 'workflow'
+
+export type AppStatus = 'disabled' | 'normal'
 
 export type PipelineDataset = {
   chunk_structure: string

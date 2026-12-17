@@ -1,7 +1,10 @@
 import type { Metadata } from '@/next'
 import { createInstance } from 'i18next'
 import Negotiator from 'negotiator'
-import { APP_UNAVAILABLE_IP_HEADER } from '@/features/app-access-error/document-constants'
+import {
+  APP_UNAVAILABLE_IP_HEADER,
+  APP_UNAVAILABLE_REASON_HEADER,
+} from '@/features/app-access-error/document-constants'
 import { getBrowserLocale } from '@/features/app-access-error/locale'
 import AppNotAccessible from '@/features/app-access-error/view'
 import { loadI18nResource } from '@/i18n/load-resource'
@@ -22,6 +25,7 @@ async function documentLocale() {
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await documentLocale()
+  const quotaDisabled = (await headers()).get(APP_UNAVAILABLE_REASON_HEADER) === 'webapp_disabled'
   const resource = await loadI18nResource(locale, 'share')
   const i18n = createInstance()
   await i18n.init({
@@ -32,7 +36,10 @@ export async function generateMetadata(): Promise<Metadata> {
   })
   return {
     title: {
-      absolute: i18n.getFixedT(locale, 'share')(($) => $['appNotAccessible.documentTitle']),
+      absolute: i18n.getFixedT(
+        locale,
+        'share',
+      )(($) => $[quotaDisabled ? 'common.appUnavailable' : 'appNotAccessible.documentTitle']),
     },
     robots: { index: false },
   }
@@ -68,6 +75,7 @@ export default async function UnavailableWebAppDocument() {
       account={profile ? { name: profile.name, avatar_url: profile.avatar_url } : undefined}
       syncDocument
       clientIp={requestHeaders.get(APP_UNAVAILABLE_IP_HEADER) ?? undefined}
+      quotaDisabled={requestHeaders.get(APP_UNAVAILABLE_REASON_HEADER) === 'webapp_disabled'}
       initialLocale={locale}
       initialResources={{
         'en-US': {

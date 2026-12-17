@@ -1910,6 +1910,7 @@ export type AppPartial = {
   model_config?: ModelConfigPartial | null
   name: string
   permission_keys?: Array<string>
+  status: AppStatus
   tags?: Array<Tag>
   updated_at?: number | null
   updated_by?: string | null
@@ -2063,6 +2064,7 @@ export type RecentAppResponse = {
   mode: 'advanced-chat' | 'agent-chat' | 'chat' | 'completion' | 'workflow'
   name: string
   permission_keys?: Array<string>
+  status: AppStatus
   updated_at: number
 }
 
@@ -3235,6 +3237,8 @@ export type ModelConfigPartial = {
   updated_at?: number | null
   updated_by?: string | null
 }
+
+export type AppStatus = 'disabled' | 'normal'
 
 export type AppAgentModeResponse = {
   enabled: boolean
@@ -5177,6 +5181,7 @@ export type AppPartialWritable = {
   model_config?: ModelConfigPartial | null
   name: string
   permission_keys?: Array<string>
+  status: AppStatus
   tags?: Array<Tag>
   updated_at?: number | null
   updated_by?: string | null
@@ -5223,6 +5228,7 @@ export type RecentAppResponseWritable = {
   mode: 'advanced-chat' | 'agent-chat' | 'chat' | 'completion' | 'workflow'
   name: string
   permission_keys?: Array<string>
+  status: AppStatus
   updated_at: number
 }
 

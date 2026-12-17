@@ -499,30 +499,36 @@ export const personalAccessTokens = {
 }
 
 /**
- * Return the profile for an admitted Console workspace without provisioning one
+ * Return the profile and current workspace seat status without provisioning or Billing lookups
  *
- * Get the Console Account profile. A session without an active workspace returns 401.
+ * Get the Console Account profile, including current workspace member availability. A session without an active workspace returns 401.
  */
 export const get11 = oc
   .route({
     description:
-      'Get the Console Account profile. A session without an active workspace returns 401.',
+      'Get the Console Account profile, including current workspace member availability. A session without an active workspace returns 401.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAccountProfile',
     path: '/account/profile',
-    summary: 'Return the profile for an admitted Console workspace without provisioning one',
+    summary:
+      'Return the profile and current workspace seat status without provisioning or Billing lookups',
     tags: ['console'],
   })
   .output(zGetAccountProfileResponse)
   .errors({ account_not_found: { status: 400, data: zAccountNotFoundError } })
 
+/**
+ * Update personal preferences without a workspace; require an active seat for all other fields
+ */
 export const patch2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PATCH',
     operationId: 'patchAccountProfile',
     path: '/account/profile',
+    summary:
+      'Update personal preferences without a workspace; require an active seat for all other fields',
     tags: ['console'],
   })
   .input(z.object({ body: zPatchAccountProfileBody }))

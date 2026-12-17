@@ -459,8 +459,19 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
       },
       delete: {
         mutationOptions: {
-          // The agent's tags lose their usage.
-          meta: { alsoInvalidate: ['tags', 'workspaces.current.logExports'] },
+          // An available native Agent can hand its slot to a disabled App.
+          meta: {
+            alsoInvalidate: [
+              'tags',
+              'workspaces.current.logExports',
+              'features',
+              'billing.appRetentionAdjustment.get',
+              'apps.get',
+              'apps.starred.get',
+              'apps.recent.get',
+              'apps.byAppId.get',
+            ],
+          },
           onSuccess: async (_data, variables, _onMutateResult, context) => {
             context.client.removeQueries({
               queryKey: consoleQuery.agent.byAgentId.key({

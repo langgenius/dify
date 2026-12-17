@@ -114,6 +114,32 @@ it('hydrates the profile, workspace, permissions and feature data', async () => 
   expect(client.getQueryData(keys.features)).toEqual({ enable_skill: true })
 })
 
+// spec: workspace-lifecycle/disabled-only-members-can-still-sign-in-to-reach-workspace-recovery
+it('redirects a disabled workspace member before making any workspace-scoped requests', async () => {
+  mocks.profile.mockResolvedValue({ profile: { current_workspace_member_status: 'disabled' } })
+  const { ConsoleHydrationBoundary } = await import('../hydration-boundary')
+
+  await expect(ConsoleHydrationBoundary({ children: null })).rejects.toThrow(
+    'NEXT_REDIRECT:/workspace-unavailable',
+  )
+  for (const fetch of [mocks.workspace, mocks.permissions, mocks.features])
+    expect(fetch).not.toHaveBeenCalled()
+})
+
+it('hydrates only the account profile on workspace recovery', async () => {
+  mocks.profile.mockResolvedValue({ profile: { current_workspace_member_status: 'disabled' } })
+  const { ConsoleHydrationBoundary } = await import('../hydration-boundary')
+
+  const element = await ConsoleHydrationBoundary({ children: null, accountOnly: true })
+
+  expect(stateOf(element).queries.map((query) => query.queryKey)).toEqual([
+    consoleQueryKey('account.profile.get'),
+  ])
+  expect(mocks.redirect).not.toHaveBeenCalled()
+  for (const fetch of [mocks.workspace, mocks.permissions, mocks.features])
+    expect(fetch).not.toHaveBeenCalled()
+})
+
 it.each([true, false])(
   'hydrates the initial skill flag as %s without fetching it again',
   async (enableSkill) => {

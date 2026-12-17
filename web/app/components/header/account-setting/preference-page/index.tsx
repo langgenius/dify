@@ -29,7 +29,7 @@ const languageItems = languages
   .filter((item) => item.supported)
   .map((item) => ({ value: item.value, label: item.name }))
 
-export default function PreferencePage() {
+export default function PreferencePage({ persistTheme = false }: { persistTheme?: boolean }) {
   const locale = useLocale()
   const { data: userProfile } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -41,6 +41,8 @@ export default function PreferencePage() {
   const updateProfile = useMutation(
     consoleQuery.account.profile.patch.mutationOptions({
       onSuccess: async (_data, variables) => {
+        const theme = variables.body.interface_theme
+        if (theme) setPreference(theme)
         const language = variables.body.interface_language
         if (!language) return
         await setLocaleOnClient(language).then(
@@ -69,9 +71,14 @@ export default function PreferencePage() {
         <Select<ThemePreference>
           items={themeItems}
           value={preference}
+          readOnly={persistTheme && updateProfile.isPending}
           onValueChange={(nextValue) => {
             if (nextValue === null || nextValue === preference) return
-            setPreference(nextValue)
+            if (persistTheme && nextValue !== 'system') {
+              updateProfile.mutate({ body: { interface_theme: nextValue } })
+            } else {
+              setPreference(nextValue)
+            }
           }}
         >
           <SelectLabel>{t(($) => $['theme.label'], { ns: 'common' })}</SelectLabel>

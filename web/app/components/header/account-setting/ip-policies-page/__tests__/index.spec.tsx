@@ -87,6 +87,7 @@ describe('IpPoliciesPage', () => {
             apps: [
               {
                 id: 'app-a',
+                status: 'normal',
                 name: 'Support Bot',
                 mode: 'chat',
                 icon: null,
@@ -889,6 +890,7 @@ describe('IpPoliciesPage', () => {
           apps: [
             {
               id: 'app-a',
+              status: 'normal',
               name: 'Support Bot',
               mode: 'chat',
               icon: null,
@@ -897,6 +899,7 @@ describe('IpPoliciesPage', () => {
             },
             {
               id: 'app-b',
+              status: 'normal',
               name: 'Helpdesk',
               mode: 'chat',
               icon: null,
@@ -939,6 +942,7 @@ describe('IpPoliciesPage', () => {
           apps: [
             {
               id: 'app-a',
+              status: 'normal',
               name: 'Support Bot',
               mode: 'chat',
               icon: null,
@@ -947,6 +951,7 @@ describe('IpPoliciesPage', () => {
             },
             {
               id: 'app-b',
+              status: 'normal',
               name: 'Helpdesk',
               mode: 'chat',
               icon: null,
@@ -1178,6 +1183,7 @@ describe('IpPoliciesPage', () => {
           apps: [
             {
               id: 'backing-app',
+              status: 'normal',
               bound_agent_id: 'agent-1',
               name: 'New Agent',
               mode: 'workflow',
@@ -1187,6 +1193,7 @@ describe('IpPoliciesPage', () => {
             },
             {
               id: 'app-2',
+              status: 'normal',
               name: 'Workflow',
               mode: 'workflow',
               icon: null,

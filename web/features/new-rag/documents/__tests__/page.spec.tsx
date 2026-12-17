@@ -262,10 +262,6 @@ vi.mock('@/app/components/billing/upgrade-btn', () => ({
     <button type="button">{`billing.${labelKey}`}</button>
   ),
 }))
-// boundary: Exercise the real document quotas with the temporary preview off.
-vi.mock('@/features/subscription-downgrade/preview-config', () => ({
-  subscriptionDowngradePreview: { enabled: false },
-}))
 vi.mock('@/app/notifications', () => ({ toast: toastMock }))
 vi.mock('@/next/navigation', () => ({
   usePathname: () => '/datasets/new/space-1/documents',
@@ -497,6 +493,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleClient,
     consoleQuery: withConsoleResponses(createConsoleQuery(consoleClient), {
       [`${space}.documents.byDocumentId.patch`]: renameDocumentMutation,
+      'features.vectorSpace.get': () => ({ size: 0, limit: -1 }),
       'features.get': () =>
         track(() => ({ billing: { subscription: { plan: uploadPlanMock.plan } } })),
       [`${space}.backgroundTasks.get`]: paged('tasks', tasksQuery, taskApiResponse),

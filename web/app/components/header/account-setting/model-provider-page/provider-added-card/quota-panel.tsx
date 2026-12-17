@@ -1,7 +1,4 @@
-import type {
-  ModelProviderCreditsResponse,
-  ModelProviderSummaryResponse,
-} from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ModelProvider } from '../declarations'
 import type { PluginManifestInMarket } from '@/app/components/plugins/types'
 import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
@@ -17,12 +14,10 @@ import { PluginInstallPermissionProvider } from '@/app/components/plugins/instal
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { reportRequestError } from '@/app/query-error-toast'
-import { IS_DEV } from '@/config'
 import {
   fetchMarketplacePluginByIdentifier,
   fetchMarketplacePluginDetail,
 } from '@/features/marketplace/lookups'
-import { subscriptionDowngradePreview } from '@/features/subscription-downgrade/preview-config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
@@ -30,18 +25,6 @@ import { PreferredProviderTypeEnum } from '../declarations'
 import { ProviderLogo } from '../provider-logo'
 import { MODEL_PROVIDER_QUOTA_GET_PAID, modelNameMap, providerKeyToPluginId } from '../utils'
 import styles from './quota-panel.module.css'
-
-// TODO(subscription-downgrade-preview): Remove the Figma preview after verifying the credits API in development.
-const exhaustedPaidCreditsPreview = {
-  pool_type: 'paid',
-  quota_limit: 2500,
-  quota_used: 2500,
-  remaining_credits: 0,
-  is_unlimited: false,
-  is_exhausted: true,
-  exhausted_at: null,
-  next_credit_reset_date: Date.UTC(2026, 10, 9, 12) / 1000,
-} satisfies ModelProviderCreditsResponse
 
 type QuotaPanelProps = {
   providers: Array<ModelProviderSummaryResponse | ModelProvider>
@@ -59,16 +42,10 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
   })
-  const { data: apiCreditPool, isPending: isCreditPoolPending } = useQuery(
+  const { data: creditPool, isPending: isCreditPoolPending } = useQuery(
     consoleQuery.workspaces.current.modelProviders.credits.get.queryOptions(),
   )
   const isCloud = deploymentEdition === 'CLOUD'
-  const showPaidExhaustedPreview =
-    IS_DEV &&
-    isCloud &&
-    subscriptionDowngradePreview.enabled &&
-    subscriptionDowngradePreview.showExhaustedPaidCredits
-  const creditPool = showPaidExhaustedPreview ? exhaustedPaidCreditsPreview : apiCreditPool
   const { data: trialModels = [], isPending: isTrialModelsPending } = useQuery(
     consoleQuery.trialModels.get.queryOptions({
       enabled: isCloud,
@@ -146,7 +123,7 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
       .join(', '),
   })
 
-  if ((!showPaidExhaustedPreview && isCreditPoolPending) || (isCloud && isTrialModelsPending)) {
+  if (isCreditPoolPending || (isCloud && isTrialModelsPending)) {
     return (
       <div
         role="status"

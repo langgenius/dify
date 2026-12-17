@@ -3439,24 +3439,26 @@ export const get60 = oc
   .output(zGetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsResponse)
 
 /**
- * Replace a model's enabled flag and load-balancing entries
+ * Set a model's enabled flag and optionally replace its load-balancing entries
  *
- * The list is declarative: load-balancing entries the workspace has but
- * the request omits are deleted. An entry with a null `credential_id`
- * reuses the active credential; at most one such entry is allowed, and
- * duplicate credential ids answer 422. Load-balancing entries always
- * reference saved credentials — inline credential values are not
+ * Omit `load_balancing` (or send null) to update only `enabled` without
+ * touching stored load-balancing entries or the switch. When
+ * `load_balancing` is provided, the list is declarative: entries the
+ * workspace has but the request omits are deleted. An entry with a null
+ * `credential_id` reuses the active credential; at most one such entry is
+ * allowed, and duplicate credential ids answer 422. Load-balancing entries
+ * always reference saved credentials — inline credential values are not
  * accepted.
  */
 export const put7 = oc
   .route({
     description:
-      'The list is declarative: load-balancing entries the workspace has but\nthe request omits are deleted. An entry with a null `credential_id`\nreuses the active credential; at most one such entry is allowed, and\nduplicate credential ids answer 422. Load-balancing entries always\nreference saved credentials — inline credential values are not\naccepted.',
+      'Omit `load_balancing` (or send null) to update only `enabled` without\ntouching stored load-balancing entries or the switch. When\n`load_balancing` is provided, the list is declarative: entries the\nworkspace has but the request omits are deleted. An entry with a null\n`credential_id` reuses the active credential; at most one such entry is\nallowed, and duplicate credential ids answer 422. Load-balancing entries\nalways reference saved credentials — inline credential values are not\naccepted.',
     inputStructure: 'detailed',
     method: 'PUT',
     operationId: 'putWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettings',
     path: '/workspaces/{workspace_id}/model-providers/{provider}/models/settings',
-    summary: "Replace a model's enabled flag and load-balancing entries",
+    summary: "Set a model's enabled flag and optionally replace its load-balancing entries",
     tags: ['openapi'],
   })
   .input(
@@ -3466,6 +3468,7 @@ export const put7 = oc
     }),
   )
   .output(zPutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const settings = {
   get: get60,

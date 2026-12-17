@@ -1,8 +1,10 @@
 'use client'
 
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { AppListDialogHandles } from './app-list-dialogs'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useId, useMemo, useRef } from 'react'
@@ -25,6 +27,7 @@ import { StudioListLink } from './list-navigation'
 
 type StarredAppCardProps = {
   app: AppPartial
+  planLockDialog?: DialogHandle
   dialogs: AppListDialogHandles
   onDelete: (item: HTMLLIElement | null) => void
   stepByStepTourCardTarget?: string
@@ -34,6 +37,7 @@ type StarredAppCardProps = {
 export const StarredAppCard = memo(
   ({
     app,
+    planLockDialog,
     dialogs,
     onDelete,
     stepByStepTourCardTarget,
@@ -49,6 +53,7 @@ export const StarredAppCard = memo(
     const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
     const isRbacEnabled = systemFeatures.rbac_enabled
     const isPreviewOnly = hasOnlyAppPreviewPermission(app.permission_keys)
+    const isLocked = app.status === 'disabled'
 
     const editTimeText = useMemo(() => {
       const timestamp = app.updated_at || app.created_at
@@ -66,15 +71,12 @@ export const StarredAppCard = memo(
       workspacePermissionKeys,
       isRbacEnabled,
     })
-    const cardClassName = cn(
-      'flex h-18 min-w-0 items-center gap-3 rounded-xl px-4 py-3 outline-hidden',
-      isPreviewOnly && 'cursor-not-allowed bg-background-section-burn',
-    )
+    const cardClassName = 'flex h-18 w-full min-w-0 items-center gap-3 rounded-xl px-4 py-3'
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
     }, [t])
     const intentHandlers = usePrefetchOnIntent({
-      enabled: !isPreviewOnly && Boolean(app.id),
+      enabled: !isPreviewOnly && !isLocked && Boolean(app.id),
       onPrefetch: (prefetch) => {
         prefetch(
           consoleQuery.apps.byAppId.get.queryOptions({
@@ -116,17 +118,39 @@ export const StarredAppCard = memo(
         className={cn(
           "group relative isolate overflow-hidden rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid has-[>button:focus-visible]:after:outline-2 has-[>button:focus-visible]:after:-outline-offset-2 has-[>button:focus-visible]:after:outline-state-accent-solid has-[>button:focus-visible]:after:outline-solid motion-reduce:transition-none",
           !isPreviewOnly &&
+            !isLocked &&
             'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
         )}
       >
-        {isPreviewOnly ? (
+        {isLocked ? (
+          <AppCardInteractions
+            app={app}
+            dialogs={dialogs}
+            onDelete={() => onDelete(itemRef.current)}
+          >
+            <DialogTrigger
+              handle={planLockDialog}
+              aria-labelledby={appNameId}
+              aria-describedby={publishStatusId}
+              className={cn(
+                cardClassName,
+                'pe-10 text-start opacity-60 focus-visible:-outline-offset-2',
+              )}
+            >
+              {cardContent}
+            </DialogTrigger>
+          </AppCardInteractions>
+        ) : isPreviewOnly ? (
           <button
             type="button"
             aria-labelledby={appNameId}
             aria-describedby={publishStatusId}
             data-step-by-step-tour-target={stepByStepTourCardTarget}
             data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-            className={cn(cardClassName, 'text-start')}
+            className={cn(
+              cardClassName,
+              'cursor-not-allowed bg-background-section-burn text-start outline-hidden',
+            )}
             onClick={showPreviewOnlyAccessWarning}
           >
             {cardContent}
@@ -143,12 +167,18 @@ export const StarredAppCard = memo(
               aria-describedby={publishStatusId}
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-              className={cardClassName}
+              className={cn(cardClassName, 'outline-hidden')}
               {...intentHandlers}
             >
               {cardContent}
             </StudioListLink>
           </AppCardInteractions>
+        )}
+        {isLocked && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-e-3 bottom-3 i-ri-lock-line size-4 text-text-tertiary"
+          />
         )}
       </li>
     )

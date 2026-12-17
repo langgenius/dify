@@ -1,4 +1,4 @@
-import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { WorkspaceMemberListItemResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
@@ -15,7 +15,7 @@ vi.mock('@/features/contacts/management/feature-flag', () => ({
 // Member routes take UUID path parameters; names stay readable for the accessible queries.
 const memberId = (name: string) =>
   `00000000-0000-4000-8000-${String(['Alpha', 'Beta', 'Gamma'].indexOf(name) + 1).padStart(12, '0')}`
-const member = (name: string): AccountWithRoleResponse => ({
+const member = (name: string): WorkspaceMemberListItemResponse => ({
   id: memberId(name),
   name,
   email: `${name}@example.com`,
@@ -27,6 +27,7 @@ const member = (name: string): AccountWithRoleResponse => ({
   last_login_at: 1731000000,
   created_at: 1731000000,
   status: 'active',
+  member_status: 'active',
 })
 beforeEach(() => {
   flags.contactsEnabled.mockReturnValue(false)

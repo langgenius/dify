@@ -14,6 +14,7 @@ import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { AppImportFileDrop } from '@/features/app-creation/app-import-file-drop'
 import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
+import { AppRetention } from '@/features/subscription-downgrade/app-retention'
 import { CheckResultToast } from '@/hooks/use-pay'
 import { hasPermission } from '@/utils/permission'
 import { AppListCatalog } from './app-list-catalog'
@@ -221,22 +222,25 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
               creationRestricted ? () => setShowCreationLimitDialog(true) : undefined
             }
           />
-          {plan.showNotice && (
-            <AppListPlanNotice
-              limit={plan.limit}
-              canUpgrade={plan.canUpgrade}
-              preview={plan.preview}
-            />
-          )}
+          <AppRetention
+            fallback={
+              plan.exceededLimit !== null && (
+                <AppListPlanNotice limit={plan.exceededLimit} canUpgrade={plan.canUpgrade} />
+              )
+            }
+          />
           <AppListCatalog
             appListQuery={appListQuery}
             canCreateApp={canCreateApp}
             canUpgrade={plan.canUpgrade}
+            creationRestricted={creationRestricted}
             hasActiveFilters={hasActiveFilters}
             isBuilderEnabled={isBuilderEnabled && !creationRestricted}
             isBuilderFeaturePending={isBuilderFeaturePending && !creationRestricted}
             onCreateBlank={openCreateBlankModal}
-            onCreateLearnDify={onCreateLearnDify}
+            onCreateLearnDify={
+              creationRestricted ? () => setShowCreationLimitDialog(true) : onCreateLearnDify
+            }
             onCreateTemplate={openCreateTemplateDialog}
             onImportDSL={openCreateFromDSLModal}
             onOpenTagManagement={openTagManagement}
