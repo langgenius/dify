@@ -418,12 +418,6 @@ def test_independent_binding_cleanup_task_retries_with_exponential_backoff(
         retry_calls.append((exc, countdown))
         raise retry_error
 
-    monkeypatch.setattr(
-        remove_app_task_module.cleanup_app_network_access_group_binding_task,
-        "retry",
-        retry,
-    )
-
     with (
         patch.dict(
             sys.modules,
@@ -434,6 +428,7 @@ def test_independent_binding_cleanup_task_retries_with_exponential_backoff(
         remove_app_task_module.cleanup_app_network_access_group_binding_task.run(
             tenant_id="tenant-1",
             app_id="app-1",
+            retry=retry,
         )
 
     assert retry_calls == [(upstream_error, 15)]
@@ -600,10 +595,12 @@ def test_app_cleanup_retries_through_celery_with_the_failure_summary(monkeypatch
         retry_calls.append((exc, countdown))
         raise retry_error
 
-    monkeypatch.setattr(remove_app_task_module.remove_app_and_related_data_task, "retry", retry)
-
     with pytest.raises(RuntimeError, match="retry scheduled"):
-        remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+        remove_app_task_module.remove_app_and_related_data_task.run(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            retry=retry,
+        )
 
     assert len(retry_calls) == 1
     error, countdown = retry_calls[0]
@@ -656,10 +653,13 @@ def test_parent_retries_without_cleanup_when_external_fence_fails(monkeypatch: p
     monkeypatch.setattr(
         remove_app_task_module, "_schedule_app_network_access_group_binding_cleanup", schedule_binding_cleanup
     )
-    monkeypatch.setattr(remove_app_task_module.remove_app_and_related_data_task, "retry", retry)
 
     with pytest.raises(RuntimeError, match="parent retry scheduled"):
-        remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+        remove_app_task_module.remove_app_and_related_data_task.run(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            retry=retry,
+        )
 
     assert retry_calls == [(fence_error, 60)]
     assert events == []
