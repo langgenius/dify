@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any, BinaryIO, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -17,6 +18,21 @@ ROSTER_AGENT_PACKAGE_FORMAT_VERSION: Final[Literal[1]] = 1
 ROSTER_AGENT_PACKAGE_MAX_SIGNATURE_BYTES = 64 * 1024
 
 _SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+
+
+class PackageSkillScope(StrEnum):
+    """Whose skill a packaged skill is, and the folder its skills sit in when an Agent is edited as a folder."""
+
+    folder: str
+
+    AGENT_CONFIG = ("agent_config", "skills")
+    WORKSPACE = ("workspace", "workspace_skills")
+
+    def __new__(cls, value: str, folder: str) -> PackageSkillScope:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.folder = folder
+        return member
 
 
 @dataclass(frozen=True)
@@ -53,7 +69,7 @@ class RosterAgentPackageApp(_RosterAgentPackageResource):
 
 class RosterAgentPackageSkill(_RosterAgentPackageResource):
     id: str = Field(pattern=r"^s_[0-9]{6}$")
-    scope: Literal["agent_config", "workspace"]
+    scope: PackageSkillScope
     name: str = Field(min_length=1, max_length=64)
 
     @model_validator(mode="after")
@@ -111,7 +127,7 @@ class AgentPackageResources(BaseModel):
         """Resolve Agent references against this resource index."""
         skill_by_id = {item.id: item for item in self.skills}
         file_by_id = {item.id: item for item in self.files}
-        workspace_names = {item.name for item in self.skills if item.scope == "workspace"}
+        workspace_names = {item.name for item in self.skills if item.scope == PackageSkillScope.WORKSPACE}
         referenced_skill_ids: set[str] = set()
         referenced_file_ids: set[str] = set()
         referenced_workspace_names: set[str] = set()
@@ -127,7 +143,7 @@ class AgentPackageResources(BaseModel):
                 if skill_ref.is_missing:
                     continue
                 skill_resource = skill_by_id.get(skill_ref.file_id)
-                if skill_resource is None or skill_resource.scope != "agent_config":
+                if skill_resource is None or skill_resource.scope != PackageSkillScope.AGENT_CONFIG:
                     raise ValueError("config skill reference must resolve to an agent_config skill")
                 if skill_resource.name != skill_ref.name:
                     raise ValueError("config skill name must match its resource metadata")
@@ -144,7 +160,7 @@ class AgentPackageResources(BaseModel):
                 if file_ref.file_id not in file_by_id:
                     raise ValueError("config file reference must resolve to a package file")
                 referenced_file_ids.add(file_ref.file_id)
-        if {item.id for item in self.skills if item.scope == "agent_config"} - referenced_skill_ids:
+        if {item.id for item in self.skills if item.scope == PackageSkillScope.AGENT_CONFIG} - referenced_skill_ids:
             raise ValueError("agent_config skill resources must be referenced by the Agent Soul")
         if workspace_names != referenced_workspace_names:
             raise ValueError("workspace skill references must match the package resource index")
@@ -240,6 +256,7 @@ __all__ = [
     "ROSTER_AGENT_PACKAGE_MAX_SIGNATURE_BYTES",
     "AgentPackageResources",
     "PackageIcon",
+    "PackageSkillScope",
     "PreparedPackageArchive",
     "PreparedRosterAgentPackage",
     "RosterAgentPackageApp",

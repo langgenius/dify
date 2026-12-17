@@ -55,6 +55,7 @@ from services.agent.roster_package import RosterAgentPackageExporter, RosterAgen
 from services.agent.roster_package_entities import (
     ROSTER_AGENT_PACKAGE_FORMAT,
     ROSTER_AGENT_PACKAGE_FORMAT_VERSION,
+    PackageSkillScope,
     RosterAgentPackageApp,
     RosterAgentPackageFile,
     RosterAgentPackageManifest,
@@ -239,7 +240,7 @@ def _package(
         skills=[
             RosterAgentPackageSkill(
                 id="s_000001",
-                scope="agent_config",
+                scope=PackageSkillScope.AGENT_CONFIG,
                 name="config-skill",
                 path="s_000001.zip",
                 size=len(config_skill),
@@ -247,7 +248,7 @@ def _package(
             ),
             RosterAgentPackageSkill(
                 id="s_000002",
-                scope="workspace",
+                scope=PackageSkillScope.WORKSPACE,
                 name="workspace-skill",
                 path="s_000002.zip",
                 size=len(workspace_skill),

@@ -9,7 +9,7 @@ import re
 import zipfile
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 from uuid import uuid4
 
 from configs import dify_config
@@ -43,6 +43,7 @@ from services.agent.package_store import (
 from services.agent.roster_package_entities import (
     AgentPackageResources,
     PackageIcon,
+    PackageSkillScope,
     PreparedPackageArchive,
     RosterAgentPackageFile,
     RosterAgentPackageSkill,
@@ -63,7 +64,7 @@ class _SkillSource:
     path: str
     storage_key: str
     id: str
-    scope: Literal["agent_config", "workspace"]
+    scope: PackageSkillScope
     name: str
 
 
@@ -171,7 +172,7 @@ class AgentPackageResourceExporter:
                             path=f"{resource_id}.zip",
                             storage_key=skill.source.archive.storage_key,
                             id=resource_id,
-                            scope="workspace",
+                            scope=PackageSkillScope.WORKSPACE,
                             name=skill.identity.name,
                         )
                     )
@@ -346,7 +347,7 @@ class AgentPackageResourceExporter:
                     path=path,
                     storage_key=tool_file.storage_key,
                     id=resource_id,
-                    scope="agent_config",
+                    scope=PackageSkillScope.AGENT_CONFIG,
                     name=skill_ref.name,
                 )
             )
@@ -434,7 +435,7 @@ class AgentPackageResourceImporter:
     @classmethod
     def _validate_supported_resources(cls, resources: AgentPackageResources, *, soul: AgentSoulConfig) -> None:
         skill_names = [item.name for item in soul.config_skills]
-        skill_names.extend(item.name for item in resources.skills if item.scope == "workspace")
+        skill_names.extend(item.name for item in resources.skills if item.scope == PackageSkillScope.WORKSPACE)
         if len(skill_names) != len(set(skill_names)):
             raise InvalidRosterAgentPackageError("Roster Agent package contains duplicate effective Skill names")
         file_names = [item.name for item in soul.config_files]

@@ -57,6 +57,7 @@ from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.roster_package_entities import (
     ROSTER_AGENT_PACKAGE_FORMAT,
     ROSTER_AGENT_PACKAGE_FORMAT_VERSION,
+    PackageSkillScope,
     RosterAgentPackageApp,
     RosterAgentPackageFile,
     RosterAgentPackageManifest,
@@ -143,7 +144,7 @@ def _manifest(*, skill_payload: bytes, file_payload: bytes) -> RosterAgentPackag
         skills=[
             RosterAgentPackageSkill(
                 id="s_000001",
-                scope="agent_config",
+                scope=PackageSkillScope.AGENT_CONFIG,
                 name="research",
                 path="s_000001.zip",
                 size=len(skill_payload),
@@ -630,7 +631,7 @@ def test_preflight_rejects_aggregate_nested_skill_expansion(
         skills=[
             RosterAgentPackageSkill(
                 id=path.removesuffix(".zip"),
-                scope="agent_config",
+                scope=PackageSkillScope.AGENT_CONFIG,
                 name=f"research-{index}",
                 path=path,
                 size=len(payload),
@@ -752,7 +753,7 @@ def test_export_rejects_unusable_or_oversized_skill_payload(
         path="s_000001.zip",
         storage_key="skill",
         id="s_000001",
-        scope="agent_config",
+        scope=PackageSkillScope.AGENT_CONFIG,
         name="research",
     )
     app = _package_app()
@@ -1585,7 +1586,7 @@ def test_reader_resolves_multiple_indexed_apps(mutation: str | None, message: st
         RosterAgentPackageSkill(
             id="s_000002",
             path="s_000002.zip",
-            scope="workspace",
+            scope=PackageSkillScope.WORKSPACE,
             name="workspace",
             size=len(workspace_skill),
             sha256=hashlib.sha256(workspace_skill).hexdigest(),
