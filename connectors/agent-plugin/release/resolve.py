@@ -115,6 +115,13 @@ def may_publish(kind, event, dry_run):
     return False, "pull request checks never publish"
 
 
+def publishes(decision, allowed, why):
+    """(publish, why) for the run: a run that builds nothing publishes nothing, for the plan's reason."""
+    if decision.action is not Action.PUBLISH:
+        return False, decision.reason
+    return allowed, why
+
+
 def kind_of(event_name, rollback_to):
     if event_name == "release":
         return Kind.RELEASE
@@ -207,7 +214,8 @@ def main():
     if decision.action is Action.REFUSE:
         sys.exit(f"refused: {decision.reason}")
     build = decision.action is Action.PUBLISH
-    write("GITHUB_OUTPUT", [f"build={str(build).lower()}", f"publish={str(build and allowed).lower()}",
+    publish, why = publishes(decision, allowed, why)
+    write("GITHUB_OUTPUT", [f"build={str(build).lower()}", f"publish={str(publish).lower()}",
                             f"version={decision.version or ''}", f"difyctl_tag={tag or ''}",
                             f"rollback_commit={rollback_commit}", f"source_commit={source_commit}",
                             f"stable_head={stable_head or ''}"])
@@ -218,10 +226,10 @@ def main():
         f"- difyctl from Dify release: {tag}",
         f"- Source commit: {source_commit}",
         f"- Published now: {fmt(published.release, published.fixes) if published else 'nothing yet'}",
-        f"- Publishes: {'yes' if build and allowed else 'no'} ({why})",
+        f"- Publishes: {'yes' if publish else 'no'} ({why})",
     ])
     print(json.dumps({"kind": kind.value, "action": decision.action.value, "version": decision.version,
-                      "difyctl_tag": tag, "publish": build and allowed, "why": why}))
+                      "difyctl_tag": tag, "publish": publish, "why": why}))
 
 
 if __name__ == "__main__":

@@ -186,6 +186,14 @@ class PublishRule(unittest.TestCase):
     def test_pull_requests_never_publish(self):
         self.assertFalse(self.may(Kind.CHECK, self.MANUAL))
 
+    def test_a_skipped_run_gives_the_plan_reason(self):
+        published = resolve.parse_published("1.22.0")
+        skipped = resolve.plan(Kind.RELEASE, published, "1.22.0")
+        self.assertEqual(resolve.publishes(skipped, True, "Dify release"), (False, skipped.reason))
+        built = resolve.plan(Kind.RELEASE, None, "1.22.0")
+        self.assertEqual(resolve.publishes(built, True, "Dify release"), (True, "Dify release"))
+        self.assertEqual(resolve.publishes(built, False, "dry run"), (False, "dry run"))
+
     def test_kind_of_event(self):
         self.assertIs(resolve.kind_of("release", ""), Kind.RELEASE)
         self.assertIs(resolve.kind_of("workflow_dispatch", ""), Kind.FIX)
