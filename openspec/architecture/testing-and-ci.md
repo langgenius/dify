@@ -1,19 +1,20 @@
-# Testing and CI
+# Backend testing and CI
 
-Scope: how a change anywhere in the repository is verified — backend tests under `api/tests`,
-web tests under `web/**/__tests__`, the static gates in `.github/workflows/style.yml`, the guard
-scripts in `scripts/`, and what may be committed.
+Scope: how backend (`api/`) changes and OpenSpec-covered capabilities are verified — backend tests
+under `api/tests`, backend static gates in `.github/workflows/style.yml`, the guard scripts in
+`scripts/`, deployment branch gates, and OpenSpec scenario links.
 
-`web/docs/test.md` is the single source of truth for web test policy, `api/README.md` › Testing
-and `api/AGENTS.md` for backend tests and commands, `packages/tooling/README.md` for JS/TS static
-checks. The rules below are the parts that history shows get broken.
+`api/README.md` › Testing and `api/AGENTS.md` own backend test commands and conventions. Web and
+Dify UI testing and static-check policies are owned by `web/docs/test.md`, `web/docs/lint.md`,
+`packages/dify-ui/AGENTS.md`, and `packages/tooling/README.md` and are intentionally excluded from
+this file.
 
 ## Rules
 
-### DIFY-TEST-01 — Run every gate locally before pushing, not only the first one that fails
+### DIFY-TEST-01 — Run every backend gate locally before pushing, not only the first one that fails
 
-**Rule.** Before pushing, run all gates that apply to the files changed and fix every failure; a
-gate listed after a failing one has not been checked yet.
+**Rule.** Before pushing backend changes, run all applicable gates and fix every failure; a gate
+listed after a failing one has not been checked yet.
 
 - Backend: `make lint` (ruff format and check, response contract lint, six guards, import
   linter), the guards `make lint` does not run — `scripts/check_no_new_getattr.py`,
@@ -21,10 +22,6 @@ gate listed after a failing one has not been checked yet.
   `scripts/check_no_new_test_doubles.py` (each `uv run --project api python <script>`; without
   `--base-rev` they compare against the merge base with main) — then `make type-check` and
   `make test TARGET_TESTS=<path>`.
-- Web and packages: `vp run -w check` from the root, `pnpm -C web type-check`,
-  `pnpm -C web i18n:check`, `pnpm -C web lint:browser-spec-policy`, `pnpm -C web lint:tss`,
-  `pnpm knip`, `pnpm knip:cycles`, `pnpm knip:production`, then the affected specs with
-  `vp test run --project unit|browser <path>`.
 - Generated artefacts: DIFY-EXT-05.
 
 **Why.** The Python style job runs its steps in sequence and stops at the first failure: fixing
@@ -42,10 +39,10 @@ on a branch that deploys it blocks the deploy for everyone.
 - `.github/workflows/style.yml` (steps "Run Import Linter" … "Run No New Test Doubles Guard");
   `Makefile` target `lint`.
 
-**Test case.** The CI jobs "Python Style", "Web Static Checks", "TS Common". Gap: no single local
-command runs every `scripts/check_no_*.py` guard and reports all failures; `make lint` runs six of
-the ten and stops at the first failure. Proposed: a `make guards` target that runs all ten with
-`--keep-going` semantics.
+**Test case.** The CI job "Python Style". Gap: no single local command runs every
+`scripts/check_no_*.py` guard and reports all failures; `make lint` runs six of the ten and stops
+at the first failure. Proposed: a `make guards` target that runs all ten with `--keep-going`
+semantics.
 
 ### DIFY-TEST-02 — Python tests use real classes and typed fakes that keep the real semantics
 
@@ -82,9 +79,8 @@ Guard", "Run No Spec Mock Guard");
 caller observes (status, refusal, what is and is not written), including the refusals. A bug fix
 adds the test that fails without it. Tests written only to execute lines are not accepted.
 Backend unit tests mirror the production path (`api/libs/x.py` →
-`api/tests/unit_tests/libs/test_x.py`); web component specs live in a sibling `__tests__/`
-directory. Every route of a controller is enumerated by a table test so a new route cannot ship
-uncovered.
+`api/tests/unit_tests/libs/test_x.py`). Every route of a controller is enumerated by a table test
+so a new route cannot ship uncovered.
 
 **Why.** Code merged with thin tests is where review later finds the security and concurrency
 bugs, and a coverage gate then fails the pull request after the fact. A fix without a
@@ -92,8 +88,7 @@ reproducing test comes back.
 
 **Evidence.**
 
-- `api/README.md` › Testing (mirrored layout); `web/docs/test.md` › Testing Mindset, Workflow
-  ("For a behavior change or bug fix, establish the failing case first when practical").
+- `api/README.md` › Testing (mirrored layout).
 - `33fe3ac7ac3` — more than 3 000 lines of behaviour-level tests added in one commit after review
   found a scope bypass, a replay race and a cache-ordering bug in thinly tested code.
 - `ed959f8ea50` refactor(api): log console knowledge rate limits through the service session
@@ -154,127 +149,38 @@ succeed.
 
 ### DIFY-TEST-05 — Tests are deterministic: no real sleeps, clocks or network
 
-**Rule.** A test MUST NOT wait on wall-clock time: retry delays and sleeps are injected or
-patched at the module that owns them, production debounces and polling intervals are driven with
-fake timers, and asynchronous UI is awaited through its visible result (`findBy*`,
-`expect.element`), never through a fixed sleep, a longer timeout or a broad retry. Tests make no
-real network requests and control time zone, locale and randomness.
+**Rule.** A backend test MUST NOT wait on wall-clock time: retry delays and sleeps are injected or
+patched at the module that owns them, never waited on with real sleeps. Tests make no real
+network requests and control time zone, locale and randomness.
 
 **Why.** A real sleep makes a suite slow and a timing assumption makes it flaky; flaky tests get
-skipped, and a skipped test hides the next real defect (DIFY-TEST-07).
+skipped, and a skipped test hides the next real defect.
 
 **Evidence.**
 
-- `web/docs/test.md` › Async, Time, and Isolation.
 - `9e75f341ab9` fix(api): isolate workflow archive retry sleep in tests (#47339) — the retry
   helper's `sleep` became patchable so tests no longer wait for real delays.
-- `8a386378f6b` fix(web): wait for plugin subscription log editors in tests (#47676);
-  `9e4cdb3fd3b` fix(web): wait for the workflow detail editor in tests (#47643);
-  `05ff2b1913d` fix(web): stabilize lazy CodeEditor and DatasetCard prefetch tests (#47618) —
-  synchronous assertions on lazily loaded widgets.
 
-**Test case.** Lint rule `dify/no-module-scope-clock` (`packages/tooling/lint.config.ts`); the
-browser project fails a test that logs `console.error` or reaches the real network
-(`web/vitest.browser.setup.ts`). Gap: no backend check rejects `time.sleep` in `api/tests`.
+**Test case.** Gap: no backend check rejects `time.sleep` in `api/tests`.
 
-### DIFY-TEST-06 — Browser specs get their data from the contract-validated fake API
+### DIFY-TEST-08 — Fix what a guard reports; a suppression carries a reason and is temporary
 
-**Rule.** A `*.browser.spec.tsx` MUST serve API data with `setupFakeApi({ console: { … } })` from
-`web/test/fake-api.ts`, so requests run through the real generated client and are validated
-against the contract. It MUST NOT `vi.mock('@/service/…')`, stub `fetch`/`XMLHttpRequest`, use
-`it.fails` with the fake, or exceed 500 lines. Any other retained mock of an owned path carries
-`// boundary: <reason>`, and interactive Dify UI primitives are never mocked.
+**Rule.** A backend lint, type or guard finding is fixed in the code. New guard ignores are
+allowed only with a written reason on the same line (`# guard-ignore: <rule> -- <reason>`). The
+suppression baselines (the Git baselines of the `scripts/check_no_new_*.py` guards, the legacy
+import-linter exceptions) only shrink: a change MUST NOT add an entry, and removes the entries of
+the code it touches.
 
-**Why.** A spec that mocks the service layer tests the component against whatever shape the mock
-returns: it keeps passing after the request and response shapes changed.
+**Why.** A suppression without a reason is never revisited, letting the legacy baseline grow until
+guards stop protecting new code.
 
 **Evidence.**
 
-- `web/docs/test.md` › Mock at Real Boundaries, API Data in Browser Specs.
-- `854931071ff` test(web): serve browser spec service calls from a contract-validated fake API
-  (#46695); `edf20bad2a2` chore(web): guard browser spec ownership policy (#46007).
-- `33fe3ac7ac3` — a browser spec that mocked the console service was rejected by the policy check
-  in CI and rewritten on the fake API.
-- `db206174068` test(web): stub knowledge space detail prefetch in new-rag list browser specs
-  (#47640) — the fake fails a test on any request without a handler.
-
-**Test case.** `pnpm -C web lint:browser-spec-policy` (CI "Check Browser spec policy";
-`web/scripts/check-browser-spec-policy.ts`).
-
-### DIFY-TEST-07 — A skipped test is temporary: it names its reason and is re-enabled by the fix
-
-**Rule.** A test may be skipped only for an intermittent CI failure that cannot be made
-deterministic, with a comment directly above it stating the observed failure, how often it
-occurred and the condition for re-enabling. A known product bug stays as `it.fails` (or an
-inverted assertion with a `TODO` and issue link when the fake API is used). The change that fixes
-the cause re-enables the test in the same commit. A flaky test that reflects a real race in the
-product is a product bug to fix, not a test to delete.
-
-**Why.** Behind one of three specs skipped in a single week was a real defect — polling that
-never stopped — which the skip would have hidden.
-
-**Evidence.**
-
-- `web/docs/test.md` › Workflow (the `it.skip` / `it.fails` policy).
-- `8017daa9f68` test(web): skip browser specs that flake in CI (#46982).
-- `cd529ffd1cf` test(web): skip the overview activity retry spec that times out in CI (#47021) →
-  `52bdf139649` test(web): re-enable the overview activity retry browser spec (#47104).
-- `36d8d26a3b9` test(web): skip flaky knowledge settings save-lock test (#47151) → `9da4a8f3049`
-  test(web): restore knowledge settings save lock coverage (#47440).
-- `30d7fbbf4cc` fix(web): stop overview snapshot polling once tasks finish and re-enable skipped
-  specs (#47127) — the product fix and the re-enabling in one commit.
-
-**Test case.** Gap: Given a spec that contains `it.skip`, `describe.skip` or `it.todo` without a
-comment directly above it, Then a lint check fails — extend
-`web/scripts/check-browser-spec-policy.ts` or add a rule next to
-`dify/require-disable-directive-description`.
-
-### DIFY-TEST-08 — Fix what a check reports; a suppression carries a reason and is temporary
-
-**Rule.** A lint, type or guard finding is fixed in the code. New inline disables, `@ts-expect-error`
-and guard ignores are allowed only with a written reason on the same line
-(`// eslint-disable-next-line <rule> -- <reason>`, `# guard-ignore: <rule> -- <reason>`);
-file-wide disables are not allowed. The suppression baselines (`oxlint-suppressions.json`, the
-Git baselines of the `scripts/check_no_new_*.py` guards, the legacy import-linter exceptions)
-only shrink: a change MUST NOT add an entry, and removes the entries of the code it touches.
-
-**Why.** A suppression without a reason is never revisited: the baseline grew to hundreds of
-entries for rules about stale effects, unreachable controls and state copied in effects, and
-each had to be worked off file by file.
-
-**Evidence.**
-
-- `c5bb93173b4` fix(web): eliminate unnecessary inline lint and TS suppressions (#47680);
-  `419d41eac2d` fix(web): eliminate all react-hooks/exhaustive-deps suppressions (#47668);
-  `5613273ee01` fix(web): eliminate all eslint-react/set-state-in-effect suppressions (#47675);
-  `e4f5153090f` fix(web): eliminate all jsx-a11y oxlint suppressions (#47670).
 - `docs/BACKEND_ARCHITECTURE.md` › Boundary contracts ("The legacy layering baseline only
   shrinks: never add an exception").
 - `scripts/ast_grep_guard.py` (reasoned `guard-ignore`).
 
-**Test case.** Lint rules `dify/require-disable-directive-description` and
-`dify/no-file-wide-disable` (`packages/tooling/lint.config.ts`, both `error`); the guards accept
-`guard-ignore` only with a reason. Gap: no check fails when `oxlint-suppressions.json` grows.
-
-### DIFY-TEST-09 — Stage files by name; never commit local tool output
-
-**Rule.** Stage with explicit paths, or review `git status` and `git diff --cached --stat` before
-committing; `git add -A` / `git add .` is not used. Output of local runs (coverage databases,
-target manifests, screenshots, `web/.vitest-browser/`) is never committed; a tool that writes
-into the repository root gets its output path moved or ignored first.
-
-**Why.** A 9 MB coverage database and a CI target manifest were committed with a translation
-change and had to be removed by a follow-up commit; they remain in that branch's history.
-
-**Evidence.**
-
-- `c00770708c1` feat(tidy): call the feature 内容体检 in Chinese… — the stat shows `cov | Bin 0 ->
-  9351168 bytes` and `glue-files | Bin 0 -> 1380 bytes` next to the locale files.
-- `617738bc4db` chore: remove local coverage output committed by mistake.
-
-**Test case.** Gap: `.gitignore` ignores `.coverage*`, `htmlcov/` and `coverage.json` but nothing
-rejects a new large binary; proposed: a pre-commit or CI check that fails on a new non-text file
-over 1 MB outside the asset directories.
+**Test case.** The guards in `scripts/check_no_new_*.py` accept `guard-ignore` only with a reason.
 
 ### DIFY-TEST-10 — A branch that deploys is gated like main, and is fed from main
 

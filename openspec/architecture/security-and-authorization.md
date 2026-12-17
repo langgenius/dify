@@ -15,9 +15,9 @@ Read with `docs/BACKEND_ARCHITECTURE.md` (admission in the transport layer) and 
 download the download permission, configure the configure permission — not one broad "edit" for a
 whole resource. The check runs with the caller's identity through the shared permission resolver
 (`rbac_permission_required`, the product-permission maps); a new consumer of a resource uses the
-same resolver and MUST NOT substitute its own test such as "is the owner". The web hides or
-disables what the same permission forbids, but the server check is the authority. A test
-enumerates the routes of a controller and their permissions.
+same resolver and MUST NOT substitute its own test such as "is the owner". The server check is
+the authority (never rely on client-side gating). A test enumerates the routes of a controller and
+their permissions.
 
 **Why.** A wrong mapping lets a member with one permission perform another's action, or — the
 opposite failure — locks out members who were given access through sharing because a consumer

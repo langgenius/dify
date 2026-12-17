@@ -140,8 +140,6 @@ not have, so the checker approves code that fails at runtime.
 - `33fe3ac7ac3` — "No getattr: MCP tools dispatch through an explicit handler table; the grant
   repository narrows the statement result instead"; "Tests use real classes instead of Mock,
   SimpleNamespace, cast or constructor bypasses".
-- `a8c51cd13d0` refactor(web): let contract types flow through web/service instead of casts
-  (#47120) — the same principle on the TypeScript side.
 - `scripts/ast_grep_guard.py` (shared baseline and the `guard-ignore` syntax).
 
 **Test case.** `scripts/check_no_new_getattr.py`, `scripts/check_no_new_cast.py`,
@@ -230,8 +228,7 @@ repeats a run when clocks change.
 - `54ffbc7f0f6` fix(logstore): normalize workflow timestamps to naive UTC (#40947).
 - `a2427050e18` fix(api): survive DST transitions when computing the next cron run (#43357);
   `2f11967e8e4` fix(api): correct DST spring-forward handling in parse_time_range (#39231).
-- `api/.ruff.toml` bans `pytz`; web: lint rule `dify/no-module-scope-clock`
-  (`packages/tooling/lint.config.ts`).
+- `api/.ruff.toml` bans `pytz`.
 
 **Test case.** `api/tests/unit_tests/services/test_workflow_persistence.py` ›
 `test_retry_history_records_unix_timestamps`. Gap: no guard rejects `.timestamp()` on a value from
@@ -243,20 +240,18 @@ repeats a run when clocks change.
 policy modules (`api/services/feature_service.py`, `api/services/system_feature_service.py`) as a
 named capability; other code asks for that capability and MUST NOT import `DeploymentEdition` or
 compare editions. Every route of a switched-off capability — discovery and registration endpoints
-included — answers 404. The web learns availability from the features payload it already loads; a
-component MUST NOT probe an endpoint, or keep its own lookup, to find out.
+included — answers 404. Clients learn availability from the features payload rather than probing
+feature endpoints.
 
 **Why.** Edition checks scattered through the code disagree with each other when a plan changes;
-a route that still answers while its feature is off exposes an unsupported surface; a UI that
-probes shows entry points that lead to errors.
+a route that still answers while its feature is off exposes an unsupported surface; probing
+disabled endpoints causes avoidable errors.
 
 **Evidence.**
 
 - `api/AGENTS.md` › deployment edition guard; `scripts/check_no_new_deployment_edition.py`.
-- `f1739f12d76` fix: expose KnowledgeFS availability in workspace features (#45073) — the web had
-  a server-side availability lookup of its own; the flag moved into the features payload.
-- `9c82884ddbe` refactor(web): read Evaluation availability from /features directly (#46824).
-- `7422bcd78b9` fix(web): hide evaluation workflow actions on Sandbox (#46825).
+- `f1739f12d76` fix: expose KnowledgeFS availability in workspace features (#45073) — availability
+  moved into the features payload instead of a separate lookup.
 
 **Test case.** CI "Run No New Deployment Edition Guard";
 `api/tests/unit_tests/controllers/console/knowledge_fs/test_tidy.py` ›
