@@ -1,5 +1,7 @@
-from collections.abc import Generator, Mapping
-from typing import Any
+from collections.abc import Callable, Generator, Mapping
+from typing import Any, Protocol
+
+import httpx
 
 from core.datasource.entities.datasource_entities import (
     DatasourceMessage,
@@ -20,48 +22,177 @@ from core.plugin.entities.plugin_daemon import (
     validate_plugin_daemon_json_value,
 )
 from core.plugin.impl.base import BasePluginClient
-from core.schemas.resolver import resolve_dify_schema_refs
+from core.plugin.plugin_service import PluginService
+from core.schemas.resolver import SchemaType, resolve_dify_schema_refs
 from models.provider_ids import DatasourceProviderID, GenericProviderID
 from services.plugin.dispatch_identity import plugin_dispatch_headers
 from services.tools.tools_transform_service import ToolTransformService
 
 
+class DatasourceProviderListRequester(Protocol):
+    """Request and transform a tenant's raw datasource-provider list response."""
+
+    def request(
+        self,
+        *,
+        tenant_id: str,
+        transformer: Callable[[PluginDaemonRawResponse], PluginDaemonRawResponse],
+    ) -> list[PluginDatasourceProviderEntity]:
+        """Request and transform one tenant's provider list. Inputs: Tenant ID and the daemon-response transformer.
+        Preconditions: Tenant ID is non-empty; transformer accepts a validated ``PluginDaemonRawResponse``.
+        Result/effects: Returns provider entities; requester applies transformer to the raw envelope.
+        Failure: Request and transformation exceptions propagate.
+        """
+        ...
+
+
+class DatasourceProviderRequester(Protocol):
+    """Request one datasource provider from the plugin daemon."""
+
+    def request(
+        self,
+        *,
+        tenant_id: str,
+        provider_id: DatasourceProviderID,
+        transformer: Callable[[PluginDaemonRawResponse], PluginDaemonRawResponse],
+    ) -> PluginDatasourceProviderEntity:
+        """Inputs: Tenant ID, parsed provider ID, and a daemon-response transformer.
+        Preconditions: Tenant ID is non-empty; the transformer accepts a validated envelope.
+        Result/effects: Returns the provider entity after applying the transformer.
+        Failure: Request, parsing, and transformation errors propagate.
+        """
+        ...
+
+
+class DatasourceSchemaRefResolver(Protocol):
+    """Resolve schema references found in datasource provider payloads."""
+
+    def __call__(self, schema: SchemaType) -> SchemaType:
+        """Resolve Dify schema references. Inputs: A schema value accepted by the Dify resolver.
+        Preconditions: The value satisfies ``SchemaType``.
+        Result/effects: Returns expanded schema; a registry may be consulted.
+        Failure: Schema-resolution errors propagate.
+        """
+        ...
+
+
 class PluginDatasourceManager(BasePluginClient):
-    def fetch_datasource_providers(self, tenant_id: str) -> list[PluginDatasourceProviderEntity]:
+    def __init__(
+        self,
+        *,
+        plugin_unique_identifier: str | None = None,
+        httpx_client: httpx.Client | None = None,
+        get_plugin_icon_url: Callable[[str, str], str] | None = None,
+        datasource_provider_list_requester: DatasourceProviderListRequester | None = None,
+        datasource_provider_requester: DatasourceProviderRequester | None = None,
+        schema_ref_resolver: DatasourceSchemaRefResolver | None = None,
+    ) -> None:
+        """Inputs: Identifier is None or non-empty; optional httpx client overrides the pooled client;
+        injected callbacks implement their typed protocols; absent optional dependencies select production defaults.
+        Preconditions: A provider-list requester applies the transformer; an injected resolver expands schemas.
+        Result/effects: Initializes the base client and stores dependencies without invoking them.
+        Failure: Empty ID preserves BasePluginClient validation; selected dependency errors propagate.
         """
-        Fetch datasource providers for the given tenant.
+        super().__init__(plugin_unique_identifier=plugin_unique_identifier, httpx_client=httpx_client)
+        self._get_plugin_icon_url = get_plugin_icon_url or PluginService.get_plugin_icon_url
+        self._datasource_provider_list_requester = datasource_provider_list_requester
+        self._datasource_provider_requester = datasource_provider_requester
+        self._schema_ref_resolver = schema_ref_resolver
+
+    def _resolve_schema_refs(self, schema: SchemaType) -> SchemaType:
+        """Resolve one datasource output schema. Inputs: A schema value accepted by the Dify resolver.
+        Preconditions: The value satisfies ``SchemaType``.
+        Result/effects: Uses the injected resolver or production resolver at call time.
+        Failure: Selected resolver errors propagate unchanged.
         """
+        if self._schema_ref_resolver is not None:
+            return self._schema_ref_resolver(schema)
+        return resolve_dify_schema_refs(schema)
 
-        def transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
-            """Precondition: validated envelope. Postcondition: enrich identities/schemas; resolver errors propagate."""
-            for provider_value in as_plugin_daemon_json_array(json_response.data):
-                provider = as_plugin_daemon_json_object(provider_value)
-                declaration = as_plugin_daemon_json_object(provider.get("declaration"))
-                provider_name = as_plugin_daemon_json_object(declaration.get("identity")).get("name")
-                for datasource_value in as_plugin_daemon_json_array(declaration.get("datasources")):
-                    datasource = as_plugin_daemon_json_object(datasource_value)
-                    as_plugin_daemon_json_object(datasource.get("identity"))["provider"] = provider_name
-                    output_schema = as_plugin_daemon_json_object(datasource.get("output_schema"))
-                    if output_schema:
-                        datasource["output_schema"] = validate_plugin_daemon_json_value(
-                            resolve_dify_schema_refs(output_schema)
-                        )
+    def _request_datasource_provider_list(
+        self,
+        tenant_id: str,
+        transformer: Callable[[PluginDaemonRawResponse], PluginDaemonRawResponse],
+    ) -> list[PluginDatasourceProviderEntity]:
+        """Inputs: Non-empty tenant ID and a ``PluginDaemonRawResponse`` transformer.
+        Preconditions: Transformer accepts the validated daemon envelope.
+        Result/effects: Uses the injected requester or existing GET path, entity type, and pagination.
+        Failure: Request, parsing, and transformation errors propagate.
+        """
+        if self._datasource_provider_list_requester is not None:
+            return self._datasource_provider_list_requester.request(tenant_id=tenant_id, transformer=transformer)
 
-            return json_response
-
-        response = self._request_with_plugin_daemon_response(
+        return self._request_with_plugin_daemon_response(
             "GET",
             f"plugin/{tenant_id}/management/datasources",
             list[PluginDatasourceProviderEntity],
             params={"page": 1, "page_size": 256},
             transformer=transformer,
         )
+
+    def _request_datasource_provider(
+        self,
+        tenant_id: str,
+        provider_id: DatasourceProviderID,
+        transformer: Callable[[PluginDaemonRawResponse], PluginDaemonRawResponse],
+    ) -> PluginDatasourceProviderEntity:
+        """Inputs: Tenant ID, parsed provider ID, and a daemon-response transformer.
+        Preconditions: Tenant ID is non-empty; the transformer accepts a validated envelope.
+        Result/effects: Uses the injected requester or the existing GET route and query parameters.
+        Failure: Request, parsing, and transformation errors propagate.
+        """
+        if self._datasource_provider_requester is not None:
+            return self._datasource_provider_requester.request(
+                tenant_id=tenant_id, provider_id=provider_id, transformer=transformer
+            )
+        return self._request_with_plugin_daemon_response(
+            "GET",
+            f"plugin/{tenant_id}/management/datasource",
+            PluginDatasourceProviderEntity,
+            params={"provider": provider_id.provider_name, "plugin_id": provider_id.plugin_id},
+            transformer=transformer,
+        )
+
+    def _transform_datasource_provider_list_response(
+        self, json_response: PluginDaemonRawResponse
+    ) -> PluginDaemonRawResponse:
+        """Inputs: A ``PluginDaemonRawResponse`` envelope from the list endpoint.
+        Preconditions: Validated envelope; missing/sparse fields are skipped cleanly.
+        Result/effects: Normalizes provider names and resolves truthy output schemas via ``_resolve_schema_refs``.
+        Failure: Validation and schema-resolver errors propagate unchanged.
+        """
+        for provider_value in as_plugin_daemon_json_array(json_response.data):
+            provider = as_plugin_daemon_json_object(provider_value)
+            declaration = as_plugin_daemon_json_object(provider.get("declaration"))
+            provider_name = as_plugin_daemon_json_object(declaration.get("identity")).get("name")
+            for datasource_value in as_plugin_daemon_json_array(declaration.get("datasources")):
+                datasource = as_plugin_daemon_json_object(datasource_value)
+                as_plugin_daemon_json_object(datasource.get("identity"))["provider"] = provider_name
+                output_schema = as_plugin_daemon_json_object(datasource.get("output_schema"))
+                if output_schema:
+                    datasource["output_schema"] = validate_plugin_daemon_json_value(
+                        self._resolve_schema_refs(output_schema)
+                    )
+        return json_response
+
+    def fetch_datasource_providers(self, tenant_id: str) -> list[PluginDatasourceProviderEntity]:
+        """Inputs: Tenant ID scopes the list request and icon resolution.
+        Preconditions: ``tenant_id`` is non-empty; an injected requester applies the transformer.
+        Result/effects: Returns the local-file provider plus resolved, repacked entities. Provider
+        identity names normalize to ``plugin_id/provider_name``; each datasource identity's
+        ``provider`` value matches that normalized provider name.
+        Failure: Request, validation, schema-resolution, and repacking errors propagate.
+        """
+
+        response = self._request_datasource_provider_list(tenant_id, self._transform_datasource_provider_list_response)
         local_file_datasource_provider = PluginDatasourceProviderEntity.model_validate(
             self._get_local_file_datasource_provider()
         )
 
         for provider in response:
-            ToolTransformService.repack_provider(tenant_id=tenant_id, provider=provider)
+            ToolTransformService.repack_provider(
+                tenant_id=tenant_id, provider=provider, get_plugin_icon_url=self._get_plugin_icon_url
+            )
         all_response = [local_file_datasource_provider] + response
 
         for provider in all_response:
@@ -74,37 +205,20 @@ class PluginDatasourceManager(BasePluginClient):
         return all_response
 
     def fetch_installed_datasource_providers(self, tenant_id: str) -> list[PluginDatasourceProviderEntity]:
+        """Inputs: Tenant ID scopes the list request and icon resolution.
+        Preconditions: ``tenant_id`` is non-empty; an injected requester applies the transformer.
+        Result/effects: Returns resolved, repacked daemon entities. Provider identity names
+        normalize to ``plugin_id/provider_name``; each datasource identity's ``provider``
+        value matches that normalized provider name.
+        Failure: Request, validation, schema-resolution, and repacking errors propagate.
         """
-        Fetch datasource providers for the given tenant.
-        """
 
-        def transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
-            """Precondition: validated envelope. Postcondition: enrich identities/schemas; resolver errors propagate."""
-            for provider_value in as_plugin_daemon_json_array(json_response.data):
-                provider = as_plugin_daemon_json_object(provider_value)
-                declaration = as_plugin_daemon_json_object(provider.get("declaration"))
-                provider_name = as_plugin_daemon_json_object(declaration.get("identity")).get("name")
-                for datasource_value in as_plugin_daemon_json_array(declaration.get("datasources")):
-                    datasource = as_plugin_daemon_json_object(datasource_value)
-                    as_plugin_daemon_json_object(datasource.get("identity"))["provider"] = provider_name
-                    output_schema = as_plugin_daemon_json_object(datasource.get("output_schema"))
-                    if output_schema:
-                        datasource["output_schema"] = validate_plugin_daemon_json_value(
-                            resolve_dify_schema_refs(output_schema)
-                        )
-
-            return json_response
-
-        response = self._request_with_plugin_daemon_response(
-            "GET",
-            f"plugin/{tenant_id}/management/datasources",
-            list[PluginDatasourceProviderEntity],
-            params={"page": 1, "page_size": 256},
-            transformer=transformer,
-        )
+        response = self._request_datasource_provider_list(tenant_id, self._transform_datasource_provider_list_response)
 
         for provider in response:
-            ToolTransformService.repack_provider(tenant_id=tenant_id, provider=provider)
+            ToolTransformService.repack_provider(
+                tenant_id=tenant_id, provider=provider, get_plugin_icon_url=self._get_plugin_icon_url
+            )
 
         for provider in response:
             provider.declaration.identity.name = f"{provider.plugin_id}/{provider.declaration.identity.name}"
@@ -135,17 +249,11 @@ class PluginDatasourceManager(BasePluginClient):
                 output_schema = as_plugin_daemon_json_object(datasource.get("output_schema"))
                 if output_schema:
                     datasource["output_schema"] = validate_plugin_daemon_json_value(
-                        resolve_dify_schema_refs(output_schema)
+                        self._resolve_schema_refs(output_schema)
                     )
             return json_response
 
-        response = self._request_with_plugin_daemon_response(
-            "GET",
-            f"plugin/{tenant_id}/management/datasource",
-            PluginDatasourceProviderEntity,
-            params={"provider": tool_provider_id.provider_name, "plugin_id": tool_provider_id.plugin_id},
-            transformer=transformer,
-        )
+        response = self._request_datasource_provider(tenant_id, tool_provider_id, transformer)
 
         response.declaration.identity.name = f"{response.plugin_id}/{response.declaration.identity.name}"
 

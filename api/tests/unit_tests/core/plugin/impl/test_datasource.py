@@ -70,7 +70,11 @@ class TestPluginDatasourceManager:
         assert result[0].plugin_id == "langgenius/file"
         assert result[1].declaration.identity.name == "org/plugin/remote"
         assert result[1].declaration.datasources[0].identity.provider == "org/plugin/remote"
-        repack.assert_called_once_with(tenant_id="tenant-1", provider=provider)
+        repack.assert_called_once()
+        repack_call = repack.call_args.kwargs
+        assert repack_call["tenant_id"] == "tenant-1"
+        assert repack_call["provider"] is provider
+        assert callable(repack_call["get_plugin_icon_url"])
 
     def test_fetch_installed_datasource_providers(self, mocker: MockerFixture) -> None:
         manager = PluginDatasourceManager()
@@ -110,7 +114,11 @@ class TestPluginDatasourceManager:
         assert len(result) == 1
         assert result[0].declaration.identity.name == "org/plugin/remote"
         assert result[0].declaration.datasources[0].identity.provider == "org/plugin/remote"
-        repack.assert_called_once_with(tenant_id="tenant-1", provider=provider)
+        repack.assert_called_once()
+        repack_call = repack.call_args.kwargs
+        assert repack_call["tenant_id"] == "tenant-1"
+        assert repack_call["provider"] is provider
+        assert callable(repack_call["get_plugin_icon_url"])
 
     def test_fetch_datasource_provider_local_and_remote(self, mocker: MockerFixture) -> None:
         manager = PluginDatasourceManager()
