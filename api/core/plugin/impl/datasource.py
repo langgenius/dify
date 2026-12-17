@@ -23,7 +23,7 @@ from core.plugin.entities.plugin_daemon import (
     validate_plugin_daemon_json_value,
 )
 from core.plugin.impl.base import BasePluginClient
-from core.schemas.resolver import resolve_dify_schema_refs
+from core.schemas.resolver import SchemaType, resolve_dify_schema_refs
 from models.provider_ids import DatasourceProviderID, GenericProviderID
 from services.plugin.dispatch_identity import plugin_dispatch_headers
 from services.tools.tools_transform_service import ToolTransformService
@@ -137,6 +137,18 @@ class DatasourceStreamRequester(Protocol):
         ...
 
 
+class DatasourceSchemaResolver(Protocol):
+    """Expand the Dify schema references of a datasource output schema."""
+
+    def __call__(self, schema: SchemaType) -> SchemaType:
+        """Inputs: A datasource output schema that may still hold Dify schema references.
+        Preconditions: The schema is JSON data taken from the daemon response.
+        Result/effects: Returns the schema with every resolvable reference expanded.
+        Failure: Unresolvable or circular references propagate unchanged.
+        """
+        ...
+
+
 class PluginDatasourceManager(BasePluginClient):
     def __init__(
         self,
@@ -144,15 +156,18 @@ class PluginDatasourceManager(BasePluginClient):
         plugin_unique_identifier: str | None = None,
         httpx_client: httpx.Client | None = None,
         stream_requester: DatasourceStreamRequester | None = None,
+        schema_resolver: DatasourceSchemaResolver | None = None,
     ) -> None:
         """Inputs: Identifier is None or non-empty; optional httpx client overrides the pooled client;
-        an injected stream requester implements the DatasourceStreamRequester protocol.
+        an injected stream requester implements the DatasourceStreamRequester protocol; an injected
+        schema resolver implements the DatasourceSchemaResolver protocol.
         Preconditions: An injected requester accepts the dispatch payload and yields typed messages.
-        Result/effects: Initializes the base client and stores the dependency without invoking it.
+        Result/effects: Initializes the base client and stores the dependencies without invoking them.
         Failure: Empty ID preserves BasePluginClient validation; dependency errors propagate.
         """
         super().__init__(plugin_unique_identifier=plugin_unique_identifier, httpx_client=httpx_client)
         self._stream_requester = stream_requester
+        self._schema_resolver: DatasourceSchemaResolver = schema_resolver or resolve_dify_schema_refs
 
     def _request_datasource_stream[MessageT: BaseModel](
         self,
@@ -192,7 +207,7 @@ class PluginDatasourceManager(BasePluginClient):
                     output_schema = as_plugin_daemon_json_object(datasource.get("output_schema"))
                     if output_schema:
                         datasource["output_schema"] = validate_plugin_daemon_json_value(
-                            resolve_dify_schema_refs(output_schema)
+                            self._schema_resolver(output_schema)
                         )
 
             return json_response
@@ -238,7 +253,7 @@ class PluginDatasourceManager(BasePluginClient):
                     output_schema = as_plugin_daemon_json_object(datasource.get("output_schema"))
                     if output_schema:
                         datasource["output_schema"] = validate_plugin_daemon_json_value(
-                            resolve_dify_schema_refs(output_schema)
+                            self._schema_resolver(output_schema)
                         )
 
             return json_response
@@ -283,7 +298,7 @@ class PluginDatasourceManager(BasePluginClient):
                 output_schema = as_plugin_daemon_json_object(datasource.get("output_schema"))
                 if output_schema:
                     datasource["output_schema"] = validate_plugin_daemon_json_value(
-                        resolve_dify_schema_refs(output_schema)
+                        self._schema_resolver(output_schema)
                     )
             return json_response
 
