@@ -13,7 +13,7 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
-from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
+from core.plugin.entities.plugin import PluginDependency, PluginDependencyType, PluginInstallationSource
 from core.rbac import RBACPermission, RBACResourceScope
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import DeploymentEdition
@@ -40,7 +40,7 @@ from services.agent.roster_package_entities import PackageIcon
 from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import PreparedAppPackage
 from services.entities.app_list_entities import AppListMode
-from services.entities.dsl_entities import ImportStatus
+from services.entities.dsl_entities import AppDslExportData, ImportStatus
 from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.entities.site_dsl import SiteDsl
 from services.errors.app import AppImportListModeMismatchError, DraftChangedError, WorkflowNotFoundError
@@ -1977,3 +1977,309 @@ def test_import_creates_an_app_the_list_mode_shows(
     )
 
     assert (result.status, result.app_mode) == (ImportStatus.COMPLETED, mode)
+
+
+@dataclass(frozen=True)
+class _MissingDependencyStub:
+    plugin_unique_identifier: str
+    current_identifier: str | None = None
+
+
+@dataclass(frozen=True)
+class _InstalledPluginStub:
+    plugin_id: str
+    plugin_unique_identifier: str
+    source: PluginInstallationSource = PluginInstallationSource.Marketplace
+    meta: dict[str, object] = field(default_factory=dict)
+
+
+@dataclass
+class _FakePluginInstaller:
+    installed_plugins: list[_InstalledPluginStub] = field(default_factory=list)
+    fail_on_missing_lookup: bool = False
+
+    def fetch_plugin_installation_by_ids(self, _tenant_id: str, _plugin_ids: list[str]) -> list[_InstalledPluginStub]:
+        return list(self.installed_plugins)
+
+    def fetch_missing_dependencies(self, _tenant_id: str, identifiers: list[str]) -> list[_MissingDependencyStub]:
+        if self.fail_on_missing_lookup:
+            raise AssertionError("unpinned plugin IDs must not be sent to fetch_missing_dependencies")
+        return [_MissingDependencyStub(plugin_unique_identifier=item) for item in identifiers]
+
+
+def test_reexport_preserves_imported_dependency_declarations_and_diagnostics(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redis_store: dict[str, str] = {}
+    monkeypatch.setattr(
+        "services.app_dsl_service.redis_client.setex",
+        lambda key, _expiry, value: redis_store.__setitem__(key, value),
+    )
+    monkeypatch.setattr("services.app_dsl_service.redis_client.get", redis_store.get)
+    monkeypatch.setattr("services.app_dsl_service.redis_client.delete", lambda key: redis_store.pop(key, None))
+    monkeypatch.setattr("services.app_dsl_service.load_annotation_reply_config", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowDraftVariableService.delete_app_workflow_variables",
+        lambda *_args, **_kwargs: None,
+    )
+
+    pinned_identifier = "langgenius/openai:0.2.6@e2665624a156f52160927bceac9e169bd7e5ae6b936ae82575e14c90af390e6e"
+    installer = _FakePluginInstaller()
+    monkeypatch.setattr("services.plugin.dependencies_analysis.PluginInstaller", lambda: installer)
+
+    source_yaml = yaml.safe_dump(
+        {
+            "version": CURRENT_APP_DSL_VERSION,
+            "kind": "app",
+            "app": {"name": "Chat With Uninstalled Provider", "mode": "chat"},
+            "model_config": {
+                "model": {
+                    "provider": "langgenius/openai/openai",
+                    "name": "gpt-4o-mini",
+                    "mode": "chat",
+                    "completion_params": {},
+                },
+                "agent_mode": {"tools": []},
+            },
+            "dependencies": [
+                {
+                    "type": "marketplace",
+                    "value": {"marketplace_plugin_unique_identifier": pinned_identifier, "version": None},
+                    "current_identifier": None,
+                }
+            ],
+        }
+    )
+
+    service = AppDslService(sqlite_session)
+    first_import = service.import_app(account=_account(), import_mode="yaml-content", yaml_content=source_yaml)
+    assert first_import.status == ImportStatus.COMPLETED
+    assert first_import.app_id is not None
+    first_app = sqlite_session.get(App, first_import.app_id)
+    assert first_app is not None
+
+    exported_yaml = AppDslService.export_dsl(first_app, session=sqlite_session)
+    exported_data = yaml.safe_load(exported_yaml)
+    assert exported_data["version"] == CURRENT_APP_DSL_VERSION
+    assert [item["value"]["marketplace_plugin_unique_identifier"] for item in exported_data["dependencies"]] == [
+        pinned_identifier
+    ]
+
+    reimported = service.import_app(account=_account(), import_mode="yaml-content", yaml_content=exported_yaml)
+    assert reimported.status == ImportStatus.COMPLETED
+    assert reimported.app_id is not None
+    reimported_app = sqlite_session.get(App, reimported.app_id)
+    assert reimported_app is not None
+
+    diagnostics = service.check_dependencies(app_model=reimported_app)
+    assert [item.value.plugin_unique_identifier for item in diagnostics.leaked_dependencies] == [pinned_identifier]
+
+
+def test_legacy_015_reexport_offline_retains_uninstalled_dependencies_for_diagnostics(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    apply_config_overrides(monkeypatch, MARKETPLACE_ENABLED=False)
+    redis_store: dict[str, str] = {}
+    monkeypatch.setattr(
+        "services.app_dsl_service.redis_client.setex",
+        lambda key, _expiry, value: redis_store.__setitem__(key, value),
+    )
+    monkeypatch.setattr("services.app_dsl_service.redis_client.get", redis_store.get)
+    monkeypatch.setattr("services.app_dsl_service.redis_client.delete", lambda key: redis_store.pop(key, None))
+    monkeypatch.setattr("services.app_dsl_service.load_annotation_reply_config", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowDraftVariableService.delete_app_workflow_variables",
+        lambda *_args, **_kwargs: None,
+    )
+
+    installer = _FakePluginInstaller(fail_on_missing_lookup=True)
+    monkeypatch.setattr("services.plugin.dependencies_analysis.PluginInstaller", lambda: installer)
+
+    legacy_yaml = yaml.safe_dump(
+        {
+            "version": "0.1.5",
+            "kind": "app",
+            "app": {"name": "Legacy 0.1.5 Chat", "mode": "chat"},
+            "model_config": {
+                "model": {
+                    "provider": "openai",
+                    "name": "gpt-4o-mini",
+                    "mode": "chat",
+                    "completion_params": {},
+                },
+                "agent_mode": {"tools": []},
+            },
+        }
+    )
+
+    service = AppDslService(sqlite_session)
+    legacy_import = service.import_app(account=_account(), import_mode="yaml-content", yaml_content=legacy_yaml)
+    assert legacy_import.status == ImportStatus.COMPLETED_WITH_WARNINGS
+    assert legacy_import.app_id is not None
+    legacy_app = sqlite_session.get(App, legacy_import.app_id)
+    assert legacy_app is not None
+
+    exported_yaml = AppDslService.export_dsl(legacy_app, session=sqlite_session)
+    exported_data = yaml.safe_load(exported_yaml)
+    assert exported_data["version"] == CURRENT_APP_DSL_VERSION
+    assert exported_data["dependencies"] == [
+        {
+            "type": "marketplace",
+            "value": {"marketplace_plugin_unique_identifier": "langgenius/openai", "version": None},
+            "current_identifier": None,
+        }
+    ]
+
+    reimported = service.import_app(account=_account(), import_mode="yaml-content", yaml_content=exported_yaml)
+    assert reimported.status == ImportStatus.COMPLETED
+    assert reimported.app_id is not None
+    reimported_app = sqlite_session.get(App, reimported.app_id)
+    assert reimported_app is not None
+
+    missing_diagnostics = service.check_dependencies(app_model=reimported_app)
+    assert [item.value.plugin_unique_identifier for item in missing_diagnostics.leaked_dependencies] == [
+        "langgenius/openai"
+    ]
+
+    installer.installed_plugins.append(
+        _InstalledPluginStub(plugin_id="langgenius/openai", plugin_unique_identifier="langgenius/openai:0.2.6@hash")
+    )
+    resolved_diagnostics = service.check_dependencies(app_model=reimported_app)
+    assert resolved_diagnostics.leaked_dependencies == []
+
+
+def test_confirm_import_caches_declared_dependencies_for_check_dependencies(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redis_store: dict[str, str] = {}
+    monkeypatch.setattr(
+        "services.app_dsl_service.redis_client.setex",
+        lambda key, _expiry, value: redis_store.__setitem__(key, value),
+    )
+    monkeypatch.setattr("services.app_dsl_service.redis_client.get", redis_store.get)
+    monkeypatch.setattr("services.app_dsl_service.redis_client.delete", lambda key: redis_store.pop(key, None))
+    workflow_service = _DraftWorkflowService(draft=None)
+    monkeypatch.setattr("services.app_dsl_service.WorkflowService", lambda: workflow_service)
+
+    pinned_identifier = "langgenius/openai:0.2.6@e2665624a156f52160927bceac9e169bd7e5ae6b936ae82575e14c90af390e6e"
+    installer = _FakePluginInstaller()
+    monkeypatch.setattr("services.plugin.dependencies_analysis.PluginInstaller", lambda: installer)
+
+    pending_yaml = yaml.safe_dump(
+        {
+            "version": "99.0.0",
+            "kind": "app",
+            "app": {"name": "Future Workflow", "mode": "workflow"},
+            "workflow": {"graph": {"nodes": [], "edges": []}, "features": {}},
+            "dependencies": [
+                {
+                    "type": "marketplace",
+                    "value": {"marketplace_plugin_unique_identifier": pinned_identifier, "version": None},
+                    "current_identifier": None,
+                }
+            ],
+        }
+    )
+
+    service = AppDslService(sqlite_session)
+    pending = service.import_app(account=_account(), import_mode="yaml-content", yaml_content=pending_yaml)
+    assert pending.status == ImportStatus.PENDING
+
+    confirmed = service.confirm_import(import_id=pending.id, account=_account())
+    assert confirmed.status == ImportStatus.COMPLETED
+    assert confirmed.app_id is not None
+    confirmed_app = sqlite_session.get(App, confirmed.app_id)
+    assert confirmed_app is not None
+
+    diagnostics = service.check_dependencies(app_model=confirmed_app)
+    assert [item.value.plugin_unique_identifier for item in diagnostics.leaked_dependencies] == [pinned_identifier]
+
+
+def test_load_cached_import_dependencies_handles_empty_redis_errors_and_malformed_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert AppDslService._load_cached_import_dependencies("") == ()
+
+    def _raise_redis(_key: str) -> object:
+        raise RuntimeError("redis unavailable")
+
+    monkeypatch.setattr("services.app_dsl_service.redis_client.get", _raise_redis)
+    assert AppDslService._load_cached_import_dependencies("app-1") == ()
+
+    monkeypatch.setattr("services.app_dsl_service.redis_client.get", lambda _key: "{malformed-json")
+    assert AppDslService._load_cached_import_dependencies("app-1") == ()
+
+
+def test_resolve_legacy_015_workflow_and_serialize_export_dependency_merge(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    apply_config_overrides(monkeypatch, MARKETPLACE_ENABLED=False)
+    service = AppDslService(sqlite_session)
+    legacy_workflow_data: dict[str, object] = {
+        "version": "0.1.5",
+        "kind": "app",
+        "app": {"name": "Legacy Workflow", "mode": "workflow"},
+        "workflow": {
+            "graph": {
+                "nodes": [
+                    {
+                        "id": "llm-1",
+                        "data": {
+                            "type": "llm",
+                            "model": {"provider": "openai", "name": "gpt-4o-mini", "mode": "chat"},
+                        },
+                    }
+                ],
+                "edges": [],
+            }
+        },
+    }
+    assert service._resolve_import_dependencies(legacy_workflow_data, imported_version="0.1.5") == []
+
+    installed_identifier = "langgenius/installed:1.0.0@installedhash"
+    uninstalled_pinned = "langgenius/missing:0.2.6@pinnedhash"
+    custom_pkg_identifier = "custom_local_plugin:0.1.0@pkghash"
+    installer = _FakePluginInstaller(
+        installed_plugins=[
+            _InstalledPluginStub(
+                plugin_id="langgenius/installed",
+                plugin_unique_identifier=installed_identifier,
+                source=PluginInstallationSource.Marketplace,
+            )
+        ]
+    )
+    monkeypatch.setattr("services.plugin.dependencies_analysis.PluginInstaller", lambda: installer)
+
+    remembered = (
+        PluginDependency(
+            type=PluginDependencyType.Marketplace,
+            value=PluginDependency.Marketplace(marketplace_plugin_unique_identifier="langgenius/installed:0.9.0@old"),
+        ),
+        PluginDependency(
+            type=PluginDependencyType.Marketplace,
+            value=PluginDependency.Marketplace(marketplace_plugin_unique_identifier=uninstalled_pinned),
+        ),
+        PluginDependency(
+            type=PluginDependencyType.Package,
+            value=PluginDependency.Package(plugin_unique_identifier=custom_pkg_identifier),
+        ),
+    )
+    prepared = AppDslExportData(
+        tenant_id=_TENANT_ID,
+        data={"version": CURRENT_APP_DSL_VERSION, "kind": "app", "app": {"name": "Merged", "mode": "chat"}},
+        dependency_identifiers=["langgenius/installed", "langgenius/missing", "custom_local_plugin"],
+        remembered_dependencies=remembered,
+    )
+
+    exported = yaml.safe_load(AppDslService.serialize_export_data(prepared))
+    assert [
+        (
+            item["type"],
+            item["value"].get("marketplace_plugin_unique_identifier") or item["value"].get("plugin_unique_identifier"),
+        )
+        for item in exported["dependencies"]
+    ] == [
+        ("marketplace", installed_identifier),
+        ("marketplace", uninstalled_pinned),
+        ("package", custom_pkg_identifier),
+    ]
