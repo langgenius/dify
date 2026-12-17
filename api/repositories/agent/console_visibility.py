@@ -1,12 +1,69 @@
 """Resolve the target of an authorized Agent operation without losing its quota state."""
 
+from enum import StrEnum
+
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from domain.app_quota import ResourceKind
 from models.agent import Agent, AgentScope, AgentStatus
+from models.model import App
 from repositories.app.availability import agent_quota_disabled
-from services.app.console_service import ConsoleResourceQuotaDisabledError
+from services.app.console_service import ConsoleDisabledResourceIdentity, ConsoleResourceQuotaDisabledError
+
+
+def _icon_type_value(value: str | StrEnum | None) -> str | None:
+    if isinstance(value, StrEnum):
+        return value.value
+    return value
+
+
+def _agent_identity(agent: Agent, fallback_app: object = None) -> ConsoleDisabledResourceIdentity:
+    icon_type = _icon_type_value(agent.icon_type)
+    icon = agent.icon
+    icon_background = agent.icon_background
+    if isinstance(fallback_app, App):
+        if icon_type is None and icon is None:
+            icon_type = _icon_type_value(fallback_app.icon_type)
+            icon = fallback_app.icon
+        if icon_background is None:
+            icon_background = fallback_app.icon_background
+    return ConsoleDisabledResourceIdentity(
+        id=agent.id,
+        name=agent.name,
+        icon_type=icon_type,
+        icon=icon,
+        icon_background=icon_background,
+    )
+
+
+def _disabled_agent_error(
+    session: Session,
+    *,
+    tenant_id: str,
+    agent_id: str,
+    loaded: object,
+) -> ConsoleResourceQuotaDisabledError:
+    if isinstance(loaded, Agent):
+        return ConsoleResourceQuotaDisabledError(ResourceKind.ROSTER_AGENT, resource=_agent_identity(loaded))
+    meta = session.execute(
+        select(Agent.id, Agent.name, Agent.icon_type, Agent.icon, Agent.icon_background).where(
+            Agent.tenant_id == tenant_id,
+            Agent.id == agent_id,
+        )
+    ).first()
+    if meta is None:
+        return ConsoleResourceQuotaDisabledError(ResourceKind.ROSTER_AGENT)
+    return ConsoleResourceQuotaDisabledError(
+        ResourceKind.ROSTER_AGENT,
+        resource=ConsoleDisabledResourceIdentity(
+            id=meta.id,
+            name=meta.name,
+            icon_type=_icon_type_value(meta.icon_type),
+            icon=meta.icon,
+            icon_background=meta.icon_background,
+        ),
+    )
 
 
 def find_console_agent(
@@ -39,7 +96,7 @@ def read_console_agent_pair[T](session: Session, statement: Select[tuple[Agent, 
         return None
     agent, target, disabled = row
     if disabled:
-        raise ConsoleResourceQuotaDisabledError(ResourceKind.ROSTER_AGENT)
+        raise ConsoleResourceQuotaDisabledError(ResourceKind.ROSTER_AGENT, resource=_agent_identity(agent, target))
     return agent, target
 
 
@@ -63,5 +120,5 @@ def read_console_agent_projection[T](
         return None
     target, disabled = row
     if disabled:
-        raise ConsoleResourceQuotaDisabledError(ResourceKind.ROSTER_AGENT)
+        raise _disabled_agent_error(session, tenant_id=tenant_id, agent_id=agent_id, loaded=target)
     return target

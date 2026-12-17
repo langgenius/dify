@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 from typing import Any
 
+from pydantic import BaseModel
 from werkzeug.exceptions import HTTPException
 
 
@@ -16,6 +17,17 @@ class BaseHTTPException(HTTPException):
             "message": self.description,
             "status": self.code,
         }
+
+
+class QuotaDisabledResourceDetails(BaseModel):
+    """Minimal display identity returned on Console quota-disabled resource errors."""
+
+    id: str
+    name: str
+    icon_type: str | None = None
+    icon: str | None = None
+    icon_background: str | None = None
+    icon_url: str | None = None
 
 
 class WorkspaceMemberDisabledError(BaseHTTPException):

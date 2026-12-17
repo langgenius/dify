@@ -1,6 +1,6 @@
 from werkzeug.exceptions import BadRequest, Conflict, NotFound
 
-from libs.exception import BaseHTTPException
+from libs.exception import BaseHTTPException, QuotaDisabledResourceDetails
 
 
 class AgentNotFoundError(NotFound):
@@ -19,6 +19,13 @@ class AgentQuotaDisabledError(BaseHTTPException):
     error_code = "agent_disabled"
     description = "Agent disabled by quota."
     code = 403
+    details_model = QuotaDisabledResourceDetails
+
+    def __init__(self, details: QuotaDisabledResourceDetails | None = None) -> None:
+        super().__init__()
+        if details is not None:
+            assert self.data is not None
+            self.data["details"] = details.model_dump(mode="json")
 
 
 class AgentArchivedError(Conflict):
