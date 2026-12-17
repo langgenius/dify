@@ -286,13 +286,16 @@ sharing that environment; a trigger that names a branch nobody pushes to silentl
 
 **Evidence.**
 
+- `f8763c9580` ci: tag public E2B builds with the Git release and commit — the release
+  workflow checked for a tag but did not verify that its commit had reached main.
 - `.github/workflows/knowledge-fs-ci.yml` — triggers on `main` and on a deployment branch; its
   coverage step notes "Mainline syncs are already gated on main; cover deployment-branch changes
   made after the newest sync instead of the merged diff."
 - Review finding on PR #45514: a lint-only failure on a deployment branch blocked a deploy (no
   dedicated commit).
 
-**Test case.** `node --test .github/scripts/knowledge-deploy-gates.test.cjs` (job step "Test
+**Test case.** `.github/scripts/tests/test_e2b_release.py` checks main ancestry and comparison
+failures before template publishing. `node --test .github/scripts/knowledge-deploy-gates.test.cjs` (job step "Test
 deployment revision gates"). Gap: the deployment branch is spelled `deploy/konwledge` in the
 workflow triggers; a correctly spelled branch would run no gate. Proposed: a test that compares
 the branch names in `on.push.branches` with those in the `deploy-*.yml` workflows.
