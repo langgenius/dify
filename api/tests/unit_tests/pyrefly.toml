@@ -49,7 +49,6 @@ project-excludes = [
   "core/mcp/client/test_streamable_client.py",
   "core/mcp/session/test_base_session.py",
   "core/mcp/server/test_streamable_http.py",
-  "core/mcp/session/test_client_session.py",
   "core/mcp/test_mcp_client.py",
   "core/plugin/impl/test_datasource.py",
   "core/plugin/entities/test_plugin_daemon.py",
