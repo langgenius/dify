@@ -537,6 +537,24 @@ class TestWorkflowAssociatedDataFactory:
         return {"nodes": nodes, "edges": edges}
 
 
+def _graph_nodes(graph: dict[str, object]) -> list[dict[str, object]]:
+    """Return the graph nodes list without widening its element type."""
+    nodes = graph["nodes"]
+    if not isinstance(nodes, list):
+        raise TypeError("workflow graph nodes must be a list")
+    if not all(isinstance(node, dict) for node in nodes):
+        raise TypeError("workflow graph nodes must contain dicts")
+    return nodes
+
+
+def _node_data(node: dict[str, object]) -> dict[str, object]:
+    """Return a workflow node data mapping without copying it."""
+    data = node["data"]
+    if not isinstance(data, dict):
+        raise TypeError("workflow node data must be a dict")
+    return data
+
+
 def _env(variable_id: str, name: str) -> StringVariable:
     return StringVariable(id=variable_id, name=name, value="v", selector=["env", name])
 
@@ -1010,8 +1028,8 @@ class TestWorkflowServiceCases:
             sqlite_session.commit()
             unique_hash = workflow.unique_hash
             updated_graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
-            updated_nodes = cast("list[dict[str, object]]", updated_graph["nodes"])
-            first_node_data = cast("dict[str, object]", updated_nodes[0]["data"])
+            updated_nodes = _graph_nodes(updated_graph)
+            first_node_data = _node_data(updated_nodes[0])
             first_node_data["title"] = "Updated graph"
 
             with patch("services.workflow_service.app_draft_workflow_was_synced"):
@@ -1514,7 +1532,7 @@ class TestWorkflowServiceCases:
             app = TestWorkflowAssociatedDataFactory.create_app()
             account = TestWorkflowAssociatedDataFactory.create_account()
             graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
-            graph_nodes = cast("list[dict[str, object]]", graph["nodes"])
+            graph_nodes = _graph_nodes(graph)
             graph_nodes.append({"id": "personal", "data": {"type": "tool", "credential_source": "end_user"}})
             draft = TestWorkflowAssociatedDataFactory.create_workflow(version=Workflow.VERSION_DRAFT, graph=graph)
             sqlite_session.add(draft)
@@ -1798,11 +1816,9 @@ class TestWorkflowServiceCases:
             app = TestWorkflowAssociatedDataFactory.create_app()
             account = TestWorkflowAssociatedDataFactory.create_account()
             graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
-            graph_nodes = cast("list[dict[str, object]]", graph["nodes"])
-            llm_node = next(
-                node for node in graph_nodes if cast("dict[str, object]", node["data"])["type"] == BuiltinNodeTypes.LLM
-            )
-            llm_node_data = cast("dict[str, object]", llm_node["data"])
+            graph_nodes = _graph_nodes(graph)
+            llm_node = next(node for node in graph_nodes if _node_data(node)["type"] == BuiltinNodeTypes.LLM)
+            llm_node_data = _node_data(llm_node)
             llm_node_data["model"] = {
                 "provider": "provider",
                 "name": "model",
