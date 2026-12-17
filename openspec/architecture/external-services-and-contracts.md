@@ -5,9 +5,8 @@ consumed by something else — other services (billing, the plugin daemon, enter
 and agent backends, model providers, MCP servers), the HTTP APIs the backend publishes, and the
 generated clients and schemas that describe them.
 
-Read with `api/controllers/API_SCHEMA_GUIDE.md`, the "Billing And SaaS Calls" section of
-`api/AGENTS.md` and `web/AGENTS.md` › Package Contracts. Security of outbound requests is
-DIFY-SEC-08.
+Read with `api/controllers/API_SCHEMA_GUIDE.md` and the "Billing And SaaS Calls" section of
+`api/AGENTS.md`. Security of outbound requests is DIFY-SEC-08.
 
 ## Rules
 
@@ -75,34 +74,25 @@ service's data.
 model validates from the response (code, category, action, parameters, reference) with message
 text from its own safe-copy table; it MUST NOT build a user-facing message from `str(exc)`, an
 upstream diagnostic or a bare status code, and MUST NOT drop the failure object on the way to the
-handler. A refusal the user can act on carries its reason as a stable machine-readable code, and
-the endpoint declares that outcome. The web maps the codes it knows to translated text
-(`describeRequestError` and the `requestErrors` catalogue) and falls back to a generic message
-for a code it does not know.
+handler. A refusal the caller can act on carries its reason as a stable machine-readable code, and
+the endpoint declares that outcome.
 
-**Why.** Without the object the UI can only say "request rejected" for a reason the user could
-have fixed; with raw upstream text, internal detail reaches the browser and English prose appears
-in a localised UI. Free text can be neither translated nor tested.
+**Why.** Without the structured failure object, callers can only report a generic rejection for a
+reason the user could have fixed; with raw upstream text, internal details leak across the API
+boundary and free text cannot be translated or reliably tested.
 
 **Evidence.**
 
 - `03fe4879a43` fix(knowledge-fs): preserve model settings failure details (#44971) — the failure
   was not part of the documented error shape; the fix declares a details model and writes it.
 - `3f72db6c4be` fix(knowledge): show precise document failure reasons and stages (#45128).
-- `f37c8c8a8c1` refactor(web): resolve knowledge request errors by code (#47335);
-  `3b6a76b580b` refactor(web): resolve app, workflow and agent request errors by code (#47334);
-  `d91182a2748` refactor(web): resolve account, member and contact request errors by code (#47336).
 - `7cfaaa7da79` fix(rag): surface Notion database HTTP errors (#44893) — an upstream failure that
   was swallowed.
-- `web/docs/toasts.md` › Errors ("Add a `requestErrors` entry when the backend documents a new
-  code").
 
 **Test case.** `api/tests/unit_tests/services/knowledge_fs/test_product_remote_http.py` ›
 `test_json_remote_replaces_registered_failure_messages_with_safe_bff_copy`;
 `api/tests/unit_tests/controllers/console/knowledge_fs/test_resources.py` ›
-`test_console_settings_conflict_exposes_documented_failure_details`;
-`web/features/new-rag/settings/__tests__/save-error.spec.ts`. Gap: no test fails when a backend
-error code documented in the generated contract has no `requestErrors` entry.
+`test_console_settings_conflict_exposes_documented_failure_details`.
 
 ### DIFY-EXT-04 — The schema a client sees is derived from the model that validates
 
@@ -145,7 +135,7 @@ commit, produced by the generator and never edited by hand: request/response mod
 `api/openapi/markdown/*.md` and `packages/contracts/generated/**`; an upstream service's contract
 → its pinned snapshot, provenance and lock (exported from a clean, committed upstream checkout,
 with the pinned commit named in the message); the billing OpenAPI snapshot → `api/services/billing_client`;
-locale files → `web/i18n/resources.generated.d.ts`; `pyproject.toml` → `uv.lock`. Wire field
+`pyproject.toml` → `uv.lock`. Wire field
 names keep the upstream spelling and are marked as public names for the naming lint rather than
 renamed on one side.
 
@@ -168,38 +158,34 @@ boundary it can verify.
 
 **Test case.** `uv lock --project api --check` (CI "Check UV lockfile");
 `api/dev/generate_billing_client.py --check`; `api/dev/generate_knowledge_fs_contract.py --check`
-(`.github/workflows/knowledge-fs-ci.yml`); `pnpm -C web i18n:check` (CI "Check generated i18n
-types"); `.github/workflows/autofix.yml` regenerates the OpenAPI markdown and contracts. Gap: no
-blocking job fails when committed `packages/contracts/generated/**` differs from a fresh
-generation; autofix pushes the difference instead.
+(`.github/workflows/knowledge-fs-ci.yml`); `.github/workflows/autofix.yml` regenerates the OpenAPI
+markdown and contracts. Gap: no blocking job fails when committed `packages/contracts/generated/**`
+differs from a fresh generation; autofix pushes the difference instead.
 
 ### DIFY-EXT-06 — An optional dependency's outage degrades only its own feature
 
 **Rule.** Failure of a dependency that is not needed for the task at hand (billing, usage
 metering, tracing, a marketplace, an optional package that is not installed) MUST NOT fail that
-task. The dependent part reports "unavailable" with its own typed error or UI error state and a
-retry; the rest of the page or request proceeds. An outage is never recorded as a negative answer
-(no entitlement, quota zero, feature off), and conversely is never read as a grant of something
-that needs the dependency's confirmation.
+task. The dependent part reports "unavailable" with its own typed error; the rest of the request
+proceeds. An outage is never recorded as a negative answer (no entitlement, quota zero, feature
+off), and conversely is never read as a grant of something that needs the dependency's
+confirmation.
 
 **Why.** One slow or failing side service takes down features that do not need it: a user's own
-credentials stop working because a metering service is down, or a settings page cannot be opened
-because one usage number failed to load.
+credentials stop working because a metering service is down, or unrelated endpoints fail because
+one usage check failed to load.
 
 **Evidence.**
 
 - `3193f958dde` fix(api): keep custom model providers usable during billing outages (#47226) —
   "never persist an outage as a negative entitlement".
-- `290e81258dc` fix: keep Billing usable when storage usage fails (#47187).
 - `e11a20ace4a` fix: handle missing optional tracing dependencies (#42724) — a missing optional
   package becomes a typed "provider unavailable" error instead of an import failure.
 
 **Test case.** `api/tests/unit_tests/core/test_provider_manager.py` ›
 `test_billing_outage_preserves_custom_credentials_and_disables_hosting`;
 `api/tests/unit_tests/services/test_credit_pool_service.py` ›
-`test_billing_outage_does_not_permit_an_unreserved_hosted_call`;
-`web/app/components/header/account-setting/__tests__/billing-storage-error.browser.spec.tsx` ›
-"keeps the billing deep link usable when storage usage fails and retries".
+`test_billing_outage_does_not_permit_an_unreserved_hosted_call`.
 
 ### DIFY-EXT-07 — Outbound calls have a deadline, reuse a pooled client and close what they open
 
