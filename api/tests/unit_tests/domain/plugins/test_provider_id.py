@@ -22,7 +22,9 @@ def test_tool_aliases_preserve_organization_and_provider_boundaries(provider: st
     assert normalize_tool_provider_id(canonical) == canonical
 
 
-@pytest.mark.parametrize("value", ["", "invalid/provider", "vendor/plugin/provider/extra", "INVALID", " "])
+@pytest.mark.parametrize(
+    "value", ["", "invalid/provider", "vendor/plugin/provider/extra", "INVALID", " ", "openai\n", "langgenius/openai/openai\n"]
+)
 @pytest.mark.parametrize("normalize", [normalize_provider_id, normalize_tool_provider_id])
 def test_invalid_provider_ids_raise_framework_neutral_errors(value: str, normalize: Callable[[str], str]) -> None:
     with pytest.raises(ValueError, match="Invalid plugin id"):
