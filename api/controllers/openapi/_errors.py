@@ -552,6 +552,11 @@ class ProviderNotFound(OpenApiError):  # noqa: N818
     hint = "Provider ids look like langgenius/openai/openai; get.plugin shows them under provides."
 
 
+class TriggerProviderNotFound(ProviderNotFound):
+    description = "No trigger provider with this id in the workspace."
+    hint = "Trigger provider ids look like langgenius/lark_trigger/lark_trigger; get.trigger_provider lists them."
+
+
 class CredentialInvalid(OpenApiError):  # noqa: N818
     code = 422
     error_code = OpenApiErrorCode.CREDENTIAL_INVALID
@@ -817,7 +822,7 @@ class TriggerSubscriptionNotFound(OpenApiError):  # noqa: N818
     code = 404
     error_code = OpenApiErrorCode.TRIGGER_SUBSCRIPTION_NOT_FOUND
     description = "No trigger subscription with this id for this provider in this workspace."
-    hint = "Trigger subscriptions are listed under list.trigger_provider.subscriptions."
+    hint = "Trigger subscriptions are listed under get.trigger_provider.subscription."
 
 
 class TriggerSubscriptionConflict(OpenApiError):  # noqa: N818

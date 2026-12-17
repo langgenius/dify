@@ -2122,28 +2122,33 @@ class TriggerSubscriptionListResponse(PaginationEnvelope[TriggerSubscriptionRow]
 
 
 class TriggerSubscriptionCreatePayload(BaseModel):
+    """Manual subscription: the caller supplies the provider's subscription properties."""
+
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(..., min_length=1, description="Display name for this trigger subscription.")
-    credential_type: str = Field(
-        default="unauthorized",
-        description="Credential type: 'unauthorized' (manual properties) or 'api-key'. OAuth2 requires the console.",
-    )
     properties: dict[str, Any] = Field(
         default_factory=dict,
-        description="Provider subscription properties (e.g. verification token, encrypt key, app credentials).",
+        description="Values for the provider's subscription_form (e.g. verification token, encrypt key, app id).",
+    )
+
+
+class TriggerApiKeySubscriptionCreatePayload(BaseModel):
+    """API-key subscription: Dify registers the remote webhook with the provider using these credentials."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, description="Display name for this trigger subscription.")
+    credentials: dict[str, Any] = Field(
+        ..., min_length=1, description="Values for the provider's credential_form (e.g. api_key)."
     )
     parameters: dict[str, Any] = Field(
         default_factory=dict,
-        description="Subscription parameters for providers that auto-create remote webhooks.",
-    )
-    credentials: dict[str, Any] = Field(
-        default_factory=dict,
-        description="API-key credentials for providers supporting api-key creation.",
+        description="Values for the provider's parameter_form, used when registering the remote webhook.",
     )
     verify: bool = Field(
         default=True,
-        description="Verify API-key credentials with the provider before creating the subscription.",
+        description="Verify the credentials with the provider before creating the subscription.",
     )
 
 
@@ -2151,9 +2156,24 @@ class TriggerSubscriptionUpdatePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=1, description="New display name for the subscription.")
-    properties: dict[str, Any] | None = Field(default=None, description="Updated subscription properties.")
-    parameters: dict[str, Any] | None = Field(default=None, description="Updated subscription parameters.")
-    credentials: dict[str, Any] | None = Field(default=None, description="Updated API-key credentials.")
+    properties: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Manual subscriptions only. Keys to change; keys left out keep their stored values. "
+            "A value of [__HIDDEN__] also keeps the stored value."
+        ),
+    )
+    parameters: dict[str, Any] | None = Field(
+        default=None,
+        description="API-key subscriptions only. Replaces the parameters and re-registers the remote webhook.",
+    )
+    credentials: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "API-key subscriptions only. Replaces the credentials and re-registers the remote webhook; "
+            "a value of [__HIDDEN__] keeps the stored secret."
+        ),
+    )
 
     @model_validator(mode="after")
     def _requires_a_change(self) -> Self:
