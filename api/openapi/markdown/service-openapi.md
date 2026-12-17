@@ -4379,7 +4379,7 @@ Button styles for user actions.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ButtonStyle | string | Button styles for user actions. |  |
+| ButtonStyle | string, <br>**Available values:** "accent", "default", "ghost", "primary" | Button styles for user actions. |  |
 
 #### ChatBlockingResponse
 
@@ -4700,7 +4700,7 @@ Enum class for custom configuration status.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CustomConfigurationStatus | string | Enum class for custom configuration status. |  |
+| CustomConfigurationStatus | string, <br>**Available values:** "active", "no-configure" | Enum class for custom configuration status. |  |
 
 #### DatasetBoundTagListResponse
 
@@ -5311,7 +5311,7 @@ stays open because ``HTTPException.data`` may carry extra keys.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ExecutionContentType | string |  |  |
+| ExecutionContentType | string, <br>**Available values:** "human_input" |  |  |
 
 #### ExternalHitTestingRecordResponse
 
@@ -5335,7 +5335,7 @@ Enum class for fetch from.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FetchFrom | string | Enum class for fetch from. |  |
+| FetchFrom | string, <br>**Available values:** "customizable-model", "predefined-model" | Enum class for fetch from. |  |
 
 #### FileAccessDeniedError
 
@@ -5420,13 +5420,13 @@ File size exceeded. {message}
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FileTransferMethod | string |  |  |
+| FileTransferMethod | string, <br>**Available values:** "datasource_file", "local_file", "remote_url", "tool_file" |  |  |
 
 #### FileType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FileType | string |  |  |
+| FileType | string, <br>**Available values:** "audio", "custom", "document", "image", "video" |  |  |
 
 #### FilenameNotExistsError
 
@@ -5715,7 +5715,7 @@ This form has already been submitted by another user, form_id={form_id}
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| IndexTechniqueType | string |  |  |
+| IndexTechniqueType | string, <br>**Available values:** "economy", "high_quality" |  |  |
 
 #### InvalidActionError
 
@@ -5770,6 +5770,7 @@ The metadata content is incorrect. Please check and verify.
 | ---- | ---- | ----------- | -------- |
 | activeDocumentIds | [ string ] |  | No |
 | activeEntityIds | [ string ] |  | No |
+| filters | [KnowledgeFSRetrievalMetadataFilters](#knowledgefsretrievalmetadatafilters) |  | No |
 | knowledgeSpaceId | string |  | Yes |
 | mode | string, <br>**Available values:** "auto", "deep", "fast", "research" |  | No |
 | query | string |  | No |
@@ -6412,10 +6413,13 @@ The metadata content is incorrect. Please check and verify.
 
 #### KnowledgeFSQueryCreatePayload
 
+Public interactive query. Filters narrow one request and confer no permission.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | activeDocumentIds | [ string ] |  | No |
 | activeEntityIds | [ string ] |  | No |
+| filters | [KnowledgeFSRetrievalMetadataFilters](#knowledgefsretrievalmetadatafilters) |  | No |
 | mode | string, <br>**Available values:** "auto", "deep", "fast", "research" |  | No |
 | query | string |  | No |
 | queryImages | [ [KnowledgeFSQueryImageReference](#knowledgefsqueryimagereference) ] |  | No |
@@ -6585,6 +6589,39 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | ---- | ---- | ----------- | -------- |
 | document_id | string |  | Yes |
 | revision | integer |  | Yes |
+
+#### KnowledgeFSRetrievalCustomMetadataCondition
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| comparisonOperator | string, <br>**Available values:** "<", "=", ">", "after", "before", "contains", "empty", "end with", "in", "is", "is not", "not contains", "not empty", "not in", "start with", "≠", "≤", "≥" | *Enum:* `"<"`, `"="`, `">"`, `"after"`, `"before"`, `"contains"`, `"empty"`, `"end with"`, `"in"`, `"is"`, `"is not"`, `"not contains"`, `"not empty"`, `"not in"`, `"start with"`, `"≠"`, `"≤"`, `"≥"` | Yes |
+| fieldType | string, <br>**Available values:** "number", "string", "time" | *Enum:* `"number"`, `"string"`, `"time"` | Yes |
+| name | string |  | Yes |
+| value | string<br>integer<br>number |  | No |
+
+#### KnowledgeFSRetrievalCustomMetadataFilter
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| conditions | [ [KnowledgeFSRetrievalCustomMetadataCondition](#knowledgefsretrievalcustommetadatacondition) ] |  | No |
+| logicalOperator | string, <br>**Available values:** "and", "or", <br>**Default:** and | *Enum:* `"and"`, `"or"` | No |
+
+#### KnowledgeFSRetrievalMetadataFilters
+
+Accept workflow field names and public aliases, emitting only supplied filters on admission.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| createdAfter | string |  | No |
+| createdBefore | string |  | No |
+| customMetadata | [KnowledgeFSRetrievalCustomMetadataFilter](#knowledgefsretrievalcustommetadatafilter) |  | No |
+| documentTypes | [ string ] |  | No |
+| entities | [ string ] |  | No |
+| freshnessStatuses | [ string ] |  | No |
+| languages | [ string ] |  | No |
+| nodeKinds | [ string, <br>**Available values:** "chunk", "image", "section", "summary", "table" ] |  | No |
+| sourceIds | [ string ] |  | No |
+| tags | [ string ] |  | No |
 
 #### KnowledgeFSRetrievalSettingsResponse
 
@@ -7162,7 +7199,7 @@ Dify owns datasource secrets; clients supply an opaque binding in configuration.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSTraceSource | string |  |  |
+| KnowledgeFSTraceSource | string, <br>**Available values:** "agent", "mcp", "retrieval_test", "service_api", "workflow" |  |  |
 
 #### KnowledgeFSTraceStageResponse
 
@@ -7417,7 +7454,7 @@ Enum class for llm feature.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelFeature | string | Enum class for llm feature. |  |
+| ModelFeature | string, <br>**Available values:** "agent-thought", "audio", "document", "multi-tool-call", "polling", "stream-tool-call", "structured-output", "tool-call", "video", "vision" | Enum class for llm feature. |  |
 
 #### ModelPropertyKey
 
@@ -7425,7 +7462,7 @@ Enum class for model property key.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelPropertyKey | string | Enum class for model property key. |  |
+| ModelPropertyKey | string, <br>**Available values:** "audio_type", "context_size", "default_voice", "file_upload_limit", "max_characters_per_chunk", "max_chunks", "max_workers", "mode", "supported_file_extensions", "voices", "word_limit" | Enum class for model property key. |  |
 
 #### ModelRuntimeI18nObject
 
@@ -7442,7 +7479,7 @@ Enum class for model status.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelStatus | string | Enum class for model status. |  |
+| ModelStatus | string, <br>**Available values:** "active", "credential-removed", "disabled", "no-configure", "no-permission", "quota-exceeded" | Enum class for model status. |  |
 
 #### ModelType
 
@@ -7450,7 +7487,7 @@ Enum class for model type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelType | string | Enum class for model type. |  |
+| ModelType | string, <br>**Available values:** "llm", "moderation", "rerank", "speech2text", "text-embedding", "tts" | Enum class for model type. |  |
 
 #### NoAudioUploadedError
 
@@ -7524,7 +7561,7 @@ Shared permission levels for resources (datasets, credentials, etc.)
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PermissionEnum | string | Shared permission levels for resources (datasets, credentials, etc.) |  |
+| PermissionEnum | string, <br>**Available values:** "all_team_members", "only_me", "partial_members" | Shared permission levels for resources (datasets, credentials, etc.) |  |
 
 #### PipelineDataset
 
@@ -7598,7 +7635,7 @@ JSON result for published runs and draft runs using `response_mode: blocking`.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PreProcessingRuleKey | string |  |  |
+| PreProcessingRuleKey | string, <br>**Available values:** "remove_extra_spaces", "remove_stopwords", "remove_urls_emails" |  |  |
 
 #### ProcessRule
 
@@ -7613,7 +7650,7 @@ Dataset process-rule mode.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ProcessRuleMode | string | Dataset process-rule mode. |  |
+| ProcessRuleMode | string, <br>**Available values:** "automatic", "custom", "hierarchical" | Dataset process-rule mode. |  |
 
 #### ProviderModelWithStatusEntity
 
@@ -7709,7 +7746,7 @@ Rate Limit Error
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| RetrievalMethod | string |  |  |
+| RetrievalMethod | string, <br>**Available values:** "full_text_search", "hybrid_search", "keyword_search", "semantic_search" |  |  |
 
 #### RetrievalModel
 
@@ -8129,7 +8166,7 @@ in form definition, or a variable while the workflow is running.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ValueSourceType | string | ValueSourceType records whether the value comes from a static setting in form definition, or a variable while the workflow is running. |  |
+| ValueSourceType | string, <br>**Available values:** "constant", "variable" | ValueSourceType records whether the value comes from a static setting in form definition, or a variable while the workflow is running. |  |
 
 #### WeightKeywordSetting
 

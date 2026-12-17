@@ -53,7 +53,7 @@ export function ContextMenuHeroDemo() {
                   <p className="truncate system-sm-medium text-text-primary">{document.name}</p>
                   <div className="flex items-center gap-2 system-xs-regular text-text-tertiary">
                     <span className="inline-flex shrink-0 items-center gap-1.5">
-                      <StatusDot status={document.status} size="small" />
+                      <StatusDot status={document.status} size="sm" />
                       {document.statusLabel}
                     </span>
                     <span aria-hidden="true">·</span>

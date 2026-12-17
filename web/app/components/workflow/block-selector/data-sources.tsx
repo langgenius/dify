@@ -45,11 +45,11 @@ function DataSources({
   const pluginRef = useRef<ListRef>(null)
   const wrapElemRef = useRef<HTMLDivElement>(null)
 
-  const isMatchingKeywords = (text: string, keywords: string) => {
-    return text.toLowerCase().includes(keywords.toLowerCase())
-  }
-
   const filteredDatasources = useMemo(() => {
+    const isMatchingKeywords = (text: string, keywords: string) => {
+      return text.toLowerCase().includes(keywords.toLowerCase())
+    }
+
     return dataSources.filter((provider) => {
       const datasources = provider.declaration.datasources ?? []
       if (!searchText) return datasources.length > 0

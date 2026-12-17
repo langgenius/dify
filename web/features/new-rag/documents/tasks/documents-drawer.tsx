@@ -149,7 +149,7 @@ function DocumentsTaskQueryRecovery() {
             aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.tasksErrorDescription)}`}
             className="mt-3"
             loading={recovery.taskFetching}
-            size="small"
+            size="sm"
             onBlur={(event) => {
               if (event.relatedTarget) retryFocusRequestedRef.current = false
             }}
@@ -173,7 +173,7 @@ function DocumentsTaskQueryRecovery() {
             aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.documentsErrorDescription)}`}
             className="mt-3"
             loading={recovery.documentFetching}
-            size="small"
+            size="sm"
             onBlur={(event) => {
               if (event.relatedTarget) retryFocusRequestedRef.current = false
             }}
@@ -468,7 +468,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
                   ? `${retryLabel} · ${actionTarget}`
                   : undefined
             }
-            size="small"
+            size="sm"
             loading={pending}
             onClick={() => void performAction(action)}
           >
@@ -478,7 +478,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
         {!action && showRecovery && recoveryPath && recoveryLabel && (
           <Link
             aria-label={`${recoveryLabel} · ${actionTarget}`}
-            className={buttonVariants({ size: 'small' })}
+            className={buttonVariants({ size: 'sm' })}
             href={recoveryPath}
           >
             {recoveryLabel}

@@ -33,7 +33,7 @@ export function ExternalAgentUsedInApps({ agentId }: { agentId: string }) {
           <AlertActions>
             <Button
               variant="secondary"
-              size="small"
+              size="sm"
               loading={references.isFetching}
               onClick={() => void references.refetch()}
             >

@@ -37,7 +37,7 @@ const ConditionAdd = ({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <Button size="small" className={className} disabled={disabled}>
+          <Button size="sm" className={className} disabled={disabled}>
             <span aria-hidden="true" className="i-ri-add-line size-3.5" />
             {t(($) => $['nodes.ifElse.addCondition'], { ns: 'workflowLogic' })}
           </Button>

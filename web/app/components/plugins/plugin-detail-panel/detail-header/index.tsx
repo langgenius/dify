@@ -42,6 +42,7 @@ import Icon from '../../card/base/card-icon'
 import Description from '../../card/base/description'
 import OrgInfo from '../../card/base/org-info'
 import Title from '../../card/base/title'
+import { PluginUpgradeBadge } from '../../plugin-page/plugin-upgrade-badge'
 import useReferenceSetting from '../../plugin-page/use-reference-setting'
 import {
   convertUTCDaySecondsToLocalSeconds,
@@ -110,14 +111,21 @@ const DetailHeader = ({
     isFromMarketplace,
   } = useDetailHeaderState(detail)
 
-  const { handleUpdate, handleUpdatedFromMarketplace, handleDelete, deleting, githubDialog } =
-    usePluginOperations({
-      detail,
-      modalStates,
-      canDeletePlugin,
-      canUpdatePlugin,
-      onUpdate,
-    })
+  const {
+    handleUpdate,
+    handleUpdatedFromMarketplace,
+    handleDelete,
+    deleting,
+    githubDialog,
+    showCheckVersion,
+    requiresUpgrade,
+  } = usePluginOperations({
+    detail,
+    modalStates,
+    canDeletePlugin,
+    canUpdatePlugin,
+    onUpdate,
+  })
 
   const canChangeVersion = canUpdatePlugin && isFromMarketplace && !!marketplace && !isReadmeView
   const versionsQuery = useMarketplacePluginVersions(
@@ -192,7 +200,9 @@ const DetailHeader = ({
         isReadmeView && 'border-b-0 bg-transparent p-0',
       )}
     >
-      <GitHubInstallDialog handle={githubDialog} onUpdated={handleUpdatedFromMarketplace} />
+      {githubDialog && (
+        <GitHubInstallDialog handle={githubDialog} onUpdated={handleUpdatedFromMarketplace} />
+      )}
       <div className="flex">
         {/* Plugin Icon */}
         <Icon
@@ -223,7 +233,7 @@ const DetailHeader = ({
                   render={
                     <Button
                       variant="ghost"
-                      size="small"
+                      size="sm"
                       disabled={!canChangeVersion}
                       loading={loadingVersions}
                       className="relative mx-1 h-5 overflow-visible rounded-[5px] border border-divider-deep px-1.25 system-xs-medium text-text-tertiary"
@@ -231,7 +241,7 @@ const DetailHeader = ({
                       {hasNewVersion && (
                         <StatusDot
                           status="error"
-                          size="small"
+                          size="sm"
                           className="absolute -inset-e-0.5 -top-0.5"
                         />
                       )}
@@ -303,22 +313,25 @@ const DetailHeader = ({
             )}
 
             {/* Update Button */}
-            {canUpdatePlugin && (hasNewVersion || isFromGitHub) && (
+            {((canUpdatePlugin && hasNewVersion) || showCheckVersion) && (
               <Tooltip>
                 <TooltipTrigger
                   render={
                     <Button
                       variant="secondary-accent"
-                      size="small"
+                      size="sm"
                       className="h-5!"
                       onClick={handleTriggerLatestUpdate}
                     >
                       {t(($) => $['detailPanel.operation.update'], { ns: 'plugin' })}
+                      {requiresUpgrade && <PluginUpgradeBadge />}
                     </Button>
                   }
                 />
                 <TooltipContent>
-                  {t(($) => $['detailPanel.operation.updateTooltip'], { ns: 'plugin' })}
+                  {requiresUpgrade
+                    ? t(($) => $['compliance.sandboxUpgradeTooltip'], { ns: 'common' })
+                    : t(($) => $['detailPanel.operation.updateTooltip'], { ns: 'plugin' })}
                 </TooltipContent>
               </Tooltip>
             )}
@@ -348,7 +361,8 @@ const DetailHeader = ({
               onViewReadme={canViewReadme ? handleViewReadme : undefined}
               marketplacePlugin={{ org: author, name }}
               repo={meta?.repo}
-              showCheckVersion={canUpdatePlugin}
+              showCheckVersion={showCheckVersion}
+              requiresUpgrade={requiresUpgrade}
               showRemove={canDeletePlugin}
             />
             <IconButton

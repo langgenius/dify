@@ -41,9 +41,14 @@ from extensions.application_services.agent import (
     build_agent_tool_inner_service,
     build_agent_version_service,
     build_workflow_composer,
+    build_workspace_skill_reader,
 )
 from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
 from extensions.application_services.app import AppServices, build_app_api_key_service, build_app_services
+from extensions.application_services.authorization_server import (
+    AuthorizationServerServices,
+    build_authorization_server_services,
+)
 from extensions.application_services.consumer import build_consumer_service
 from extensions.application_services.data_sources import (
     DataSourceServices,
@@ -65,6 +70,11 @@ from extensions.application_services.knowledge import (
     KnowledgeServices,
     build_dataset_api_key_service,
     build_knowledge_services,
+)
+from extensions.application_services.knowledge_agent import (
+    KnowledgeAgentServices,
+    build_knowledge_agent_policy,
+    build_knowledge_agent_services,
 )
 from extensions.application_services.knowledge_fs import KnowledgeFSServices, build_knowledge_fs_services
 from extensions.application_services.moderation import build_moderation_service
@@ -119,7 +129,7 @@ from repositories.installation_state_repository import InstallationStateReposito
 from repositories.log_export_email_repository import LogExportEmailRepository
 from repositories.message_repository import MessageRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
-from repositories.oauth_device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
+from repositories.oauth.device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
 from repositories.oauth_server_repository import RedisOAuthServerTokenRepository, SQLAlchemyOAuthServerRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from repositories.run_job_result_repository import SQLAlchemyRunResultReader
@@ -478,6 +488,8 @@ class ApplicationServices:
     data_sources: DataSourceServices
     knowledge: KnowledgeServices
     knowledge_fs: KnowledgeFSServices
+    knowledge_agent: KnowledgeAgentServices
+    authorization_server: AuthorizationServerServices
     app_scoped_end_users: AppScopedEndUserServices
     webapp_access: WebAppAccessQueryService
     web_authentication: WebAuthenticationService
@@ -565,7 +577,6 @@ def _build_oauth_device_service(
             tokens=token_repository,
             ttl_policy=EnvironmentOAuthDeviceTokenTTLPolicy(),
         ),
-        sessions=token_repository,
         sso=EnterpriseOAuthDeviceSSOGateway(
             redis=redis,
             enterprise_service=EnterpriseService(),
@@ -698,7 +709,10 @@ def build_application_services(
         trial_enabled=trial_app_enabled,
     )
     agent_roster_repository = SQLAlchemyAgentRosterRepository(session_factory=database_client)
-    agent_package_exporter = RosterAgentPackageExporter(storage_backend=storage, store=agent_roster_repository)
+    workspace_skills = build_workspace_skill_reader(database_client=database_client)
+    agent_package_exporter = RosterAgentPackageExporter(
+        storage_backend=storage, store=agent_roster_repository, workspace_skills=workspace_skills
+    )
     recommended_app_packages = RecommendedAppPackageService(sources=database_catalog, exporter=agent_package_exporter)
     dataset_dependencies = build_dataset_dependencies(
         database_client=database_client,
@@ -735,6 +749,7 @@ def build_application_services(
         oauth=oauth_server,
         recommended_packages=recommended_app_packages,
         agent_packages=agent_package_exporter,
+        workspace_skills=workspace_skills,
         agent_repository=agent_app_repository,
         repository=console_apps,
         rbac_members=rbac.members,
@@ -743,6 +758,14 @@ def build_application_services(
     tag_repository = TagRepository(session_factory=database_client)
     tags = TagApplicationService(tags=tag_repository)
     file_service = build_file_service(session_factory=database_client)
+    knowledge_fs = build_knowledge_fs_services(database_client=database_client, files=file_service)
+    knowledge_agent_policy = build_knowledge_agent_policy(database_client=database_client)
+    authorization_server = build_authorization_server_services(
+        database_client=database_client,
+        redis=redis,
+        knowledge_policy=knowledge_agent_policy,
+        workspaces=workspace_repository,
+    )
     agent_resource_store = AgentResourceCollectionRepository(session_factory=database_client)
     workflow_agent_retirement = build_workflow_agent_retirement_service(store=agent_resource_store)
     knowledge = build_knowledge_services(
@@ -1051,6 +1074,7 @@ def build_application_services(
             apps=agent_app_repository,
             app_generation=app_generation,
             config_files=file_grant_repository,
+            workspace_skills=workspace_skills,
         ),
         agent_resource_collection=build_agent_resource_collection_service(store=agent_resource_store),
         workflow_agent_retirement=workflow_agent_retirement,
@@ -1121,7 +1145,18 @@ def build_application_services(
         ),
         data_sources=data_sources,
         knowledge=knowledge,
-        knowledge_fs=build_knowledge_fs_services(database_client=database_client, files=file_service),
+        knowledge_fs=knowledge_fs,
+        knowledge_agent=build_knowledge_agent_services(
+            database_client=database_client,
+            policy=knowledge_agent_policy,
+            accounts=accounts,
+            roles=workspace_repository,
+            authorization_server=authorization_server,
+            document_detail=knowledge_fs.document_detail,
+            documents=knowledge_fs.documents,
+            tidy=knowledge_fs.tidy,
+        ),
+        authorization_server=authorization_server,
         app_scoped_end_users=app_scoped_end_users,
         webapp_access=webapp_access,
         web_authentication=WebAuthenticationService(

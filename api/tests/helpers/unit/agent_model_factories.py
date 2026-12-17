@@ -71,7 +71,7 @@ def make_test_agent_snapshot(
 
 
 def add_bound_workspace_skill(
-    session: Session, *, agent: Agent, snapshot_id: str | None, name: str, size: int = 123
+    session: Session, *, agent: Agent, snapshot_id: str | None, name: str, size: int = 123, priority: int = 0
 ) -> ToolFile:
     """Stage a published Skill and its binding, using None for the Agent draft. Return its file for storage tests."""
     file = ToolFile(
@@ -101,10 +101,14 @@ def add_bound_workspace_skill(
         hash_code=f"hash-{name}",
     )
     binding = (
-        AgentSkillBinding(tenant_id=agent.tenant_id, agent_id=agent.id, skill_id=skill.id, priority=0)
+        AgentSkillBinding(tenant_id=agent.tenant_id, agent_id=agent.id, skill_id=skill.id, priority=priority)
         if snapshot_id is None
         else AgentSkillBindingSnapshot(
-            tenant_id=agent.tenant_id, agent_id=agent.id, skill_id=skill.id, priority=0, config_snapshot_id=snapshot_id
+            tenant_id=agent.tenant_id,
+            agent_id=agent.id,
+            skill_id=skill.id,
+            priority=priority,
+            config_snapshot_id=snapshot_id,
         )
     )
     session.add_all([skill, version, file, binding])

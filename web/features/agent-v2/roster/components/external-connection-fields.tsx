@@ -53,7 +53,7 @@ export function ExternalConnectionFields({
   onChange,
 }: ExternalConnectionFieldsProps) {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const docLink = useDocLink({ product: 'self-host' })
+  const docLink = useDocLink()
   const endpointLabelId = useId()
   const inputRef = useMergedRefs(endpointRef, focusEndpoint)
   const options = [

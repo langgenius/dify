@@ -98,6 +98,8 @@ now refuses so it can never be saved.
 
 **Evidence.**
 
+- SNP-1464 — Tool authorization offered App user in knowledge pipelines and snippets. The editor
+  falls back to Workspace when the saved mode is unavailable and preserves the draft until selection.
 - `aeb882288dd` — "a selected copy that left its group falls back to the newest"; "Editing a
   connection drops knowledge bases that are blocked or gone".
 - `a4047a3880a` feat: connect external A2A agents (#47361) — opening the connection editor
@@ -109,6 +111,9 @@ now refuses so it can never be saved.
   query cache (#47125); `6f59eedac4f` refactor(web): derive the GitHub bundle item payload from
   its query (#47135).
 - `5613273ee01` fix(web): eliminate all eslint-react/set-state-in-effect suppressions (#47675).
+- `1b8e80a722d` fix: Ensure chat history refreshes when switching back to conversations (#30389)
+  — the query refreshed, but the chat had already initialized from cached history and sent
+  follow-ups against the previous answer (#34801).
 
 **Test case.** Lint `eslint-react/set-state-in-effect` (`error` in `packages/tooling/lint.config.ts`);
 `web/features/new-rag/tidy/__tests__/review-cards.spec.tsx` › "falls back to the newest copy when
@@ -278,6 +283,8 @@ never be found again.
 - `01567efb734` fix(tidy): keep the overlap card when a pair also has conflicts — folding one item
   into another "made it vanish from the list while the kind filter still counted it".
 - `aa15427c703` — the members page keeps the workspace total while paging.
+- `96f7e3fee55` feat(web): add End User Auth flows — the test connection picker counted missing
+  connections, but the workflow checklist omitted the nodes where members could configure them.
 
 **Test case.** `web/features/new-rag/tidy/__tests__/kinds.spec.ts` › "offers every status the API
 can filter by, outdated decisions included";
@@ -298,6 +305,11 @@ first; two overlapping saves leave whichever answered last.
 **Evidence.**
 
 - `fbf95d3a044` fix(web): close golden question edits after the save succeeds (#46934).
+- `53a22aa41be` feat: collaboration (#30781) sent the complete edit history on every change.
+  Continuous prompt edits could delay autosave indefinitely and leave the editor accepting
+  input while a reconnect restored an older draft (#45992).
+- Review of #48581 found that a rejected incremental edit blocked later edits on other clients.
+  A pending prompt could also miss the page-close save or restore a message that a peer deleted.
 - `c63c55737d5` fix(web): prevent conflicting endpoint sessions during saves (#47393);
   `63069f5f47e` fix(web): protect model configuration while saving (#46867);
   `b9081dc682e` fix(web): allow saving model configuration during background refresh (#46873).

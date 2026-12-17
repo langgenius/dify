@@ -109,6 +109,6 @@ class WebAccountCheckEmailUniqueApi(Resource):
     @error_responses(AccountInFreezeError, EmailAlreadyInUseError, EmailDomainSuspendedError)
     def post(self):
         """Check email availability for an admitted Account; do not mutate accounts or tokens."""
-        web_account_context()
+        context = web_account_context()
         payload = CheckEmailUniquePayload.model_validate(web_ns.payload or {})
-        return _private_response(check_change_email_available(payload))
+        return _private_response(check_change_email_available(context, payload))

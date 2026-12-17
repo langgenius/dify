@@ -219,7 +219,7 @@ function EditAgentInfo({
                   )}
             </AlertTitle>
             {getHttpErrorStatus(error) === 409 && (
-              <Button variant="secondary" size="small" onClick={onReload}>
+              <Button variant="secondary" size="sm" onClick={onReload}>
                 {t(($) => $['external.api.loadLatest'])}
               </Button>
             )}
@@ -274,7 +274,7 @@ function EditAgentInfoLoader({
             <AlertActions>
               <Button
                 variant="secondary"
-                size="small"
+                size="sm"
                 loading={detail.isFetching}
                 onClick={() => void detail.refetch()}
               >
@@ -432,7 +432,7 @@ function ExternalAgentConfirmationSession({
                 <AlertActions>
                   <Button
                     variant="secondary"
-                    size="small"
+                    size="sm"
                     loading={references.isFetching}
                     onClick={() => void references.refetch()}
                   >
@@ -481,12 +481,12 @@ function ExternalAgentConfirmationSession({
         )}
       </AlertDialogBody>
       <AlertDialogFooter spacing={deleting ? 'compact' : 'default'}>
-        <AlertDialogCancelButton disabled={pending} variant="secondary" size="large">
+        <AlertDialogCancelButton disabled={pending} variant="secondary" size="lg">
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </AlertDialogCancelButton>
         <Button
           variant="primary"
-          size="large"
+          size="lg"
           tone={deleting ? 'destructive' : undefined}
           loading={pending}
           disabled={deleting && (!references.data || references.isFetching || references.isError)}
@@ -503,7 +503,7 @@ function ExternalAgentConfirmationSession({
           <span>{t(($) => $['external.deleteDialog.pauseInstead'])}</span>
           <Button
             variant="ghost"
-            size="small"
+            size="sm"
             disabled={pending}
             className="h-auto p-0 system-xs-regular text-text-accent"
             onClick={() => onPauseInstead()}

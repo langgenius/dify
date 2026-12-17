@@ -117,7 +117,7 @@ export function KnowledgeSettingsForm() {
               {t(($) => $['settings.serverConflict'], { ns: 'knowledgeSettings' })}
             </AlertTitle>
             <AlertActions>
-              <Button type="button" size="small" onClick={() => void cancel()}>
+              <Button type="button" size="sm" onClick={() => void cancel()}>
                 {t(($) => $['settings.reloadLatest'], { ns: 'knowledgeSettings' })}
               </Button>
             </AlertActions>

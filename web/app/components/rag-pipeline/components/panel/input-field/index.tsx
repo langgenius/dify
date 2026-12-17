@@ -194,7 +194,7 @@ const InputFieldPanel = () => {
             render={
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 className={cn(
                   'shrink-0',
                   isPreviewing && 'bg-state-accent-active text-text-accent',

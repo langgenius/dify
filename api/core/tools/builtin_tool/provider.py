@@ -1,4 +1,5 @@
 from abc import abstractmethod
+from collections.abc import Sequence
 from os import listdir, path
 from typing import Any, override
 
@@ -24,8 +25,15 @@ from core.tools.utils.yaml_utils import load_yaml_file_cached
 class BuiltinToolProviderController(ToolProviderController[ToolProviderEntity, BuiltinTool | None]):
     tools: list[BuiltinTool]
 
-    def __init__(self, **data: Any):
-        self.tools = []
+    def __init__(
+        self,
+        entity: ToolProviderEntity | None = None,
+        tools: Sequence[BuiltinTool] | None = None,
+    ) -> None:
+        self.tools = list(tools) if tools is not None else []
+        if entity is not None:
+            super().__init__(entity=entity)
+            return
 
         # load provider yaml
         provider = self.__class__.__module__.split(".")[-1]
@@ -60,7 +68,8 @@ class BuiltinToolProviderController(ToolProviderController[ToolProviderEntity, B
             ),
         )
 
-        self._load_tools()
+        if tools is None:
+            self._load_tools()
 
     @property
     def provider_directory(self) -> str:

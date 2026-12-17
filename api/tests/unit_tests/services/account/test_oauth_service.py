@@ -118,8 +118,8 @@ class FakeAccounts:
     ) -> NoReturn:
         raise AssertionError((account_id, initialization, invitation_code, workspace_id))
 
-    def email_exists(self, email: str) -> bool:
-        raise AssertionError(email)
+    def email_in_use(self, email: str, *, account_id: str) -> bool:
+        raise AssertionError((email, account_id))
 
     def has_active_email(self, email: str) -> bool:
         raise AssertionError(email)

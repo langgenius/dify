@@ -97,7 +97,7 @@ export function AgentModelField({ currentModel, onSelect }: AgentModelFieldProps
         <div role="alert" className="flex items-center gap-2 text-text-warning">
           <span>{t(($) => $['api.actionFailed'], { ns: 'common' })}</span>
           <Button
-            size="small"
+            size="sm"
             onClick={() => {
               if (modelListUnavailable) void modelListQuery.refetch()
               if (providerUnavailable) void providerQuery.refetch()

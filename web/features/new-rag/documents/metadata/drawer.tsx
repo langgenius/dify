@@ -387,7 +387,7 @@ export function DocumentMetadataDrawer() {
                     <Button
                       className="shrink-0"
                       onClick={() => void metadataFieldsQuery.refetch()}
-                      size="small"
+                      size="sm"
                       variant="ghost"
                     >
                       {t(($) => $['operation.retry'], { ns: 'common' })}

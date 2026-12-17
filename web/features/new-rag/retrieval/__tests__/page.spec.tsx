@@ -156,6 +156,21 @@ vi.mock('@/service/console', async (importOriginal) => {
     [`${space}.documentReferences.resolve.get`]: apiMock.resolveDocumentReference,
     [`${space}.goldenQuestions.post`]: (input: never) => apiMock.createGolden(input),
     [`${space}.quality.badCases.post`]: apiMock.createBadCase,
+    [`${space}.metadata.get`]: () =>
+      page(
+        [
+          {
+            count: 1,
+            id: 'priority-id',
+            name: 'priority',
+            type: 'number',
+            row_version: 1,
+            created_at: '2026-07-01T00:00:00Z',
+            updated_at: '2026-07-01T00:00:00Z',
+          },
+        ],
+        false,
+      ),
     [`${space}.queries.admission.post`]: apiMock.queryAdmission,
     [`${space}.researchTasks.byTaskId.delete`]: apiMock.cancelResearch,
     [`${space}.researchTasks.plan.post`]: apiMock.planResearch,
@@ -382,6 +397,65 @@ describe('RetrievalTestPage', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  // spec: knowledge-retrieval/apply-and-clear-a-metadata-condition
+  it('applies a numeric metadata filter to Deep and enables Research after clearing it', async () => {
+    const user = userEvent.setup()
+    await renderPage()
+    const filter = () => screen.getByRole('button', { name: /metadata.title/ })
+    const run = () => screen.getByRole('button', { name: 'knowledgeRetrieval.retrievalTest.run' })
+    const research = () =>
+      screen.getByRole('radio', { name: 'knowledgeSpace.settings.retrievalMode.research' })
+    await user.type(
+      screen.getByLabelText('knowledgeRetrieval.retrievalTest.queryPlaceholder'),
+      'policy',
+    )
+    await user.click(filter())
+    await user.click(await screen.findByRole('button', { name: /metadata.panel.add/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /priority/ }))
+    const confirm = screen.getByRole('button', { name: 'common.operation.confirm' })
+    await user.click(confirm)
+    expect(screen.getByRole('alert')).toHaveTextContent('common.errorMsg.fieldRequired')
+    await user.type(screen.getByRole('spinbutton', { name: 'priority' }), '0')
+    await user.click(confirm)
+    await user.click(
+      screen.getByRole('radio', { name: 'knowledgeSpace.settings.retrievalMode.deep' }),
+    )
+    expect(research()).toBeDisabled()
+    await user.click(filter())
+    await user.type(screen.getByRole('spinbutton', { name: 'priority' }), '9')
+    await user.keyboard('{Escape}')
+    await user.click(run())
+    await waitFor(() =>
+      expect(apiMock.queryAdmission).toHaveBeenCalledWith({
+        body: {
+          query: 'policy',
+          mode: 'deep',
+          filters: {
+            customMetadata: {
+              logicalOperator: 'and',
+              conditions: [
+                { name: 'priority', fieldType: 'number', comparisonOperator: '=', value: 0 },
+              ],
+            },
+          },
+        },
+        params: { control_space_id: 'space-1' },
+      }),
+    )
+    await user.click(filter())
+    await user.click(await screen.findByRole('button', { name: 'common.operation.clear' }))
+    expect(research()).toBeEnabled()
+    await user.click(run())
+    await waitFor(() =>
+      expect(apiMock.queryAdmission).toHaveBeenLastCalledWith({
+        body: { query: 'policy', mode: 'deep' },
+        params: { control_space_id: 'space-1' },
+      }),
+    )
+    await user.click(research())
+    expect(screen.queryByRole('button', { name: /metadata.title/ })).not.toBeInTheDocument()
   })
 
   // spec: knowledge-retrieval/start-a-research-task
