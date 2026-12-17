@@ -165,6 +165,7 @@ class AppRunListApi(Resource):
 class AppRunDescribeApi(Resource):
     @endpoint(
         op="describe.run",
+        grant_scope=Scope.OPENAPI_WRITE,
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="One run: inputs, outputs, error, tokens and timing",
@@ -181,6 +182,7 @@ class AppRunDescribeApi(Resource):
 class AppRunNodeListApi(Resource):
     @endpoint(
         op="get.run.node",
+        grant_scope=Scope.OPENAPI_WRITE,
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Each node step of a run, to find the one that failed",

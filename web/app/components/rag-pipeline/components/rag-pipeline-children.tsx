@@ -6,7 +6,7 @@ import { useDSL } from '@/app/components/workflow/hooks/use-DSL'
 import { usePanelInteractions } from '@/app/components/workflow/hooks/use-panel-interactions'
 import PluginDependency from '@/app/components/workflow/plugin-dependency'
 import { useStore } from '@/app/components/workflow/store/workflow'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { useRagPipelineSearch } from '../hooks/use-rag-pipeline-search'
 import PipelineExportConfirmModal from './export-confirm-modal'
 import PublishToast from './publish-toast'
@@ -14,7 +14,6 @@ import RagPipelineHeader from './rag-pipeline-header'
 import UpdateDSLModal from './update-dsl-modal'
 
 const RagPipelineChildren = () => {
-  const { eventEmitter } = useEventEmitterContextContext()
   const [secretEnvList, setSecretEnvList] = useState<ExportSecretEnvironmentVariable[]>([])
   const showImportDSLModal = useStore((s) => s.showImportDSLModal)
   const setShowImportDSLModal = useStore((s) => s.setShowImportDSLModal)
@@ -25,7 +24,7 @@ const RagPipelineChildren = () => {
   // Initialize RAG pipeline search functionality
   useRagPipelineSearch()
 
-  eventEmitter?.useSubscription((event) => {
+  useEventEmitterSubscription((event) => {
     if (isExportSecretEnvironmentEvent(event)) setSecretEnvList(event.payload.data)
   })
 

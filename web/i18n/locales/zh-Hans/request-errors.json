@@ -197,7 +197,7 @@
   "planLimit.knowledgeRateLimit": "已达到套餐的知识库请求速率上限。请稍后重试或升级套餐。",
   "planLimit.members": "已达到套餐的成员数量上限。升级套餐以添加更多成员。",
   "planLimit.paidPlan": "此功能需要付费套餐。升级套餐后即可使用。",
-  "planLimit.vectorSpace": "套餐的知识库存储空间已满。升级套餐或释放空间。",
+  "planLimit.vectorSpace": "当前套餐的知识库向量存储空间已满。请升级套餐或释放空间。",
   "planLimit.workspaceCustom": "当前套餐不包含工作空间自定义。升级套餐后即可使用。",
   "template.dataset_name_duplicate": "名为“{{name}}”的知识库已存在，请换一个名称。",
   "template.email_change_rate_limit_exceeded": "更改邮箱邮件发送次数过多，请 {{minutes}} 分钟后重试。",

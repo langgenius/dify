@@ -197,7 +197,7 @@
   "planLimit.knowledgeRateLimit": "Se alcanzó el límite de solicitudes a la base de conocimientos de tu plan. Inténtalo más tarde o mejora tu plan.",
   "planLimit.members": "Se alcanzó el límite de miembros de tu plan. Mejora tu plan para añadir más.",
   "planLimit.paidPlan": "Esta función requiere un plan de pago. Mejora tu plan para usarla.",
-  "planLimit.vectorSpace": "El espacio de almacenamiento de conocimiento de tu plan está lleno. Mejora tu plan o libera espacio.",
+  "planLimit.vectorSpace": "El almacenamiento vectorial de la base de conocimiento de tu plan está lleno. Mejora tu plan o libera espacio.",
   "planLimit.workspaceCustom": "La personalización del espacio de trabajo no está incluida en tu plan. Mejora tu plan para usarla.",
   "template.dataset_name_duplicate": "Ya existe una base de conocimientos llamada «{{name}}». Elige otro nombre.",
   "template.email_change_rate_limit_exceeded": "Se han enviado demasiados correos de cambio de correo electrónico. Inténtalo de nuevo en {{minutes}} min.",

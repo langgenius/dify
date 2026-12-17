@@ -197,7 +197,7 @@
   "planLimit.knowledgeRateLimit": "Batas laju permintaan basis pengetahuan paket Anda telah tercapai. Coba lagi nanti atau tingkatkan paket.",
   "planLimit.members": "Batas anggota paket Anda telah tercapai. Tingkatkan paket untuk menambah lebih banyak.",
   "planLimit.paidPlan": "Fitur ini memerlukan paket berbayar. Tingkatkan paket untuk menggunakannya.",
-  "planLimit.vectorSpace": "Ruang penyimpanan pengetahuan paket Anda penuh. Tingkatkan paket atau kosongkan ruang.",
+  "planLimit.vectorSpace": "Penyimpanan vektor basis pengetahuan pada paket Anda penuh. Tingkatkan paket atau kosongkan ruang.",
   "planLimit.workspaceCustom": "Kustomisasi workspace tidak termasuk dalam paket Anda. Tingkatkan paket untuk menggunakannya.",
   "template.dataset_name_duplicate": "Basis pengetahuan bernama “{{name}}” sudah ada. Pilih nama lain.",
   "template.email_change_rate_limit_exceeded": "Terlalu banyak email perubahan email yang telah dikirim. Coba lagi dalam {{minutes}} menit.",

@@ -73,7 +73,7 @@ always succeeds lets a concurrency or expiry fix "pass" with the bug still prese
 **Test case.** `scripts/check_no_new_test_doubles.py`, `scripts/check_no_new_session_mock.py`,
 `scripts/check_no_spec_mock.py` (CI "Run No New Test Doubles Guard", "Run No New Session Mock
 Guard", "Run No Spec Mock Guard");
-`api/tests/unit_tests/services/knowledge_agent/test_access_edges.py` ›
+`api/tests/unit_tests/services/authorization_server/test_edges.py` ›
 `test_the_fake_redis_keeps_nx_and_expiry_semantics`.
 
 ### DIFY-TEST-03 — New code and bug fixes arrive with behaviour-level tests, in the mirrored location
@@ -124,8 +124,8 @@ succeed.
 
 **Evidence.**
 
-- `aeb882288dd`, `56b627899eb`, `e7e8dde32fb` — each fix arrives with an interleaving test in
-  `api/tests/unit_tests/services/knowledge_agent/test_access_edges.py`.
+- `aeb882288dd`, `56b627899eb`, `e7e8dde32fb` — each fix arrives with an interleaving test, now in
+  `api/tests/unit_tests/services/authorization_server/test_edges.py`.
 - `d7e47538d87` fix: consume OAuth proxy contexts atomically (#46001) — a concurrent-consumption
   test against real Redis.
 - `c6a3bdb00d9` fix(workflow): serialize concurrent draft initialization (#47178) — competing
@@ -142,7 +142,7 @@ succeed.
 `test_oauth_context_can_only_be_consumed_once_concurrently`;
 `api/tests/e2e_tests/containers/services/test_workflow_service.py` ›
 `test_competing_first_saves_create_one_draft`;
-`api/tests/unit_tests/services/knowledge_agent/test_access_edges.py` ›
+`api/tests/unit_tests/services/authorization_server/test_edges.py` ›
 `test_a_concurrent_second_redemption_cannot_slip_between_the_code_and_its_marker`;
 `api/tests/unit_tests/repositories/knowledge/test_segment_repository.py` ›
 `test_list_segments_query_count_is_bounded_for_hierarchical_documents`;
@@ -286,13 +286,16 @@ sharing that environment; a trigger that names a branch nobody pushes to silentl
 
 **Evidence.**
 
+- `f8763c9580` ci: tag public E2B builds with the Git release and commit — the release
+  workflow checked for a tag but did not verify that its commit had reached main.
 - `.github/workflows/knowledge-fs-ci.yml` — triggers on `main` and on a deployment branch; its
   coverage step notes "Mainline syncs are already gated on main; cover deployment-branch changes
   made after the newest sync instead of the merged diff."
 - Review finding on PR #45514: a lint-only failure on a deployment branch blocked a deploy (no
   dedicated commit).
 
-**Test case.** `node --test .github/scripts/knowledge-deploy-gates.test.cjs` (job step "Test
+**Test case.** `.github/scripts/tests/test_e2b_release.py` checks main ancestry and comparison
+failures before template publishing. `node --test .github/scripts/knowledge-deploy-gates.test.cjs` (job step "Test
 deployment revision gates"). Gap: the deployment branch is spelled `deploy/konwledge` in the
 workflow triggers; a correctly spelled branch would run no gate. Proposed: a test that compares
 the branch names in `on.push.branches` with those in the `deploy-*.yml` workflows.

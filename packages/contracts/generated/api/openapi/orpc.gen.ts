@@ -44,6 +44,8 @@ import {
   zDeleteWorkspacesByWorkspaceIdPluginsByPluginIdResponse,
   zDeleteWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdPath,
   zDeleteWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdResponse,
+  zDeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdPath,
+  zDeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse,
   zDeleteWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdPath,
   zDeleteWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponse,
   zGetAccountResponse,
@@ -209,6 +211,16 @@ import {
   zGetWorkspacesByWorkspaceIdToolsPath,
   zGetWorkspacesByWorkspaceIdToolsQuery,
   zGetWorkspacesByWorkspaceIdToolsResponse,
+  zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderPath,
+  zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponse,
+  zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdPath,
+  zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse,
+  zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsPath,
+  zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsQuery,
+  zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse,
+  zGetWorkspacesByWorkspaceIdTriggerProvidersPath,
+  zGetWorkspacesByWorkspaceIdTriggerProvidersQuery,
+  zGetWorkspacesByWorkspaceIdTriggerProvidersResponse,
   zGetWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdPath,
   zGetWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponse,
   zGetWorkspacesQuery,
@@ -270,6 +282,9 @@ import {
   zPatchWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdBody,
   zPatchWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdPath,
   zPatchWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdResponse,
+  zPatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdBody,
+  zPatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdPath,
+  zPatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse,
   zPostAppsByAppIdAdvancedChatRunBody,
   zPostAppsByAppIdAdvancedChatRunPath,
   zPostAppsByAppIdAdvancedChatRunResponse,
@@ -392,6 +407,12 @@ import {
   zPostWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsBody,
   zPostWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsPath,
   zPostWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsResponse,
+  zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsBody,
+  zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsPath,
+  zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponse,
+  zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBody,
+  zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsPath,
+  zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse,
   zPostWorkspacesByWorkspaceIdWorkflowToolsBody,
   zPostWorkspacesByWorkspaceIdWorkflowToolsPath,
   zPostWorkspacesByWorkspaceIdWorkflowToolsResponse,
@@ -1902,15 +1923,19 @@ export const apps = {
  * before any login check); a body above the cap sent without a ``Content-Length`` (chunked) is
  * cut at the cap and answers 400 with a JSON-RPC parse error; 403 with a JSON-RPC error, before the body is
  * read, when an ``Origin`` header is present and is neither this server's own nor in
- * ``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). ``initialize`` and ``tools/list``
- * answer as any request on this surface does, with its error body and headers: 401 for a missing
- * or invalid bearer, 429 with Retry-After above the per-token limit, 403 for a broken licence, 503
- * when bearer login is off. ``ping``, notifications, ``dify_find`` and ``dify_skill`` have no login check.
+ * ``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). A missing or invalid bearer, on
+ * ``initialize``, ``tools/list`` or the op a ``tools/call`` runs, answers 401 with a challenge
+ * that points to this server's sign-in. A sign-in that lacks the access the op of a ``tools/call`` needs
+ * answers the op's 403 with its challenge, so the client can sign in again for that access; an op's other
+ * 403 is a tool error. Otherwise ``initialize`` and ``tools/list`` answer as any
+ * request on this surface does, with its error body and headers: 429 with Retry-After above the
+ * per-token limit, 403 for a broken licence, 503 when bearer login is off. ``ping``, notifications,
+ * ``dify_find`` and ``dify_skill`` have no login check.
  */
 export const post19 = oc
   .route({
     description:
-      "Precondition: a POST to the openapi blueprint. Postcondition: 404, as for an unknown path, before\nanything else when ``OPENAPI_MCP_ENABLED`` is false. Otherwise 200 with a JSON-RPC reply\n(result, or error for an unsupported tool name); 400 with a JSON-RPC INVALID_REQUEST error, before the\nmessage is parsed, when the ``MCP-Protocol-Version`` header names a version this server does not support\n(``initialize`` is exempt; no header means 2025-03-26; the error's ``id`` is null when the message has none);\n202 with no body for a notification or an unparsable message that has no ``id``; 400 with a JSON-RPC error\nfor any other unparsable message; 413 with a JSON-RPC error when the body is above\n``MCP_MAX_BODY_BYTES`` and sent with a ``Content-Length`` (checked before the body is read and\nbefore any login check); a body above the cap sent without a ``Content-Length`` (chunked) is\ncut at the cap and answers 400 with a JSON-RPC parse error; 403 with a JSON-RPC error, before the body is\nread, when an ``Origin`` header is present and is neither this server's own nor in\n``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). ``initialize`` and ``tools/list``\nanswer as any request on this surface does, with its error body and headers: 401 for a missing\nor invalid bearer, 429 with Retry-After above the per-token limit, 403 for a broken licence, 503\nwhen bearer login is off. ``ping``, notifications, ``dify_find`` and ``dify_skill`` have no login check.",
+      "Precondition: a POST to the openapi blueprint. Postcondition: 404, as for an unknown path, before\nanything else when ``OPENAPI_MCP_ENABLED`` is false. Otherwise 200 with a JSON-RPC reply\n(result, or error for an unsupported tool name); 400 with a JSON-RPC INVALID_REQUEST error, before the\nmessage is parsed, when the ``MCP-Protocol-Version`` header names a version this server does not support\n(``initialize`` is exempt; no header means 2025-03-26; the error's ``id`` is null when the message has none);\n202 with no body for a notification or an unparsable message that has no ``id``; 400 with a JSON-RPC error\nfor any other unparsable message; 413 with a JSON-RPC error when the body is above\n``MCP_MAX_BODY_BYTES`` and sent with a ``Content-Length`` (checked before the body is read and\nbefore any login check); a body above the cap sent without a ``Content-Length`` (chunked) is\ncut at the cap and answers 400 with a JSON-RPC parse error; 403 with a JSON-RPC error, before the body is\nread, when an ``Origin`` header is present and is neither this server's own nor in\n``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). A missing or invalid bearer, on\n``initialize``, ``tools/list`` or the op a ``tools/call`` runs, answers 401 with a challenge\nthat points to this server's sign-in. A sign-in that lacks the access the op of a ``tools/call`` needs\nanswers the op's 403 with its challenge, so the client can sign in again for that access; an op's other\n403 is a tool error. Otherwise ``initialize`` and ``tools/list`` answer as any\nrequest on this surface does, with its error body and headers: 429 with Retry-After above the\nper-token limit, 403 for a broken licence, 503 when bearer login is off. ``ping``, notifications,\n``dify_find`` and ``dify_skill`` have no login check.",
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postMcp',
@@ -3842,13 +3867,175 @@ export const tools = {
   get: get70,
 }
 
+export const post47 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptions',
+    path: '/workspaces/{workspace_id}/trigger-providers/{provider}/api-key-subscriptions',
+    successStatus: 201,
+    tags: ['openapi'],
+  })
+  .input(
+    z.object({
+      body: zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsBody,
+      params: zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsPath,
+    }),
+  )
+  .output(zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponse)
+
+export const apiKeySubscriptions = {
+  post: post47,
+}
+
+export const delete16 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId:
+      'deleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionId',
+    path: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}',
+    tags: ['openapi'],
+  })
+  .input(
+    z.object({
+      params:
+        zDeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdPath,
+    }),
+  )
+  .output(
+    zDeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse,
+  )
+
+export const get71 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId:
+      'getWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionId',
+    path: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}',
+    tags: ['openapi'],
+  })
+  .input(
+    z.object({
+      params:
+        zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdPath,
+    }),
+  )
+  .output(
+    zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse,
+  )
+
+export const patch20 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'PATCH',
+    operationId:
+      'patchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionId',
+    path: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}',
+    tags: ['openapi'],
+  })
+  .input(
+    z.object({
+      body: zPatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdBody,
+      params:
+        zPatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdPath,
+    }),
+  )
+  .output(
+    zPatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse,
+  )
+
+export const bySubscriptionId = {
+  delete: delete16,
+  get: get71,
+  patch: patch20,
+}
+
+export const get72 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptions',
+    path: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions',
+    tags: ['openapi'],
+  })
+  .input(
+    z.object({
+      params: zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsPath,
+      query: zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsQuery.optional(),
+    }),
+  )
+  .output(zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse)
+
+export const post48 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptions',
+    path: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions',
+    successStatus: 201,
+    tags: ['openapi'],
+  })
+  .input(
+    z.object({
+      body: zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBody,
+      params: zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsPath,
+    }),
+  )
+  .output(zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse)
+
+export const subscriptions = {
+  get: get72,
+  post: post48,
+  bySubscriptionId,
+}
+
+export const get73 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getWorkspacesByWorkspaceIdTriggerProvidersByProvider',
+    path: '/workspaces/{workspace_id}/trigger-providers/{provider}',
+    tags: ['openapi'],
+  })
+  .input(z.object({ params: zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderPath }))
+  .output(zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponse)
+
+export const byProvider3 = {
+  get: get73,
+  apiKeySubscriptions,
+  subscriptions,
+}
+
+export const get74 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getWorkspacesByWorkspaceIdTriggerProviders',
+    path: '/workspaces/{workspace_id}/trigger-providers',
+    tags: ['openapi'],
+  })
+  .input(
+    z.object({
+      params: zGetWorkspacesByWorkspaceIdTriggerProvidersPath,
+      query: zGetWorkspacesByWorkspaceIdTriggerProvidersQuery.optional(),
+    }),
+  )
+  .output(zGetWorkspacesByWorkspaceIdTriggerProvidersResponse)
+
+export const triggerProviders = {
+  get: get74,
+  byProvider: byProvider3,
+}
+
 /**
  * Unpublish a workflow tool
  *
  * Apps that used the tool lose it; the workflow app itself is
  * untouched. Answers 404 when `workflow_tool_id` names no tool.
  */
-export const delete16 = oc
+export const delete17 = oc
   .route({
     description:
       'Apps that used the tool lose it; the workflow app itself is\nuntouched. Answers 404 when `workflow_tool_id` names no tool.',
@@ -3869,7 +4056,7 @@ export const delete16 = oc
  * version this tool captured. Answers 404 when `workflow_tool_id` names
  * no tool.
  */
-export const get71 = oc
+export const get75 = oc
   .route({
     description:
       "`synced` is false once the app's published workflow moved past the\nversion this tool captured. Answers 404 when `workflow_tool_id` names\nno tool.",
@@ -3912,8 +4099,8 @@ export const put8 = oc
   .output(zPutWorkspacesByWorkspaceIdWorkflowToolsByWorkflowToolIdResponse)
 
 export const byWorkflowToolId = {
-  delete: delete16,
-  get: get71,
+  delete: delete17,
+  get: get75,
   put: put8,
 }
 
@@ -3924,7 +4111,7 @@ export const byWorkflowToolId = {
  * the tool. Answers 400 for a duplicate name or app id, an unknown app,
  * or an app without a published workflow.
  */
-export const post47 = oc
+export const post49 = oc
   .route({
     description:
       '`workflow_app_id` names a workflow app whose published workflow backs\nthe tool. Answers 400 for a duplicate name or app id, an unknown app,\nor an app without a published workflow.',
@@ -3945,11 +4132,11 @@ export const post47 = oc
   .output(zPostWorkspacesByWorkspaceIdWorkflowToolsResponse)
 
 export const workflowTools = {
-  post: post47,
+  post: post49,
   byWorkflowToolId,
 }
 
-export const post48 = oc
+export const post50 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3961,10 +4148,10 @@ export const post48 = oc
   .output(zPostWorkspacesByWorkspaceIdSwitchResponse)
 
 export const switch_ = {
-  post: post48,
+  post: post50,
 }
 
-export const get72 = oc
+export const get76 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3976,7 +4163,7 @@ export const get72 = oc
   .output(zGetWorkspacesByWorkspaceIdResponse)
 
 export const byWorkspaceId = {
-  get: get72,
+  get: get76,
   apiToolProviders,
   apps: apps2,
   datasets,
@@ -3993,11 +4180,12 @@ export const byWorkspaceId = {
   skills,
   toolProviders,
   tools,
+  triggerProviders,
   workflowTools,
   switch: switch_,
 }
 
-export const get73 = oc
+export const get77 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4009,7 +4197,7 @@ export const get73 = oc
   .output(zGetWorkspacesResponse)
 
 export const workspaces = {
-  get: get73,
+  get: get77,
   byWorkspaceId,
 }
 

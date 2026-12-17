@@ -197,7 +197,7 @@
   "planLimit.knowledgeRateLimit": "Il limite di richieste alla knowledge base del tuo piano è stato raggiunto. Riprova più tardi o aggiorna il piano.",
   "planLimit.members": "Il limite di membri del tuo piano è stato raggiunto. Aggiorna il piano per aggiungerne altri.",
   "planLimit.paidPlan": "Questa funzionalità richiede un piano a pagamento. Aggiorna il piano per usarla.",
-  "planLimit.vectorSpace": "Lo spazio di archiviazione della knowledge del tuo piano è pieno. Aggiorna il piano o libera spazio.",
+  "planLimit.vectorSpace": "L’archiviazione vettoriale della knowledge base del tuo piano è piena. Aggiorna il piano o libera spazio.",
   "planLimit.workspaceCustom": "La personalizzazione del workspace non è inclusa nel tuo piano. Aggiorna il piano per usarla.",
   "template.dataset_name_duplicate": "Esiste già una knowledge base denominata «{{name}}». Scegli un altro nome.",
   "template.email_change_rate_limit_exceeded": "Sono state inviate troppe email di modifica dell'email. Riprova tra {{minutes}} min.",

@@ -72,6 +72,27 @@ Chat-mode Web Apps (`chat`, `agent-chat`, `advanced-chat`, `agent`) SHALL let an
 - **WHEN** Visitor A lists conversations on the `workflow` app, or Visitor B attempts to rename, pin, or delete Visitor A's conversation
 - **THEN** the `workflow` app rejects the request as not a chat app and Visitor B's operations report the conversation as not found
 
+#### Scenario: Switching back preserves the latest exchange
+
+- **GIVEN** a visitor has received a new answer in an existing conversation with a single thread
+- **WHEN** the visitor switches to another conversation and immediately returns
+- **THEN** the Web App immediately shows the latest question and answer while checking for updates
+- **AND** the visitor can draft a follow-up without losing the draft when history refreshes
+- **AND** the follow-up continues from that answer
+
+#### Scenario: Switching back after a resumed answer completes
+
+- **GIVEN** a visitor reopens a paused conversation and the workflow resumes and finishes
+- **WHEN** the visitor switches away and returns while history is refreshing
+- **THEN** the completed answer remains visible and the Web App does not resume the finished workflow again
+
+#### Scenario: Editing a paused question keeps the new branch visible
+
+- **GIVEN** a visitor edits a question whose answer is paused
+- **WHEN** the edited question receives a completed answer
+- **THEN** the Web App stays on the new answer until the visitor selects another branch
+- **AND** the visitor can still select the original branch to resume the paused workflow
+
 ### Requirement: Inspect messages, submit feedback, and generate follow-up questions
 
 Chat-mode Web Apps SHALL support cursor-paginated message listing (`first_id`, `limit`), submitting or updating `like`/`dislike` feedback (or revoking existing feedback when rating is omitted, failing if absent), and generating suggested follow-up questions when enabled (failing when disabled or on model token-counting errors, while returning an empty list if no usable question-generation model resolves or question generation fails).

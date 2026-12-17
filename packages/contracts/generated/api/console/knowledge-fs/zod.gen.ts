@@ -19,29 +19,6 @@ export const zErrorResponse = z.object({
 })
 
 /**
- * KnowledgeAgentAuthorizationPayload
- */
-export const zKnowledgeAgentAuthorizationPayload = z.object({
-  approve: z.boolean(),
-  client_id: z.string().max(2048).nullish(),
-  code_challenge: z.string().max(128).nullish(),
-  code_challenge_method: z.string().max(16).nullish(),
-  knowledge_base_ids: z.array(z.string()).max(100).optional(),
-  redirect_uri: z.string().max(2048).nullish(),
-  resource: z.string().max(2048).nullish(),
-  response_type: z.string().nullish(),
-  scope: z.string().max(512).nullish(),
-  state: z.string().max(1024).nullish(),
-})
-
-/**
- * KnowledgeAgentAuthorizationDecisionResponse
- */
-export const zKnowledgeAgentAuthorizationDecisionResponse = z.object({
-  redirect_to: z.string(),
-})
-
-/**
  * KnowledgeAgentGrantUpdatePayload
  */
 export const zKnowledgeAgentGrantUpdatePayload = z.object({
@@ -401,14 +378,6 @@ export const zKnowledgeFsjwksResponse = z.object({
 })
 
 /**
- * KnowledgeAgentAuthorizationWorkspaceResponse
- */
-export const zKnowledgeAgentAuthorizationWorkspaceResponse = z.object({
-  id: z.string(),
-  name: z.string(),
-})
-
-/**
  * KnowledgeAgentGrantAccountResponse
  */
 export const zKnowledgeAgentGrantAccountResponse = z.object({
@@ -418,9 +387,11 @@ export const zKnowledgeAgentGrantAccountResponse = z.object({
 })
 
 /**
- * KnowledgeAgentGrantKind
+ * GrantKind
+ *
+ * How a connection was made: an OAuth sign-in, or a personal token minted in the Console.
  */
-export const zKnowledgeAgentGrantKind = z.enum(['oauth', 'personal'])
+export const zGrantKind = z.enum(['oauth', 'personal'])
 
 /**
  * KnowledgeAgentGrantResponse
@@ -431,7 +402,7 @@ export const zKnowledgeAgentGrantResponse = z.object({
   created_at: z.iso.datetime(),
   expires_at: z.iso.datetime().nullish(),
   id: z.string(),
-  kind: zKnowledgeAgentGrantKind,
+  kind: zGrantKind,
   knowledge_base_ids: z.array(z.string()),
   last_used_at: z.iso.datetime().nullish(),
   name: z.string(),
@@ -2789,31 +2760,6 @@ export const zKnowledgeFsStagedUploadResponse = z.object({
 })
 
 /**
- * KnowledgeAgentClientKind
- */
-export const zKnowledgeAgentClientKind = z.enum(['cimd', 'dcr'])
-
-/**
- * KnowledgeAgentAuthorizationClientResponse
- */
-export const zKnowledgeAgentAuthorizationClientResponse = z.object({
-  kind: zKnowledgeAgentClientKind,
-  name: z.string(),
-  redirect_host: z.string(),
-})
-
-/**
- * KnowledgeAgentAuthorizationResponse
- */
-export const zKnowledgeAgentAuthorizationResponse = z.object({
-  agent_access_enabled: z.boolean(),
-  blocked_knowledge_base_ids: z.array(z.string()),
-  client: zKnowledgeAgentAuthorizationClientResponse,
-  scopes: z.array(z.string()),
-  workspace: zKnowledgeAgentAuthorizationWorkspaceResponse,
-})
-
-/**
  * KnowledgeFSInitialWebsiteCrawlOptionsPayload
  */
 export const zKnowledgeFsInitialWebsiteCrawlOptionsPayload = z.object({
@@ -4313,30 +4259,6 @@ export const zGetKnowledgeFsWellKnownJwksJsonResponse = zKnowledgeFsjwksResponse
  * Your agent connections
  */
 export const zGetKnowledgeFsAgentAccessResponse = zKnowledgeAgentMineResponse
-
-export const zGetKnowledgeFsAgentAccessAuthorizeQuery = z.object({
-  client_id: z.string().max(2048).optional(),
-  code_challenge: z.string().max(128).optional(),
-  code_challenge_method: z.string().max(16).optional(),
-  redirect_uri: z.string().max(2048).optional(),
-  resource: z.string().max(2048).optional(),
-  response_type: z.string().optional(),
-  scope: z.string().max(512).optional(),
-  state: z.string().max(1024).optional(),
-})
-
-/**
- * Authorization request
- */
-export const zGetKnowledgeFsAgentAccessAuthorizeResponse = zKnowledgeAgentAuthorizationResponse
-
-export const zPostKnowledgeFsAgentAccessAuthorizeBody = zKnowledgeAgentAuthorizationPayload
-
-/**
- * Where the browser goes next
- */
-export const zPostKnowledgeFsAgentAccessAuthorizeResponse =
-  zKnowledgeAgentAuthorizationDecisionResponse
 
 export const zDeleteKnowledgeFsAgentAccessGrantsByGrantIdPath = z.object({
   grant_id: z.string(),
