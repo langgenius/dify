@@ -1,7 +1,7 @@
 """Unit tests for MCP OAuth authentication flow."""
 
 import json
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
@@ -56,7 +56,7 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> MCPProviderEntity:
 class TestPKCEGeneration:
     """Test PKCE challenge generation."""
 
-    def test_generate_pkce_challenge(self):
+    def test_generate_pkce_challenge(self) -> None:
         """Test PKCE challenge and verifier generation."""
         code_verifier, code_challenge = generate_pkce_challenge()
 
@@ -72,7 +72,7 @@ class TestPKCEGeneration:
         assert len(code_verifier) > 40  # Should be around 54 characters
         assert len(code_challenge) > 40  # Should be around 43 characters
 
-    def test_generate_pkce_challenge_uniqueness(self):
+    def test_generate_pkce_challenge_uniqueness(self) -> None:
         """Test that PKCE generation produces unique values."""
         results = set()
         for _ in range(10):
@@ -87,7 +87,7 @@ class TestRedisStateManagement:
     """Test Redis state management functions."""
 
     @patch("core.mcp.auth.auth_flow.redis_client")
-    def test_create_secure_redis_state(self, mock_redis):
+    def test_create_secure_redis_state(self, mock_redis: MagicMock) -> None:
         """Test creating secure Redis state."""
         state_data = OAuthCallbackState(
             provider_id="test-provider",
@@ -112,7 +112,7 @@ class TestRedisStateManagement:
         assert state_data.model_dump_json() in call_args[0][2]
 
     @patch("core.mcp.auth.auth_flow.redis_client")
-    def test_retrieve_redis_state_success(self, mock_redis):
+    def test_retrieve_redis_state_success(self, mock_redis: MagicMock) -> None:
         """Test retrieving state from Redis."""
         state_data = OAuthCallbackState(
             provider_id="test-provider",
@@ -137,7 +137,7 @@ class TestRedisStateManagement:
         mock_redis.delete.assert_called_once_with(f"{OAUTH_STATE_REDIS_KEY_PREFIX}test-state-key")
 
     @patch("core.mcp.auth.auth_flow.redis_client")
-    def test_retrieve_redis_state_not_found(self, mock_redis):
+    def test_retrieve_redis_state_not_found(self, mock_redis: MagicMock) -> None:
         """Test retrieving non-existent state from Redis."""
         mock_redis.get.return_value = None
 
@@ -147,7 +147,7 @@ class TestRedisStateManagement:
         assert "State parameter has expired or does not exist" in str(exc_info.value)
 
     @patch("core.mcp.auth.auth_flow.redis_client")
-    def test_retrieve_redis_state_invalid_json(self, mock_redis):
+    def test_retrieve_redis_state_invalid_json(self, mock_redis: MagicMock) -> None:
         """Test retrieving invalid JSON state from Redis."""
         mock_redis.get.return_value = '{"invalid": json}'
 
@@ -165,7 +165,7 @@ class TestOAuthDiscovery:
     """Test OAuth discovery functions."""
 
     @patch("core.helper.ssrf_proxy.get")
-    def test_check_support_resource_discovery_success(self, mock_get):
+    def test_check_support_resource_discovery_success(self, mock_get: MagicMock) -> None:
         """Test successful resource discovery check."""
         mock_response = httpx.Response(200, json={"authorization_server_url": ["https://auth.example.com"]})
         mock_get.return_value = mock_response
@@ -180,7 +180,7 @@ class TestOAuthDiscovery:
         )
 
     @patch("core.helper.ssrf_proxy.get")
-    def test_check_support_resource_discovery_not_supported(self, mock_get):
+    def test_check_support_resource_discovery_not_supported(self, mock_get: MagicMock) -> None:
         """Test resource discovery not supported."""
         mock_response = httpx.Response(404)
         mock_get.return_value = mock_response
@@ -191,7 +191,7 @@ class TestOAuthDiscovery:
         assert auth_url == ""
 
     @patch("core.helper.ssrf_proxy.get")
-    def test_check_support_resource_discovery_with_query_fragment(self, mock_get):
+    def test_check_support_resource_discovery_with_query_fragment(self, mock_get: MagicMock) -> None:
         """Test resource discovery with query and fragment."""
         mock_response = httpx.Response(200, json={"authorization_server_url": ["https://auth.example.com"]})
         mock_get.return_value = mock_response
@@ -205,7 +205,7 @@ class TestOAuthDiscovery:
             headers={"MCP-Protocol-Version": LATEST_PROTOCOL_VERSION, "User-Agent": "Dify"},
         )
 
-    def test_discover_oauth_metadata_with_resource_discovery(self):
+    def test_discover_oauth_metadata_with_resource_discovery(self) -> None:
         """Test OAuth metadata discovery with resource discovery support."""
         with patch("core.mcp.auth.auth_flow.discover_protected_resource_metadata") as mock_prm:
             with patch("core.mcp.auth.auth_flow.discover_oauth_authorization_server_metadata") as mock_asm:
@@ -234,7 +234,7 @@ class TestOAuthDiscovery:
                 mock_prm.assert_called_once()
                 mock_asm.assert_called_once()
 
-    def test_discover_oauth_metadata_without_resource_discovery(self):
+    def test_discover_oauth_metadata_without_resource_discovery(self) -> None:
         """Test OAuth metadata discovery without resource discovery."""
         with patch("core.mcp.auth.auth_flow.discover_protected_resource_metadata") as mock_prm:
             with patch("core.mcp.auth.auth_flow.discover_oauth_authorization_server_metadata") as mock_asm:
@@ -259,7 +259,7 @@ class TestOAuthDiscovery:
                 mock_asm.assert_called_once()
 
     @patch("core.helper.ssrf_proxy.get")
-    def test_discover_oauth_metadata_not_found(self, mock_get):
+    def test_discover_oauth_metadata_not_found(self, mock_get: MagicMock) -> None:
         """Test OAuth metadata discovery when not found."""
         with patch("core.mcp.auth.auth_flow.check_support_resource_discovery") as mock_check:
             mock_check.return_value = (False, "")
@@ -276,7 +276,7 @@ class TestAuthorizationFlow:
     """Test authorization flow functions."""
 
     @patch("core.mcp.auth.auth_flow._create_secure_redis_state")
-    def test_start_authorization_with_metadata(self, mock_create_state):
+    def test_start_authorization_with_metadata(self, mock_create_state: MagicMock) -> None:
         """Test starting authorization with metadata."""
         mock_create_state.return_value = "secure-state-key"
 
@@ -316,7 +316,7 @@ class TestAuthorizationFlow:
         assert state_data.tenant_id == "tenant-id"
         assert state_data.code_verifier == code_verifier
 
-    def test_start_authorization_without_metadata(self):
+    def test_start_authorization_without_metadata(self) -> None:
         """Test starting authorization without metadata."""
         with patch("core.mcp.auth.auth_flow._create_secure_redis_state") as mock_create_state:
             mock_create_state.return_value = "secure-state-key"
@@ -335,7 +335,7 @@ class TestAuthorizationFlow:
             # Should use default authorization endpoint
             assert auth_url.startswith("https://api.example.com/authorize?")
 
-    def test_start_authorization_invalid_metadata(self):
+    def test_start_authorization_invalid_metadata(self) -> None:
         """Test starting authorization with invalid metadata."""
         metadata = OAuthMetadata(
             authorization_endpoint="https://auth.example.com/authorize",
@@ -360,7 +360,7 @@ class TestAuthorizationFlow:
         assert "does not support response type code" in str(exc_info.value)
 
     @patch("core.helper.ssrf_proxy.post")
-    def test_exchange_authorization_success(self, mock_post):
+    def test_exchange_authorization_success(self, mock_post: MagicMock) -> None:
         """Test successful authorization code exchange."""
         mock_response = httpx.Response(
             200,
@@ -410,7 +410,7 @@ class TestAuthorizationFlow:
         )
 
     @patch("core.helper.ssrf_proxy.post")
-    def test_exchange_authorization_failure(self, mock_post):
+    def test_exchange_authorization_failure(self, mock_post: MagicMock) -> None:
         """Test failed authorization code exchange."""
         mock_response = httpx.Response(400)
         mock_post.return_value = mock_response
@@ -430,7 +430,7 @@ class TestAuthorizationFlow:
         assert "Token exchange failed: HTTP 400" in str(exc_info.value)
 
     @patch("core.helper.ssrf_proxy.post")
-    def test_refresh_authorization_success(self, mock_post):
+    def test_refresh_authorization_success(self, mock_post: MagicMock) -> None:
         """Test successful token refresh."""
         mock_response = httpx.Response(
             200,
@@ -544,7 +544,7 @@ class TestAuthorizationFlow:
         }
 
     @patch("core.helper.ssrf_proxy.post")
-    def test_register_client_rejected_by_server(self, mock_post):
+    def test_register_client_rejected_by_server(self, mock_post: MagicMock) -> None:
         """A rejected dynamic registration must raise ValueError, not httpx.HTTPStatusError.
 
         `auth()` lets anything that is not a RequestError propagate, and the
@@ -575,7 +575,7 @@ class TestAuthorizationFlow:
         assert "400" in message
         assert "invalid_redirect_uri" in message
 
-    def test_register_client_no_endpoint(self):
+    def test_register_client_no_endpoint(self) -> None:
         """Test client registration when no endpoint available."""
         metadata = OAuthMetadata(
             authorization_endpoint="https://auth.example.com/authorize",
@@ -598,7 +598,7 @@ class TestCallbackHandling:
 
     @patch("core.mcp.auth.auth_flow._retrieve_redis_state")
     @patch("core.mcp.auth.auth_flow.exchange_authorization")
-    def test_handle_callback_success(self, mock_exchange, mock_retrieve_state):
+    def test_handle_callback_success(self, mock_exchange: MagicMock, mock_retrieve_state: MagicMock) -> None:
         """Test successful callback handling."""
         # Setup state
         state_data = OAuthCallbackState(
@@ -645,7 +645,13 @@ class TestAuthOrchestration:
     @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
     @patch("core.mcp.auth.auth_flow.register_client")
     @patch("core.mcp.auth.auth_flow.start_authorization")
-    def test_auth_new_registration(self, mock_start_auth, mock_register, mock_discover, provider):
+    def test_auth_new_registration(
+        self,
+        mock_start_auth: MagicMock,
+        mock_register: MagicMock,
+        mock_discover: MagicMock,
+        provider: MCPProviderEntity,
+    ) -> None:
         """Test auth flow for new client registration."""
         # Setup
         mock_discover.return_value = (
@@ -691,7 +697,13 @@ class TestAuthOrchestration:
     @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
     @patch("core.mcp.auth.auth_flow._retrieve_redis_state")
     @patch("core.mcp.auth.auth_flow.exchange_authorization")
-    def test_auth_exchange_code(self, mock_exchange, mock_retrieve_state, mock_discover, provider):
+    def test_auth_exchange_code(
+        self,
+        mock_exchange: MagicMock,
+        mock_retrieve_state: MagicMock,
+        mock_discover: MagicMock,
+        provider: MCPProviderEntity,
+    ) -> None:
         """Test auth flow for exchanging authorization code."""
         # Setup metadata discovery
         mock_discover.return_value = (
@@ -738,7 +750,7 @@ class TestAuthOrchestration:
         assert result.actions[0].tenant_id == "tenant-id"
 
     @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
-    def test_auth_exchange_code_without_state(self, mock_discover, provider):
+    def test_auth_exchange_code_without_state(self, mock_discover: MagicMock, provider: MCPProviderEntity) -> None:
         """Test auth flow fails when exchanging code without state."""
         # Setup metadata discovery
         mock_discover.return_value = (
@@ -762,7 +774,7 @@ class TestAuthOrchestration:
         assert "State parameter is required" in str(exc_info.value)
 
     @patch("core.mcp.auth.auth_flow.refresh_authorization")
-    def test_auth_refresh_token(self, mock_refresh, provider):
+    def test_auth_refresh_token(self, mock_refresh: MagicMock, provider: MCPProviderEntity) -> None:
         """Test auth flow for refreshing tokens."""
         # Setup existing client and tokens
         provider.credentials["client_information"] = {"client_id": "existing-client"}
@@ -811,7 +823,7 @@ class TestAuthOrchestration:
             mock_refresh.assert_called_once()
 
     @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
-    def test_auth_registration_fails_with_code(self, mock_discover, provider):
+    def test_auth_registration_fails_with_code(self, mock_discover: MagicMock, provider: MCPProviderEntity) -> None:
         """Test auth fails when no client info exists but code is provided."""
         # Setup metadata discovery
         mock_discover.return_value = (
@@ -834,14 +846,14 @@ class TestAuthOrchestration:
 
         assert "Existing OAuth client information is required" in str(exc_info.value)
 
-    def test_generate_pkce_challenge(self):
+    def test_generate_pkce_challenge(self) -> None:
         verifier, challenge = generate_pkce_challenge()
         assert verifier
         assert challenge
         assert "=" not in verifier
         assert "=" not in challenge
 
-    def test_build_protected_resource_metadata_discovery_urls(self):
+    def test_build_protected_resource_metadata_discovery_urls(self) -> None:
         # Case 1: WWW-Auth URL provided
         urls = build_protected_resource_metadata_discovery_urls(
             "https://auth.example.com/prm", "https://api.example.com"
@@ -858,7 +870,7 @@ class TestAuthOrchestration:
         urls = build_protected_resource_metadata_discovery_urls(None, "https://api.example.com")
         assert urls == ["https://api.example.com/.well-known/oauth-protected-resource"]
 
-    def test_build_protected_resource_metadata_discovery_urls_with_relative_hint(self):
+    def test_build_protected_resource_metadata_discovery_urls_with_relative_hint(self) -> None:
         urls = build_protected_resource_metadata_discovery_urls(
             "/.well-known/oauth-protected-resource/tenant/mcp",
             "https://api.example.com/tenant/mcp",
@@ -868,7 +880,7 @@ class TestAuthOrchestration:
             "https://api.example.com/.well-known/oauth-protected-resource",
         ]
 
-    def test_build_protected_resource_metadata_discovery_urls_ignores_scheme_less_hint(self):
+    def test_build_protected_resource_metadata_discovery_urls_ignores_scheme_less_hint(self) -> None:
         urls = build_protected_resource_metadata_discovery_urls(
             "/openapi-mcp.cn-hangzhou.aliyuncs.com/.well-known/oauth-protected-resource/tenant/mcp",
             "https://openapi-mcp.cn-hangzhou.aliyuncs.com/tenant/mcp",
@@ -879,7 +891,7 @@ class TestAuthOrchestration:
             "https://openapi-mcp.cn-hangzhou.aliyuncs.com/.well-known/oauth-protected-resource",
         ]
 
-    def test_build_oauth_authorization_server_metadata_discovery_urls(self):
+    def test_build_oauth_authorization_server_metadata_discovery_urls(self) -> None:
         # Case 1: with auth_server_url
         urls = build_oauth_authorization_server_metadata_discovery_urls(
             "https://auth.example.com", "https://api.example.com"
@@ -893,7 +905,7 @@ class TestAuthOrchestration:
         assert "https://api.example.com/tenant/.well-known/openid-configuration" in urls
 
     @patch("core.helper.ssrf_proxy.get")
-    def test_discover_protected_resource_metadata(self, mock_get):
+    def test_discover_protected_resource_metadata(self, mock_get: MagicMock) -> None:
         # Success
         mock_response = httpx.Response(
             200,
@@ -927,7 +939,7 @@ class TestAuthOrchestration:
         assert result is None
 
     @patch("core.helper.ssrf_proxy.get")
-    def test_discover_oauth_authorization_server_metadata(self, mock_get):
+    def test_discover_oauth_authorization_server_metadata(self, mock_get: MagicMock) -> None:
         # Success
         mock_response = httpx.Response(
             200,
@@ -961,7 +973,7 @@ class TestAuthOrchestration:
         result = discover_oauth_authorization_server_metadata(None, "https://api.example.com")
         assert result is None
 
-    def test_get_effective_scope(self):
+    def test_get_effective_scope(self) -> None:
         prm = ProtectedResourceMetadata(
             resource="https://api.example.com",
             authorization_servers=["https://auth"],
@@ -984,7 +996,7 @@ class TestAuthOrchestration:
         assert get_effective_scope(None, None, None, "client") == "client"
 
     @patch("core.mcp.auth.auth_flow.redis_client")
-    def test_redis_state_management(self, mock_redis):
+    def test_redis_state_management(self, mock_redis: MagicMock) -> None:
         state_data = OAuthCallbackState(
             provider_id="p1",
             tenant_id="t1",
@@ -1018,7 +1030,7 @@ class TestAuthOrchestration:
 
     @patch("core.mcp.auth.auth_flow._retrieve_redis_state")
     @patch("core.mcp.auth.auth_flow.exchange_authorization")
-    def test_handle_callback(self, mock_exchange, mock_retrieve):
+    def test_handle_callback(self, mock_exchange: MagicMock, mock_retrieve: MagicMock) -> None:
         state = OAuthCallbackState(
             provider_id="provider-id",
             tenant_id="tenant-id",
@@ -1037,7 +1049,7 @@ class TestAuthOrchestration:
         assert t == tokens
 
     @patch("core.helper.ssrf_proxy.get")
-    def test_check_support_resource_discovery(self, mock_get):
+    def test_check_support_resource_discovery(self, mock_get: MagicMock) -> None:
         # Case 1: authorization_servers (plural)
         res = httpx.Response(200, json={"authorization_servers": ["https://auth1"]})
         mock_get.return_value = res
@@ -1080,7 +1092,7 @@ class TestAuthOrchestration:
         supported, url = check_support_resource_discovery("https://api")
         assert supported is False
 
-    def test_discover_oauth_metadata(self):
+    def test_discover_oauth_metadata(self) -> None:
         with patch("core.mcp.auth.auth_flow.discover_protected_resource_metadata") as mock_prm:
             with patch("core.mcp.auth.auth_flow.discover_oauth_authorization_server_metadata") as mock_asm:
                 mock_prm.return_value = ProtectedResourceMetadata(
@@ -1097,7 +1109,7 @@ class TestAuthOrchestration:
                 assert prm == mock_prm.return_value
                 mock_asm.assert_called_with("https://auth", "https://api", None)
 
-    def test_start_authorization(self):
+    def test_start_authorization(self) -> None:
         metadata = OAuthMetadata(
             authorization_endpoint="https://auth/authorize",
             token_endpoint="https://auth/token",
@@ -1122,7 +1134,7 @@ class TestAuthOrchestration:
             with pytest.raises(ValueError, match="Incompatible auth server"):
                 start_authorization("https://api", metadata, client_info, "https://re", "p1", "t1")
 
-    def test_parse_token_response(self):
+    def test_parse_token_response(self) -> None:
         # Case 1: JSON
         res = httpx.Response(200, json={"access_token": "at", "token_type": "Bearer"})
         tokens = _parse_token_response(res)
@@ -1154,7 +1166,7 @@ class TestAuthOrchestration:
         assert tokens.access_token == "at5"
 
     @patch("core.helper.ssrf_proxy.post")
-    def test_exchange_authorization(self, mock_post):
+    def test_exchange_authorization(self, mock_post: MagicMock) -> None:
         client_info = OAuthClientInformation(client_id="c1", client_secret="s1")
         metadata = OAuthMetadata(
             authorization_endpoint="https://auth/authorize",
@@ -1182,7 +1194,7 @@ class TestAuthOrchestration:
             exchange_authorization("https://api", metadata, client_info, "code", "verifier", "https://re")
 
     @patch("core.helper.ssrf_proxy.post")
-    def test_refresh_authorization(self, mock_post):
+    def test_refresh_authorization(self, mock_post: MagicMock) -> None:
         # Case 1: with client_secret
         client_info = OAuthClientInformation(client_id="c1", client_secret="s1")
 
@@ -1216,7 +1228,7 @@ class TestAuthOrchestration:
             refresh_authorization("https://api", metadata, client_info, "rt")
 
     @patch("core.helper.ssrf_proxy.post")
-    def test_client_credentials_flow(self, mock_post):
+    def test_client_credentials_flow(self, mock_post: MagicMock) -> None:
         client_info = OAuthClientInformation(client_id="c1", client_secret="s1")
 
         # Success with secret
@@ -1250,7 +1262,7 @@ class TestAuthOrchestration:
             client_credentials_flow("https://api", None, client_info)
 
     @patch("core.helper.ssrf_proxy.post")
-    def test_register_client(self, mock_post):
+    def test_register_client(self, mock_post: MagicMock) -> None:
         # Case 1: Success with metadata
         metadata = OAuthMetadata(
             authorization_endpoint="https://auth/auth",
@@ -1290,7 +1302,7 @@ class TestAuthOrchestration:
             register_client("https://api", None, client_metadata)
 
     @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
-    def test_auth_orchestration_failures(self, mock_discover, provider):
+    def test_auth_orchestration_failures(self, mock_discover: MagicMock, provider: MCPProviderEntity) -> None:
         provider.server_url = "https://api"
 
         # Case 1: No server metadata
@@ -1322,7 +1334,7 @@ class TestAuthOrchestration:
                 auth(provider)
 
     @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
-    def test_auth_orchestration_client_credentials(self, mock_discover, provider):
+    def test_auth_orchestration_client_credentials(self, mock_discover: MagicMock, provider: MCPProviderEntity) -> None:
         provider.server_url = "https://api"
         provider.credentials = {"client_information": {"client_id": "c1", "client_secret": "s1"}, "scope": "read"}
 
@@ -1348,7 +1360,7 @@ class TestAuthOrchestration:
                 auth(provider)
 
     @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
-    def test_auth_orchestration_authorization_code(self, mock_discover, provider):
+    def test_auth_orchestration_authorization_code(self, mock_discover: MagicMock, provider: MCPProviderEntity) -> None:
         provider.server_url = "https://api"
         provider.credentials = {"client_information": {"client_id": "c1"}}
 
@@ -1394,7 +1406,7 @@ class TestAuthOrchestration:
                     auth(provider, authorization_code="code", state_param="sp")
 
     @patch("core.mcp.auth.auth_flow.discover_oauth_metadata")
-    def test_auth_orchestration_refresh_failure(self, mock_discover, provider):
+    def test_auth_orchestration_refresh_failure(self, mock_discover: MagicMock, provider: MCPProviderEntity) -> None:
         provider.server_url = "https://api"
         provider.credentials = {"client_information": {"client_id": "c1"}}
         provider.credentials.update(access_token="at", token_type="Bearer", refresh_token="rt")
