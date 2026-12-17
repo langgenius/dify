@@ -216,3 +216,13 @@ def test_production_knowledge_fs_transport_allows_http_only_when_explicitly_enab
             KNOWLEDGE_FS_BASE_URL="http://knowledge-fs-svc.production.svc.cluster.local:8787",
             KNOWLEDGE_FS_ALLOW_INSECURE_HTTP=False,
         )
+
+
+def test_binding_key_is_optional_and_secret() -> None:
+    assert KnowledgeFSConfig(KNOWLEDGE_TIDB_BINDING_KEY="  ").KNOWLEDGE_TIDB_BINDING_KEY is None
+    secret = bytes(range(32)).hex()
+    config = KnowledgeFSConfig(KNOWLEDGE_TIDB_BINDING_KEY=secret)
+    assert config.KNOWLEDGE_TIDB_BINDING_KEY is not None
+    assert config.KNOWLEDGE_TIDB_BINDING_KEY.get_secret_value() == secret
+    assert secret not in repr(config)
+    assert secret not in config.model_dump_json()

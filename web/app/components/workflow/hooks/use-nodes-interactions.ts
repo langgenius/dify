@@ -19,7 +19,10 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getConnectedEdges, getOutgoers, useReactFlow } from 'reactflow'
-import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
+import {
+  editorResourceKindAtom,
+  isChatflowAtom,
+} from '@/app/components/workflow/editor-resource/state'
 import { toast } from '@/app/notifications'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { consoleQuery } from '@/service/console'
@@ -49,6 +52,7 @@ import { CUSTOM_ITERATION_START_NODE } from '../nodes/iteration-start/constants'
 import { useNodeIterationInteractions } from '../nodes/iteration/use-interactions'
 import { CUSTOM_LOOP_START_NODE } from '../nodes/loop-start/constants'
 import { useNodeLoopInteractions } from '../nodes/loop/use-interactions'
+import { getTransferredToolData } from '../nodes/tool/authorization-config'
 import { CUSTOM_NOTE_NODE } from '../note-node/constants'
 import { useWorkflowStore } from '../store/workflow'
 import { BlockEnum, ControlMode, isTriggerNode } from '../types'
@@ -175,6 +179,7 @@ const isNoteLinkClickTarget = (target: EventTarget | null, node: Node) => {
 export const useNodesInteractions = () => {
   const { t } = useTranslation(['workflow'] as const)
   const isChatflow = useAtomValue(isChatflowAtom)
+  const resourceKind = useAtomValue(editorResourceKindAtom)
   const { data: appDslVersion = '' } = useQuery(
     consoleQuery.appDslVersion.get.queryOptions({
       select: (data) => data.app_dsl_version,
@@ -2113,7 +2118,9 @@ export const useNodesInteractions = () => {
       }
     })
 
+    const resolveNodeId = (id: string) => idMapping[id]
     nodesToPaste.forEach((node, index) => {
+      node.data = getTransferredToolData(node.data, resourceKind, resolveNodeId)
       if (isExternalAgentWorkflowPreviewData(node.data) && node.data.agent_binding) {
         // The new node receives its own binding epoch when its draft is saved.
         node.data.agent_binding = { ...node.data.agent_binding, binding_epoch: undefined }
@@ -2212,6 +2219,7 @@ export const useNodesInteractions = () => {
     getNodeDefaultValueForPaste,
     appDslVersion,
     isChatflow,
+    resourceKind,
   ])
 
   const handleNodesDuplicate = useCallback(

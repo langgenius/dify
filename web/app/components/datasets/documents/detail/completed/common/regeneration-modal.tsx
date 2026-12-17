@@ -1,3 +1,4 @@
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import {
   AlertDialog,
   AlertDialogContent,
@@ -104,22 +105,41 @@ type IRegenerationModalProps = {
   onClose: () => void
 }
 
+function RegenerationUpdates({
+  eventEmitter,
+  onLoadingChange,
+  onSuccessChange,
+}: {
+  eventEmitter: EventEmitter<EventEmitterValue>
+  onLoadingChange: (loading: boolean) => void
+  onSuccessChange: (succeeded: boolean) => void
+}) {
+  eventEmitter.useSubscription((event) => {
+    if (event === 'update-segment') {
+      onLoadingChange(true)
+      onSuccessChange(false)
+    }
+    if (event === 'update-segment-success') onSuccessChange(true)
+    if (event === 'update-segment-done') onLoadingChange(false)
+  })
+
+  return null
+}
+
 const RegenerationModal = ({ isShow, onConfirm, onCancel, onClose }: IRegenerationModalProps) => {
   const [loading, setLoading] = useState(false)
   const [updateSucceeded, setUpdateSucceeded] = useState(false)
   const { eventEmitter } = useEventEmitterContextContext()
 
-  eventEmitter?.useSubscription((v) => {
-    if (v === 'update-segment') {
-      setLoading(true)
-      setUpdateSucceeded(false)
-    }
-    if (v === 'update-segment-success') setUpdateSucceeded(true)
-    if (v === 'update-segment-done') setLoading(false)
-  })
-
   return (
     <AlertDialog open={isShow}>
+      {eventEmitter && (
+        <RegenerationUpdates
+          eventEmitter={eventEmitter}
+          onLoadingChange={setLoading}
+          onSuccessChange={setUpdateSucceeded}
+        />
+      )}
       <AlertDialogContent className="overflow-hidden">
         <div className="p-6">
           {!loading && !updateSucceeded && (

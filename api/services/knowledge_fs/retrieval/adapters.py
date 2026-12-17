@@ -209,8 +209,10 @@ class KnowledgeFSStreamRemote(Protocol):
 
 
 def _admitted_query_body(query: AdmittedQuery) -> JsonValue:
+    """Build one KnowledgeFS request from validated fields, omitting absent filters and preserving empty ones."""
     body = compact_body(
         ("query", query.query),
+        ("filters", json_object(query.filters)),
         ("queryImages", _query_images_body(query.query_image_ids)),
         ("mode", _mode_body(query.mode)),
     )

@@ -9,6 +9,7 @@ import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import { createRagPipelineSliceSlice } from '../../store'
+import { prepareNewPipeline } from '../../utils/imported-draft'
 import { usePipelineInit } from '../use-pipeline-init'
 
 const mockFetchWorkflowDraft = vi.fn()
@@ -80,6 +81,21 @@ describe('usePipelineInit', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockFetchWorkflowDraft.mockResolvedValue(createDraft())
+  })
+
+  it('reuses the imported draft only on the first opening of the new pipeline', async () => {
+    mockFetchWorkflowDraft.mockResolvedValueOnce(createDraft({ hash: 'imported' }))
+    await prepareNewPipeline('test-pipeline-id', async () => true)
+    const first = renderPipelineInit()
+    await waitFor(() => expect(first.result.current.isLoading).toBe(false))
+    expect(first.store.getState().syncWorkflowDraftHash).toBe('imported')
+    expect(mockFetchWorkflowDraft).toHaveBeenCalledOnce()
+    first.unmount()
+
+    const second = renderPipelineInit()
+    await waitFor(() => expect(second.result.current.isLoading).toBe(false))
+    expect(second.store.getState().syncWorkflowDraftHash).toBe('test-hash')
+    expect(mockFetchWorkflowDraft).toHaveBeenCalledTimes(2)
   })
 
   it('shows the dataset name and icon in the pipeline editor', () => {
