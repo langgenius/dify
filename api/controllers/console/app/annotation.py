@@ -5,6 +5,7 @@ from uuid import UUID
 from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
+from werkzeug.exceptions import Forbidden
 
 from controllers.common.errors import (
     FileTooLargeError,
@@ -38,7 +39,7 @@ from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response, uuid_value
 from machinery.context import RequestContext
-from services.annotation_command_service import AnnotationSettingNotFoundError
+from services.annotation_command_service import AnnotationQuotaExceededError, AnnotationSettingNotFoundError
 from services.annotation_import_service import (
     AnnotationImportJobNotFoundError,
     AnnotationImportLimitError,
@@ -201,7 +202,6 @@ class AnnotationReplyActionApi(Resource):
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid action")
     @console_ns.response(HTTPStatus.UNPROCESSABLE_ENTITY, "Invalid payload")
     @console_account_admission(
-        billing_resource="annotation",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
     )
@@ -225,6 +225,8 @@ class AnnotationReplyActionApi(Resource):
                 result = service.disable(tenant_id=context.active_workspace_id, app_id=str(app_id))
         except AnnotationAppNotFoundError as exc:
             raise NotFoundError("App not found") from exc
+        except AnnotationQuotaExceededError as exc:
+            raise Forbidden(str(exc)) from exc
         return dump_response(AnnotationJobStatusResponse, result), HTTPStatus.OK
 
 
@@ -304,7 +306,6 @@ class AnnotationReplyActionStatusApi(Resource):
     @console_ns.response(HTTPStatus.NOT_FOUND, "App or owned job not found")
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid action")
     @console_account_admission(
-        billing_resource="annotation",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
@@ -363,7 +364,6 @@ class AnnotationApi(Resource):
     @console_ns.response(HTTPStatus.CREATED, "Annotation created successfully", console_ns.models[Annotation.__name__])
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
-        billing_resource="annotation",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
     )
@@ -383,6 +383,8 @@ class AnnotationApi(Resource):
             )
         except AnnotationAppNotFoundError as exc:
             raise NotFoundError("App not found") from exc
+        except AnnotationQuotaExceededError as exc:
+            raise Forbidden(str(exc)) from exc
         except MessageNotExistsError as exc:
             raise NotFoundError("Message Not Exists.") from exc
         return dump_response(Annotation, annotation), HTTPStatus.CREATED
@@ -460,7 +462,6 @@ class AnnotationUpdateDeleteApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.expect(console_ns.models[UpdateAnnotationPayload.__name__])
     @console_account_admission(
-        billing_resource="annotation",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
     )
@@ -521,7 +522,6 @@ class AnnotationBatchImportApi(Resource):
     @console_ns.response(HTTPStatus.TOO_MANY_REQUESTS, "Too many requests or concurrent imports")
     @console_ns.response(HTTPStatus.INTERNAL_SERVER_ERROR, "Import infrastructure failed")
     @console_account_admission(
-        billing_resource="annotation",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
     )
@@ -579,7 +579,6 @@ class AnnotationBatchImportStatusApi(Resource):
     @console_ns.response(HTTPStatus.NOT_FOUND, "App or owned job not found")
     @console_ns.response(HTTPStatus.INTERNAL_SERVER_ERROR, "Import status could not be read")
     @console_account_admission(
-        billing_resource="annotation",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )

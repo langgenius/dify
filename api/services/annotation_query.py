@@ -72,9 +72,15 @@ class AnnotationAppQuery(Protocol):
         """Validate a normal app's workspace and close the database session before returning."""
         ...
 
+    def count_workspace_annotations(self, *, tenant_id: str) -> int:
+        """Count annotations across all non-universal apps in the workspace."""
+        ...
+
 
 class AnnotationQuery(Protocol):
     def count(self, *, tenant_id: str, app_id: str) -> int: ...
+
+    def count_workspace_annotations(self, *, tenant_id: str) -> int: ...
 
     def get_page(
         self, *, tenant_id: str, app_id: str, page: int, limit: int, keyword: str

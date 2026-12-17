@@ -310,8 +310,15 @@ def cloud_edition_billing_resource_check[**P, R](resource: str) -> Callable[[Cal
                     abort(403, "The number of documents has reached the limit of your subscription.")
             elif resource == "workspace_custom" and not features.can_replace_logo:
                 abort(403, "The workspace custom feature has reached the limit of your subscription.")
-            elif resource == "annotation" and 0 < annotation_quota_limit.limit < annotation_quota_limit.size:
-                abort(403, "The annotation quota has reached the limit of your subscription.")
+            elif resource == "annotation":
+                if (
+                    annotation_quota_limit.limit > 0
+                    and application_services().annotation_queries.count_workspace_annotations(
+                        tenant_id=current_tenant_id
+                    )
+                    >= annotation_quota_limit.limit
+                ):
+                    abort(403, "The annotation quota has reached the limit of your subscription.")
             return view(*args, **kwargs)
 
         return decorated
