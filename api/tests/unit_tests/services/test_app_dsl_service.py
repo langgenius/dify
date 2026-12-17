@@ -16,6 +16,7 @@ from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from core.rbac import RBACPermission, RBACResourceScope
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
+from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
 from enums import DeploymentEdition
 from models import Account, App, AppMode
 from models.agent import (
@@ -1215,6 +1216,85 @@ def test_workflow_export_filters_test_credentials_but_keeps_personal_requirement
     assert exported_data["credential_source"] == "end_user"
     assert workflow_export["graph"]["nodes"][1]["data"] == reuse_data
     assert workflow.graph_dict["nodes"][0]["data"] == node_data
+
+
+_DATASET_ID = "44444444-4444-4444-4444-444444444444"
+
+
+def _export_nodes(
+    monkeypatch: pytest.MonkeyPatch, session: Session, nodes: list[dict[str, object]], *, include_secret: bool
+) -> list[dict[str, object]]:
+    workflow = _workflow(graph={"nodes": nodes, "edges": []})
+    monkeypatch.setattr(AppDslService, "_load_export_workflow", lambda *_args, **_kwargs: workflow)
+    monkeypatch.setattr(AppDslService, "_extract_dependencies_from_workflow", lambda *_args, **_kwargs: [])
+    exported: dict[str, object] = {}
+    AppDslService._append_workflow_export_data(
+        export_data=exported,
+        app_model=_app(mode=AppMode.WORKFLOW),
+        include_secret=include_secret,
+        session=session,
+    )
+    workflow_export = exported["workflow"]
+    assert isinstance(workflow_export, dict)
+    return [node["data"] for node in workflow_export["graph"]["nodes"]]
+
+
+@pytest.mark.parametrize("include_secret", [False, True])
+def test_workflow_export_hides_workspace_values_golden(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, include_secret: bool
+) -> None:
+    """Golden: what the DSL workflow export hides today, before the private-field contract owns it."""
+    apply_config_overrides(monkeypatch, DSL_EXPORT_ENCRYPT_DATASET_ID=True)
+    nodes: list[dict[str, object]] = [
+        {"id": "tool", "data": {"type": "tool", "credential_id": "cred-1", "test_credential_id": "cred-test"}},
+        {
+            "id": "agent",
+            "data": {
+                "type": "agent",
+                "agent_parameters": {"tools": {"value": [{"tool_name": "search", "credential_id": "cred-2"}]}},
+            },
+        },
+        {"id": "schedule", "data": {"type": "trigger-schedule", "config": {"mode": "cron", "cron": "0 9 * * 1"}}},
+        {
+            "id": "webhook",
+            "data": {"type": "trigger-webhook", "webhook_url": "https://x/w", "webhook_debug_url": "https://x/d"},
+        },
+        {"id": "plugin", "data": {"type": "trigger-plugin", "subscription_id": "sub-1"}},
+        {"id": "kb", "data": {"type": "knowledge-retrieval", "dataset_ids": [_DATASET_ID]}},
+    ]
+
+    tool, agent, schedule, webhook, plugin, kb = _export_nodes(
+        monkeypatch, sqlite_session, nodes, include_secret=include_secret
+    )
+
+    assert ("credential_id" in tool, "test_credential_id" in tool) == (include_secret, include_secret)
+    agent_parameters = agent["agent_parameters"]
+    assert isinstance(agent_parameters, dict)
+    (agent_tool,) = agent_parameters["tools"]["value"]
+    assert ("credential_id" in agent_tool) is include_secret
+    assert schedule["config"] == TriggerScheduleNode.get_default_config()["config"]
+    assert (webhook["webhook_url"], webhook["webhook_debug_url"]) == ("", "")
+    assert plugin["subscription_id"] == ""
+    exported_dataset_ids = kb["dataset_ids"]
+    assert isinstance(exported_dataset_ids, list)
+    (exported_dataset_id,) = exported_dataset_ids
+    assert exported_dataset_id != _DATASET_ID
+    assert AppDslService.decrypt_dataset_id(exported_dataset_id, "33333333-3333-3333-3333-333333333333") == _DATASET_ID
+
+
+def test_workflow_export_keeps_plain_dataset_ids_when_encryption_is_off_golden(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    apply_config_overrides(monkeypatch, DSL_EXPORT_ENCRYPT_DATASET_ID=False)
+
+    (kb,) = _export_nodes(
+        monkeypatch,
+        sqlite_session,
+        [{"id": "kb", "data": {"type": "knowledge-retrieval", "dataset_ids": [_DATASET_ID]}}],
+        include_secret=False,
+    )
+
+    assert kb["dataset_ids"] == [_DATASET_ID]
 
 
 @dataclass(frozen=True)

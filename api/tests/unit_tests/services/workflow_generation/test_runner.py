@@ -8042,5 +8042,5 @@ _CUSTOM_TOOL = {"type": "tool", "provider_type": "plugin", "provider_id": "acme/
         pytest.param({}, "text", False, id="no type: nothing"),
     ],
 )
-def test_declares_variable_golden(data: dict[str, Any], var: str, declared: bool) -> None:
+def test_declares_variable_golden(data: dict[str, object], var: str, declared: bool) -> None:
     assert WorkflowGenerator._declares_variable({"data": data}, var) is declared
