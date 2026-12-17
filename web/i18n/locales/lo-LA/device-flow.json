@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "difyctl ກຳລັງຂໍສິດເຂົ້າເຖິງຜ່ານ SSO. ຖ້າທ່ານບໍ່ໄດ້ເລີ່ມການເຮັດວຽກນີ້ຈາກເທີມິນໍ (terminal), ໃຫ້ປິດແທັບນີ້.",
   "authorize.title": "ອະນຸມັດ difyctl",
   "authorize.viaSSO": "ຜ່ານ SSO",
-  "authorize.workspace": "ພື້ນທີ່ເຮັດວຽກ (Workspace):",
   "chooser.signInAccount": "ເຂົ້າສູ່ລະບົບດ້ວຍບັນຊີ Dify",
   "chooser.signInSSO": "ເຂົ້າສູ່ລະບົບດ້ວຍ SSO",
   "chooser.subtitle": "ລະຫັດ <codeTag>{{code}}</codeTag> ໃຊ້ໄດ້. ເລືອກວິທີເຂົ້າສູ່ລະບົບ.",

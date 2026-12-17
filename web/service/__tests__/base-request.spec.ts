@@ -224,6 +224,22 @@ describe('request 401 handling', () => {
     expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
   })
 
+  it.each(['/app/device', '/app/account/mcp/authorize', '/app/account/oauth/authorize'])(
+    'leaves a signed-out visit to %s on the page so its own sign-in prompt runs',
+    async (pathname) => {
+      arrangeClientRequest({
+        response: createUnauthorizedResponse(),
+        refreshError: new Error('refresh failed'),
+      })
+      globalThis.location.pathname = pathname
+      globalThis.location.href = `https://example.com${pathname}?client_id=agent-client`
+
+      await expect(request('/account/profile')).rejects.toMatchObject({ status: 401 })
+
+      expect(globalThis.location.href).toBe(`https://example.com${pathname}?client_id=agent-client`)
+    },
+  )
+
   it('does not clear console registration state for a public-app 401 redirect', async () => {
     const response = createUnauthorizedResponse()
     arrangeClientRequest({ response })

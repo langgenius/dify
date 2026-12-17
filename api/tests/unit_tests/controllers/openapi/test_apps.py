@@ -322,7 +322,7 @@ def test_an_account_login_is_passed_with_the_workspace_it_named(
     token_type: TokenType,
     named: bool,
 ) -> None:
-    ctx = Context(AccountSubject(make_auth(token_type)), sqlite_session, {})
+    ctx = Context(AccountSubject(make_auth(token_type)), sqlite_session, {}, grant_scopes=frozenset())
     ctx.personal_app_ids = frozenset({"app-id"}) if token_type is TokenType.PERSONAL_ACCESS else UNRESTRICTED
     if named:
         ctx._workspace = make_tenant()
@@ -338,7 +338,12 @@ def test_an_account_login_is_passed_with_the_workspace_it_named(
 def test_a_workspace_token_is_passed_with_its_workspace(
     app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
-    ctx = Context(ResourceAccessSubject(make_auth(TokenType.RESOURCE_ACCESS, account_id=None)), sqlite_session, {})
+    ctx = Context(
+        ResourceAccessSubject(make_auth(TokenType.RESOURCE_ACCESS, account_id=None)),
+        sqlite_session,
+        {},
+        grant_scopes=frozenset(),
+    )
     ctx._workspace = make_tenant()
     ctx.resource_app_ids = frozenset({"app-id"})
     logins, _ = _list_with(app, app_query_services, monkeypatch, ctx)
@@ -350,7 +355,7 @@ def test_a_workspace_token_is_passed_with_its_workspace(
 def test_an_external_sso_login_is_passed_without_a_workspace(
     app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
-    ctx = Context(sso_subject(), sqlite_session, {})
+    ctx = Context(sso_subject(), sqlite_session, {}, grant_scopes=frozenset())
     logins, _ = _list_with(app, app_query_services, monkeypatch, ctx)
     assert [(login.kind, login.caller.account_id, login.workspace_id) for login in logins] == [
         (SubjectType.EXTERNAL_SSO, TOKEN_ID, None)
@@ -369,4 +374,6 @@ def test_an_unavailable_permitted_list_is_a_503(
     monkeypatch.setattr(app_query_services.apps.discovery, "list_apps_for", failing)
     api = AppListApi()
     with app.test_request_context("/openapi/v1/apps"), pytest.raises(ServiceUnavailable, match="permitted_apps"):
-        inspect.unwrap(AppListApi.get)(api, Context(sso_subject(), sqlite_session, {}), query=AppListQuery())
+        inspect.unwrap(AppListApi.get)(
+            api, Context(sso_subject(), sqlite_session, {}, grant_scopes=frozenset()), query=AppListQuery()
+        )

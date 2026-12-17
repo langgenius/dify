@@ -4,7 +4,6 @@ import type {
   KnowledgeAgentGrantResponse,
   KnowledgeAgentTokenCreatedResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
-import type { ReactNode } from 'react'
 import type { KnowledgeBaseOption } from './knowledge-base-options'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
@@ -24,12 +23,11 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { KNOWLEDGE_MCP_SERVER } from '@/features/mcp-connect/agents'
+import { ConnectAgent } from '@/features/mcp-connect/connect-agent'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { consoleQuery } from '@/service/console'
-import { AgentIcon } from './agent-icon'
-import { AGENTS } from './agents'
 import { grantName } from './grants'
 import { knowledgeBaseSummary, useKnowledgeBaseOptions } from './knowledge-base-options'
 import {
@@ -202,33 +200,6 @@ function Divider() {
   return <div aria-hidden className="h-px w-full shrink-0 bg-divider-subtle" />
 }
 
-function CopyLine({ value }: { value: string }) {
-  return (
-    <div className="flex min-w-0 items-center gap-3 rounded-lg bg-background-neutral-subtle py-1.5 ps-3 pe-1.5">
-      <code
-        className="min-w-0 flex-1 truncate font-mono text-xs/4.5 text-text-primary"
-        title={value}
-        translate="no"
-      >
-        {value}
-      </code>
-      <CopyFeedback content={value} />
-    </div>
-  )
-}
-
-function CommandGroup({ children, title }: { children: ReactNode; title: string }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <span className="flex items-center gap-1.5 system-sm-medium text-text-primary">
-        <AgentIcon name={title} />
-        {title}
-      </span>
-      {children}
-    </div>
-  )
-}
-
 function ConnectSection({ mcpUrl }: { mcpUrl: string }) {
   const { t } = useTranslation(['knowledgeSpace'])
   return (
@@ -239,18 +210,7 @@ function ConnectSection({ mcpUrl }: { mcpUrl: string }) {
           {t(($) => $['agents.connectDescription'])}
         </p>
       </div>
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <span className="system-xs-medium text-text-primary">{t(($) => $['agents.mcpUrl'])}</span>
-        <CopyLine value={mcpUrl} />
-      </div>
-      {AGENTS.map(({ id, name, connectCommands, connectHint }) => (
-        <CommandGroup key={id} title={name}>
-          {connectCommands(mcpUrl).map((command) => (
-            <CopyLine key={command} value={command} />
-          ))}
-          {connectHint && <p className="system-xs-regular text-text-tertiary">{connectHint(t)}</p>}
-        </CommandGroup>
-      ))}
+      <ConnectAgent mcpUrl={mcpUrl} server={KNOWLEDGE_MCP_SERVER} />
     </section>
   )
 }

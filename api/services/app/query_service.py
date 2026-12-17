@@ -87,7 +87,6 @@ class AppDiscoveryService:
             SubjectType.ACCOUNT: self._account_apps,
             SubjectType.RESOURCE_ACCESS: self._workspace_token_apps,
             SubjectType.EXTERNAL_SSO: self._external_apps,
-            SubjectType.KNOWLEDGE_AGENT: self._no_apps,
         }
 
     def list_apps_for(self, login: AppListLogin, query: AppDiscoveryQuery) -> PaginatedResult[AppDiscoveryEntry]:
@@ -115,7 +114,9 @@ class AppDiscoveryService:
         if login.workspace_id is not None:
             return self.list_apps(login.caller.in_workspace(login.workspace_id), query)
         contexts = [
-            login.caller.in_workspace(w) for w in self._workspaces.member_workspace_ids(login.caller.account_id)
+            login.caller.in_workspace(w)
+            for w in self._workspaces.member_workspace_ids(login.caller.account_id)
+            if scope_admits(login.caller.personal_workspace_ids, w)
         ]
         start = (query.page - 1) * query.limit
         stop = start + query.limit
@@ -149,10 +150,6 @@ class AppDiscoveryService:
     def _external_apps(self, login: AppListLogin, query: AppDiscoveryQuery) -> PaginatedResult[AppDiscoveryEntry]:
         """An external SSO login belongs to no workspace: admission refuses one that names a workspace."""
         return self.list_permitted_apps(query)
-
-    def _no_apps(self, login: AppListLogin, query: AppDiscoveryQuery) -> PaginatedResult[AppDiscoveryEntry]:
-        """A knowledge-agent login reads only knowledge bases: it may use no app."""
-        return PaginatedResult(items=[], total=0, page=query.page, per_page=query.limit)
 
     def _visibility(self, context: RequestContext) -> AppAccessFilter:
         if context.resource_app_ids is not None:

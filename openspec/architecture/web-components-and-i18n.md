@@ -205,7 +205,7 @@ the contract does not compile until it has an entry.
 **Evidence.**
 
 - `aeb882288dd` — "Kinds and statuses have one typed registry" (`web/features/new-rag/tidy/kinds.ts`);
-  "Agents have one registry" (`web/features/new-rag/agent-access/agents.ts`).
+  "Agents have one registry" (`web/features/mcp-connect/agents.ts`).
 - `33fe3ac7ac3` — named enums in the generated schema give the registry its key type
   (DIFY-ARCH-04).
 - `cd452d4752` fix(workflow): collect single-step inputs for Agent V2 (#48399) excluded
