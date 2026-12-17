@@ -1,18 +1,20 @@
 import threading
 import time
+from collections.abc import Callable, Generator
 from datetime import timedelta
-from unittest.mock import patch
+from typing import cast
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from core.app.features.rate_limiting.rate_limit import RateLimit
+from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from core.errors.error import AppInvokeQuotaExceededError, AppInvokeQuotaWaitTimeoutError
 
 
 class TestRateLimit:
     """Core rate limiting functionality tests."""
 
-    def test_should_return_same_instance_for_same_client_id(self, redis_patch):
+    def test_should_return_same_instance_for_same_client_id(self, redis_patch: MagicMock) -> None:
         """Test singleton behavior for same client ID."""
         redis_patch.configure_mock(
             **{
@@ -29,7 +31,7 @@ class TestRateLimit:
         # This reflects the actual behavior where __init__ always sets max_active_requests
         assert rate_limit1.max_active_requests == 10
 
-    def test_should_create_different_instances_for_different_client_ids(self, redis_patch):
+    def test_should_create_different_instances_for_different_client_ids(self, redis_patch: MagicMock) -> None:
         """Test different instances for different client IDs."""
         redis_patch.configure_mock(
             **{
@@ -45,7 +47,7 @@ class TestRateLimit:
         assert rate_limit1.client_id == "client1"
         assert rate_limit2.client_id == "client2"
 
-    def test_should_initialize_with_valid_parameters(self, redis_patch):
+    def test_should_initialize_with_valid_parameters(self, redis_patch: MagicMock) -> None:
         """Test normal initialization."""
         redis_patch.configure_mock(
             **{
@@ -61,14 +63,14 @@ class TestRateLimit:
         assert hasattr(rate_limit, "initialized")
         redis_patch.setex.assert_called_once()
 
-    def test_should_skip_initialization_if_disabled(self):
+    def test_should_skip_initialization_if_disabled(self) -> None:
         """Test no initialization when rate limiting is disabled."""
         rate_limit = RateLimit("test_client", 0)
 
         assert rate_limit.disabled()
         assert not hasattr(rate_limit, "initialized")
 
-    def test_should_flush_cache_when_reinitializing_existing_instance(self, redis_patch):
+    def test_should_flush_cache_when_reinitializing_existing_instance(self, redis_patch: MagicMock) -> None:
         """Test existing instance refreshes Redis cache on reinitialization."""
         redis_patch.configure_mock(
             **{
@@ -88,7 +90,7 @@ class TestRateLimit:
             10,
         )
 
-    def test_should_reinitialize_after_being_disabled(self, redis_patch):
+    def test_should_reinitialize_after_being_disabled(self, redis_patch: MagicMock) -> None:
         """Test disabled instance can be reinitialized and writes max_active_requests to Redis."""
         redis_patch.configure_mock(
             **{
@@ -114,7 +116,7 @@ class TestRateLimit:
             10,
         )
 
-    def test_should_be_disabled_when_max_requests_is_zero_or_negative(self):
+    def test_should_be_disabled_when_max_requests_is_zero_or_negative(self) -> None:
         """Test disabled state for zero or negative limits."""
         rate_limit_zero = RateLimit("client1", 0)
         rate_limit_negative = RateLimit("client2", -5)
@@ -122,7 +124,7 @@ class TestRateLimit:
         assert rate_limit_zero.disabled()
         assert rate_limit_negative.disabled()
 
-    def test_should_set_redis_keys_on_first_flush(self, redis_patch):
+    def test_should_set_redis_keys_on_first_flush(self, redis_patch: MagicMock) -> None:
         """Test Redis keys are set correctly on initial flush."""
         redis_patch.configure_mock(
             **{
@@ -136,7 +138,7 @@ class TestRateLimit:
         expected_max_key = "dify:rate_limit:test_client:max_active_requests"
         redis_patch.setex.assert_called_with(expected_max_key, timedelta(days=1), 5)
 
-    def test_should_sync_max_requests_from_redis_on_subsequent_flush(self, redis_patch):
+    def test_should_sync_max_requests_from_redis_on_subsequent_flush(self, redis_patch: MagicMock) -> None:
         """Test max requests syncs from Redis when key exists."""
         redis_patch.configure_mock(
             **{
@@ -152,7 +154,7 @@ class TestRateLimit:
         assert rate_limit.max_active_requests == 10
 
     @patch("time.time")
-    def test_should_clean_timeout_requests_from_active_list(self, mock_time, redis_patch):
+    def test_should_clean_timeout_requests_from_active_list(self, mock_time: MagicMock, redis_patch: MagicMock) -> None:
         """Test cleanup of timed-out requests."""
         current_time = 1000.0
         mock_time.return_value = current_time
@@ -188,7 +190,7 @@ class TestRateLimit:
 class TestRateLimitEnterExit:
     """Rate limiting enter/exit logic tests."""
 
-    def test_should_allow_request_within_limit(self, redis_patch):
+    def test_should_allow_request_within_limit(self, redis_patch: MagicMock) -> None:
         """Test allowing requests within the rate limit."""
         redis_patch.configure_mock(
             **{
@@ -205,7 +207,7 @@ class TestRateLimitEnterExit:
         assert request_id != RateLimit._UNLIMITED_REQUEST_ID
         redis_patch.hset.assert_called_once()
 
-    def test_should_generate_request_id_if_not_provided(self, redis_patch):
+    def test_should_generate_request_id_if_not_provided(self, redis_patch: MagicMock) -> None:
         """Test auto-generation of request ID."""
         redis_patch.configure_mock(
             **{
@@ -221,7 +223,7 @@ class TestRateLimitEnterExit:
 
         assert len(request_id) == 36  # UUID format
 
-    def test_should_use_provided_request_id(self, redis_patch):
+    def test_should_use_provided_request_id(self, redis_patch: MagicMock) -> None:
         """Test using provided request ID."""
         redis_patch.configure_mock(
             **{
@@ -238,7 +240,7 @@ class TestRateLimitEnterExit:
 
         assert request_id == custom_id
 
-    def test_should_remove_request_on_exit(self, redis_patch):
+    def test_should_remove_request_on_exit(self, redis_patch: MagicMock) -> None:
         """Test request removal on exit."""
         redis_patch.configure_mock(
             **{
@@ -251,7 +253,7 @@ class TestRateLimitEnterExit:
 
         redis_patch.hdel.assert_called_once_with("dify:rate_limit:test_client:active_requests", "test_request_id")
 
-    def test_should_raise_quota_exceeded_when_at_limit(self, redis_patch):
+    def test_should_raise_quota_exceeded_when_at_limit(self, redis_patch: MagicMock) -> None:
         """Test quota exceeded error when at limit."""
         redis_patch.configure_mock(
             **{
@@ -269,7 +271,7 @@ class TestRateLimitEnterExit:
         assert "Too many requests" in str(exc_info.value)
         assert "test_client" in str(exc_info.value)
 
-    def test_should_allow_request_after_previous_exit(self, redis_patch):
+    def test_should_allow_request_after_previous_exit(self, redis_patch: MagicMock) -> None:
         """Test allowing new request after previous exit."""
         redis_patch.configure_mock(
             **{
@@ -290,7 +292,7 @@ class TestRateLimitEnterExit:
         assert new_request_id is not None
 
     @patch("time.time")
-    def test_should_flush_cache_when_interval_exceeded(self, mock_time, redis_patch):
+    def test_should_flush_cache_when_interval_exceeded(self, mock_time: MagicMock, redis_patch: MagicMock) -> None:
         """Test cache flush when time interval exceeded."""
         redis_patch.configure_mock(
             **{
@@ -312,14 +314,14 @@ class TestRateLimitEnterExit:
         # Should have called setex again due to cache flush
         redis_patch.setex.assert_called()
 
-    def test_should_return_unlimited_id_when_disabled(self):
+    def test_should_return_unlimited_id_when_disabled(self) -> None:
         """Test unlimited ID return when rate limiting disabled."""
         rate_limit = RateLimit("test_client", 0)
         request_id = rate_limit.enter()
 
         assert request_id == RateLimit._UNLIMITED_REQUEST_ID
 
-    def test_should_ignore_exit_for_unlimited_requests(self, redis_patch):
+    def test_should_ignore_exit_for_unlimited_requests(self, redis_patch: MagicMock) -> None:
         """Test ignoring exit for unlimited requests."""
         rate_limit = RateLimit("test_client", 0)
         rate_limit.exit(RateLimit._UNLIMITED_REQUEST_ID)
@@ -327,7 +329,7 @@ class TestRateLimitEnterExit:
         redis_patch.hdel.assert_not_called()
 
     def test_enter_with_wait_retries_until_a_slot_is_available(
-        self, redis_patch, monkeypatch: pytest.MonkeyPatch
+        self, redis_patch: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         redis_patch.configure_mock(
             **{
@@ -351,7 +353,9 @@ class TestRateLimitEnterExit:
         assert sleeps == [0.25, 0.25]
         redis_patch.hset.assert_called_once()
 
-    def test_enter_with_wait_raises_after_the_deadline(self, redis_patch, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_enter_with_wait_raises_after_the_deadline(
+        self, redis_patch: MagicMock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         redis_patch.configure_mock(
             **{
                 "exists.return_value": False,
@@ -371,7 +375,7 @@ class TestRateLimitEnterExit:
 
         redis_patch.hset.assert_not_called()
 
-    def test_enter_with_wait_observes_cancellation_before_acquiring(self, redis_patch) -> None:
+    def test_enter_with_wait_observes_cancellation_before_acquiring(self, redis_patch: MagicMock) -> None:
         redis_patch.configure_mock(
             **{
                 "exists.return_value": False,
@@ -401,19 +405,21 @@ class TestRateLimitEnterExit:
     )
     def test_enter_with_wait_rejects_nonpositive_intervals(
         self,
-        kwargs: dict[str, float],
+        kwargs: dict[str, object],
         expected_message: str,
     ) -> None:
         rate_limit = RateLimit(f"invalid-wait-{expected_message}", 0)
 
         with pytest.raises(ValueError, match=expected_message):
-            rate_limit.enter_with_wait(**kwargs)
+            rate_limit.enter_with_wait(**kwargs)  # pyrefly: ignore[bad-argument-type] - parametrized keyword payload.
 
 
 class TestRateLimitGenerator:
     """Rate limit generator wrapper tests."""
 
-    def test_should_wrap_generator_and_iterate_normally(self, redis_patch, sample_generator):
+    def test_should_wrap_generator_and_iterate_normally(
+        self, redis_patch: MagicMock, sample_generator: Callable[..., Generator[str]]
+    ) -> None:
         """Test normal generator iteration with rate limit wrapper."""
         redis_patch.configure_mock(
             **{
@@ -427,20 +433,22 @@ class TestRateLimitGenerator:
         generator = sample_generator()
         request_id = "test_request"
 
-        wrapped_gen = rate_limit.generate(generator, request_id)
+        wrapped_gen = cast("RateLimitGenerator", rate_limit.generate(generator, request_id))
         result = list(wrapped_gen)
 
         assert result == ["item1", "item2", "item3"]
         redis_patch.hdel.assert_called_once_with("dify:rate_limit:test_client:active_requests", request_id)
 
-    def test_should_handle_mapping_input_directly(self, sample_mapping):
+    def test_should_handle_mapping_input_directly(self, sample_mapping: dict[str, str]) -> None:
         """Test direct return of mapping input."""
         rate_limit = RateLimit("test_client", 0)  # Disabled
         result = rate_limit.generate(sample_mapping, "test_request")
 
         assert result is sample_mapping
 
-    def test_should_cleanup_on_exception_during_iteration(self, redis_patch, sample_generator):
+    def test_should_cleanup_on_exception_during_iteration(
+        self, redis_patch: MagicMock, sample_generator: Callable[..., Generator[str]]
+    ) -> None:
         """Test cleanup when exception occurs during iteration."""
         redis_patch.configure_mock(
             **{
@@ -454,14 +462,16 @@ class TestRateLimitGenerator:
         generator = sample_generator(raise_error=True)
         request_id = "test_request"
 
-        wrapped_gen = rate_limit.generate(generator, request_id)
+        wrapped_gen = cast("RateLimitGenerator", rate_limit.generate(generator, request_id))
 
         with pytest.raises(ValueError, match="Test error"):
             list(wrapped_gen)
 
         redis_patch.hdel.assert_called_once_with("dify:rate_limit:test_client:active_requests", request_id)
 
-    def test_should_cleanup_on_explicit_close(self, redis_patch, sample_generator):
+    def test_should_cleanup_on_explicit_close(
+        self, redis_patch: MagicMock, sample_generator: Callable[..., Generator[str]]
+    ) -> None:
         """Test cleanup on explicit generator close."""
         redis_patch.configure_mock(
             **{
@@ -475,12 +485,12 @@ class TestRateLimitGenerator:
         generator = sample_generator()
         request_id = "test_request"
 
-        wrapped_gen = rate_limit.generate(generator, request_id)
+        wrapped_gen = cast("RateLimitGenerator", rate_limit.generate(generator, request_id))
         wrapped_gen.close()
 
         redis_patch.hdel.assert_called_once()
 
-    def test_should_handle_generator_without_close_method(self, redis_patch):
+    def test_should_handle_generator_without_close_method(self, redis_patch: MagicMock) -> None:
         """Test handling generator without close method."""
         redis_patch.configure_mock(
             **{
@@ -492,14 +502,14 @@ class TestRateLimitGenerator:
 
         # Create a generator-like object without close method
         class SimpleGenerator:
-            def __init__(self):
+            def __init__(self) -> None:
                 self.items = ["test"]
                 self.index = 0
 
-            def __iter__(self):
+            def __iter__(self) -> "SimpleGenerator":
                 return self
 
-            def __next__(self):
+            def __next__(self) -> str:
                 if self.index >= len(self.items):
                     raise StopIteration
                 item = self.items[self.index]
@@ -509,12 +519,14 @@ class TestRateLimitGenerator:
         rate_limit = RateLimit("test_client", 5)
         generator = SimpleGenerator()
 
-        wrapped_gen = rate_limit.generate(generator, "test_request")
-        wrapped_gen.close()  # Should not raise error
+        wrapped_gen = rate_limit.generate(generator, "test_request")  # pyrefly: ignore[bad-argument-type] - duck-typed iterator.
+        wrapped_gen.close()  # pyrefly: ignore[missing-attribute] - generator without close.
 
         redis_patch.hdel.assert_called_once()
 
-    def test_should_prevent_iteration_after_close(self, redis_patch, sample_generator):
+    def test_should_prevent_iteration_after_close(
+        self, redis_patch: MagicMock, sample_generator: Callable[..., Generator[str]]
+    ) -> None:
         """Test StopIteration after generator is closed."""
         redis_patch.configure_mock(
             **{
@@ -527,7 +539,7 @@ class TestRateLimitGenerator:
         rate_limit = RateLimit("test_client", 5)
         generator = sample_generator()
 
-        wrapped_gen = rate_limit.generate(generator, "test_request")
+        wrapped_gen = cast("RateLimitGenerator", rate_limit.generate(generator, "test_request"))
         wrapped_gen.close()
 
         with pytest.raises(StopIteration):
@@ -537,7 +549,7 @@ class TestRateLimitGenerator:
 class TestRateLimitConcurrency:
     """Concurrent access safety tests."""
 
-    def test_should_handle_concurrent_instance_creation(self, redis_patch):
+    def test_should_handle_concurrent_instance_creation(self, redis_patch: MagicMock) -> None:
         """Test thread-safe singleton instance creation."""
         redis_patch.configure_mock(
             **{
@@ -549,7 +561,7 @@ class TestRateLimitConcurrency:
         instances = []
         errors = []
 
-        def create_instance():
+        def create_instance() -> None:
             try:
                 instance = RateLimit("concurrent_client", 5)
                 instances.append(instance)
@@ -566,16 +578,16 @@ class TestRateLimitConcurrency:
         assert len(errors) == 0
         assert len({id(inst) for inst in instances}) == 1  # All same instance
 
-    def test_should_handle_concurrent_enter_requests(self, redis_patch):
+    def test_should_handle_concurrent_enter_requests(self, redis_patch: MagicMock) -> None:
         """Test concurrent enter requests handling."""
         # Setup mock to simulate realistic Redis behavior
         request_count = 0
 
-        def mock_hlen(key):
+        def mock_hlen(key: str) -> int:
             nonlocal request_count
             return request_count
 
-        def mock_hset(key, field, value):
+        def mock_hset(key: str, field: str, value: str) -> bool:
             nonlocal request_count
             request_count += 1
             return True
@@ -593,7 +605,7 @@ class TestRateLimitConcurrency:
         results = []
         errors = []
 
-        def try_enter():
+        def try_enter() -> None:
             try:
                 request_id = rate_limit.enter()
                 results.append(request_id)
@@ -612,7 +624,7 @@ class TestRateLimitConcurrency:
         assert len(errors) > 0  # Some should be rejected
 
     @patch("time.time")
-    def test_should_maintain_accurate_count_under_load(self, mock_time, redis_patch):
+    def test_should_maintain_accurate_count_under_load(self, mock_time: MagicMock, redis_patch: MagicMock) -> None:
         """Test accurate count maintenance under concurrent load."""
         mock_time.return_value = 1000.0
 
@@ -623,7 +635,7 @@ class TestRateLimitConcurrency:
         rate_limit = RateLimit("load_test_client", 10)
         active_requests = []
 
-        def enter_and_exit():
+        def enter_and_exit() -> None:
             try:
                 request_id = rate_limit.enter()
                 active_requests.append(request_id)
@@ -643,25 +655,25 @@ class TestRateLimitConcurrency:
         # All requests should have been cleaned up
         assert len(active_requests) == 0
 
-    def _create_mock_redis(self):
+    def _create_mock_redis(self) -> dict[str, object]:
         """Create a thread-safe mock Redis for concurrency tests."""
         import threading
 
         lock = threading.Lock()
-        hashes = {}
+        hashes: dict[str, dict[str, bytes]] = {}
 
-        def mock_hlen(key):
+        def mock_hlen(key: str) -> int:
             with lock:
                 return len(hashes.get(key, {}))
 
-        def mock_hset(key, field, value):
+        def mock_hset(key: str, field: str, value: str) -> bool:
             with lock:
                 if key not in hashes:
                     hashes[key] = {}
-                hashes[key][field] = str(value).encode("utf-8")
+                hashes[key][field] = value.encode("utf-8")
                 return True
 
-        def mock_hdel(key, *fields):
+        def mock_hdel(key: str, *fields: str) -> int:
             with lock:
                 if key in hashes:
                     count = 0
