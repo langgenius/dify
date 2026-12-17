@@ -10,7 +10,7 @@ from datetime import datetime
 from inspect import unwrap
 from io import BytesIO
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import cast
 from unittest.mock import MagicMock, patch
 from uuid import UUID
@@ -185,15 +185,15 @@ class TestAppApisCases:
         db.init_app(app)
 
         with app.app_context():
-            _app_apis_Site.__table__.create(db.engine)
+            _app_apis_Site.__table__.create(db.engine)  # pyrefly: ignore[missing-attribute]
             yield app
 
     class TestCompletionEndpoints:
-        def test_completion_create_payload(self):
+        def test_completion_create_payload(self) -> None:
             payload = CompletionMessagePayload(inputs={"prompt": "test"}, model_config={})
             assert payload.inputs == {"prompt": "test"}
 
-        def test_chat_message_payload_uuid_validation(self):
+        def test_chat_message_payload_uuid_validation(self) -> None:
             payload = ChatMessagePayload(
                 inputs={},
                 model_config={},
@@ -312,15 +312,15 @@ class TestAppApisCases:
                 )
 
     class TestOpsTraceEndpoints:
-        def test_ops_trace_query_basic(self):
+        def test_ops_trace_query_basic(self) -> None:
             query = TraceProviderQuery(tracing_provider="langfuse")
             assert query.tracing_provider == "langfuse"
 
-        def test_ops_trace_config_payload(self):
+        def test_ops_trace_config_payload(self) -> None:
             payload = TraceConfigPayload(tracing_provider="langfuse", tracing_config={"api_key": "k"})
             assert payload.tracing_config["api_key"] == "k"
 
-        def test_trace_app_config_get_empty(self, app: Flask, monkeypatch: pytest.MonkeyPatch):
+        def test_trace_app_config_get_empty(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
             api = ops_trace_module.TraceAppConfigApi()
             method = unwrap(api.get)
             tracing_configs = MagicMock()
@@ -346,7 +346,7 @@ class TestAppApisCases:
                 tracing_provider="langfuse",
             )
 
-        def test_trace_app_config_post_invalid(self, app: Flask, monkeypatch: pytest.MonkeyPatch):
+        def test_trace_app_config_post_invalid(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
             api = ops_trace_module.TraceAppConfigApi()
             method = unwrap(api.post)
             tracing_configs = MagicMock()
@@ -369,7 +369,7 @@ class TestAppApisCases:
                         uuid.UUID(_APP_APIS_APP_ID),
                     )
 
-        def test_trace_app_config_delete_not_found(self, app: Flask, monkeypatch: pytest.MonkeyPatch):
+        def test_trace_app_config_delete_not_found(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
             api = ops_trace_module.TraceAppConfigApi()
             method = unwrap(api.delete)
             tracing_configs = MagicMock()
@@ -411,7 +411,7 @@ class TestAppApisCases:
                 use_icon_as_answer_icon=False,
             )
 
-        def test_site_payload_maps_to_application_changes(self):
+        def test_site_payload_maps_to_application_changes(self) -> None:
             payload = AppSiteUpdatePayload(
                 title="My Site",
                 description="Test site",
@@ -423,7 +423,7 @@ class TestAppApisCases:
                 input_placeholder="Ask me anything",
             )
 
-        def test_site_default_language_validation(self):
+        def test_site_default_language_validation(self) -> None:
             payload = AppSiteUpdatePayload(default_language="en-US")
             assert payload.default_language == "en-US"
 
@@ -499,26 +499,26 @@ class TestAppApisCases:
                 method(api, context, app_id=uuid.UUID(_APP_APIS_APP_ID))
 
     class TestWorkflowEndpoints:
-        def test_workflow_copy_payload(self):
+        def test_workflow_copy_payload(self) -> None:
             payload = SyncDraftWorkflowPayload(graph={}, features={})
             assert payload.graph == {}
             assert payload.model_dump()["is_collaborative"] is False
 
-        def test_workflow_sync_payload_accepts_collaboration_marker(self):
+        def test_workflow_sync_payload_accepts_collaboration_marker(self) -> None:
             payload = SyncDraftWorkflowPayload.model_validate({"graph": {}, "features": {}, "_is_collaborative": True})
             assert payload.is_collaborative is True
             assert payload.model_dump()["is_collaborative"] is True
 
-        def test_workflow_mode_query(self):
+        def test_workflow_mode_query(self) -> None:
             payload = AdvancedChatWorkflowRunPayload(inputs={}, query="hi")
             assert payload.query == "hi"
 
     class TestWorkflowAppLogEndpoints:
-        def test_workflow_app_log_query(self):
+        def test_workflow_app_log_query(self) -> None:
             query = WorkflowAppLogQuery(keyword="test", page=1, limit=20)
             assert query.keyword == "test"
 
-        def test_workflow_app_log_query_detail_bool(self):
+        def test_workflow_app_log_query_detail_bool(self) -> None:
             query = WorkflowAppLogQuery(detail="true")
             assert query.detail is True
 
@@ -531,7 +531,7 @@ class TestAppApisCases:
                 "limit": 20,
                 "total": 0,
                 "has_more": False,
-                "data": [],
+                "data": list[object](),
             }
             services = MagicMock(workflow_app_logs=workflow_app_logs)
             monkeypatch.setattr(workflow_app_log_module, "application_services", lambda: services)
@@ -584,32 +584,34 @@ class TestAppApisCases:
                 },
             ],
         )
-        def test_environment_variable_patch_payload_rejects_ambiguous_mutations(self, payload: dict) -> None:
+        def test_environment_variable_patch_payload_rejects_ambiguous_mutations(
+            self, payload: dict[str, object]
+        ) -> None:
             with pytest.raises(ValidationError):
                 EnvironmentVariableUpdatePayload.model_validate(payload)
 
     class TestWrapsEndpoints:
-        def test_get_app_model_context(self):
+        def test_get_app_model_context(self) -> None:
             assert hasattr(wraps_module, "get_app_model")
 
     class TestMCPServerEndpoints:
-        def test_mcp_server_connection(self):
+        def test_mcp_server_connection(self) -> None:
             payload = MCPServerCreatePayload(parameters={"url": "http://localhost:3000"})
             assert payload.parameters["url"] == "http://localhost:3000"
 
-        def test_mcp_server_update_payload(self):
+        def test_mcp_server_update_payload(self) -> None:
             payload = MCPServerUpdatePayload(
                 id="abcdefab-1234-4567-89ab-abcdefabcdef", parameters={"timeout": 30}, status="active"
             )
             assert payload.status == "active"
 
     class TestErrorHandling:
-        def test_annotation_list_query_validation(self):
+        def test_annotation_list_query_validation(self) -> None:
             with pytest.raises(ValueError, match="1 validation error for AnnotationListQuery\\\npage"):
-                annotation_module.AnnotationListQuery(page=0)
+                annotation_module.AnnotationListQuery(page=0)  # pyrefly: ignore[bad-argument-type]
 
     class TestPayloadIntegration:
-        def test_multiple_payload_types(self):
+        def test_multiple_payload_types(self) -> None:
             payloads = [
                 annotation_module.AnnotationReplyPayload(
                     score_threshold=0.5, embedding_provider_name="openai", embedding_model_name="text-embedding-3-small"
@@ -700,9 +702,9 @@ def _persist_response_graph(session: Session) -> _app_response_models_App:
     app.app_model_config_id = CONFIG_ID
     app.workflow_id = WORKFLOW_ID
     app.access_mode = "private"
-    app.create_user_name = "Creator"
+    app.create_user_name = "Creator"  # pyrefly: ignore[missing-attribute]
     app.has_draft_trigger = True
-    app.permission_keys = ["app.acl.view_layout"]
+    app.permission_keys = ["app.acl.view_layout"]  # pyrefly: ignore[missing-attribute]
 
     model_config = AppModelConfig(
         app_id=_APP_RESPONSE_MODELS_APP_ID,
@@ -747,19 +749,19 @@ def _persist_response_graph(session: Session) -> _app_response_models_App:
 class TestAppResponseModelsCases:
     @staticmethod
     @pytest.fixture
-    def app_module():
+    def app_module() -> ModuleType:
         return controller
 
     @staticmethod
     @pytest.fixture
-    def app_models(monkeypatch):
+    def app_models(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
         monkeypatch.setattr(
             app_fields, "build_icon_url", lambda kind, icon: f"signed:{icon}" if kind == IconType.IMAGE else None
         )
         return app_fields
 
     @staticmethod
-    def test_app_list_query_reads_repeated_tag_ids(app_module):
+    def test_app_list_query_reads_repeated_tag_ids(app_module: ModuleType) -> None:
         first_tag_id = "8c4ef3d1-58a1-4d94-8a1c-1c171d889e08"
         second_tag_id = "3c39395b-6d1f-4030-8b17-eaa7cc85221c"
         query_args = MultiDict(
@@ -780,7 +782,7 @@ class TestAppResponseModelsCases:
         assert query.tag_ids == [first_tag_id, second_tag_id]
 
     @staticmethod
-    def test_app_list_query_reads_repeated_creator_ids(app_module):
+    def test_app_list_query_reads_repeated_creator_ids(app_module: ModuleType) -> None:
         first_creator_id = "9e8959cf-a67b-4d34-9906-1d687517b248"
         second_creator_id = "1886f96a-5bf0-42bf-961d-8d2129049076"
         query_args = MultiDict(
@@ -801,7 +803,7 @@ class TestAppResponseModelsCases:
         assert query.creator_ids == [first_creator_id, second_creator_id]
 
     @staticmethod
-    def test_app_list_query_preserves_regular_query_params(app_module):
+    def test_app_list_query_preserves_regular_query_params(app_module: ModuleType) -> None:
         query_args = MultiDict(
             [
                 ("page", "2"),
@@ -826,7 +828,7 @@ class TestAppResponseModelsCases:
         assert query.tag_ids is None
 
     @staticmethod
-    def test_app_list_query_normalizes_empty_repeated_tag_ids_to_none(app_module):
+    def test_app_list_query_normalizes_empty_repeated_tag_ids_to_none(app_module: ModuleType) -> None:
         query_args = MultiDict(
             [
                 ("tag_ids", ""),
@@ -843,7 +845,7 @@ class TestAppResponseModelsCases:
         assert query.tag_ids is None
 
     @staticmethod
-    def test_app_list_query_rejects_invalid_repeated_tag_id(app_module):
+    def test_app_list_query_rejects_invalid_repeated_tag_id(app_module: ModuleType) -> None:
         with pytest.raises(ValidationError):
             app_module.query_params_from_request(
                 app_module.AppListQuery,
@@ -852,7 +854,7 @@ class TestAppResponseModelsCases:
             )
 
     @staticmethod
-    def test_app_list_query_rejects_invalid_repeated_creator_id(app_module):
+    def test_app_list_query_rejects_invalid_repeated_creator_id(app_module: ModuleType) -> None:
         with pytest.raises(ValidationError):
             app_module.query_params_from_request(
                 app_module.AppListQuery,
@@ -861,7 +863,7 @@ class TestAppResponseModelsCases:
             )
 
     @staticmethod
-    def test_app_list_query_ignores_indexed_tag_ids(app_module):
+    def test_app_list_query_ignores_indexed_tag_ids(app_module: ModuleType) -> None:
         tag_id = "8c4ef3d1-58a1-4d94-8a1c-1c171d889e08"
         query_args = MultiDict(
             [
@@ -878,7 +880,7 @@ class TestAppResponseModelsCases:
         assert query.tag_ids is None
 
     @staticmethod
-    def test_app_list_query_accepts_single_repeated_tag_id(app_module):
+    def test_app_list_query_accepts_single_repeated_tag_id(app_module: ModuleType) -> None:
         tag_id = "8c4ef3d1-58a1-4d94-8a1c-1c171d889e08"
         query = app_module.query_params_from_request(
             app_module.AppListQuery,
@@ -889,18 +891,21 @@ class TestAppResponseModelsCases:
         assert query.tag_ids == [tag_id]
 
     @staticmethod
-    def test_create_app_endpoint_rejects_agent_mode(app_module):
+    def test_create_app_endpoint_rejects_agent_mode(app_module: ModuleType) -> None:
         with pytest.raises(ValidationError):
             app_module.CreateAppPayload.model_validate({"name": "Iris", "mode": "agent", "description": "Agent app"})
 
     @staticmethod
-    def test_app_partial_serialization_uses_aliases(app_models, sqlite_session: Session):
+    def test_app_partial_serialization_uses_aliases(app_models: ModuleType, sqlite_session: Session) -> None:
         app_partial = app_models.AppPartial
         app_obj = _persist_response_graph(sqlite_session)
         app_obj.description = "Prompt snippet"
 
         serialized = app_partial.model_validate(
-            replace(app_record(app_obj, session=sqlite_session), permission_keys=app_obj.permission_keys),
+            replace(
+                app_record(app_obj, session=sqlite_session),
+                permission_keys=app_obj.permission_keys,  # pyrefly: ignore[missing-attribute]
+            ),
             from_attributes=True,
         ).model_dump(mode="json")
 
@@ -918,10 +923,10 @@ class TestAppResponseModelsCases:
     @staticmethod
     def test_app_detail_with_site_includes_nested_serialization(
         app: Flask,
-        app_models,
+        app_models: ModuleType,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
-    ):
+    ) -> None:
         app_obj = _persist_response_graph(sqlite_session)
         app_obj.name = "Detailed App"
         app_obj.description = "Desc"
@@ -931,7 +936,7 @@ class TestAppResponseModelsCases:
         app_obj.use_icon_as_answer_icon = True
         app_obj.max_active_requests = 5
         app_obj.access_mode = "public"
-        app_obj.permission_keys = ["app.acl.view_layout", "app.acl.edit"]
+        app_obj.permission_keys = ["app.acl.view_layout", "app.acl.edit"]  # pyrefly: ignore[missing-attribute]
         model_config = sqlite_session.get(AppModelConfig, CONFIG_ID)
         assert model_config is not None
         model_config.opening_statement = "hi"
@@ -944,7 +949,7 @@ class TestAppResponseModelsCases:
             response = app_detail_response(
                 replace(
                     app_record(app_obj, session=sqlite_session, projection="detail-with-site"),
-                    permission_keys=app_obj.permission_keys,
+                    permission_keys=app_obj.permission_keys,  # pyrefly: ignore[missing-attribute]
                 ),
             )
             assert isinstance(response, app_models.AppDetailWithSite)
@@ -963,7 +968,7 @@ class TestAppResponseModelsCases:
     @staticmethod
     def test_app_response_view_uses_the_caller_session_for_query_backed_fields(
         monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ):
+    ) -> None:
         app_obj = _persist_response_graph(sqlite_session)
         decoy_tenant_id = "00000000-0000-0000-0000-000000000002"
         decoy_tag = Tag(tenant_id=decoy_tenant_id, type=TagType.APP, name="Decoy", created_by=ACCOUNT_ID)
@@ -982,7 +987,7 @@ class TestAppResponseModelsCases:
         sqlite_session.commit()
         calls = []
 
-        def load_annotation_reply(session, app_id):
+        def load_annotation_reply(session: Session, app_id: str) -> dict[str, bool]:
             calls.append((session, app_id))
             return {"enabled": False}
 
@@ -1008,7 +1013,7 @@ class TestAppResponseModelsCases:
         assert calls == [(sqlite_session, _APP_RESPONSE_MODELS_APP_ID)]
 
     @staticmethod
-    def test_app_pagination_aliases_per_page_and_has_next(app_models, sqlite_session: Session):
+    def test_app_pagination_aliases_per_page_and_has_next(app_models: ModuleType, sqlite_session: Session) -> None:
         app_pagination = app_models.AppPagination
         item_one = _app(
             app_id="00000000-0000-0000-0000-000000000110",
@@ -1016,7 +1021,7 @@ class TestAppResponseModelsCases:
             icon="first-icon",
             created_at=_ts(15),
         )
-        item_one.permission_keys = ["app.acl.edit"]
+        item_one.permission_keys = ["app.acl.edit"]  # pyrefly: ignore[missing-attribute]
         item_two = _app(
             app_id="00000000-0000-0000-0000-000000000111",
             name="Paginated Two",
@@ -1100,11 +1105,11 @@ class TestAppResponseModelsCases:
     @pytest.mark.parametrize("strategy", [None, "cot", "function-calling"])
     def test_app_detail_preserves_historical_agent_strategy(
         app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, strategy: str | None
-    ):
+    ) -> None:
         app_obj = _persist_response_graph(sqlite_session)
         config = sqlite_session.get(AppModelConfig, CONFIG_ID)
         assert config is not None
-        agent_mode = {"enabled": True, "tools": []}
+        agent_mode: dict[str, object] = {"enabled": True, "tools": list[object]()}
         if strategy is not None:
             agent_mode["strategy"] = strategy
         config.agent_mode = json.dumps(agent_mode)
@@ -1123,7 +1128,7 @@ class TestAppResponseModelsCases:
     @staticmethod
     def test_app_detail_preserves_historical_agent_mode_without_tools(
         app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ):
+    ) -> None:
         app_obj = _persist_response_graph(sqlite_session)
         app_obj.mode = AppMode.AGENT_CHAT
         config = sqlite_session.get(AppModelConfig, CONFIG_ID)
@@ -1145,7 +1150,7 @@ class TestAppResponseModelsCases:
     @staticmethod
     def test_app_model_config_response_round_trips_persisted_dataset_and_external_tool_fields(
         app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ):
+    ) -> None:
         app_obj = _persist_response_graph(sqlite_session)
         config = sqlite_session.get(AppModelConfig, CONFIG_ID)
         assert config is not None
@@ -1201,16 +1206,18 @@ class TestAppResponseModelsCases:
         assert reimported.user_input_form_list == [external_form]
 
     @staticmethod
-    def test_recommended_app_model_configs_keep_all_published_fields():
+    def test_recommended_app_model_configs_keep_all_published_fields() -> None:
         catalog_path = Path(__file__).resolve().parents[5] / "constants" / "recommended_apps.json"
         catalog = json.loads(catalog_path.read_text())
 
-        def assert_fields_preserved(source, serialized):
+        def assert_fields_preserved(source: object, serialized: object) -> None:
             if isinstance(source, dict):
+                assert isinstance(serialized, dict)
                 for key, value in source.items():
                     assert key in serialized
                     assert_fields_preserved(value, serialized[key])
             elif isinstance(source, list):
+                assert isinstance(serialized, list)
                 assert len(source) == len(serialized)
                 for value, serialized_value in zip(source, serialized, strict=True):
                     assert_fields_preserved(value, serialized_value)
@@ -1228,7 +1235,7 @@ class TestAppResponseModelsCases:
     @staticmethod
     def test_app_detail_rejects_invalid_known_configuration_fields(
         app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ):
+    ) -> None:
         app_obj = _persist_response_graph(sqlite_session)
         monkeypatch.setattr(
             "repositories.app.response.load_annotation_reply_config", lambda _session, _app_id: {"enabled": False}
@@ -1250,7 +1257,7 @@ class TestAppResponseModelsCases:
         config = detail["model_config"]
         for invalid in (
             {"speech_to_text": {"enabled": "not-a-boolean"}},
-            {"agent_mode": {"enabled": True, "strategy": "unsupported", "tools": []}},
+            {"agent_mode": {"enabled": True, "strategy": "unsupported", "tools": list[object]()}},
             {"agent_mode": {"enabled": True, "tools": "not-a-list"}},
             {"agent_mode": {"enabled": True, "tools": [{"provider_id": "only-id"}]}},
             {"dataset_configs": {"retrieval_model": "unsupported"}},
@@ -1634,14 +1641,14 @@ class TestCreateAppPayloadCases:
             "mode",
             ["chat", "agent-chat", "advanced-chat", "workflow", "completion"],
         )
-        def test_accepts_supported_modes(self, mode: str):
+        def test_accepts_supported_modes(self, mode: str) -> None:
             payload = CreateAppPayload.model_validate({"name": "X", "mode": mode})
             assert payload.mode == mode
 
-        def test_rejects_agent_mode(self):
+        def test_rejects_agent_mode(self) -> None:
             with pytest.raises(ValidationError):
                 CreateAppPayload.model_validate({"name": "X", "mode": "agent"})
 
-        def test_rejects_unknown_mode(self):
+        def test_rejects_unknown_mode(self) -> None:
             with pytest.raises(ValidationError):
                 CreateAppPayload.model_validate({"name": "X", "mode": "not-a-mode"})
