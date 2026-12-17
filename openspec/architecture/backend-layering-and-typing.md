@@ -167,8 +167,15 @@ executed behaviour disagree and nothing reports it.
   — the editor's `""`/`[]` encoding of "unset" is dropped in one normaliser.
 - `af33e86076c` fix(agent): treat null variable value as unset strategy param (#45904);
   `dbde018550b` fix(api): default missing retriever_resources to empty list (#43036).
+- `1a7898dff1a` fix: Fix retrieval configuration handling in dataset components (#26361) — the
+  workflow editor saves Weighted Score with `reranking_enable: false`, its encoding of "no rerank
+  model", while retrieval reads the flag as "do not merge knowledge bases by the weights". The
+  Knowledge Retrieval node now normalises it once.
 
-**Test case.** Gap: no lint rule. Proposed check: an ast-grep guard for `$X.get($K) or <literal>`
+**Test case.**
+`api/tests/unit_tests/core/workflow/nodes/knowledge_retrieval/test_knowledge_retrieval_node.py` ›
+`test_fetch_dataset_retriever_multiple_mode_enables_reranking_for_weighted_score`.
+Gap: no lint rule. Proposed check: an ast-grep guard for `$X.get($K) or <literal>`
 and `<attr> or <number>` in added lines of `api/`, with `guard-ignore` for the cases where falsy
 really means absent.
 
