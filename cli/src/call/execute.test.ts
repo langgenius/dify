@@ -203,7 +203,7 @@ it.each([
     write(_chunk, _encoding, callback) {
       callback(Object.assign(new Error(code), { code }))
     },
-  }).on('error', () => {})
+  })
 
   const exit = await main(args, w.overrides)
   expect(exit).toBe(expectedExit)
