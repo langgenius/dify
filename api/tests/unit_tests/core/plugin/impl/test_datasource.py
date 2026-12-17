@@ -1,27 +1,41 @@
-from collections.abc import Callable, Iterator
-from types import SimpleNamespace
+from collections.abc import Callable, Iterable
+from typing import cast
 
 import httpx
-from pydantic import JsonValue
-from pytest_mock import MockerFixture
+from pydantic import BaseModel, JsonValue
 
 from core.datasource.entities.datasource_entities import (
+    DatasourceMessage,
     DatasourceProviderType,
     GetOnlineDocumentPageContentRequest,
+    OnlineDocumentPagesMessage,
     OnlineDriveBrowseFilesRequest,
+    OnlineDriveBrowseFilesResponse,
     OnlineDriveDownloadFileRequest,
     OnlineDriveDownloadMessage,
+    WebsiteCrawlMessage,
 )
 from core.plugin.entities.plugin_daemon import (
+    PluginBasicBooleanResponse,
     PluginDaemonRawResponse,
     PluginDatasourceProviderEntity,
     as_plugin_daemon_json_array,
     as_plugin_daemon_json_object,
 )
 from core.plugin.impl.datasource import (
+    DatasourceCredentials,
+    DatasourceParametersPayload,
+    DatasourceParametersStreamPayload,
+    DatasourceStreamPayload,
+    OnlineDocumentPageContentPayload,
+    OnlineDocumentPageContentStreamPayload,
+    OnlineDriveBrowseFilesPayload,
+    OnlineDriveBrowseFilesStreamPayload,
     OnlineDriveDownloadFilePayload,
     OnlineDriveDownloadStreamPayload,
     PluginDatasourceManager,
+    ValidateProviderCredentialsPayload,
+    ValidateProviderCredentialsStreamPayload,
 )
 from core.schemas.resolver import SchemaType
 from tests.helpers.unit.core.datasource.factories import (
@@ -99,14 +113,51 @@ def _raw_response(data: JsonValue) -> PluginDaemonRawResponse:
     return PluginDaemonRawResponse(code=0, message="", data=data)
 
 
-def _datasource_provider(name: str = "provider") -> SimpleNamespace:
-    return SimpleNamespace(
-        plugin_id="org/plugin",
-        declaration=SimpleNamespace(
-            identity=SimpleNamespace(name=name),
-            datasources=[SimpleNamespace(identity=SimpleNamespace(provider=""))],
-        ),
-    )
+class _DatasourceProviderRequesterFake:
+    """Apply the production transformer to canned envelopes and return one provider."""
+
+    def __init__(self, responses: list[JsonValue], provider: PluginDatasourceProviderEntity) -> None:
+        self.responses = responses
+        self.provider = provider
+        self.tenant_ids: list[str] = []
+        self.provider_ids: list[str] = []
+        self.transformed_payloads: list[PluginDaemonRawResponse] = []
+
+    def request(
+        self,
+        *,
+        tenant_id: str,
+        provider_id: object,
+        transformer: _Transformer,
+    ) -> PluginDatasourceProviderEntity:
+        self.tenant_ids.append(tenant_id)
+        self.provider_ids.append(str(provider_id))
+        self.transformed_payloads = [transformer(_raw_response(data)) for data in self.responses]
+        return self.provider
+
+
+class _DatasourceStreamRequesterFake:
+    """Serve canned messages and record typed dispatch payloads."""
+
+    def __init__(self, messages: list[BaseModel]) -> None:
+        self.messages = messages
+        self.calls: list[tuple[str, str, type[BaseModel], dict[str, str], DatasourceStreamPayload]] = []
+
+    def request_stream[MessageT: BaseModel](
+        self,
+        method: str,
+        path: str,
+        response_model: type[MessageT],
+        *,
+        headers: dict[str, str],
+        data: DatasourceStreamPayload,
+    ) -> Iterable[MessageT]:
+        self.calls.append((method, path, response_model, headers, data))
+        return cast(Iterable[MessageT], iter(self.messages))
+
+
+def _credentials() -> DatasourceCredentials:
+    return DatasourceCredentials.model_validate({"k": "v"})
 
 
 class TestPluginDatasourceManager:
@@ -310,38 +361,44 @@ class TestPluginDatasourceManager:
         assert listed_providers[1].declaration.identity.icon == expected_icon_url
         assert installed_providers[0].declaration.identity.icon == expected_icon_url
 
-    def test_single_transformer_tolerates_missing_data_and_declaration(self, mocker: MockerFixture) -> None:
-        def unexpected_schema_resolution(schema: SchemaType) -> SchemaType:
-            """Fail if an incomplete declaration reaches the injected resolver."""
-            del schema
-            raise AssertionError("incomplete provider declarations should not reach schema resolution")
+    def test_single_transformer_tolerates_missing_data_and_declaration(self) -> None:
+        remote = _plugin_datasource_provider("provider")
+        requester = _DatasourceProviderRequesterFake(
+            [
+                None,
+                {},
+                {"declaration": {"datasources": [{"identity": {"provider": "old"}}]}},
+            ],
+            remote,
+        )
+        resolved_schemas: list[SchemaType] = []
 
-        manager = PluginDatasourceManager(schema_ref_resolver=unexpected_schema_resolution)
-        remote = _datasource_provider("provider")
-        seen: list[PluginDaemonRawResponse] = []
+        def fake_schema_ref_resolver(schema: SchemaType) -> SchemaType:
+            resolved_schemas.append(schema)
+            return schema
 
-        def fake_request(
-            method: str, path: str, type_: object, *, transformer: _Transformer, **kwargs: object
-        ) -> SimpleNamespace:
-            seen.append(transformer(_raw_response(None)))
-            seen.append(transformer(_raw_response({})))
-            seen.append(
-                transformer(_raw_response({"declaration": {"datasources": [{"identity": {"provider": "old"}}]}}))
-            )
-            return remote
+        manager = PluginDatasourceManager(
+            datasource_provider_requester=requester,
+            schema_ref_resolver=fake_schema_ref_resolver,
+        )
 
-        mocker.patch.object(manager, "_request_with_plugin_daemon_response", side_effect=fake_request)
+        result = manager.fetch_datasource_provider("tenant-1", "org/plugin/provider")
 
-        manager.fetch_datasource_provider("tenant-1", "org/plugin/provider")
+        assert requester.tenant_ids == ["tenant-1"]
+        assert requester.provider_ids == ["org/plugin/provider"]
+        assert requester.transformed_payloads[0].data is None
+        assert requester.transformed_payloads[1].data == {}
+        assert requester.transformed_payloads[2].data == {
+            "declaration": {"datasources": [{"identity": {"provider": "provider"}}]}
+        }
+        assert resolved_schemas == []
+        assert result.declaration.identity.name == "org/plugin/provider"
+        assert result.declaration.datasources[0].identity.provider == "org/plugin/provider"
 
-        assert seen[0].data is None
-        assert seen[1].data == {}
-        assert seen[2].data == {"declaration": {"datasources": [{"identity": {"provider": "provider"}}]}}
-
-    def test_get_website_crawl_streaming(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter(["crawl"])
+    def test_get_website_crawl_streaming(self) -> None:
+        message = WebsiteCrawlMessage()
+        requester = _DatasourceStreamRequesterFake([message])
+        manager = PluginDatasourceManager(stream_requester=requester)
 
         assert list(
             manager.get_website_crawl(
@@ -353,14 +410,30 @@ class TestPluginDatasourceManager:
                 {"url": "https://example.com"},
                 "website",
             )
-        ) == ["crawl"]
+        ) == [message]
 
-        assert stream_mock.call_count == 1
+        assert requester.calls == [
+            (
+                "POST",
+                "plugin/tenant-1/dispatch/datasource/get_website_crawl",
+                WebsiteCrawlMessage,
+                {"X-Plugin-ID": "org/plugin", "Content-Type": "application/json"},
+                DatasourceParametersStreamPayload(
+                    user_id="user-1",
+                    data=DatasourceParametersPayload(
+                        provider="provider",
+                        datasource="crawl",
+                        credentials=_credentials(),
+                        datasource_parameters={"url": "https://example.com"},
+                    ),
+                ),
+            )
+        ]
 
-    def test_get_online_document_pages_streaming(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter(["pages"])
+    def test_get_online_document_pages_streaming(self) -> None:
+        message = OnlineDocumentPagesMessage(result=[])
+        requester = _DatasourceStreamRequesterFake([message])
+        manager = PluginDatasourceManager(stream_requester=requester)
 
         assert list(
             manager.get_online_document_pages(
@@ -372,14 +445,31 @@ class TestPluginDatasourceManager:
                 {"workspace": "w1"},
                 "online_document",
             )
-        ) == ["pages"]
+        ) == [message]
 
-        assert stream_mock.call_count == 1
+        assert requester.calls == [
+            (
+                "POST",
+                "plugin/tenant-1/dispatch/datasource/get_online_document_pages",
+                OnlineDocumentPagesMessage,
+                {"X-Plugin-ID": "org/plugin", "Content-Type": "application/json"},
+                DatasourceParametersStreamPayload(
+                    user_id="user-1",
+                    data=DatasourceParametersPayload(
+                        provider="provider",
+                        datasource="docs",
+                        credentials=_credentials(),
+                        datasource_parameters={"workspace": "w1"},
+                    ),
+                ),
+            )
+        ]
 
-    def test_get_online_document_page_content_streaming(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter(["content"])
+    def test_get_online_document_page_content_streaming(self) -> None:
+        message = DatasourceMessage(message=DatasourceMessage.TextMessage(text="content"))
+        requester = _DatasourceStreamRequesterFake([message])
+        manager = PluginDatasourceManager(stream_requester=requester)
+        page = GetOnlineDocumentPageContentRequest(workspace_id="w", page_id="p", type="doc")
 
         assert list(
             manager.get_online_document_page_content(
@@ -388,17 +478,34 @@ class TestPluginDatasourceManager:
                 "org/plugin/provider",
                 "docs",
                 {"k": "v"},
-                GetOnlineDocumentPageContentRequest(workspace_id="w", page_id="p", type="doc"),
+                page,
                 "online_document",
             )
-        ) == ["content"]
+        ) == [message]
 
-        assert stream_mock.call_count == 1
+        assert requester.calls == [
+            (
+                "POST",
+                "plugin/tenant-1/dispatch/datasource/get_online_document_page_content",
+                DatasourceMessage,
+                {"X-Plugin-ID": "org/plugin", "Content-Type": "application/json"},
+                OnlineDocumentPageContentStreamPayload(
+                    user_id="user-1",
+                    data=OnlineDocumentPageContentPayload(
+                        provider="provider",
+                        datasource="docs",
+                        credentials=_credentials(),
+                        page=page,
+                    ),
+                ),
+            )
+        ]
 
-    def test_online_drive_browse_files_streaming(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter(["browse"])
+    def test_online_drive_browse_files_streaming(self) -> None:
+        message = OnlineDriveBrowseFilesResponse(result=[])
+        requester = _DatasourceStreamRequesterFake([message])
+        manager = PluginDatasourceManager(stream_requester=requester)
+        request = OnlineDriveBrowseFilesRequest(prefix="/")
 
         assert list(
             manager.online_drive_browse_files(
@@ -407,43 +514,34 @@ class TestPluginDatasourceManager:
                 "org/plugin/provider",
                 "drive",
                 {"k": "v"},
-                OnlineDriveBrowseFilesRequest(prefix="/"),
+                request,
                 "online_drive",
             )
-        ) == ["browse"]
+        ) == [message]
 
-        assert stream_mock.call_count == 1
+        assert requester.calls == [
+            (
+                "POST",
+                "plugin/tenant-1/dispatch/datasource/online_drive_browse_files",
+                OnlineDriveBrowseFilesResponse,
+                {"X-Plugin-ID": "org/plugin", "Content-Type": "application/json"},
+                OnlineDriveBrowseFilesStreamPayload(
+                    user_id="user-1",
+                    data=OnlineDriveBrowseFilesPayload(
+                        provider="provider",
+                        datasource="drive",
+                        credentials=_credentials(),
+                        request=request,
+                    ),
+                ),
+            )
+        ]
 
     def test_online_drive_download_file_streaming(self) -> None:
-        class FakeOnlineDriveDownloadStreamRequester:
-            def __init__(self, messages: list[OnlineDriveDownloadMessage]) -> None:
-                self.messages = messages
-                self.calls: list[
-                    tuple[
-                        str,
-                        str,
-                        type[OnlineDriveDownloadMessage],
-                        dict[str, str],
-                        OnlineDriveDownloadStreamPayload,
-                    ]
-                ] = []
-
-            def request_stream(
-                self,
-                method: str,
-                path: str,
-                response_model: type[OnlineDriveDownloadMessage],
-                *,
-                headers: dict[str, str],
-                data: OnlineDriveDownloadStreamPayload,
-            ) -> Iterator[OnlineDriveDownloadMessage]:
-                self.calls.append((method, path, response_model, headers, data))
-                return iter(self.messages)
-
         download = OnlineDriveDownloadMessage(message=OnlineDriveDownloadMessage.TextMessage(text="download"))
         request = OnlineDriveDownloadFileRequest(id="file-1")
-        requester = FakeOnlineDriveDownloadStreamRequester([download])
-        manager = PluginDatasourceManager(online_drive_download_stream_requester=requester)
+        requester = _DatasourceStreamRequesterFake([download])
+        manager = PluginDatasourceManager(stream_requester=requester)
 
         assert list(
             manager.online_drive_download_file(
@@ -462,33 +560,42 @@ class TestPluginDatasourceManager:
                 "POST",
                 "plugin/tenant-1/dispatch/datasource/online_drive_download_file",
                 OnlineDriveDownloadMessage,
-                {
-                    "X-Plugin-ID": "org/plugin",
-                    "Content-Type": "application/json",
-                },
+                {"X-Plugin-ID": "org/plugin", "Content-Type": "application/json"},
                 OnlineDriveDownloadStreamPayload(
                     user_id="user-1",
                     data=OnlineDriveDownloadFilePayload(
                         provider="provider",
                         datasource="drive",
-                        credentials={"k": "v"},
+                        credentials=_credentials(),
                         request=request,
                     ),
                 ),
             )
         ]
 
-    def test_validate_provider_credentials_returns_true_when_stream_yields_result(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter([SimpleNamespace(result=True)])
+    def test_validate_provider_credentials_returns_true_when_stream_yields_result(self) -> None:
+        requester = _DatasourceStreamRequesterFake([PluginBasicBooleanResponse(result=True)])
+        manager = PluginDatasourceManager(stream_requester=requester)
 
         assert manager.validate_provider_credentials("tenant-1", "user-1", "provider", "org/plugin", {"k": "v"}) is True
+        assert requester.calls == [
+            (
+                "POST",
+                "plugin/tenant-1/dispatch/datasource/validate_credentials",
+                PluginBasicBooleanResponse,
+                {"X-Plugin-ID": "org/plugin", "Content-Type": "application/json"},
+                ValidateProviderCredentialsStreamPayload(
+                    user_id="user-1",
+                    data=ValidateProviderCredentialsPayload(
+                        provider="provider",
+                        credentials=_credentials(),
+                    ),
+                ),
+            )
+        ]
 
-    def test_validate_provider_credentials_returns_false_when_stream_empty(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager()
-        stream_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response_stream")
-        stream_mock.return_value = iter([])
+    def test_validate_provider_credentials_returns_false_when_stream_empty(self) -> None:
+        manager = PluginDatasourceManager(stream_requester=_DatasourceStreamRequesterFake([]))
 
         assert (
             manager.validate_provider_credentials("tenant-1", "user-1", "provider", "org/plugin", {"k": "v"}) is False

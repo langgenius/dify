@@ -2,7 +2,7 @@ from collections.abc import Callable, Generator, Iterable, Mapping
 from typing import Any, Literal, Protocol
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, JsonValue, RootModel
 
 from core.datasource.entities.datasource_entities import (
     DatasourceMessage,
@@ -47,6 +47,24 @@ class DatasourceProviderListRequester(Protocol):
         ...
 
 
+class DatasourceProviderRequester(Protocol):
+    """Request one datasource provider from the plugin daemon."""
+
+    def request(
+        self,
+        *,
+        tenant_id: str,
+        provider_id: DatasourceProviderID,
+        transformer: Callable[[PluginDaemonRawResponse], PluginDaemonRawResponse],
+    ) -> PluginDatasourceProviderEntity:
+        """Inputs: Tenant ID, parsed provider ID, and a daemon-response transformer.
+        Preconditions: Tenant ID is non-empty; the transformer accepts a validated envelope.
+        Result/effects: Returns the provider entity after applying the transformer.
+        Failure: Request, parsing, and transformation errors propagate.
+        """
+        ...
+
+
 class DatasourceSchemaRefResolver(Protocol):
     """Resolve schema references found in datasource provider payloads."""
 
@@ -59,37 +77,100 @@ class DatasourceSchemaRefResolver(Protocol):
         ...
 
 
-class OnlineDriveDownloadFilePayload(BaseModel):
-    """Typed inner ``data`` payload for online-drive file download requests."""
+class DatasourceCredentials(RootModel[dict[str, JsonValue]]):
+    """JSON-compatible plugin credentials parsed once at the dispatch boundary."""
+
+
+class DatasourceDispatchTarget(BaseModel):
+    """Typed target and credentials shared by datasource dispatch payloads."""
 
     provider: str
     datasource: str
-    credentials: dict[str, Any]
+    credentials: DatasourceCredentials = Field(repr=False)
+
+
+class DatasourceParametersPayload(DatasourceDispatchTarget):
+    """Typed inner data payload for parameter-driven datasource dispatches."""
+
+    datasource_parameters: Mapping[str, JsonValue]
+
+
+class OnlineDocumentPageContentPayload(DatasourceDispatchTarget):
+    """Typed inner data payload for online-document page content requests."""
+
+    page: GetOnlineDocumentPageContentRequest
+
+
+class OnlineDriveBrowseFilesPayload(DatasourceDispatchTarget):
+    """Typed inner data payload for online-drive browse requests."""
+
+    request: OnlineDriveBrowseFilesRequest
+
+
+class OnlineDriveDownloadFilePayload(DatasourceDispatchTarget):
+    """Typed inner data payload for online-drive file download requests."""
+
     request: OnlineDriveDownloadFileRequest
 
 
-class OnlineDriveDownloadStreamPayload(BaseModel):
-    """Typed daemon request body passed to ``OnlineDriveDownloadStreamRequester``."""
+class ValidateProviderCredentialsPayload(BaseModel):
+    """Typed inner data payload for datasource credential validation."""
+
+    provider: str
+    credentials: DatasourceCredentials = Field(repr=False)
+
+
+class DatasourceStreamEnvelope[DataT: BaseModel](BaseModel):
+    """Typed daemon request body shared by datasource streaming dispatches."""
 
     user_id: str
-    data: OnlineDriveDownloadFilePayload
+    data: DataT
 
 
-class OnlineDriveDownloadStreamRequester(Protocol):
-    """Request one online-drive download stream from the plugin daemon."""
+class DatasourceParametersStreamPayload(DatasourceStreamEnvelope[DatasourceParametersPayload]):
+    """Typed daemon body for parameter-driven datasource dispatches."""
 
-    def request_stream(
+
+class OnlineDocumentPageContentStreamPayload(DatasourceStreamEnvelope[OnlineDocumentPageContentPayload]):
+    """Typed daemon body for online-document page content requests."""
+
+
+class OnlineDriveBrowseFilesStreamPayload(DatasourceStreamEnvelope[OnlineDriveBrowseFilesPayload]):
+    """Typed daemon body for online-drive browse requests."""
+
+
+class OnlineDriveDownloadStreamPayload(DatasourceStreamEnvelope[OnlineDriveDownloadFilePayload]):
+    """Typed daemon body for online-drive download requests."""
+
+
+class ValidateProviderCredentialsStreamPayload(DatasourceStreamEnvelope[ValidateProviderCredentialsPayload]):
+    """Typed daemon body for datasource credential validation."""
+
+
+type DatasourceStreamPayload = (
+    DatasourceParametersStreamPayload
+    | OnlineDocumentPageContentStreamPayload
+    | OnlineDriveBrowseFilesStreamPayload
+    | OnlineDriveDownloadStreamPayload
+    | ValidateProviderCredentialsStreamPayload
+)
+
+
+class DatasourceStreamRequester(Protocol):
+    """Request one typed datasource stream from the plugin daemon."""
+
+    def request_stream[MessageT: BaseModel](
         self,
         method: Literal["POST"],
         path: str,
-        response_model: type[OnlineDriveDownloadMessage],
+        response_model: type[MessageT],
         *,
         headers: dict[str, str],
-        data: OnlineDriveDownloadStreamPayload,
-    ) -> Iterable[DatasourceMessage]:
-        """Inputs: A POST route, download response model, headers, and typed download request payload.
-        Preconditions: The supplied request targets the online-drive download endpoint.
-        Result/effects: Returns a lazy stream of typed datasource messages without buffering.
+        data: DatasourceStreamPayload,
+    ) -> Iterable[MessageT]:
+        """Inputs: A POST route, response model, headers, and typed dispatch payload.
+        Preconditions: The route accepts the supplied dispatch payload.
+        Result/effects: Returns a lazy stream of typed messages without buffering.
         Failure: Transport, parsing, and iteration errors propagate unchanged.
         """
         ...
@@ -103,20 +184,22 @@ class PluginDatasourceManager(BasePluginClient):
         httpx_client: httpx.Client | None = None,
         get_plugin_icon_url: Callable[[str, str], str] = PluginService.get_plugin_icon_url,
         datasource_provider_list_requester: DatasourceProviderListRequester | None = None,
+        datasource_provider_requester: DatasourceProviderRequester | None = None,
         schema_ref_resolver: DatasourceSchemaRefResolver | None = None,
-        online_drive_download_stream_requester: OnlineDriveDownloadStreamRequester | None = None,
+        stream_requester: DatasourceStreamRequester | None = None,
     ) -> None:
         """Inputs: Identifier is None or non-empty; optional httpx client overrides the pooled client;
         injected callbacks implement their typed protocols; absent optional dependencies select production defaults.
-        Preconditions: A provider-list requester applies the transformer; the download requester returns typed messages.
+        Preconditions: A provider-list requester applies the transformer; the stream requester yields typed messages.
         Result/effects: Initializes the base client and stores dependencies without invoking them.
         Failure: Empty ID preserves BasePluginClient validation; selected dependency errors propagate.
         """
         super().__init__(plugin_unique_identifier=plugin_unique_identifier, httpx_client=httpx_client)
         self._get_plugin_icon_url = get_plugin_icon_url
         self._datasource_provider_list_requester = datasource_provider_list_requester
+        self._datasource_provider_requester = datasource_provider_requester
         self._schema_ref_resolver = schema_ref_resolver
-        self._online_drive_download_stream_requester = online_drive_download_stream_requester
+        self._stream_requester = stream_requester
 
     def _resolve_schema_refs(self, schema: SchemaType) -> SchemaType:
         """Resolve one datasource output schema. Inputs: A schema value accepted by the Dify resolver.
@@ -147,6 +230,50 @@ class PluginDatasourceManager(BasePluginClient):
             list[PluginDatasourceProviderEntity],
             params={"page": 1, "page_size": 256},
             transformer=transformer,
+        )
+
+    def _request_datasource_provider(
+        self,
+        tenant_id: str,
+        provider_id: DatasourceProviderID,
+        transformer: Callable[[PluginDaemonRawResponse], PluginDaemonRawResponse],
+    ) -> PluginDatasourceProviderEntity:
+        """Inputs: Tenant ID, parsed provider ID, and a daemon-response transformer.
+        Preconditions: Tenant ID is non-empty; the transformer accepts a validated envelope.
+        Result/effects: Uses the injected requester or the existing GET route and query parameters.
+        Failure: Request, parsing, and transformation errors propagate.
+        """
+        if self._datasource_provider_requester is not None:
+            return self._datasource_provider_requester.request(
+                tenant_id=tenant_id, provider_id=provider_id, transformer=transformer
+            )
+        return self._request_with_plugin_daemon_response(
+            "GET",
+            f"plugin/{tenant_id}/management/datasource",
+            PluginDatasourceProviderEntity,
+            params={"provider": provider_id.provider_name, "plugin_id": provider_id.plugin_id},
+            transformer=transformer,
+        )
+
+    def _request_datasource_stream[MessageT: BaseModel](
+        self,
+        method: Literal["POST"],
+        path: str,
+        response_model: type[MessageT],
+        *,
+        headers: dict[str, str],
+        data: DatasourceStreamPayload,
+    ) -> Iterable[MessageT]:
+        """Inputs: A POST route, response model, headers, and typed dispatch payload.
+        Preconditions: The payload was parsed at the dispatch boundary.
+        Result/effects: Uses the injected stream requester or the existing daemon transport;
+        serialization happens only at the transport call.
+        Failure: Request, parsing, and iteration errors propagate unchanged.
+        """
+        if self._stream_requester is not None:
+            return self._stream_requester.request_stream(method, path, response_model, headers=headers, data=data)
+        return self._request_with_plugin_daemon_response_stream(
+            method, path, response_model, data=data.model_dump(), headers=headers
         )
 
     def _transform_datasource_provider_list_response(
@@ -249,13 +376,7 @@ class PluginDatasourceManager(BasePluginClient):
                     )
             return json_response
 
-        response = self._request_with_plugin_daemon_response(
-            "GET",
-            f"plugin/{tenant_id}/management/datasource",
-            PluginDatasourceProviderEntity,
-            params={"provider": tool_provider_id.provider_name, "plugin_id": tool_provider_id.plugin_id},
-            transformer=transformer,
-        )
+        response = self._request_datasource_provider(tenant_id, tool_provider_id, transformer)
 
         response.declaration.identity.name = f"{response.plugin_id}/{response.declaration.identity.name}"
 
@@ -281,24 +402,26 @@ class PluginDatasourceManager(BasePluginClient):
 
         datasource_provider_id = GenericProviderID(datasource_provider)
 
-        return self._request_with_plugin_daemon_response_stream(
+        payload = DatasourceParametersStreamPayload(
+            user_id=user_id,
+            data=DatasourceParametersPayload(
+                provider=datasource_provider_id.provider_name,
+                datasource=datasource_name,
+                credentials=DatasourceCredentials.model_validate(credentials),
+                datasource_parameters=datasource_parameters,
+            ),
+        )
+        response = self._request_datasource_stream(
             "POST",
             f"plugin/{tenant_id}/dispatch/datasource/get_website_crawl",
             WebsiteCrawlMessage,
-            data={
-                "user_id": user_id,
-                "data": {
-                    "provider": datasource_provider_id.provider_name,
-                    "datasource": datasource_name,
-                    "credentials": credentials,
-                    "datasource_parameters": datasource_parameters,
-                },
-            },
+            data=payload,
             headers={
                 "X-Plugin-ID": datasource_provider_id.plugin_id,
                 "Content-Type": "application/json",
             },
         )
+        yield from response
 
     def get_online_document_pages(
         self,
@@ -316,24 +439,26 @@ class PluginDatasourceManager(BasePluginClient):
 
         datasource_provider_id = GenericProviderID(datasource_provider)
 
-        return self._request_with_plugin_daemon_response_stream(
+        payload = DatasourceParametersStreamPayload(
+            user_id=user_id,
+            data=DatasourceParametersPayload(
+                provider=datasource_provider_id.provider_name,
+                datasource=datasource_name,
+                credentials=DatasourceCredentials.model_validate(credentials),
+                datasource_parameters=datasource_parameters,
+            ),
+        )
+        response = self._request_datasource_stream(
             "POST",
             f"plugin/{tenant_id}/dispatch/datasource/get_online_document_pages",
             OnlineDocumentPagesMessage,
-            data={
-                "user_id": user_id,
-                "data": {
-                    "provider": datasource_provider_id.provider_name,
-                    "datasource": datasource_name,
-                    "credentials": credentials,
-                    "datasource_parameters": datasource_parameters,
-                },
-            },
+            data=payload,
             headers={
                 "X-Plugin-ID": datasource_provider_id.plugin_id,
                 "Content-Type": "application/json",
             },
         )
+        yield from response
 
     def get_online_document_page_content(
         self,
@@ -351,24 +476,26 @@ class PluginDatasourceManager(BasePluginClient):
 
         datasource_provider_id = GenericProviderID(datasource_provider)
 
-        return self._request_with_plugin_daemon_response_stream(
+        payload = OnlineDocumentPageContentStreamPayload(
+            user_id=user_id,
+            data=OnlineDocumentPageContentPayload(
+                provider=datasource_provider_id.provider_name,
+                datasource=datasource_name,
+                credentials=DatasourceCredentials.model_validate(credentials),
+                page=datasource_parameters,
+            ),
+        )
+        response = self._request_datasource_stream(
             "POST",
             f"plugin/{tenant_id}/dispatch/datasource/get_online_document_page_content",
             DatasourceMessage,
-            data={
-                "user_id": user_id,
-                "data": {
-                    "provider": datasource_provider_id.provider_name,
-                    "datasource": datasource_name,
-                    "credentials": credentials,
-                    "page": datasource_parameters.model_dump(),
-                },
-            },
+            data=payload,
             headers={
                 "X-Plugin-ID": datasource_provider_id.plugin_id,
                 "Content-Type": "application/json",
             },
         )
+        yield from response
 
     def online_drive_browse_files(
         self,
@@ -386,19 +513,20 @@ class PluginDatasourceManager(BasePluginClient):
 
         datasource_provider_id = GenericProviderID(datasource_provider)
 
-        response = self._request_with_plugin_daemon_response_stream(
+        payload = OnlineDriveBrowseFilesStreamPayload(
+            user_id=user_id,
+            data=OnlineDriveBrowseFilesPayload(
+                provider=datasource_provider_id.provider_name,
+                datasource=datasource_name,
+                credentials=DatasourceCredentials.model_validate(credentials),
+                request=request,
+            ),
+        )
+        response = self._request_datasource_stream(
             "POST",
             f"plugin/{tenant_id}/dispatch/datasource/online_drive_browse_files",
             OnlineDriveBrowseFilesResponse,
-            data={
-                "user_id": user_id,
-                "data": {
-                    "provider": datasource_provider_id.provider_name,
-                    "datasource": datasource_name,
-                    "credentials": credentials,
-                    "request": request.model_dump(),
-                },
-            },
+            data=payload,
             headers={
                 "X-Plugin-ID": datasource_provider_id.plugin_id,
                 "Content-Type": "application/json",
@@ -431,7 +559,7 @@ class PluginDatasourceManager(BasePluginClient):
             data=OnlineDriveDownloadFilePayload(
                 provider=datasource_provider_id.provider_name,
                 datasource=datasource_name,
-                credentials=credentials,
+                credentials=DatasourceCredentials.model_validate(credentials),
                 request=request,
             ),
         )
@@ -439,24 +567,9 @@ class PluginDatasourceManager(BasePluginClient):
             "X-Plugin-ID": datasource_provider_id.plugin_id,
             "Content-Type": "application/json",
         }
-
-        requester = self._online_drive_download_stream_requester
-        if requester is not None:
-            response = requester.request_stream(
-                "POST",
-                path,
-                OnlineDriveDownloadMessage,
-                headers=headers,
-                data=payload,
-            )
-        else:
-            response = self._request_with_plugin_daemon_response_stream(
-                "POST",
-                path,
-                OnlineDriveDownloadMessage,
-                data=payload.model_dump(),
-                headers=headers,
-            )
+        response = self._request_datasource_stream(
+            "POST", path, OnlineDriveDownloadMessage, data=payload, headers=headers
+        )
         yield from response
 
     def validate_provider_credentials(
@@ -474,17 +587,18 @@ class PluginDatasourceManager(BasePluginClient):
         """
         # datasource_provider_id = GenericProviderID(provider_id)
 
-        response = self._request_with_plugin_daemon_response_stream(
+        payload = ValidateProviderCredentialsStreamPayload(
+            user_id=user_id,
+            data=ValidateProviderCredentialsPayload(
+                provider=provider,
+                credentials=DatasourceCredentials.model_validate(credentials),
+            ),
+        )
+        response = self._request_datasource_stream(
             "POST",
             f"plugin/{tenant_id}/dispatch/datasource/validate_credentials",
             PluginBasicBooleanResponse,
-            data={
-                "user_id": user_id,
-                "data": {
-                    "provider": provider,
-                    "credentials": credentials,
-                },
-            },
+            data=payload,
             headers=plugin_dispatch_headers(plugin_id, plugin_unique_identifier),
         )
 
