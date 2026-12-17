@@ -200,6 +200,33 @@ def test_update_replaces_vectors_built_with_the_previous_embedding_model(
     assert _indexing_statuses(sqlite_session, dataset) == [IndexingStatus.COMPLETED] * 3
 
 
+def test_update_without_completed_documents_still_deletes_the_index(
+    sqlite_session: Session, vector_store: _InMemoryVectorStore
+) -> None:
+    dataset = _pipeline_dataset(str(uuid.uuid4()), str(uuid.uuid4()))
+    document = _document(dataset, 1, status=IndexingStatus.INDEXING)
+    sqlite_session.add_all([dataset, document, _segment(document, 1, "chunk-being-indexed", enabled=True)])
+    sqlite_session.commit()
+    vector_store.collections[dataset.id] = {"stale-node": "embedded with the previous model"}
+
+    deal_dataset_index_update_task(dataset.id, DatasetIndexAction.UPDATE.value)
+
+    assert vector_store.collections == {}
+    assert _indexing_statuses(sqlite_session, dataset) == [IndexingStatus.INDEXING]
+
+
+def test_actions_other_than_add_and_update_change_nothing(
+    sqlite_session: Session, vector_store: _InMemoryVectorStore
+) -> None:
+    dataset, _ = _persist_pipeline_dataset(sqlite_session)
+    vector_store.collections[dataset.id] = {"document-1-chunk-1": "already embedded"}
+
+    deal_dataset_index_update_task(dataset.id, DatasetIndexAction.REMOVE.value)
+
+    assert vector_store.collections == {dataset.id: {"document-1-chunk-1": "already embedded"}}
+    assert _indexing_statuses(sqlite_session, dataset) == [IndexingStatus.COMPLETED] * 3
+
+
 def test_in_memory_vector_store_inserts_by_node_id_and_deletes_one_collection() -> None:
     store = _InMemoryVectorStore()
     store.collections = {"dataset-a": {"node-1": "a"}, "dataset-b": {"node-2": "b"}}
