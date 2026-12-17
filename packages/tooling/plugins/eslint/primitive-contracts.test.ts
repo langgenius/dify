@@ -575,3 +575,66 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
     }
   }
 })
+
+it('allows colour, opacity, overflow, and motion on overlay backdrops', () => {
+  const diagnostics = lintFixture(`
+    import { AlertDialogBackdrop } from '@langgenius/dify-ui/alert-dialog'
+    import { DialogBackdrop } from '@langgenius/dify-ui/dialog'
+    import { DrawerBackdrop } from '@langgenius/dify-ui/drawer'
+    import { PopoverBackdrop } from '@langgenius/dify-ui/popover'
+    const examples = <>
+      <DialogBackdrop className="bg-background-overlay-alt" />
+      <AlertDialogBackdrop className="opacity-50" />
+      <DrawerBackdrop className="overflow-hidden overscroll-contain opacity-[calc(1-0.4*var(--drawer-swipe-progress,0))] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*360ms)] motion-reduce:transition-opacity" />
+      <PopoverBackdrop className="bg-transparent" />
+    </>
+  `)
+  expect(diagnostics).toEqual([])
+})
+
+it('rejects positioning on overlay backdrops', () => {
+  const rejected = [
+    'fixed',
+    'absolute',
+    'sm:relative',
+    'inset-0',
+    'inset-x-0',
+    'inset-y-0',
+    'top-14',
+    'inset-s-0',
+    '[position:fixed]',
+    '[inset:0]',
+    '[top:0]',
+  ]
+  const diagnostics = lintFixture(`
+    import { AlertDialogBackdrop } from '@langgenius/dify-ui/alert-dialog'
+    import { DialogBackdrop } from '@langgenius/dify-ui/dialog'
+    import { DrawerBackdrop } from '@langgenius/dify-ui/drawer'
+    import { PopoverBackdrop } from '@langgenius/dify-ui/popover'
+    const examples = <>
+      <DialogBackdrop className="${rejected.join(' ')}" />
+      <AlertDialogBackdrop className="fixed" />
+      <DrawerBackdrop className="fixed bg-background-overlay-alt" />
+      <PopoverBackdrop className="absolute inset-0" />
+    </>
+  `)
+  const expected: Array<[string, string[]]> = [
+    ['DialogBackdrop', rejected],
+    ['AlertDialogBackdrop', ['fixed']],
+    ['DrawerBackdrop', ['fixed']],
+    ['PopoverBackdrop', ['absolute', 'inset-0']],
+  ]
+  expect(diagnostics).toHaveLength(expected.reduce((sum, [, items]) => sum + items.length, 0))
+  for (const [component, classes] of expected) {
+    for (const className of classes) {
+      expect(
+        diagnostics.some(
+          ({ message }) =>
+            message.includes(`"${className}"`) &&
+            message.includes(`changes the ${component} position.`),
+        ),
+        `Expected ${component} diagnostic for "${className}"`,
+      ).toBe(true)
+    }
+  }
+})
