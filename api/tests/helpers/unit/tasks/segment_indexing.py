@@ -1,5 +1,6 @@
 """Exercise the production segment index with local Qdrant and deterministic embeddings."""
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Never, override
@@ -36,12 +37,12 @@ class SegmentEmbeddings(Embeddings):
         raise AssertionError("Segment indexing must not embed queries")
 
     @override
-    def embed_multimodal_documents(self, multimodel_documents: object) -> Never:
+    def embed_multimodal_documents(self, multimodel_documents: Sequence[Mapping[str, str]]) -> Never:
         """Reject attachments without inspecting their format or changing the recorded batches."""
         raise AssertionError("Text segments have no attachments")
 
     @override
-    def embed_multimodal_query(self, multimodel_document: object) -> Never:
+    def embed_multimodal_query(self, multimodel_document: Mapping[str, str]) -> Never:
         """Reject any query payload before reading it or recording a batch."""
         raise AssertionError("Segment indexing must not embed queries")
 
