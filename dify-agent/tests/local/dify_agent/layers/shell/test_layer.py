@@ -11,8 +11,10 @@ import pytest
 import dify_agent.layers.shell.layer as shell_layer_module
 import dify_agent.runtime.command_runner as command_runner_module
 from dify_agent.layers.shell import (
+    DifyShellCliToolConfig,
     DifyShellEnvVarConfig,
     DifyShellLayerConfig,
+    DifyShellSecretRefConfig,
 )
 from dify_agent.layers.shell.layer import (
     CompleteRemoteCommandResult,
@@ -1243,3 +1245,107 @@ def test_redact_output_skips_short_jwe_values() -> None:
         assert "short" in output
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "shebang_script",
+    [
+        pytest.param("#!/usr/bin/env python3\nprint('ok')\n", id="python-shebang"),
+        pytest.param(
+            "#!/usr/bin/env -S uv run --quiet --script\n# /// script\n# ///\nprint('ok')\n",
+            id="uv-pep723-shebang",
+        ),
+        pytest.param("#!/usr/bin/env bash\nset -o pipefail\necho ok\n", id="bash-shebang"),
+        pytest.param("#! /usr/bin/env python3\nprint('ok')\n", id="spaced-shebang"),
+    ],
+)
+def test_shell_run_preserves_shebang_scripts_when_secret_refs_are_configured(shebang_script: str) -> None:
+    """Shebang scripts must keep `#!` at byte 0 so shellctl-runner executes them directly."""
+    commands = FakeCommands(
+        run_handler=lambda script, cwd, env, timeout: _command_result(
+            "shebang-job",
+            status="exited",
+            done=True,
+            exit_code=0,
+            output="ok\n",
+            offset=3,
+        )
+    )
+    config = DifyShellLayerConfig(
+        env=[DifyShellEnvVarConfig(name="PROJECT_NAME", value="demo")],
+        secret_refs=[DifyShellSecretRefConfig(name="OPENAI_API_KEY", ref="cred-1")],
+        cli_tools=[
+            DifyShellCliToolConfig(
+                name="gh",
+                env=[DifyShellEnvVarConfig(name="GH_HOST", value="github.example.com")],
+                secret_refs=[DifyShellSecretRefConfig(name="GITHUB_TOKEN", ref="cred-2")],
+            )
+        ],
+    )
+    layer, _provider = _layer(commands=commands, config=config)
+    _bind_execution_context(layer)
+    layer.save_state(_runtime_state())
+
+    async def scenario() -> None:
+        result = await layer._tool_run(shebang_script)
+        metadata, output = _parse_tagged_observation(result)
+        assert metadata["job_id"] == "shebang-job"
+        assert output == "ok\n"
+
+    asyncio.run(scenario())
+
+    assert len(commands.run_calls) == 1
+    run_call = commands.run_calls[0]
+    assert run_call.script == shebang_script
+    assert run_call.env == {
+        "PROJECT_NAME": "demo",
+        "GH_HOST": "github.example.com",
+        "HOME": "/home/agent-1",
+        "DIFY_AGENT_WORKSPACE_ID": "tenant-1",
+    }
+
+
+@pytest.mark.parametrize(
+    "plain_script",
+    [
+        pytest.param("echo ok", id="plain-shell"),
+        pytest.param("\n#!/usr/bin/env python3\nprint('ok')", id="leading-newline-not-shebang"),
+    ],
+)
+def test_shell_run_prepends_secret_ref_exports_for_non_shebang_scripts(plain_script: str) -> None:
+    """Non-shebang scripts keep secret_refs export lines ahead of user shell commands."""
+    commands = FakeCommands(
+        run_handler=lambda script, cwd, env, timeout: _command_result(
+            "shell-job",
+            status="exited",
+            done=True,
+            exit_code=0,
+            output="ok\n",
+            offset=3,
+        )
+    )
+    config = DifyShellLayerConfig(
+        secret_refs=[DifyShellSecretRefConfig(name="OPENAI_API_KEY", ref="cred-1")],
+        cli_tools=[
+            DifyShellCliToolConfig(
+                name="gh",
+                secret_refs=[DifyShellSecretRefConfig(name="GITHUB_TOKEN", ref="cred-2")],
+            )
+        ],
+    )
+    layer, _provider = _layer(commands=commands, config=config)
+    _bind_execution_context(layer)
+    layer.save_state(_runtime_state())
+
+    async def scenario() -> None:
+        result = await layer._tool_run(plain_script)
+        metadata, output = _parse_tagged_observation(result)
+        assert metadata["job_id"] == "shell-job"
+        assert output == "ok\n"
+
+    asyncio.run(scenario())
+
+    assert len(commands.run_calls) == 1
+    assert commands.run_calls[0].script == (
+        f'export OPENAI_API_KEY="${{OPENAI_API_KEY:-}}"\nexport GITHUB_TOKEN="${{GITHUB_TOKEN:-}}"\n{plain_script}'
+    )

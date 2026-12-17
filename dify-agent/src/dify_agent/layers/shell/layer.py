@@ -867,6 +867,17 @@ def _shell_config_env(config: DifyShellLayerConfig) -> dict[str, str]:
 
 
 def _wrap_user_script(script: str, config: DifyShellLayerConfig) -> str:
+    """Wrap plain shell scripts with secret-ref exports without breaking shebangs.
+
+    Precondition: ``script`` is the raw ``shell_run`` payload and ``config`` is
+    validated shell-layer configuration.
+    Postcondition: Scripts starting with ``#!`` are returned unchanged so
+    ``shellctl-runner`` executes them directly via their declared interpreter
+    (inheriting host-provided secrets and ``env`` overlays); non-shebang scripts
+    keep ``secret_refs`` export lines prepended.
+    """
+    if script.startswith("#!"):
+        return script
     lines = _shell_config_export_lines(config)
     if not lines:
         return script
