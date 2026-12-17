@@ -183,7 +183,7 @@ def test_update_without_completed_documents_still_deletes_the_index(
     assert _indexing_statuses(sqlite_session, dataset) == [IndexingStatus.INDEXING]
 
 
-def test_actions_other_than_add_and_update_change_nothing(
+def test_remove_leaves_the_index_and_document_statuses_alone(
     sqlite_session: Session, vector_store: InMemoryVectorStore
 ) -> None:
     dataset, _ = _persist_pipeline_dataset(sqlite_session)

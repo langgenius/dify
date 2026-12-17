@@ -27,7 +27,8 @@ def deal_dataset_index_update_task(dataset_id: str, action: str):
         vectors and keeps what the index already holds. It expects the documents it loads to have no
         vectors yet, as after Economical indexing; where they do, a store that rejects duplicate ids,
         such as pgvector, fails their load. ``update`` (its embedding model changed) first deletes
-        the dataset's whole index, also when it has no documents. Other values change nothing.
+        the dataset's whole index, also when no document is completed, enabled and unarchived.
+        Other values change nothing.
 
     Both load the enabled segments of every completed, enabled and unarchived document, after
     marking those documents ``indexing``. Each of them then ends ``completed``, or ``error`` with
