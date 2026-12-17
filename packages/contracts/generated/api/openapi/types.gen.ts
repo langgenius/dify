@@ -2182,6 +2182,17 @@ export type TransferredFile = {
   size: number
 }
 
+export type TriggerApiKeySubscriptionCreatePayload = {
+  credentials: {
+    [key: string]: unknown
+  }
+  name: string
+  parameters?: {
+    [key: string]: unknown
+  }
+  verify?: boolean
+}
+
 export type TriggerEventRow = {
   description: string
   label: string
@@ -2223,18 +2234,10 @@ export type TriggerProviderRow = {
 }
 
 export type TriggerSubscriptionCreatePayload = {
-  credential_type?: string
-  credentials?: {
-    [key: string]: unknown
-  }
   name: string
-  parameters?: {
-    [key: string]: unknown
-  }
   properties?: {
     [key: string]: unknown
   }
-  verify?: boolean
 }
 
 export type TriggerSubscriptionListResponse = {
@@ -6666,6 +6669,31 @@ export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponses = {
 
 export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponse =
   GetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponses[keyof GetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponses]
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsData = {
+  body: TriggerApiKeySubscriptionCreatePayload
+  path: {
+    provider: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/trigger-providers/{provider}/api-key-subscriptions'
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsError =
+  PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsErrors[keyof PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsErrors]
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponses = {
+  201: TriggerSubscriptionRow
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponse =
+  PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponses[keyof PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponses]
 
 export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsData = {
   body?: never

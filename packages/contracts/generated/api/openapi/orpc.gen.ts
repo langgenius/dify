@@ -405,6 +405,9 @@ import {
   zPostWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsBody,
   zPostWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsPath,
   zPostWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsResponse,
+  zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsBody,
+  zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsPath,
+  zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponse,
   zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBody,
   zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsPath,
   zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse,
@@ -3856,6 +3859,27 @@ export const tools = {
   get: get70,
 }
 
+export const post47 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptions',
+    path: '/workspaces/{workspace_id}/trigger-providers/{provider}/api-key-subscriptions',
+    successStatus: 201,
+    tags: ['openapi'],
+  })
+  .input(
+    z.object({
+      body: zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsBody,
+      params: zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsPath,
+    }),
+  )
+  .output(zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponse)
+
+export const apiKeySubscriptions = {
+  post: post47,
+}
+
 export const delete16 = oc
   .route({
     inputStructure: 'detailed',
@@ -3936,7 +3960,7 @@ export const get72 = oc
   )
   .output(zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse)
 
-export const post47 = oc
+export const post48 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3955,7 +3979,7 @@ export const post47 = oc
 
 export const subscriptions = {
   get: get72,
-  post: post47,
+  post: post48,
   bySubscriptionId,
 }
 
@@ -3972,6 +3996,7 @@ export const get73 = oc
 
 export const byProvider3 = {
   get: get73,
+  apiKeySubscriptions,
   subscriptions,
 }
 
@@ -4078,7 +4103,7 @@ export const byWorkflowToolId = {
  * the tool. Answers 400 for a duplicate name or app id, an unknown app,
  * or an app without a published workflow.
  */
-export const post48 = oc
+export const post49 = oc
   .route({
     description:
       '`workflow_app_id` names a workflow app whose published workflow backs\nthe tool. Answers 400 for a duplicate name or app id, an unknown app,\nor an app without a published workflow.',
@@ -4099,11 +4124,11 @@ export const post48 = oc
   .output(zPostWorkspacesByWorkspaceIdWorkflowToolsResponse)
 
 export const workflowTools = {
-  post: post48,
+  post: post49,
   byWorkflowToolId,
 }
 
-export const post49 = oc
+export const post50 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4115,7 +4140,7 @@ export const post49 = oc
   .output(zPostWorkspacesByWorkspaceIdSwitchResponse)
 
 export const switch_ = {
-  post: post49,
+  post: post50,
 }
 
 export const get76 = oc

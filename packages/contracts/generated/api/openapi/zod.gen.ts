@@ -3007,6 +3007,18 @@ export const zFileResultResponse = z.object({
 })
 
 /**
+ * TriggerApiKeySubscriptionCreatePayload
+ *
+ * API-key subscription: Dify registers the remote webhook with the provider using these credentials.
+ */
+export const zTriggerApiKeySubscriptionCreatePayload = z.object({
+  credentials: z.record(z.string(), z.unknown()),
+  name: z.string().min(1),
+  parameters: z.record(z.string(), z.unknown()).optional(),
+  verify: z.boolean().optional().default(true),
+})
+
+/**
  * TriggerEventRow
  */
 export const zTriggerEventRow = z.object({
@@ -3042,14 +3054,12 @@ export const zTriggerProviderListResponse = z.object({
 
 /**
  * TriggerSubscriptionCreatePayload
+ *
+ * Manual subscription: the caller supplies the provider's subscription properties.
  */
 export const zTriggerSubscriptionCreatePayload = z.object({
-  credential_type: z.string().optional().default('unauthorized'),
-  credentials: z.record(z.string(), z.unknown()).optional(),
   name: z.string().min(1),
-  parameters: z.record(z.string(), z.unknown()).optional(),
   properties: z.record(z.string(), z.unknown()).optional(),
-  verify: z.boolean().optional().default(true),
 })
 
 /**
@@ -5567,6 +5577,21 @@ export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderPath = z.objec
  */
 export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponse =
   zTriggerProviderDetailResponse
+
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsBody =
+  zTriggerApiKeySubscriptionCreatePayload
+
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsPath =
+  z.object({
+    provider: z.string(),
+    workspace_id: z.string(),
+  })
+
+/**
+ * Trigger subscription created
+ */
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponse =
+  zTriggerSubscriptionRow
 
 export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsPath = z.object({
   provider: z.string(),

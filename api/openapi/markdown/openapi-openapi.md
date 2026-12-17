@@ -3195,6 +3195,28 @@ credentials in this workspace.
 | 200 | Trigger provider | **application/json**: [TriggerProviderDetailResponse](#triggerproviderdetailresponse)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [POST] /workspaces/{workspace_id}/trigger-providers/{provider}/api-key-subscriptions
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| provider | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [TriggerApiKeySubscriptionCreatePayload](#triggerapikeysubscriptioncreatepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Trigger subscription created | **application/json**: [TriggerSubscriptionRow](#triggersubscriptionrow)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions
 #### Parameters
 
@@ -6007,6 +6029,17 @@ Tool provider types a workflow tool node can call; values match the node's provi
 | sha256 | string |  | Yes |
 | size | integer |  | Yes |
 
+#### TriggerApiKeySubscriptionCreatePayload
+
+API-key subscription: Dify registers the remote webhook with the provider using these credentials.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| credentials | object | Values for the provider's credential_form (e.g. api_key). | Yes |
+| name | string | Display name for this trigger subscription. | Yes |
+| parameters | object | Values for the provider's parameter_form, used when registering the remote webhook. | No |
+| verify | boolean, <br>**Default:** true | Verify the credentials with the provider before creating the subscription. | No |
+
 #### TriggerEventRow
 
 | Name | Type | Description | Required |
@@ -6057,14 +6090,12 @@ Tool provider types a workflow tool node can call; values match the node's provi
 
 #### TriggerSubscriptionCreatePayload
 
+Manual subscription: the caller supplies the provider's subscription properties.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| credential_type | string, <br>**Default:** unauthorized | Credential type: 'unauthorized' (manual properties) or 'api-key'. OAuth2 requires the console. | No |
-| credentials | object | API-key credentials for providers supporting api-key creation. | No |
 | name | string | Display name for this trigger subscription. | Yes |
-| parameters | object | Subscription parameters for providers that auto-create remote webhooks. | No |
-| properties | object | Provider subscription properties (e.g. verification token, encrypt key, app credentials). | No |
-| verify | boolean, <br>**Default:** true | Verify API-key credentials with the provider before creating the subscription. | No |
+| properties | object | Values for the provider's subscription_form (e.g. verification token, encrypt key, app id). | No |
 
 #### TriggerSubscriptionListResponse
 
@@ -6095,10 +6126,10 @@ Tool provider types a workflow tool node can call; values match the node's provi
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| credentials | object | Updated API-key credentials. | No |
+| credentials | object | API-key subscriptions only. Replaces the credentials and re-registers the remote webhook; a value of [__HIDDEN__] keeps the stored secret. | No |
 | name | string | New display name for the subscription. | No |
-| parameters | object | Updated subscription parameters. | No |
-| properties | object | Updated subscription properties. | No |
+| parameters | object | API-key subscriptions only. Replaces the parameters and re-registers the remote webhook. | No |
+| properties | object | Manual subscriptions only. Keys to change; keys left out keep their stored values. A value of [__HIDDEN__] also keeps the stored value. | No |
 
 #### UploadCommands
 
