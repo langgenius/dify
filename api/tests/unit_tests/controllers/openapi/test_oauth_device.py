@@ -13,6 +13,8 @@ from werkzeug.routing import Rule
 from controllers.console import flask_admission, wraps
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi.oauth_device import (
+    LIMIT_DEVICE_CODE_PER_IP,
+    LIMIT_LOOKUP_PUBLIC,
     DeviceApproveApi,
     DeviceDenyApi,
     OAuthDeviceCodeApi,
@@ -20,8 +22,10 @@ from controllers.openapi.oauth_device import (
     OAuthDeviceTokenApi,
     _error_response,
 )
+from controllers.openapi.oauth_device_sso import LIMIT_SSO_INITIATE_PER_IP
 from libs.helper import RateLimiter
 from libs.login import AccountWithTenant
+from libs.rate_limit import build_limiter
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus
 from services.oauth_device_application_service import OAuthDeviceApplicationService
@@ -324,6 +328,51 @@ class TestOauthDeviceHttpCases:
         assert response.status_code == 200
         assert response.json == {"valid": False, "expires_in_remaining": 0, "client_id": None}
         device_service.lookup.assert_called_once_with(user_code="ABCD-EFGH")
+
+    @staticmethod
+    def test_lookup_rate_limit_budget_is_separate_from_device_start(
+        openapi_app: Flask, device_service: Mock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        counts: dict[str, int] = {}
+
+        def is_rate_limited(self: RateLimiter, email: str) -> bool:
+            return counts.get(self._get_key(email), 0) >= self.max_attempts
+
+        def increment_rate_limit(self: RateLimiter, email: str) -> None:
+            key = self._get_key(email)
+            counts[key] = counts.get(key, 0) + 1
+
+        monkeypatch.setattr(RateLimiter, "is_rate_limited", is_rate_limited)
+        monkeypatch.setattr(RateLimiter, "increment_rate_limit", increment_rate_limit)
+        device_service.lookup.return_value = DeviceLookup(valid=False, expires_in_remaining=0, client_id=None)
+        device_service.start.return_value = DeviceAuthorization(
+            device_code="opaque-code",
+            user_code="ABCD-EFGH",
+            verification_uri="https://console.example/device",
+            expires_in=900,
+            interval=5,
+        )
+        client = openapi_app.test_client()
+        remote = {"REMOTE_ADDR": "192.0.2.10"}
+
+        for _ in range(LIMIT_LOOKUP_PUBLIC.limit):
+            response = client.get(f"{_PREFIX}/lookup?user_code=ABCD-EFGH", environ_overrides=remote)
+            assert response.status_code == 200
+
+        blocked_lookup = client.get(f"{_PREFIX}/lookup?user_code=ABCD-EFGH", environ_overrides=remote)
+        assert blocked_lookup.status_code == 429
+
+        started = client.post(
+            f"{_PREFIX}/code",
+            json={"client_id": "difyctl", "device_label": "laptop"},
+            environ_overrides=remote,
+        )
+        assert started.status_code == 200
+
+    @staticmethod
+    def test_device_flow_start_limits_share_one_bucket_and_lookup_is_isolated() -> None:
+        assert build_limiter(LIMIT_DEVICE_CODE_PER_IP).prefix == build_limiter(LIMIT_SSO_INITIATE_PER_IP).prefix
+        assert build_limiter(LIMIT_LOOKUP_PUBLIC).prefix != build_limiter(LIMIT_DEVICE_CODE_PER_IP).prefix
 
     @staticmethod
     @pytest.mark.parametrize(

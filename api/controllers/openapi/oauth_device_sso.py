@@ -62,10 +62,13 @@ logger = logging.getLogger(__name__)
 
 _ALLOWED_SSO_ERRORS = frozenset({"sso_failed", "email_belongs_to_dify_account"})
 _USER_CODE_RE = re.compile(r"\A[A-Z0-9-]{1,16}\Z")
+# Shares the device-flow start budget with /oauth/device/code:
+# DEVICE_FLOW_RATE_LIMIT_PER_IP_PER_HOUR counts both entry points together.
 LIMIT_SSO_INITIATE_PER_IP = RateLimit(
     limit=dify_config.DEVICE_FLOW_RATE_LIMIT_PER_IP_PER_HOUR,
     window=timedelta(hours=1),
     scopes=(RateLimitScope.IP,),
+    bucket="device_flow_start",
 )
 
 
