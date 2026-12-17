@@ -1277,6 +1277,27 @@ describe('shared knowledge binding dialog', () => {
     ])
   })
 
+  it('binds Classic datasets without crypto.randomUUID, as on a plain HTTP origin', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal('crypto', {
+      getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto),
+    })
+    try {
+      getDatasets.mockResolvedValue(
+        datasetPage([createDatasetFixture({ id: 'dataset-alpha', name: 'Alpha' })]),
+      )
+      setupClassic({ id: 'classic', name: 'Saved search', datasetRefs: [{ id: 'dataset-1' }] })
+      const dialog = await open(user)
+      await user.click(await within(dialog).findByRole('option', { name: optionName('Alpha') }))
+      await user.click(within(dialog).getByRole('button', { name: /operation.confirm/ }))
+      const sets = snapshot().knowledge.sets as { id: string; name: string }[]
+      expect(sets.map((item) => item.name)).toEqual(['Saved search', 'Alpha'])
+      expect(sets[1]!.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-/)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('keeps Classic options in place while they are ticked and unticked', async () => {
     const user = userEvent.setup()
     getDatasets.mockResolvedValue(
