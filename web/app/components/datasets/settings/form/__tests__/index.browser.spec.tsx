@@ -2,7 +2,7 @@ import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/ap
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
-import { userEvent } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import DatasetDetailLayout from '@/app/(console)/datasets/[datasetId]/layout-main'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
@@ -295,4 +295,35 @@ it('does not save the other settings when the file scan policy is rejected', asy
     .element(screen.getByRole('switch', { name: fileScan['policy.enable'] }))
     .toBeChecked()
   expect(fake.console.datasets.byDatasetId.patch).not.toHaveBeenCalled()
+})
+
+it('keeps the settings page scrollable back to the top after clicking a file scan radio option', async () => {
+  await page.viewport(1280, 720)
+  const screen = await setup({}, { fileScanEnabled: true })
+  const nameInput = screen.getByRole('textbox', { name: 'Knowledge Name', exact: true })
+
+  await screen.getByRole('switch', { name: fileScan['policy.enable'] }).click()
+
+  const unscannable = screen.getByRole('radiogroup', { name: fileScan['policy.onUnscannable'] })
+  await expect.element(unscannable).toBeVisible()
+
+  let scroller = nameInput.element().parentElement
+  while (scroller && getComputedStyle(scroller).overflowY !== 'auto')
+    scroller = scroller.parentElement
+  expect(scroller).not.toBeNull()
+  scroller!.scrollTop = scroller!.scrollHeight
+
+  await unscannable.getByText(fileScan['policy.allow']).click()
+  await expect
+    .element(unscannable.getByRole('radio', { name: fileScan['policy.allow'] }))
+    .toBeChecked()
+
+  let ancestor = scroller!.parentElement
+  while (ancestor) {
+    expect(ancestor.scrollTop).toBe(0)
+    ancestor = ancestor.parentElement
+  }
+
+  scroller!.scrollTop = 0
+  expect(nameInput.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(0)
 })

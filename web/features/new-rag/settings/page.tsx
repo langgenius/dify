@@ -76,7 +76,7 @@ function KnowledgeSettingsContent() {
   const retry = useSetAtom(retryKnowledgeSettingsAtom)
 
   return (
-    <div className="min-h-full w-full overflow-y-auto px-6 pt-3 pb-6">
+    <div className="relative min-h-full w-full overflow-y-auto px-6 pt-3 pb-6">
       <CapabilityReturnController />
       <div className="flex flex-col gap-0.5">
         <h1 className="system-xl-semibold text-text-primary">{tSettings(($) => $.title)}</h1>

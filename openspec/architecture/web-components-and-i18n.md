@@ -276,6 +276,11 @@ colour is unreadable in dark mode.
   (#47603).
 - `518bd238f5d` fix: improve document list accessibility (#42826); `6b8e067e669` fix(web):
   stabilize IP policy dialog keyboard and focus (#46779).
+- DIFY-3167 — Named Base UI `Field` controls (`Radio`, `Select`) render `position: absolute`
+  visually-hidden inputs that escaped non-positioned settings scroll containers into outer
+  `overflow-hidden` layout shells (`DatasetDetailLayout`), causing clicking a radio option to
+  scroll the shell out of reach. Keep `relative` on the named `Field` / settings scroll container
+  and prefer `overflow-clip` on non-scrolling layout shells.
 
 **Test case.** Lint: `jsx-a11y/click-events-have-key-events`,
 `jsx-a11y/no-static-element-interactions`, `dify/no-redundant-cursor-pointer`

@@ -73,7 +73,7 @@ function FallbackField({
   const descriptionId = useId()
 
   return (
-    <Field name={name}>
+    <Field name={name} className="relative">
       <Fieldset
         render={
           <RadioGroup<FallbackAction>
@@ -192,7 +192,11 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
               </div>,
             )
           ) : (
-            <Field name="provider_id" invalid={scannerMissing} className={rowClassName}>
+            <Field
+              name="provider_id"
+              invalid={scannerMissing}
+              className={cn('relative', rowClassName)}
+            >
               <Select<string | null>
                 disabled={disabled}
                 value={current.provider_id}
