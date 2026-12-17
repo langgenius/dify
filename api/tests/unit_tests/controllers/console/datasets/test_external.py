@@ -103,7 +103,9 @@ def external(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 
 @pytest.fixture
-def template_routes(monkeypatch, config_overrides, external) -> TemplateRoutes:
+def template_routes(
+    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], external: MagicMock
+) -> TemplateRoutes:
     config_overrides(
         DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
         LOGIN_DISABLED=True,
@@ -124,8 +126,9 @@ def template_routes(monkeypatch, config_overrides, external) -> TemplateRoutes:
     return TemplateRoutes(app.test_client(), account, external, api)
 
 
-def test_templates_preserve_pagination(external):
-    page = {"data": [], "total": 0, "has_more": False, "page": 1, "limit": 100}
+def test_templates_preserve_pagination(external: MagicMock) -> None:
+    rows: list[object] = []
+    page = {"data": rows, "total": 0, "has_more": False, "page": 1, "limit": 100}
     external.list_templates.return_value = page
     result = unwrap(controller.ExternalApiTemplateListApi.get)(
         controller.ExternalApiTemplateListApi(),
@@ -193,7 +196,7 @@ def test_template_missing_is_mapped_and_context_forwarded(
         assert method.call_args.kwargs["template_id"] == str(ID)
 
 
-def test_template_http_responses_mask_api_key(external):
+def test_template_http_responses_mask_api_key(external: MagicMock) -> None:
     template = _template_result()
     external.list_templates.return_value = {
         "data": [template],
@@ -210,14 +213,14 @@ def test_template_http_responses_mask_api_key(external):
     api = ExternalApi(app)
 
     class TemplateListResource(Resource):
-        def get(self):
+        def get(self) -> tuple[object, int]:
             return unwrap(controller.ExternalApiTemplateListApi.get)(
                 controller.ExternalApiTemplateListApi(),
                 controller.ExternalApiTemplateListQuery(),
                 CONTEXT,
             )
 
-        def post(self):
+        def post(self) -> tuple[object, int]:
             return unwrap(controller.ExternalApiTemplateListApi.post)(
                 controller.ExternalApiTemplateListApi(),
                 controller.ExternalKnowledgeApiPayload(
@@ -227,10 +230,10 @@ def test_template_http_responses_mask_api_key(external):
             )
 
     class TemplateResource(Resource):
-        def get(self):
+        def get(self) -> tuple[object, int]:
             return unwrap(controller.ExternalApiTemplateApi.get)(controller.ExternalApiTemplateApi(), CONTEXT, ID)
 
-        def patch(self):
+        def patch(self) -> tuple[object, int]:
             return unwrap(controller.ExternalApiTemplateApi.patch)(
                 controller.ExternalApiTemplateApi(),
                 controller.ExternalKnowledgeApiPayload(
@@ -261,7 +264,7 @@ def test_template_http_responses_mask_api_key(external):
     assert template["settings"] == {"endpoint": "https://example", "api_key": REAL_API_KEY}
 
 
-def test_template_concurrent_update_is_mapped_to_conflict(external) -> None:
+def test_template_concurrent_update_is_mapped_to_conflict(external: MagicMock) -> None:
     external.update_template.side_effect = ExternalTemplateConcurrentUpdateError("Please retry.")
 
     with pytest.raises(ConflictError):
@@ -349,8 +352,8 @@ def test_template_mutations_allow_dataset_operator_without_rbac(
 )
 def test_template_mutations_enforce_external_connect_rbac(
     template_routes: TemplateRoutes,
-    config_overrides,
-    monkeypatch,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
     method: str,
     path: str,
 ) -> None:
@@ -445,7 +448,7 @@ def test_hit_testing_access_denial_matches_the_actual_route_contract(template_ro
     assert {"$ref": "#/components/schemas/DatasetAccessDeniedError"} in schema["anyOf"]
 
 
-def test_template_serializes_settings_and_timestamp(external):
+def test_template_serializes_settings_and_timestamp(external: MagicMock) -> None:
     external.get_template.return_value = {
         "id": str(ID),
         "name": "API",
@@ -454,7 +457,7 @@ def test_template_serializes_settings_and_timestamp(external):
         "description": "",
         "created_by": "actor-1",
         "created_at": "2024-01-01T00:00:00",
-        "dataset_bindings": [],
+        "dataset_bindings": list[object](),
     }
     result, status = unwrap(controller.ExternalApiTemplateApi.get)(controller.ExternalApiTemplateApi(), CONTEXT, ID)
     assert status == 200
