@@ -418,7 +418,7 @@ export function AppCardInteractions({
           isOperationsMenuOpen || isExporting
             ? 'opacity-100'
             : 'group-focus-within:opacity-100 group-hover:opacity-100 has-data-popup-open:opacity-100 [@media(hover:none)]:opacity-100',
-          showsAppPublishStatus(app) && 'top-5 h-auto',
+          showsAppPublishStatus(app) && '[@media(hover:none)]:top-5 [@media(hover:none)]:h-auto',
         )}
       >
         <div

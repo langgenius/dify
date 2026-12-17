@@ -107,16 +107,22 @@ it.each(['starred', 'catalog'] as const)(
   },
 )
 
-it('keeps the starred title width stable when actions appear on hover', async () => {
-  const screen = await renderCard('starred')
-  const link = screen.getByRole('link', { name: longName })
-  await expect.element(link).toBeVisible()
-  const title = link.getByText(longName).element()
-  const width = title.getBoundingClientRect().width
-  await link.hover()
-  await expect.element(screen.getByTestId('app-card-actions')).toBeVisible()
-  expect(title.getBoundingClientRect().width).toBe(width)
-})
+it.each(['starred', 'catalog'] as const)(
+  'overlays the badge without resizing the title when hovering the %s card',
+  async (variant) => {
+    const screen = await renderCard(variant)
+    const link = screen.getByRole('link', { name: longName })
+    await expect.element(link).toBeVisible()
+    const title = link.getByText(longName).element()
+    const width = title.getBoundingClientRect().width
+    const badge = screen.getByText('Unpublished').element().getBoundingClientRect()
+    await link.hover()
+    const star = screen.getByRole('button', { name: `Star app: ${longName}` })
+    await expect.element(star).toBeVisible()
+    expect(star.element().getBoundingClientRect().top).toBeLessThan(badge.bottom)
+    expect(title.getBoundingClientRect().width).toBe(width)
+  },
+)
 
 it('makes the entire preview-only starred card clickable beneath the corner badge', async () => {
   const screen = await renderCard('preview')
