@@ -13,6 +13,7 @@ import dify_agent.runtime.command_runner as command_runner_module
 from dify_agent.layers.shell import (
     DifyShellEnvVarConfig,
     DifyShellLayerConfig,
+    DifyShellSecretRefConfig,
 )
 from dify_agent.layers.shell.layer import (
     CompleteRemoteCommandResult,
@@ -756,6 +757,48 @@ def test_shell_run_propagates_cancelled_error() -> None:
             await layer._tool_run(**{"script": "pwd"})  # pyright: ignore[reportArgumentType]
 
     asyncio.run(scenario())
+
+
+def test_shell_run_keeps_shebang_at_the_start_when_secret_refs_are_configured() -> None:
+    script = '#!/usr/bin/env python3\nprint("ok")\n'
+
+    commands = FakeCommands(
+        run_handler=lambda _script, _cwd, _env, _timeout: _command_result(
+            "job-1", status="exited", done=True, exit_code=0, output="ok\n", offset=3
+        )
+    )
+    config = DifyShellLayerConfig(secret_refs=[DifyShellSecretRefConfig(name="OPENAI_API_KEY", ref="cred-1")])
+    layer, _provider = _layer(commands=commands, config=config)
+    _bind_execution_context(layer)
+    layer.save_state(_runtime_state())
+
+    async def scenario() -> None:
+        _ = await layer._tool_run(script=script)  # pyright: ignore[reportArgumentType]
+
+    asyncio.run(scenario())
+
+    # The runner picks the interpreter from the first two bytes, so the shebang has to stay
+    # at offset 0; the secret env vars reach the process through the job environment instead.
+    assert commands.run_calls[0].script == script
+
+
+def test_shell_run_exports_secret_names_for_scripts_without_a_shebang() -> None:
+    commands = FakeCommands(
+        run_handler=lambda _script, _cwd, _env, _timeout: _command_result(
+            "job-1", status="exited", done=True, exit_code=0, output="ok\n", offset=3
+        )
+    )
+    config = DifyShellLayerConfig(secret_refs=[DifyShellSecretRefConfig(name="OPENAI_API_KEY", ref="cred-1")])
+    layer, _provider = _layer(commands=commands, config=config)
+    _bind_execution_context(layer)
+    layer.save_state(_runtime_state())
+
+    async def scenario() -> None:
+        _ = await layer._tool_run(script="echo ok")  # pyright: ignore[reportArgumentType]
+
+    asyncio.run(scenario())
+
+    assert commands.run_calls[0].script == 'export OPENAI_API_KEY="${OPENAI_API_KEY:-}"\necho ok'
 
 
 def test_run_remote_script_complete_uses_read_output_before_wait_and_deletes_job() -> None:

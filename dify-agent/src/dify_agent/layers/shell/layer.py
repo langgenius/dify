@@ -867,6 +867,11 @@ def _shell_config_env(config: DifyShellLayerConfig) -> dict[str, str]:
 
 
 def _wrap_user_script(script: str, config: DifyShellLayerConfig) -> str:
+    # The runner decides how to execute the script from its first two bytes, so a
+    # shebang script has to reach it unchanged; prefixing the secret exports would
+    # demote every interpreter script to `sh`.
+    if script.startswith("#!"):
+        return script
     lines = _shell_config_export_lines(config)
     if not lines:
         return script
