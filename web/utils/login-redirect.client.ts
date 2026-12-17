@@ -1,15 +1,9 @@
 'use client'
 
 import type { LoginRedirectTarget } from './login-redirect'
-import { resolveLoginRedirectTarget } from './login-redirect'
+import { normalizeBasePath, resolveLoginRedirectTarget } from './login-redirect'
 
 type RouterReplace = (href: string) => void
-
-function normalizeBasePath(value: string) {
-  if (!value || value === '/') return ''
-  const withLeadingSlash = value.startsWith('/') ? value : `/${value}`
-  return withLeadingSlash.replace(/\/+$/, '')
-}
 
 function removeBasePathOnce(href: string, basePath: string) {
   const normalizedBasePath = normalizeBasePath(basePath)
