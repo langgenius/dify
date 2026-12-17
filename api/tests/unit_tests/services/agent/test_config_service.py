@@ -85,7 +85,7 @@ class _PromptTarget(TypedDict, closed=True):
     config_version_kind: AgentConfigVersionKind
 
 
-def _soul(**updates) -> AgentSoulConfig:
+def _soul(**updates: object) -> AgentSoulConfig:
     payload = AgentSoulConfig().model_dump(mode="json")
     payload.update(updates)
     return AgentSoulConfig.model_validate(payload)
@@ -1248,7 +1248,9 @@ def test_manifest_prefers_attached_skills_and_editor_lists_only_attachments(sqli
         ("beta", beta.id),
     ]
     result = service.list_skills(**target)
-    assert [item["name"] for item in result["items"]] == ["alpha"]
+    items = result["items"]
+    assert isinstance(items, list)
+    assert [item["name"] for item in items] == ["alpha"]
 
 
 @pytest.mark.parametrize("case", ["tool-file", "upload-file", "foreign-tool-file"])

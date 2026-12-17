@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from aliyun.log import GetLogsRequest, GetLogsResponse
 from pytest_mock import MockerFixture
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from extensions.logstore.aliyun_logstore_pg import AliyunLogStorePG
@@ -22,6 +22,8 @@ from models.enums import CreatorUserRole
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from tests.helpers.unit.config_override import config_overrides_context
+
+SqlRepositoryFixture = tuple[LogstoreAPIWorkflowNodeExecutionRepository, sqlite3.Connection]
 
 
 def logstore_repository() -> LogstoreAPIWorkflowNodeExecutionRepository:
@@ -59,7 +61,7 @@ def sql_repository(
     monkeypatch: pytest.MonkeyPatch,
     mocker: MockerFixture,
     logstore_database: sqlite3.Connection,
-):
+) -> SqlRepositoryFixture:
     """Exercise the real protocol adapter while executing its SQL against local records."""
     monkeypatch.setattr(AliyunLogStore, "_instance", None)
     monkeypatch.setattr(AliyunLogStore, "_initialized", False)
@@ -74,7 +76,7 @@ def sql_repository(
     def execute(sql: str, *_args: object) -> list[dict[str, object]]:
         return [dict(row) for row in logstore_database.execute(sql)]
 
-    def get_logs(log_request: GetLogsRequest):
+    def get_logs(log_request: GetLogsRequest) -> GetLogsResponse:
         query = log_request.get_query()
         assert isinstance(query, str)
         search, separator, sql = query.partition(" | ")
@@ -92,7 +94,9 @@ def sql_repository(
     return repository, logstore_database
 
 
-def test_sql_history_excludes_recursive_tool_executions_and_retains_legacy_rows(sql_repository) -> None:
+def test_sql_history_excludes_recursive_tool_executions_and_retains_legacy_rows(
+    sql_repository: SqlRepositoryFixture,
+) -> None:
     repository, database = sql_repository
     rows = [
         {
@@ -145,12 +149,14 @@ def test_sql_history_excludes_recursive_tool_executions_and_retains_legacy_rows(
     assert latest.id == "legacy"
     assert repository.get_node_last_execution("tenant", "app", "workflow", "unknown") is None
     database.execute("DELETE FROM workflow_node_execution WHERE id IN ('legacy', 'root')")
-    assert repository.get_node_last_execution("tenant", "app", "workflow", "same-node").id == "null-status"
+    null_status = repository.get_node_last_execution("tenant", "app", "workflow", "same-node")
+    assert null_status is not None
+    assert null_status.id == "null-status"
 
 
 def test_external_preview_last_run_merges_live_sql_caller_before_logstore_append(
-    sql_repository, sqlite_session_factory
-):
+    sql_repository: SqlRepositoryFixture, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     repository, database = sql_repository
     repository._session_maker = sqlite_session_factory
     database.execute(
@@ -179,20 +185,25 @@ def test_external_preview_last_run_merges_live_sql_caller_before_logstore_append
     with sqlite_session_factory.begin() as session:
         session.add(row)
     pending = repository.get_node_last_execution("tenant", "app", "workflow", "external")
+    assert pending is not None
     assert pending.id == "new-debug-pk"
     assert pending.node_execution_id == "new-debug-logical"
     with sqlite_session_factory.begin() as session:
         current = session.get(WorkflowNodeExecutionModel, "new-debug-pk")
+        assert current is not None
         current.status = WorkflowNodeExecutionStatus.SUCCEEDED
         current.execution_metadata = json.dumps({"agent_log": {"invocation_id": "inv"}})
-    assert repository.get_node_last_execution("tenant", "app", "workflow", "external").id == "new-debug-pk"
+    reloaded = repository.get_node_last_execution("tenant", "app", "workflow", "external")
+    assert reloaded is not None
+    assert reloaded.id == "new-debug-pk"
 
 
 def test_sdk_history_searches_use_owner_scope() -> None:
     with patch("extensions.logstore.repositories.logstore_api_workflow_node_execution_repository.AliyunLogStore"):
         repository = logstore_repository()
     repository.logstore_client = MagicMock(supports_pg_protocol=False)
-    repository.logstore_client.execute_sql.return_value = []
+    empty_rows: list[dict[str, object]] = []
+    repository.logstore_client.execute_sql.return_value = empty_rows
 
     repository.get_executions_by_workflow_run(tenant_id="tenant", app_id="app", workflow_run_id="run")
     repository.get_node_last_execution(tenant_id="tenant", app_id="app", workflow_id="workflow", node_id="same-node")
@@ -288,7 +299,7 @@ def test_resumption_snapshots_read_latest_nodes_with_full_owner_scope(logstore_d
 
 @pytest.mark.parametrize("requested_id", ["parent-row", "parent-engine"])
 def test_workflow_tool_children_only_fetch_matching_latest_payloads(
-    requested_id: str, sql_repository, monkeypatch: pytest.MonkeyPatch
+    requested_id: str, sql_repository: SqlRepositoryFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repository, database = sql_repository
     rows = [
@@ -385,8 +396,18 @@ def test_workflow_tool_children_only_fetch_matching_latest_payloads(
 
     execute_sql = repository.logstore_client.execute_sql
 
-    def execute_query(*, sql: str, **kwargs: object) -> list[dict[str, object]]:
-        result = execute_sql(sql=sql, **kwargs)
+    def execute_query(
+        *,
+        sql: str,
+        logstore: str | None = None,
+        query: str = "*",
+        from_time: int | None = None,
+        to_time: int | None = None,
+        power_sql: bool = False,
+    ) -> list[dict[str, object]]:
+        result = execute_sql(
+            sql=sql, logstore=logstore, query=query, from_time=from_time, to_time=to_time, power_sql=power_sql
+        )
         fetched_payload_ids.extend(str(row["id"]) for row in result if "outputs" in row)
         return result
 
@@ -410,7 +431,9 @@ def test_load_full_process_data_returns_logstore_mapping() -> None:
     assert repository.load_full_process_data(execution) == {"__dify_retry_history": [{"retry_index": 1}]}
 
 
-def test_get_execution_by_id_keeps_process_data_from_highest_failed_log_version(sql_repository) -> None:
+def test_get_execution_by_id_keeps_process_data_from_highest_failed_log_version(
+    sql_repository: SqlRepositoryFixture,
+) -> None:
     repository, database = sql_repository
     execution_id, tenant_id = "execution'1", 'tenant"1'
     database.executemany(
@@ -428,9 +451,13 @@ def test_get_execution_by_id_keeps_process_data_from_highest_failed_log_version(
     assert execution.status.value == "failed"
     assert execution.process_data_dict == {"workflow_agent_binding_id": "binding-1"}
     if not repository.logstore_client.supports_pg_protocol:
-        sdk_query = repository.logstore_client.client.get_logs.call_args.args[0].get_query()
+        get_logs_mock = repository.logstore_client.client.get_logs
+        assert isinstance(get_logs_mock, MagicMock)
+        sdk_query = get_logs_mock.call_args.args[0].get_query()
         assert sdk_query.startswith('id: "execution\'1" and tenant_id: "tenant\\"1" | ')
-    assert repository.get_execution_by_id(execution_id).id == execution_id
+    by_id = repository.get_execution_by_id(execution_id)
+    assert by_id is not None
+    assert by_id.id == execution_id
     assert repository.get_execution_by_id(execution_id, "other-tenant") is None
     assert repository.get_execution_by_id("unknown") is None
     assert repository.get_execution_by_id("execution' OR '1'='1") is None
