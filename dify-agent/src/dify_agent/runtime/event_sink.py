@@ -18,6 +18,7 @@ from pydantic_ai.messages import AgentStreamEvent
 from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from dify_agent.protocol.schemas import (
+    AgentCallInputGapReason,
     AgentRunUsage,
     EmptyRunEventData,
     PydanticAIStreamRunEvent,
@@ -170,6 +171,7 @@ async def emit_run_succeeded(
     output: JsonValue,
     session_snapshot: SessionSnapshot,
     usage: AgentRunUsage | None = None,
+    agent_call_input_gap_reason: AgentCallInputGapReason | None = None,
     tool_call_limits: dict[str, ToolCallLimitSnapshot] | None = None,
 ) -> RunFinalizationResult:
     """Finalize a successful run, including explicitly null output."""
@@ -177,6 +179,8 @@ async def emit_run_succeeded(
         "session_snapshot": session_snapshot,
     }
     data["output"] = output
+    if agent_call_input_gap_reason is not None:
+        data["agent_call_input_gap_reason"] = agent_call_input_gap_reason
     if usage is not None:
         data["usage"] = usage
 

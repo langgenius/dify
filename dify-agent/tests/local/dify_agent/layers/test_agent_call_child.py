@@ -23,7 +23,13 @@ from dify_agent.agent_stub.protocol import file_reference
 from dify_agent.layers import agent_call_child
 from dify_agent.layers.agent_call.layer import Capability as ParentCapability
 from dify_agent.layers.agent_call_child import Capability, ChildMailboxError, Config, State
-from dify_agent.protocol.schemas import CreateRunRequest, RunComposition, RunLayerSpec
+from dify_agent.protocol.schemas import (
+    RUN_EVENT_ADAPTER,
+    CreateRunRequest,
+    RunComposition,
+    RunLayerSpec,
+    RunSucceededEvent,
+)
 from dify_agent.runtime.agent_factory import create_agent
 from dify_agent.runtime.cancellation import RunScopeClosed
 from dify_agent.runtime.context import Deps, Services
@@ -509,7 +515,63 @@ async def test_nested_child_gap_ends_without_reopening_its_own_parent_review():
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("reason", "as_array"),
+    [
+        ("parent_input_timeout", False),
+        ("parent_input_unavailable", True),
+        ("parent_input_unconfirmed", False),
+        (None, False),
+    ],
+)
+# spec: agent-v2-conversation-runtime/recognize-an-incomplete-answer-without-interpreting-business-output
+async def test_runner_marks_only_unanswered_child_tool_output(monkeypatch, reason, as_array):
+    gateway = Gateway(
+        answer=False,
+        expiry_answer=reason is None,
+        unavailable=reason == "parent_input_unavailable",
+        question_error=reason == "parent_input_unconfirmed",
+        output_format="json_array" if as_array else None,
+    )
+    summary = {
+        "completed_work": "Checked inventory",
+        "missing_input": "Which batch?",
+        "artifacts": _ARTIFACTS,
+        "reason": reason or "parent_input_timeout",
+    }
+
+    async def stream(messages, info):
+        if gateway.question is None:
+            args = {
+                "question": summary["missing_input"],
+                "completed_work": summary["completed_work"],
+                "artifacts": _ARTIFACTS,
+                "timeout_seconds": 0,
+            }
+            yield {0: DeltaToolCall(name="request_parent_input", tool_call_id="batch", json_args=json.dumps(args))}
+        else:
+            # The Parent answered in time. Identically shaped business JSON is still ordinary output.
+            assert reason is None
+            assert _tool_results(messages)[-1]["kind"] == "ready"
+            yield json.dumps(summary)
+
+    layer = RunLayerSpec(name="agent_call_child", config={"call_id": gateway.call_id, "dispatch_token": gateway.token})
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+        services = Services(http, http, inner_api_url="http://trusted-api/", inner_api_key=_SECRET)
+        runner, sink = run_runner(request(layer), services, monkeypatch, stream, run_id=gateway.run_id)
+        await runner.run()
+    wire = RUN_EVENT_ADAPTER.dump_json(sink.events[gateway.run_id][-1])
+    event = RUN_EVENT_ADAPTER.validate_json(wire)
+    assert isinstance(event, RunSucceededEvent)
+    assert json.loads(event.data.output) == ([summary] if as_array else summary)
+    assert event.data.agent_call_input_gap_reason == reason
+    assert ("agent_call_input_gap_reason" in json.loads(wire)["data"]) == (reason is not None)
+    assert "agent_call_input_gap_reason" not in event.data.session_snapshot.model_dump_json()
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("stopped", [False, True])
+# spec: agent-v2-conversation-runtime/recognize-an-incomplete-answer-without-interpreting-business-output
 async def test_continuation_keeps_the_original_question_with_a_fresh_mailbox(monkeypatch, stopped):
     async def ask(messages, info):
         yield {
@@ -552,11 +614,14 @@ async def test_continuation_keeps_the_original_question_with_a_fresh_mailbox(mon
             return runner.terminal_session_snapshot, sink.events[gateway.run_id][-1]
 
     first = Gateway(answer=False, close_on_question_read=stopped)
-    snapshot, _ = await run(first, ask, "Find PO-2048")
+    snapshot, original = await run(first, ask, "Find PO-2048")
+    if not stopped:
+        assert original.data.agent_call_input_gap_reason == "parent_input_timeout"
     assert snapshot is not None and _TOKEN not in snapshot.model_dump_json()
     second = Gateway(call_id=str(uuid4()), token=str(uuid4()), run_id=uuid4().hex)
     _, terminal = await run(second, resume, "Use batch A", snapshot)
     assert terminal.data.output == "PO-2048, batch A"
+    assert "agent_call_input_gap_reason" not in terminal.data.model_dump()
     assert second.requests[0]["after_sequence"] == 0
 
 

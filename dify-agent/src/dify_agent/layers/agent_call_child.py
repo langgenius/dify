@@ -17,15 +17,18 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator, model_validator
 from pydantic_ai import RunContext, Tool
 from pydantic_ai.capabilities import AbstractCapability, ValidatedToolArgs
+from pydantic_ai.capabilities.abstract import AgentNode, NodeResult
 from pydantic_ai.exceptions import SkipToolExecution
 from pydantic_ai.messages import ToolCallPart, UserPromptPart
 from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
+from pydantic_graph import End
 
 from dify_agent.agent_stub.protocol import is_canonical_dify_file_reference
 from dify_agent.layers.agent_call.client import CallArtifact
 from dify_agent.layers.agent_files import upload_call_artifact
+from dify_agent.protocol.schemas import AgentCallInputGapReason
 from dify_agent.runtime.cancellation import RunScopeClosed
 from dify_agent.runtime.context import Deps
 
@@ -180,6 +183,8 @@ class Capability(AbstractCapability[Deps]):
         self._run_id: str | None = None
         self._closed = False
         self._assignment_verified = False
+        self._submitted_gap: tuple[str | None, AgentCallInputGapReason] | None = None
+        self.input_gap_reason: AgentCallInputGapReason | None = None
         self._toolset = FunctionToolset[Deps](id=name)
         self._toolset.add_tool(
             Tool.from_schema(
@@ -399,7 +404,7 @@ class Capability(AbstractCapability[Deps]):
         self,
         ctx: RunContext[Deps],
         question: _Question,
-        reason: Literal["parent_input_timeout", "parent_input_unavailable", "parent_input_unconfirmed"],
+        reason: AgentCallInputGapReason,
         *,
         as_array: bool,
     ) -> dict[str, JsonValue]:
@@ -414,7 +419,24 @@ class Capability(AbstractCapability[Deps]):
         # Both native child kinds use a text model output. The worker checks the Parent's declared format.
         response = json.dumps([output] if as_array else output, ensure_ascii=False, allow_nan=False)
         await ctx.submit_output("final_result", {"response": response})
+        self._submitted_gap = (ctx.tool_call_id, reason)
         return {"kind": "incomplete", "output": output}
+
+    @override
+    async def after_node_run(
+        self, ctx: RunContext[Deps], *, node: AgentNode[Deps], result: NodeResult[Deps]
+    ) -> NodeResult[Deps]:
+        """Mark only a winning tool submission. A retry or a different final output carries no marker."""
+        if isinstance(result, End):
+            gap = self._submitted_gap
+            self.input_gap_reason = (
+                gap[1]
+                if gap is not None
+                and result.data.tool_name == "request_parent_input"
+                and result.data.tool_call_id == gap[0]
+                else None
+            )
+        return result
 
     async def request_parent_input(self, ctx: RunContext[Deps], **kwargs: object) -> dict[str, JsonValue]:
         """Only a later matching supplement permits more work. The API arbitrates expiry against a racing answer."""

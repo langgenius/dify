@@ -1,5 +1,6 @@
 """Read the scoped, redacted ledger of actual Agent Call exchanges."""
 
+import re
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
@@ -8,8 +9,14 @@ from pydantic import JsonValue, ValidationError
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from core.workflow.file_reference import build_file_reference
+from enums import IconType
+from libs.helper import build_icon_url
+from libs.uuid_utils import normalize_uuid
+from models.agent import Agent, AgentConfigSnapshot, AgentIconType, AgentKind, AgentScope, AgentStatus
 from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage
+from repositories.file.icon_uploads import owned_icon_file_ids
 from services.agent_calls.contracts import CallNotFoundError, CallStatus, MessageKind, ParentScope, TargetKind
 from services.agent_calls.files import CallFileSlot
 from services.agent_calls.log_privacy import log_reason, partial_log_output, sanitize_log_payload
@@ -25,6 +32,8 @@ from services.agent_calls.logs import (
     CallLogStatusDetails,
     CallLogSummary,
     CallReplyState,
+    CallTargetIcon,
+    call_input_gap,
 )
 
 from .repository import _call, _parent
@@ -96,6 +105,68 @@ def _safe_path(value: JsonValue) -> str | None:
             return value
     except ValueError:
         return None
+    return None
+
+
+def _target_display(session: Session, call: AgentCall) -> tuple[str | None, CallTargetIcon | None]:
+    """Read the current label of an admitted direct Dify Call, including queued Calls.
+
+    The authorized parent exchange supplies the only target ID. Never read draft
+    configuration or issue a file capability for a hidden or rejected dependency.
+    """
+    if call.target_kind != TargetKind.DIFY or call.status == CallStatus.NOT_EXECUTED:
+        return None, None
+    target = (
+        session.execute(
+            select(Agent.name, Agent.icon_type, Agent.icon, Agent.icon_background)
+            .join(
+                AgentConfigSnapshot,
+                and_(
+                    AgentConfigSnapshot.tenant_id == Agent.tenant_id,
+                    AgentConfigSnapshot.agent_id == Agent.id,
+                    AgentConfigSnapshot.id == Agent.active_config_snapshot_id,
+                ),
+            )
+            .where(
+                Agent.tenant_id == call.tenant_id,
+                Agent.id == call.target_id,
+                Agent.agent_kind == AgentKind.DIFY_AGENT,
+                Agent.scope == AgentScope.ROSTER,
+                Agent.status == AgentStatus.ACTIVE,
+                Agent.archived_at.is_(None),
+                Agent.active_config_has_model.is_(True),
+                workflow_callable_active_snapshot_filter(),
+            )
+        )
+        .tuples()
+        .one_or_none()
+    )
+    if target is None:
+        return None, None
+    name, icon_type, icon, background = target
+    return str(sanitize_log_payload(name)), _target_icon(session, call.tenant_id, icon_type, icon, background)
+
+
+def _target_icon(
+    session: Session, tenant_id: str, kind: AgentIconType | None, icon: str | None, background: str | None
+) -> CallTargetIcon | None:
+    """Return only safe presentation fields for a visible target. Unusable icons fall back to the client default."""
+    if not icon:
+        return None
+    if kind == AgentIconType.EMOJI:
+        color = background if background and re.fullmatch(r"#[0-9a-fA-F]{6}", background) else None
+        return CallTargetIcon(icon_type=IconType.EMOJI, icon=str(sanitize_log_payload(icon)), icon_background=color)
+    if kind == AgentIconType.LINK:
+        url = _safe_path(icon)
+        return CallTargetIcon(icon_type=IconType.LINK, icon=url) if url else None
+    if kind == AgentIconType.IMAGE:
+        try:
+            file_id = normalize_uuid(icon)
+        except ValueError:
+            return None
+        if file_id in owned_icon_file_ids(session, tenant_id=tenant_id, file_ids=(file_id,)):
+            url = build_icon_url(kind, file_id)
+            return CallTargetIcon(icon_type=IconType.IMAGE, icon_url=url) if url else None
     return None
 
 
@@ -313,7 +384,7 @@ class SQLAlchemyAgentCallLogs:
             )
 
     def detail(self, scope: ParentScope, call_id: str, *, after_sequence: int, limit: int) -> CallLogDetail:
-        """Return the actual committed exchange, with a separate file locator and authorization history."""
+        """Return one authorized exchange with its display metadata, file locators and authorization history."""
         with self._sessions() as session:
             _, call, _ = _call(session, scope, call_id, lock=False)
             owned = (AgentCallMessage.tenant_id == call.tenant_id, AgentCallMessage.call_id == call.id)
@@ -342,6 +413,7 @@ class SQLAlchemyAgentCallLogs:
                     authorization = _action(_content(auth_row.log_payload, auth_row.payload))
             last_sequence = session.scalar(select(func.max(AgentCallMessage.sequence)).where(*owned)) or 0
             summary = _summary(call, authorization=authorization, last_sequence=last_sequence)
+            target_name, target_icon = _target_display(session, call)
             output, hidden = _output(session, call)
             files = session.scalars(
                 select(AgentCallFile)
@@ -351,6 +423,9 @@ class SQLAlchemyAgentCallLogs:
             page = events[:limit]
             return CallLogDetail(
                 **summary.model_dump(),
+                target_name=target_name,
+                target_icon=target_icon,
+                input_gap=call_input_gap(summary, call.output_data),
                 input=_content(call.log_input, call.input_data),
                 output=output,
                 messages=[_message(event, kind, hidden) for event in page],

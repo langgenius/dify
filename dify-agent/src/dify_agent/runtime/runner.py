@@ -42,7 +42,7 @@ from dify_agent.runtime.context import Services
 from dify_agent.runtime.modules import REGISTRY, load_modules, create_modules, snapshot_modules
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.toolsets import AbstractToolset
-from dify_agent.layers import history as history_module
+from dify_agent.layers import agent_call_child, history as history_module
 from dify_agent.layers.agent_call import layer as agent_call_module
 from dify_agent.layers.prompt import layer as prompt_module
 from dify_agent.layers.dify_plugin import llm_layer as llm_module
@@ -55,6 +55,7 @@ from dify_agent.layers.knowledge_fs.history import without_historical_knowledge_
 from dify_agent.layers.read_media.history import without_historical_read_media_content
 from dify_agent.layers.tool_call_limits import validate_inherited_tool_call_limits
 from dify_agent.protocol.schemas import (
+    AgentCallInputGapReason,
     AgentRunUsage,
     CreateRunRequest,
     DIFY_AGENT_MODEL_LAYER_ID,
@@ -198,6 +199,7 @@ class RunSuccessOutcome:
     output: JsonValue | None
     session_snapshot: SessionSnapshot
     usage: AgentRunUsage | None
+    agent_call_input_gap_reason: AgentCallInputGapReason | None = None
 
 
 class AgentRunRunner:
@@ -354,6 +356,7 @@ class AgentRunRunner:
             output=outcome.output,
             session_snapshot=outcome.session_snapshot,
             usage=outcome.usage,
+            agent_call_input_gap_reason=outcome.agent_call_input_gap_reason,
             tool_call_limits=self._tool_call_limit_store.seal(),
         )
         if finalization.applied:
@@ -538,8 +541,14 @@ class AgentRunRunner:
                 usage = _serialize_agent_usage(model.accumulated_usage)
                 if usage is not None:
                     self._terminal_usage = usage
+        child = modules.get("agent_call_child")
         return RunSuccessOutcome(
-            output=final_output, session_snapshot=self._terminal_session_snapshot, usage=self._terminal_usage
+            output=final_output,
+            session_snapshot=self._terminal_session_snapshot,
+            usage=self._terminal_usage,
+            agent_call_input_gap_reason=child.input_gap_reason
+            if isinstance(child, agent_call_child.Capability)
+            else None,
         )
 
 
