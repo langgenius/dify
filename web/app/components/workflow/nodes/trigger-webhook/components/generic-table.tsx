@@ -151,7 +151,7 @@ const renderSelectCell = (
       disabled={readonly}
     >
       <SelectTrigger
-        size="small"
+        size="sm"
         className={cn(
           'min-w-0 rounded-none bg-transparent py-0 ps-0 pe-6 text-text-secondary',
           'hover:bg-transparent focus-visible:bg-transparent',

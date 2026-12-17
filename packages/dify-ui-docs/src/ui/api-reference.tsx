@@ -179,7 +179,7 @@ function InheritedProps({ part, colSpan }: { part: ApiPartView; colSpan: number 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 aria-expanded={open}
                 aria-controls={ids.join(' ')}
                 onClick={() => setOpen(!open)}
@@ -233,7 +233,7 @@ function PassthroughProps({ part }: { part: ApiPartView }) {
       <div>
         <Button
           variant="secondary"
-          size="small"
+          size="sm"
           aria-expanded={open}
           aria-controls={tableId}
           onClick={() => setOpen(!open)}

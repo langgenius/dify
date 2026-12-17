@@ -192,7 +192,7 @@ const ConditionWrap = ({
                   <Menu disabled={readOnly}>
                     <MenuTrigger
                       render={
-                        <Button size="small" disabled={readOnly}>
+                        <Button size="sm" disabled={readOnly}>
                           <span aria-hidden="true" className="i-ri-add-line size-3.5" />
                           {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
                         </Button>
@@ -223,7 +223,7 @@ const ConditionWrap = ({
                 {((index === 0 && casesLength > 1) || index > 0) && (
                   <Button
                     className="hover:bg-components-button-destructive-ghost-bg-hover hover:text-components-button-destructive-ghost-text"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     disabled={readOnly}
                     onClick={() => handleRemoveCase?.(item.case_id)}
@@ -242,7 +242,7 @@ const ConditionWrap = ({
       </ReactSortable>
       {isSubVariable && casesLength === 0 && (
         <Button
-          size="small"
+          size="sm"
           disabled={readOnly}
           onClick={() => handleAddSubVariableCondition?.(caseId!, conditionId!)}
         >

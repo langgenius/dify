@@ -211,11 +211,12 @@ class WebPassportService[T]:
             raise WebPassportNotFoundError()
 
         if self._auth.is_webapp_auth_enabled():
-            login_claims = self._decode_login_token(request.access_token)
-            if login_claims is not None and login_claims.token_source != "webapp_login_token":
-                raise WebPassportUnauthorizedError("Invalid web app login token source.")
             auth_type = resolve_web_app_auth_type(self._auth.get_configured_access_mode(app_id=app.app_id))
+            # Public apps never use the login token, so a foreign Authorization header must not block them.
             if auth_type != WebAppAuthType.PUBLIC:
+                login_claims = self._decode_login_token(request.access_token)
+                if login_claims is not None and login_claims.token_source != "webapp_login_token":
+                    raise WebPassportUnauthorizedError("Invalid web app login token source.")
                 if login_claims is None:
                     raise WebPassportAuthenticationRequiredError("Web app authentication required.")
                 self._require_active_web_app(app)

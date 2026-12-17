@@ -6,6 +6,7 @@ import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   createExternalAgentCapabilities,
   createExternalAgentDetail,
@@ -131,12 +132,45 @@ it('can retry a first-load detail failure', async () => {
   )
 })
 
-it('can retry loading the current settings from the Edit connection dialog', async () => {
+it('reuses fresh overview data when editing and preserves a draft across a background refresh', async () => {
+  const { queryClient, unmount } = await renderOverview()
+  onTestFinished(unmount)
   const backend = api.console.externalAgents.byAgentId.get
-  const { unmount } = await renderOverview()
+  const edit = page.getByRole('button', { name: 'Edit connection' })
+  const dialog = page.getByRole('dialog', { name: 'Edit connection' })
+  const endpoint = dialog.getByRole('textbox', { name: 'A2A endpoint' })
+  await edit.click()
+  await expect.element(endpoint).toHaveValue(detail.connection.endpoint)
+  expect(backend).toHaveBeenCalledOnce()
+
+  await endpoint.fill('https://draft.example.test/agent')
+  const latest = 'https://latest.example.test/agent'
+  backend.mockResolvedValueOnce({
+    ...detail,
+    connection: { ...detail.connection, endpoint: latest },
+  })
+  await queryClient.refetchQueries({ queryKey: consoleQuery.externalAgents.byAgentId.get.key() })
+  await expect.element(endpoint).toHaveValue('https://draft.example.test/agent')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  await edit.click()
+  await expect.element(endpoint).toHaveValue(latest)
+  expect(backend).toHaveBeenCalledTimes(2)
+  await unmount()
+  await vi.waitFor(() =>
+    expect(api.console.externalAgentTests.leavePage.post).toHaveBeenCalledOnce(),
+  )
+})
+
+it('can retry loading stale settings from the Edit connection dialog', async () => {
+  const backend = api.console.externalAgents.byAgentId.get
+  const { queryClient, unmount } = await renderOverview()
   onTestFinished(unmount)
   const edit = page.getByRole('button', { name: 'Edit connection' })
   await expect.element(edit).toBeVisible()
+  await invalidateQueryKeys(queryClient, [consoleQuery.externalAgents.byAgentId.get.key()], {
+    refetchType: 'none',
+  })
   backend.mockImplementationOnce(() => {
     throw apiError({ status: 503, message: 'Service unavailable' })
   })

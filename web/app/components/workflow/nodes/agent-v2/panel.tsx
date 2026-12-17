@@ -11,7 +11,7 @@ import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/exte
 import { cn } from '@langgenius/dify-ui/cn'
 import { createPopoverHandle, Popover } from '@langgenius/dify-ui/popover'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -55,6 +55,14 @@ import { hasValidInlineAgentBinding } from './types'
 export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const { t } = useTranslation(['workflowAgent', 'agentRoster'])
   const { inputs, setInputs } = useNodeCrud<AgentV2NodeType>(id, data)
+  const { data: textVariableCharacterLimit } = useQuery(
+    consoleQuery.features.get.queryOptions({
+      select: (features) => {
+        const limit = features.workflow_agent_text_variable_character_limit
+        return Number.isInteger(limit) && limit > 0 ? limit : undefined
+      },
+    }),
+  )
   const inputsRef = useRef(inputs)
   const promptOutputNamesRef = useRefWithInit(extractAgentOutputNames, inputs.agent_task || '')
   const [isRosterAgentPanelOpen, setIsRosterAgentPanelOpen] = useState(false)
@@ -668,6 +676,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
           <AgentTaskField
             id={id}
             value={inputs.agent_task || ''}
+            textVariableCharacterLimit={textVariableCharacterLimit}
             outputs={declaredOutputs}
             onChange={handleTaskChange}
             readOnly={taskReadOnly}

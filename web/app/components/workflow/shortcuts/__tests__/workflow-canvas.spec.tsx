@@ -4,7 +4,7 @@ import { HotkeysProvider } from '@tanstack/react-hotkeys'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createPortal } from 'react-dom'
-import { ReactFlowProvider, useEdges, useNodes, useStoreApi, useViewport } from 'reactflow'
+import { ReactFlowProvider, useEdges, useNodes, useViewport } from 'reactflow'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
 import {
@@ -23,8 +23,6 @@ vi.mock('../../utils/elk-layout', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../utils/elk-layout')>()),
   getLayoutByELK: (...args: unknown[]) => mockGetLayoutByELK(...args),
 }))
-
-let flowStore: ReturnType<typeof useStoreApi>
 
 function WorkflowNode({ data }: NodeProps) {
   return <span>{data.title as string}</span>
@@ -57,7 +55,6 @@ function CanvasStateProbe() {
 }
 
 function Canvas({ nodes, edges }: { nodes: Node[]; edges: Edge[] }) {
-  flowStore = useStoreApi()
   return (
     <>
       <WorkflowCanvas nodes={nodes} edges={edges} nodeTypes={nodeTypes} deleteKeyCode={null}>
@@ -458,34 +455,34 @@ describe('Workflow canvas commands', () => {
     expect(screen.getByLabelText('Canvas edges')).toBeEmptyDOMElement()
   })
 
-  it('preserves text selection copying unless the real canvas selection is bundled', async () => {
-    const user = userEvent.setup()
-    const { store } = renderCanvas()
+  it.each([
+    { name: 'preserves text copying with unbundled nodes', bundled: false, copiedNodeIds: [] },
+    {
+      name: 'copies bundled nodes while text is selected',
+      bundled: true,
+      copiedNodeIds: ['node-1'],
+    },
+  ])('$name', ({ bundled, copiedNodeIds }) => {
+    const node = selectedNode()
+    const { store } = renderCanvas({
+      nodes: [{ ...node, data: { ...node.data, _isBundled: bundled } }],
+    })
     const canvas = focusCanvas()
     const selection = document.getSelection()!
     const range = document.createRange()
     range.selectNodeContents(screen.getByText('Note content'))
     selection.addRange(range)
 
-    await user.keyboard('{Control>}c{/Control}')
-    expect(store.getState().clipboardElements).toEqual([])
-
-    act(() => {
-      const nodes = flowStore.getState().getNodes()
-      flowStore
-        .getState()
-        .setNodes(nodes.map((node) => ({ ...node, data: { ...node.data, _isBundled: true } })))
-    })
-    const bundledCopy = new KeyboardEvent('keydown', {
+    const copy = new KeyboardEvent('keydown', {
       key: 'c',
       ctrlKey: true,
       bubbles: true,
       cancelable: true,
     })
-    fireEvent(canvas, bundledCopy)
+    fireEvent(canvas, copy)
     fireEvent.keyUp(canvas, { key: 'c', ctrlKey: true })
 
-    expect(bundledCopy.defaultPrevented).toBe(true)
-    expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(['node-1'])
+    expect(copy.defaultPrevented).toBe(bundled)
+    expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(copiedNodeIds)
   })
 })

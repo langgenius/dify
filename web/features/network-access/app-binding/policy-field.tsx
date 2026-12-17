@@ -250,7 +250,7 @@ export function AccessControlPolicyField({
             : (ipCheckErrorMessage ??
               t(($) => $['settings.ipPolicyCurrentIpError'], { ns: 'common' }))}
           {ipCheckStatus === 'error' && onRetryIpCheck && (
-            <Button type="button" variant="ghost" size="small" onClick={onRetryIpCheck}>
+            <Button type="button" variant="ghost" size="sm" onClick={onRetryIpCheck}>
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           )}

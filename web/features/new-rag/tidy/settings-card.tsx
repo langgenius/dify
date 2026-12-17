@@ -148,7 +148,7 @@ export function SettingsCard({
             >
               <span className="body-sm-regular">{t(($) => $[PAUSE_REASONS[lastError]])}</span>
               {canManage && (
-                <Button size="small" loading={retrying} onClick={onRetry}>
+                <Button size="sm" loading={retrying} onClick={onRetry}>
                   {common(($) => $['operation.retry'])}
                 </Button>
               )}

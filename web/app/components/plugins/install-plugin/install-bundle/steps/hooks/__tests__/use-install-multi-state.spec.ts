@@ -203,6 +203,17 @@ describe('bundle metadata', () => {
     expect(result.current.installableIndexes).toEqual([])
   })
 
+  it('checks and selects only accessible dependencies when GitHub is restricted', async () => {
+    const input = params([githubDependency, packageDependency])
+    const { result } = renderHook(() => useInstallMultiState(input), {
+      features: { plugin_github_install_enabled: false },
+    })
+    await waitFor(() => expect(result.current.installedInfo).toEqual({}))
+    expect(requests.installed).toHaveBeenCalledWith({ body: { plugin_ids: ['test/local'] } })
+    expect(result.current.installableIndexes).toEqual([1])
+    expect(result.current.errorIndexes).toEqual([])
+  })
+
   it('waits for every source and installed lookup while preserving concurrent GitHub results and failures', async () => {
     requests.marketplace.mockRejectedValueOnce(new Error('Marketplace unavailable'))
     const installed = createDeferred<{ plugins: [] }>()
@@ -214,7 +225,9 @@ describe('bundle metadata', () => {
       githubDependency,
       githubDependency,
     ])
-    const { result } = renderHook(() => useInstallMultiState(input))
+    const { result } = renderHook(() => useInstallMultiState(input), {
+      features: { plugin_github_install_enabled: true },
+    })
     await waitFor(() => expect(result.current.errorIndexes).toEqual([1]))
     expect(result.current.installedInfo).toBeUndefined()
     expect(requests.installed).not.toHaveBeenCalled()
@@ -241,6 +254,7 @@ describe('bundle metadata', () => {
   it('excludes unresolved plugins from the installable set before metadata finishes', () => {
     const input = params([packageDependency, githubDependency])
     const { result } = renderHook(() => useInstallMultiState(input), {
+      features: { plugin_github_install_enabled: true },
       systemFeatures: {
         plugin_installation_permission: {
           plugin_installation_scope: 'all',

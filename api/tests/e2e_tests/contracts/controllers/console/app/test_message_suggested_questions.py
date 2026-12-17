@@ -17,7 +17,7 @@ from werkzeug.test import TestResponse
 import controllers.console.wraps as console_wraps
 from controllers.console.app import message as controller
 from enums import DeploymentEdition
-from extensions.application_services.agent import build_agent_app_repository
+from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.application_services.app import AppServices, build_app_services
 from extensions.application_services.rbac import RBACServices
 from extensions.ext_application_services import _build_oauth_server_service, build_webapp_access
@@ -188,8 +188,11 @@ def harness(
         monkeypatch, LOGIN_DISABLED=True, RBAC_ENABLED=False, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY
     )
     redis = RedisClientWrapper()
+    workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     agent_package_exporter = RosterAgentPackageExporter(
-        storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+        workspace_skills=workspace_skills,
+        storage_backend=storage,
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )
     app_services = build_app_services(
         webapp_access=build_webapp_access(
@@ -197,6 +200,7 @@ def harness(
             webapp_auth_enabled=False,
         ),
         definitions=AppDefinitionQueryRepository(session_factory=sqlite_session_factory),
+        workspace_skills=workspace_skills,
         database_client=sqlite_session_factory,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
         agent_repository=build_agent_app_repository(database_client=sqlite_session_factory),

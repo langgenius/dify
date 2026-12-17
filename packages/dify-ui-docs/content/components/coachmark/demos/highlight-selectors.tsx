@@ -46,7 +46,7 @@ export function CoachmarkHighlightSelectorsDemo() {
               </span>
               <span className="flex shrink-0 items-center gap-3 system-xs-regular text-text-tertiary tabular-nums">
                 <span className="inline-flex items-center gap-1.5 text-text-secondary">
-                  <StatusDot status={entry.status} size="small" />
+                  <StatusDot status={entry.status} size="sm" />
                   {entry.statusLabel}
                 </span>
                 <span className="w-11 text-end">{entry.duration}</span>

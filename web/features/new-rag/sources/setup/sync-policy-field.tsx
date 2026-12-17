@@ -251,10 +251,10 @@ function CustomIntervalEditor({
         })}
       </p>
       <div className="mt-3 flex justify-end gap-2">
-        <Button type="button" size="small" disabled={disabled} onClick={onCancel}>
+        <Button type="button" size="sm" disabled={disabled} onClick={onCancel}>
           {tCommon(($) => $['operation.cancel'])}
         </Button>
-        <Button type="submit" size="small" variant="primary" disabled={disabled}>
+        <Button type="submit" size="sm" variant="primary" disabled={disabled}>
           {t(($) => $.syncPolicyApply, { ns: 'knowledgeSources' })}
         </Button>
       </div>
@@ -274,7 +274,7 @@ export function SyncPolicyField({
   className?: string
   disabled?: boolean
   label?: boolean
-  size?: 'large' | 'medium'
+  size?: 'lg' | 'md'
   triggerClassName?: string
   value: SyncPolicyValue
   onChange: (value: SyncPolicyValue) => void

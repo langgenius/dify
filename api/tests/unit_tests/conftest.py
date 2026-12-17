@@ -426,7 +426,7 @@ def rbac_domain(sqlite_session_factory: sessionmaker[Session], monkeypatch: pyte
 def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBACDomain) -> AppServices:
     from unittest.mock import Mock
 
-    from extensions.application_services.agent import build_agent_app_repository
+    from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
     from extensions.application_services.app import build_app_services
     from extensions.ext_application_services import _build_oauth_server_service, build_webapp_access
     from extensions.ext_redis import redis_client
@@ -439,12 +439,14 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
     from services.app_tracing_config_service import AppTracingConfigService
     from services.recommended_app_package_service import RecommendedAppPackageService
 
+    workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     return build_app_services(
         webapp_access=build_webapp_access(
             webapp_access_repository=WebAppAccessQueryRepository(session_factory=sqlite_session_factory),
             webapp_auth_enabled=False,
         ),
         definitions=AppDefinitionQueryRepository(session_factory=sqlite_session_factory),
+        workspace_skills=workspace_skills,
         database_client=sqlite_session_factory,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
         agent_repository=build_agent_app_repository(database_client=sqlite_session_factory),
@@ -457,7 +459,9 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
         oauth=_build_oauth_server_service(database_client=sqlite_session_factory, redis=redis_client),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
         agent_packages=RosterAgentPackageExporter(
-            storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+            workspace_skills=workspace_skills,
+            storage_backend=storage,
+            store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
         ),
     )
 

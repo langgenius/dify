@@ -11,14 +11,17 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isTestCredentialMethodEnabled } from '@/app/components/plugins/plugin-auth/app-user-auth/draft'
+import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { consoleQuery } from '@/service/console'
+import { pluginCredentialInfoQueryOptions } from '@/service/plugin-credential-queries'
 import { editorResourceKindAtom } from '../../editor-resource/state'
-import { useChecklist, useWorkflowConnections } from '../../hooks/use-checklist'
+import { hasWorkflowError, useChecklist, useWorkflowConnections } from '../../hooks/use-checklist'
 import { useNodesInteractions } from '../../hooks/use-nodes-interactions'
 import { useStore } from '../../store/workflow'
 import { getWorkflowPathDepthIssue } from '../../utils/workflow'
@@ -31,11 +34,53 @@ export type WorkflowChecklistProps = {
   onItemClick?: (item: ChecklistItem) => void
 }
 
+function useMissingTestConnections(
+  connections: ReturnType<typeof useChecklist>['testConnections'],
+  enabled: boolean,
+) {
+  const providers = useMemo(() => {
+    const names = new Set<string>()
+    if (enabled) {
+      for (const { provider, draft } of connections.values()) {
+        if (provider && draft.testCredentialId) names.add(provider)
+      }
+    }
+    return [...names]
+  }, [connections, enabled])
+
+  return useQueries({
+    // Match the test run picker: only connections available to the current member can be used.
+    queries: providers.map((provider) =>
+      pluginCredentialInfoQueryOptions(
+        { category: AuthCategory.tool, provider },
+        { enabled: true, includeCredentialIds: [] },
+      ),
+    ),
+    combine: (results) => {
+      if (!enabled) return []
+      const byProvider = new Map(providers.map((provider, index) => [provider, results[index]]))
+      const missing: string[] = []
+      for (const [id, { provider, draft }] of connections) {
+        if (!draft.testCredentialId) {
+          missing.push(id)
+          continue
+        }
+        const result = provider && byProvider.get(provider)
+        if (!result || !result.isSuccess) continue
+        const selected = result.data.credentials.find((item) => item.id === draft.testCredentialId)
+        if (!selected || !isTestCredentialMethodEnabled(selected, draft)) missing.push(id)
+      }
+      return missing
+    },
+  })
+}
+
 export const ChecklistView = ({
   disabled,
   showGoTo = true,
   onItemClick,
-  needWarningNodes,
+  displayItems,
+  testConnections,
   maxDepth,
   renderActions,
 }: WorkflowChecklistProps &
@@ -47,30 +92,44 @@ export const ChecklistView = ({
   const open = useStore((state) => state.checklistOpen)
   const setOpen = useStore((state) => state.setChecklistOpen)
   const isApp = useAtomValue(editorResourceKindAtom) === 'app'
-  const { data: depthLimit } = useQuery(
-    consoleQuery.features.get.queryOptions({
-      enabled: isApp,
-      select: (features) => features.workflow_max_tree_depth,
-    }),
+  const { data: features } = useQuery(consoleQuery.features.get.queryOptions({ enabled: isApp }))
+  const depthIssue = isApp
+    ? getWorkflowPathDepthIssue(maxDepth, features?.workflow_max_tree_depth)
+    : undefined
+  const missingIds = useMissingTestConnections(
+    testConnections,
+    isApp && !!features?.end_user_auth_enabled,
   )
-  const depthIssue = isApp ? getWorkflowPathDepthIssue(maxDepth, depthLimit) : undefined
-  const issueCount = needWarningNodes.length + (depthIssue ? 1 : 0)
+  const showTestConnections = missingIds.length > 0
   const { handleNodeSelect } = useNodesInteractions()
+  const setPendingNodePanelFocusId = useStore((state) => state.setPendingNodePanelFocusId)
   const setOpenInlineAgentPanelNodeId = useStore((state) => state.setOpenInlineAgentPanelNodeId)
   const checklistLabel = t(($) => $['panel.checklist'], { ns: 'workflow' })
   const { pluginItems, nodeItems } = useMemo(() => {
     const plugins: ChecklistItem[] = []
     const regular: ChecklistItem[] = []
-    for (const item of needWarningNodes) {
+    const missing = new Set(missingIds)
+    const message = showTestConnections
+      ? t(($) => $['errorMsg.configureTestRunConnection'], { ns: 'workflow' })
+      : undefined
+    for (const item of displayItems) {
       if (item.isPluginMissing) plugins.push(item)
-      else regular.push(item)
+      else if (message && missing.has(item.id))
+        regular.push({
+          ...item,
+          missingTestConnection: true,
+          errorMessages: [...item.errorMessages, message],
+        })
+      else if (hasWorkflowError(item)) regular.push(item)
     }
     return { pluginItems: plugins, nodeItems: regular }
-  }, [needWarningNodes])
+  }, [displayItems, missingIds, showTestConnections, t])
+  const issueCount = pluginItems.length + nodeItems.length + (depthIssue ? 1 : 0)
   const handleItemClick = (item: ChecklistItem) => {
     if (onItemClick) onItemClick(item)
     else {
       handleNodeSelect(item.id)
+      if (item.missingTestConnection) setPendingNodePanelFocusId(item.id)
       if (item.openInlineAgentPanel) setOpenInlineAgentPanelNodeId(item.id)
     }
   }
@@ -138,7 +197,7 @@ export const ChecklistView = ({
                 }
               />
             </div>
-            {issueCount > 0 && (
+            {issueCount > 0 && !showTestConnections && (
               <PopoverDescription className="px-1 text-xs/4 text-text-tertiary">
                 {t(($) => $['panel.checklistDescription'], { ns: 'workflow' })}
               </PopoverDescription>

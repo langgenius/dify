@@ -1,7 +1,7 @@
 import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { isDefinedError, ORPCError } from '@orpc/client'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { toIconInfo } from '@/app/components/datasets/dataset-fields'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
@@ -28,7 +28,7 @@ export const usePipelineInit = () => {
 
   usePipelineConfig()
 
-  const handleGetInitialWorkflowData = useCallback(async () => {
+  async function loadDraft() {
     const {
       setEnvSecrets,
       setEnvironmentVariables,
@@ -91,15 +91,15 @@ export const usePipelineInit = () => {
           .then((res) => {
             const { setDraftUpdatedAt } = workflowStore.getState()
             setDraftUpdatedAt(res.updated_at)
-            handleGetInitialWorkflowData()
+            loadDraft()
           })
           .catch(reportRequestError)
       }
     }
-  }, [nodesTemplate, edgesTemplate, workflowStore, pipelineId])
+  }
 
   const initPipelineData = useEffectEvent(() => {
-    void handleGetInitialWorkflowData()
+    void loadDraft()
   })
 
   useEffect(() => {

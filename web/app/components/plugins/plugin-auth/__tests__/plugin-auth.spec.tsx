@@ -610,7 +610,7 @@ describe('PluginAuth', () => {
       await within(panel).findByRole('button', { name: 'plugin.auth.appUser.customClient' }),
     ).toBeVisible()
     expect(within(panel).queryByText('plugin.auth.appUser.setupClient')).not.toBeInTheDocument()
-    expect(within(panel).getByText('plugin.auth.appUser.oauthClientDescription')).toBeVisible()
+    expect(within(panel).getByText('plugin.auth.appUser.oauthDescription')).toBeVisible()
 
     await user.click(screen.getByRole('tab', { name: 'plugin.auth.workspaceAuth' }))
     const openWorkspaceClientSettings = async () => {
