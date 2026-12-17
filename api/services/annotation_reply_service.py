@@ -5,6 +5,11 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 from uuid import uuid4
 
+from services.annotation_command_service import (
+    ANNOTATION_QUOTA_EXCEEDED_MESSAGE,
+    AnnotationQuotaExceededError,
+    AnnotationQuotaLimitResolver,
+)
 from services.annotation_query import AnnotationAppQuery
 
 logger = logging.getLogger(__name__)
@@ -65,11 +70,20 @@ class AnnotationReplyService:
         jobs: AnnotationReplyJobStore,
         enable_task: EnableAnnotationReplyTask,
         disable_task: DisableAnnotationReplyTask,
+        resolve_quota_limit: AnnotationQuotaLimitResolver | None = None,
     ) -> None:
         self._apps = apps
         self._jobs = jobs
         self._enable_task = enable_task
         self._disable_task = disable_task
+        self._resolve_quota_limit = resolve_quota_limit
+
+    def _require_quota_capacity(self, *, tenant_id: str) -> None:
+        if self._resolve_quota_limit is None:
+            return
+        limit = self._resolve_quota_limit(tenant_id=tenant_id)
+        if limit is not None and limit > 0 and self._apps.count_workspace_annotations(tenant_id=tenant_id) >= limit:
+            raise AnnotationQuotaExceededError(ANNOTATION_QUOTA_EXCEEDED_MESSAGE)
 
     def enable(
         self,
@@ -82,6 +96,7 @@ class AnnotationReplyService:
         embedding_model_name: str,
     ) -> AnnotationReplyJob:
         self._apps.require_app(tenant_id=tenant_id, app_id=app_id)
+        self._require_quota_capacity(tenant_id=tenant_id)
         job_id = str(uuid4())
         try:
             pending = self._jobs.reserve(tenant_id=tenant_id, app_id=app_id, action="enable", job_id=job_id)
@@ -105,6 +120,7 @@ class AnnotationReplyService:
 
     def disable(self, *, tenant_id: str, app_id: str) -> AnnotationReplyJob:
         self._apps.require_app(tenant_id=tenant_id, app_id=app_id)
+        self._require_quota_capacity(tenant_id=tenant_id)
         job_id = str(uuid4())
         try:
             pending = self._jobs.reserve(tenant_id=tenant_id, app_id=app_id, action="disable", job_id=job_id)

@@ -3,18 +3,21 @@
 from collections.abc import Sequence
 from typing import override
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
 from libs.helper import escape_like_pattern
 from libs.pagination import paginate_query
+from models.account import Tenant
 from models.dataset import DatasetCollectionBinding
 from models.enums import AppStatus
 from models.model import App, AppAnnotationHitHistory, AppAnnotationSetting, Message, MessageAnnotation
 from repositories.app.console_visibility import console_app_exists
 from services.annotation_command_service import (
+    ANNOTATION_QUOTA_EXCEEDED_MESSAGE,
     AnnotationDeletionResult,
+    AnnotationQuotaExceededError,
     AnnotationSettingNotFoundError,
     AnnotationWriteResult,
     AnnotationWriteStore,
@@ -33,6 +36,27 @@ from services.annotation_query import (
 from services.errors.message import MessageNotExistsError
 
 
+def count_workspace_annotations_in_session(session: Session, *, tenant_id: str) -> int:
+    """Count all annotations belonging to non-universal apps in a workspace (matches Billing)."""
+    count = session.scalar(
+        select(func.count(MessageAnnotation.id))
+        .join(App, App.id == MessageAnnotation.app_id)
+        .where(App.tenant_id == tenant_id, App.is_universal.is_(False))
+    )
+    return int(count or 0)
+
+
+def lock_tenant_annotation_quota(session: Session, *, tenant_id: str) -> None:
+    """Serialize concurrent finite-quota annotation additions within a workspace until commit."""
+    bind = session.get_bind()
+    if bind.dialect.name == "sqlite":
+        # SQLite ignores SELECT ... FOR UPDATE; a no-op write acquires its write lock
+        # before reading counts so concurrent writers serialize instead of racing.
+        session.execute(update(Tenant).where(Tenant.id == tenant_id).values(id=Tenant.id, updated_at=Tenant.updated_at))
+        return
+    session.scalar(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update())
+
+
 class AnnotationRepository(AnnotationQuery, AnnotationWriteStore, AnnotationAppQuery):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
@@ -41,6 +65,11 @@ class AnnotationRepository(AnnotationQuery, AnnotationWriteStore, AnnotationAppQ
     def require_app(self, *, tenant_id: str, app_id: str) -> None:
         with self._session_factory() as session:
             self._require_app(session, tenant_id=tenant_id, app_id=app_id)
+
+    @override
+    def count_workspace_annotations(self, *, tenant_id: str) -> int:
+        with self._session_factory() as session:
+            return count_workspace_annotations_in_session(session, tenant_id=tenant_id)
 
     @override
     def count(self, *, tenant_id: str, app_id: str) -> int:
@@ -139,15 +168,28 @@ class AnnotationRepository(AnnotationQuery, AnnotationWriteStore, AnnotationAppQ
 
     @override
     def create(
-        self, *, tenant_id: str, app_id: str, account_id: str, question: str, answer: str
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        account_id: str,
+        question: str,
+        answer: str,
+        quota_limit: int | None = None,
     ) -> AnnotationWriteResult:
         with self._session_factory.begin() as session:
             self._require_app(session, tenant_id=tenant_id, app_id=app_id)
+            if quota_limit is not None and quota_limit > 0:
+                lock_tenant_annotation_quota(session, tenant_id=tenant_id)
+                if count_workspace_annotations_in_session(session, tenant_id=tenant_id) + 1 > quota_limit:
+                    raise AnnotationQuotaExceededError(ANNOTATION_QUOTA_EXCEEDED_MESSAGE)
             annotation = MessageAnnotation(app_id=app_id, question=question, content=answer, account_id=account_id)
             session.add(annotation)
             session.flush()
             return AnnotationWriteResult(
-                annotation=self._record(annotation), collection_binding_id=self._binding_id(session, app_id=app_id)
+                annotation=self._record(annotation),
+                collection_binding_id=self._binding_id(session, app_id=app_id),
+                created=True,
             )
 
     @override
@@ -160,22 +202,33 @@ class AnnotationRepository(AnnotationQuery, AnnotationWriteStore, AnnotationAppQ
         message_id: str | None,
         question: str | None,
         answer: str | None,
+        quota_limit: int | None = None,
     ) -> AnnotationWriteResult:
         with self._session_factory.begin() as session:
             self._require_app(session, tenant_id=tenant_id, app_id=app_id)
             if answer is None:
                 raise ValueError("Either 'answer' or 'content' must be provided")
+            enforce_quota = quota_limit is not None and quota_limit > 0
+            created = True
             if message_id:
                 message = session.scalar(select(Message).where(Message.id == message_id, Message.app_id == app_id))
                 if message is None:
                     raise MessageNotExistsError("Message Not Exists.")
                 question = question or message.query or ""
+                if enforce_quota:
+                    lock_tenant_annotation_quota(session, tenant_id=tenant_id)
                 annotation = session.scalar(
                     select(MessageAnnotation)
                     .where(MessageAnnotation.message_id == message.id, MessageAnnotation.app_id == app_id)
                     .limit(1)
                 )
                 if annotation is None:
+                    if (
+                        quota_limit is not None
+                        and quota_limit > 0
+                        and count_workspace_annotations_in_session(session, tenant_id=tenant_id) + 1 > quota_limit
+                    ):
+                        raise AnnotationQuotaExceededError(ANNOTATION_QUOTA_EXCEEDED_MESSAGE)
                     annotation = MessageAnnotation(
                         app_id=app_id,
                         conversation_id=message.conversation_id,
@@ -185,16 +238,26 @@ class AnnotationRepository(AnnotationQuery, AnnotationWriteStore, AnnotationAppQ
                         account_id=account_id,
                     )
                 else:
+                    created = False
                     annotation.question = question
                     annotation.content = answer
             else:
                 if not question:
                     raise ValueError("'question' is required when 'message_id' is not provided")
+                if enforce_quota:
+                    lock_tenant_annotation_quota(session, tenant_id=tenant_id)
+                    if (
+                        quota_limit is not None
+                        and count_workspace_annotations_in_session(session, tenant_id=tenant_id) + 1 > quota_limit
+                    ):
+                        raise AnnotationQuotaExceededError(ANNOTATION_QUOTA_EXCEEDED_MESSAGE)
                 annotation = MessageAnnotation(app_id=app_id, question=question, content=answer, account_id=account_id)
             session.add(annotation)
             session.flush()
             return AnnotationWriteResult(
-                annotation=self._record(annotation), collection_binding_id=self._binding_id(session, app_id=app_id)
+                annotation=self._record(annotation),
+                collection_binding_id=self._binding_id(session, app_id=app_id),
+                created=created,
             )
 
     @override

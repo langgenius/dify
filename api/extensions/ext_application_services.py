@@ -637,8 +637,28 @@ def _collect_agent_workspaces(*, tenant_id: str, agent_workspace_ids: tuple[str,
     enqueue_agent_resource_collection(tenant_id=tenant_id, workspace_ids=agent_workspace_ids)
 
 
+def _resolve_annotation_quota_limit(*, tenant_id: str) -> int | None:
+    if not FeatureService.has_annotation_subscription_limits():
+        return None
+    limit = FeatureService.get_features(tenant_id, exclude_vector_space=True).annotation_quota_limit.limit
+    return limit if limit > 0 else None
+
+
+def _invalidate_annotation_billing_cache(tenant_id: str) -> None:
+    if not FeatureService.has_annotation_subscription_limits() or not tenant_id:
+        return
+    try:
+        BillingService.clean_billing_info_cache(tenant_id)
+    except Exception:
+        logger.warning(
+            "Failed to invalidate billing info cache after annotation mutation: tenant_id=%s",
+            tenant_id,
+            exc_info=True,
+        )
+
+
 def _get_annotation_import_quota(*, tenant_id: str) -> AnnotationImportQuota | None:
-    if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+    if not FeatureService.has_annotation_subscription_limits():
         return None
     quota = FeatureService.get_features(tenant_id, exclude_vector_space=True).annotation_quota_limit
     return AnnotationImportQuota(limit=quota.limit, size=quota.size)
@@ -963,6 +983,8 @@ def build_application_services(
             add_index=add_annotation_to_index_task.delay,
             update_index=update_annotation_to_index_task.delay,
             delete_index=delete_annotation_index_task.delay,
+            resolve_quota_limit=_resolve_annotation_quota_limit,
+            invalidate_billing_cache=_invalidate_annotation_billing_cache,
         ),
         annotation_queries=annotations,
         annotation_imports=AnnotationImportService(
@@ -983,6 +1005,7 @@ def build_application_services(
             jobs=RedisAnnotationReplyJobRepository(redis=redis),
             enable_task=enable_annotation_reply_task.delay,
             disable_task=disable_annotation_reply_task.delay,
+            resolve_quota_limit=_resolve_annotation_quota_limit,
         ),
         rbac=rbac,
         conversation_names=conversation_names,
