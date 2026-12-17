@@ -13,45 +13,13 @@ from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DatasetRuntimeMode, DataSourceType, DocumentCreatedFrom, IndexingStatus
 from services.knowledge.datasets.contracts import DatasetIndexAction
 from tasks.deal_dataset_index_update_task import deal_dataset_index_update_task
-
-
-class _InMemoryVectorStore:
-    """Vector collections keyed by dataset id, in place of a vector database.
-
-    Like pgvector, ``create`` inserts vectors under their node ids next to the ones already stored
-    and rejects a node id the collection already holds, and ``delete`` drops the dataset's whole
-    collection. The tests below depend on all three.
-    """
-
-    def __init__(self) -> None:
-        self.collections: dict[str, dict[str, str]] = {}
-
-    def vector(self, dataset: Dataset, **_kwargs: object) -> "_InMemoryVector":
-        """Stand in for ``Vector(dataset, session=...)``; the store needs no session."""
-        return _InMemoryVector(self, dataset.id)
-
-
-class _InMemoryVector:
-    def __init__(self, store: _InMemoryVectorStore, dataset_id: str) -> None:
-        self._store = store
-        self._dataset_id = dataset_id
-
-    def create(self, texts: list[IndexDocument], **_kwargs: object) -> None:
-        collection = self._store.collections.setdefault(self._dataset_id, {})
-        incoming = {str(text.metadata["doc_id"]): text.page_content for text in texts}
-        duplicates = sorted(incoming.keys() & collection.keys())
-        if duplicates:
-            raise ValueError(f"duplicate node ids: {duplicates}")
-        collection.update(incoming)
-
-    def delete(self) -> None:
-        self._store.collections.pop(self._dataset_id, None)
+from tests.helpers.unit.in_memory_vector_store import InMemoryVector, InMemoryVectorStore
 
 
 @pytest.fixture
-def vector_store(monkeypatch: pytest.MonkeyPatch) -> _InMemoryVectorStore:
+def vector_store(monkeypatch: pytest.MonkeyPatch) -> InMemoryVectorStore:
     """Replace the vector database with an in-memory store; the task already runs on SQLite."""
-    store = _InMemoryVectorStore()
+    store = InMemoryVectorStore()
     monkeypatch.setattr(paragraph_index_processor, "Vector", store.vector)
     return store
 
@@ -145,7 +113,7 @@ def _indexing_statuses(session: Session, dataset: Dataset) -> list[str]:
 
 
 def test_add_indexes_every_enabled_chunk_of_a_dataset_moved_to_high_quality(
-    sqlite_session: Session, vector_store: _InMemoryVectorStore
+    sqlite_session: Session, vector_store: InMemoryVectorStore
 ) -> None:
     dataset, indexed_node_ids = _persist_pipeline_dataset(sqlite_session)
 
@@ -157,7 +125,7 @@ def test_add_indexes_every_enabled_chunk_of_a_dataset_moved_to_high_quality(
 
 
 def test_add_keeps_the_vectors_the_index_already_holds(
-    sqlite_session: Session, vector_store: _InMemoryVectorStore
+    sqlite_session: Session, vector_store: InMemoryVectorStore
 ) -> None:
     dataset, indexed_node_ids = _persist_pipeline_dataset(sqlite_session)
     vector_store.collections[dataset.id] = {"chunk-indexed-after-the-switch": "already embedded"}
@@ -169,7 +137,7 @@ def test_add_keeps_the_vectors_the_index_already_holds(
 
 
 def test_add_without_completed_documents_leaves_the_index_alone(
-    sqlite_session: Session, vector_store: _InMemoryVectorStore
+    sqlite_session: Session, vector_store: InMemoryVectorStore
 ) -> None:
     """A new pipeline's first High Quality publish also sends ``add``, before any document completes."""
     dataset = _pipeline_dataset(str(uuid.uuid4()), str(uuid.uuid4()))
@@ -185,7 +153,7 @@ def test_add_without_completed_documents_leaves_the_index_alone(
 
 
 def test_update_replaces_vectors_built_with_the_previous_embedding_model(
-    sqlite_session: Session, vector_store: _InMemoryVectorStore
+    sqlite_session: Session, vector_store: InMemoryVectorStore
 ) -> None:
     dataset, indexed_node_ids = _persist_pipeline_dataset(sqlite_session)
     vector_store.collections[dataset.id] = {
@@ -201,7 +169,7 @@ def test_update_replaces_vectors_built_with_the_previous_embedding_model(
 
 
 def test_update_without_completed_documents_still_deletes_the_index(
-    sqlite_session: Session, vector_store: _InMemoryVectorStore
+    sqlite_session: Session, vector_store: InMemoryVectorStore
 ) -> None:
     dataset = _pipeline_dataset(str(uuid.uuid4()), str(uuid.uuid4()))
     document = _document(dataset, 1, status=IndexingStatus.INDEXING)
@@ -216,7 +184,7 @@ def test_update_without_completed_documents_still_deletes_the_index(
 
 
 def test_actions_other_than_add_and_update_change_nothing(
-    sqlite_session: Session, vector_store: _InMemoryVectorStore
+    sqlite_session: Session, vector_store: InMemoryVectorStore
 ) -> None:
     dataset, _ = _persist_pipeline_dataset(sqlite_session)
     vector_store.collections[dataset.id] = {"document-1-chunk-1": "already embedded"}
@@ -228,9 +196,9 @@ def test_actions_other_than_add_and_update_change_nothing(
 
 
 def test_in_memory_vector_store_inserts_by_node_id_and_deletes_one_collection() -> None:
-    store = _InMemoryVectorStore()
+    store = InMemoryVectorStore()
     store.collections = {"dataset-a": {"node-1": "a"}, "dataset-b": {"node-2": "b"}}
-    vector = _InMemoryVector(store, "dataset-a")
+    vector = InMemoryVector(store, "dataset-a")
 
     vector.create([IndexDocument(page_content="c", metadata={"doc_id": "node-3"})])
     with pytest.raises(ValueError, match="node-1"):
