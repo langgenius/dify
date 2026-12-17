@@ -1,4 +1,6 @@
 import json
+from collections.abc import Generator
+from datetime import timedelta
 from unittest.mock import Mock, patch
 
 import jsonschema
@@ -18,6 +20,7 @@ from controllers.mcp.mcp import (
     prepare_tool_arguments,
     process_mapping_response,
 )
+from core.app.features.rate_limiting import rate_limit as rate_limit_module
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from core.mcp import types
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
@@ -406,6 +409,41 @@ class TestIndividualHandlers:
             handle_call_tool(Mock(), app, request, user_input_form, None)
 
 
+class _FakeRedis:
+    """In-memory key-scoped Redis fake for rate-limit tests."""
+
+    def __init__(self) -> None:
+        self.values: dict[str, int] = {}
+        self.hashes: dict[str, dict[str, str]] = {}
+        self.hdel_calls: list[tuple[str, str]] = []
+        self.hdel_error: ConnectionError | None = None
+
+    def setex(self, key: str, _ttl: timedelta, value: int) -> None:
+        self.values[key] = value
+
+    def exists(self, key: str) -> bool:
+        return key in self.values or bool(self.hashes.get(key))
+
+    def hlen(self, key: str) -> int:
+        return len(self.hashes.get(key, {}))
+
+    def hset(self, key: str, field: str, value: str) -> None:
+        self.hashes.setdefault(key, {})[field] = value
+
+    def hdel(self, key: str, field: str) -> int:
+        self.hdel_calls.append((key, field))
+        if self.hdel_error is not None:
+            raise self.hdel_error
+        return 1 if self.hashes.get(key, {}).pop(field, None) is not None else 0
+
+
+def _agent_events() -> Generator[str]:
+    yield 'data: {"event": "agent_message", "answer": "thinking..."}'
+    yield 'data: {"event": "agent_message", "answer": "more thinking"}'
+    yield 'data: {"event": "other", "content": "ignore this"}'
+    yield "not data format"
+
+
 class TestUtilityFunctions:
     """Test utility functions"""
 
@@ -520,28 +558,52 @@ class TestUtilityFunctions:
         expected = json.dumps({"result": "test result"}, ensure_ascii=False)
         assert result == expected
 
-    def test_extract_answer_from_streaming_response(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Test extracting answer from streaming response"""
-        app = App()
-
-        events = [
-            'data: {"event": "agent_message", "answer": "thinking..."}',
-            'data: {"event": "agent_message", "answer": "more thinking"}',
-            'data: {"event": "other", "content": "ignore this"}',
-            "not data format",
-        ]
-
+    @pytest.fixture
+    def stream_limit(self, monkeypatch: pytest.MonkeyPatch) -> tuple[RateLimit, _FakeRedis]:
+        redis = _FakeRedis()
+        monkeypatch.setattr(rate_limit_module, "redis_client", redis)
         monkeypatch.setattr(RateLimit, "_instance_dict", {})
-        rate_limit = RateLimit(client_id="mcp-stream-fixture", max_active_requests=0)
-        response = RateLimitGenerator(
-            rate_limit=rate_limit, generator=(item for item in events), request_id=rate_limit.enter()
-        )
-        try:
-            result = extract_answer_from_response(app, response)
-        finally:
-            response.close()
+        return RateLimit(client_id="mcp-stream-fixture", max_active_requests=1), redis
 
-        assert result == "thinking...more thinking"
+    def test_extract_answer_from_streaming_response(self, stream_limit: tuple[RateLimit, _FakeRedis]) -> None:
+        limit, redis = stream_limit
+        app = App(mode=AppMode.AGENT_CHAT)
+        expected_hdel_calls: list[tuple[str, str]] = []
+        for _ in range(2):
+            response = RateLimitGenerator(limit, _agent_events(), limit.enter())
+            assert set(redis.hashes[limit.active_requests_key]) == {response.request_id}
+            assert extract_answer_from_response(app, response) == "thinking...more thinking"
+            expected_hdel_calls.append((limit.active_requests_key, response.request_id))
+            assert response.closed
+            assert not redis.hashes[limit.active_requests_key]
+        assert redis.hdel_calls == expected_hdel_calls
+
+    def test_redis_failure_preserves_complete_answer(self, stream_limit: tuple[RateLimit, _FakeRedis]) -> None:
+        limit, redis = stream_limit
+        redis.hdel_error = ConnectionError("redis://internal-host:6379")
+        response = RateLimitGenerator(limit, _agent_events(), limit.enter())
+
+        assert extract_answer_from_response(App(mode=AppMode.AGENT_CHAT), response) == "thinking...more thinking"
+        assert response.closed
+        assert redis.hdel_calls == [(limit.active_requests_key, response.request_id)]
+
+    @pytest.mark.parametrize("failure", [RuntimeError, TypeError])
+    def test_stream_failure_releases_slot(
+        self, stream_limit: tuple[RateLimit, _FakeRedis], failure: type[Exception]
+    ) -> None:
+        def events() -> Generator[str]:
+            yield 'data: {"event": "agent_message", "answer": "partial"}'
+            if failure is RuntimeError:
+                raise RuntimeError("stream failed")
+            yield 'data: {"event": "agent_message", "answer": null}'
+
+        limit, redis = stream_limit
+        response = RateLimitGenerator(limit, events(), limit.enter())
+        with pytest.raises(failure):
+            extract_answer_from_response(App(mode=AppMode.AGENT_CHAT), response)
+        assert response.closed
+        assert not redis.hashes[limit.active_requests_key]
+        assert redis.hdel_calls == [(limit.active_requests_key, response.request_id)]
 
     def test_extract_structured_output_workflow(self) -> None:
         """Workflow mode exposes the raw outputs mapping as structured content."""
