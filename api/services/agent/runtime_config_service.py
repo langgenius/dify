@@ -1,22 +1,26 @@
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models.agent import (
-    AgentConfigDraft,
-    AgentConfigDraftType,
-    AgentConfigSnapshot,
-    AgentConfigVersionKind,
-    AgentDebugConversation,
-    AgentWorkspaceBinding,
-)
 from models.agent_config_entities import AgentSoulConfig
 from models.model import App, Conversation
+from repositories.agent.agent_app_queries import (
+    AgentRuntimeSnapshotUnavailableError,
+    find_agent_binding_soul,
+    find_agent_debug_draft_soul,
+    find_published_agent_soul,
+)
+from services.agent.errors import AgentVersionNotFoundError
 
 
 class AgentRuntimeConfigService:
-    """Resolve the Agent Soul generation that produced one conversation."""
+    """Resolve Agent runtime Souls alongside other reads in the caller's transaction.
 
-    def __init__(self, session: Session):
+    Token memory, suggested questions, and legacy ASR already hold sessions for
+    their App and conversation reads. Keep Soul lookup in those transactions
+    while the callers still load that configuration together.
+    """
+
+    def __init__(self, session: Session) -> None:
+        """Use the caller's session so reads see the same state as its conversation or App."""
         self._session = session
 
     def resolve_conversation_soul(
@@ -27,99 +31,36 @@ class AgentRuntimeConfigService:
         account_id: str | None,
         use_debug_draft: bool,
     ) -> AgentSoulConfig | None:
+        """Resolve the admitted App and conversation's debug, bound, or published Soul in order."""
         if use_debug_draft and account_id is not None:
-            draft_soul = self._resolve_debug_draft_soul(
-                app_model=app_model,
-                conversation=conversation,
+            draft_soul = find_agent_debug_draft_soul(
+                self._session,
+                tenant_id=app_model.tenant_id,
+                app_id=app_model.id,
+                conversation_id=conversation.id,
                 account_id=account_id,
             )
             if draft_soul is not None:
                 return draft_soul
 
-        binding_soul = self._resolve_binding_soul(app_model=app_model, conversation=conversation)
-        if binding_soul is not None:
-            return binding_soul
-
-        from services.agent.roster_service import AgentRosterService
-
-        return AgentRosterService(self._session).get_published_agent_soul_for_app(
-            tenant_id=app_model.tenant_id,
-            app_id=app_model.id,
-        )
-
-    def _resolve_debug_draft_soul(
-        self,
-        *,
-        app_model: App,
-        conversation: Conversation,
-        account_id: str,
-    ) -> AgentSoulConfig | None:
-        debug_conversation = self._session.scalar(
-            select(AgentDebugConversation)
-            .where(
-                AgentDebugConversation.tenant_id == app_model.tenant_id,
-                AgentDebugConversation.app_id == app_model.id,
-                AgentDebugConversation.account_id == account_id,
-                AgentDebugConversation.conversation_id == conversation.id,
+        if conversation.agent_workspace_binding_id:
+            binding_soul = find_agent_binding_soul(
+                self._session,
+                tenant_id=app_model.tenant_id,
+                app_id=app_model.id,
+                binding_id=conversation.agent_workspace_binding_id,
             )
-            .limit(1)
-        )
-        if debug_conversation is None:
-            return None
+            if binding_soul is not None:
+                return binding_soul
 
-        draft_stmt = select(AgentConfigDraft).where(
-            AgentConfigDraft.tenant_id == app_model.tenant_id,
-            AgentConfigDraft.agent_id == debug_conversation.agent_id,
-            AgentConfigDraft.draft_type == debug_conversation.draft_type,
-        )
-        if debug_conversation.draft_type == AgentConfigDraftType.DEBUG_BUILD:
-            draft_stmt = draft_stmt.where(AgentConfigDraft.account_id == account_id)
-        draft = self._session.scalar(draft_stmt.order_by(AgentConfigDraft.updated_at.desc()).limit(1))
-        if draft is None:
-            return None
-        return AgentSoulConfig.model_validate(draft.config_snapshot_dict)
+        return self.get_published_soul(tenant_id=app_model.tenant_id, app_id=app_model.id)
 
-    def _resolve_binding_soul(self, *, app_model: App, conversation: Conversation) -> AgentSoulConfig | None:
-        if not conversation.agent_workspace_binding_id:
-            return None
-        binding = self._session.scalar(
-            select(AgentWorkspaceBinding)
-            .where(
-                AgentWorkspaceBinding.id == conversation.agent_workspace_binding_id,
-                AgentWorkspaceBinding.tenant_id == app_model.tenant_id,
-                AgentWorkspaceBinding.app_id == app_model.id,
-            )
-            .limit(1)
-        )
-        if binding is None:
-            return None
-
-        if binding.agent_config_version_kind == AgentConfigVersionKind.SNAPSHOT:
-            snapshot = self._session.scalar(
-                select(AgentConfigSnapshot)
-                .where(
-                    AgentConfigSnapshot.id == binding.agent_config_version_id,
-                    AgentConfigSnapshot.tenant_id == app_model.tenant_id,
-                    AgentConfigSnapshot.agent_id == binding.agent_id,
-                )
-                .limit(1)
-            )
-            if snapshot is None:
-                return None
-            return AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
-
-        draft = self._session.scalar(
-            select(AgentConfigDraft)
-            .where(
-                AgentConfigDraft.id == binding.agent_config_version_id,
-                AgentConfigDraft.tenant_id == app_model.tenant_id,
-                AgentConfigDraft.agent_id == binding.agent_id,
-            )
-            .limit(1)
-        )
-        if draft is None:
-            return None
-        return AgentSoulConfig.model_validate(draft.config_snapshot_dict)
+    def get_published_soul(self, *, tenant_id: str, app_id: str) -> AgentSoulConfig | None:
+        """Return the published Soul for the scoped App, preserving the missing-version error."""
+        try:
+            return find_published_agent_soul(self._session, tenant_id=tenant_id, app_id=app_id)
+        except AgentRuntimeSnapshotUnavailableError as exc:
+            raise AgentVersionNotFoundError() from exc
 
 
 __all__ = ["AgentRuntimeConfigService"]

@@ -1,19 +1,18 @@
 'use client'
-import type { FC } from 'react'
+
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useEffect } from 'react'
+import { useAtomValue } from 'jotai'
+import { memo, useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Variable02 } from '@/app/components/base/icons/src/vender/solid/development'
 import PromptEditor from '@/app/components/base/prompt-editor'
-import { useStore } from '@/app/components/workflow/store'
+import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 
-type Props = Readonly<{
+type Props = {
   instanceId?: string
   className?: string
   placeholder?: string
@@ -27,9 +26,9 @@ type Props = Readonly<{
   nodesOutputVars?: NodeOutPutVar[]
   availableNodes?: Node[]
   insertVarTipToLeft?: boolean
-}>
+}
 
-const Editor: FC<Props> = ({
+const Editor = ({
   instanceId,
   className,
   placeholder,
@@ -42,16 +41,22 @@ const Editor: FC<Props> = ({
   nodesOutputVars,
   availableNodes = [],
   insertVarTipToLeft,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['workflow'] as const)
 
-  const [isFocus, { setTrue: setFocus, setFalse: setBlur }] = useBoolean(false)
+  const [isFocus, setIsFocus] = useState(false)
+  const setFocus = useCallback(() => setIsFocus(true), [])
+  const setBlur = useCallback(() => setIsFocus(false), [])
+
+  const notifyFocusChange = useEffectEvent((focused: boolean) => {
+    onFocusChange?.(focused)
+  })
 
   useEffect(() => {
-    onFocusChange?.(isFocus)
+    notifyFocusChange(isFocus)
   }, [isFocus])
 
-  const pipelineId = useStore((s) => s.pipelineId)
+  const resourceKind = useAtomValue(editorResourceKindAtom)
   const setShowInputFieldPanel = useStore((s) => s.setShowInputFieldPanel)
 
   return (
@@ -101,7 +106,7 @@ const Editor: FC<Props> = ({
               }
               return acc
             }, {} as any),
-            showManageInputField: !!pipelineId,
+            showManageInputField: resourceKind === 'knowledge-pipeline',
             onManageInputField: () => setShowInputFieldPanel?.(true),
           }}
           onChange={onChange}
@@ -115,14 +120,17 @@ const Editor: FC<Props> = ({
           <div
             className={cn(
               'absolute z-10',
-              insertVarTipToLeft ? 'top-1.5 -left-3' : '-top-2.25 right-1',
+              insertVarTipToLeft ? '-inset-s-3 top-1.5' : 'inset-e-1 -top-2.25',
             )}
           >
             <Tooltip>
               <TooltipTrigger
                 render={
                   <div className="cursor-pointer rounded-[5px] border-[0.5px] border-divider-regular bg-components-badge-white-to-dark p-0.5 shadow-lg">
-                    <Variable02 className="size-3.5 text-components-button-secondary-accent-text" />
+                    <span
+                      aria-hidden
+                      className="i-custom-vender-solid-development-variable-02 size-3.5 text-components-button-secondary-accent-text"
+                    />
                   </div>
                 }
               />
@@ -136,4 +144,4 @@ const Editor: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(Editor)
+export default memo(Editor)

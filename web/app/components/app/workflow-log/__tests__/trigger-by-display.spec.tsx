@@ -1,24 +1,18 @@
-import type { TriggerMetadata } from '@/models/log'
+import type { ResolvedTheme } from '@/features/theme/theme'
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { WorkflowRunTriggeredFrom } from '@/models/log'
-import { Theme } from '@/types/app'
 import TriggerByDisplay from '../trigger-by-display'
 
-let theme = Theme.light
+let theme: ResolvedTheme = 'light'
 
-vi.mock('@/hooks/use-theme', () => ({
-  default: () => ({ theme }),
-}))
-vi.mock('@/app/components/workflow/block-icon', () => ({
-  default: ({ toolIcon }: { toolIcon?: string }) => (
-    <img alt={toolIcon ? 'Plugin trigger icon' : 'Default plugin trigger icon'} src={toolIcon} />
-  ),
+vi.mock('@/features/theme/hooks', () => ({
+  useResolvedTheme: () => theme,
 }))
 
 describe('TriggerByDisplay', () => {
   beforeEach(() => {
-    theme = Theme.light
+    theme = 'light'
   })
 
   it.each([
@@ -39,7 +33,7 @@ describe('TriggerByDisplay', () => {
     render(
       <TriggerByDisplay
         triggeredFrom={WorkflowRunTriggeredFrom.PLUGIN}
-        triggerMetadata={{ event_name: 'Issue created' } as TriggerMetadata}
+        triggerMetadata={{ event_name: 'Issue created' }}
       />,
     )
 
@@ -47,24 +41,14 @@ describe('TriggerByDisplay', () => {
   })
 
   it('uses the theme-specific plugin icon when available', () => {
-    theme = Theme.dark
-    render(
+    theme = 'dark'
+    const { container } = render(
       <TriggerByDisplay
         triggeredFrom={WorkflowRunTriggeredFrom.PLUGIN}
-        triggerMetadata={{ icon: 'light.svg', icon_dark: 'dark.svg' } as TriggerMetadata}
+        triggerMetadata={{ icon: 'light.svg', icon_dark: 'dark.svg' }}
       />,
     )
 
-    expect(screen.getByRole('img', { name: 'Plugin trigger icon' })).toHaveAttribute(
-      'src',
-      'dark.svg',
-    )
-  })
-
-  it('can render an icon-only trigger label', () => {
-    render(<TriggerByDisplay triggeredFrom={WorkflowRunTriggeredFrom.PLUGIN} showText={false} />)
-
-    expect(screen.queryByText('appLog.triggerBy.plugin')).not.toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Default plugin trigger icon' })).toBeInTheDocument()
+    expect(container.querySelector('img')).toHaveAttribute('src', 'dark.svg')
   })
 })

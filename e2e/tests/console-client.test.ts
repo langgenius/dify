@@ -1,8 +1,8 @@
 import type { APIRequestContext, APIResponse } from '@playwright/test'
 import { Buffer } from 'node:buffer'
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { createConsoleClient } from '../support/api/console-client'
-import { createPlaywrightFetch } from '../support/api/playwright-fetch'
+import { createConsoleClient } from '../support/api/console-client.ts'
+import { createPlaywrightFetch } from '../support/api/playwright-fetch.ts'
 
 const createApiResponse = ({
   body = '',
@@ -48,7 +48,9 @@ const createApiResponse = ({
 }
 
 const createRequestContext = (response: APIResponse, csrfToken = 'csrf-token') => {
-  const fetch = vi.fn<APIRequestContext['fetch']>(async () => response)
+  const fetch = vi.fn<(...args: Parameters<APIRequestContext['fetch']>) => Promise<APIResponse>>(
+    async () => response,
+  )
   const context = {
     fetch,
     storageState: vi.fn<APIRequestContext['storageState']>(async () => ({
@@ -135,8 +137,8 @@ describe('createPlaywrightFetch', () => {
       expect.objectContaining({ 'content-type': expect.stringContaining('multipart/form-data') }),
     )
     expect(Buffer.isBuffer(options?.data)).toBe(true)
-    expect((options?.data as Buffer).toString()).toContain('plugin.difypkg')
-    expect((options?.data as Buffer).toString()).toContain('plugin-package')
+    expect((options?.data as Buffer | undefined)?.toString()).toContain('plugin.difypkg')
+    expect((options?.data as Buffer | undefined)?.toString()).toContain('plugin-package')
   })
 
   it('rejects redirects as an authentication or routing infrastructure failure', async () => {

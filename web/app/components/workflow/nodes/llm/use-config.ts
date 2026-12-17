@@ -2,15 +2,16 @@ import type { LLMDefaultConfig } from './hooks/use-llm-input-manager'
 import type { LLMNodeType } from './types'
 import type { EnvironmentVariable, ValueSelector } from '@/app/components/workflow/types'
 import { produce } from 'immer'
-import { useCallback, useEffect, useState } from 'react'
+import { useAtomValue } from 'jotai'
+import { useCallback, useEffect, useEffectEvent, useRef } from 'react'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
-import { AppModeEnum } from '@/types/app'
 import useConfigVision from '../../hooks/use-config-vision'
 import useInspectVarsCrud from '../../hooks/use-inspect-vars-crud'
-import { useIsChatMode, useNodesReadOnly } from '../../hooks/use-workflow'
-import { useStore } from '../../store'
+import { useNodesReadOnly } from '../../hooks/use-workflow'
+import { useStore } from '../../store/workflow'
 import useAvailableVarList from '../_base/hooks/use-available-var-list'
 import useLLMInputManager from './hooks/use-llm-input-manager'
 import useLLMPromptConfig from './hooks/use-llm-prompt-config'
@@ -25,7 +26,7 @@ const EMPTY_ENVIRONMENT_VARIABLES: EnvironmentVariable[] = []
 
 const useConfig = (id: string, payload: LLMNodeType) => {
   const { nodesReadOnly: readOnly } = useNodesReadOnly()
-  const isChatMode = useIsChatMode()
+  const isChatflow = useAtomValue(isChatflowAtom)
 
   const defaultConfig = useStore((s) => s.nodesDefaultConfigs)?.[payload.type] as
     | LLMDefaultConfig
@@ -45,8 +46,8 @@ const useConfig = (id: string, payload: LLMNodeType) => {
     name: '',
   }
   const modelMode = model.mode
-  const isChatModel = modelMode === AppModeEnum.CHAT
-  const isCompletionModel = !isChatModel
+  const isChatModel = modelMode === 'chat'
+  const isCompletionModel = modelMode === 'completion'
 
   const { inputRef, setInputs, appendDefaultPromptConfig } = useLLMInputManager({
     inputs,
@@ -57,7 +58,11 @@ const useConfig = (id: string, payload: LLMNodeType) => {
 
   const { deleteNodeInspectorVars } = useInspectVarsCrud()
 
-  const [modelChanged, setModelChanged] = useState(false)
+  const pendingVisionSyncModelRef = useRef<{
+    provider: string
+    name: string
+    mode?: string
+  } | null>(null)
   const { currentProvider, currentModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
     ModelTypeEnum.textGeneration,
   )
@@ -91,10 +96,14 @@ const useConfig = (id: string, payload: LLMNodeType) => {
         draft.model_selector = modelSelector
         const isModeChange = model.mode !== inputRef.current.model.mode
         if (isModeChange && defaultConfig && Object.keys(defaultConfig).length > 0)
-          appendDefaultPromptConfig(draft, defaultConfig, model.mode === AppModeEnum.CHAT)
+          appendDefaultPromptConfig(draft, defaultConfig, model.mode === 'chat')
       })
       setInputs(nextInputs)
-      setModelChanged(true)
+      pendingVisionSyncModelRef.current = {
+        provider: model.provider,
+        name: model.modelId,
+        mode: model.mode,
+      }
     },
     [setInputs, defaultConfig, appendDefaultPromptConfig, inputRef],
   )
@@ -185,16 +194,27 @@ const useConfig = (id: string, payload: LLMNodeType) => {
     [inputRef, setInputs],
   )
 
+  const syncVisionConfigAfterModelChanged = useEffectEvent(() => {
+    handleVisionConfigAfterModelChanged()
+  })
+
   // change to vision model to set vision enabled, else disabled
   useEffect(() => {
-    if (!modelChanged) return
-    setModelChanged(false)
-    handleVisionConfigAfterModelChanged()
-  }, [handleVisionConfigAfterModelChanged, isVisionModel, modelChanged])
+    const pendingModel = pendingVisionSyncModelRef.current
+    if (
+      !pendingModel ||
+      model.provider !== pendingModel.provider ||
+      model.name !== pendingModel.name ||
+      model.mode !== pendingModel.mode
+    )
+      return
+    pendingVisionSyncModelRef.current = null
+    syncVisionConfigAfterModelChanged()
+  }, [isVisionModel, model.provider, model.name, model.mode])
   const promptConfig = useLLMPromptConfig({
     inputs,
     inputRef,
-    isChatMode,
+    isChatflow,
     isChatModel,
     setInputs,
   })
@@ -214,7 +234,7 @@ const useConfig = (id: string, payload: LLMNodeType) => {
 
   return {
     readOnly,
-    isChatMode,
+    isChatflow,
     inputs,
     model,
     environmentVariables,

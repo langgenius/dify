@@ -2,7 +2,7 @@ import type { ChunkStructureEnum } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Field } from '@/app/components/workflow/nodes/_base/components/layout'
+import { Field } from '@/app/components/workflow/nodes/_base/components/layout/field'
 import OptionCard from '../option-card'
 import { useChunkStructure } from './hooks'
 import Instruction from './instruction'
@@ -20,7 +20,7 @@ const ChunkStructure = ({
   warningDot = false,
   readonly = false,
 }: ChunkStructureProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   const { options, optionMap } = useChunkStructure()
 
   return (

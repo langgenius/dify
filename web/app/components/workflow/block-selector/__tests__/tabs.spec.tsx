@@ -1,15 +1,22 @@
+import type { ReactElement } from 'react'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
+import { createRef, useState } from 'react'
+import { consoleQuery } from '@/service/console'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
+import { createTestWorkflowStore } from '../../__tests__/workflow-test-env'
+import { WorkflowContext } from '../../store/workflow'
 import { BlockSelectorPanels } from '../tabs'
 import { TabType } from '../types'
 
-const render = (ui: React.ReactElement) =>
-  renderWithConsoleQuery(ui, { systemFeatures: { enable_marketplace: true } })
+const render = (ui: ReactElement) =>
+  renderWithConsoleQuery(
+    <WorkflowContext value={createTestWorkflowStore()}>{ui}</WorkflowContext>,
+    { systemFeatures: { enable_marketplace: true } },
+  )
 
-const { mockInvalidateBuiltInTools, mockToolsState } = vi.hoisted(() => ({
-  mockInvalidateBuiltInTools: vi.fn(),
+const { mockToolsState } = vi.hoisted(() => ({
   mockToolsState: {
     buildInTools: [{ icon: '/tool.svg', name: 'tool' }] as
       | Array<{ icon: string | Record<string, string>; name: string }>
@@ -20,29 +27,40 @@ const { mockInvalidateBuiltInTools, mockToolsState } = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('@/service/use-plugins', () => ({
-  useFeaturedToolsRecommendations: () => ({
-    plugins: [],
-    isLoading: false,
-  }),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.tools.builtin.get': async () => mockToolsState.buildInTools,
+      'workspaces.current.tools.api.get': async () => mockToolsState.customTools,
+      'workspaces.current.tools.workflow.get': async () => mockToolsState.workflowTools,
+      'workspaces.current.tools.mcp.get': async () => mockToolsState.mcpTools,
+    }),
+  }
+})
 
-vi.mock('@/service/use-tools', () => ({
-  useAllBuiltInTools: () => ({ data: mockToolsState.buildInTools }),
-  useAllCustomTools: () => ({ data: mockToolsState.customTools }),
-  useAllWorkflowTools: () => ({ data: mockToolsState.workflowTools }),
-  useAllMCPTools: () => ({ data: mockToolsState.mcpTools }),
-  useInvalidateAllBuiltInTools: () => mockInvalidateBuiltInTools,
-}))
+vi.mock('@/service/marketplace', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/marketplace')>()
+  const { createTanstackQueryUtils } = await import('@orpc/tanstack-query')
+  const stubs: Record<string, unknown> = {
+    collectionPlugins: async () => ({ data: { plugins: [] } }),
+  }
+  const marketplaceClient = new Proxy(actual.marketplaceClient, {
+    get: (target, key, receiver) =>
+      typeof key === 'string' && key in stubs ? stubs[key] : Reflect.get(target, key, receiver),
+  })
+  return {
+    ...actual,
+    marketplaceClient,
+    marketplaceQuery: createTanstackQueryUtils(marketplaceClient, { path: ['marketplace'] }),
+  }
+})
 
-vi.mock('@/utils/var', () => ({
+vi.mock('@/utils/var', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/var')>()),
   basePath: '/console',
-}))
-
-vi.mock('../../store', () => ({
-  useWorkflowStore: () => ({
-    setState: vi.fn(),
-  }),
 }))
 
 vi.mock('../all-start-blocks', () => ({
@@ -79,7 +97,7 @@ vi.mock('../tool-browser', () => ({
 describe('Tabs', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockToolsState.buildInTools = [{ icon: '/tool.svg', name: 'tool' }]
+    mockToolsState.buildInTools = [createToolProviderFixture({ icon: '/tool.svg', name: 'tool' })]
     mockToolsState.customTools = []
     mockToolsState.workflowTools = []
     mockToolsState.mcpTools = []
@@ -87,7 +105,7 @@ describe('Tabs', () => {
 
   const baseProps = {
     defaultTab: TabType.Start,
-    searchInputRef: React.createRef<HTMLInputElement>(),
+    searchInputRef: createRef<HTMLInputElement>(),
     onSelect: vi.fn(),
     onRequestClose: vi.fn(),
     blocks: [],
@@ -102,9 +120,9 @@ describe('Tabs', () => {
     const user = userEvent.setup()
     render(<BlockSelectorPanels {...baseProps} />)
 
-    expect(screen.getByText('start-content'))!.toBeInTheDocument()
+    expect(screen.getByText('start-content')).toBeInTheDocument()
     await user.hover(screen.getByRole('tab', { name: 'Blocks' }))
-    expect(await screen.findByText('workflow.tabs.startDisabledTip'))!.toBeInTheDocument()
+    expect(await screen.findByText('workflow.tabs.startDisabledTip')).toBeInTheDocument()
   })
 
   it('should expose tab semantics and use manual keyboard activation', async () => {
@@ -145,7 +163,7 @@ describe('Tabs', () => {
     const user = userEvent.setup()
 
     function Harness() {
-      const [tabs, setTabs] = React.useState(baseProps.tabs)
+      const [tabs, setTabs] = useState(baseProps.tabs)
 
       return (
         <>
@@ -186,7 +204,7 @@ describe('Tabs', () => {
       />,
     )
 
-    expect(screen.getByText('sources-content'))!.toBeInTheDocument()
+    expect(screen.getByText('sources-content')).toBeInTheDocument()
   })
 
   it('keeps search state independent for each tab during the popup session', async () => {
@@ -219,18 +237,26 @@ describe('Tabs', () => {
   it('should force start content to render and invalidate built-in tools after featured installs', async () => {
     const user = userEvent.setup()
 
-    render(<BlockSelectorPanels {...baseProps} defaultTab={TabType.Tools} />)
+    const { queryClient } = render(
+      <BlockSelectorPanels {...baseProps} defaultTab={TabType.Tools} />,
+    )
+    const builtInToolsKey = consoleQuery.workspaces.current.tools.builtin.get.queryKey()
+    queryClient.setQueryData(builtInToolsKey, [])
 
+    mockToolsState.buildInTools = [
+      createToolProviderFixture({ name: 'installed-tool', icon: '/installed-tool.svg' }),
+    ]
     await user.click(screen.getByRole('button', { name: 'Install featured tool' }))
 
-    expect(screen.getByText('tools-content'))!.toBeInTheDocument()
-    expect(mockInvalidateBuiltInTools).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('tools-content')).toBeInTheDocument()
+    expect(await screen.findByText('/console/installed-tool.svg')).toBeInTheDocument()
+    expect(queryClient.getQueryData(builtInToolsKey)).toEqual(mockToolsState.buildInTools)
   })
 
   it('should compose start content directly without tab semantics in standalone mode', () => {
     render(<BlockSelectorPanels {...baseProps} standalonePanel={TabType.Start} />)
 
-    expect(screen.getByText('start-content'))!.toBeInTheDocument()
+    expect(screen.getByText('start-content')).toBeInTheDocument()
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
   })
 })

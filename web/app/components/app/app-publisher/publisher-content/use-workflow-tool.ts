@@ -1,3 +1,4 @@
+import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppPublisherPublishParams } from '../types'
 import type { WorkflowToolOutputVariable } from '@/app/components/tools/types'
 import type { InputVar } from '@/app/components/workflow/types'
@@ -6,20 +7,19 @@ import { useTranslation } from 'react-i18next'
 import { useCanManageTools } from '@/app/components/tools/hooks/use-tool-permissions'
 import { useConfigureButton } from '@/app/components/tools/workflow-tool/hooks/use-configure-button'
 import { appDefaultIconBackground } from '@/config'
-import { AppModeEnum } from '@/types/app'
 
 type UseWorkflowToolParams = {
   appDescription?: string
-  appIcon?: string
+  appIcon?: string | null
   appIconBackground?: string | null
   appIconType?: string | null
   appId?: string
-  appMode?: AppModeEnum
+  appMode?: AppMode
   appName?: string
   appPublished: boolean
-  hasHumanInputNode: boolean
   hasPublishedVersion: boolean
   hasTriggerNode: boolean
+  hasEndUserAuthTools: boolean
   inputs?: InputVar[]
   outputs?: WorkflowToolOutputVariable[]
   toolPublished?: boolean
@@ -38,9 +38,9 @@ export function useWorkflowTool({
   appMode,
   appName,
   appPublished,
-  hasHumanInputNode,
   hasPublishedVersion,
   hasTriggerNode,
+  hasEndUserAuthTools,
   inputs,
   onClosePublisher,
   onPublish,
@@ -49,15 +49,19 @@ export function useWorkflowTool({
   toolPublished,
   workflowToolAvailable,
 }: UseWorkflowToolParams) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'] as const)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const canManageTools = useCanManageTools()
-  const visible = appMode === AppModeEnum.WORKFLOW && !hasHumanInputNode && !hasTriggerNode
+  const visible = appMode === 'workflow' && !hasTriggerNode
   const published = Boolean(toolPublished)
+  const availableForUser = workflowToolAvailable && canManageTools && !hasEndUserAuthTools
   const message =
-    !hasPublishedVersion || !workflowToolAvailable
+    !hasEndUserAuthTools && (!hasPublishedVersion || !workflowToolAvailable)
       ? t(($) => $['common.workflowAsToolDisabledHint'], { ns: 'workflow' })
       : undefined
+  const tooltipMessage = hasEndUserAuthTools
+    ? t(($) => $['common.workflowAsToolEndUserAuth'], { ns: 'workflow' })
+    : undefined
   const icon = {
     content: (appIconType === 'image' ? '🤖' : appIcon) || '🤖',
     background:
@@ -85,20 +89,22 @@ export function useWorkflowTool({
   })
 
   function openDrawer() {
-    if (!canManageTools) return
+    if (!hasPublishedVersion || !availableForUser) return
 
     onClosePublisher()
     setDrawerOpen(true)
   }
 
   return {
-    availableForUser: workflowToolAvailable && canManageTools,
+    availableForUser,
     canManageTools,
     closeDrawer,
     configuration,
     drawerOpen,
     message,
+    tooltipMessage,
     openDrawer,
     published,
+    visible,
   }
 }

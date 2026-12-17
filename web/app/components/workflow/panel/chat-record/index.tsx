@@ -1,16 +1,18 @@
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
-import type { ChatItem, ChatItemInTree } from '@/app/components/base/chat/types'
-import { RiCloseLine } from '@remixicon/react'
-import { memo, useCallback, useEffect, useState } from 'react'
-import { useStore as useAppStore } from '@/app/components/app/store'
+import type { ChatItem } from '@/app/components/base/chat/types'
+import { skipToken, useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { memo, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import Chat from '@/app/components/base/chat/chat'
 import { buildChatItemTree, getThreadMessages } from '@/app/components/base/chat/utils'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
-import Loading from '@/app/components/base/loading'
-import { fetchConversationMessages } from '@/service/debug'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
+import { consoleQuery } from '@/service/console'
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
-import { useStore, useWorkflowStore } from '../../store'
-import { formatWorkflowRunIdentifier } from '../../utils'
+import { useStore, useWorkflowStore } from '../../store/workflow'
+import { formatWorkflowRunIdentifier } from '../../utils/common'
 import UserInput from './user-input'
 
 function getFormattedChatList(messages: any[]) {
@@ -48,69 +50,66 @@ function getFormattedChatList(messages: any[]) {
 }
 
 const ChatRecord = () => {
-  const [fetched, setFetched] = useState(false)
-  const [chatItemTree, setChatItemTree] = useState<ChatItemInTree[]>([])
-  const [threadChatItems, setThreadChatItems] = useState<IChatItem[]>([])
-  const appDetail = useAppStore((s) => s.appDetail)
+  const { t } = useTranslation(['common'])
+  const { appId } = useAtomValue(workflowAppIdentityAtom)
+  const [selectedMessage, setSelectedMessage] = useState<{
+    appId: string
+    conversationId: string | undefined
+    messageId: string
+  }>()
   const workflowStore = useWorkflowStore()
+  const setMessageLogItem = useStore((state) => state.setMessageLogItem)
   const { handleLoadBackupDraft } = useWorkflowRun()
   const historyWorkflowData = useStore((s) => s.historyWorkflowData)
   const currentConversationID = historyWorkflowData?.conversation_id
 
-  const handleFetchConversationMessages = useCallback(async () => {
-    if (appDetail && currentConversationID) {
-      try {
-        setFetched(false)
-        const res = await fetchConversationMessages(appDetail.id, currentConversationID)
-
-        const newAllChatItems = getFormattedChatList((res as any).data)
-
-        const tree = buildChatItemTree(newAllChatItems)
-        setChatItemTree(tree)
-        setThreadChatItems(getThreadMessages(tree, newAllChatItems.at(-1)?.id))
-      } catch {
-      } finally {
-        setFetched(true)
-      }
-    }
-  }, [appDetail, currentConversationID])
-
-  useEffect(() => {
-    handleFetchConversationMessages()
-  }, [currentConversationID, appDetail, handleFetchConversationMessages])
-
-  const switchSibling = useCallback(
-    (siblingMessageId: string) => {
-      setThreadChatItems(getThreadMessages(chatItemTree, siblingMessageId))
-    },
-    [chatItemTree],
+  const { data, isPending } = useQuery(
+    consoleQuery.apps.byAppId.chatMessages.get.queryOptions({
+      input: currentConversationID
+        ? { params: { app_id: appId }, query: { conversation_id: currentConversationID } }
+        : skipToken,
+      retry: false,
+      refetchOnWindowFocus: false,
+    }),
   )
+  const chatItems = useMemo(() => getFormattedChatList(data?.data ?? []), [data])
+  const chatItemTree = useMemo(() => buildChatItemTree(chatItems), [chatItems])
+  const selectedMessageId =
+    selectedMessage?.appId === appId && selectedMessage.conversationId === currentConversationID
+      ? selectedMessage.messageId
+      : chatItems.at(-1)?.id
+  const threadChatItems: IChatItem[] = getThreadMessages(chatItemTree, selectedMessageId)
 
   return (
     <div
-      className="flex h-full w-105 flex-col rounded-l-2xl border border-components-panel-border bg-chatbot-bg shadow-xl"
+      className="flex h-full w-105 flex-col rounded-s-2xl border border-components-panel-border bg-chatbot-bg shadow-xl"
       // style={{
       //   background: 'linear-gradient(156deg, rgba(242, 244, 247, 0.80) 0%, rgba(242, 244, 247, 0.00) 99.43%), var(--white, #FFF)',
       // }}
     >
-      {!fetched && (
+      {isPending && (
         <div className="flex h-full items-center justify-center">
-          <Loading />
+          <LoadingPlaceholder />
         </div>
       )}
-      {fetched && (
+      {!isPending && (
         <>
           <div className="flex shrink-0 items-center justify-between p-4 pb-1 text-base font-semibold text-text-primary">
-            {`TEST CHAT${formatWorkflowRunIdentifier(historyWorkflowData?.finished_at)}`}
-            <div
-              className="flex size-6 cursor-pointer items-center justify-center"
+            {`TEST CHAT${formatWorkflowRunIdentifier(historyWorkflowData?.finished_at, historyWorkflowData?.status)}`}
+            <button
+              type="button"
+              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+              className="flex size-6 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={() => {
                 handleLoadBackupDraft()
-                workflowStore.setState({ historyWorkflowData: undefined })
+                workflowStore.setState({
+                  historyWorkflowData: undefined,
+                  messageLogItem: undefined,
+                })
               }}
             >
-              <RiCloseLine className="size-4 text-text-tertiary" />
-            </div>
+              <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
+            </button>
           </div>
           <div className="h-0 grow">
             <Chat
@@ -128,8 +127,11 @@ const ChatRecord = () => {
               chatNode={<UserInput />}
               noChatInput
               allToolIcons={{}}
-              showPromptLog
-              switchSibling={switchSibling}
+              onOpenLog={setMessageLogItem}
+              canOpenLog={(item) => !!item.workflow_run_id}
+              switchSibling={(messageId) =>
+                setSelectedMessage({ appId, conversationId: currentConversationID, messageId })
+              }
               noSpacing
               chatAnswerContainerInner="pr-2!"
             />

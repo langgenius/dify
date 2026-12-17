@@ -1,5 +1,8 @@
 from flask_restx import Resource
+from pydantic import Field
 
+from configs import dify_config
+from constants.workflow_agent import WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT
 from controllers.common.schema import register_response_schema_models
 from controllers.console.flask_admission import console_account_admission
 from extensions.ext_application_services import application_services
@@ -18,6 +21,21 @@ from . import console_ns
 from .wraps import cloud_utm_record
 
 
+class ConsoleFeatureResponse(FeatureModel, ResponseModel):
+    """Expose Console feature entry points only after account admission."""
+
+    end_user_auth_enabled: bool = Field(
+        description="Whether Console exposes EndUser authentication configuration for workflow tool nodes. "
+        "Does not control WebApp login, Guest personal Connections, or runtime authorization."
+    )
+    webapp_account_login_enabled: bool = Field(
+        description="Whether Account login is enabled for Web Apps and the personal Web App portal."
+    )
+    workflow_agent_text_variable_character_limit: int = Field(
+        description="Maximum characters retained from each text variable referenced in a Workflow Agent task.",
+    )
+
+
 class TrialModelsResponse(ResponseModel):
     trial_models: list[str]
 
@@ -26,13 +44,24 @@ class AppDslVersionResponse(ResponseModel):
     app_dsl_version: str
 
 
+class ConsoleSystemFeatureResponse(SystemFeatureModel):
+    """Extend public bootstrap with the Console-only WebApp frontend address."""
+
+    webapp_url: str = Field(
+        description=(
+            "WebApp frontend base URL, preserving its deployment base path. "
+            "Falls back to the Console frontend URL; an empty string means the same-origin root."
+        ),
+    )
+
+
 register_response_schema_models(
     console_ns,
     AppDslVersionResponse,
-    FeatureModel,
+    ConsoleFeatureResponse,
+    ConsoleSystemFeatureResponse,
     LicenseModel,
     LimitationModel,
-    SystemFeatureModel,
     TrialModelsResponse,
     VectorSpaceLimitationModel,
 )
@@ -45,13 +74,29 @@ class FeatureApi(Resource):
     @console_ns.response(
         200,
         "Success",
-        console_ns.models[FeatureModel.__name__],
+        console_ns.models[ConsoleFeatureResponse.__name__],
     )
     @console_account_admission()
     @cloud_utm_record
     def get(self, request_context: RequestContext):
-        """Get current workspace features."""
-        return dump_response(FeatureModel, application_services().feature_queries.get_features(request_context))
+        """Get workspace features and Console-only limits and settings.
+
+        Preconditions: an admitted Console account has an active workspace, and
+        trusted deployment configuration supplies the EndUser feature flags.
+        Postconditions: preserve workspace features and report the independent
+        workflow tool configuration and Web App Account login gates and the text
+        limit enforced by Workflow Agent. Issue no credentials and change no state.
+        Feature-query failures propagate unchanged.
+        """
+        return dump_response(
+            ConsoleFeatureResponse,
+            {
+                **application_services().feature_queries.get_features(request_context).model_dump(mode="json"),
+                "end_user_auth_enabled": dify_config.CONSOLE_END_USER_AUTH_ENABLED,
+                "webapp_account_login_enabled": dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
+                "workflow_agent_text_variable_character_limit": WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT,
+            },
+        )
 
 
 @console_ns.route("/features/vector-space")
@@ -115,15 +160,28 @@ class SystemFeatureApi(Resource):
     @console_ns.response(
         200,
         "Success",
-        console_ns.models[SystemFeatureModel.__name__],
+        console_ns.models[ConsoleSystemFeatureResponse.__name__],
     )
     def get(self):
         """Get the non-sensitive bootstrap snapshot exposed before authentication.
 
         Authentication configuration must be available before the authentication flow can be selected.
         Authenticated license detail is served separately by SystemFeatureLicenseApi.
+
+        Preconditions: no Account, workspace, or app identity is required. URL
+        settings are trusted deployment configuration, never request headers.
+        Postconditions: return the WebApp frontend base URL with its base path
+        intact, using the Console URL when APP_WEB_URL is unset. An empty URL
+        means the same-origin root. Issue no credentials and change no state;
+        feature-query failures propagate unchanged.
         """
-        return dump_response(SystemFeatureModel, application_services().feature_queries.get_public_system_features())
+        return dump_response(
+            ConsoleSystemFeatureResponse,
+            {
+                **application_services().feature_queries.get_public_system_features().model_dump(mode="json"),
+                "webapp_url": (dify_config.APP_WEB_URL or dify_config.CONSOLE_WEB_URL).rstrip("/"),
+            },
+        )
 
 
 @console_ns.route("/system-features/license")

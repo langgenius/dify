@@ -1,17 +1,16 @@
-import type { FC } from 'react'
 import type { DocExtractorNodeType } from './types'
 import type { Node, NodeProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import { isSystemVar } from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import { VariableLabelInNode } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import VariableLabelInNode from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-node'
 import { BlockEnum } from '@/app/components/workflow/types'
 
 const i18nPrefix = 'nodes.docExtractor'
 
-const NodeComponent: FC<NodeProps<DocExtractorNodeType>> = ({ data }) => {
-  const { t } = useTranslation()
+const NodeComponent = ({ data }: NodeProps<DocExtractorNodeType>) => {
+  const { t } = useTranslation(['workflow'])
 
   const nodes: Node[] = useNodes()
   const { variable_selector: variable } = data
@@ -36,4 +35,4 @@ const NodeComponent: FC<NodeProps<DocExtractorNodeType>> = ({ data }) => {
   )
 }
 
-export default React.memo(NodeComponent)
+export default memo(NodeComponent)

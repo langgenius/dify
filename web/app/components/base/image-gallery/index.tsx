@@ -1,15 +1,14 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ImagePreview from '@/app/components/base/image-uploader/image-preview'
 import s from './style.module.css'
 
-type Props = Readonly<{
+type Props = {
   srcs: string[]
-}>
+  onPreviewOpenChange?: (open: boolean) => void
+}
 
 const getWidthStyle = (imgNum: number) => {
   if (imgNum === 1) {
@@ -29,9 +28,27 @@ const getWidthStyle = (imgNum: number) => {
   }
 }
 
-const ImageGallery: FC<Props> = ({ srcs }) => {
-  const { t } = useTranslation('common')
+const ImageGallery = ({ srcs, onPreviewOpenChange }: Props) => {
+  const { t } = useTranslation(['common'])
   const [imagePreviewUrl, setImagePreviewUrl] = useState('')
+  const isPreviewOpen = Boolean(imagePreviewUrl)
+
+  // Synchronize embedding surfaces with the preview's lifetime, including
+  // navigation that unmounts the gallery before the preview is dismissed.
+  useEffect(() => {
+    if (!isPreviewOpen || !onPreviewOpenChange) return
+
+    onPreviewOpenChange(true)
+    const handlePageHide = () => onPreviewOpenChange(false)
+    const handlePageShow = () => onPreviewOpenChange(true)
+    window.addEventListener('pagehide', handlePageHide)
+    window.addEventListener('pageshow', handlePageShow)
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide)
+      window.removeEventListener('pageshow', handlePageShow)
+      onPreviewOpenChange(false)
+    }
+  }, [isPreviewOpen, onPreviewOpenChange])
 
   const imgNum = srcs.length
   const imgStyle = getWidthStyle(imgNum)
@@ -60,11 +77,14 @@ const ImageGallery: FC<Props> = ({ srcs }) => {
           </button>
         ),
       )}
-      {imagePreviewUrl && (
-        <ImagePreview url={imagePreviewUrl} onCancel={() => setImagePreviewUrl('')} title="" />
-      )}
+      <ImagePreview
+        open={Boolean(imagePreviewUrl)}
+        url={imagePreviewUrl}
+        onCancel={() => setImagePreviewUrl('')}
+        title=""
+      />
     </div>
   )
 }
 
-export default React.memo(ImageGallery)
+export default memo(ImageGallery)

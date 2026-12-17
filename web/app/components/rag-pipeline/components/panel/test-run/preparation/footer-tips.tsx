@@ -1,8 +1,8 @@
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const FooterTips = () => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetPipeline'])
 
   return (
     <div className="flex grow flex-col justify-end p-4 pt-2 system-xs-regular text-text-tertiary">
@@ -11,4 +11,4 @@ const FooterTips = () => {
   )
 }
 
-export default React.memo(FooterTips)
+export default memo(FooterTips)

@@ -1,6 +1,8 @@
+// oxlint-disable-next-line no-restricted-imports -- Public prop type OffsetOptions mirrors the inline floating action offset contract.
 import type { OffsetOptions } from '@floating-ui/react'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { SliceProps } from './type'
+// oxlint-disable-next-line no-restricted-imports -- Inline chunk hover-action positioning uses Floating UI OffsetOptions and hover/focus management not exposed by Dify UI overlays.
 import {
   autoUpdate,
   flip,
@@ -22,6 +24,7 @@ import { SliceContainer, SliceContent, SliceDivider, SliceLabel } from './shared
 type EditSliceProps = SliceProps<{
   label: ReactNode
   onDelete: () => void
+  deleteDisabled?: boolean
   labelClassName?: string
   labelInnerClassName?: string
   contentClassName?: string
@@ -29,13 +32,14 @@ type EditSliceProps = SliceProps<{
   offsetOptions?: OffsetOptions
 }>
 
-export const EditSlice: FC<EditSliceProps> = (props) => {
-  const { t } = useTranslation()
+export const EditSlice = (props: EditSliceProps) => {
+  const { t } = useTranslation(['common'])
   const {
     label,
     className,
     text,
     onDelete,
+    deleteDisabled = false,
     labelClassName,
     labelInnerClassName,
     contentClassName,
@@ -58,13 +62,13 @@ export const EditSlice: FC<EditSliceProps> = (props) => {
   const role = useRole(context)
   const { getReferenceProps, getFloatingProps } = useInteractions([hover, dismiss, role])
 
-  const isDestructive = delBtnShow && isDelBtnHover
+  const isDestructive = !deleteDisabled && delBtnShow && isDelBtnHover
 
   return (
     <>
       <SliceContainer
         {...rest}
-        className={cn('mr-0 line-clamp-4 block', className)}
+        className={cn('me-0 line-clamp-4 block', className)}
         ref={refs.setReference}
         {...getReferenceProps()}
       >
@@ -86,7 +90,7 @@ export const EditSlice: FC<EditSliceProps> = (props) => {
           <SliceDivider className={cn(isDestructive && 'bg-state-destructive-hover-alt!')} />
         )}
         {delBtnShow && (
-          <FloatingFocusManager context={context}>
+          <FloatingFocusManager context={context} disabled={deleteDisabled}>
             <span
               ref={refs.setFloating}
               style={floatingStyles}
@@ -99,7 +103,11 @@ export const EditSlice: FC<EditSliceProps> = (props) => {
                 aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
                 variant="ghost"
                 tone="destructive"
-                className="rounded-lg bg-state-destructive-hover hover:bg-state-destructive-hover"
+                disabled={deleteDisabled}
+                className={cn(
+                  'rounded-lg',
+                  !deleteDisabled && 'bg-state-destructive-hover hover:bg-state-destructive-hover',
+                )}
                 onClick={(e) => {
                   e.stopPropagation()
                   onDelete()

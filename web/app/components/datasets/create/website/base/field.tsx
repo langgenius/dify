@@ -1,11 +1,10 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { Infotip } from '@/app/components/base/infotip'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { memo, useId } from 'react'
 import Input from './text-input'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   label: string
   labelClassName?: string
@@ -15,9 +14,9 @@ type Props = Readonly<{
   placeholder?: string
   isNumber?: boolean
   tooltip?: string
-}>
+}
 
-const Field: FC<Props> = ({
+const Field = ({
   className,
   label,
   labelClassName,
@@ -27,11 +26,14 @@ const Field: FC<Props> = ({
   placeholder = '',
   isNumber = false,
   tooltip,
-}) => {
+}: Props) => {
+  const labelId = useId()
+
   return (
     <div className={cn(className)}>
       <div className="flex py-1.75">
         <div
+          id={labelId}
           className={cn(
             labelClassName,
             'flex h-4 items-center text-[13px] font-semibold text-text-secondary',
@@ -40,11 +42,14 @@ const Field: FC<Props> = ({
           {label}{' '}
         </div>
         {isRequired && (
-          <span className="ml-0.5 text-xs font-semibold text-text-destructive">*</span>
+          <span className="ms-0.5 text-xs font-semibold text-text-destructive">*</span>
         )}
         {tooltip && (
-          <Infotip aria-label={tooltip} className="ml-0.5" popupClassName="w-[200px]">
-            {tooltip}
+          <Infotip>
+            <InfotipTrigger aria-labelledby={labelId} className="ms-0.5" />
+            <InfotipContent aria-labelledby={labelId} className="w-50">
+              {tooltip}
+            </InfotipContent>
           </Infotip>
         )}
       </div>
@@ -52,4 +57,4 @@ const Field: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(Field)
+export default memo(Field)

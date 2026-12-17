@@ -1,7 +1,18 @@
 import type { Plugin } from './types'
-import { API_PREFIX, MARKETPLACE_API_PREFIX } from '@/config'
+import { API_PREFIX } from '@/config'
+import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 
 const hasUrlProtocol = (value: string) => /^[a-z][a-z\d+.-]*:/i.test(value)
+
+export const getWorkspacePluginIconUrl = (
+  fileName: string | null | undefined,
+  tenantId: string,
+) => {
+  if (!fileName) return undefined
+  if (hasUrlProtocol(fileName) || fileName.startsWith('/') || !tenantId) return fileName
+  const query = new URLSearchParams({ tenant_id: tenantId, filename: fileName })
+  return `${API_PREFIX}/workspaces/current/plugin/icon?${query}`
+}
 
 export const getPluginCardIconUrl = (
   plugin: Pick<Plugin, 'from' | 'name' | 'org' | 'type'>,
@@ -14,12 +25,8 @@ export const getPluginCardIconUrl = (
 
   if (hasUrlProtocol(icon) || icon.startsWith('/')) return icon
 
-  if (plugin.from === 'marketplace') {
-    const basePath = plugin.type === 'bundle' ? 'bundles' : 'plugins'
-    return `${MARKETPLACE_API_PREFIX}/${basePath}/${plugin.org}/${plugin.name}/icon`
-  }
+  if (plugin.from === 'marketplace')
+    return getMarketplacePluginIconUrl(`${plugin.org}/${plugin.name}`, plugin.type)
 
-  if (!tenantId) return icon
-
-  return `${API_PREFIX}/workspaces/current/plugin/icon?tenant_id=${tenantId}&filename=${icon}`
+  return getWorkspacePluginIconUrl(icon, tenantId) ?? ''
 }

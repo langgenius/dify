@@ -1,7 +1,6 @@
-import type { FC } from 'react'
 import type { StartNodeType } from './types'
 import type { InputVar, NodePanelProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigVarModal from '@/app/components/app/configuration/config-var/config-modal'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
@@ -13,11 +12,11 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.start'
 
-const Panel: FC<NodePanelProps<StartNodeType>> = ({ id, data }) => {
-  const { t } = useTranslation()
+const Panel = ({ id, data }: NodePanelProps<StartNodeType>) => {
+  const { t } = useTranslation(['common', 'workflow'])
   const {
     readOnly,
-    isChatMode,
+    isChatflow,
     inputs,
     isShowAddVarModal,
     showAddVarModal,
@@ -45,7 +44,7 @@ const Panel: FC<NodePanelProps<StartNodeType>> = ({ id, data }) => {
               <button
                 type="button"
                 aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $[`${i18nPrefix}.inputField`], { ns: 'workflow' })}`}
-                className="cursor-pointer rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                 onClick={showAddVarModal}
               >
                 <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />
@@ -62,7 +61,7 @@ const Panel: FC<NodePanelProps<StartNodeType>> = ({ id, data }) => {
 
             <div className="mt-1 space-y-1">
               <Split className="my-2" />
-              {isChatMode && (
+              {isChatflow && (
                 <VarItem
                   readonly
                   payload={
@@ -78,7 +77,7 @@ const Panel: FC<NodePanelProps<StartNodeType>> = ({ id, data }) => {
 
               <VarItem
                 readonly
-                showLegacyBadge={!isChatMode}
+                showLegacyBadge={!isChatflow}
                 payload={
                   {
                     variable: 'userinput.files',
@@ -113,4 +112,4 @@ const Panel: FC<NodePanelProps<StartNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

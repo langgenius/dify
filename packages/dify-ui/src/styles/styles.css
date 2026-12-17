@@ -10,10 +10,12 @@
  */
 
 @import '../themes/theme.css';
+@import '../themes/variant.css';
 @import '../themes/light.css' layer(base);
 @import '../themes/dark.css' layer(base);
 @import './utilities.css';
 @import './components.css';
+@import './icons.css';
 
 /* ---------- Palette overrides ----------------------------------------- */
 /* Override Tailwind v4's oklch defaults with the Dify brand palette so that

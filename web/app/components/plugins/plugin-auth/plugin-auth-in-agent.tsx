@@ -1,9 +1,9 @@
 import type { StatusDotStatus } from '@langgenius/dify-ui/status-dot'
+import type { ComponentProps } from 'react'
 import type { Credential, PluginPayload } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { RiArrowDownSLine } from '@remixicon/react'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Authorize from './authorize'
@@ -12,15 +12,17 @@ import { usePluginAuth } from './hooks/use-plugin-auth'
 
 type PluginAuthInAgentProps = {
   pluginPayload: PluginPayload
+  authorizationLabel?: string
   credentialId?: string
   onAuthorizationItemClick?: (id: string) => void
 }
 const PluginAuthInAgent = ({
   pluginPayload,
+  authorizationLabel,
   credentialId,
   onAuthorizationItemClick,
 }: PluginAuthInAgentProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['plugin'])
   const [isOpen, setIsOpen] = useState(false)
   const {
     isAuthorized,
@@ -50,7 +52,7 @@ const PluginAuthInAgent = ({
   )
 
   const renderTrigger = useCallback(
-    (isOpen?: boolean) => {
+    (isOpen: boolean, triggerProps: ComponentProps<'button'>) => {
       let label = ''
       let removed = false
       let unavailable = false
@@ -67,7 +69,9 @@ const PluginAuthInAgent = ({
       }
       return (
         <Button
+          {...triggerProps}
           className={cn(
+            triggerProps.className,
             'w-full',
             isOpen && 'bg-components-button-secondary-bg-hover',
             removed && 'text-text-destructive',
@@ -76,7 +80,7 @@ const PluginAuthInAgent = ({
           <StatusDot status={color} />
           {label}
           {unavailable && t(($) => $['auth.unavailable'], { ns: 'plugin' })}
-          <RiArrowDownSLine className="size-4" />
+          <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
         </Button>
       )
     },
@@ -88,6 +92,7 @@ const PluginAuthInAgent = ({
       {!isAuthorized && (
         <Authorize
           pluginPayload={pluginPayload}
+          buttonText={authorizationLabel}
           canOAuth={canOAuth}
           canApiKey={canApiKey}
           onUpdate={invalidPluginCredentialInfo}

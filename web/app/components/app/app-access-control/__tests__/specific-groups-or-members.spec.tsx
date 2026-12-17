@@ -1,5 +1,5 @@
 import type { AccessControlAccount, AccessControlGroup } from '@/models/access-control'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AccessMode } from '@/models/access-control'
 import SpecificGroupsOrMembers from '../specific-groups-or-members'
@@ -13,23 +13,20 @@ vi.mock('../add-member-or-group-pop', () => ({
   },
 }))
 
-const createGroup = (overrides: Partial<AccessControlGroup> = {}): AccessControlGroup =>
-  ({
-    id: 'group-1',
-    name: 'Group One',
-    groupSize: 5,
-    ...overrides,
-  }) as AccessControlGroup
+const createGroup = (overrides: Partial<AccessControlGroup> = {}): AccessControlGroup => ({
+  id: 'group-1',
+  name: 'Group One',
+  groupSize: 5,
+  ...overrides,
+})
 
-const createMember = (overrides: Partial<AccessControlAccount> = {}): AccessControlAccount =>
-  ({
-    id: 'member-1',
-    name: 'Member One',
-    email: 'member@example.com',
-    avatar: '',
-    avatarUrl: '',
-    ...overrides,
-  }) as AccessControlAccount
+const createMember = (overrides: Partial<AccessControlAccount> = {}): AccessControlAccount => ({
+  id: 'member-1',
+  name: 'Member One',
+  email: 'member@example.com',
+  avatar: '',
+  ...overrides,
+})
 
 describe('SpecificGroupsOrMembers', () => {
   const baseGroup = createGroup()
@@ -67,7 +64,7 @@ describe('SpecificGroupsOrMembers', () => {
       />,
     )
 
-    expect(container.querySelector('.spin-animation')).toBeInTheDocument()
+    expect(within(container).queryByRole('progressbar')).toBeInTheDocument()
     expect(mockAddMemberOrGroupDialog).not.toHaveBeenCalled()
   })
 

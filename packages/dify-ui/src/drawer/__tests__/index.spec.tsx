@@ -1,8 +1,11 @@
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
+import { IconButton } from '../../icon-button'
 import {
   Drawer,
   DrawerBackdrop,
-  DrawerCloseButton,
+  DrawerClose,
   DrawerContent,
   DrawerDescription,
   DrawerPopup,
@@ -16,7 +19,7 @@ const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElem
 
 describe('Drawer wrapper', () => {
   describe('User Interactions', () => {
-    it('should open a portalled drawer and close it with the default close button', async () => {
+    it('should open a portalled drawer and close it with a composed close button', async () => {
       const screen = await render(
         <Drawer>
           <DrawerTrigger>Open settings</DrawerTrigger>
@@ -28,7 +31,13 @@ describe('Drawer wrapper', () => {
                 <DrawerDescription>Configure the current workspace.</DrawerDescription>
                 <DrawerContent>
                   <p>Workspace controls</p>
-                  <DrawerCloseButton />
+                  <DrawerClose
+                    render={
+                      <IconButton aria-label="Close drawer" size="lg">
+                        <span aria-hidden="true" className="i-ri-close-line size-4" />
+                      </IconButton>
+                    }
+                  />
                 </DrawerContent>
               </DrawerPopup>
             </DrawerViewport>
@@ -47,14 +56,64 @@ describe('Drawer wrapper', () => {
       const dialog = asHTMLElement(document.body.querySelector('[role="dialog"]')!)
       expect(document.body).toContainElement(dialog)
       expect(screen.container).not.toContainElement(dialog)
-      await expect.element(dialog).toHaveTextContent('Workspace controls')
-      await expect.element(screen.getByText('Configure the current workspace.')).toBeInTheDocument()
+      await expect
+        .element(screen.getByRole('dialog', { name: 'Settings' }))
+        .toHaveAccessibleDescription('Configure the current workspace.')
+      await expect.element(screen.getByText('Workspace controls')).toBeInTheDocument()
       await expect.element(screen.getByTestId('drawer-backdrop')).toBeInTheDocument()
 
       await screen.getByRole('button', { name: 'Close drawer' }).click()
 
       await vi.waitFor(() => {
         expect(document.body.querySelector('[role="dialog"]')).not.toBeInTheDocument()
+      })
+    })
+  })
+
+  describe('accessibility', () => {
+    it('should have no violations in light and dark themes when open', async () => {
+      await expectA11yThemes({
+        render: () => (
+          <Drawer defaultOpen swipeDirection="right">
+            <DrawerTrigger className="rounded-lg border border-divider-subtle bg-components-button-secondary-bg px-3 py-1.5 text-sm text-text-secondary">
+              Open drawer
+            </DrawerTrigger>
+            <DrawerPortal>
+              <DrawerBackdrop className="fixed" />
+              <DrawerViewport>
+                <DrawerPopup>
+                  <DrawerContent>
+                    <div className="flex shrink-0 items-start justify-between gap-4 px-6 pt-6 pb-4">
+                      <div className="min-w-0">
+                        <DrawerTitle className="text-lg/6 font-semibold text-text-primary">
+                          Workspace settings
+                        </DrawerTitle>
+                        <DrawerDescription className="mt-1 text-sm/5 text-text-tertiary">
+                          Review the key runtime defaults for this workspace.
+                        </DrawerDescription>
+                      </div>
+                      <DrawerClose
+                        render={
+                          <IconButton className="shrink-0" aria-label="Close drawer" size="lg">
+                            <span aria-hidden="true" className="i-ri-close-line size-4" />
+                          </IconButton>
+                        }
+                      />
+                    </div>
+                    <div className="px-6 pb-6 text-sm text-text-secondary">
+                      <p>Production model: gpt-4.1</p>
+                    </div>
+                  </DrawerContent>
+                </DrawerPopup>
+              </DrawerViewport>
+            </DrawerPortal>
+          </Drawer>
+        ),
+        play: async ({ screen }) => {
+          await expect
+            .element(screen.getByRole('dialog', { name: 'Workspace settings' }))
+            .toBeVisible()
+        },
       })
     })
   })

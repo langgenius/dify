@@ -3,7 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useCallback } from 'react'
 import FileTypeItem from '@/app/components/workflow/nodes/_base/components/file-type-item'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import { useFieldContext } from '../..'
+import { useFieldContext } from '../../form-context'
 import Label from '../label'
 
 type FieldValue = {
@@ -64,10 +64,10 @@ const FileTypesField = ({ label, labelOptions, className }: FileTypesFieldProps)
           key={type}
           type={
             type as
-              | SupportUploadFileTypes.image
-              | SupportUploadFileTypes.document
-              | SupportUploadFileTypes.audio
-              | SupportUploadFileTypes.video
+              | typeof SupportUploadFileTypes.image
+              | typeof SupportUploadFileTypes.document
+              | typeof SupportUploadFileTypes.audio
+              | typeof SupportUploadFileTypes.video
           }
           selected={field.state.value.allowedFileTypes.includes(type)}
           onToggle={handleSupportFileTypeChange}

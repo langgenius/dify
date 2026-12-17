@@ -3,6 +3,7 @@ import logging
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import cast
 from urllib.parse import urlparse
 
 import yaml
@@ -10,28 +11,35 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from constants.dsl_version import UNVERSIONED_DSL_VERSION
 from core.helper import ssrf_proxy
 from core.plugin.entities.plugin import PluginDependency
+from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_redis import redis_client
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from models import Account
 from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow
-from services.agent.dsl_service import AgentDslService
-from services.agent.retirement_service import WorkflowAgentRetirementService
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from repositories.workflow.agent_package_export import read_workflow_agent_package_source
+from repositories.workflow.agent_package_import import SQLAlchemyWorkflowAgentPackageImportStore
+from services.agent.dependency_service import extract_package_dependencies
+from services.agent.dsl_entities import parse_agent_node_graph
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
-from services.dsl_version import check_version_compatibility
 from services.entities.dsl_entities import (
     CheckDependenciesResult,
     DslImportWarning,
-    ImportMode,
     ImportStatus,
     PendingImportOwner,
+    check_declared_version,
 )
+from services.entities.dsl_import_status import ImportMode
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
-from services.snippet_service import SNIPPET_FORBIDDEN_NODE_TYPES, SnippetService
+from services.snippet_service import SNIPPET_FORBIDDEN_NODE_TYPES, SnippetService, snippet_image_upload_file_id
+from services.workflow.agent_package_export import export_workflow_agent_packages
+from services.workflow.agent_package_import import graph_without_package_bindings, import_workflow_agent_packages
 
 logger = logging.getLogger(__name__)
 
@@ -51,11 +59,6 @@ class SnippetImportInfo(BaseModel):
     warnings: list[DslImportWarning] = Field(default_factory=list)
 
 
-def _check_version_compatibility(imported_version: str) -> ImportStatus:
-    """Determine import status based on version comparison."""
-    return check_version_compatibility(imported_version, CURRENT_DSL_VERSION)
-
-
 class SnippetPendingData(PendingImportOwner):
     import_mode: str
     yaml_content: str
@@ -70,12 +73,10 @@ class CheckDependenciesPendingData(BaseModel):
 
 
 class SnippetDslService:
-    def __init__(self, session: Session):
+    def __init__(self, session: Session, *, snippets: SnippetService):
         self._session = session
+        self._snippets = snippets
         self._warnings: list[DslImportWarning] = []
-
-    def _snippet_service(self) -> SnippetService:
-        return SnippetService(session=self._session)
 
     def import_snippet(
         self,
@@ -95,8 +96,8 @@ class SnippetDslService:
         # Validate import mode
         try:
             mode = ImportMode(import_mode)
-        except ValueError:
-            raise ValueError(f"Invalid import_mode: {import_mode}")
+        except ValueError as caught_error:
+            raise ValueError(f"Invalid import_mode: {import_mode}") from caught_error
 
         # Get YAML content
         content: str = ""
@@ -162,9 +163,9 @@ class SnippetDslService:
                     error="Invalid YAML format: expected a dictionary",
                 )
 
-            # Validate and fix DSL version
-            if not data.get("version"):
-                data["version"] = "0.1.0"
+            declared_version = data.get("version")
+            if not declared_version:
+                data["version"] = UNVERSIONED_DSL_VERSION
 
             # Strictly validate kind field
             kind = data.get("kind")
@@ -181,10 +182,11 @@ class SnippetDslService:
                     error=f"Invalid DSL kind: expected 'snippet', got '{kind}'. This DSL is for {kind}, not snippet.",
                 )
 
-            imported_version = data.get("version", "0.1.0")
+            imported_version = data["version"]
             if not isinstance(imported_version, str):
                 raise ValueError(f"Invalid version type, expected str, got {type(imported_version)}")
-            status = _check_version_compatibility(imported_version)
+            status, version_warnings = check_declared_version(declared_version, CURRENT_DSL_VERSION)
+            self._warnings.extend(version_warnings)
 
             # Extract snippet data
             snippet_data = data.get("snippet")
@@ -365,7 +367,7 @@ class SnippetDslService:
                 id=import_id,
                 status=self._status_with_warnings(ImportStatus.COMPLETED),
                 snippet_id=snippet.id,
-                imported_dsl_version=data.get("version", "0.1.0"),
+                imported_dsl_version=data.get("version", UNVERSIONED_DSL_VERSION),
                 warnings=self._warnings,
             )
 
@@ -382,8 +384,7 @@ class SnippetDslService:
         """
         Check dependencies for a snippet
         """
-        snippet_service = self._snippet_service()
-        workflow = snippet_service.get_draft_workflow(snippet=snippet)
+        workflow = self._snippets.get_draft_workflow(snippet=snippet)
         if not workflow:
             return CheckDependenciesResult(leaked_dependencies=[])
 
@@ -424,6 +425,16 @@ class SnippetDslService:
 
         # Create or update snippet
         if snippet:
+            locked_snippet = self._session.scalar(
+                select(CustomizedSnippet)
+                .where(CustomizedSnippet.id == snippet.id, CustomizedSnippet.tenant_id == snippet.tenant_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if locked_snippet is None:
+                raise ValueError("Snippet not found")
+            snippet = locked_snippet
+            previous_image_id = snippet_image_upload_file_id(snippet.icon_info)
             # Update existing snippet
             snippet.name = snippet_name
             snippet.description = snippet_description
@@ -435,7 +446,7 @@ class SnippetDslService:
         else:
             # Create new snippet
             snippet = CustomizedSnippet(
-                tenant_id=account.current_tenant_id,
+                tenant_id=cast(str, account.current_tenant_id),
                 name=snippet_name,
                 description=snippet_description,
                 type=snippet_type.value,
@@ -445,6 +456,15 @@ class SnippetDslService:
             )
             self._session.add(snippet)
             self._session.flush()
+            previous_image_id = None
+
+        current_image_id = snippet_image_upload_file_id(icon_info)
+        if current_image_id is not None and current_image_id != previous_image_id:
+            lock_and_validate_owned_upload_files_in_session(
+                self._session,
+                tenant_id=snippet.tenant_id,
+                upload_file_ids=(current_image_id,),
+            )
 
         # Create or update draft workflow
         retirement_candidates: set[str] = set()
@@ -453,14 +473,13 @@ class SnippetDslService:
             raw_agent_packages = data.get("agent_packages") or {}
             if not isinstance(raw_agent_packages, Mapping):
                 raise ValueError("agent_packages must be a mapping")
-            graph_for_sync = AgentDslService.graph_without_package_bindings(graph) if raw_agent_packages else graph
+            graph_for_sync = graph_without_package_bindings(graph) if raw_agent_packages else graph
 
-            snippet_service = self._snippet_service()
             # Get existing workflow hash if exists
-            existing_workflow = snippet_service.get_draft_workflow(snippet=snippet)
+            existing_workflow = self._snippets.get_draft_workflow(snippet=snippet)
             unique_hash = existing_workflow.unique_hash if existing_workflow else None
 
-            draft_workflow = snippet_service.sync_draft_workflow(
+            draft_workflow = self._snippets.sync_draft_workflow(
                 snippet=snippet,
                 graph=graph_for_sync,
                 unique_hash=unique_hash,
@@ -469,13 +488,18 @@ class SnippetDslService:
                 sync_agent_bindings=False,
             )
             if raw_agent_packages:
-                _, warnings, retirement_candidates = AgentDslService(self._session).import_workflow_packages(
-                    workflow=draft_workflow,
+                import_result = import_workflow_agent_packages(
+                    store=SQLAlchemyWorkflowAgentPackageImportStore(
+                        session=self._session,
+                        workflow=draft_workflow,
+                        account_id=account.id,
+                    ),
+                    tenant_id=snippet.tenant_id,
                     portable_graph=graph,
                     raw_packages=raw_agent_packages,
-                    account=account,
                 )
-                self._warnings.extend(warnings)
+                retirement_candidates = import_result.retirement_candidates
+                self._warnings.extend(import_result.warnings)
                 WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync(
                     session=self._session,
                     draft_workflow=draft_workflow,
@@ -493,7 +517,7 @@ class SnippetDslService:
 
         self._session.commit()
         if workflow_data:
-            WorkflowAgentRetirementService.retire_unowned(
+            retire_unowned_workflow_agents(
                 tenant_id=snippet.tenant_id,
                 agent_ids=retirement_candidates,
                 account_id=account.id,
@@ -510,11 +534,10 @@ class SnippetDslService:
         :param workflow_id: Optional published workflow version to export; defaults to the draft workflow
         :return: YAML string
         """
-        snippet_service = self._snippet_service()
         workflow = (
-            snippet_service.get_published_workflow_by_id(snippet=snippet, workflow_id=workflow_id)
+            self._snippets.get_published_workflow_by_id(snippet=snippet, workflow_id=workflow_id)
             if workflow_id
-            else snippet_service.get_draft_workflow(snippet=snippet)
+            else self._snippets.get_draft_workflow(snippet=snippet)
         )
         if not workflow:
             workflow_description = (
@@ -548,17 +571,20 @@ class SnippetDslService:
         Append workflow export data
         """
         workflow_dict = workflow.to_dict(include_secret=include_secret)
-        graph, agent_packages = AgentDslService(self._session).export_workflow_packages(
+        source = read_workflow_agent_package_source(
+            self._session,
             workflow=workflow,
-            graph=workflow_dict.get("graph", {}),
+            graph=parse_agent_node_graph(workflow_dict.get("graph", {})),
+            include_assets=False,
         )
+        graph, agent_packages = export_workflow_agent_packages(source)
         workflow_dict["graph"] = graph
         # Filter workspace related data from nodes
         workflow_dict["environment_variables"] = []
         workflow_dict["conversation_variables"] = []
 
-        for node in workflow_dict.get("graph", {}).get("nodes", []):
-            node_data = node.get("data", {})
+        for node in graph["nodes"]:
+            node_data = node["data"]
             if not node_data:
                 continue
             data_type = node_data.get("type", "")
@@ -578,7 +604,7 @@ class SnippetDslService:
 
         export_data["workflow"] = workflow_dict
         dependencies = self._extract_dependencies_from_workflow(workflow)
-        dependencies.extend(AgentDslService(self._session).extract_package_dependencies(agent_packages))
+        dependencies.extend(extract_package_dependencies(agent_packages))
         if agent_packages:
             export_data["agent_packages"] = {
                 key: package.model_dump(mode="json") for key, package in agent_packages.items()
@@ -624,20 +650,43 @@ class SnippetDslService:
             node_data = node.get("data", {})
             if not node_data:
                 continue
+            dependencies.extend(DependenciesAnalysisService.extract_external_node_dependencies(node_data))
             data_type = node_data.get("type", "")
             if data_type == BuiltinNodeTypes.TOOL:
-                tool_config = node_data.get("tool_configurations", {})
-                provider_type = tool_config.get("provider_type")
-                provider_name = tool_config.get("provider")
-                if provider_type and provider_name:
-                    dependencies.append(f"{provider_name}/{provider_name}")
-            elif data_type == BuiltinNodeTypes.AGENT:
-                agent_parameters = node_data.get("agent_parameters", {})
-                tools = agent_parameters.get("tools", {}).get("value", [])
-                for tool in tools:
-                    provider_type = tool.get("provider_type")
-                    provider_name = tool.get("provider")
-                    if provider_type and provider_name:
-                        dependencies.append(f"{provider_name}/{provider_name}")
+                tool_config = node_data.get("tool_configurations") or {}
+                provider_type = node_data.get("provider_type") or tool_config.get("provider_type")
+                if provider_type in ("builtin", "plugin"):
+                    provider_id = (
+                        node_data.get("plugin_id") or node_data.get("provider_id") or tool_config.get("provider")
+                    )
+                    if isinstance(provider_id, str) and provider_id:
+                        dependencies.append(DependenciesAnalysisService.analyze_tool_provider_reference(provider_id))
+            elif data_type in (
+                BuiltinNodeTypes.LLM,
+                BuiltinNodeTypes.QUESTION_CLASSIFIER,
+                BuiltinNodeTypes.PARAMETER_EXTRACTOR,
+            ):
+                model = node_data.get("model")
+                if isinstance(model, Mapping) and isinstance(model.get("provider"), str) and model["provider"]:
+                    dependencies.append(
+                        DependenciesAnalysisService.analyze_model_provider_dependency(model["provider"])
+                    )
+            elif data_type == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:
+                if node_data.get("retrieval_mode") == "single":
+                    model_config = node_data.get("single_retrieval_config") or {}
+                    model = model_config.get("model") or {}
+                    provider = model.get("provider")
+                else:
+                    multiple_config = node_data.get("multiple_retrieval_config") or {}
+                    if multiple_config.get("reranking_mode") == "reranking_model":
+                        provider = (multiple_config.get("reranking_model") or {}).get("provider")
+                    elif multiple_config.get("reranking_mode") == "weighted_score":
+                        provider = ((multiple_config.get("weights") or {}).get("vector_setting") or {}).get(
+                            "embedding_provider_name"
+                        )
+                    else:
+                        provider = None
+                if isinstance(provider, str) and provider:
+                    dependencies.append(DependenciesAnalysisService.analyze_model_provider_dependency(provider))
 
         return dependencies

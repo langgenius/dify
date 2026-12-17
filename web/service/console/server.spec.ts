@@ -41,6 +41,166 @@ beforeEach(() => {
 })
 
 describe('server console oRPC client', () => {
+  it('preserves cancellation after receiving HTTP error headers', async () => {
+    const controller = new AbortController()
+    const abortError = new DOMException('Cancelled while reading the response', 'AbortError')
+    let resolveBodyRead: () => void
+    const bodyRead = new Promise<void>((resolve) => {
+      resolveBodyRead = resolve
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async (request: Request) =>
+          new Response(
+            new ReadableStream(
+              {
+                start(body) {
+                  request.signal.addEventListener(
+                    'abort',
+                    () => body.error(request.signal.reason),
+                    { once: true },
+                  )
+                },
+                pull() {
+                  resolveBodyRead()
+                },
+              },
+              { highWaterMark: 0 },
+            ),
+            { status: 403 },
+          ),
+      ),
+    )
+    await import('./server')
+    const { consoleClient } = await import('@/service/console')
+    const pending = consoleClient.systemFeatures
+      .get({}, { signal: controller.signal })
+      .catch((error: unknown) => error)
+    await bodyRead
+    controller.abort(abortError)
+
+    expect(await pending).toBe(abortError)
+  })
+
+  it('preserves HTTP status and server error details through the server transport', async () => {
+    const { ORPCError } = await import('@orpc/client')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json(
+          {
+            code: 'forbidden',
+            message: 'Workspace access denied',
+            details: { request_id: 'server-123' },
+          },
+          { status: 403 },
+        ),
+      ),
+    )
+    await import('./server')
+    const { consoleClient } = await import('@/service/console')
+    const error = await consoleClient.systemFeatures.get().catch((error: unknown) => error)
+    expect(error).toBeInstanceOf(ORPCError)
+    expect(error).toMatchObject({
+      status: 403,
+      code: 'forbidden',
+      message: 'Workspace access denied',
+      data: { details: { request_id: 'server-123' } },
+    })
+  })
+
+  it.each([
+    { status: 401, code: 'unauthorized', message: 'Invalid Authorization token.' },
+    { status: 401, code: 'not_setup', message: 'Dify has not been setup.' },
+    { status: 403, code: 'not_init_validated', message: 'Init validation required.' },
+  ])(
+    'does not log expected server control-flow error $code ($status) to console.error',
+    async ({ status, code, message }) => {
+      const { ORPCError } = await import('@orpc/client')
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(Response.json({ code, message }, { status })),
+      )
+      await import('./server')
+      const { consoleClient } = await import('@/service/console')
+
+      const error = await consoleClient.systemFeatures.get().catch((error: unknown) => error)
+
+      expect(error).toBeInstanceOf(ORPCError)
+      expect(error).toMatchObject({ status, code, message })
+      expect(consoleError).not.toHaveBeenCalled()
+    },
+  )
+
+  it('logs unexpected server errors to console.error', async () => {
+    const { ORPCError } = await import('@orpc/client')
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json(
+            { code: 'internal_server_error', message: 'Backend failed' },
+            { status: 500 },
+          ),
+        ),
+    )
+    await import('./server')
+    const { consoleClient } = await import('@/service/console')
+
+    const error = await consoleClient.systemFeatures.get().catch((error: unknown) => error)
+
+    expect(error).toBeInstanceOf(ORPCError)
+    expect(consoleError).toHaveBeenCalledWith(error)
+  })
+
+  it.each([403, 404])(
+    'does not log a %i the caller expects, and still logs it when it does not',
+    async (status) => {
+      const { ORPCError } = await import('@orpc/client')
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          Response.json({ code: 'app_not_found', message: 'App not found.' }, { status }),
+        ),
+      )
+      await import('./server')
+      const { consoleClient } = await import('@/service/console')
+      const input = { params: { app_id: 'missing-app' } }
+
+      const expectedError = await consoleClient.apps.byAppId
+        .get(input, { context: { expectedErrorStatuses: [403, 404] } })
+        .catch((error: unknown) => error)
+
+      expect(expectedError).toBeInstanceOf(ORPCError)
+      expect(expectedError).toMatchObject({ status })
+      expect(consoleError).not.toHaveBeenCalled()
+
+      const unexpectedError = await consoleClient.apps.byAppId
+        .get(input)
+        .catch((error: unknown) => error)
+
+      expect(consoleError).toHaveBeenCalledExactlyOnceWith(unexpectedError)
+    },
+  )
+
+  it('keeps the detail query key when the caller lists expected error statuses', async () => {
+    await import('./server')
+    const { consoleQuery } = await import('@/service/console')
+    const input = { params: { app_id: 'app-1' } }
+
+    expect(
+      consoleQuery.apps.byAppId.get.queryOptions({
+        input,
+        context: { expectedErrorStatuses: [403, 404] },
+      }).queryKey,
+    ).toEqual(consoleQuery.apps.byAppId.get.queryOptions({ input }).queryKey)
+  })
+
   it('should resolve server console API URLs only from configured or absolute prefixes', async () => {
     const { resolveServerConsoleApiPrefix, resolveServerConsoleApiUrl } = await import('./server')
 
@@ -117,10 +277,14 @@ describe('unified Console server identity', () => {
       ),
     )
     expect(
-      fetch.mock.calls.map(([request]) => (request as Request).headers.get('cookie')).sort(),
+      fetch.mock.calls
+        .map(([request]) => request.headers.get('cookie'))
+        .sort((a, b) => (a ?? '').localeCompare(b ?? '')),
     ).toEqual(['session=alice', 'session=bob'])
     expect(
-      fetch.mock.calls.map(([request]) => (request as Request).headers.get('X-CSRF-Token')).sort(),
+      fetch.mock.calls
+        .map(([request]) => request.headers.get('X-CSRF-Token'))
+        .sort((a, b) => (a ?? '').localeCompare(b ?? '')),
     ).toEqual(['alice', 'bob'])
   })
 

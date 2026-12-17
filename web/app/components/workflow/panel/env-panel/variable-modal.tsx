@@ -1,17 +1,20 @@
+import type { ChangeEvent } from 'react'
 import type { EnvironmentVariable, EnvironmentVariableValue } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { toast } from '@langgenius/dify-ui/toast'
-import * as React from 'react'
-import { useEffect } from 'react'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Input } from '@langgenius/dify-ui/input'
+import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
+import { Textarea } from '@langgenius/dify-ui/textarea'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
-import { Infotip } from '@/app/components/base/infotip'
-import Input from '@/app/components/base/input'
 import { isLLMEnvironmentVariableValue } from '@/app/components/workflow/llm-environment-variable'
 import { LLMEnvironmentVariableValueField } from '@/app/components/workflow/llm-environment-variable-value-field'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { toast } from '@/app/notifications'
 import { checkKeys, replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 
 type ModalPropsType = {
@@ -20,13 +23,38 @@ type ModalPropsType = {
   onSave: (env: EnvironmentVariable) => void
 }
 
+const getEnvInitialValue = (
+  env: EnvironmentVariable | undefined,
+  envSecrets: Record<string, string>,
+): EnvironmentVariableValue | undefined => {
+  if (!env) return undefined
+  return env.value_type === 'secret' ? envSecrets[env.id] : env.value
+}
+
 const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
-  const { t } = useTranslation()
+  const secretLabelId = useId()
+
+  const { t } = useTranslation(['appDebug', 'common', 'workflow', 'modelProvider'])
   const workflowStore = useWorkflowStore()
-  const [type, setType] = React.useState<EnvironmentVariable['value_type']>('string')
-  const [name, setName] = React.useState('')
-  const [value, setValue] = React.useState<EnvironmentVariableValue>()
-  const [description, setDescription] = React.useState<string>('')
+  const envSecrets = useStore((s) => s.envSecrets)
+  const [type, setType] = useState<EnvironmentVariable['value_type']>(
+    () => env?.value_type ?? 'string',
+  )
+  const [name, setName] = useState(() => env?.name ?? '')
+  const [value, setValue] = useState<EnvironmentVariableValue | undefined>(() =>
+    getEnvInitialValue(env, envSecrets),
+  )
+  const [description, setDescription] = useState<string>(() => env?.description ?? '')
+  const [prevEnv, setPrevEnv] = useState(env)
+  if (prevEnv !== env) {
+    setPrevEnv(env)
+    if (env) {
+      setType(env.value_type)
+      setName(env.name)
+      setValue(getEnvInitialValue(env, envSecrets))
+      setDescription(env.description)
+    }
+  }
   const originalLLMMode =
     env?.value_type === 'llm' && isLLMEnvironmentVariableValue(env.value)
       ? env.value.mode
@@ -48,7 +76,7 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
     return true
   }
 
-  const handleVarNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleVarNameChange = (e: ChangeEvent<HTMLInputElement>) => {
     replaceSpaceWithUnderscoreInVarNameInput(e.target)
     if (!!e.target.value && !checkVariableName(e.target.value)) return
     setName(e.target.value || '')
@@ -69,7 +97,11 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
     }
 
     if (nextType === 'number') {
-      if (value === undefined || value === '' || Number.isNaN(Number(value))) setValue('')
+      setValue(
+        value === undefined || value === '' || !Number.isFinite(Number(value))
+          ? undefined
+          : Number(value),
+      )
       return
     }
 
@@ -107,24 +139,18 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
       id: env ? env.id : uuid4(),
       value_type: type,
       name,
-      value: type === 'number' ? Number(value) : value,
+      value,
       description,
     })
     onClose()
   }
 
-  useEffect(() => {
-    if (env) {
-      setType(env.value_type)
-      setName(env.name)
-      const envSecrets = workflowStore.getState().envSecrets
-      setValue(env.value_type === 'secret' ? envSecrets[env.id] : env.value)
-      setDescription(env.description)
-    }
-  }, [env, workflowStore])
-
   return (
-    <div
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        handleSave()
+      }}
       className={cn(
         'flex h-full w-90 flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-2xl',
       )}
@@ -153,7 +179,7 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
               aria-pressed={type === 'string'}
               disabled={isTypeChangeDisabled('string')}
               className={cn(
-                'flex min-w-0 cursor-pointer items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
+                'flex min-w-0 items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
                 type === 'string' &&
                   'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg system-sm-medium text-text-primary shadow-xs hover:border-components-option-card-option-selected-border',
               )}
@@ -166,7 +192,7 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
               aria-pressed={type === 'number'}
               disabled={isTypeChangeDisabled('number')}
               className={cn(
-                'flex min-w-0 cursor-pointer items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
+                'flex min-w-0 items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
                 type === 'number' &&
                   'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg font-medium text-text-primary shadow-xs hover:border-components-option-card-option-selected-border',
               )}
@@ -176,11 +202,12 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
             </button>
             <div className="relative min-w-0">
               <button
+                id={secretLabelId}
                 type="button"
                 aria-pressed={type === 'secret'}
                 disabled={isTypeChangeDisabled('secret')}
                 className={cn(
-                  'flex w-full min-w-0 cursor-pointer items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 pr-5 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
+                  'flex w-full min-w-0 items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 pe-5 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
                   type === 'secret' &&
                     'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg font-medium text-text-primary shadow-xs hover:border-components-option-card-option-selected-border',
                 )}
@@ -188,12 +215,14 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
               >
                 Secret
               </button>
-              <Infotip
-                aria-label={t(($) => $['env.modal.secretTip'], { ns: 'workflow' })}
-                className="absolute top-1/2 right-1 size-3.5 -translate-y-1/2"
-                popupClassName="w-[240px]"
-              >
-                {t(($) => $['env.modal.secretTip'], { ns: 'workflow' })}
+              <Infotip>
+                <InfotipTrigger
+                  aria-labelledby={secretLabelId}
+                  className="absolute inset-e-1 top-1/2 -translate-y-1/2"
+                />
+                <InfotipContent aria-labelledby={secretLabelId} className="w-60">
+                  {t(($) => $['env.modal.secretTip'], { ns: 'workflow' })}
+                </InfotipContent>
               </Infotip>
             </div>
             <button
@@ -201,7 +230,7 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
               aria-pressed={type === 'llm'}
               disabled={isTypeChangeDisabled('llm')}
               className={cn(
-                'flex min-w-0 cursor-pointer items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
+                'flex min-w-0 items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
                 type === 'llm' &&
                   'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg font-medium text-text-primary shadow-xs hover:border-components-option-card-option-selected-border',
               )}
@@ -212,78 +241,79 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
           </div>
         </div>
         {/* name */}
-        <div className="mb-4">
-          <div className="mb-1 flex h-6 items-center system-sm-semibold text-text-secondary">
+        <Field name="name" className="mb-4">
+          <FieldLabel className="system-sm-semibold">
             {t(($) => $['env.modal.name'], { ns: 'workflow' })}
-          </div>
-          <div className="flex">
-            <Input
-              placeholder={t(($) => $['env.modal.namePlaceholder'], { ns: 'workflow' }) || ''}
-              value={name}
-              onChange={handleVarNameChange}
-              onBlur={(e) => checkVariableName(e.target.value)}
-              type="text"
-            />
-          </div>
-        </div>
+          </FieldLabel>
+          <Input
+            placeholder={t(($) => $['env.modal.namePlaceholder'], { ns: 'workflow' })}
+            value={name}
+            onChange={handleVarNameChange}
+            onBlur={(e) => checkVariableName(e.target.value)}
+            type="text"
+          />
+        </Field>
         {/* value */}
-        <div className="mb-4">
-          <div className="mb-1 flex h-6 items-center system-sm-semibold text-text-secondary">
-            {type === 'llm'
-              ? t(($) => $['modelProvider.model'], { ns: 'common' })
-              : t(($) => $['env.modal.value'], { ns: 'workflow' })}
-          </div>
-          <div className="flex">
-            {type === 'llm' ? (
-              <LLMEnvironmentVariableValueField
-                value={isLLMEnvironmentVariableValue(value) ? value : undefined}
-                requiredMode={originalLLMMode}
-                popupClassName="w-[328px]! max-w-[328px]!"
-                onChange={setValue}
-              />
-            ) : type !== 'number' ? (
-              <textarea
-                className="block h-20 w-full resize-none appearance-none rounded-lg border border-transparent bg-components-input-bg-normal p-2 system-sm-regular text-components-input-text-filled caret-primary-600 outline-hidden placeholder:system-sm-regular placeholder:text-components-input-text-placeholder hover:border-components-input-border-hover hover:bg-components-input-bg-hover focus:border-components-input-border-active focus:bg-components-input-bg-active focus:shadow-xs"
-                value={typeof value === 'string' || typeof value === 'number' ? value : ''}
-                placeholder={t(($) => $['env.modal.valuePlaceholder'], { ns: 'workflow' }) || ''}
-                onChange={(e) => setValue(e.target.value)}
-              />
-            ) : (
-              <Input
-                placeholder={t(($) => $['env.modal.valuePlaceholder'], { ns: 'workflow' }) || ''}
-                value={typeof value === 'string' || typeof value === 'number' ? value : ''}
-                onChange={(e) => setValue(e.target.value)}
-                type="number"
-              />
-            )}
-          </div>
-        </div>
-        {/* description */}
-        <div className="">
-          <div className="mb-1 flex h-6 items-center system-sm-semibold text-text-secondary">
-            {t(($) => $['env.modal.description'], { ns: 'workflow' })}
-          </div>
-          <div className="flex">
-            <textarea
-              className="block h-20 w-full resize-none appearance-none rounded-lg border border-transparent bg-components-input-bg-normal p-2 system-sm-regular text-components-input-text-filled caret-primary-600 outline-hidden placeholder:system-sm-regular placeholder:text-components-input-text-placeholder hover:border-components-input-border-hover hover:bg-components-input-bg-hover focus:border-components-input-border-active focus:bg-components-input-bg-active focus:shadow-xs"
-              value={description}
-              placeholder={
-                t(($) => $['env.modal.descriptionPlaceholder'], { ns: 'workflow' }) || ''
-              }
-              onChange={(e) => setDescription(e.target.value)}
+        <Field name="value" className="mb-4">
+          {type === 'llm' ? (
+            <div className="py-1 system-sm-semibold text-text-secondary">
+              {t(($) => $['modelProvider.model'], { ns: 'modelProvider' })}
+            </div>
+          ) : (
+            <FieldLabel className="system-sm-semibold">
+              {t(($) => $['env.modal.value'], { ns: 'workflow' })}
+            </FieldLabel>
+          )}
+          {type === 'llm' ? (
+            <LLMEnvironmentVariableValueField
+              value={isLLMEnvironmentVariableValue(value) ? value : undefined}
+              requiredMode={originalLLMMode}
+              popupClassName="w-[328px]! max-w-[328px]!"
+              onChange={setValue}
             />
-          </div>
-        </div>
+          ) : type !== 'number' ? (
+            <Textarea
+              className="h-20 p-2"
+              value={typeof value === 'string' || typeof value === 'number' ? value : ''}
+              placeholder={t(($) => $['env.modal.valuePlaceholder'], { ns: 'workflow' })}
+              onValueChange={(value) => setValue(value)}
+            />
+          ) : (
+            <NumberField
+              step="any"
+              value={typeof value === 'number' ? value : null}
+              onValueChange={(value) => setValue(value ?? undefined)}
+            >
+              <NumberFieldGroup>
+                <NumberFieldInput
+                  placeholder={t(($) => $['env.modal.valuePlaceholder'], { ns: 'workflow' })}
+                />
+              </NumberFieldGroup>
+            </NumberField>
+          )}
+        </Field>
+        {/* description */}
+        <Field name="description">
+          <FieldLabel className="system-sm-semibold">
+            {t(($) => $['env.modal.description'], { ns: 'workflow' })}
+          </FieldLabel>
+          <Textarea
+            className="h-20 p-2"
+            value={description}
+            placeholder={t(($) => $['env.modal.descriptionPlaceholder'], { ns: 'workflow' })}
+            onValueChange={(value) => setDescription(value)}
+          />
+        </Field>
       </div>
       <div className="flex flex-row-reverse rounded-b-2xl p-4 pt-2">
         <div className="flex gap-2">
           <Button onClick={onClose}>{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
-          <Button variant="primary" onClick={handleSave}>
+          <Button variant="primary" type="submit">
             {t(($) => $['operation.save'], { ns: 'common' })}
           </Button>
         </div>
       </div>
-    </div>
+    </form>
   )
 }
 

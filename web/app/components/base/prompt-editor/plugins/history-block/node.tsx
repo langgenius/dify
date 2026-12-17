@@ -1,9 +1,10 @@
-import type { LexicalNode, NodeKey, SerializedLexicalNode } from 'lexical'
-import type { RoleName } from './index'
+import type { NodeKey, SerializedLexicalNode } from 'lexical'
+import type { RoleName } from '../../types'
+import { noop } from 'es-toolkit/function'
 import { DecoratorNode } from 'lexical'
 import HistoryBlockComponent from './component'
 
-export type SerializedNode = SerializedLexicalNode & { roleName: RoleName; onEditRole: () => void }
+export type SerializedNode = SerializedLexicalNode & { roleName: RoleName; onEditRole?: () => void }
 
 export class HistoryBlockNode extends DecoratorNode<React.JSX.Element> {
   __roleName: RoleName
@@ -61,17 +62,17 @@ export class HistoryBlockNode extends DecoratorNode<React.JSX.Element> {
   }
 
   static override importJSON(serializedNode: SerializedNode): HistoryBlockNode {
-    const node = $createHistoryBlockNode(serializedNode.roleName, serializedNode.onEditRole)
+    const node = $createHistoryBlockNode(serializedNode.roleName, serializedNode.onEditRole ?? noop)
 
     return node
   }
 
   override exportJSON(): SerializedNode {
     return {
+      ...super.exportJSON(),
       type: 'history-block',
-      version: 1,
       roleName: this.getRoleName(),
-      onEditRole: this.getOnEditRole,
+      onEditRole: this.getOnEditRole(),
     }
   }
 
@@ -84,10 +85,4 @@ export function $createHistoryBlockNode(
   onEditRole: () => void,
 ): HistoryBlockNode {
   return new HistoryBlockNode(roleName, onEditRole)
-}
-
-export function $isHistoryBlockNode(
-  node: HistoryBlockNode | LexicalNode | null | undefined,
-): node is HistoryBlockNode {
-  return node instanceof HistoryBlockNode
 }

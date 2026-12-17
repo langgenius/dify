@@ -1,7 +1,6 @@
-import type { NodeDefault } from '../../types'
-import type { DataSourceEmptyNodeType } from './types'
+import type { CommonNodeType, NodeDefault } from '../../types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 
 const metaData = genNodeMetaData({
   sort: -1,
@@ -9,7 +8,7 @@ const metaData = genNodeMetaData({
   isUndeletable: true,
   isSingleton: true,
 })
-const nodeDefault: NodeDefault<DataSourceEmptyNodeType> = {
+const nodeDefault: NodeDefault<CommonNodeType> = {
   metaData,
   defaultValue: {},
   checkValid() {

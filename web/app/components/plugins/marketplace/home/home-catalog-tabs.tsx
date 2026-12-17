@@ -20,7 +20,8 @@ const HomeCatalogTabs = ({
   labels,
   language,
 }: HomeCatalogTabsProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['navigation'])
+  const { t: tPlugin } = useTranslation(['plugin'])
   const catalogParams = language ? { language } : undefined
   const getRelativeCatalogHref = (path: string) => {
     const searchParams = new URLSearchParams(catalogParams)
@@ -33,13 +34,14 @@ const HomeCatalogTabs = ({
   const templatesHref = getRelativeCatalogHref('/templates')
   const isPluginsActive = activeTab === 'plugins'
   const isTemplatesActive = activeTab === 'templates'
-  const pluginsLabel = labels?.plugins ?? t(($) => $['marketplace.home.plugins'], { ns: 'plugin' })
+  const pluginsLabel =
+    labels?.plugins ?? tPlugin(($) => $['marketplace.home.plugins'], { ns: 'plugin' })
   const templatesLabel =
-    labels?.templates ?? t(($) => $['marketplace.home.templates'], { ns: 'plugin' })
+    labels?.templates ?? tPlugin(($) => $['marketplace.home.templates'], { ns: 'plugin' })
 
   return (
     <nav
-      aria-label={t(($) => $['mainNav.marketplace'], { ns: 'common' })}
+      aria-label={t(($) => $['mainNav.marketplace'], { ns: 'navigation' })}
       className={cn('flex h-8 items-center gap-1', className)}
     >
       <Link
@@ -47,7 +49,7 @@ const HomeCatalogTabs = ({
         aria-label={pluginsLabel}
         aria-current={isPluginsActive ? 'page' : undefined}
         className={cn(
-          'flex h-8 cursor-pointer items-start rounded-lg px-[9px] pt-2 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+          'flex h-8 items-start rounded-lg px-[9px] pt-2 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           isPluginsActive ? 'body-sm-medium' : 'body-sm-regular',
           isPluginsActive
             ? 'bg-state-base-active text-text-primary'
@@ -61,7 +63,7 @@ const HomeCatalogTabs = ({
         aria-label={templatesLabel}
         aria-current={isTemplatesActive ? 'page' : undefined}
         className={cn(
-          'relative flex h-8 cursor-pointer items-center rounded-[10px] p-2 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+          'relative flex h-8 items-center rounded-[10px] p-2 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           isTemplatesActive ? 'body-sm-medium' : 'body-sm-regular',
           isTemplatesActive
             ? 'bg-state-base-active text-text-primary'

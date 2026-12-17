@@ -1,15 +1,16 @@
 'use client'
 
-import type { App } from '@/models/explore'
-import type { TryAppSelection } from '@/types/try-app'
+import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
+import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocale } from '#i18n'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { useLearnDifyAppList } from '@/service/use-explore'
+import { consoleQuery } from '@/service/console'
 import LearnDifyItem from './item'
 import { useLearnDifyHiddenValue, useSetLearnDifyHidden } from './storage'
 
@@ -19,9 +20,9 @@ type LearnDifyProps = {
   dismissible?: boolean
   forceVisible?: boolean
   itemLimit?: number
-  loadingFallback?: React.ReactNode
-  onCreate?: (app: App) => void
-  onTry?: (params: TryAppSelection) => void
+  loadingFallback?: ReactNode
+  onCreate?: (app: RecommendedAppResponse) => void
+  onTry?: (app: RecommendedAppResponse) => void
   showDescription?: boolean
   stepByStepTourTarget?: string
   title?: string
@@ -43,18 +44,19 @@ const LearnDifyContent = ({
   stepByStepTourTarget,
   title,
 }: LearnDifyContentProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['explore'])
+  const locale = useLocale()
   const [isClosing, setIsClosing] = useState(false)
   const [collapseTransform, setCollapseTransform] = useState<string>()
-  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hideTimeout = useTimeout()
   const sectionRef = useRef<HTMLElement>(null)
-  const { data: learnDifyItems = [], isLoading } = useLearnDifyAppList()
-
-  useEffect(() => {
-    return () => {
-      if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
-    }
-  }, [])
+  const { data: learnDifyItems = [], isLoading } = useQuery(
+    consoleQuery.explore.apps.learnDify.get.queryOptions({
+      input: { query: { language: locale } },
+      select: (response) =>
+        [...response.recommended_apps].sort((a, b) => (a.position ?? 0) - (b.position ?? 0)),
+    }),
+  )
 
   const handleHide = () => {
     const sectionRect = sectionRef.current?.getBoundingClientRect()
@@ -74,11 +76,11 @@ const LearnDifyContent = ({
       setCollapseTransform('scale(0.08)')
     }
     setIsClosing(true)
-    hideTimerRef.current = setTimeout(() => {
+    hideTimeout.start(800, () => {
       onHide?.()
       setIsClosing(false)
       setCollapseTransform(undefined)
-    }, 800)
+    })
   }
 
   const visibleItems = itemLimit ? learnDifyItems.slice(0, itemLimit) : learnDifyItems
@@ -120,7 +122,7 @@ const LearnDifyContent = ({
           {onHide && (
             <button
               type="button"
-              className="flex size-8 shrink-0 touch-manipulation items-center justify-center rounded-lg text-text-tertiary outline-hidden transition-colors hover:bg-state-base-hover hover:text-text-secondary focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid motion-reduce:transition-none"
+              className="flex size-8 shrink-0 touch-manipulation items-center justify-center rounded-lg text-text-tertiary outline-hidden outline-offset-0 outline-state-accent-solid transition-colors hover:bg-state-base-hover hover:text-text-secondary focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-solid motion-reduce:transition-none"
               aria-label={t(($) => $['learnDify.hide'], { ns: 'explore' })}
               onClick={handleHide}
             >
@@ -163,4 +165,4 @@ const LearnDify = (props: LearnDifyProps) => {
   return <DismissibleLearnDify {...props} />
 }
 
-export default React.memo(LearnDify)
+export default memo(LearnDify)

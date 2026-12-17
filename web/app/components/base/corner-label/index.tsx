@@ -1,5 +1,4 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { Corner } from '../icons/src/vender/solid/shapes'
 
 type CornerLabelProps = {
   label: string
@@ -9,19 +8,25 @@ type CornerLabelProps = {
   textClassName?: string
 }
 
-const CornerLabel: React.FC<CornerLabelProps> = ({
+const CornerLabel = ({
   label,
   className,
   cornerClassName,
   labelClassName,
   textClassName,
-}) => {
+}: CornerLabelProps) => {
   return (
     <div className={cn('group/corner-label inline-flex items-start', className)}>
-      <Corner className={cn('h-5 w-3.25 text-background-section-burn', cornerClassName)} />
+      <span
+        aria-hidden
+        className={cn(
+          'i-custom-vender-solid-shapes-corner h-5 w-3.25',
+          cn('h-5 w-3.25 text-background-section-burn', cornerClassName),
+        )}
+      />
       <div
         className={cn(
-          'flex items-center gap-0.5 bg-background-section-burn py-1 pr-2',
+          'flex items-center gap-0.5 bg-background-section-burn py-1 pe-2',
           labelClassName,
         )}
       >

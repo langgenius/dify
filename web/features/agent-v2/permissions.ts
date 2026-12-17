@@ -2,24 +2,17 @@
 
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import {
-  agentDefaultPermissionKeysAtom,
-  workspacePermissionKeysAtom,
-} from '@/context/permission-state'
+import { canCreateAgentsAtom, canImportAgentsAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
-import { hasPermission } from '@/utils/permission'
-import { AgentPermission, getAgentACLCapabilities } from './acl'
+import { getAgentACLCapabilities } from './acl'
 
 export function useCanCreateAgents() {
-  return hasPermission(useAtomValue(workspacePermissionKeysAtom), AgentPermission.Create)
+  return useAtomValue(canCreateAgentsAtom)
 }
 
 export function useCanImportAgents() {
-  return hasPermission(
-    useAtomValue(agentDefaultPermissionKeysAtom),
-    AgentPermission.ImportExportDSL,
-  )
+  return useAtomValue(canImportAgentsAtom)
 }
 
 export function useAgentPermissions(agentId: string | undefined) {

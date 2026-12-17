@@ -1,13 +1,13 @@
-import type { ChatVariableTranslator, ToastPayload } from './variable-modal.helpers'
+import type { ChangeEvent } from 'react'
+import type { ToastPayload } from './variable-modal.helpers'
 import type { ConversationVariable } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { toast } from '@langgenius/dify-ui/toast'
-import { RiCloseLine } from '@remixicon/react'
-import * as React from 'react'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { toast } from '@/app/notifications'
 import { replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 import { useVariableModalState } from './use-variable-modal-state'
 import {
@@ -30,10 +30,9 @@ type ModalPropsType = {
 }
 
 const ChatVariableModal = ({ chatVar, onClose, onSave }: ModalPropsType) => {
-  const { t } = useTranslation()
-  const translateChatVariable: ChatVariableTranslator = (selector, options) => t(selector, options)
+  const { t } = useTranslation(['appDebug', 'common', 'workflow'])
   const workflowStore = useWorkflowStore()
-  const notify = React.useCallback(({ children, message, type = 'info' }: ToastPayload) => {
+  const notify = useCallback(({ children, message, type = 'info' }: ToastPayload) => {
     toast[type](message, children ? { description: children } : undefined)
   }, [])
   const {
@@ -61,16 +60,12 @@ const ChatVariableModal = ({ chatVar, onClose, onSave }: ModalPropsType) => {
     notify,
     onClose,
     onSave,
-    t: translateChatVariable,
+    t,
   })
 
-  const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleNameChange = (e: ChangeEvent<HTMLInputElement>) => {
     replaceSpaceWithUnderscoreInVarNameInput(e.target)
-    if (
-      e.target.value &&
-      !validateVariableName({ name: e.target.value, notify, t: translateChatVariable })
-    )
-      return
+    if (e.target.value && !validateVariableName({ name: e.target.value, notify, t })) return
     handleVarNameChange(e)
   }
 
@@ -86,19 +81,22 @@ const ChatVariableModal = ({ chatVar, onClose, onSave }: ModalPropsType) => {
           ? t(($) => $['chatVariable.modal.title'], { ns: 'workflow' })
           : t(($) => $['chatVariable.modal.editTitle'], { ns: 'workflow' })}
         <div className="flex items-center">
-          <div className="flex size-6 cursor-pointer items-center justify-center" onClick={onClose}>
-            <RiCloseLine className="size-4 text-text-tertiary" />
-          </div>
+          <button
+            type="button"
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            className="flex size-6 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+            onClick={onClose}
+          >
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
+          </button>
         </div>
       </div>
       <div className="max-h-120 overflow-y-auto px-4 py-2">
         <NameSection
           name={name}
-          onBlur={(nextName) =>
-            validateVariableName({ name: nextName, notify, t: translateChatVariable })
-          }
+          onBlur={(nextName) => validateVariableName({ name: nextName, notify, t })}
           onChange={handleNameChange}
-          placeholder={t(($) => $['chatVariable.modal.namePlaceholder'], { ns: 'workflow' }) || ''}
+          placeholder={t(($) => $['chatVariable.modal.namePlaceholder'], { ns: 'workflow' })}
           title={t(($) => $['chatVariable.modal.name'], { ns: 'workflow' })}
         />
         <TypeSection
@@ -125,7 +123,7 @@ const ChatVariableModal = ({ chatVar, onClose, onSave }: ModalPropsType) => {
           onObjectChange={setObjectValue}
           onValueChange={setValue}
           placeholder={placeholder}
-          t={translateChatVariable}
+          t={t}
           toggleLabelKey={
             type === ChatVarType.Object ||
             type === ChatVarType.ArrayString ||
@@ -139,9 +137,7 @@ const ChatVariableModal = ({ chatVar, onClose, onSave }: ModalPropsType) => {
           description={description}
           maxLength={MAX_DESCRIPTION_LENGTH}
           onChange={setDescription}
-          placeholder={
-            t(($) => $['chatVariable.modal.descriptionPlaceholder'], { ns: 'workflow' }) || ''
-          }
+          placeholder={t(($) => $['chatVariable.modal.descriptionPlaceholder'], { ns: 'workflow' })}
           title={t(($) => $['chatVariable.modal.description'], { ns: 'workflow' })}
         />
       </div>

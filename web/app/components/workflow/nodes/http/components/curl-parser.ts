@@ -118,7 +118,8 @@ const applyFormArg = (
     node.headers += `${node.headers ? '\n' : ''}Content-Type: ${mimeType}`
   }
 
-  node.body.data += `${node.body.data ? '\n' : ''}${key}:${value}`
+  const existingData = typeof node.body.data === 'string' ? node.body.data : ''
+  node.body.data = `${existingData}${existingData ? '\n' : ''}${key}:${value}`
   return { error: null, nextIndex: index + 1 }
 }
 
@@ -157,7 +158,7 @@ const handleCurlArg = (
 
 export const parseCurl = (
   curlCommand: string,
-): { node: HttpNodeType | null; error: string | null } => {
+): { node: HttpNodeType; error: null } | { node: null; error: string } => {
   if (!curlCommand.trim().toLowerCase().startsWith('curl'))
     return { node: null, error: 'Invalid cURL command. Command must start with "curl".' }
 

@@ -1,17 +1,11 @@
+import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { NotionPage } from '@/models/common'
-import type {
-  CrawlResultItem,
-  CustomFile,
-  DocumentItem,
-  FileIndexingEstimateResponse,
-} from '@/models/datasets'
+import type { CrawlResultItem, CustomFile, DocumentItem } from '@/models/datasets'
 import type { OnlineDriveFile } from '@/models/pipeline'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiSearchEyeLine } from '@remixicon/react'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import {
   SkeletonContainer,
   SkeletonPoint,
@@ -38,7 +32,7 @@ type ChunkPreviewProps = {
   onlineDriveFiles: OnlineDriveFile[]
   isIdle: boolean
   isPending: boolean
-  estimateData: FileIndexingEstimateResponse | undefined
+  estimateData: IndexingEstimateResponse | undefined
   onPreview: () => void
   handlePreviewFileChange: (file: DocumentItem) => void
   handlePreviewOnlineDocumentChange: (page: NotionPage) => void
@@ -61,7 +55,7 @@ const ChunkPreview = ({
   handlePreviewWebsitePageChange,
   handlePreviewOnlineDriveFileChange,
 }: ChunkPreviewProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetCreation', 'datasetPipeline'])
   const currentDocForm = useDatasetDetailContextWithSelector((s) => s.dataset?.doc_form)
 
   const [previewFile, setPreviewFile] = useState<DocumentItem>(localFiles[0] as DocumentItem)
@@ -146,14 +140,12 @@ const ChunkPreview = ({
               />
             )}
             {currentDocForm !== ChunkingMode.qa && (
-              <Badge
-                text={
-                  t(($) => $['stepTwo.previewChunkCount'], {
-                    ns: 'datasetCreation',
-                    count: estimateData?.total_segments || 0,
-                  }) as string
-                }
-              />
+              <Badge>
+                {t(($) => $['stepTwo.previewChunkCount'], {
+                  ns: 'datasetCreation',
+                  count: estimateData?.total_segments || 0,
+                })}
+              </Badge>
             )}
           </div>
         </PreviewHeader>
@@ -198,7 +190,7 @@ const ChunkPreview = ({
               characterCount={item.content.length}
             >
               <FormattedText>
-                {item.child_chunks.map((child, index) => {
+                {(item.child_chunks ?? []).map((child, index) => {
                   const indexForLabel = index + 1
                   return (
                     <PreviewSlice
@@ -219,7 +211,10 @@ const ChunkPreview = ({
       {isIdle && (
         <div className="flex size-full items-center justify-center">
           <div className="flex flex-col items-center justify-center gap-3 pb-4">
-            <RiSearchEyeLine className="size-10 text-text-empty-state-icon" />
+            <span
+              aria-hidden="true"
+              className="i-ri-search-eye-line size-10 text-text-empty-state-icon"
+            />
             <p className="text-sm text-text-tertiary">
               {t(($) => $['stepTwo.previewChunkTip'], { ns: 'datasetCreation' })}
             </p>
@@ -249,4 +244,4 @@ const ChunkPreview = ({
   )
 }
 
-export default React.memo(ChunkPreview)
+export default memo(ChunkPreview)

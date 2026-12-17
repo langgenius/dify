@@ -1,5 +1,8 @@
+import { describe, expect, it, vi } from 'vite-plus/test'
+import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { Checkbox, CheckboxIndicator, CheckboxRoot, CheckboxSkeleton } from '../index'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
+import { Checkbox, CheckboxSkeleton } from '../index'
 
 describe('Checkbox', () => {
   it('should render an unchecked checkbox with Base UI semantics', async () => {
@@ -67,6 +70,24 @@ describe('Checkbox', () => {
     await expect.element(checkbox).toHaveAttribute('data-disabled', '')
   })
 
+  it.each([false, true])(
+    'should keep a read-only checkbox unchanged on hover and click (checked: %s)',
+    async (checked) => {
+      const screen = await render(
+        <Checkbox readOnly defaultChecked={checked} aria-label="Accept terms" />,
+      )
+      const checkbox = screen.getByRole('checkbox', { name: 'Accept terms' })
+      const style = getComputedStyle(checkbox.element())
+      const resting = [style.backgroundColor, style.borderColor]
+
+      await userEvent.hover(checkbox)
+      expect([style.backgroundColor, style.borderColor]).toEqual(resting)
+      expect(style.cursor).toBe('default')
+      await checkbox.click()
+      await expect.element(checkbox).toHaveAttribute('aria-checked', String(checked))
+    },
+  )
+
   it('should submit checked and unchecked form values through the hidden input', async () => {
     const screen = await render(
       <form>
@@ -92,19 +113,6 @@ describe('Checkbox', () => {
     expect(data.get('terms')).toBe('accepted')
     expect(data.get('newsletter')).toBe('no')
   })
-
-  it('should support custom compound composition with CheckboxRoot and CheckboxIndicator', async () => {
-    const screen = await render(
-      <CheckboxRoot checked aria-label="Custom checkbox" className="custom-root">
-        <CheckboxIndicator className="custom-indicator" />
-      </CheckboxRoot>,
-    )
-
-    await expect
-      .element(screen.getByRole('checkbox', { name: 'Custom checkbox' }))
-      .toHaveClass('custom-root')
-    expect(screen.container.querySelector('.custom-indicator')).toBeInTheDocument()
-  })
 })
 
 describe('CheckboxSkeleton', () => {
@@ -113,5 +121,38 @@ describe('CheckboxSkeleton', () => {
 
     expect(screen.container.querySelector('[role="checkbox"]')).not.toBeInTheDocument()
     await expect.element(screen.getByTestId('checkbox-skeleton')).toBeInTheDocument()
+  })
+})
+
+describe('accessibility', () => {
+  it('has no axe violations across checkbox states and skeleton in light and dark themes', async () => {
+    await expectA11yThemes(() => (
+      <div className="flex flex-col gap-3">
+        <label className="flex items-center gap-2 system-sm-medium text-text-secondary">
+          <Checkbox checked={false} />
+          Unchecked
+        </label>
+        <label className="flex items-center gap-2 system-sm-medium text-text-secondary">
+          <Checkbox checked />
+          Checked
+        </label>
+        <label className="flex items-center gap-2 system-sm-medium text-text-secondary">
+          <Checkbox checked={false} indeterminate />
+          Indeterminate
+        </label>
+        <label className="flex items-center gap-2 system-sm-medium text-text-secondary">
+          <Checkbox checked readOnly />
+          Read-only checked
+        </label>
+        <label className="flex items-center gap-2 system-sm-medium text-text-secondary">
+          <Checkbox checked disabled />
+          Disabled checked
+        </label>
+        <div className="flex items-center gap-2 system-sm-medium text-text-secondary">
+          <CheckboxSkeleton aria-hidden="true" />
+          Skeleton
+        </div>
+      </div>
+    ))
   })
 })

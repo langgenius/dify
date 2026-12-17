@@ -3,9 +3,10 @@
 import type { CreateKnowledgeBaseReq } from './declarations'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Separator } from '@langgenius/dify-ui/separator'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Divider from '@/app/components/base/divider'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import Link from '@/next/link'
 import { useRouter } from '@/next/navigation'
@@ -19,11 +20,8 @@ type ExternalKnowledgeBaseCreateProps = {
   loading: boolean
 }
 
-const ExternalKnowledgeBaseCreate: React.FC<ExternalKnowledgeBaseCreateProps> = ({
-  onConnect,
-  loading,
-}) => {
-  const { t } = useTranslation()
+const ExternalKnowledgeBaseCreate = ({ onConnect, loading }: ExternalKnowledgeBaseCreateProps) => {
+  const { t } = useTranslation(['common', 'dataset'])
   const docLink = useDocLink()
   const router = useRouter()
   const [formData, setFormData] = useState<CreateKnowledgeBaseReq>({
@@ -69,19 +67,18 @@ const ExternalKnowledgeBaseCreate: React.FC<ExternalKnowledgeBaseCreateProps> = 
                   {t(($) => $['connectHelper.helper2'], { ns: 'dataset' })}
                 </span>
                 <span>{t(($) => $['connectHelper.helper3'], { ns: 'dataset' })}</span>
-                <a
-                  className="self-stretch system-sm-regular text-text-accent"
+                <TextLink
+                  className="self-stretch system-sm-regular"
                   href={docLink('/use-dify/knowledge/connect-external-knowledge-base')}
                   target="_blank"
-                  rel="noopener noreferrer"
                 >
                   {t(($) => $['connectHelper.helper4'], { ns: 'dataset' })}
-                </a>
+                </TextLink>
                 <span>{t(($) => $['connectHelper.helper5'], { ns: 'dataset' })} </span>
               </p>
               <IconButton
                 aria-label={t(($) => $['operation.back'], { ns: 'common' })}
-                className="absolute top-1 -left-11 rounded-full"
+                className="absolute -inset-s-11 top-1 rounded-full"
                 variant="tertiary"
                 size="lg"
                 onClick={navBackHandle}
@@ -99,7 +96,7 @@ const ExternalKnowledgeBaseCreate: React.FC<ExternalKnowledgeBaseCreateProps> = 
                 })
               }
             />
-            <Divider />
+            <Separator className="my-2 h-[0.5px]" />
             <ExternalApiSelection
               external_knowledge_api_id={formData.external_knowledge_api_id}
               external_knowledge_id={formData.external_knowledge_id}

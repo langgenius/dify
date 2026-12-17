@@ -1,16 +1,15 @@
 'use client'
-import type { FC } from 'react'
-import type { HitTestingChildChunk } from '@/models/datasets'
-import * as React from 'react'
+import type { HitTestingChildChunk } from '@dify/contracts/api/console/datasets/types.gen'
+import { memo } from 'react'
 import { SliceContent } from '../../formatted-text/flavours/shared'
-import Score from './score'
+import { Score } from './score'
 
 type Props = {
   readonly payload: HitTestingChildChunk
   readonly isShowAll: boolean
 }
 
-const ChildChunks: FC<Props> = ({ payload, isShowAll }) => {
+const ChildChunks = ({ payload, isShowAll }: Props) => {
   const { score, content, position } = payload
   return (
     <div className={!isShowAll ? 'line-clamp-2 break-all' : ''}>
@@ -27,4 +26,4 @@ const ChildChunks: FC<Props> = ({ payload, isShowAll }) => {
     </div>
   )
 }
-export default React.memo(ChildChunks)
+export default memo(ChildChunks)

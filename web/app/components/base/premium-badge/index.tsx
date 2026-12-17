@@ -2,9 +2,8 @@ import type { VariantProps } from 'class-variance-authority'
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { cva } from 'class-variance-authority'
-import { Highlight } from '@/app/components/base/icons/src/public/common'
 
-const PremiumBadgeVariants = cva('premium-badge', {
+const premiumBadgeVariants = cva('premium-badge', {
   variants: {
     size: {
       s: 'premium-badge-s',
@@ -36,7 +35,7 @@ type PremiumBadgeProps = {
   styleCss?: CSSProperties
   className?: string
   children?: ReactNode
-} & VariantProps<typeof PremiumBadgeVariants>
+} & VariantProps<typeof premiumBadgeVariants>
 
 type PremiumBadgeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'color'> &
   Omit<PremiumBadgeProps, 'styleCss'> & {
@@ -45,11 +44,14 @@ type PremiumBadgeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'co
 
 function BadgeHighlight({ size }: { size?: PremiumBadgeProps['size'] }) {
   return (
-    <Highlight
+    <span
       aria-hidden="true"
       className={cn(
-        'absolute top-0 right-1/2 translate-x-[20%] opacity-50 transition-[opacity,transform] duration-100 ease-out hover:translate-x-[30%] hover:opacity-80 motion-reduce:transition-none',
-        size === 's' ? 'h-4.5 w-12' : 'h-6 w-12',
+        'i-custom-public-common-highlight h-6 w-11.5',
+        cn(
+          'absolute top-0 right-1/2 translate-x-[20%] opacity-50 transition-[opacity,transform] duration-100 ease-out hover:translate-x-[30%] hover:opacity-80 motion-reduce:transition-none',
+          size === 's' ? 'h-4.5 w-12' : 'h-6 w-12',
+        ),
       )}
     />
   )
@@ -66,7 +68,7 @@ function PremiumBadge({
   return (
     <span
       className={cn(
-        PremiumBadgeVariants({ size, color, allowHover, className }),
+        premiumBadgeVariants({ size, color, allowHover, className }),
         'relative text-nowrap',
       )}
       style={styleCss}
@@ -91,8 +93,8 @@ export function PremiumBadgeButton({
     <button
       type={type}
       className={cn(
-        PremiumBadgeVariants({ size, color, allowHover, className }),
-        'relative touch-manipulation text-nowrap focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+        premiumBadgeVariants({ size, color, allowHover, className }),
+        'relative touch-manipulation text-nowrap focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
       )}
       style={style}
       {...props}

@@ -1,6 +1,5 @@
 import type { ToolInfoInThought } from '../type'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowDownSLine, RiArrowRightSLine, RiHammerFill, RiLoader2Line } from '@remixicon/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -8,7 +7,7 @@ type ToolDetailProps = {
   payload: ToolInfoInThought
 }
 const ToolDetail = ({ payload }: ToolDetailProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['dataset', 'tools'])
   const { name, label, input, isFinished, output } = payload
   const toolLabel = name.startsWith('dataset_') ? t(($) => $.knowledge, { ns: 'dataset' }) : label
   const [expand, setExpand] = useState(false)
@@ -17,7 +16,7 @@ const ToolDetail = ({ payload }: ToolDetailProps) => {
     <div
       className={cn(
         'rounded-xl',
-        !expand && 'border-l-[0.25px] border-components-panel-border bg-workflow-process-bg',
+        !expand && 'border-s-[0.25px] border-components-panel-border bg-workflow-process-bg',
         expand && 'border-[0.5px] border-components-panel-border-subtle bg-background-section-burn',
       )}
     >
@@ -25,17 +24,19 @@ const ToolDetail = ({ payload }: ToolDetailProps) => {
         type="button"
         aria-expanded={expand}
         className={cn(
-          'flex w-full cursor-pointer appearance-none items-center rounded-xl px-2.5 py-2 text-start system-xs-medium text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+          'flex w-full appearance-none items-center rounded-xl px-2.5 py-2 text-start system-xs-medium text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           expand && 'pb-1.5',
         )}
         onClick={() => setExpand(!expand)}
       >
-        {isFinished && <RiHammerFill aria-hidden="true" className="mr-1 size-3.5" />}
-        {!isFinished && <RiLoader2Line aria-hidden="true" className="mr-1 size-3.5 animate-spin" />}
+        {isFinished && <span aria-hidden="true" className="me-1 i-ri-hammer-fill size-3.5" />}
+        {!isFinished && (
+          <span aria-hidden="true" className="me-1 i-ri-loader-2-line size-3.5 animate-spin" />
+        )}
         {t(($) => $[`thought.${isFinished ? 'used' : 'using'}`], { ns: 'tools' })}
         <span className="mx-1 text-text-secondary">{toolLabel}</span>
-        {!expand && <RiArrowRightSLine aria-hidden="true" className="size-4" />}
-        {expand && <RiArrowDownSLine aria-hidden="true" className="ml-auto size-4" />}
+        {!expand && <span aria-hidden="true" className="i-ri-arrow-right-s-line size-4" />}
+        {expand && <span aria-hidden="true" className="ms-auto i-ri-arrow-down-s-line size-4" />}
       </button>
       {expand && (
         <>

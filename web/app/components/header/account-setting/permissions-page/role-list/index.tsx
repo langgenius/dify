@@ -4,7 +4,7 @@ import type { Role, RoleCategory } from '@/models/access-control'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Loading from '@/app/components/base/loading'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import Row from './row'
 
 export type RoleListGroup = {
@@ -21,6 +21,7 @@ type RoleListProps = {
   isFetchingNextPage?: boolean
   onView?: (role: Role) => void
   onEdit?: (role: Role) => void
+  onDelete: (role: Role) => void
 }
 
 const RoleList = ({
@@ -30,13 +31,14 @@ const RoleList = ({
   isFetchingNextPage = false,
   onView,
   onEdit,
+  onDelete,
 }: RoleListProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['permission'])
 
   if (isLoading) {
     return (
       <div className={cn('px-1 py-8 text-center', className)}>
-        <Loading type="app" />
+        <LoadingPlaceholder className="h-full" />
       </div>
     )
   }
@@ -61,6 +63,7 @@ const RoleList = ({
                 role={row}
                 onView={onView}
                 onEdit={onEdit}
+                onDelete={onDelete}
               />
             ))}
           </div>
@@ -68,7 +71,7 @@ const RoleList = ({
       ))}
       {isFetchingNextPage && (
         <div className="px-1 py-3 text-center">
-          <Loading type="app" />
+          <LoadingPlaceholder className="h-full" />
         </div>
       )}
     </div>

@@ -1,15 +1,16 @@
 'use client'
+import type { ComponentProps, ReactElement } from 'react'
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { memo } from 'react'
-import SettingContent from '@/app/components/base/features/new-feature-panel/file-upload/setting-content'
+import SettingContent from './setting-content'
 
 type FileUploadSettingsProps = {
   open: boolean
   onOpen: (state: boolean) => void
   onChange?: OnFeaturesChange
   disabled?: boolean
-  children?: React.ReactNode
+  children: ReactElement<ComponentProps<'button'>>
   imageUpload?: boolean
 }
 const FileUploadSettings = ({
@@ -28,9 +29,9 @@ const FileUploadSettings = ({
         onOpen(nextOpen)
       }}
     >
-      <PopoverTrigger nativeButton={false} render={<div className="flex">{children}</div>} />
+      <PopoverTrigger disabled={disabled} render={children} />
       <PopoverContent
-        placement="left"
+        side="left"
         sideOffset={32}
         className="border-none bg-transparent shadow-none"
       >

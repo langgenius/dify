@@ -1,5 +1,7 @@
 'use client'
 
+import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import { AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -32,6 +34,7 @@ type AccessPointUrlProps = {
   qrCodeScanLabel?: string
   regenerateLabel?: string
   regenerateDisabled?: boolean
+  regenerateDialogHandle?: AlertDialogHandle
   regenerating?: boolean
 }
 
@@ -50,6 +53,7 @@ export function AccessPointUrl({
   qrCodeDownloadLabel,
   qrCodeLabel,
   qrCodeScanLabel,
+  regenerateDialogHandle,
   regenerateDisabled = false,
   regenerateLabel,
   regenerating = false,
@@ -60,12 +64,16 @@ export function AccessPointUrl({
   unavailableLabel,
   value,
 }: AccessPointUrlProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'appOverview'])
+  const copyActionLabel = copyLabel || t(($) => $['operation.copy'])
+  const qrCodeActionLabel =
+    qrCodeLabel || t(($) => $['overview.appInfo.qrcode.title'], { ns: 'appOverview' })
+  const regenerateActionLabel = regenerateLabel || t(($) => $['operation.regenerate'])
   const detailsAvailable = !loading && !unavailable
   const disabledOpenButton = (
     <Button
       variant="secondary"
-      size="small"
+      size="sm"
       className="h-6 gap-1 px-1.5"
       disabled
       focusableWhenDisabled={Boolean(openDisabledReason)}
@@ -85,26 +93,23 @@ export function AccessPointUrl({
 
   const disabledActions = (
     <div className="flex items-center gap-0.5">
-      <div className="flex cursor-not-allowed items-center justify-center p-0.5">
-        <span aria-hidden className="i-ri-file-copy-line size-4 text-text-disabled" />
-      </div>
+      <IconButton aria-label={copyActionLabel} disabled>
+        <span aria-hidden className="i-ri-file-copy-line size-4" />
+      </IconButton>
       {showQrCode && (
-        <div className="flex cursor-not-allowed items-center justify-center p-0.5">
-          <span aria-hidden className="i-ri-qr-code-line size-4 text-text-disabled" />
-        </div>
+        <IconButton aria-label={qrCodeActionLabel} disabled>
+          <span aria-hidden className="i-ri-qr-code-line size-4" />
+        </IconButton>
       )}
       {showRegenerate && (
-        <div className="flex cursor-not-allowed items-center justify-center p-0.5">
-          <span aria-hidden className="i-ri-loop-left-line size-4 text-text-disabled" />
-        </div>
+        <IconButton aria-label={regenerateActionLabel} disabled>
+          <span aria-hidden className="i-ri-loop-left-line size-4" />
+        </IconButton>
       )}
       {showOpen && (
         <>
           <span className="mx-1 h-3.5 w-px bg-divider-subtle" />
-          <div className="flex h-6 cursor-not-allowed items-center gap-1 rounded-md border-[0.5px] border-components-button-secondary-border-disabled px-1.5 system-sm-medium text-components-button-secondary-text-disabled backdrop-blur-xs">
-            <span aria-hidden className="i-ri-external-link-line size-3.5" />
-            {openLabel}
-          </div>
+          {disabledOpenAction}
         </>
       )}
     </div>
@@ -113,13 +118,12 @@ export function AccessPointUrl({
   const availableActions = (
     <div className="flex items-center gap-0.5">
       {copyDisabled ? (
-        <div className="flex cursor-not-allowed items-center justify-center p-0.5">
-          <span aria-hidden className="i-ri-file-copy-line size-4 text-text-disabled" />
-        </div>
+        <IconButton aria-label={copyActionLabel} disabled>
+          <span aria-hidden className="i-ri-file-copy-line size-4" />
+        </IconButton>
       ) : (
         <CopyFeedback
           content={value}
-          className="size-6"
           copyLabel={copyLabel}
           copiedLabel={copiedLabel}
           onCopyError={onCopyError}
@@ -127,9 +131,9 @@ export function AccessPointUrl({
       )}
       {showQrCode &&
         (copyDisabled ? (
-          <div className="flex cursor-not-allowed items-center justify-center p-0.5">
-            <span aria-hidden className="i-ri-qr-code-line size-4 text-text-disabled" />
-          </div>
+          <IconButton aria-label={qrCodeActionLabel} disabled>
+            <span aria-hidden className="i-ri-qr-code-line size-4" />
+          </IconButton>
         ) : (
           <ShareQRCode
             content={value}
@@ -139,16 +143,42 @@ export function AccessPointUrl({
           />
         ))}
       {showRegenerate && (
-        <IconButton
-          aria-label={regenerateLabel || t(($) => $['operation.regenerate'], { ns: 'common' })}
-          disabled={regenerateDisabled || regenerating}
-          onClick={onRegenerate}
-        >
-          <span
-            aria-hidden
-            className={`i-ri-loop-left-line size-4 ${regenerating ? 'animate-spin' : ''}`}
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              regenerateDialogHandle ? (
+                <AlertDialogTrigger
+                  handle={regenerateDialogHandle}
+                  render={
+                    <IconButton
+                      aria-label={regenerateActionLabel}
+                      disabled={regenerateDisabled || regenerating}
+                      focusableWhenDisabled
+                    >
+                      <span
+                        aria-hidden
+                        className={`i-ri-loop-left-line size-4 ${regenerating ? 'animate-spin motion-reduce:animate-none' : ''}`}
+                      />
+                    </IconButton>
+                  }
+                />
+              ) : (
+                <IconButton
+                  aria-label={regenerateActionLabel}
+                  disabled={regenerateDisabled || regenerating}
+                  focusableWhenDisabled
+                  onClick={onRegenerate}
+                >
+                  <span
+                    aria-hidden
+                    className={`i-ri-loop-left-line size-4 ${regenerating ? 'animate-spin motion-reduce:animate-none' : ''}`}
+                  />
+                </IconButton>
+              )
+            }
           />
-        </IconButton>
+          <TooltipContent>{regenerateActionLabel}</TooltipContent>
+        </Tooltip>
       )}
       {showOpen && (
         <>
@@ -159,7 +189,7 @@ export function AccessPointUrl({
               target="_blank"
               rel="noopener noreferrer"
               className={cn(
-                buttonVariants({ variant: 'secondary', size: 'small' }),
+                buttonVariants({ variant: 'secondary', size: 'sm' }),
                 'h-6 gap-1 px-1.5',
               )}
             >

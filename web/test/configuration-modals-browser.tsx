@@ -1,0 +1,24 @@
+import type { ReactNode } from 'react'
+import type { ConsoleQueryTestOptions } from './console/query-data'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
+import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { createConsoleQueryWrapper } from './console/query-data'
+import { createNuqsTestWrapper } from './nuqs-testing'
+
+export function createConfigurationModalTestWrapper(options: ConsoleQueryTestOptions = {}) {
+  const { queryClient, wrapper: ConsoleProvider } = createConsoleQueryWrapper(options)
+  const { wrapper: UrlState } = createNuqsTestWrapper()
+  const featuresStore = createFeaturesStore()
+  function Providers({ children }: { children: ReactNode }) {
+    return (
+      <ConsoleProvider>
+        <UrlState>
+          <EventEmitterContextProvider>
+            <FeaturesContext value={featuresStore}>{children}</FeaturesContext>
+          </EventEmitterContextProvider>
+        </UrlState>
+      </ConsoleProvider>
+    )
+  }
+  return { queryClient, featuresStore, wrapper: Providers }
+}

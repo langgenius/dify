@@ -4,7 +4,7 @@ import type { LoopNodeType } from './types'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import { BlockClassification } from '@/app/components/workflow/block-selector/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 import { LOOP_NODE_MAX_COUNT } from '@/config'
 import { TransferMethod } from '@/types/app'
 import { VarType } from '../../types'
@@ -29,7 +29,7 @@ const nodeDefault: NodeDefault<LoopNodeType> = {
     _children: [],
     logical_operator: LogicalOperator.and,
   },
-  checkValid(payload: LoopNodeType, t: TFunction<'workflow'>) {
+  checkValid(payload: LoopNodeType, t: TFunction<['workflow']>) {
     let errorMessages = ''
 
     payload.loop_variables?.forEach((variable) => {
@@ -41,6 +41,11 @@ const nodeDefault: NodeDefault<LoopNodeType> = {
     })
 
     payload.break_conditions!.forEach((condition) => {
+      const emptyOperators: readonly ComparisonOperator[] = [
+        ComparisonOperator.empty,
+        ComparisonOperator.notEmpty,
+      ]
+
       if (
         !errorMessages &&
         (!condition.variable_selector || condition.variable_selector.length === 0)
@@ -57,14 +62,12 @@ const nodeDefault: NodeDefault<LoopNodeType> = {
       if (!errorMessages) {
         if (
           condition.sub_variable_condition &&
-          ![ComparisonOperator.empty, ComparisonOperator.notEmpty].includes(
-            condition.comparison_operator!,
-          )
+          !emptyOperators.includes(condition.comparison_operator!)
         ) {
           const isSet = condition.sub_variable_condition.conditions.every((c) => {
             if (!c.comparison_operator) return false
 
-            if (isEmptyRelatedOperator(c.comparison_operator!)) return true
+            if (isEmptyRelatedOperator(c.comparison_operator)) return true
 
             return !!c.value
           })
@@ -111,7 +114,7 @@ const nodeDefault: NodeDefault<LoopNodeType> = {
 
 type OptionItem = {
   value: string
-  i18nKey: I18nKeysByPrefix<'workflow', 'nodes.ifElse.optionName.'>
+  i18nKey: I18nKeysByPrefix<'workflowLogic', 'nodes.ifElse.optionName.'>
 }
 
 export const FILE_TYPE_OPTIONS = [

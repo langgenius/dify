@@ -1,6 +1,4 @@
-import type { FC } from 'react'
-import { RiLoader2Line, RiPauseCircleLine, RiPlayCircleLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type StatusHeaderProps = {
@@ -14,7 +12,7 @@ type StatusHeaderProps = {
   isResumeLoading?: boolean
 }
 
-const StatusHeader: FC<StatusHeaderProps> = React.memo(
+const StatusHeader = memo(
   ({
     isEmbedding,
     isCompleted,
@@ -24,8 +22,8 @@ const StatusHeader: FC<StatusHeaderProps> = React.memo(
     onResume,
     isPauseLoading,
     isResumeLoading,
-  }) => {
-    const { t } = useTranslation()
+  }: StatusHeaderProps) => {
+    const { t } = useTranslation(['datasetDocuments'])
 
     const getStatusText = () => {
       if (isEmbedding) return t(($) => $['embedding.processing'], { ns: 'datasetDocuments' })
@@ -42,7 +40,12 @@ const StatusHeader: FC<StatusHeaderProps> = React.memo(
 
     return (
       <div className="flex h-6 items-center gap-x-1">
-        {isEmbedding && <RiLoader2Line className="size-4 animate-spin text-text-secondary" />}
+        {isEmbedding && (
+          <span
+            aria-hidden="true"
+            className="i-ri-loader-2-line size-4 animate-spin text-text-secondary"
+          />
+        )}
         <span className="grow system-md-semibold-uppercase text-text-secondary">
           {getStatusText()}
         </span>
@@ -53,8 +56,11 @@ const StatusHeader: FC<StatusHeaderProps> = React.memo(
             onClick={onPause}
             disabled={isPauseLoading}
           >
-            <RiPauseCircleLine className="size-3.5 text-components-button-secondary-text" />
-            <span className="pr-0.75 system-xs-medium text-components-button-secondary-text">
+            <span
+              aria-hidden="true"
+              className="i-ri-pause-circle-line size-3.5 text-components-button-secondary-text"
+            />
+            <span className="pe-0.75 system-xs-medium text-components-button-secondary-text">
               {t(($) => $['embedding.pause'], { ns: 'datasetDocuments' })}
             </span>
           </button>
@@ -66,8 +72,11 @@ const StatusHeader: FC<StatusHeaderProps> = React.memo(
             onClick={onResume}
             disabled={isResumeLoading}
           >
-            <RiPlayCircleLine className="size-3.5 text-components-button-secondary-text" />
-            <span className="pr-0.75 system-xs-medium text-components-button-secondary-text">
+            <span
+              aria-hidden="true"
+              className="i-ri-play-circle-line size-3.5 text-components-button-secondary-text"
+            />
+            <span className="pe-0.75 system-xs-medium text-components-button-secondary-text">
               {t(($) => $['embedding.resume'], { ns: 'datasetDocuments' })}
             </span>
           </button>

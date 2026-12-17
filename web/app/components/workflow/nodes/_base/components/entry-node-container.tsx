@@ -1,11 +1,7 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-
-export enum StartNodeTypeEnum {
-  Start = 'start',
-  Trigger = 'trigger',
-}
+import { StartNodeTypeEnum } from './entry-node-container.types'
 
 type EntryNodeContainerProps = {
   children: ReactNode
@@ -13,12 +9,12 @@ type EntryNodeContainerProps = {
   nodeType?: StartNodeTypeEnum
 }
 
-const EntryNodeContainer: FC<EntryNodeContainerProps> = ({
+const EntryNodeContainer = ({
   children,
   customLabel,
   nodeType = StartNodeTypeEnum.Trigger,
-}) => {
-  const { t } = useTranslation()
+}: EntryNodeContainerProps) => {
+  const { t } = useTranslation(['workflow'])
 
   const label = useMemo(() => {
     const translationKey =

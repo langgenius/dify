@@ -1,26 +1,32 @@
+import type { Ref } from 'react'
 import type { ConversationItem } from '@/models/share'
 import {
   AlertDialog,
-  AlertDialogActions,
   AlertDialogCancelButton,
   AlertDialogConfirmButton,
   AlertDialogContent,
   AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiEditBoxLine, RiLayoutRight2Line, RiResetLeftLine } from '@remixicon/react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import ViewFormDropdown from '@/app/components/base/chat/chat-with-history/inputs-form/view-form-dropdown'
 import RenameModal from '@/app/components/base/chat/chat-with-history/sidebar/rename-modal'
+import { InstalledConnectionControls } from '@/app/components/explore/installed-app/connections'
+import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
+import WebAppConnectionControls from '@/app/components/share/connections/webapp-connection-controls'
+import MyAppsLink from '@/app/components/share/my-apps-link'
 import { useChatWithHistoryContext } from '../context'
 import Operation from './operation'
 
-const Header = () => {
+const Header = ({ toggleButtonRef }: { toggleButtonRef?: Ref<HTMLButtonElement> }) => {
+  const signInRequired = useOptionalWebAppConnections()?.status === 'sign-in-required'
   const {
     appData,
     currentConversationId,
@@ -37,7 +43,7 @@ const Header = () => {
     handleSidebarCollapse,
     isResponding,
   } = useChatWithHistoryContext()
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'layout', 'share'])
   const isSidebarCollapsed = sidebarCollapseState
 
   const isPin = pinnedConversationList.some((item) => item.id === currentConversationId)
@@ -82,29 +88,32 @@ const Header = () => {
 
   return (
     <>
-      <div className="flex h-14 shrink-0 items-center justify-between p-3">
+      <div
+        className={cn(
+          'flex h-14 shrink-0 items-center justify-between p-3',
+          signInRequired && !isSidebarCollapsed && 'hidden',
+        )}
+      >
         <div
+          inert={!isSidebarCollapsed}
+          aria-hidden={!isSidebarCollapsed}
           className={cn(
             'flex items-center gap-1 transition-all duration-200 ease-in-out',
-            !isSidebarCollapsed && 'user-select-none opacity-0',
+            !isSidebarCollapsed && 'opacity-0',
           )}
         >
           <IconButton
+            ref={toggleButtonRef}
             aria-label={t(($) => $['sidebar.expandSidebar'], { ns: 'layout' })}
             className={cn(!isSidebarCollapsed && 'cursor-default')}
             size="lg"
             onClick={() => handleSidebarCollapse(false)}
           >
-            <RiLayoutRight2Line aria-hidden="true" className="h-4.5 w-4.5" />
+            <span aria-hidden="true" className="i-ri-layout-right-2-line h-4.5 w-4.5" />
           </IconButton>
-          <div className="mr-1 shrink-0">
-            <AppIcon
-              size="large"
-              iconType={appData?.site.icon_type}
-              icon={appData?.site.icon}
-              background={appData?.site.icon_background}
-              imageUrl={appData?.site.icon_url}
-            />
+          <MyAppsLink className="shrink-0" />
+          <div className="me-1 shrink-0">
+            <AppIcon size="large" icon={appData?.site} />
           </div>
           {!currentConversationId && (
             <div className={cn('grow truncate system-md-semibold text-text-secondary')}>
@@ -137,10 +146,10 @@ const Header = () => {
                     <IconButton
                       aria-label={t(($) => $['chat.newChatTip'], { ns: 'share' })}
                       size="lg"
-                      disabled={!currentConversationId || isResponding}
+                      disabled={!currentConversationId || isResponding || signInRequired}
                       onClick={handleNewConversation}
                     >
-                      <RiEditBoxLine aria-hidden="true" className="h-4.5 w-4.5" />
+                      <span aria-hidden="true" className="i-ri-edit-box-line h-4.5 w-4.5" />
                     </IconButton>
                   </div>
                 }
@@ -150,6 +159,8 @@ const Header = () => {
           )}
         </div>
         <div className="flex items-center gap-1">
+          <InstalledConnectionControls isResponding={isResponding} />
+          <WebAppConnectionControls isResponding={isResponding} showSignIn={false} />
           {currentConversationId && (
             <Tooltip>
               <TooltipTrigger
@@ -157,9 +168,10 @@ const Header = () => {
                   <IconButton
                     aria-label={t(($) => $['chat.resetChat'], { ns: 'share' })}
                     size="lg"
+                    disabled={signInRequired}
                     onClick={handleNewConversation}
                   >
-                    <RiResetLeftLine aria-hidden="true" className="h-4.5 w-4.5" />
+                    <span aria-hidden="true" className="i-ri-reset-left-line h-4.5 w-4.5" />
                   </IconButton>
                 }
               />
@@ -171,22 +183,22 @@ const Header = () => {
       </div>
       <AlertDialog open={!!showConfirm} onOpenChange={(open) => !open && handleCancelConfirm()}>
         <AlertDialogContent>
-          <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
-            <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
               {t(($) => $['chat.deleteConversation.title'], { ns: 'share' })}
             </AlertDialogTitle>
-            <AlertDialogDescription className="w-full system-md-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
-              {t(($) => $['chat.deleteConversation.content'], { ns: 'share' }) || ''}
+            <AlertDialogDescription>
+              {t(($) => $['chat.deleteConversation.content'], { ns: 'share' })}
             </AlertDialogDescription>
-          </div>
-          <AlertDialogActions>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
             <AlertDialogCancelButton>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
             <AlertDialogConfirmButton onClick={handleDelete}>
               {t(($) => $['operation.confirm'], { ns: 'common' })}
             </AlertDialogConfirmButton>
-          </AlertDialogActions>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
       {showRename && (

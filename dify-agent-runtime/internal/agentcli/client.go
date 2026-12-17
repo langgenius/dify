@@ -16,6 +16,8 @@ type StubClient interface {
 	PushConfig(ctx context.Context, payload any) ([]byte, error)
 	PatchConfigEnv(ctx context.Context, envText string) ([]byte, error)
 	PutConfigNote(ctx context.Context, note string) ([]byte, error)
+	GetConfigPrompt(ctx context.Context) ([]byte, error)
+	PutConfigPrompt(ctx context.Context, prompt string) ([]byte, error)
 
 	// Data-plane (always HTTP, signed URLs)
 	UploadFileToURL(uploadURL, filePath, filename, mimetype string) ([]byte, error)
@@ -26,11 +28,12 @@ type StubClient interface {
 
 // NewStubClient creates the HTTP Agent Stub client.
 func NewStubClient(env *Environment) (StubClient, error) {
-	endpoint, err := ParseEndpoint(env.URL)
+	endpoint, err := env.resolveEndpoint()
 	if err != nil {
 		return nil, err
 	}
 	normalizedEnv := *env
 	normalizedEnv.URL = endpoint.URL
+	normalizedEnv.Endpoint = endpoint
 	return newHTTPStubClient(&normalizedEnv), nil
 }

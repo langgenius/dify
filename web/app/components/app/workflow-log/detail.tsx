@@ -1,27 +1,23 @@
 'use client'
-import type { FC } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiCloseLine, RiPlayLargeLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
-import { useStore } from '@/app/components/app/store'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
 import Run from '@/app/components/workflow/run'
 import { useRouter } from '@/next/navigation'
 
 type ILogDetail = {
+  appId: string
   runID: string
   onClose: () => void
   canReplay?: boolean
 }
 
-const DetailPanel: FC<ILogDetail> = ({ runID, onClose, canReplay = false }) => {
-  const { t } = useTranslation()
-  const appDetail = useStore((state) => state.appDetail)
+const DetailPanel = ({ appId, runID, onClose, canReplay = false }: ILogDetail) => {
+  const { t } = useTranslation(['appLog', 'common'])
   const router = useRouter()
 
   const handleReplay = () => {
-    if (!appDetail?.id) return
-    router.push(`/app/${appDetail.id}/workflow?replayRunId=${runID}`)
+    router.push(`/app/${appId}/workflow?replayRunId=${runID}`)
   }
 
   return (
@@ -29,10 +25,10 @@ const DetailPanel: FC<ILogDetail> = ({ runID, onClose, canReplay = false }) => {
       <button
         type="button"
         aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-        className="absolute top-4 right-3 z-20 cursor-pointer border-none bg-transparent p-1 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+        className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
         onClick={onClose}
       >
-        <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+        <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
       </button>
       <div className="flex items-center bg-components-panel-bg">
         <h1 className="shrink-0 px-4 py-1 system-xl-semibold text-text-primary">
@@ -44,27 +40,25 @@ const DetailPanel: FC<ILogDetail> = ({ runID, onClose, canReplay = false }) => {
               render={
                 <button
                   type="button"
-                  className="mr-1 flex size-6 items-center justify-center rounded-md border-none bg-transparent p-0 hover:bg-state-base-hover"
+                  className="me-1 flex size-6 items-center justify-center rounded-md border-none bg-transparent p-0 hover:bg-state-base-hover"
                   aria-label={t(($) => $['runDetail.testWithParams'], { ns: 'appLog' })}
                   onClick={handleReplay}
                 >
-                  <RiPlayLargeLine className="size-4 text-text-tertiary" aria-hidden="true" />
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-play-large-line size-4 text-text-tertiary"
+                  />
                 </button>
               }
             />
-            <TooltipContent className="rounded-xl">
+            <TooltipContent>
               {t(($) => $['runDetail.testWithParams'], { ns: 'appLog' })}
             </TooltipContent>
           </Tooltip>
         )}
       </div>
       <WorkflowContextProvider>
-        <Run
-          runDetailUrl={runID ? `/apps/${appDetail?.id}/workflow-runs/${runID}` : ''}
-          tracingListUrl={
-            runID ? `/apps/${appDetail?.id}/workflow-runs/${runID}/node-executions` : ''
-          }
-        />
+        <Run appId={appId} runOwner={{ kind: 'app', appId }} runId={runID} />
       </WorkflowContextProvider>
     </div>
   )

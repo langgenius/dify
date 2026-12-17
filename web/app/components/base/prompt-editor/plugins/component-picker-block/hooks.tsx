@@ -11,23 +11,17 @@ import type {
   WorkflowVariableBlockType,
 } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { RiGlobalLine } from '@remixicon/react'
 import { $insertNodes } from 'lexical'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import { ArrowUpRight } from '@/app/components/base/icons/src/vender/line/arrows'
-import { BracketsX } from '@/app/components/base/icons/src/vender/line/development'
-import { File05 } from '@/app/components/base/icons/src/vender/solid/files'
-import { MessageClockCircle, Tool03 } from '@/app/components/base/icons/src/vender/solid/general'
-import { UserEdit02 } from '@/app/components/base/icons/src/vender/solid/users'
 import { VarType } from '@/app/components/workflow/types'
-import { INSERT_CONTEXT_BLOCK_COMMAND } from '../context-block'
+import { INSERT_CONTEXT_BLOCK_COMMAND } from '../context-block/commands'
 import { $createCustomTextNode } from '../custom-text/node'
-import { INSERT_HISTORY_BLOCK_COMMAND } from '../history-block'
-import { INSERT_QUERY_BLOCK_COMMAND } from '../query-block'
-import { INSERT_REQUEST_URL_BLOCK_COMMAND } from '../request-url-block'
-import { INSERT_VARIABLE_VALUE_BLOCK_COMMAND } from '../variable-block'
+import { INSERT_HISTORY_BLOCK_COMMAND } from '../history-block/commands'
+import { INSERT_QUERY_BLOCK_COMMAND } from '../query-block/commands'
+import { INSERT_REQUEST_URL_BLOCK_COMMAND } from '../request-url-block/commands'
+import { INSERT_VARIABLE_VALUE_BLOCK_COMMAND } from '../variable-block/commands'
 import { PickerBlockMenuOption } from './menu'
 import { PromptMenuItem } from './prompt-option'
 import { VariableMenuItem } from './variable-option'
@@ -38,7 +32,7 @@ export const usePromptOptions = (
   historyBlock?: HistoryBlockType,
   requestURLBlock?: RequestURLBlockType,
 ) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
   const [editor] = useLexicalComposerContext()
 
   const promptOptions: PickerBlockMenuOption[] = []
@@ -51,7 +45,12 @@ export const usePromptOptions = (
           return (
             <PromptMenuItem
               title={t(($) => $['promptEditor.context.item.title'], { ns: 'common' })}
-              icon={<File05 className="h-4 w-4 text-[#6938EF]" />}
+              icon={
+                <span
+                  aria-hidden
+                  className="i-custom-vender-solid-files-file-05 h-4 w-4 text-[#6938EF]"
+                />
+              }
               disabled={!contextBlock.selectable}
               isSelected={isSelected}
               onClick={onSelect}
@@ -76,7 +75,12 @@ export const usePromptOptions = (
           return (
             <PromptMenuItem
               title={t(($) => $['promptEditor.query.item.title'], { ns: 'common' })}
-              icon={<UserEdit02 className="h-4 w-4 text-[#FD853A]" />}
+              icon={
+                <span
+                  aria-hidden
+                  className="i-custom-vender-solid-users-user-edit-02 h-4 w-4 text-[#FD853A]"
+                />
+              }
               disabled={!queryBlock.selectable}
               isSelected={isSelected}
               onClick={onSelect}
@@ -101,7 +105,12 @@ export const usePromptOptions = (
           return (
             <PromptMenuItem
               title={t(($) => $['promptEditor.requestURL.item.title'], { ns: 'common' })}
-              icon={<RiGlobalLine className="size-4 text-util-colors-violet-violet-600" />}
+              icon={
+                <span
+                  aria-hidden="true"
+                  className="i-ri-global-line size-4 text-util-colors-violet-violet-600"
+                />
+              }
               disabled={!requestURLBlock.selectable}
               isSelected={isSelected}
               onClick={onSelect}
@@ -126,7 +135,12 @@ export const usePromptOptions = (
           return (
             <PromptMenuItem
               title={t(($) => $['promptEditor.history.item.title'], { ns: 'common' })}
-              icon={<MessageClockCircle className="h-4 w-4 text-[#DD2590]" />}
+              icon={
+                <span
+                  aria-hidden
+                  className="i-custom-vender-solid-general-message-clock-circle h-4 w-4 text-[#DD2590]"
+                />
+              }
               disabled={!historyBlock.selectable}
               isSelected={isSelected}
               onClick={onSelect}
@@ -148,7 +162,7 @@ export const useVariableOptions = (
   variableBlock?: VariableBlockType,
   queryString?: string,
 ): PickerBlockMenuOption[] => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
   const [editor] = useLexicalComposerContext()
 
   const options = useMemo(() => {
@@ -162,7 +176,12 @@ export const useVariableOptions = (
           return (
             <VariableMenuItem
               title={item.value}
-              icon={<BracketsX className="h-3.5 w-3.5 text-text-accent" />}
+              icon={
+                <span
+                  aria-hidden
+                  className="i-custom-vender-line-development-brackets-x h-3.5 w-3.5 text-text-accent"
+                />
+              }
               queryString={queryString}
               isSelected={isSelected}
               onClick={onSelect}
@@ -177,9 +196,9 @@ export const useVariableOptions = (
     })
     if (!queryString) return baseOptions
 
-    const regex = new RegExp(queryString, 'i')
-
-    return baseOptions.filter((option) => regex.test(option.key))
+    return baseOptions.filter((option) =>
+      option.key.toLowerCase().includes(queryString.toLowerCase()),
+    )
   }, [editor, queryString, variableBlock])
 
   const addOption = useMemo(() => {
@@ -190,7 +209,12 @@ export const useVariableOptions = (
         return (
           <VariableMenuItem
             title={t(($) => $['promptEditor.variable.modal.add'], { ns: 'common' })}
-            icon={<BracketsX className="h-3.5 w-3.5 text-text-accent" />}
+            icon={
+              <span
+                aria-hidden
+                className="i-custom-vender-line-development-brackets-x h-3.5 w-3.5 text-text-accent"
+              />
+            }
             queryString={queryString}
             isSelected={isSelected}
             onClick={onSelect}
@@ -218,7 +242,7 @@ export const useExternalToolOptions = (
   externalToolBlockType?: ExternalToolBlockType,
   queryString?: string,
 ) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
   const [editor] = useLexicalComposerContext()
 
   const options = useMemo(() => {
@@ -231,14 +255,8 @@ export const useExternalToolOptions = (
           return (
             <VariableMenuItem
               title={item.name}
-              icon={
-                <AppIcon
-                  className="h-3.5! w-3.5!"
-                  icon={item.icon}
-                  background={item.icon_background}
-                />
-              }
-              extraElement={<div className="text-xs text-text-tertiary">{item.variableName}</div>}
+              icon={<AppIcon size="xs" className="size-3.5" icon={item} />}
+              extraElement={<span className="text-xs text-text-tertiary">{item.variableName}</span>}
               queryString={queryString}
               isSelected={isSelected}
               onClick={onSelect}
@@ -253,9 +271,9 @@ export const useExternalToolOptions = (
     })
     if (!queryString) return baseToolOptions
 
-    const regex = new RegExp(queryString, 'i')
-
-    return baseToolOptions.filter((option) => regex.test(option.key))
+    return baseToolOptions.filter((option) =>
+      option.key.toLowerCase().includes(queryString.toLowerCase()),
+    )
   }, [editor, queryString, externalToolBlockType])
 
   const addOption = useMemo(() => {
@@ -266,8 +284,18 @@ export const useExternalToolOptions = (
         return (
           <VariableMenuItem
             title={t(($) => $['promptEditor.variable.modal.addTool'], { ns: 'common' })}
-            icon={<Tool03 className="h-3.5 w-3.5 text-text-accent" />}
-            extraElement={<ArrowUpRight className="size-3 text-text-tertiary" />}
+            icon={
+              <span
+                aria-hidden
+                className="i-custom-vender-solid-general-tool-03 h-3.5 w-3.5 text-text-accent"
+              />
+            }
+            extraElement={
+              <span
+                aria-hidden
+                className="i-custom-vender-line-arrows-arrow-up-right size-3 text-text-tertiary"
+              />
+            }
             queryString={queryString}
             isSelected={isSelected}
             onClick={onSelect}
@@ -276,10 +304,12 @@ export const useExternalToolOptions = (
         )
       },
       onSelect: () => {
-        externalToolBlockType?.onAddExternalTool?.()
+        externalToolBlockType?.onAddExternalTool?.((name) => {
+          editor.dispatchCommand(INSERT_VARIABLE_VALUE_BLOCK_COMMAND, `{{${name}}}`)
+        })
       },
     })
-  }, [externalToolBlockType, t])
+  }, [editor, externalToolBlockType, t])
 
   return useMemo(() => {
     return externalToolBlockType?.show ? [...options, addOption] : []
@@ -305,7 +335,11 @@ export const useOptions = (
 
   const workflowVariableOptions = useMemo(() => {
     if (!workflowVariableBlockType?.show) return []
-    const res = workflowVariableBlockType.variables || []
+    const res = [
+      ...(workflowVariableBlockType.selectableVariables ??
+        workflowVariableBlockType.variables ??
+        []),
+    ]
     if (errorMessageBlockType?.show && res.findIndex((v) => v.nodeId === 'error_message') === -1) {
       res.unshift({
         nodeId: 'error_message',
@@ -350,6 +384,7 @@ export const useOptions = (
   }, [
     workflowVariableBlockType?.show,
     workflowVariableBlockType?.variables,
+    workflowVariableBlockType?.selectableVariables,
     errorMessageBlockType?.show,
     lastRunBlockType?.show,
     currentBlockType?.show,

@@ -1,11 +1,9 @@
-import type { DataSourceCredential } from '@/types/pipeline'
-import { RiCheckLine } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback } from 'react'
+import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/auth/types.gen'
+import { memo, useCallback } from 'react'
 import { CredentialIcon } from '@/app/components/datasets/common/credential-icon'
 
 type ItemProps = {
-  credential: DataSourceCredential
+  credential: DatasourceCredentialResponse
   isSelected: boolean
   onCredentialChange: (credentialId: string) => void
 }
@@ -18,15 +16,18 @@ const Item = ({ credential, isSelected, onCredentialChange }: ItemProps) => {
   }, [credential.id, onCredentialChange])
 
   return (
-    <div
-      className="flex cursor-pointer items-center gap-x-2 rounded-lg p-2 hover:bg-state-base-hover"
+    <button
+      type="button"
+      className="flex w-full items-center gap-x-2 rounded-lg p-2 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       onClick={handleCredentialChange}
     >
-      <CredentialIcon avatarUrl={avatar_url} name={name} size={20} />
+      <CredentialIcon avatarUrl={avatar_url ?? undefined} name={name} size={20} />
       <span className="grow truncate system-sm-medium text-text-secondary">{name}</span>
-      {isSelected && <RiCheckLine className="size-4 shrink-0 text-text-accent" />}
-    </div>
+      {isSelected && (
+        <span aria-hidden="true" className="i-ri-check-line size-4 shrink-0 text-text-accent" />
+      )}
+    </button>
   )
 }
 
-export default React.memo(Item)
+export default memo(Item)

@@ -1,10 +1,10 @@
-import type { DataSourceCredential } from '@/types/pipeline'
-import * as React from 'react'
+import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/auth/types.gen'
+import { memo } from 'react'
 import Item from './item'
 
 type ListProps = {
   currentCredentialId: string
-  credentials: Array<DataSourceCredential>
+  credentials: Array<DatasourceCredentialResponse>
   onCredentialChange: (credentialId: string) => void
 }
 
@@ -26,4 +26,4 @@ const List = ({ currentCredentialId, credentials, onCredentialChange }: ListProp
   )
 }
 
-export default React.memo(List)
+export default memo(List)

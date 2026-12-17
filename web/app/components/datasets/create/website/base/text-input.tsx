@@ -1,20 +1,19 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
-import { useCallback } from 'react'
+import type { ChangeEvent } from 'react'
+import { memo, useCallback } from 'react'
 
-type Props = Readonly<{
+type Props = {
   value: string | number
   onChange: (value: string | number) => void
   placeholder?: string
   isNumber?: boolean
-}>
+}
 
 const MIN_VALUE = 0
 
-const Input: FC<Props> = ({ value, onChange, placeholder = '', isNumber = false }) => {
+const Input = ({ value, onChange, placeholder = '', isNumber = false }: Props) => {
   const handleChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
+    (e: ChangeEvent<HTMLInputElement>) => {
       const value = e.target.value
       if (isNumber) {
         let numberValue = Number.parseInt(value, 10) // integer only
@@ -46,9 +45,9 @@ const Input: FC<Props> = ({ value, onChange, placeholder = '', isNumber = false 
       {...otherOption}
       value={value}
       onChange={handleChange}
-      className="focus:bg-components-inout-border-active flex h-8 w-full rounded-lg border border-transparent bg-components-input-bg-normal p-2 system-xs-regular text-components-input-text-filled caret-[#295eff] placeholder:text-components-input-text-placeholder hover:border hover:border-components-input-border-hover hover:bg-components-input-bg-hover focus:border focus:border-components-input-border-active focus:shadow-xs focus:shadow-shadow-shadow-3 focus-visible:outline-hidden"
+      className="flex h-8 w-full rounded-lg border border-transparent bg-components-input-bg-normal p-2 system-xs-regular text-components-input-text-filled caret-[#295eff] placeholder:text-components-input-text-placeholder hover:border hover:border-components-input-border-hover hover:bg-components-input-bg-hover focus:border focus:border-components-input-border-active focus:shadow-xs focus:shadow-shadow-shadow-3 focus-visible:outline-hidden"
       placeholder={placeholder}
     />
   )
 }
-export default React.memo(Input)
+export default memo(Input)

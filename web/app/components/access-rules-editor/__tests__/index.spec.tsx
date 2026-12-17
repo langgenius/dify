@@ -1,21 +1,19 @@
-import type { AccessPolicyWithBindings, ResourceUserAccessSetting } from '@/models/access-control'
-import type { Member } from '@/models/common'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import type {
+  AccessMatrixItem,
+  AccountWithRoleResponse,
+  ResourceUserAccessPolicies,
+} from '@dify/contracts/api/console/workspaces/types.gen'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import AccessRulesEditor from '../index'
 
 const mockMembers = vi.hoisted(() => ({
-  accounts: [] as Member[] | null,
-  isLoading: false,
+  accounts: [] as AccountWithRoleResponse[] | null,
 }))
 const mockMembersQuery = vi.hoisted(() => vi.fn())
 
-vi.mock('@tanstack/react-query', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tanstack/react-query')>()),
-  useQuery: mockMembersQuery,
-}))
-
-const createRule = (resourceType: 'app' | 'dataset'): AccessPolicyWithBindings => ({
+const createRule = (resourceType: 'app' | 'dataset'): AccessMatrixItem => ({
   policy: {
     id: `${resourceType}-policy-id`,
     tenant_id: 'tenant-id',
@@ -26,8 +24,8 @@ const createRule = (resourceType: 'app' | 'dataset'): AccessPolicyWithBindings =
     permission_keys: [],
     is_builtin: false,
     category: 'global_custom',
-    created_at: '2026-05-22T00:00:00Z',
-    updated_at: '2026-05-22T00:00:00Z',
+    created_at: 1779408000,
+    updated_at: 1779408000,
   },
   roles: [],
   accounts: [],
@@ -35,7 +33,7 @@ const createRule = (resourceType: 'app' | 'dataset'): AccessPolicyWithBindings =
 
 const createUserAccessSetting = (
   resourceType: 'app' | 'dataset' = 'app',
-): ResourceUserAccessSetting => ({
+): ResourceUserAccessPolicies => ({
   account: {
     account_id: 'account-1',
     account_name: 'Evan',
@@ -67,33 +65,35 @@ const createUserAccessSetting = (
   ],
 })
 
-const createDefaultUserAccessSetting = (): ResourceUserAccessSetting => ({
+const createDefaultUserAccessSetting = (): ResourceUserAccessPolicies => ({
   ...createUserAccessSetting(),
   access_policies: [],
 })
 
-const createMember = (overrides: Partial<Member> = {}): Member =>
-  ({
-    id: 'account-2',
-    name: 'Mia',
-    email: 'mia@example.com',
-    avatar: '',
-    avatar_url: '',
-    status: 'active',
-    role: 'normal',
-    roles: [],
-    ...overrides,
-  }) as Member
+const createMember = (
+  overrides: Partial<AccountWithRoleResponse> = {},
+): AccountWithRoleResponse => ({
+  id: 'account-2',
+  name: 'Mia',
+  email: 'mia@example.com',
+  avatar: '',
+  avatar_url: '',
+  status: 'active',
+  role: 'normal',
+  roles: [],
+  ...overrides,
+})
 
 describe('AccessRulesEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockMembers.accounts = []
-    mockMembers.isLoading = false
-    mockMembersQuery.mockImplementation(() => ({
-      data: { accounts: mockMembers.accounts },
-      isPending: mockMembers.isLoading,
-    }))
+    mockMembersQuery.mockImplementation(({ query: { page, limit, keyword } }) => {
+      const matches = (mockMembers.accounts ?? []).filter((member) =>
+        `${member.name} ${member.email}`.toLowerCase().includes(keyword.toLowerCase()),
+      )
+      return { accounts: matches.slice((page - 1) * limit, page * limit), total: matches.length }
+    })
   })
 
   it('should render loading state before empty or row content', () => {
@@ -109,24 +109,8 @@ describe('AccessRulesEditor', () => {
       />,
     )
 
-    expect(screen.getByRole('status', { name: 'appApi.loading' })).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
     expect(screen.queryByText('permission.accessRule.noUserAccessSettings')).not.toBeInTheDocument()
-  })
-
-  it('should render empty state when there are no user access settings', () => {
-    render(
-      <AccessRulesEditor
-        rules={[]}
-        userAccessSettings={[]}
-        isLoadingRules={false}
-        isLoadingUserAccessSettings={false}
-        automaticIncludeWorkspaceMembers={false}
-        isUpdatingAutomaticIncludeWorkspaceMembers={false}
-        updatingAccountId={null}
-      />,
-    )
-
-    expect(screen.getByText('permission.accessRule.noUserAccessSettings')).toBeInTheDocument()
   })
 
   it('should disable automatic inclusion before its value is available', () => {
@@ -240,7 +224,8 @@ describe('AccessRulesEditor', () => {
     ).not.toBeDisabled()
   })
 
-  it('should mark maintainer rows and prevent editing them', () => {
+  it('should mark maintainer rows and prevent editing them', async () => {
+    const user = userEvent.setup()
     const onUserAccessPoliciesChange = vi.fn()
     const onRemoveAccessPolicyMemberBinding = vi.fn()
 
@@ -266,7 +251,7 @@ describe('AccessRulesEditor', () => {
     const removeButton = screen.getByRole('button', { name: 'common.operation.remove' })
     expect(removeButton).toBeDisabled()
 
-    fireEvent.click(removeButton)
+    await user.click(removeButton)
     expect(onUserAccessPoliciesChange).not.toHaveBeenCalled()
     expect(onRemoveAccessPolicyMemberBinding).not.toHaveBeenCalled()
   })
@@ -283,7 +268,7 @@ describe('AccessRulesEditor', () => {
         }),
         createMember(),
       ]
-      const ownerSetting: ResourceUserAccessSetting = {
+      const ownerSetting: ResourceUserAccessPolicies = {
         ...createUserAccessSetting(resourceType),
         account: {
           account_id: 'workspace-owner',
@@ -302,7 +287,7 @@ describe('AccessRulesEditor', () => {
           },
         ],
       }
-      const memberSetting: ResourceUserAccessSetting = {
+      const memberSetting: ResourceUserAccessPolicies = {
         ...createDefaultUserAccessSetting(),
         account: {
           account_id: 'account-2',
@@ -366,15 +351,95 @@ describe('AccessRulesEditor', () => {
         name: 'permission.accessRule.addMembersTitle',
       })
       expect(within(addDialog).getByText('Workspace Owner')).toBeInTheDocument()
+      const ownerItem = within(addDialog).getByRole('menuitem', { name: /Workspace Owner/ })
+      expect(ownerItem).toHaveAttribute('aria-disabled', 'true')
+      expect(ownerItem).toHaveTextContent('common.operation.added')
+      expect(ownerItem).not.toHaveTextContent('+ common.operation.add')
+      expect(onAddAccessSubject).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    ['app', 'admin', 'Workspace Admin'],
+    ['dataset', '', 'admin'],
+  ] as const)(
+    'should identify and protect a workspace admin in %s access',
+    async (resourceType, roleTag, roleName) => {
+      const user = userEvent.setup()
+      const adminSetting: ResourceUserAccessPolicies = {
+        ...createUserAccessSetting(resourceType),
+        account: {
+          account_id: 'workspace-admin',
+          account_name: 'Workspace Admin',
+          email: 'admin@example.com',
+        },
+        roles: [
+          {
+            id: 'admin-role',
+            type: 'workspace',
+            category: 'global_system_default',
+            name: roleName,
+            is_builtin: true,
+            permission_keys: [],
+            role_tag: roleTag,
+          },
+        ],
+      }
+      const memberSetting: ResourceUserAccessPolicies = {
+        ...createDefaultUserAccessSetting(),
+        account: {
+          account_id: 'account-2',
+          account_name: 'Mia',
+          email: 'mia@example.com',
+        },
+      }
+      const onUserAccessPoliciesChange = vi.fn()
+      const onRemoveAccessPolicyMemberBinding = vi.fn()
+      const onBatchRemoveAccessPolicyMemberBindings = vi.fn().mockResolvedValue(undefined)
+
+      render(
+        <AccessRulesEditor
+          rules={[createRule(resourceType)]}
+          userAccessSettings={[adminSetting, memberSetting]}
+          isLoadingRules={false}
+          isLoadingUserAccessSettings={false}
+          automaticIncludeWorkspaceMembers={false}
+          isUpdatingAutomaticIncludeWorkspaceMembers={false}
+          updatingAccountId={null}
+          onUserAccessPoliciesChange={onUserAccessPoliciesChange}
+          onRemoveAccessPolicyMemberBinding={onRemoveAccessPolicyMemberBinding}
+          onBatchRemoveAccessPolicyMemberBindings={onBatchRemoveAccessPolicyMemberBindings}
+        />,
+      )
+
+      const adminRow = screen.getByRole('row', { name: /Workspace Admin/ })
+      expect(within(adminRow).getByText('permission.accessRule.workspaceAdmin')).toBeInTheDocument()
+      expect(within(adminRow).getByRole('checkbox', { name: 'Workspace Admin' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      )
       expect(
-        within(addDialog).getByRole('button', { name: 'common.operation.added' }),
+        within(adminRow).getByLabelText(/permission\.accessRule\.exceptionPermissionFor/),
       ).toBeDisabled()
       expect(
-        within(addDialog).queryByRole('button', {
-          name: 'permission.accessRule.addMemberAria:{"name":"Workspace Owner"}',
-        }),
-      ).not.toBeInTheDocument()
-      expect(onAddAccessSubject).not.toHaveBeenCalled()
+        within(adminRow).getByRole('button', { name: 'common.operation.remove' }),
+      ).toBeDisabled()
+
+      await user.click(screen.getByRole('checkbox', { name: 'common.operation.selectAll' }))
+      expect(screen.getByRole('checkbox', { name: 'Workspace Admin' })).not.toBeChecked()
+      expect(screen.getByRole('checkbox', { name: 'Mia' })).toBeChecked()
+
+      await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
+      const dialog = screen.getByRole('alertdialog', {
+        name: 'permission.accessRule.batchRemoveTitle',
+      })
+      await user.click(within(dialog).getByRole('button', { name: 'common.operation.sure' }))
+
+      expect(onBatchRemoveAccessPolicyMemberBindings).toHaveBeenCalledWith([
+        { accessPolicyId: 'default', accountIds: ['account-2'] },
+      ])
+      expect(onUserAccessPoliciesChange).not.toHaveBeenCalled()
+      expect(onRemoveAccessPolicyMemberBinding).not.toHaveBeenCalled()
     },
   )
 
@@ -441,23 +506,103 @@ describe('AccessRulesEditor', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'permission.accessRule.addMembersTitle',
     })
-    expect(within(dialog).getByText('Evan')).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'common.operation.added' })).toBeDisabled()
-    expect(
-      within(dialog).queryByRole('button', {
-        name: 'permission.accessRule.addMemberAria:{"name":"Evan"}',
-      }),
-    ).not.toBeInTheDocument()
+    expect(await within(dialog).findByText('Evan')).toBeInTheDocument()
+    const evanItem = within(dialog).getByRole('menuitem', { name: /Evan/ })
+    expect(evanItem).toHaveAttribute('aria-disabled', 'true')
+    expect(evanItem).toHaveTextContent('common.operation.added')
+    expect(evanItem).not.toHaveTextContent('+ common.operation.add')
     expect(within(dialog).getByText('Mia')).toBeInTheDocument()
     expect(within(dialog).queryByRole('tablist')).not.toBeInTheDocument()
 
-    await user.click(
-      within(dialog).getByRole('button', {
-        name: 'permission.accessRule.addMemberAria:{"name":"Mia"}',
-      }),
-    )
+    const miaItem = within(dialog).getByRole('menuitem', { name: /Mia/ })
+    expect(miaItem).toHaveTextContent('+ common.operation.add')
+    await user.click(miaItem)
 
     expect(onAddAccessSubject).toHaveBeenCalledWith('account-2', ['default'])
+  })
+
+  it('should filter add-member candidates by name and email, not by the row action text', async () => {
+    const user = userEvent.setup()
+    mockMembers.accounts = [
+      ...Array.from({ length: 50 }, (_, i) =>
+        createMember({
+          id: `evan-${i}`,
+          name: `Evan ${i}`,
+          email: `evan${i}@example.com`,
+        }),
+      ),
+      createMember(),
+    ]
+
+    render(
+      <AccessRulesEditor
+        rules={[]}
+        userAccessSettings={[]}
+        isLoadingRules={false}
+        isLoadingUserAccessSettings={false}
+        automaticIncludeWorkspaceMembers={false}
+        isUpdatingAutomaticIncludeWorkspaceMembers={false}
+        existingAccountIds={[]}
+        updatingAccountId={null}
+        onAddAccessSubject={vi.fn()}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.add' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'permission.accessRule.addMembersTitle',
+    })
+    const search = within(dialog).getByRole('searchbox', { name: 'common.operation.search' })
+
+    expect(within(dialog).queryByRole('menuitem', { name: /Mia/ })).not.toBeInTheDocument()
+    await user.click(await within(dialog).findByRole('menuitem', { name: /loadMore/ }))
+    expect(await within(dialog).findByRole('menuitem', { name: /Mia/ })).toBeInTheDocument()
+    expect(mockMembersQuery).toHaveBeenCalledWith({ query: { page: 2, limit: 50, keyword: '' } })
+    expect(within(dialog).queryByRole('menuitem', { name: /loadMore/ })).not.toBeInTheDocument()
+    await user.type(search, 'mia@')
+    expect(await within(dialog).findByRole('menuitem', { name: /Mia/ })).toBeInTheDocument()
+    expect(mockMembersQuery).toHaveBeenCalledWith({
+      query: { page: 1, limit: 50, keyword: 'mia@' },
+    })
+    expect(within(dialog).queryByRole('menuitem', { name: /Evan/ })).not.toBeInTheDocument()
+
+    // Every row shows the add action, so a query for its text must not match them all.
+    await user.clear(search)
+    await user.type(search, 'operation.add')
+    expect(within(dialog).queryByRole('menuitem')).not.toBeInTheDocument()
+    expect(
+      await within(dialog).findByText('permission.accessRule.noAvailableMembers'),
+    ).toHaveAttribute('role', 'status')
+  })
+
+  it('should announce a failed member load without offering candidates', async () => {
+    const user = userEvent.setup()
+    mockMembersQuery.mockRejectedValue(new Error('Request failed'))
+
+    render(
+      <AccessRulesEditor
+        rules={[]}
+        userAccessSettings={[]}
+        isLoadingRules={false}
+        isLoadingUserAccessSettings={false}
+        automaticIncludeWorkspaceMembers={false}
+        isUpdatingAutomaticIncludeWorkspaceMembers={false}
+        existingAccountIds={[]}
+        updatingAccountId={null}
+        onAddAccessSubject={vi.fn()}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.add' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'permission.accessRule.addMembersTitle',
+    })
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    expect(within(dialog).queryByRole('menuitem')).not.toBeInTheDocument()
+    expect(
+      within(dialog).queryByText('permission.accessRule.noAvailableMembers'),
+    ).not.toBeInTheDocument()
   })
 
   it('should select individual rows and all selectable rows on the current page', async () => {
@@ -501,7 +646,16 @@ describe('AccessRulesEditor', () => {
 
   it('should batch-remove selected members grouped by access policy', async () => {
     const user = userEvent.setup()
-    const onBatchRemoveAccessPolicyMemberBindings = vi.fn().mockResolvedValue(undefined)
+    let rejectRemoval!: (error: Error) => void
+    const onBatchRemoveAccessPolicyMemberBindings = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectRemoval = reject
+          }),
+      )
+      .mockResolvedValue(undefined)
     const firstSetting = createUserAccessSetting()
     const secondSetting = {
       ...createUserAccessSetting(),
@@ -542,10 +696,32 @@ describe('AccessRulesEditor', () => {
     })
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.sure' }))
 
+    expect(onBatchRemoveAccessPolicyMemberBindings).toHaveBeenCalledOnce()
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.sure' }))
+    expect(onBatchRemoveAccessPolicyMemberBindings).toHaveBeenCalledOnce()
+    await act(async () => {
+      rejectRemoval(new Error('Removal failed'))
+    })
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    expect(screen.getByRole('checkbox', { name: 'Evan', hidden: true })).toBeChecked()
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.sure' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(onBatchRemoveAccessPolicyMemberBindings).toHaveBeenCalledTimes(2)
     expect(onBatchRemoveAccessPolicyMemberBindings).toHaveBeenCalledWith([
       { accessPolicyId: 'app-policy-id', accountIds: ['account-1', 'account-2'] },
       { accessPolicyId: 'default', accountIds: ['account-3'] },
     ])
     expect(screen.queryByText('permission.accessRule.selected')).not.toBeInTheDocument()
   })
+})
+
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.members.get': (input) => mockMembersQuery(input),
+    }),
+  }
 })

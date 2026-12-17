@@ -1,24 +1,18 @@
 from enum import StrEnum
-from typing import override
 
-from core.trigger.constants import (
+from constants.trigger import (
     TRIGGER_PLUGIN_NODE_TYPE,
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
+from enums import knowledge
+from enums.creator import CreatorUserRole as _CreatorUserRole
+from enums.credentials import PermissionEnum as _PermissionEnum
 
-
-class CreatorUserRole(StrEnum):
-    ACCOUNT = "account"
-    END_USER = "end_user"
-
-    @classmethod
-    @override
-    def _missing_(cls, value):
-        if value == "end-user":
-            return cls.END_USER
-        else:
-            return super()._missing_(value)
+ProcessRuleMode = knowledge.ProcessRuleMode
+DocumentCreatedFrom = knowledge.DocumentCreatedFrom
+CreatorUserRole = _CreatorUserRole
+PermissionEnum = _PermissionEnum
 
 
 class WorkflowRunTriggeredFrom(StrEnum):
@@ -93,14 +87,6 @@ class AppStatus(StrEnum):
     NORMAL = "normal"
 
 
-class AppMCPServerStatus(StrEnum):
-    """AppMCPServer Status Enum"""
-
-    NORMAL = "normal"
-    ACTIVE = "active"
-    INACTIVE = "inactive"
-
-
 class ConversationStatus(StrEnum):
     """Conversation Status Enum"""
 
@@ -118,14 +104,6 @@ class DataSourceType(StrEnum):
     ONLINE_DRIVE = "online_drive"
 
 
-class ProcessRuleMode(StrEnum):
-    """Dataset Process Rule Mode"""
-
-    AUTOMATIC = "automatic"
-    CUSTOM = "custom"
-    HIERARCHICAL = "hierarchical"
-
-
 class IndexingStatus(StrEnum):
     """Document Indexing Status"""
 
@@ -137,14 +115,6 @@ class IndexingStatus(StrEnum):
     PAUSED = "paused"
     COMPLETED = "completed"
     ERROR = "error"
-
-
-class DocumentCreatedFrom(StrEnum):
-    """Document Created From"""
-
-    WEB = "web"
-    API = "api"
-    RAG_PIPELINE = "rag-pipeline"
 
 
 class ConversationFromSource(StrEnum):
@@ -216,6 +186,9 @@ class EndUserType(StrEnum):
     TRIGGER = "trigger"
 
 
+DEFAULT_END_USER_SESSION_ID = "DEFAULT-USER"
+
+
 class DocumentDocType(StrEnum):
     """Document doc_type classification"""
 
@@ -237,6 +210,7 @@ class TagType(StrEnum):
 
     KNOWLEDGE = "knowledge"
     APP = "app"
+    AGENT = "agent"
     SNIPPET = "snippet"
     SKILL = "skill"
 
@@ -293,6 +267,7 @@ class TidbAuthBindingStatus(StrEnum):
 
     CREATING = "CREATING"
     ACTIVE = "ACTIVE"
+    FAILED = "FAILED"
 
 
 class MessageFileBelongsTo(StrEnum):
@@ -373,9 +348,8 @@ class ApiTokenType(StrEnum):
     DATASET = "dataset"
 
 
-class PermissionEnum(StrEnum):
-    """Shared permission levels for resources (datasets, credentials, etc.)"""
+class ApiTokenBindingResourceType(StrEnum):
+    """Kind of knowledge base a dataset API key binding row points at."""
 
-    ONLY_ME = "only_me"
-    ALL_TEAM = "all_team_members"
-    PARTIAL_TEAM = "partial_members"
+    DATASET = "dataset"
+    KNOWLEDGE_FS_SPACE = "knowledge_fs_space"

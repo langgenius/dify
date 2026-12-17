@@ -1,21 +1,17 @@
+"""The identity a request's bearer carries, published per request for the handlers behind the auth pipeline."""
+
 from __future__ import annotations
 
 import uuid
-from enum import StrEnum
+from contextvars import ContextVar, Token
+from dataclasses import dataclass
+from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
-from werkzeug.exceptions import InternalServerError
+from pydantic import BaseModel, ConfigDict
 
-from controllers.common.rbac import RBACCheck
-from libs.oauth_bearer import Scope, TokenType
-from models.account import Account, Tenant, TenantAccountRole
-from models.model import App, EndUser
-from services.enterprise.enterprise_service import WebAppAccessMode
-
-
-class CallerKind(StrEnum):
-    ACCOUNT = "account"
-    END_USER = "end_user"
+from constants.oauth_bearer import Scope, SubjectType, TokenType
+from services.authorization_server.contracts import StoredGrant
+from services.openapi_resource.grant_policy import GRANT_BOUND_SCOPES
 
 
 class ExternalIdentity(BaseModel):
@@ -25,43 +21,47 @@ class ExternalIdentity(BaseModel):
     issuer: str | None = None
 
 
-class RequestContext(BaseModel):
-    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+@dataclass(frozen=True, slots=True)
+class AuthContext:
+    """Per-request identity published via :data:`_auth_ctx_var`. Subject and
+    scopes derive from the token type, never from the row, so a corrupt row
+    cannot elevate scope. A token bound to a grant never carries ``Scope.FULL``.
+    """
 
     token_type: TokenType
-    scope: Scope | None = None
-    path_params: dict[str, str]
-    workspace_membership: bool = False
-    allowed_roles: frozenset[TenantAccountRole] | None = None
-    rbac: RBACCheck | None = None
+    subject_email: str | None
+    subject_issuer: str | None
+    account_id: uuid.UUID | None
+    client_id: str | None
+    token_id: uuid.UUID
+    expires_at: datetime | None
+    # None means the token is not bound to a grant: `sk-`, `dpat_` and device tokens.
+    grant: StoredGrant | None = None
+
+    @property
+    def subject_type(self) -> SubjectType:
+        return self.token_type.subject
+
+    @property
+    def scopes(self) -> frozenset[Scope]:
+        if self.grant is not None:
+            return GRANT_BOUND_SCOPES
+        if self.token_type is TokenType.PERSONAL_ACCESS:
+            return frozenset()
+        return self.token_type.subject.scopes
 
 
-class AuthData(BaseModel):
-    model_config = ConfigDict(arbitrary_types_allowed=True)
+_auth_ctx_var: ContextVar[AuthContext] = ContextVar("openapi_auth_ctx")
 
-    required_scope: Scope | None = None
-    token_type: TokenType
-    account_id: uuid.UUID | None = None
-    token_hash: str
-    token_id: uuid.UUID | None = None
-    scopes: frozenset[Scope]
-    tenants: dict[str, bool] = Field(default_factory=dict)
-    external_identity: ExternalIdentity | None = None
-    path_params: dict[str, str] = Field(default_factory=dict)
 
-    allowed_roles: frozenset[TenantAccountRole] | None = None
-    rbac: RBACCheck | None = None
+def set_auth_ctx(ctx: AuthContext) -> Token[AuthContext]:
+    return _auth_ctx_var.set(ctx)
 
-    app: App | None = None
-    tenant: Tenant | None = None
-    app_access_mode: WebAppAccessMode | None = None
 
-    tenant_role: TenantAccountRole | None = None
+def reset_auth_ctx(token: Token[AuthContext]) -> None:
+    _auth_ctx_var.reset(token)
 
-    caller: Account | EndUser | None = None
-    caller_kind: CallerKind | None = None
 
-    def require_app_context(self) -> tuple[App, Account | EndUser, CallerKind]:
-        if self.app is None or self.caller is None or self.caller_kind is None:
-            raise InternalServerError("pipeline_invariant_violated: app context missing")
-        return self.app, self.caller, self.caller_kind
+def get_auth_ctx() -> AuthContext:
+    """The bearer identity of the current request; raises ``LookupError`` outside the auth pipeline."""
+    return _auth_ctx_var.get()

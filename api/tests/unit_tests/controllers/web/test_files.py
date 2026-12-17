@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
 
+from constants import DOCUMENT_EXTENSIONS
 from controllers.common.errors import (
     BlockedFileExtensionError,
     FilenameNotExistsError,
@@ -18,11 +18,11 @@ from controllers.common.errors import (
     UnsupportedFileTypeError,
 )
 from controllers.web.files import FileApi
-from extensions.storage.storage_type import StorageType
+from enums.creator import CreatorUserRole
 from libs.exception import BaseHTTPException
-from models.enums import CreatorUserRole, EndUserType
 from models.model import App, AppMode, EndUser, UploadFile
 from services.errors import file as file_errors
+from tests.helpers.unit.model_factories import make_end_user, make_upload_file
 
 
 def _app_model() -> App:
@@ -39,31 +39,17 @@ def _app_model() -> App:
 
 
 def _end_user() -> EndUser:
-    return EndUser(
-        id="eu-1",
-        tenant_id="tenant-1",
-        app_id="app-1",
-        type=EndUserType.BROWSER,
-        session_id="session-1",
-    )
+    return make_end_user(end_user_id="eu-1", app_id="app-1")
 
 
 def _upload_file() -> UploadFile:
-    upload_file = UploadFile(
-        tenant_id="tenant-1",
-        storage_type=StorageType.LOCAL,
+    return make_upload_file(
+        file_id="file-1",
         key="upload/test.txt",
-        name="test.txt",
         size=100,
-        extension="txt",
-        mime_type="text/plain",
         created_by_role=CreatorUserRole.END_USER,
         created_by="eu-1",
-        created_at=datetime(2024, 1, 1),
-        used=False,
     )
-    upload_file.id = "file-1"
-    return upload_file
 
 
 class TestFileApi:
@@ -121,13 +107,16 @@ class TestFileApi:
         assert result["id"] == "file-1"
         assert result["name"] == "test.txt"
         assert result["tenant_id"] == app_model.tenant_id
-        file_service.upload_file.assert_called_once_with(
-            filename="test.txt",
-            content=b"content",
-            mimetype="text/plain",
-            user=end_user,
-            source=expected_source,
-        )
+        file_service.upload_file.assert_called_once()
+        kwargs = file_service.upload_file.call_args.kwargs
+        assert kwargs["filename"] == "test.txt"
+        assert kwargs["content"] == b"content"
+        assert kwargs["mimetype"] == "text/plain"
+        assert kwargs["actor"].id == end_user.id
+        assert kwargs["actor"].creator_role == CreatorUserRole.END_USER
+        assert kwargs["tenant_id"] == app_model.tenant_id
+        expected_extensions = frozenset(DOCUMENT_EXTENSIONS) if expected_source == "datasets" else None
+        assert kwargs["allowed_extensions"] == expected_extensions
 
     @pytest.mark.parametrize(
         ("service_error", "expected_error", "expected_status", "expected_code", "expected_message"),

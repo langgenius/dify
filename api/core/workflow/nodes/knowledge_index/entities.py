@@ -1,13 +1,13 @@
-from typing import Any, Union
+from typing import Any
 
 from pydantic import BaseModel, field_validator
 
-from core.rag.entities import RerankingModelConfig, WeightedScoreConfig
 from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import NodeType
+from services.knowledge.entities.retrieval_settings import RerankingModelConfig, WeightedScoreConfig
 
 
 class RetrievalSetting(BaseModel):
@@ -70,7 +70,7 @@ class GeneralStructureChunk(BaseModel):
     """
 
     general_chunks: list[str]
-    data_source_info: Union[FileInfo, OnlineDocumentInfo, WebsiteInfo]
+    data_source_info: FileInfo | OnlineDocumentInfo | WebsiteInfo
 
 
 class ParentChildChunk(BaseModel):
@@ -88,7 +88,7 @@ class ParentChildStructureChunk(BaseModel):
     """
 
     parent_child_chunks: list[ParentChildChunk]
-    data_source_info: Union[FileInfo, OnlineDocumentInfo, WebsiteInfo]
+    data_source_info: FileInfo | OnlineDocumentInfo | WebsiteInfo
 
 
 class KnowledgeIndexNodeData(BaseNodeData):

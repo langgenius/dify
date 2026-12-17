@@ -1,5 +1,7 @@
 'use client'
 
+import type { Subject as ApiSubject } from '@dify/contracts/enterprise/types.gen'
+import type { InfiniteData } from '@tanstack/react-query'
 import type { AccessControlSubjects } from '../specific-groups-or-members'
 import type {
   AccessControlGroup,
@@ -16,15 +18,50 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
-import { useDebounce } from 'ahooks'
+import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Loading from '@/app/components/base/loading'
 import { SearchInput } from '@/app/components/base/search-input'
 import { SubjectType } from '@/models/access-control'
-import { useSearchForWhiteListCandidates } from '@/service/access-control'
+import { consoleQuery } from '@/service/console'
+import { toAccessControlAccount } from '../whitelist-subjects'
 import { SelectedGroupsBreadcrumb } from './breadcrumb'
 import { SubjectItem } from './subject-item'
+
+function selectCandidate(subject: ApiSubject): Subject[] {
+  if (!subject.subjectId) return []
+  if (subject.subjectType === SubjectType.GROUP) {
+    const group = subject.groupData
+    if (!group?.id || !group.name) return []
+    return [
+      {
+        subjectId: subject.subjectId,
+        subjectType: SubjectType.GROUP,
+        groupData: { id: group.id, name: group.name, groupSize: group.groupSize ?? 0 },
+      },
+    ]
+  }
+  if (subject.subjectType === SubjectType.ACCOUNT) {
+    const accountData = toAccessControlAccount(subject.accountData)
+    if (!accountData) return []
+    return [{ subjectId: subject.subjectId, subjectType: SubjectType.ACCOUNT, accountData }]
+  }
+  return []
+}
+
+function selectCandidatePages<TPage extends { subjects?: ApiSubject[] }>(
+  data: InfiniteData<TPage, number>,
+) {
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      subjects: (page.subjects ?? []).flatMap(selectCandidate),
+    })),
+  }
+}
 
 type AddMemberOrGroupDialogProps = {
   subjects: AccessControlSubjects
@@ -35,7 +72,7 @@ export default function AddMemberOrGroupDialog({
   subjects: selectedAccessSubjects,
   onChange,
 }: AddMemberOrGroupDialogProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['app', 'common'])
   const [open, setOpen] = useState(false)
   const [keyword, setKeyword] = useState('')
   const [selectedGroupsForBreadcrumb, setSelectedGroupsForBreadcrumb] = useState<
@@ -43,14 +80,27 @@ export default function AddMemberOrGroupDialog({
   >([])
   const scrollRootRef = useRef<HTMLDivElement>(null)
   const anchorRef = useRef<HTMLDivElement>(null)
-  const debouncedKeyword = useDebounce(keyword, { wait: 500 })
+  const debouncedKeyword = useDebouncedValue(keyword, 500)
   const lastAvailableGroup = selectedGroupsForBreadcrumb[selectedGroupsForBreadcrumb.length - 1]
-  const { isLoading, isFetchingNextPage, fetchNextPage, data } = useSearchForWhiteListCandidates(
-    { keyword: debouncedKeyword, groupId: lastAvailableGroup?.id, resultsPerPage: 10 },
-    open,
+  const { isLoading, isFetchingNextPage, fetchNextPage, data } = useInfiniteQuery(
+    consoleQuery.enterprise.webAppAuth.searchForWhilteListCandidates.infiniteOptions({
+      input: (pageNumber: number) => ({
+        query: {
+          keyword: debouncedKeyword || undefined,
+          groupId: lastAvailableGroup?.id,
+          resultsPerPage: 10,
+          pageNumber,
+        },
+      }),
+      initialPageParam: 1,
+      getNextPageParam: (lastPage, _pages, lastPageParam) =>
+        lastPage.hasMore ? (lastPage.currPage ?? lastPageParam) + 1 : undefined,
+      select: selectCandidatePages,
+      enabled: open,
+    }),
   )
   const pages = data?.pages ?? []
-  const candidates = pages.flatMap((page) => page.subjects ?? [])
+  const candidates = pages.flatMap((page) => page.subjects)
   const hasResults = pages.length > 0 && candidates.length > 0
   const shouldShowBreadcrumb = hasResults || selectedGroupsForBreadcrumb.length > 0
   const hasMore = pages[pages.length - 1]?.hasMore ?? false
@@ -121,7 +171,7 @@ export default function AddMemberOrGroupDialog({
         render={
           <Button
             variant="ghost-accent"
-            size="small"
+            size="sm"
             aria-label={t(($) => $['operation.add'], { ns: 'common' })}
             className="min-w-13 shrink-0 gap-x-0.5 px-2 data-popup-open:bg-state-accent-hover"
           >
@@ -131,7 +181,7 @@ export default function AddMemberOrGroupDialog({
         }
       />
       <PopoverContent
-        placement="bottom-end"
+        align="end"
         alignOffset={300}
         className="relative w-100 overflow-hidden bg-components-panel-bg-blur p-0 backdrop-blur-[5px]"
         onClick={(event) => event.stopPropagation()}
@@ -155,12 +205,10 @@ export default function AddMemberOrGroupDialog({
                 />
               </div>
               {shouldShowBreadcrumb && (
-                <div className="flex h-7 items-center px-2 py-0.5">
-                  <SelectedGroupsBreadcrumb
-                    groups={selectedGroupsForBreadcrumb}
-                    onChange={setSelectedGroupsForBreadcrumb}
-                  />
-                </div>
+                <SelectedGroupsBreadcrumb
+                  groups={selectedGroupsForBreadcrumb}
+                  onChange={setSelectedGroupsForBreadcrumb}
+                />
               )}
               {hasResults && (
                 <ul className="p-1">
@@ -188,14 +236,24 @@ export default function AddMemberOrGroupDialog({
                 }
               >
                 {isLoading ? (
-                  <div className="w-full" aria-hidden="true">
-                    <Loading />
-                  </div>
+                  <>
+                    <SpinnerIcon />
+                    <span className="sr-only">{t(($) => $.loading, { ns: 'common' })}</span>
+                  </>
                 ) : (
-                  statusText
+                  <>
+                    {statusText}
+                    {isFetchingNextPage && (
+                      <span className="sr-only">{t(($) => $.loading, { ns: 'common' })}</span>
+                    )}
+                  </>
                 )}
               </div>
-              {isFetchingNextPage && <Loading />}
+              {isFetchingNextPage && (
+                <div className="flex w-full justify-center">
+                  <SpinnerIcon />
+                </div>
+              )}
               <div ref={anchorRef} className="h-0" />
             </ScrollAreaContent>
           </ScrollAreaViewport>

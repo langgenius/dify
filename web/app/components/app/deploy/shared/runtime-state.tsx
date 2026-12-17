@@ -14,11 +14,11 @@ type RuntimeStateIndicatorProps = {
 const RUNTIME_STATE_TEXT_CLASS_NAMES: Record<RuntimeStateValue, string> = {
   [RuntimeState.RUNTIME_STATE_UNSPECIFIED]: 'text-text-tertiary',
   [RuntimeState.RUNTIME_STATE_UNDEPLOYED]: 'text-text-tertiary',
-  [RuntimeState.RUNTIME_STATE_RUNNING]: 'text-util-colors-green-green-600',
-  [RuntimeState.RUNTIME_STATE_STARTING]: 'text-util-colors-blue-light-blue-light-600',
-  [RuntimeState.RUNTIME_STATE_STOPPING]: 'text-util-colors-blue-light-blue-light-600',
-  [RuntimeState.RUNTIME_STATE_ERROR]: 'text-util-colors-red-red-600',
-  [RuntimeState.RUNTIME_STATE_UNKNOWN]: 'text-text-warning',
+  [RuntimeState.RUNTIME_STATE_RUNNING]: 'text-util-colors-green-green-700',
+  [RuntimeState.RUNTIME_STATE_STARTING]: 'text-util-colors-blue-light-blue-light-700',
+  [RuntimeState.RUNTIME_STATE_STOPPING]: 'text-util-colors-blue-light-blue-light-700',
+  [RuntimeState.RUNTIME_STATE_ERROR]: 'text-util-colors-red-red-700',
+  [RuntimeState.RUNTIME_STATE_UNKNOWN]: 'text-util-colors-orange-orange-700',
 }
 
 const RUNTIME_STATE_DOT: Partial<Record<RuntimeStateValue, StatusDotStatus>> = {
@@ -55,7 +55,7 @@ function getRuntimeStateLabel(
 }
 
 export function RuntimeStateIndicator({ runtimeState }: RuntimeStateIndicatorProps) {
-  const { t } = useTranslation('deployments')
+  const { t } = useTranslation(['deployments'])
   const label = getRuntimeStateLabel(runtimeState, t)
   const isInProgress =
     runtimeState === RuntimeState.RUNTIME_STATE_STARTING ||
@@ -74,7 +74,7 @@ export function RuntimeStateIndicator({ runtimeState }: RuntimeStateIndicatorPro
           className="i-ri-loader-2-line size-4 shrink-0 animate-spin motion-reduce:animate-none"
         />
       ) : (
-        <StatusDot size="small" status={RUNTIME_STATE_DOT[runtimeState]} />
+        <StatusDot size="sm" status={RUNTIME_STATE_DOT[runtimeState]} />
       )}
       <span className="truncate" title={label}>
         {label}

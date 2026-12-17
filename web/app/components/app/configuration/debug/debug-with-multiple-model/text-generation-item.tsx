@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ModelAndParameter } from '../types'
 import type { OnSend, TextGenerationConfig } from '@/app/components/base/text-generation/types'
 import { useQuery } from '@tanstack/react-query'
@@ -7,22 +6,25 @@ import { cloneDeep } from 'es-toolkit/object'
 import { memo } from 'react'
 import { toast } from '@/app/components/app/configuration/toast'
 import TextGeneration from '@/app/components/app/text-generate/item'
-import { TransferMethod } from '@/app/components/base/chat/types'
 import { useFeatures } from '@/app/components/base/features/hooks'
 import { useTextGeneration } from '@/app/components/base/text-generation/hooks'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
+import { appCompletionMessagesSender } from '@/service/debug'
 import { AppSourceType } from '@/service/share'
+import { TransferMethod } from '@/types/app'
 import { promptVariablesToUserInputsForm } from '@/utils/model-config'
+import { useDebugEventSubscription } from '../hooks'
 import { APP_CHAT_WITH_MULTIPLE_MODEL } from '../types'
+import { useDebugWithMultipleModelContext } from './context'
 
 type TextGenerationItemProps = {
   modelAndParameter: ModelAndParameter
 }
-const TextGenerationItem: FC<TextGenerationItemProps> = ({ modelAndParameter }) => {
+const TextGenerationItem = ({ modelAndParameter }: TextGenerationItemProps) => {
+  const { onOpenLog } = useDebugWithMultipleModelContext()
   const {
     isAdvancedMode,
     modelConfig,
@@ -82,7 +84,6 @@ const TextGenerationItem: FC<TextGenerationItemProps> = ({ modelAndParameter }) 
         datasets: [...postDatasets],
       } as any,
     },
-    system_parameters: modelConfig.system_parameters,
   }
   const { completion, handleSend, isResponding, messageId } = useTextGeneration()
 
@@ -121,14 +122,16 @@ const TextGenerationItem: FC<TextGenerationItemProps> = ({ modelAndParameter }) 
       })
     }
 
-    handleSend(`apps/${appId}/completion-messages`, data, {
+    handleSend(appCompletionMessagesSender(appId), data, {
       onNotifyError: (message) => toast.error(message),
     })
   }
 
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription((v: any) => {
-    if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL) doSend(v.payload.message, v.payload.files)
+  useDebugEventSubscription((v) => {
+    if (typeof v !== 'string' && v.type === APP_CHAT_WITH_MULTIPLE_MODEL) {
+      const { message, files } = v.payload as { message: string; files?: Parameters<OnSend>[1] }
+      doSend(message, files)
+    }
   })
 
   return (
@@ -142,6 +145,7 @@ const TextGenerationItem: FC<TextGenerationItemProps> = ({ modelAndParameter }) 
       messageId={messageId}
       isError={false}
       onRetry={noop}
+      onOpenLog={onOpenLog}
       inSidePanel
     />
   )

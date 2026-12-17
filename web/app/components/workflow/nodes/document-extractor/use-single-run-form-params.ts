@@ -17,7 +17,7 @@ type Params = {
   toVarInputs: (variables: Variable[]) => InputVar[]
 }
 const useSingleRunFormParams = ({ payload, runInputData, setRunInputData }: Params) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   const files = runInputData.files
   const setFiles = useCallback(
     (newFiles: []) => {
@@ -34,7 +34,7 @@ const useSingleRunFormParams = ({ payload, runInputData, setRunInputData }: Para
       {
         inputs: [
           {
-            label: t(($) => $[`${i18nPrefix}.inputVar`], { ns: 'workflow' })!,
+            label: t(($) => $[`${i18nPrefix}.inputVar`], { ns: 'workflow' }),
             variable: 'files',
             type: InputVarType.multiFiles,
             required: true,

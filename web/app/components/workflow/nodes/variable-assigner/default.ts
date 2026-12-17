@@ -3,7 +3,7 @@ import type { NodeDefault } from '../../types'
 import type { VariableAssignerNodeType } from './types'
 import { BlockClassification } from '@/app/components/workflow/block-selector/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 import { VarType } from '../../types'
 
 const metaData = genNodeMetaData({
@@ -24,7 +24,7 @@ const nodeDefault: NodeDefault<VariableAssignerNodeType> = {
     output_type: VarType.any,
     variables: [],
   },
-  checkValid(payload: VariableAssignerNodeType, t: TFunction<'workflow'>) {
+  checkValid(payload: VariableAssignerNodeType, t: TFunction<['workflow']>) {
     let errorMessages = ''
     const { variables, advanced_settings } = payload
     const { group_enabled = false, groups = [] } = advanced_settings || {}
