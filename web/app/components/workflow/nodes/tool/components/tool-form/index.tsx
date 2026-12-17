@@ -1,0 +1,58 @@
+'use client'
+import type { Tool } from '@/app/components/tools/types'
+import type { FormInputSchema } from '@/app/components/workflow/nodes/_base/components/form-input-item.helpers'
+import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
+import type { ToolWithProvider } from '@/app/components/workflow/types'
+import { ToolFormItem } from './item'
+
+type Props = {
+  staticSchema?: boolean
+  readOnly: boolean
+  nodeId: string
+  schema: FormInputSchema[]
+  value: ResourceVarInputs
+  onChange: (value: ResourceVarInputs) => void
+  onOpen?: (index: number) => void
+  currentTool?: Tool
+  currentProvider?: ToolWithProvider
+  showManageInputField?: boolean
+  onManageInputField?: () => void
+  extraParams?: Record<string, any>
+}
+
+const ToolForm = ({
+  readOnly,
+  staticSchema = false,
+  nodeId,
+  schema,
+  value,
+  onChange,
+  currentTool,
+  currentProvider,
+  showManageInputField,
+  onManageInputField,
+  extraParams,
+}: Props) => {
+  return (
+    <div className="space-y-1">
+      {schema.map((schema, index) => (
+        <ToolFormItem
+          key={index}
+          readOnly={readOnly}
+          staticSchema={staticSchema}
+          nodeId={nodeId}
+          schema={schema}
+          value={value}
+          onChange={onChange}
+          currentTool={currentTool}
+          currentProvider={currentProvider}
+          showManageInputField={showManageInputField}
+          onManageInputField={onManageInputField}
+          extraParams={extraParams}
+          providerType={staticSchema ? undefined : 'tool'}
+        />
+      ))}
+    </div>
+  )
+}
+export default ToolForm

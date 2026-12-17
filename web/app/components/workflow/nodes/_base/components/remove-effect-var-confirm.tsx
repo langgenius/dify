@@ -1,0 +1,46 @@
+'use client'
+import {
+  AlertDialog,
+  AlertDialogCancelButton,
+  AlertDialogConfirmButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@langgenius/dify-ui/alert-dialog'
+import { memo } from 'react'
+import { useTranslation } from 'react-i18next'
+
+type Props = {
+  isShow: boolean
+  onConfirm: () => void
+  onCancel: () => void
+}
+const i18nPrefix = 'common.effectVarConfirm'
+
+const RemoveVarConfirm = ({ isShow, onConfirm, onCancel }: Props) => {
+  const { t } = useTranslation(['common', 'workflow'])
+  const title = t(($) => $[`${i18nPrefix}.title`], { ns: 'workflow' })
+  const content = t(($) => $[`${i18nPrefix}.content`], { ns: 'workflow' })
+
+  return (
+    <AlertDialog open={isShow} onOpenChange={(open) => !open && onCancel()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{content}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancelButton>
+            {t(($) => $['operation.cancel'], { ns: 'common' })}
+          </AlertDialogCancelButton>
+          <AlertDialogConfirmButton onClick={onConfirm}>
+            {t(($) => $['operation.confirm'], { ns: 'common' })}
+          </AlertDialogConfirmButton>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+export default memo(RemoveVarConfirm)

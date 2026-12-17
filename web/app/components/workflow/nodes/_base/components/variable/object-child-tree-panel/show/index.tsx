@@ -1,0 +1,31 @@
+'use client'
+import { memo } from 'react'
+import Field from './field'
+
+type Props = {
+  payload: { schema: unknown }
+  rootClassName?: string
+}
+
+const ShowPanel = ({ payload, rootClassName }: Props) => {
+  const schema = payload.schema
+  if (!schema || typeof schema !== 'object' || !('properties' in schema)) return null
+  const properties = schema.properties
+  if (!properties || typeof properties !== 'object' || Array.isArray(properties)) return null
+  const required = 'required' in schema && Array.isArray(schema.required) ? schema.required : []
+
+  return (
+    <div className="relative -inset-s-1.75">
+      {Object.entries(properties).map(([name, field]: [string, unknown]) => (
+        <Field
+          key={name}
+          name={name}
+          payload={field}
+          required={required.includes(name)}
+          rootClassName={rootClassName}
+        />
+      ))}
+    </div>
+  )
+}
+export default memo(ShowPanel)

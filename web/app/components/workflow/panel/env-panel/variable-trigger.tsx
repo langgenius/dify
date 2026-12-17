@@ -1,0 +1,59 @@
+'use client'
+import type { SetStateAction } from 'react'
+import type { EnvironmentVariable } from '@/app/components/workflow/types'
+import { Button } from '@langgenius/dify-ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
+import VariableModal from './variable-modal'
+
+type Props = {
+  open: boolean
+  setOpen: (value: SetStateAction<boolean>) => void
+  env?: EnvironmentVariable
+  onClose: () => void
+  onSave: (env: EnvironmentVariable) => void
+}
+
+const VariableTrigger = ({ open, setOpen, env, onClose, onSave }: Props) => {
+  const { t } = useTranslation(['workflow'])
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      setOpen(nextOpen)
+      if (!nextOpen) onClose()
+    },
+    [onClose, setOpen],
+  )
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger
+        render={
+          <Button variant="primary">
+            <span aria-hidden="true" className="i-ri-add-line size-4" />
+            <span className="system-sm-medium">
+              {t(($) => $['env.envPanelButton'], { ns: 'workflow' })}
+            </span>
+          </Button>
+        }
+      />
+      <PopoverContent
+        side="left"
+        align="start"
+        alignOffset={-104}
+        className="border-none bg-transparent shadow-none"
+      >
+        <VariableModal
+          env={env}
+          onSave={onSave}
+          onClose={() => {
+            onClose()
+            setOpen(false)
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+export default VariableTrigger

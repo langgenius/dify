@@ -1,0 +1,26 @@
+import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
+
+type EncryptedBottomProps = {
+  front?: string
+  back?: string
+}
+
+export const EncryptedBottom = ({ front, back }: EncryptedBottomProps) => {
+  const { t } = useTranslation(['common'])
+
+  return (
+    <p className="flex items-center justify-center rounded-b-2xl border-t-[0.5px] border-divider-subtle bg-background-soft px-2 py-3 system-xs-regular text-text-tertiary">
+      <span aria-hidden className="mx-1 i-ri-lock-2-fill size-3 text-text-quaternary" />
+      {front ?? t(($) => $['provider.encrypted.front'], { ns: 'common' })}
+      <TextLink
+        className="mx-1"
+        target="_blank"
+        href="https://pycryptodome.readthedocs.io/en/latest/src/cipher/oaep.html"
+      >
+        PKCS1_OAEP
+      </TextLink>
+      {back ?? t(($) => $['provider.encrypted.back'], { ns: 'common' })}
+    </p>
+  )
+}

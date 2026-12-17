@@ -1,0 +1,232 @@
+import type { ReactNode } from 'react'
+import type { Theme } from '../embedded-chatbot/theme/theme'
+import type { ChatItem } from '../types'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import Textarea from 'react-textarea-autosize'
+import { CopyFeedback } from '@/app/components/base/copy-feedback'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
+import { Markdown } from '@/app/components/base/markdown'
+import { cssTransform } from '../embedded-chatbot/theme/utils'
+import ContentSwitch from './content-switch'
+import { useChatContextSelector } from './context'
+import { areMessagePropsEqual } from './utils'
+
+type QuestionProps = {
+  item: ChatItem
+  questionIcon?: ReactNode
+  theme: Theme | null | undefined
+  enableEdit?: boolean
+  switchSibling?: (siblingMessageId: string) => void
+  hideAvatar?: boolean
+}
+
+const Question = ({
+  item,
+  questionIcon,
+  theme,
+  enableEdit = true,
+  switchSibling,
+  hideAvatar,
+}: QuestionProps) => {
+  const { t } = useTranslation(['common'])
+
+  const { content, message_files } = item
+
+  const onRegenerate = useChatContextSelector((value) => value.onRegenerate)
+  const editLabel = t(($) => $['operation.edit'], { ns: 'common' })
+
+  const [isEditing, setIsEditing] = useState(false)
+  const [editedContent, setEditedContent] = useState(content)
+  const [contentWidth, setContentWidth] = useState(0)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const editInputRef = useRef<HTMLTextAreaElement>(null)
+  const isComposingRef = useRef(false)
+  const compositionEndTimeout = useTimeout()
+
+  useEffect(() => {
+    if (isEditing) editInputRef.current?.focus()
+  }, [isEditing])
+
+  const handleEdit = useCallback(() => {
+    setIsEditing(true)
+    setEditedContent(content)
+  }, [content])
+
+  const handleResend = useCallback(() => {
+    compositionEndTimeout.clear()
+    isComposingRef.current = false
+    setIsEditing(false)
+    onRegenerate?.(item, { message: editedContent, files: message_files })
+  }, [compositionEndTimeout, editedContent, message_files, item, onRegenerate])
+
+  const handleCancelEditing = useCallback(() => {
+    compositionEndTimeout.clear()
+    isComposingRef.current = false
+    setIsEditing(false)
+    setEditedContent(content)
+  }, [compositionEndTimeout, content])
+
+  const handleEditInputKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if (e.key !== 'Enter' || e.shiftKey) return
+
+      if (e.nativeEvent.isComposing) return
+
+      if (isComposingRef.current) {
+        e.preventDefault()
+        return
+      }
+
+      e.preventDefault()
+      handleResend()
+    },
+    [handleResend],
+  )
+
+  const handleCompositionStart = useCallback(() => {
+    compositionEndTimeout.clear()
+    isComposingRef.current = true
+  }, [compositionEndTimeout])
+
+  const handleCompositionEnd = useCallback(() => {
+    compositionEndTimeout.start(50, () => {
+      isComposingRef.current = false
+    })
+  }, [compositionEndTimeout])
+
+  const handleSwitchSibling = useCallback(
+    (direction: 'prev' | 'next') => {
+      if (direction === 'prev') {
+        if (item.prevSibling) switchSibling?.(item.prevSibling)
+      } else {
+        if (item.nextSibling) switchSibling?.(item.nextSibling)
+      }
+    },
+    [switchSibling, item.prevSibling, item.nextSibling],
+  )
+
+  const getContentWidth = () => {
+    /* v8 ignore next 2 -- @preserve */
+    if (contentRef.current) setContentWidth(contentRef.current?.clientWidth)
+  }
+
+  useEffect(() => {
+    /* v8 ignore next 2 -- @preserve */
+    if (!contentRef.current) return
+    const resizeObserver = new ResizeObserver(() => {
+      getContentWidth()
+    })
+    resizeObserver.observe(contentRef.current)
+    return () => {
+      resizeObserver.disconnect()
+    }
+  }, [])
+
+  return (
+    <div className="mb-2 flex justify-end last:mb-0">
+      <div
+        className={cn(
+          'group relative me-4 flex max-w-full items-start overflow-x-hidden ps-14',
+          isEditing && 'flex-1',
+        )}
+      >
+        <div className={cn('me-2 gap-1', isEditing ? 'hidden' : 'flex')}>
+          <div
+            data-testid="action-container"
+            className="absolute hidden gap-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-md backdrop-blur-xs group-hover:flex"
+            style={{ right: contentWidth + 8 }}
+          >
+            <CopyFeedback content={content} />
+            {enableEdit && (
+              <IconButton aria-label={editLabel} onClick={handleEdit}>
+                <div className="i-ri-edit-line size-4" aria-hidden="true" />
+              </IconButton>
+            )}
+          </div>
+        </div>
+        <div
+          ref={contentRef}
+          data-testid="question-content"
+          className={cn(
+            'w-full px-4 py-3 text-sm',
+            !isEditing &&
+              'rounded-2xl bg-background-gradient-bg-fill-chat-bubble-bg-3 text-text-primary',
+            isEditing &&
+              'rounded-3xl border-[3px] border-components-option-card-option-selected-border bg-components-panel-bg-blur shadow-lg',
+          )}
+          style={
+            !isEditing && theme?.chatBubbleColorStyle
+              ? cssTransform(theme.chatBubbleColorStyle)
+              : {}
+          }
+        >
+          {!!message_files?.length && (
+            <FileList
+              className={cn(isEditing ? 'mb-3' : 'mb-2')}
+              files={message_files}
+              showDeleteAction={false}
+              showDownloadAction={true}
+            />
+          )}
+          {!isEditing ? (
+            <Markdown content={content} />
+          ) : (
+            <div className="flex flex-col gap-4">
+              <div className="max-h-39.5 overflow-x-hidden overflow-y-auto pe-1">
+                <Textarea
+                  ref={editInputRef}
+                  className={cn(
+                    'w-full resize-none bg-transparent p-0 body-lg-regular leading-7 text-text-primary outline-hidden',
+                  )}
+                  minRows={1}
+                  value={editedContent}
+                  onChange={(e) => setEditedContent(e.target.value)}
+                  onKeyDown={handleEditInputKeyDown}
+                  onCompositionStart={handleCompositionStart}
+                  onCompositionEnd={handleCompositionEnd}
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <Button className="min-w-24" onClick={handleCancelEditing}>
+                  {t(($) => $['operation.cancel'], { ns: 'common' })}
+                </Button>
+                <Button className="min-w-24" variant="primary" onClick={handleResend}>
+                  {t(($) => $['operation.save'], { ns: 'common' })}
+                </Button>
+              </div>
+            </div>
+          )}
+          {!isEditing && (
+            <ContentSwitch
+              count={item.siblingCount}
+              currentIndex={item.siblingIndex}
+              prevDisabled={!item.prevSibling}
+              nextDisabled={!item.nextSibling}
+              switchSibling={handleSwitchSibling}
+            />
+          )}
+        </div>
+        <div className="mt-1 h-4.5" />
+      </div>
+      {!hideAvatar && (
+        <div className="size-10 shrink-0">
+          {questionIcon || (
+            <div className="h-full w-full rounded-full border-[0.5px] border-black/5">
+              <span
+                aria-hidden
+                className="question-default-user-icon i-custom-public-avatar-user size-full"
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default memo(Question, areMessagePropsEqual)

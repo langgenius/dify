@@ -1,0 +1,47 @@
+'use client'
+import type { CrawlResultItem } from '@/models/datasets'
+import { useTranslation } from 'react-i18next'
+import { formatNumberAbbreviated } from '@/utils/format'
+
+type WebsitePreviewProps = {
+  currentWebsite: CrawlResultItem
+  hidePreview: () => void
+}
+
+const WebsitePreview = ({ currentWebsite, hidePreview }: WebsitePreviewProps) => {
+  const { t } = useTranslation(['datasetPipeline'])
+
+  return (
+    <div className="flex size-full flex-col rounded-t-xl border-s border-t border-components-panel-border bg-background-default-lighter shadow-md shadow-shadow-shadow-5">
+      <div className="flex gap-x-2 border-b border-divider-subtle ps-6 pe-4 pt-4 pb-3">
+        <div className="flex grow flex-col gap-y-1">
+          <div className="system-2xs-semibold-uppercase">
+            {t(($) => $['addDocuments.stepOne.preview'], { ns: 'datasetPipeline' })}
+          </div>
+          <div className="title-md-semi-bold">{currentWebsite.title}</div>
+          <div className="flex gap-x-1 system-xs-medium text-text-tertiary">
+            <span aria-hidden="true" className="i-ri-global-line size-3.5" />
+            <span className="uppercase" title={currentWebsite.source_url}>
+              {currentWebsite.source_url}
+            </span>
+            <span>·</span>
+            <span>·</span>
+            <span>{`${formatNumberAbbreviated(currentWebsite.markdown.length)} ${t(($) => $['addDocuments.characters'], { ns: 'datasetPipeline' })}`}</span>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="flex size-8 shrink-0 items-center justify-center"
+          onClick={hidePreview}
+        >
+          <span aria-hidden="true" className="i-ri-close-line size-4.5" />
+        </button>
+      </div>
+      <div className="grow overflow-hidden px-6 py-5 body-md-regular text-text-secondary">
+        {currentWebsite.markdown}
+      </div>
+    </div>
+  )
+}
+
+export default WebsitePreview

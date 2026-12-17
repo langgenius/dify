@@ -1,0 +1,9 @@
+{
+  "extends": "@dify/tsconfig/node.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext"
+  },
+  "include": ["*.ts", "*.js", "*.mjs"]
+}

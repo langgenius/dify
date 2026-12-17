@@ -1,0 +1,28 @@
+import type { LLMNodeType } from './types'
+import type { NodeProps } from '@/app/components/workflow/types'
+import { memo } from 'react'
+import { useTextGenerationCurrentProviderAndModelAndModelList } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
+
+const Node = ({ data }: NodeProps<LLMNodeType>) => {
+  const { provider, name: modelId } = data.model || {}
+  const { textGenerationModelList } = useTextGenerationCurrentProviderAndModelAndModelList()
+  const hasSetModel = provider && modelId
+
+  if (!hasSetModel) return null
+
+  return (
+    <div className="mb-1 px-3 py-1">
+      {hasSetModel && (
+        <ModelSelector
+          value={{ provider, model: modelId }}
+          models={textGenerationModelList}
+          size="small"
+          disabled
+        />
+      )}
+    </div>
+  )
+}
+
+export default memo(Node)

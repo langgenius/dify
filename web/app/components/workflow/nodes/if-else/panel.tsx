@@ -1,0 +1,82 @@
+import type { IfElseNodeType } from './types'
+import type { NodePanelProps } from '@/app/components/workflow/types'
+import { Button } from '@langgenius/dify-ui/button'
+import { memo } from 'react'
+import { useTranslation } from 'react-i18next'
+import Field from '@/app/components/workflow/nodes/_base/components/field'
+import ConditionWrap from './components/condition-wrap'
+import useConfig from './use-config'
+
+const i18nPrefix = 'nodes.ifElse'
+
+const Panel = ({ id, data }: NodePanelProps<IfElseNodeType>) => {
+  const { t } = useTranslation(['workflowLogic'])
+  const {
+    readOnly,
+    inputs,
+    filterVar,
+    handleAddCase,
+    handleRemoveCase,
+    handleSortCase,
+    handleAddCondition,
+    handleUpdateCondition,
+    handleRemoveCondition,
+    handleToggleConditionLogicalOperator,
+    handleAddSubVariableCondition,
+    handleRemoveSubVariableCondition,
+    handleUpdateSubVariableCondition,
+    handleToggleSubVariableConditionLogicalOperator,
+    nodesOutputVars,
+    availableNodes,
+    varsIsVarFileAttribute,
+  } = useConfig(id, data)
+  const cases = inputs.cases || []
+
+  return (
+    <div className="p-1">
+      <ConditionWrap
+        nodeId={id}
+        cases={cases}
+        readOnly={readOnly}
+        handleSortCase={handleSortCase}
+        handleRemoveCase={handleRemoveCase}
+        handleAddCondition={handleAddCondition}
+        handleRemoveCondition={handleRemoveCondition}
+        handleUpdateCondition={handleUpdateCondition}
+        handleToggleConditionLogicalOperator={handleToggleConditionLogicalOperator}
+        handleAddSubVariableCondition={handleAddSubVariableCondition}
+        handleRemoveSubVariableCondition={handleRemoveSubVariableCondition}
+        handleUpdateSubVariableCondition={handleUpdateSubVariableCondition}
+        handleToggleSubVariableConditionLogicalOperator={
+          handleToggleSubVariableConditionLogicalOperator
+        }
+        nodesOutputVars={nodesOutputVars}
+        availableNodes={availableNodes}
+        varsIsVarFileAttribute={varsIsVarFileAttribute}
+        filterVar={filterVar}
+      />
+      <div className="px-4 py-2">
+        <Button
+          className="w-full"
+          variant="tertiary"
+          onClick={() => handleAddCase()}
+          disabled={readOnly}
+        >
+          <span aria-hidden="true" className="i-ri-add-line size-4" />
+          ELIF
+        </Button>
+      </div>
+      <div className="mx-3 my-2 h-px bg-divider-subtle"></div>
+      <Field
+        title={t(($) => $[`${i18nPrefix}.else`], { ns: 'workflowLogic' })}
+        className="px-4 py-2"
+      >
+        <div className="text-xs leading-4.5 font-normal text-text-tertiary">
+          {t(($) => $[`${i18nPrefix}.elseDescription`], { ns: 'workflowLogic' })}
+        </div>
+      </Field>
+    </div>
+  )
+}
+
+export default memo(Panel)

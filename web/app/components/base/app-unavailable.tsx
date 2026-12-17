@@ -1,0 +1,40 @@
+'use client'
+import { cn } from '@langgenius/dify-ui/cn'
+import { memo } from 'react'
+import { useTranslation } from 'react-i18next'
+
+type IAppUnavailableProps = {
+  code?: number | string
+  isUnknownReason?: boolean
+  unknownReason?: string
+  className?: string
+}
+
+const AppUnavailable = ({
+  code = 404,
+  isUnknownReason,
+  unknownReason,
+  className,
+}: IAppUnavailableProps) => {
+  const { t } = useTranslation(['share'])
+
+  return (
+    <div className={cn('flex h-screen w-screen items-center justify-center', className)}>
+      <h1
+        className="me-5 h-12.5 shrink-0 pe-5 text-[24px] leading-12.5 font-medium"
+        style={{
+          borderRight: '1px solid rgba(0,0,0,.3)',
+        }}
+      >
+        {code}
+      </h1>
+      <div className="text-sm">
+        {unknownReason ||
+          (isUnknownReason
+            ? t(($) => $['common.appUnknownError'], { ns: 'share' })
+            : t(($) => $['common.appUnavailable'], { ns: 'share' }))}
+      </div>
+    </div>
+  )
+}
+export default memo(AppUnavailable)

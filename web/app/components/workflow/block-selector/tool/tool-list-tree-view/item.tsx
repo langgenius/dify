@@ -1,0 +1,54 @@
+'use client'
+import type { BlockEnum, ToolWithProvider } from '../../../types'
+import type { ToolDefaultValue, ToolValue } from '../../types'
+import type { ToolActionPreviewCardHandle } from '../action-item'
+import { memo } from 'react'
+import { ViewType } from '../../types'
+import Tool from '../tool'
+
+type Props = {
+  groupName: string
+  toolList: ToolWithProvider[]
+  previewCardHandle: ToolActionPreviewCardHandle
+  hasSearchText: boolean
+  onSelect: (type: BlockEnum, tool: ToolDefaultValue) => void
+  canNotSelectMultiple?: boolean
+  onSelectMultiple?: (type: BlockEnum, tools: ToolDefaultValue[]) => void
+  selectedTools?: ToolValue[]
+}
+
+const Item = ({
+  groupName,
+  toolList,
+  previewCardHandle,
+  hasSearchText,
+  onSelect,
+  canNotSelectMultiple,
+  onSelectMultiple,
+  selectedTools,
+}: Props) => {
+  return (
+    <div>
+      <div className="flex h-5.5 items-center px-3 text-xs font-medium text-text-tertiary">
+        {groupName}
+      </div>
+      <div>
+        {toolList.map((tool: ToolWithProvider) => (
+          <Tool
+            key={tool.id}
+            payload={tool}
+            previewCardHandle={previewCardHandle}
+            viewType={ViewType.tree}
+            hasSearchText={hasSearchText}
+            onSelect={onSelect}
+            canNotSelectMultiple={canNotSelectMultiple}
+            onSelectMultiple={onSelectMultiple}
+            selectedTools={selectedTools}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export default memo(Item)

@@ -1,0 +1,270 @@
+'use client'
+import type { SetStateAction } from 'react'
+import type { ModelConfig, PromptItem, ValueSelector, Var, Variable } from '../../../types'
+import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { produce } from 'immer'
+import { memo, useCallback, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ReactSortable } from 'react-sortablejs'
+import { v4 as uuid4 } from 'uuid'
+import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
+import AddButton from '@/app/components/workflow/nodes/_base/components/add-button'
+import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
+import { useWorkflowStore } from '../../../store/workflow'
+import { EditionType, PromptRole } from '../../../types'
+import useAvailableVarList from '../../_base/hooks/use-available-var-list'
+import ConfigPromptItem from './config-prompt-item'
+
+const i18nPrefix = 'nodes.llm'
+const getPromptLabel = (item: PromptItem) => item.role || ''
+
+type Props = {
+  readOnly: boolean
+  nodeId: string
+  filterVar: (payload: Var, selector: ValueSelector) => boolean
+  isChatModel: boolean
+  isChatApp: boolean
+  payload: PromptItem | PromptItem[]
+  onChange: (change: SetStateAction<PromptItem | PromptItem[]>) => void
+  isShowContext: boolean
+  hasSetBlockStatus: {
+    context: boolean
+    history: boolean
+    query: boolean
+  }
+  varList?: Variable[]
+  handleAddVariable: (payload: Variable) => void
+  modelConfig: ModelConfig
+}
+
+const ConfigPrompt = ({
+  readOnly,
+  nodeId,
+  filterVar,
+  isChatModel,
+  isChatApp,
+  payload,
+  onChange,
+  isShowContext,
+  hasSetBlockStatus,
+  varList = [],
+  handleAddVariable,
+  modelConfig,
+}: Props) => {
+  const { t } = useTranslation(['workflow', 'workflowModels'])
+  const workflowStore = useWorkflowStore()
+  const { setControlPromptEditorRerenderKey } = workflowStore.getState()
+  const rerenderTimeout = useTimeout()
+  const prompts = useMemo(
+    () =>
+      isChatModel && Array.isArray(payload)
+        ? payload.map((item) => ({ ...item, id: item.id || uuid4() }))
+        : [],
+    [isChatModel, payload],
+  )
+  const keyboardSort = useKeyboardSortable({
+    items: prompts,
+    onChange,
+    disabled: readOnly,
+    minIndex: prompts[0]?.role === PromptRole.system ? 1 : 0,
+    getItemLabel: getPromptLabel,
+  })
+  const payloadWithIds = useMemo(
+    () => keyboardSort.items.map((item) => ({ id: item.id, p: item })),
+    [keyboardSort.items],
+  )
+  const { availableVars, availableNodesWithParent } = useAvailableVarList(nodeId, {
+    onlyLeafNodeVar: false,
+    filterVar,
+  })
+
+  const updateMessage = useCallback(
+    (id: string, change: Partial<PromptItem>, itemWithoutId?: PromptItem) => {
+      onChange((current) => {
+        if (!Array.isArray(current)) return current
+        const index = itemWithoutId
+          ? current.indexOf(itemWithoutId)
+          : current.findIndex((item) => item.id === id)
+        if (index === -1) return current
+        return produce(current, (draft) => {
+          Object.assign(draft[index]!, { id, ...change })
+        })
+      })
+    },
+    [onChange],
+  )
+
+  const handleAddPrompt = useCallback(() => {
+    const newPrompt = produce(prompts, (draft) => {
+      if (draft.length === 0) {
+        draft.push({ role: PromptRole.system, text: '', id: uuid4() })
+
+        return
+      }
+      const isLastItemUser = draft[draft.length - 1]!.role === PromptRole.user
+      draft.push({
+        role: isLastItemUser ? PromptRole.assistant : PromptRole.user,
+        text: '',
+        id: uuid4(),
+      })
+    })
+    onChange(newPrompt)
+  }, [onChange, prompts])
+
+  const handleRemove = useCallback(
+    (id: string) => onChange(prompts.filter((item) => item.id !== id)),
+    [onChange, prompts],
+  )
+
+  const handleSort = useCallback(
+    (list: typeof payloadWithIds) => {
+      if (
+        keyboardSort.isSorting ||
+        (list.length === payloadWithIds.length &&
+          list.every((item, index) => item.id === payloadWithIds[index]?.id))
+      )
+        return
+      if (prompts[0]?.role === PromptRole.system && list[0]!.p?.role !== PromptRole.system) return
+      onChange(list.map((item) => item.p))
+    },
+    [keyboardSort.isSorting, onChange, payloadWithIds, prompts],
+  )
+
+  const handleCompletionPromptChange = useCallback(
+    (prompt: string) => {
+      const newPrompt = produce(payload as PromptItem, (draft) => {
+        draft[draft.edition_type === EditionType.jinja2 ? 'jinja2_text' : 'text'] = prompt
+      })
+      onChange(newPrompt)
+    },
+    [onChange, payload],
+  )
+
+  const handleGenerated = useCallback(
+    (prompt: string) => {
+      handleCompletionPromptChange(prompt)
+      rerenderTimeout.start(0, () => setControlPromptEditorRerenderKey(Date.now()))
+    },
+    [handleCompletionPromptChange, rerenderTimeout, setControlPromptEditorRerenderKey],
+  )
+
+  const handleCompletionEditionTypeChange = useCallback(
+    (editionType: EditionType) => {
+      const newPrompt = produce(payload as PromptItem, (draft) => {
+        draft.edition_type = editionType
+      })
+      onChange(newPrompt)
+    },
+    [onChange, payload],
+  )
+
+  const canChooseSystemRole = !prompts.some((item) => item.role === PromptRole.system)
+
+  return (
+    <div>
+      {keyboardSort.announcement}
+      {isChatModel && Array.isArray(payload) ? (
+        <div>
+          <div className="space-y-2">
+            <ReactSortable
+              className="space-y-1"
+              list={payloadWithIds}
+              disabled={readOnly || keyboardSort.isSorting}
+              setList={handleSort}
+              handle=".handle"
+              ghostClass="opacity-50"
+              animation={150}
+            >
+              {keyboardSort.items.map((item, index) => {
+                const isLeadingSystem = index === 0 && item.role === PromptRole.system
+                const canDrag = !readOnly && !isLeadingSystem
+                return (
+                  <div key={item.id || keyboardSort.getItemKey(index)} className="group relative">
+                    {canDrag && (
+                      <IconButton
+                        {...keyboardSort.getHandleProps(index)}
+                        className="handle pointer-events-none absolute -inset-s-6 top-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus:pointer-events-auto focus:opacity-100 aria-pressed:pointer-events-auto aria-pressed:opacity-100"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="i-custom-vender-line-others-drag-handle size-3.5"
+                        />
+                      </IconButton>
+                    )}
+                    <ConfigPromptItem
+                      instanceId={
+                        item.role === PromptRole.system
+                          ? `${nodeId}-chat-workflow-llm-prompt-editor`
+                          : `${nodeId}-chat-workflow-llm-prompt-editor-${item.id}`
+                      }
+                      className={cn(canDrag && 'handle')}
+                      headerClassName={cn(canDrag && 'cursor-grab')}
+                      canNotChooseSystemRole={!canChooseSystemRole}
+                      canRemove={payload.length > 1 && !isLeadingSystem}
+                      readOnly={readOnly}
+                      id={item.id}
+                      nodeId={nodeId}
+                      isChatModel={isChatModel}
+                      isChatApp={isChatApp}
+                      payload={payload[keyboardSort.getItemKey(index)]!}
+                      onChange={updateMessage}
+                      onRemove={handleRemove}
+                      isShowContext={isShowContext}
+                      hasSetBlockStatus={hasSetBlockStatus}
+                      availableVars={availableVars}
+                      availableNodes={availableNodesWithParent}
+                      varList={varList}
+                      handleAddVariable={handleAddVariable}
+                      modelConfig={modelConfig}
+                    />
+                  </div>
+                )
+              })}
+            </ReactSortable>
+          </div>
+          <AddButton
+            className="mt-2"
+            text={t(($) => $[`${i18nPrefix}.addMessage`], { ns: 'workflowModels' })}
+            onClick={handleAddPrompt}
+          />
+        </div>
+      ) : (
+        <div>
+          <Editor
+            instanceId={`${nodeId}-chat-workflow-llm-prompt-editor`}
+            title={
+              <span className="capitalize">
+                {t(($) => $[`${i18nPrefix}.prompt`], { ns: 'workflow' })}
+              </span>
+            }
+            value={
+              (payload as PromptItem).edition_type === EditionType.basic ||
+              !(payload as PromptItem).edition_type
+                ? (payload as PromptItem).text
+                : (payload as PromptItem).jinja2_text || ''
+            }
+            onChange={handleCompletionPromptChange}
+            readOnly={readOnly}
+            isChatModel={isChatModel}
+            isChatApp={isChatApp}
+            isShowContext={isShowContext}
+            hasSetBlockStatus={hasSetBlockStatus}
+            nodesOutputVars={availableVars}
+            availableNodes={availableNodesWithParent}
+            isSupportPromptGenerator
+            isSupportJinja
+            editionType={(payload as PromptItem).edition_type}
+            varList={varList}
+            onEditionTypeChange={handleCompletionEditionTypeChange}
+            handleAddVariable={handleAddVariable}
+            onGenerated={handleGenerated}
+            modelConfig={modelConfig}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+export default memo(ConfigPrompt)

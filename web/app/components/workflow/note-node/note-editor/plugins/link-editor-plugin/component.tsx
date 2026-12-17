@@ -1,0 +1,158 @@
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import {
+  Popover,
+  PopoverPopup,
+  PopoverPortal,
+  PopoverPositioner,
+} from '@langgenius/dify-ui/popover'
+import { escape } from 'es-toolkit/string'
+import { memo, useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useStore } from '../../store'
+import { useLink } from './hooks'
+
+type LinkEditorComponentProps = {
+  containerElement: HTMLDivElement | null
+}
+const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => {
+  const { t } = useTranslation(['common', 'workflow'])
+  const { handleSaveLink, handleUnlink, restoreEditorFocus } = useLink()
+  const selectedLinkUrl = useStore((s) => s.selectedLinkUrl)
+  const linkAnchorElement = useStore((s) => s.linkAnchorElement)
+  const linkOperatorShow = useStore((s) => s.linkOperatorShow)
+  const dismissLinkEditor = useStore((s) => s.dismissLinkEditor)
+  const setLinkOperatorShow = useStore((s) => s.setLinkOperatorShow)
+  const [url, setUrl] = useState(selectedLinkUrl)
+  const [prevSelectedLinkUrl, setPrevSelectedLinkUrl] = useState(selectedLinkUrl)
+  if (prevSelectedLinkUrl !== selectedLinkUrl) {
+    setPrevSelectedLinkUrl(selectedLinkUrl)
+    setUrl(selectedLinkUrl)
+  }
+  const focusUrlInput = useCallback((node: HTMLInputElement | null) => {
+    node?.focus()
+  }, [])
+  const handleCancelLinkEdit = useCallback(() => {
+    if (!linkOperatorShow && !selectedLinkUrl) {
+      handleUnlink()
+      return
+    }
+
+    dismissLinkEditor()
+  }, [handleUnlink, linkOperatorShow, selectedLinkUrl, dismissLinkEditor])
+
+  return (
+    <Popover
+      open={!!linkAnchorElement}
+      onOpenChange={(open, details) => {
+        if (open) return
+        if (
+          details.reason === 'outside-press' &&
+          details.event instanceof Event &&
+          details.event.target instanceof Node &&
+          linkAnchorElement?.contains(details.event.target)
+        ) {
+          details.cancel()
+          return
+        }
+        if (details.reason === 'focus-out') {
+          details.cancel()
+          return
+        }
+        handleCancelLinkEdit()
+        if (details.reason === 'escape-key') restoreEditorFocus()
+      }}
+    >
+      <PopoverPortal container={containerElement}>
+        <PopoverPositioner
+          anchor={linkAnchorElement}
+          side="top"
+          sideOffset={4}
+          positionMethod="fixed"
+          collisionPadding={0}
+          collisionAvoidance={{ side: 'flip', align: 'shift' }}
+          className="z-10"
+        >
+          <PopoverPopup
+            initialFocus={false}
+            finalFocus={false}
+            className={cn(
+              'nodrag nopan inline-flex w-max items-center rounded-md border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg',
+              !linkOperatorShow && 'p-1 shadow-md',
+              linkOperatorShow && 'p-0.5 system-xs-medium text-text-tertiary shadow-sm',
+            )}
+          >
+            {!linkOperatorShow && (
+              <>
+                <input
+                  className="me-0.5 h-6 w-49 appearance-none rounded-xs bg-transparent p-1 text-[13px] text-components-input-text-filled outline-hidden"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      if (url) handleSaveLink(url)
+                    }
+                  }}
+                  placeholder={t(($) => $['nodes.note.editor.enterUrl'], { ns: 'workflow' })}
+                  ref={focusUrlInput}
+                />
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={!url}
+                  onClick={() => handleSaveLink(url)}
+                >
+                  {t(($) => $['operation.ok'], { ns: 'common' })}
+                </Button>
+              </>
+            )}
+            {linkOperatorShow && (
+              <>
+                <a
+                  className="flex h-6 items-center rounded-md px-2 hover:bg-state-base-hover"
+                  href={escape(url)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span aria-hidden="true" className="me-1 i-ri-external-link-line size-3" />
+                  <div className="me-1">
+                    {t(($) => $['nodes.note.editor.openLink'], { ns: 'workflow' })}
+                  </div>
+                  <div title={escape(url)} className="max-w-35 truncate text-text-accent">
+                    {escape(url)}
+                  </div>
+                </a>
+                <div className="mx-1 h-3.5 w-px bg-divider-regular"></div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="me-0.5 px-2 text-text-tertiary"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setLinkOperatorShow(false)
+                  }}
+                >
+                  <span aria-hidden className="i-ri-edit-line size-3" />
+                  {t(($) => $['operation.edit'], { ns: 'common' })}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="px-2 text-text-tertiary"
+                  onClick={handleUnlink}
+                >
+                  <span aria-hidden className="i-ri-link-unlink-m size-3" />
+                  {t(($) => $['nodes.note.editor.unlink'], { ns: 'workflow' })}
+                </Button>
+              </>
+            )}
+          </PopoverPopup>
+        </PopoverPositioner>
+      </PopoverPortal>
+    </Popover>
+  )
+}
+
+export default memo(LinkEditorComponent)

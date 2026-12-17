@@ -1,0 +1,52 @@
+import type { ChangeEvent } from 'react'
+import type { ImageFile } from '@/types/app'
+import { useState } from 'react'
+import { ALLOW_FILE_EXTENSIONS } from '@/types/app'
+import { useLocalFileUploader } from './hooks'
+
+type UploaderProps = {
+  children: (hovering: boolean) => React.JSX.Element
+  onUpload: (imageFile: ImageFile) => void
+  closePopover?: () => void
+  limit?: number
+  disabled?: boolean
+}
+
+const Uploader = ({ children, onUpload, closePopover, limit, disabled }: UploaderProps) => {
+  const [hovering, setHovering] = useState(false)
+  const { handleLocalFileUpload } = useLocalFileUploader({
+    limit,
+    onUpload,
+    disabled,
+  })
+
+  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+
+    if (!file) return
+
+    handleLocalFileUpload(file)
+    closePopover?.()
+  }
+
+  return (
+    <label
+      className="relative block"
+      onMouseEnter={() => setHovering(true)}
+      onMouseLeave={() => setHovering(false)}
+    >
+      {children(hovering)}
+      <input
+        data-testid="local-file-input"
+        className="absolute inset-0 block w-full cursor-pointer text-[0] opacity-0 disabled:cursor-not-allowed"
+        onClick={(e) => ((e.target as HTMLInputElement).value = '')}
+        type="file"
+        accept={ALLOW_FILE_EXTENSIONS.map((ext) => `.${ext}`).join(',')}
+        onChange={handleChange}
+        disabled={disabled}
+      />
+    </label>
+  )
+}
+
+export default Uploader

@@ -1,0 +1,48 @@
+import type { IterationNodeType } from './types'
+import type { NodeProps } from '@/app/components/workflow/types'
+import { cn } from '@langgenius/dify-ui/cn'
+import { memo, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Background, useNodesInitialized, useViewport } from 'reactflow'
+import { toast } from '@/app/notifications'
+import { IterationStartNodeDumb } from '../iteration-start'
+import AddBlock from './add-block'
+import { useNodeIterationInteractions } from './use-interactions'
+
+const i18nPrefix = 'nodes.iteration'
+
+const Node = ({ id, data }: NodeProps<IterationNodeType>) => {
+  const { zoom } = useViewport()
+  const nodesInitialized = useNodesInitialized()
+  const { handleNodeIterationRerender } = useNodeIterationInteractions()
+  const { t } = useTranslation(['workflow', 'workflowLogic'])
+  const showTipsRef = useRef(data._isShowTips)
+
+  useEffect(() => {
+    if (nodesInitialized) handleNodeIterationRerender(id)
+    if (data.is_parallel && showTipsRef.current) {
+      toast.warning(t(($) => $[`${i18nPrefix}.answerNodeWarningDesc`], { ns: 'workflowLogic' }))
+      showTipsRef.current = false
+    }
+  }, [nodesInitialized, id, handleNodeIterationRerender, data.is_parallel, t])
+
+  return (
+    <div
+      className={cn(
+        'relative h-full min-h-22.5 w-full min-w-60 rounded-2xl bg-workflow-canvas-workflow-bg',
+      )}
+    >
+      <Background
+        id={`iteration-background-${id}`}
+        className="z-0! rounded-2xl"
+        gap={[14 / zoom, 14 / zoom]}
+        size={2 / zoom}
+        color="var(--color-workflow-canvas-workflow-dot-color)"
+      />
+      {data._isCandidate && <IterationStartNodeDumb />}
+      {data._children?.length === 1 && <AddBlock iterationNodeId={id} iterationNodeData={data} />}
+    </div>
+  )
+}
+
+export default memo(Node)

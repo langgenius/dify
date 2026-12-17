@@ -1,0 +1,66 @@
+'use client'
+import type { SavedMessage } from '@/models/debug'
+import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { memo } from 'react'
+import { useTranslation } from 'react-i18next'
+import { CopyFeedback } from '@/app/components/base/copy-feedback'
+import { Markdown } from '@/app/components/base/markdown'
+import NewAudioButton from '@/app/components/base/new-audio-button'
+import NoData from './no-data'
+
+export type ISavedItemsProps = {
+  className?: string
+  isShowTextToSpeech?: boolean
+  list: SavedMessage[]
+  onRemove: (id: string) => void
+  onStartCreateContent: () => void
+}
+
+const SavedItems = ({
+  className,
+  isShowTextToSpeech,
+  list,
+  onRemove,
+  onStartCreateContent,
+}: ISavedItemsProps) => {
+  const { t } = useTranslation(['common'])
+
+  return (
+    <div className={cn('space-y-4', className)}>
+      {list.length === 0 ? (
+        <NoData onStartCreateContent={onStartCreateContent} />
+      ) : (
+        <>
+          {list.map(({ id, answer }) => (
+            <div key={id} className="relative">
+              <div className={cn('rounded-2xl bg-background-section-burn p-4')}>
+                <Markdown content={answer} />
+              </div>
+              <div className="mt-1 h-4 px-4 system-xs-regular text-text-quaternary">
+                <span>
+                  {answer.length} {t(($) => $['unit.char'], { ns: 'common' })}
+                </span>
+              </div>
+              <div className="absolute inset-e-2 bottom-1">
+                <div className="ms-1 flex items-center gap-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-md backdrop-blur-xs">
+                  {isShowTextToSpeech && <NewAudioButton value={answer} />}
+                  <CopyFeedback content={answer} />
+                  <IconButton
+                    aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                    onClick={() => {
+                      onRemove(id)
+                    }}
+                  >
+                    <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
+                  </IconButton>
+                </div>
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  )
+}
+export default memo(SavedItems)

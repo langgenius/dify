@@ -1,0 +1,23 @@
+'use client'
+import { memo } from 'react'
+
+type IGroupNameProps = {
+  name: string
+}
+
+const GroupName = ({ name }: IGroupNameProps) => {
+  return (
+    <div className="mb-1 flex items-center">
+      <div className="me-3 text-xs leading-4.5 font-semibold text-text-tertiary uppercase">
+        {name}
+      </div>
+      <div
+        className="h-px grow"
+        style={{
+          background: 'linear-gradient(270deg, rgba(243, 244, 246, 0) 0%, #F3F4F6 100%)',
+        }}
+      ></div>
+    </div>
+  )
+}
+export default memo(GroupName)

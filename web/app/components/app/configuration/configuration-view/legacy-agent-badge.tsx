@@ -1,0 +1,38 @@
+'use client'
+
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
+import Link from '@/next/link'
+
+export function LegacyAgentBadge() {
+  const { t } = useTranslation(['appDebug'])
+  const description = t(($) => $['legacyAgentBadge.description'], { ns: 'appDebug' })
+
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        type="button"
+        className="inline-flex h-5 shrink-0 items-center gap-0.5 rounded-[5px] border border-text-warning bg-components-badge-bg-dimm px-1.25 system-2xs-medium-uppercase whitespace-nowrap text-text-warning hover:bg-state-warning-hover"
+      >
+        <span aria-hidden className="i-ri-alert-fill size-3 shrink-0" />
+        {t(($) => $['legacyAgentBadge.label'], { ns: 'appDebug' })}
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        sideOffset={6}
+        className="max-w-75 px-3 py-2 system-xs-regular text-text-tertiary"
+      >
+        <div>{description}</div>
+        <TextLink
+          target="_blank"
+          render={<Link href="/agents" />}
+          className="mt-1 inline-block system-xs-medium"
+        >
+          {t(($) => $['legacyAgentBadge.action'], { ns: 'appDebug' })}
+        </TextLink>
+      </PopoverContent>
+    </Popover>
+  )
+}

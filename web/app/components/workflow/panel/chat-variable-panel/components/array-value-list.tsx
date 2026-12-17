@@ -1,0 +1,88 @@
+'use client'
+import { Button } from '@langgenius/dify-ui/button'
+import { Input } from '@langgenius/dify-ui/input'
+import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
+import { produce } from 'immer'
+import { memo, useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
+import RemoveButton from '@/app/components/workflow/nodes/_base/components/remove-button'
+
+type Props = {
+  isString: boolean
+  list: Array<string | number | undefined>
+  onChange: (list: Array<string | number | undefined>) => void
+}
+
+const ArrayValueList = ({ isString = true, list, onChange }: Props) => {
+  const { t } = useTranslation(['workflow'])
+
+  const handleValueChange = useCallback(
+    (index: number) => {
+      return (value: string | number | undefined) => {
+        const newList = produce(list, (draft) => {
+          draft[index] = value
+        })
+        onChange(newList)
+      }
+    },
+    [list, onChange],
+  )
+
+  const handleItemRemove = useCallback(
+    (index: number) => {
+      return () => {
+        const newList = produce(list, (draft) => {
+          draft.splice(index, 1)
+        })
+        onChange(newList)
+      }
+    },
+    [list, onChange],
+  )
+
+  const handleItemAdd = useCallback(() => {
+    const newList = produce(list, (draft) => {
+      draft.push(undefined)
+    })
+    onChange(newList)
+  }, [list, onChange])
+
+  return (
+    <div className="w-full space-y-2">
+      {list.map((item, index) => (
+        <div className="flex items-center gap-1" key={index}>
+          {isString ? (
+            <Input
+              className="min-w-0 flex-1"
+              aria-label={`${t(($) => $['chatVariable.modal.arrayValue'], { ns: 'workflow' })} ${index + 1}`}
+              placeholder={t(($) => $['chatVariable.modal.arrayValue'], { ns: 'workflow' })}
+              value={typeof item === 'string' ? item : ''}
+              onValueChange={handleValueChange(index)}
+            />
+          ) : (
+            <NumberField
+              format={{ maximumSignificantDigits: 21, useGrouping: false }}
+              className="min-w-0 flex-1"
+              value={typeof item === 'number' ? item : null}
+              onValueChange={(value) => handleValueChange(index)(value ?? undefined)}
+            >
+              <NumberFieldGroup>
+                <NumberFieldInput
+                  inputMode="decimal"
+                  aria-label={`${t(($) => $['chatVariable.modal.arrayValue'], { ns: 'workflow' })} ${index + 1}`}
+                  placeholder={t(($) => $['chatVariable.modal.arrayValue'], { ns: 'workflow' })}
+                />
+              </NumberFieldGroup>
+            </NumberField>
+          )}
+          <RemoveButton onClick={handleItemRemove(index)} />
+        </div>
+      ))}
+      <Button variant="tertiary" className="w-full" onClick={handleItemAdd}>
+        <span aria-hidden="true" className="i-ri-add-line size-4" />
+        <span>{t(($) => $['chatVariable.modal.addArrayValue'], { ns: 'workflow' })}</span>
+      </Button>
+    </div>
+  )
+}
+export default memo(ArrayValueList)

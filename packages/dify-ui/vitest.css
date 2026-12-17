@@ -1,0 +1,6 @@
+@import 'tailwindcss';
+@import './src/styles/styles.css';
+
+@plugin './vitest.icons.ts';
+
+@source './src';

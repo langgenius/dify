@@ -1,0 +1,760 @@
+import json
+import logging
+from collections.abc import Callable, Mapping, Sequence
+from copy import deepcopy
+from dataclasses import dataclass
+from functools import cached_property
+from types import EllipsisType
+from typing import Any, cast
+
+from pydantic import JsonValue
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from configs import dify_config
+from constants.model_template import default_app_templates
+from constants.resource_access_token import ResourceAccessTokenResourceType
+from core.agent.tool_configuration import mask_agent_tool_parameters
+from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
+from core.model_manager import ModelManager
+from enums import DeploymentEdition
+from events.app_event import app_was_created, app_was_deleted, app_was_updated
+from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
+from extensions.application_services.resource_access_token import build_resource_access_token_cleanup_service
+from extensions.ext_database import db  # noqa: F401
+from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
+from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
+from libs.datetime_utils import naive_utc_now
+from libs.login import current_user
+from models import Account
+from models.agent import (
+    Agent,
+    AgentIconType,
+    AgentScope,
+    AgentStatus,
+    AgentWorkingResourceStatus,
+    AgentWorkspaceBinding,
+    WorkflowAgentBindingType,
+    WorkflowAgentNodeBinding,
+)
+from models.agent_config_entities import AgentSoulConfig
+from models.agent_soul_state import build_initial_agent_soul
+from models.model import App, AppMode, AppModelConfig, IconType, Site, load_annotation_reply_config
+from models.skill import AgentSkillBinding
+from models.workflow import Workflow, resolve_workflow_kind
+from repositories.agent.agent_app_queries import find_app_roster_agent, is_agent_app_access_ready
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app, sync_backing_agent_identity
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
+from services.billing_service import BillingService
+from services.enterprise import rbac_service as enterprise_rbac_service
+from services.enterprise.enterprise_service import EnterpriseService
+from services.entities.app_entities import (
+    AppCreationSettings,
+    AppDeletion,
+    AppEvent,
+    AppUpdateArguments,
+    CreateAppParams,
+)
+from services.model_provider.service import ModelProviderService
+from services.rbac import contracts as rbac_contracts
+from services.rbac_agent_access_service import initialize_agent_rbac_access
+from services.system_feature_service import SystemFeatureService
+from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
+from tasks.remove_app_and_related_data_task import remove_app_and_related_data_task
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class _CreatedApp:
+    tenant_id: str
+    creator_account_id: str
+    app_id: str
+    backing_agent_id: str | None
+
+
+def _initialize_created_app_access(created: _CreatedApp) -> None:
+    enterprise_rbac_service.try_sync_creator_access_policy_member_bindings(
+        created.tenant_id,
+        created.creator_account_id,
+        rbac_contracts.RBACResourceType.APP,
+        created.app_id,
+    )
+
+
+def _initialize_created_agent_access(created: _CreatedApp) -> None:
+    if created.backing_agent_id is None:
+        raise ValueError(f"agent app {created.app_id} was created without a backing agent")
+    initialize_agent_rbac_access(
+        tenant_id=created.tenant_id,
+        agent_id=created.backing_agent_id,
+        creator_account_id=created.creator_account_id,
+    )
+
+
+_CREATED_APP_ACCESS_INITIALIZERS: dict[AppMode, Callable[[_CreatedApp], None]] = {
+    AppMode.AGENT: _initialize_created_agent_access,
+}
+
+
+class AppModelConfigResponseView:
+    """Expose AppModelConfig response properties through the request session."""
+
+    def __init__(self, app_model_config: AppModelConfig, *, session: Session) -> None:
+        self._app_model_config = app_model_config
+        self._session = session
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._app_model_config, name)  # guard-ignore: no-new-getattr -- delegates model fields
+
+    @property
+    def annotation_reply_dict(self) -> Any:
+        return load_annotation_reply_config(self._session, self._app_model_config.app_id)
+
+
+class AppResponseView:
+    """Expose App response properties through one caller-owned database session."""
+
+    def __init__(
+        self, app: App, *, session: Session, account: Account | None = None, access_mode: str | None = None
+    ) -> None:
+        self._app = app
+        self._session = session
+        self._account = account
+        self._access_mode = access_mode
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._app, name)  # guard-ignore: no-new-getattr -- delegates model fields
+
+    @property
+    def desc_or_prompt(self) -> str:
+        return self._app.desc_or_prompt_with_session(session=self._session)
+
+    @property
+    def site(self) -> Site | None:
+        return self._app.site_with_session(session=self._session)
+
+    @property
+    def app_model_config(self) -> AppModelConfigResponseView | None:
+        app_model_config = self._app.app_model_config_with_session(session=self._session)
+        if app_model_config is None:
+            return None
+        if self._account is not None and (
+            self._app.mode == AppMode.AGENT_CHAT or self._app.is_agent_with_session(session=self._session)
+        ):
+            tenant_id = self._account.current_tenant_id
+            assert tenant_id is not None
+            masked_agent_mode = mask_agent_tool_parameters(
+                agent_mode=cast(Mapping[str, JsonValue], app_model_config.agent_mode_dict),
+                app_id=self._app.id,
+                tenant_id=tenant_id,
+                user_id=self._account.id,
+            )
+            app_model_config = deepcopy(app_model_config)
+            app_model_config.agent_mode = json.dumps(masked_agent_mode)
+        return AppModelConfigResponseView(app_model_config, session=self._session)
+
+    @cached_property
+    def workflow(self) -> Workflow | None:
+        return self._app.workflow_with_session(session=self._session)
+
+    @property
+    def workflow_type(self) -> str | None:
+        return self.workflow.type.value if self.workflow is not None else None
+
+    @property
+    def workflow_kind(self) -> str | None:
+        return resolve_workflow_kind(self.workflow.kind).value if self.workflow is not None else None
+
+    @property
+    def bound_agent_id(self) -> str | None:
+        return self._app.bound_agent_id_with_session(session=self._session)
+
+    @property
+    def mode_compatible_with_agent(self) -> str:
+        return self._app.mode_compatible_with_agent_with_session(session=self._session)
+
+    @property
+    def access_mode(self) -> str | None:
+        return self._access_mode
+
+    @property
+    def permission_keys(self) -> list[str]:
+        return []
+
+    @property
+    def app_id(self) -> str | None:
+        return None
+
+    @property
+    def deleted_tools(self) -> list[Any]:
+        return self._app.deleted_tools_with_session(session=self._session)
+
+    @property
+    def tags(self) -> Sequence[Any]:
+        return self._app.tags_with_session(session=self._session)
+
+    @property
+    def author_name(self) -> str | None:
+        return self._app.author_name_with_session(session=self._session)
+
+
+class AppService:
+    @staticmethod
+    def get_app_by_id(
+        app_id: str | None,
+        session: Session,
+    ) -> App | None:
+        if app_id is None:
+            return None
+        return session.get(App, app_id)
+
+    @staticmethod
+    def get_app_in_workspace(*, tenant_id: str, app_id: str, session: Session) -> App | None:
+        """Return the app within its owner workspace, or None if it is absent.
+
+        Keep the caller's session and leave status/API availability checks to
+        the caller so each admission surface retains its error contract.
+        """
+        return session.scalar(select(App).where(App.id == app_id, App.tenant_id == tenant_id))
+
+    @staticmethod
+    def prepare_agent_soul(tenant_id: str, *, session: Session) -> AgentSoulConfig | None:
+        """Build the initial Agent Soul from the workspace default model, when available."""
+        default_model = ModelProviderService().get_default_model_selection(tenant_id, ModelType.LLM, session=session)
+        return build_initial_agent_soul(tenant_id, default_model)
+
+    def create_app(
+        self,
+        tenant_id: str,
+        params: CreateAppParams,
+        account: Account,
+        *,
+        session: Session,
+    ) -> App:
+        """
+        Create app
+        :param tenant_id: tenant id
+        :param params: app creation parameters
+        :param account: Account instance
+        """
+        app_mode = AppMode.value_of(params.mode)
+        app_template = default_app_templates[app_mode]
+        initial_agent_soul = self.prepare_agent_soul(tenant_id, session=session) if app_mode == AppMode.AGENT else None
+
+        # get model config
+        default_model_config = app_template.get("model_config")
+        default_model_config = deepcopy(default_model_config) if default_model_config else None
+        if default_model_config and "model" in default_model_config:
+            default_model_dict = default_model_config["model"]
+            # get model provider
+            model_manager = ModelManager.for_tenant(tenant_id=account.current_tenant_id or "")
+
+            # get default model instance
+            try:
+                model_instance = model_manager.get_default_model_instance(
+                    tenant_id=account.current_tenant_id or "", model_type=ModelType.LLM
+                )
+            except (ProviderTokenNotInitError, LLMBadRequestError):
+                model_instance = None
+            except Exception:
+                logger.exception("Get default model instance failed, tenant_id: %s", tenant_id)
+                model_instance = None
+
+            if model_instance is not None:
+                if (
+                    model_instance.model_name == default_model_config["model"]["name"]
+                    and model_instance.provider == default_model_config["model"]["provider"]
+                ):
+                    default_model_dict = default_model_config["model"]
+                else:
+                    llm_model = cast(LargeLanguageModel, model_instance.model_type_instance)
+                    try:
+                        model_schema = llm_model.get_model_schema(model_instance.model_name, model_instance.credentials)
+                        if model_schema is None:
+                            raise ValueError(f"model schema not found for model {model_instance.model_name}")
+                    except Exception:
+                        # A removed provider model must not prevent creating an app.
+                        logger.warning(
+                            "Default model schema is unavailable, tenant_id: %s, provider: %s, model: %s",
+                            tenant_id,
+                            model_instance.provider,
+                            model_instance.model_name,
+                            exc_info=True,
+                        )
+                        model_instance = None
+                    else:
+                        default_model_dict = {
+                            "provider": model_instance.provider,
+                            "name": model_instance.model_name,
+                            "mode": model_schema.model_properties.get(ModelPropertyKey.MODE),
+                            "completion_params": {},
+                        }
+            if model_instance is None:
+                try:
+                    provider, model = model_manager.get_default_provider_model_name(
+                        tenant_id=account.current_tenant_id or "", model_type=ModelType.LLM
+                    )
+                except Exception:
+                    logger.exception("Get default provider model failed, tenant_id: %s", tenant_id)
+                    provider = default_model_config["model"].get("provider")
+                    model = default_model_config["model"].get("name")
+
+                if provider:
+                    default_model_config["model"]["provider"] = provider
+                if model:
+                    default_model_config["model"]["name"] = model
+                default_model_dict = default_model_config["model"]
+
+            default_model_config["model"] = json.dumps(default_model_dict)
+
+        app = App(**app_template["app"])
+        app.name = params.name
+        app.description = params.description or ""
+        app.mode = app_mode
+        app.icon_type = IconType(params.icon_type) if params.icon_type else IconType.EMOJI
+        app.icon = params.icon
+        app.icon_background = params.icon_background
+        app.tenant_id = tenant_id
+        app.api_rph = params.api_rph
+        app.api_rpm = params.api_rpm
+        app.max_active_requests = params.max_active_requests
+        app.created_by = account.id
+        app.maintainer = account.id
+        app.updated_by = account.id
+
+        session.add(app)
+        session.flush()
+        if app.icon_type == IconType.IMAGE and app.icon:
+            lock_and_validate_owned_upload_files_in_session(
+                session,
+                tenant_id=tenant_id,
+                upload_file_ids=(app.icon,),
+            )
+
+        if default_model_config:
+            app_model_config = AppModelConfig(
+                **default_model_config, app_id=app.id, created_by=account.id, updated_by=account.id
+            )
+            session.add(app_model_config)
+            session.flush()
+
+            app.app_model_config_id = app_model_config.id
+        elif app_mode == AppMode.AGENT:
+            # An Agent App keeps its model / prompt / tools in the bound Agent
+            # Soul, so the app_model_config row carries no model — only the
+            # app-level presentation features the PRD requires (conversation
+            # opener, follow-up suggestions, citations, moderation, annotation).
+            # They default to disabled/empty here and are read by both the
+            # webapp /parameters endpoint and the chat pipeline. agent_mode is
+            # left unset so App.is_agent stays False (this is the new Agent App
+            # type, not a legacy function-call/react agent).
+            agent_app_model_config = AppModelConfig(app_id=app.id, created_by=account.id, updated_by=account.id)
+            session.add(agent_app_model_config)
+            session.flush()
+
+            app.app_model_config_id = agent_app_model_config.id
+
+        # Agent App type is backed 1:1 by a roster Agent (linked via Agent.app_id).
+        # Created in the same transaction so the App and its backing Agent persist
+        # atomically; the Agent Soul starts with the workspace model selection.
+        backing_agent: Agent | None = None
+        if app_mode == AppMode.AGENT:
+            icon_type = AgentIconType(params.icon_type) if params.icon_type else None
+            try:
+                backing_agent = create_backing_agent_for_app(
+                    session,
+                    tenant_id=tenant_id,
+                    account_id=account.id,
+                    app_id=app.id,
+                    name=params.name,
+                    description=params.description or "",
+                    role=params.agent_role,
+                    icon_type=icon_type,
+                    icon=params.icon,
+                    icon_background=params.icon_background,
+                    initial_soul=initial_agent_soul,
+                )
+            except IntegrityError as exc:
+                session.rollback()
+                raise AgentAppNameConflictError() from exc
+
+        session.flush()
+
+        # Preserve the original commit-before-signal ordering for telemetry.
+        session.commit()
+        self.finalize_created_app(
+            app=app,
+            backing_agent_id=backing_agent.id if backing_agent else None,
+            account=account,
+            session=session,
+        )
+        return app
+
+    def finalize_created_app(
+        self,
+        *,
+        app: App,
+        backing_agent_id: str | None,
+        account: Account,
+        session: Session,
+        created_records_initialized: bool = False,
+    ) -> None:
+        """Run post-commit App creation hooks and external access initialization."""
+
+        app_was_created.send(
+            app,
+            account=account,
+            session=session,
+            created_records_initialized=created_records_initialized,
+        )
+        session.commit()
+        app_mode = app.mode
+        initialize_access = _CREATED_APP_ACCESS_INITIALIZERS.get(app_mode, _initialize_created_app_access)
+        initialize_access(
+            _CreatedApp(
+                tenant_id=app.tenant_id,
+                creator_account_id=account.id,
+                app_id=app.id,
+                backing_agent_id=backing_agent_id,
+            )
+        )
+
+        if SystemFeatureService.is_webapp_auth_enabled():
+            # update web app setting as private
+            EnterpriseService.WebAppAuth.update_app_access_mode(app.id, "private")
+
+        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
+            BillingService.clean_billing_info_cache(app.tenant_id)
+
+    @staticmethod
+    def _commit_app_identity_update(app: App, *, session: Session) -> None:
+        """Commit identity changes or surface an Agent name conflict after rollback."""
+        agent_app = app.mode == AppMode.AGENT
+        try:
+            session.commit()
+        except IntegrityError as exc:
+            session.rollback()
+            if agent_app:
+                raise AgentAppNameConflictError from exc
+            raise
+
+    def update_app(self, app: App, args: AppUpdateArguments, *, session: Session) -> App:
+        """Update the locked App and any active roster identity in the same transaction.
+
+        The caller supplies the current account and session. Notify listeners
+        only after committing both records, and roll back on name conflicts.
+        """
+        assert current_user is not None
+        locked_app = session.scalar(
+            select(App)
+            .where(App.id == app.id, App.tenant_id == app.tenant_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if locked_app is None:
+            raise ValueError("App not found")
+        app = locked_app
+        previous_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
+        app.name = args["name"]
+        app.description = args["description"]
+        icon_type = args.get("icon_type")
+        resolved_icon_type = app.icon_type if icon_type is None else IconType(icon_type)
+
+        app.icon_type = resolved_icon_type
+        app.icon = args["icon"]
+        current_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
+        if current_icon_id and current_icon_id != previous_icon_id:
+            lock_and_validate_owned_upload_files_in_session(
+                session,
+                tenant_id=app.tenant_id,
+                upload_file_ids=(current_icon_id,),
+            )
+        app.icon_background = args["icon_background"]
+        app.use_icon_as_answer_icon = args.get("use_icon_as_answer_icon", False)
+        app.max_active_requests = args.get("max_active_requests")
+        app.updated_by = current_user.id
+        app.updated_at = naive_utc_now()
+        sync_backing_agent_identity(
+            find_app_roster_agent(session, app),
+            name=app.name,
+            description=app.description,
+            # Omitted role must stay omitted here: None means "preserve current
+            # backing-agent role", while an empty string is an explicit clear.
+            role=args.get("role"),
+            icon_type=app.icon_type,
+            icon=app.icon,
+            icon_background=app.icon_background,
+            account_id=current_user.id,
+            updated_at=app.updated_at,
+        )
+        self._commit_app_identity_update(app, session=session)
+
+        app_was_updated.send(app)
+
+        return app
+
+    def update_app_api_status(self, app: App, enable_api: bool, *, session: Session) -> App:
+        """Reject unpublished Agents before enabling API access and notify only on committed changes."""
+        if enable_api and not is_agent_app_access_ready(session, app):
+            raise AgentAppAccessNotReadyError
+        if enable_api == app.enable_api:
+            return app
+        assert current_user is not None
+
+        app.enable_api = enable_api
+        app.updated_by = current_user.id
+        app.updated_at = naive_utc_now()
+        session.commit()
+
+        app_was_updated.send(app)
+
+        return app
+
+    def delete_app(self, app: App, *, session: Session, account_id: str | None | EllipsisType = ...) -> None:
+        """Delete an App and commit the passed session.
+
+        Omit account_id to use the logged-in actor; pass None for system cleanup.
+
+        The transaction releases all of a Workflow App's binding owners across
+        draft and published versions, archives a backing Roster Agent, retires
+        its resources, and deletes the App. Deleting a Roster Agent's backing
+        App does not remove bindings owned by external Workflows.
+
+        After commit, the main App cleanup is published first, followed by
+        workflow-only Agent retirement and the Roster resource collector. Any
+        publication failure propagates.
+        """
+        app_was_deleted.send(app)
+
+        backing_agent = find_app_roster_agent(session, app)
+        if backing_agent is not None:
+            from models.evaluation import EvaluationTargetType
+            from services.evaluation_service import EvaluationService
+
+            EvaluationService.stage_target_evaluation_cleanup(
+                session=session,
+                tenant_id=app.tenant_id,
+                target_type=EvaluationTargetType.AGENTS.value,
+                target_id=backing_agent.id,
+            )
+        workflow_agent_ids = set(
+            session.scalars(
+                select(Agent.id).where(
+                    Agent.tenant_id == app.tenant_id,
+                    Agent.app_id == app.id,
+                    Agent.scope == AgentScope.WORKFLOW_ONLY,
+                    Agent.status == AgentStatus.ACTIVE,
+                )
+            ).all()
+        )
+        if app.mode in (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT):
+            workflow_agent_ids.update(
+                agent_id
+                for agent_id in session.scalars(
+                    select(WorkflowAgentNodeBinding.agent_id).where(
+                        WorkflowAgentNodeBinding.tenant_id == app.tenant_id,
+                        WorkflowAgentNodeBinding.app_id == app.id,
+                        WorkflowAgentNodeBinding.binding_type == WorkflowAgentBindingType.INLINE_AGENT,
+                        WorkflowAgentNodeBinding.agent_id.is_not(None),
+                    )
+                ).all()
+                if agent_id
+            )
+            session.execute(
+                delete(WorkflowAgentNodeBinding).where(
+                    WorkflowAgentNodeBinding.tenant_id == app.tenant_id,
+                    WorkflowAgentNodeBinding.app_id == app.id,
+                )
+            )
+        agent_ids_to_unbind = set(workflow_agent_ids)
+        if backing_agent is not None:
+            agent_ids_to_unbind.add(backing_agent.id)
+        if agent_ids_to_unbind:
+            session.execute(
+                delete(AgentSkillBinding).where(
+                    AgentSkillBinding.tenant_id == app.tenant_id,
+                    AgentSkillBinding.agent_id.in_(agent_ids_to_unbind),
+                )
+            )
+        if account_id is ...:
+            account_id = current_user.id if current_user else None
+        if backing_agent is not None:
+            now = naive_utc_now()
+            backing_agent.status = AgentStatus.ARCHIVED
+            backing_agent.archived_by = account_id
+            backing_agent.archived_at = now
+            backing_agent.updated_by = account_id
+            backing_agent.updated_at = now
+
+        workspaces = AgentWorkspaceRepository(session=session)
+        retired_binding_ids: list[str] = []
+        retired_snapshot_ids: list[str] = []
+        if backing_agent is not None:
+            bindings = session.scalars(
+                select(AgentWorkspaceBinding).where(
+                    AgentWorkspaceBinding.tenant_id == app.tenant_id,
+                    AgentWorkspaceBinding.agent_id == backing_agent.id,
+                )
+            ).all()
+            for binding in bindings:
+                if binding.status == AgentWorkingResourceStatus.ACTIVE:
+                    workspaces.retire_binding(tenant_id=app.tenant_id, binding_id=binding.id)
+                retired_binding_ids.append(binding.id)
+            retired_snapshot_ids = workspaces.retire_home_snapshots_for_agent(
+                tenant_id=app.tenant_id,
+                agent_id=backing_agent.id,
+            )
+
+        retired_workspace_ids = workspaces.retire_all_for_app(tenant_id=app.tenant_id, app_id=app.id)
+        build_resource_access_token_cleanup_service(session=session).delete_resource_relations(
+            tenant_id=app.tenant_id, resource_type=ResourceAccessTokenResourceType.APP, resource_id=app.id
+        )
+        session.delete(app)
+        session.commit()
+
+        try:
+            remove_app_and_related_data_task.delay(tenant_id=app.tenant_id, app_id=app.id)
+        except Exception:
+            logger.exception(
+                "Failed to enqueue App cleanup",
+                extra={"tenant_id": app.tenant_id, "app_id": app.id},
+            )
+            raise
+
+        retire_unowned_workflow_agents(
+            tenant_id=app.tenant_id,
+            agent_ids=workflow_agent_ids,
+            account_id=account_id,
+        )
+        enqueue_agent_resource_collection(
+            tenant_id=app.tenant_id,
+            workspace_ids=retired_workspace_ids,
+            binding_ids=retired_binding_ids,
+            home_snapshot_ids=retired_snapshot_ids,
+            purge_agent_ids=[backing_agent.id] if backing_agent is not None else [],
+        )
+
+        # clean up web app settings
+        if SystemFeatureService.is_webapp_auth_enabled():
+            EnterpriseService.WebAppAuth.cleanup_webapp(app.id)
+
+        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
+            BillingService.clean_billing_info_cache(app.tenant_id)
+
+    @staticmethod
+    def prepare_creation(tenant_id: str, params: CreateAppParams) -> AppCreationSettings:
+        app_mode = AppMode.value_of(params.mode)
+        app_template = default_app_templates[app_mode]
+
+        # get model config
+        default_model_config = app_template.get("model_config")
+        default_model_config = deepcopy(default_model_config) if default_model_config else None
+        if default_model_config and "model" in default_model_config:
+            default_model_dict = default_model_config["model"]
+            # get model provider
+            model_manager = ModelManager.for_tenant(tenant_id=tenant_id)
+
+            # get default model instance
+            try:
+                model_instance = model_manager.get_default_model_instance(tenant_id=tenant_id, model_type=ModelType.LLM)
+            except (ProviderTokenNotInitError, LLMBadRequestError):
+                model_instance = None
+            except Exception:
+                logger.exception("Get default model instance failed, tenant_id: %s", tenant_id)
+                model_instance = None
+
+            if model_instance is not None:
+                if (
+                    model_instance.model_name == default_model_config["model"]["name"]
+                    and model_instance.provider == default_model_config["model"]["provider"]
+                ):
+                    default_model_dict = default_model_config["model"]
+                else:
+                    llm_model = cast(LargeLanguageModel, model_instance.model_type_instance)
+                    try:
+                        model_schema = llm_model.get_model_schema(model_instance.model_name, model_instance.credentials)
+                        if model_schema is None:
+                            raise ValueError(f"model schema not found for model {model_instance.model_name}")
+                    except Exception:
+                        # A removed provider model must not prevent creating an app.
+                        logger.warning(
+                            "Default model schema is unavailable, tenant_id: %s, provider: %s, model: %s",
+                            tenant_id,
+                            model_instance.provider,
+                            model_instance.model_name,
+                            exc_info=True,
+                        )
+                        model_instance = None
+                    else:
+                        default_model_dict = {
+                            "provider": model_instance.provider,
+                            "name": model_instance.model_name,
+                            "mode": model_schema.model_properties.get(ModelPropertyKey.MODE),
+                            "completion_params": {},
+                        }
+            if model_instance is None:
+                try:
+                    provider, model = model_manager.get_default_provider_model_name(
+                        tenant_id=tenant_id, model_type=ModelType.LLM
+                    )
+                except Exception:
+                    logger.exception("Get default provider model failed, tenant_id: %s", tenant_id)
+                    provider = default_model_config["model"].get("provider")
+                    model = default_model_config["model"].get("name")
+
+                if provider:
+                    default_model_config["model"]["provider"] = provider
+                if model:
+                    default_model_config["model"]["name"] = model
+                default_model_dict = default_model_config["model"]
+
+            default_model_config["model"] = json.dumps(default_model_dict)
+
+        return AppCreationSettings(dict(app_template["app"]), default_model_config)
+
+    @staticmethod
+    def notify_created_app(*, event: AppEvent, account_id: str, backing_agent_id: str | None) -> None:
+        app_was_created.send(event, created_records_initialized=True)
+        initialize_access = _CREATED_APP_ACCESS_INITIALIZERS.get(AppMode(event.mode), _initialize_created_app_access)
+        initialize_access(_CreatedApp(event.tenant_id, account_id, event.id, backing_agent_id))
+        if SystemFeatureService.is_webapp_auth_enabled():
+            EnterpriseService.WebAppAuth.update_app_access_mode(event.id, "private")
+        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
+            BillingService.clean_billing_info_cache(event.tenant_id)
+
+    @staticmethod
+    def notify_deleted_app(deleted: AppDeletion, *, account_id: str | None) -> None:
+        app = deleted.app
+        app_was_deleted.send(app)
+        try:
+            remove_app_and_related_data_task.delay(tenant_id=app.tenant_id, app_id=app.id)
+        except Exception:
+            logger.exception(
+                "Failed to enqueue App cleanup",
+                extra={"tenant_id": app.tenant_id, "app_id": app.id},
+            )
+            raise
+
+        retire_unowned_workflow_agents(
+            tenant_id=app.tenant_id,
+            agent_ids=deleted.workflow_agent_ids,
+            account_id=account_id,
+        )
+        enqueue_agent_resource_collection(
+            tenant_id=app.tenant_id,
+            workspace_ids=deleted.workspace_ids,
+            binding_ids=deleted.binding_ids,
+            home_snapshot_ids=deleted.home_snapshot_ids,
+            purge_agent_ids=[deleted.backing_agent_id] if deleted.backing_agent_id is not None else [],
+        )
+
+        # clean up web app settings
+        if SystemFeatureService.is_webapp_auth_enabled():
+            EnterpriseService.WebAppAuth.cleanup_webapp(app.id)
+
+        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
+            BillingService.clean_billing_info_cache(app.tenant_id)

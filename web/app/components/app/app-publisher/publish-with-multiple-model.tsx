@@ -1,0 +1,93 @@
+import type {
+  ProviderModelWithStatusEntity,
+  ProviderWithModelsResponse,
+} from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ModelAndParameter } from '../configuration/debug/types'
+import { Button } from '@langgenius/dify-ui/button'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
+import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import ModelIcon from '@/app/components/header/account-setting/model-provider-page/model-icon'
+import { renderI18nObject } from '@/i18n/metadata'
+import { consoleQuery } from '@/service/console'
+
+type PublishWithMultipleModelProps = {
+  disabled?: boolean
+  multipleModelConfigs: ModelAndParameter[]
+  onSelect: (v: ModelAndParameter) => void
+}
+const PublishWithMultipleModel = ({
+  disabled = false,
+  multipleModelConfigs,
+  onSelect,
+}: PublishWithMultipleModelProps) => {
+  const { t } = useTranslation(['appDebug'])
+  const language = useLanguage()
+  const { data: textGenerationModelList = [] } = useQuery(
+    consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
+      input: { params: { model_type: ModelTypeEnum.textGeneration } },
+      select: (response) => response.data,
+    }),
+  )
+
+  const validModelConfigs: (ModelAndParameter & {
+    modelItem: ProviderModelWithStatusEntity
+    providerItem: ProviderWithModelsResponse
+  })[] = []
+
+  multipleModelConfigs.forEach((item) => {
+    const provider = textGenerationModelList.find((model) => model.provider === item.provider)
+
+    if (provider) {
+      const model = provider.models.find((model) => model.model === item.model)
+
+      if (model) {
+        validModelConfigs.push({
+          id: item.id,
+          model: item.model,
+          provider: item.provider,
+          modelItem: model,
+          providerItem: provider,
+          parameters: item.parameters,
+        })
+      }
+    }
+  })
+
+  const triggerDisabled = disabled || !validModelConfigs.length
+
+  return (
+    <Menu>
+      <MenuTrigger
+        disabled={triggerDisabled}
+        render={<Button variant="primary" disabled={triggerDisabled} className="w-full" />}
+      >
+        <>
+          {t(($) => $['operation.applyConfig'], { ns: 'appDebug' })}
+          <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3" />
+        </>
+      </MenuTrigger>
+      <MenuContent className="w-[288px]">
+        <div className="flex h-5.5 items-center px-3 text-xs font-medium text-text-tertiary">
+          {t(($) => $.publishAs, { ns: 'appDebug' })}
+        </div>
+        {validModelConfigs.map((item, index) => (
+          <MenuItem key={item.id} className="gap-0 px-3" onClick={() => onSelect(item)}>
+            <span className="min-w-4.5 italic">#{index + 1}</span>
+            <ModelIcon modelName={item.model} provider={item.providerItem} className="ms-2" />
+            <div
+              className="ms-1 truncate text-text-secondary"
+              title={renderI18nObject(item.modelItem.label, language)}
+            >
+              {renderI18nObject(item.modelItem.label, language)}
+            </div>
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
+  )
+}
+
+export default PublishWithMultipleModel

@@ -1,0 +1,74 @@
+'use client'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Switch } from '@langgenius/dify-ui/switch'
+import { produce } from 'immer'
+import { memo, useCallback, useId } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
+import { SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
+
+const ConfigAudio = () => {
+  const titleId = useId()
+
+  const { t } = useTranslation(['fileUpload'])
+  const file = useFeatures((s) => s.features.file)
+  const featuresStore = useFeaturesStore()
+  const { isShowAudioConfig, readonly } = useDebugConfigurationContext()
+
+  const isAudioEnabled = file?.allowed_file_types?.includes(SupportUploadFileTypes.audio) ?? false
+
+  const handleChange = useCallback(
+    (value: boolean) => {
+      const { features, setFeatures } = featuresStore!.getState()
+
+      const newFeatures = produce(features, (draft) => {
+        if (value) {
+          draft.file!.allowed_file_types = Array.from(
+            new Set([...(draft.file?.allowed_file_types || []), SupportUploadFileTypes.audio]),
+          )
+        } else {
+          draft.file!.allowed_file_types = draft.file!.allowed_file_types?.filter(
+            (type) => type !== SupportUploadFileTypes.audio,
+          )
+        }
+        if (draft.file) draft.file.enabled = (draft.file.allowed_file_types?.length ?? 0) > 0
+      })
+      setFeatures(newFeatures)
+    },
+    [featuresStore],
+  )
+
+  if (!isShowAudioConfig || (readonly && !isAudioEnabled)) return null
+
+  return (
+    <div className="mt-2 flex items-center gap-2 rounded-xl border-s-[0.5px] border-t-[0.5px] border-effects-highlight bg-background-section-burn p-2">
+      <div className="shrink-0 p-1">
+        <div className="rounded-lg border-[0.5px] border-divider-subtle bg-util-colors-violet-violet-600 p-1 shadow-xs">
+          <span
+            aria-hidden
+            className="i-custom-vender-features-microphone-01 size-4 text-text-primary-on-surface"
+          />
+        </div>
+      </div>
+      <div className="flex grow items-center">
+        <div id={titleId} className="me-1 system-sm-semibold text-text-secondary">
+          {t(($) => $['feature.audioUpload.title'], { ns: 'fileUpload' })}
+        </div>
+        <Infotip>
+          <InfotipTrigger aria-labelledby={titleId} />
+          <InfotipContent aria-labelledby={titleId} className="w-45">
+            {t(($) => $['feature.audioUpload.description'], { ns: 'fileUpload' })}
+          </InfotipContent>
+        </Infotip>
+      </div>
+      {!readonly && (
+        <div className="flex shrink-0 items-center">
+          <div className="ms-1 me-3 h-3.5 w-px bg-divider-regular"></div>
+          <Switch checked={isAudioEnabled} onCheckedChange={handleChange} size="md" />
+        </div>
+      )}
+    </div>
+  )
+}
+export default memo(ConfigAudio)

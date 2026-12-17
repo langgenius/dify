@@ -1,0 +1,27 @@
+import type { ReactNode } from 'react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+
+type CitationTooltipProps = {
+  data: number | string
+  text: string
+  icon: ReactNode
+}
+
+const CitationTooltip = ({ data, text, icon }: CitationTooltipProps) => {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        data-testid="tooltip-trigger-content"
+        className="me-6 flex items-center border-0 bg-transparent p-0 text-start"
+      >
+        {icon}
+        {data}
+      </TooltipTrigger>
+      <TooltipContent data-testid="tooltip-popup" align="start">
+        {text} {data}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+export default CitationTooltip

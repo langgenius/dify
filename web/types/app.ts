@@ -1,0 +1,369 @@
+import type { ToolProviderType } from '@dify/contracts/api/console/agent/types.gen'
+import type { FileTransferMethod } from '@dify/contracts/api/console/apps/types.gen'
+import type { UploadConfig } from '@dify/contracts/api/console/files/types.gen'
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
+import type { UploadFileSetting } from '@/app/components/workflow/types'
+import type { LanguagesSupported } from '@/i18n/language'
+import type { ExternalDataTool } from '@/models/common'
+import type { RerankingModeEnum, WeightedScoreEnum } from '@/models/datasets'
+import type {
+  AnnotationReplyConfig,
+  ChatPromptConfig,
+  CompletionPromptConfig,
+  DatasetConfigs,
+  PromptMode,
+} from '@/models/debug'
+
+export type ModelModeType = 'chat' | 'completion' | ''
+export const ModelModeType = {
+  chat: 'chat' as ModelModeType,
+  completion: 'completion' as ModelModeType,
+  unset: '' as ModelModeType,
+} as const
+
+export type RETRIEVE_TYPE = 'single' | 'multiple'
+export const RETRIEVE_TYPE = {
+  oneWay: 'single' as RETRIEVE_TYPE,
+  multiWay: 'multiple' as RETRIEVE_TYPE,
+} as const
+
+export type RETRIEVE_METHOD =
+  | 'semantic_search'
+  | 'full_text_search'
+  | 'hybrid_search'
+  | 'keyword_search'
+export const RETRIEVE_METHOD = {
+  semantic: 'semantic_search' as RETRIEVE_METHOD,
+  fullText: 'full_text_search' as RETRIEVE_METHOD,
+  hybrid: 'hybrid_search' as RETRIEVE_METHOD,
+  keywordSearch: 'keyword_search' as RETRIEVE_METHOD,
+} as const
+
+/**
+ * Variable type
+ */
+type VariableType = 'string' | 'number' | 'select'
+
+/**
+ * Prompt variable parameter
+ */
+export type PromptVariable = {
+  /** Variable key */
+  key: string
+  /** Variable name */
+  name: string
+  /** Type */
+  type: VariableType
+  required: boolean
+  /** Enumeration of single-selection drop-down values */
+  options?: string[]
+  max_length?: number
+}
+
+type TextTypeFormItem = {
+  default?: string
+  label: string
+  variable: string
+  required: boolean
+  max_length?: number
+  hide?: boolean
+}
+
+type SelectTypeFormItem = {
+  default?: string
+  label: string
+  variable: string
+  required: boolean
+  options?: string[]
+  hide?: boolean
+}
+
+type NumberTypeFormItem = Omit<TextTypeFormItem, 'default' | 'max_length'> & {
+  default?: string | number
+  max_length?: number
+}
+
+type CheckboxTypeFormItem = Omit<TextTypeFormItem, 'default' | 'max_length'> & {
+  default?: string | boolean
+}
+
+type FileTypeFormItem = Omit<TextTypeFormItem, 'max_length' | 'default'> &
+  Partial<UploadFileSetting> & {
+    default?: string | FileEntity | FileEntity[]
+    max_length?: number
+  }
+
+type ExternalDataToolFormItem = ExternalDataTool & {
+  label: string
+  variable: string
+  required?: boolean
+  hide?: boolean
+}
+
+type JsonObjectFormItem = Omit<TextTypeFormItem, 'max_length' | 'default'> & {
+  default?: unknown
+  json_schema?: string | Record<string, unknown>
+}
+
+/**
+ * User Input Form Item
+ */
+export type UserInputFormItem =
+  | {
+      'text-input': TextTypeFormItem
+    }
+  | {
+      select: SelectTypeFormItem
+    }
+  | {
+      paragraph: TextTypeFormItem
+    }
+  | {
+      number: NumberTypeFormItem
+    }
+  | {
+      checkbox: CheckboxTypeFormItem
+    }
+  | {
+      file: FileTypeFormItem
+    }
+  | {
+      'file-list': FileTypeFormItem
+    }
+  | {
+      external_data_tool: ExternalDataToolFormItem
+    }
+  | {
+      json_object: JsonObjectFormItem
+    }
+
+export type AgentTool = {
+  provider_id: string
+  provider_type: ToolProviderType
+  provider_name: string
+  tool_name: string
+  tool_label: string
+  tool_parameters: Record<string, unknown>
+  enabled: boolean
+  isDeleted?: boolean
+  notAuthor?: boolean
+  credential_id?: string
+}
+
+type ToolItem =
+  | {
+      dataset: {
+        enabled: boolean
+        id: string
+      }
+    }
+  | {
+      'sensitive-word-avoidance': {
+        enabled: boolean
+        words: string[]
+        canned_response: string
+      }
+    }
+  | AgentTool
+
+export type AgentStrategy = 'function_call' | 'react'
+export const AgentStrategy = {
+  functionCall: 'function_call' as AgentStrategy,
+  react: 'react' as AgentStrategy,
+} as const
+
+export type CompletionParams = {
+  /** Maximum number of tokens in the answer message returned by Completion */
+  max_tokens: number
+  /**
+   * A number between 0 and 2.
+   * The larger the number, the more random the result;
+   * otherwise, the more deterministic.
+   * When in use, choose either `temperature` or `top_p`.
+   * Default is 1.
+   */
+  temperature: number
+  /**
+   * Represents the proportion of probability mass samples to take,
+   * e.g., 0.1 means taking the top 10% probability mass samples.
+   * The determinism between the samples is basically consistent.
+   * Among these results, the `top_p` probability mass results are taken.
+   * When in use, choose either `temperature` or `top_p`.
+   * Default is 1.
+   */
+  top_p: number
+  /** When enabled, the Completion Text will concatenate the Prompt content together and return it. */
+  echo: boolean
+  /**
+   * Specify up to 4 to automatically stop generating before the text specified in `stop`.
+   * Suitable for use in chat mode.
+   * For example, specify "Q" and "A",
+   * and provide some Q&A examples as context,
+   * and the model will give out in Q&A format and stop generating before Q&A.
+   */
+  stop: string[]
+  /**
+   * A number between -2.0 and 2.0.
+   * The larger the value, the less the model will repeat topics and the more it will provide new topics.
+   */
+  presence_penalty: number
+  /**
+   * A number between -2.0 and 2.0.
+   * A lower setting will make the model appear less cultured,
+   * always repeating expressions.
+   * The difference between `frequency_penalty` and `presence_penalty`
+   * is that `frequency_penalty` penalizes a word based on its frequency in the training data,
+   * while `presence_penalty` penalizes a word based on its occurrence in the input text.
+   */
+  frequency_penalty: number
+}
+/**
+ * Model configuration. The backend type.
+ */
+export type Model = {
+  /** LLM provider, e.g., OPENAI */
+  provider: string
+  /** Model name, e.g, gpt-3.5.turbo */
+  name: string
+  mode: ModelModeType
+  /** Default Completion call parameters */
+  completion_params: CompletionParams
+}
+
+export type ModelConfig = {
+  opening_statement: string
+  suggested_questions?: string[]
+  pre_prompt: string
+  prompt_type: PromptMode
+  chat_prompt_config?: ChatPromptConfig | null
+  completion_prompt_config?: CompletionPromptConfig | null
+  user_input_form: UserInputFormItem[]
+  dataset_query_variable?: string
+  more_like_this: {
+    enabled: boolean
+  }
+  suggested_questions_after_answer: {
+    enabled: boolean
+    model?: Model
+    prompt?: string
+  }
+  speech_to_text: {
+    enabled: boolean
+  }
+  text_to_speech: {
+    enabled: boolean
+    voice?: string
+    language?: string
+    autoPlay?: TtsAutoPlay
+  }
+  show_thoughts?: {
+    enabled: boolean
+  }
+  retriever_resource: {
+    enabled: boolean
+  }
+  sensitive_word_avoidance: {
+    enabled: boolean
+  }
+  annotation_reply?: AnnotationReplyConfig
+  agent_mode: {
+    enabled: boolean
+    strategy?: AgentStrategy
+    tools: ToolItem[]
+  }
+  external_data_tools?: ExternalDataTool[]
+  model: Model
+  dataset_configs: DatasetConfigs
+  file_upload?: {
+    enabled?: boolean
+    image: VisionSettings
+  } & UploadFileSetting
+  files?: VisionFile[]
+  system_parameters: {
+    audio_file_size_limit: number
+    file_size_limit: number
+    image_file_size_limit: number
+    video_file_size_limit: number
+    workflow_file_upload_limit: number
+  }
+  created_at?: number
+  updated_at?: number
+}
+
+export type Language = (typeof LanguagesSupported)[number]
+
+export type AppIconType = 'image' | 'emoji' | 'link'
+
+export type Resolution = 'low' | 'high'
+export const Resolution = {
+  low: 'low' as Resolution,
+  high: 'high' as Resolution,
+} as const
+
+export type TransferMethod = 'all' | FileTransferMethod
+export const TransferMethod = {
+  all: 'all' as TransferMethod,
+  local_file: 'local_file' as TransferMethod,
+  remote_url: 'remote_url' as TransferMethod,
+} as const
+
+export type TtsAutoPlay = 'enabled' | 'disabled'
+export const TtsAutoPlay = {
+  enabled: 'enabled' as TtsAutoPlay,
+  disabled: 'disabled' as TtsAutoPlay,
+} as const
+
+export const ALLOW_FILE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif']
+
+export type VisionSettings = {
+  enabled: boolean
+  number_limits: number
+  detail: Resolution
+  transfer_methods: TransferMethod[]
+  image_file_size_limit?: number | string
+  fileUploadConfig?: UploadConfig
+}
+
+export type ImageFile = {
+  type: TransferMethod
+  _id: string
+  fileId: string
+  file?: File
+  progress: number
+  url: string
+  base64Url?: string
+  deleted?: boolean
+}
+
+export type VisionFile = {
+  id?: string
+  type: string
+  transfer_method: TransferMethod
+  url: string
+  upload_file_id: string
+  belongs_to?: string
+}
+
+export type RetrievalConfig = {
+  search_method: RETRIEVE_METHOD
+  reranking_enable: boolean
+  reranking_model: {
+    reranking_provider_name: string
+    reranking_model_name: string
+  }
+  top_k: number
+  score_threshold_enabled: boolean
+  score_threshold?: number
+  reranking_mode?: RerankingModeEnum
+  weights?: {
+    weight_type: WeightedScoreEnum
+    vector_setting: {
+      vector_weight: number
+      embedding_provider_name: string
+      embedding_model_name: string
+    }
+    keyword_setting: {
+      keyword_weight: number
+    }
+  }
+}

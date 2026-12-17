@@ -1,0 +1,36 @@
+'use client'
+import { Button } from '@langgenius/dify-ui/button'
+import { memo, useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useDocLink } from '@/context/i18n'
+import Input from './text-input'
+
+const I18N_PREFIX = 'stepOne.website'
+
+type Props = {
+  isRunning: boolean
+  onRun: (url: string) => void
+}
+
+const UrlInput = ({ isRunning, onRun }: Props) => {
+  const { t } = useTranslation(['datasetCreation'])
+  const docLink = useDocLink()
+  const [url, setUrl] = useState('')
+  const handleUrlChange = useCallback((url: string | number) => {
+    setUrl(url as string)
+  }, [])
+  const handleOnRun = useCallback(() => {
+    if (isRunning) return
+    onRun(url)
+  }, [isRunning, onRun, url])
+
+  return (
+    <div className="flex items-center justify-between gap-x-2">
+      <Input value={url} onChange={handleUrlChange} placeholder={docLink()} />
+      <Button variant="primary" onClick={handleOnRun} loading={isRunning}>
+        {t(($) => $[`${I18N_PREFIX}.run`], { ns: 'datasetCreation' })}
+      </Button>
+    </div>
+  )
+}
+export default memo(UrlInput)

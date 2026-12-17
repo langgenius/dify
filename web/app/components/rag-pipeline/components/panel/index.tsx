@@ -1,0 +1,61 @@
+import type { PanelProps } from '@/app/components/workflow/panel'
+import dynamic from 'next/dynamic'
+import { memo, useMemo } from 'react'
+import Panel from '@/app/components/workflow/panel'
+import { useStore } from '@/app/components/workflow/store/workflow'
+
+const Record = dynamic(() => import('@/app/components/workflow/panel/record'), {
+  ssr: false,
+})
+const TestRunPanel = dynamic(() => import('./test-run'), {
+  ssr: false,
+})
+const InputFieldPanel = dynamic(() => import('./input-field'), {
+  ssr: false,
+})
+const GlobalVariablePanel = dynamic(
+  () => import('@/app/components/workflow/panel/global-variable-panel'),
+  {
+    ssr: false,
+  },
+)
+const RagPipelinePanelOnRight = () => {
+  const historyWorkflowData = useStore((s) => s.historyWorkflowData)
+  const showDebugAndPreviewPanel = useStore((s) => s.showDebugAndPreviewPanel)
+  const showGlobalVariablePanel = useStore((s) => s.showGlobalVariablePanel)
+
+  return (
+    <>
+      {historyWorkflowData && <Record />}
+      {showDebugAndPreviewPanel && <TestRunPanel />}
+      {showGlobalVariablePanel && <GlobalVariablePanel />}
+    </>
+  )
+}
+
+const RagPipelinePanelOnLeft = () => {
+  const showInputFieldPanel = useStore((s) => s.showInputFieldPanel)
+  return showInputFieldPanel ? <InputFieldPanel /> : null
+}
+
+const RagPipelinePanel = () => {
+  const versionHistoryPanelProps = useMemo(() => {
+    return {
+      latestVersionId: '',
+    }
+  }, [])
+
+  const panelProps: PanelProps = useMemo(() => {
+    return {
+      components: {
+        left: <RagPipelinePanelOnLeft />,
+        right: <RagPipelinePanelOnRight />,
+      },
+      versionHistoryPanelProps,
+    }
+  }, [versionHistoryPanelProps])
+
+  return <Panel {...panelProps} />
+}
+
+export default memo(RagPipelinePanel)

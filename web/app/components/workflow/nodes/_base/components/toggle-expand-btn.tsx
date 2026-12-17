@@ -1,0 +1,33 @@
+'use client'
+import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { memo, useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
+
+type Props = {
+  isExpand: boolean
+  onExpandChange: (isExpand: boolean) => void
+}
+
+const ExpandBtn = ({ isExpand, onExpandChange }: Props) => {
+  const { t } = useTranslation(['share'])
+  const handleToggle = useCallback(() => {
+    onExpandChange(!isExpand)
+  }, [isExpand, onExpandChange])
+
+  return (
+    <IconButton
+      aria-label={t(($) => $[isExpand ? 'chat.collapse' : 'chat.expand'], { ns: 'share' })}
+      onClick={handleToggle}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'size-4',
+          isExpand ? 'i-ri-collapse-diagonal-line' : 'i-ri-expand-diagonal-line',
+        )}
+      />
+    </IconButton>
+  )
+}
+export default memo(ExpandBtn)

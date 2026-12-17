@@ -1,0 +1,38 @@
+'use client'
+import { Button } from '@langgenius/dify-ui/button'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { memo } from 'react'
+import { useTranslation } from 'react-i18next'
+import { downloadCsv } from '@/utils/csv'
+
+type IResDownloadProps = {
+  compact: boolean
+  values: Record<string, string>[]
+}
+
+const ResDownload = ({ compact, values }: IResDownloadProps) => {
+  const { t } = useTranslation(['common'])
+
+  const handleDownload = () => {
+    downloadCsv({ data: values, fileName: 'result' })
+  }
+
+  if (compact) {
+    return (
+      <IconButton
+        aria-label={t(($) => $['operation.download'], { ns: 'common' })}
+        onClick={handleDownload}
+      >
+        <span aria-hidden="true" className="i-ri-download-line size-4" />
+      </IconButton>
+    )
+  }
+
+  return (
+    <Button onClick={handleDownload}>
+      <span aria-hidden="true" className="i-ri-download-line size-4" />
+      <span>{t(($) => $['operation.download'], { ns: 'common' })}</span>
+    </Button>
+  )
+}
+export default memo(ResDownload)

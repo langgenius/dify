@@ -1,0 +1,84 @@
+import type { ComparisonOperator } from '../../types'
+import type { VarType } from '@/app/components/workflow/types'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import {
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
+import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
+import { getOperators, isComparisonOperatorNeedTranslate } from '../../utils'
+
+const i18nPrefix = 'nodes.ifElse'
+
+type ConditionOperatorProps = {
+  className?: string
+  disabled?: boolean
+  varType: VarType
+  file?: { key: string }
+  value?: string
+  onSelect: (value: ComparisonOperator) => void
+}
+const ConditionOperator = ({
+  className,
+  disabled,
+  varType,
+  file,
+  value,
+  onSelect,
+}: ConditionOperatorProps) => {
+  const { t } = useTranslation(['workflow', 'workflowLogic'])
+
+  const options = useMemo(() => {
+    return getOperators(varType, file).map((o) => {
+      return {
+        label: isComparisonOperatorNeedTranslate(o)
+          ? t(($) => $[`${i18nPrefix}.comparisonOperator.${o}`], { ns: 'workflowLogic' })
+          : o,
+        value: o,
+      }
+    })
+  }, [t, varType, file])
+  const selectedOption = options.find((o) =>
+    Array.isArray(value) ? o.value === value[0] : o.value === value,
+  )
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            className={cn('shrink-0', !selectedOption && 'opacity-50', className)}
+            size="sm"
+            variant="ghost"
+            disabled={disabled}
+          />
+        }
+      >
+        {selectedOption
+          ? selectedOption.label
+          : t(($) => $[`${i18nPrefix}.select`], { ns: 'workflowLogic' })}
+        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3.5" />
+      </MenuTrigger>
+      <MenuContent className="rounded-xl border-[0.5px] bg-components-panel-bg-blur">
+        <MenuRadioGroup value={selectedOption?.value} onValueChange={onSelect}>
+          {options.map((option) => (
+            <MenuRadioItem
+              key={option.value}
+              value={option.value}
+              closeOnClick
+              className="h-7 rounded-lg px-3 py-1.5 text-[13px] font-medium text-text-secondary"
+            >
+              {option.label}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
+  )
+}
+
+export default ConditionOperator

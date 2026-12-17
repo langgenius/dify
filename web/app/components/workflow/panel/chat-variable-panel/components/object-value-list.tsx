@@ -1,0 +1,33 @@
+'use client'
+import { memo } from 'react'
+import { useTranslation } from 'react-i18next'
+import ObjectValueItem from './object-value-item'
+
+type Props = {
+  list: any[]
+  onChange: (list: any[]) => void
+}
+
+const ObjectValueList = ({ list, onChange }: Props) => {
+  const { t } = useTranslation(['workflow'])
+
+  return (
+    <div className="w-full overflow-hidden rounded-lg border border-gray-200">
+      <div className="flex h-7 items-center system-xs-medium-uppercase text-text-tertiary">
+        <div className="flex h-full w-30 items-center border-e border-gray-200 ps-2">
+          {t(($) => $['chatVariable.modal.objectKey'], { ns: 'workflow' })}
+        </div>
+        <div className="flex h-full w-24 items-center border-e border-gray-200 ps-2">
+          {t(($) => $['chatVariable.modal.objectType'], { ns: 'workflow' })}
+        </div>
+        <div className="flex h-full w-57.5 items-center ps-2 pe-1">
+          {t(($) => $['chatVariable.modal.objectValue'], { ns: 'workflow' })}
+        </div>
+      </div>
+      {list.map((item, index) => (
+        <ObjectValueItem key={index} index={index} list={list} onChange={onChange} />
+      ))}
+    </div>
+  )
+}
+export default memo(ObjectValueList)

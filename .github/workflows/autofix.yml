@@ -1,0 +1,175 @@
+name: autofix.ci
+on:
+  pull_request:
+    branches: ['main']
+    types: [opened, synchronize, reopened, labeled]
+  merge_group:
+    branches: ['main']
+    types: [checks_requested]
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  autofix:
+    if: github.repository == 'langgenius/dify' && (github.event.action != 'labeled' || github.event.label.name == 'update-visual-baselines')
+    runs-on: depot-ubuntu-24.04-4
+    env:
+      UPDATE_VISUAL_BASELINES: ${{ github.event.action == 'labeled' && github.event.label.name == 'update-visual-baselines' }}
+    steps:
+      - name: Complete merge group check
+        if: github.event_name == 'merge_group'
+        run: echo "autofix.ci updates pull request branches, not merge group refs."
+
+      - if: github.event_name != 'merge_group'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check changed inputs
+        if: github.event_name != 'merge_group'
+        id: changes
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          # Pull request files come from the API, avoiding a deeper Git history fetch.
+          filters: |
+            docker-compose:
+              - docker/generate_docker_compose
+              - docker/.env.example
+              - docker/docker-compose-template.yaml
+              - docker/docker-compose.yaml
+              - docker/docker-compose.e2b.yaml
+              - docker/envs/**
+              - docker/tests/**
+            api:
+              - api/**
+              - .github/workflows/autofix.yml
+            frontend-contract:
+              - api/**
+              - packages/contracts/openapi-ts.api.config.ts
+              - packages/contracts/package.json
+              - packages/contracts/openapi/**
+              - pnpm-lock.yaml
+              - pnpm-workspace.yaml
+              - .github/workflows/autofix.yml
+            dify-agent:
+              - dify-agent/**/*.py
+              - dify-agent/pyproject.toml
+              - dify-agent/uv.lock
+            dify-ui-icons:
+              - packages/dify-ui/src/**
+              - packages/dify-ui/scripts/generate-icons.ts
+              - pnpm-workspace.yaml
+              - .github/workflows/autofix.yml
+      - if: github.event_name != 'merge_group' && (steps.changes.outputs.docker-compose == 'true' || steps.changes.outputs.api == 'true' || steps.changes.outputs.frontend-contract == 'true' || steps.changes.outputs.dify-agent == 'true')
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - if: github.event_name != 'merge_group' && (steps.changes.outputs.api == 'true' || steps.changes.outputs.frontend-contract == 'true' || steps.changes.outputs.dify-agent == 'true')
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-suffix: autofix
+          cache-dependency-glob: |
+            api/uv.lock
+            dify-agent/uv.lock
+          prune-cache: true
+
+      - name: Generate Docker Compose
+        if: github.event_name != 'merge_group' && steps.changes.outputs.docker-compose == 'true'
+        run: |
+          cd docker
+          ./generate_docker_compose
+
+      - name: Check Docker environment overrides
+        if: github.event_name != 'merge_group' && steps.changes.outputs.docker-compose == 'true'
+        run: python3 -m unittest discover -s docker/tests -p 'test_*.py'
+
+      - if: github.event_name != 'merge_group' && steps.changes.outputs.api == 'true'
+        run: |
+          cd api
+          uv sync --dev
+          # fmt first to avoid line too long
+          uv run ruff format ..
+          # Fix lint errors
+          uv run ruff check --fix .
+          # Format code
+          uv run ruff format ..
+
+      - if: github.event_name != 'merge_group' && steps.changes.outputs.dify-agent == 'true'
+        run: |
+          cd dify-agent
+          uv sync --dev
+          # fmt first to avoid line too long
+          uv run ruff format .
+          # Fix lint errors
+          uv run ruff check --fix .
+          # Format code
+          uv run ruff format .
+
+      - name: ast-grep
+        if: github.event_name != 'merge_group' && steps.changes.outputs.api == 'true'
+        run: |
+          # ast-grep exits 1 if no matches are found; allow idempotent runs.
+          uvx --from ast-grep-cli ast-grep --pattern 'db.session.query($WHATEVER).filter($HERE)' --rewrite 'db.session.query($WHATEVER).where($HERE)' -l py --update-all || true
+          uvx --from ast-grep-cli ast-grep --pattern 'session.query($WHATEVER).filter($HERE)' --rewrite 'session.query($WHATEVER).where($HERE)' -l py --update-all || true
+          uvx --from ast-grep-cli ast-grep -p '$A = db.Column($$$B)' -r '$A = mapped_column($$$B)' -l py --update-all || true
+          uvx --from ast-grep-cli ast-grep -p '$A : $T = db.Column($$$B)' -r '$A : $T = mapped_column($$$B)' -l py --update-all || true
+          # Convert Optional[T] to T | None (ignoring quoted types)
+          cat > /tmp/optional-rule.yml << 'EOF'
+          id: convert-optional-to-union
+          language: python
+          rule:
+            kind: generic_type
+            all:
+              - has:
+                  kind: identifier
+                  pattern: Optional
+              - has:
+                  kind: type_parameter
+                  has:
+                    kind: type
+                    pattern: $T
+          fix: $T | None
+          EOF
+          uvx --from ast-grep-cli ast-grep scan . --inline-rules "$(cat /tmp/optional-rule.yml)" --update-all
+          # Fix forward references that were incorrectly converted (Python doesn't support "Type" | None syntax)
+          # Batch tracked sources only; api/.venv contains dependency files, not autofix inputs.
+          git ls-files -z -- '*.py' | xargs -0 -r sed -i -E 's/"([^"]+)" \| None/Optional["\1"]/g; s/'"'"'([^'"'"']+)'"'"' \| None/Optional['"'"'\1'"'"']/g'
+
+      - name: Setup web environment
+        if: github.event_name != 'merge_group' && (steps.changes.outputs.frontend-contract == 'true' || steps.changes.outputs.dify-ui-icons == 'true' || env.UPDATE_VISUAL_BASELINES == 'true')
+        uses: ./.github/actions/setup-web
+
+      - name: Generate API docs
+        if: github.event_name != 'merge_group' && steps.changes.outputs.api == 'true'
+        run: |
+          cd api
+          uv run dev/generate_swagger_markdown_docs.py --swagger-dir ../packages/contracts/openapi --markdown-dir openapi/markdown --keep-swagger-json
+
+      - name: Generate OpenAPI specs
+        if: github.event_name != 'merge_group' && steps.changes.outputs.frontend-contract == 'true' && steps.changes.outputs.api != 'true'
+        run: pnpm --dir packages/contracts gen-api-openapi
+
+      - name: Generate frontend contracts
+        if: github.event_name != 'merge_group' && steps.changes.outputs.frontend-contract == 'true'
+        run: pnpm --dir packages/contracts gen-api-contract-from-openapi
+
+      - name: Generate dify-ui icons
+        if: github.event_name != 'merge_group' && steps.changes.outputs.dify-ui-icons == 'true'
+        working-directory: ./packages/dify-ui
+        run: vp run --no-cache gen:icons
+
+      - name: Install Chromium for dify-ui visual baselines
+        if: github.event_name != 'merge_group' && env.UPDATE_VISUAL_BASELINES == 'true'
+        timeout-minutes: 15
+        working-directory: ./packages/dify-ui
+        run: vp exec playwright install --with-deps --only-shell chromium
+
+      - name: Update dify-ui Linux visual baselines
+        if: github.event_name != 'merge_group' && env.UPDATE_VISUAL_BASELINES == 'true'
+        timeout-minutes: 20
+        working-directory: ./packages/dify-ui
+        run: vp run --no-cache test:visual:update
+
+      - if: github.event_name != 'merge_group'
+        uses: autofix-ci/action@c5b2d67aa2274e7b5a18224e8171550871fc7e4a # v1.3.4

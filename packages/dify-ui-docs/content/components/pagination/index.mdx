@@ -1,0 +1,104 @@
+---
+title: Pagination
+description: A navigation bar that pages through long lists with jump and size controls.
+---
+
+import { PaginationCompactDemo } from './demos/compact'
+import { PaginationHeroDemo } from './demos/hero'
+import { PaginationLoadingDemo } from './demos/loading'
+import { PaginationLocalizedLabelsDemo } from './demos/localized-labels'
+import { PaginationPageRangeDemo } from './demos/page-range'
+
+<Demo preview={<PaginationHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Pagination` for a list that loads one page at a time, such as documents or run logs. Use `Tabs` to switch between views and `Breadcrumb` to show a location in a hierarchy.
+- Control the page with `page` and `onPageChange`. Pages are one-based, out-of-range values clamp to the valid range, and `onPageChange` fires only when the page actually changes.
+- Derive `totalPages` from the item count and page size. When the page size changes, reset `page` to the first page in the same handler.
+- The bar renders nothing when `totalPages` is zero, negative or non-finite. Show `PaginationSkeleton` while the first page count is still loading.
+- Pass localized text: `aria-label` names the navigation landmark (default `Pagination`), and `labels` supplies the default names and labels for all built-in controls. Give each landmark a distinct name when a page has more than one.
+- `Pagination` provides shared page state and labels. Compose its parts to choose the layout; use `PaginationContent` for the three-column bar (which wraps cleanly in narrow containers) or omit it for a compact layout.
+
+## Anatomy
+
+```tsx
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPageSize,
+  PaginationPrevious,
+} from '@langgenius/dify-ui/pagination'
+```
+
+```tsx
+<Pagination>
+  <PaginationContent>
+    <PaginationNavigation>
+      <PaginationPrevious />
+      <PaginationPageJump />
+      <PaginationNext />
+    </PaginationNavigation>
+    <PaginationPageList />
+    <PaginationPageSize />
+  </PaginationContent>
+</Pagination>
+```
+
+`PaginationPageList` renders a `PaginationPage` for each number in the computed range and a `PaginationEllipsis` for each gap. Render `PaginationPage` directly for a custom page list; it reads the current page from `Pagination`.
+
+## Examples
+
+### Page range
+
+`siblingCount` sets how many pages show on each side of the current page, and `boundaryCount` how many stay pinned at each end. Both default to 1. This bar composes `Pagination` with only the previous button, the page list and the next button.
+
+<Demo preview={<PaginationPageRangeDemo />}>
+  <include meta='title="page-range.tsx"'>./demos/page-range.tsx</include>
+</Demo>
+
+### Localized labels
+
+`labels` localizes the previous, next and page-jump controls, page buttons (`goToPage` and `currentPage`), and the visible and accessible page-size label (`perPage`). Omitted entries fall back to English. Individual controls can override their accessible names; `PaginationPageSize` also accepts its own `label` and can be used independently of `Pagination`.
+
+<Demo preview={<PaginationLocalizedLabelsDemo />}>
+  <include meta='title="localized-labels.tsx"'>./demos/localized-labels.tsx</include>
+</Demo>
+
+### Compact bar
+
+Compose `Pagination` with only the navigation group for a narrow panel. The page-jump summary opens a number input when clicked.
+
+<Demo preview={<PaginationCompactDemo />}>
+  <include meta='title="compact.tsx"'>./demos/compact.tsx</include>
+</Demo>
+
+### Loading
+
+`PaginationSkeleton` keeps the bar's height while the first page count loads and is hidden from assistive technology. Toggle between the skeleton and the loaded bar to compare their alignment.
+
+<Demo preview={<PaginationLoadingDemo />}>
+  <include meta='title="loading.tsx"'>./demos/loading.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                       | Action                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `Enter`, `Space`          | Activates the focused previous, next or page button. On the page summary, opens the page number input. |
+| `ArrowUp`, `ArrowDown`    | In the page number input, adjusts the draft page without leaving edit mode.                            |
+| `Home`, `End`             | In the page number input, sets the draft page to the first or last page without leaving edit mode.     |
+| `Enter`                   | In the page number input, goes to the edited page and returns focus to the summary.                    |
+| `Tab`                     | In the page number input, goes to the edited page and moves focus to the next control.                 |
+| `Escape`                  | In the page number input, discards the edited page and returns focus to the summary.                   |
+| `ArrowLeft`, `ArrowRight` | On the page-size selector, selects the previous or next size, wrapping at the ends.                    |
+
+## API reference
+
+<ApiReference module="pagination" />

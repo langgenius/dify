@@ -1,0 +1,111 @@
+'use client'
+import type { KeyValue } from '../../../types'
+import { cn } from '@langgenius/dify-ui/cn'
+import { produce } from 'immer'
+import { memo, useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
+import KeyValueItem from './item'
+
+const i18nPrefix = 'nodes.http'
+
+type Props = {
+  readonly: boolean
+  nodeId: string
+  list: KeyValue[]
+  onChange: (newList: KeyValue[]) => void
+  onAdd: () => void
+  isSupportFile?: boolean
+  // onSwitchToBulkEdit: () => void
+  keyNotSupportVar?: boolean
+  insertVarTipToLeft?: boolean
+}
+
+const KeyValueList = ({
+  readonly,
+  nodeId,
+  list,
+  onChange,
+  onAdd,
+  isSupportFile,
+  // onSwitchToBulkEdit,
+  keyNotSupportVar,
+  insertVarTipToLeft,
+}: Props) => {
+  const { t } = useTranslation(['workflowIntegrations'])
+
+  const handleChange = useCallback(
+    (index: number) => {
+      return (newItem: KeyValue) => {
+        const newList = produce(list, (draft) => {
+          draft[index] = newItem
+        })
+        onChange(newList)
+      }
+    },
+    [list, onChange],
+  )
+
+  const handleRemove = useCallback(
+    (index: number) => {
+      return () => {
+        const newList = produce(list, (draft) => {
+          draft.splice(index, 1)
+        })
+        onChange(newList)
+      }
+    },
+    [list, onChange],
+  )
+
+  if (!Array.isArray(list)) return null
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-divider-regular">
+      <div
+        className={cn(
+          'flex h-7 items-center system-xs-medium-uppercase leading-7 text-text-tertiary',
+        )}
+      >
+        <div
+          className={cn(
+            'flex h-full items-center border-e border-divider-regular ps-3',
+            isSupportFile ? 'w-35' : 'w-1/2',
+          )}
+        >
+          {t(($) => $[`${i18nPrefix}.key`], { ns: 'workflowIntegrations' })}
+        </div>
+        {isSupportFile && (
+          <div className="flex h-full w-17.5 shrink-0 items-center border-e border-divider-regular ps-3">
+            {t(($) => $[`${i18nPrefix}.type`], { ns: 'workflowIntegrations' })}
+          </div>
+        )}
+        <div
+          className={cn(
+            'flex h-full items-center justify-between ps-3 pe-1',
+            isSupportFile ? 'grow' : 'w-1/2',
+          )}
+        >
+          {t(($) => $[`${i18nPrefix}.value`], { ns: 'workflowIntegrations' })}
+        </div>
+      </div>
+      {list.map((item, index) => (
+        <KeyValueItem
+          key={item.id}
+          instanceId={item.id!}
+          nodeId={nodeId}
+          payload={item}
+          onChange={handleChange(index)}
+          onRemove={handleRemove(index)}
+          isLastItem={index === list.length - 1}
+          onAdd={onAdd}
+          readonly={readonly}
+          canRemove={list.length > 1}
+          isSupportFile={isSupportFile}
+          keyNotSupportVar={keyNotSupportVar}
+          insertVarTipToLeft={insertVarTipToLeft}
+        />
+      ))}
+    </div>
+  )
+}
+export default memo(KeyValueList)

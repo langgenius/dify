@@ -1,0 +1,64 @@
+@reference "../../../../styles/globals.css";
+
+.stepHeader {
+  padding: 42px 64px 12px 0;
+}
+
+.form {
+  position: relative;
+  padding: 12px 64px;
+}
+
+.dataSourceItem {
+  @apply relative flex h-14 w-full cursor-pointer items-center rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-3 text-text-secondary;
+}
+
+.dataSourceItem:hover {
+  @apply border border-components-option-card-option-border-hover bg-components-option-card-option-bg-hover shadow-xs shadow-shadow-shadow-3;
+}
+
+.dataSourceItem.active {
+  @apply border border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg ring-[0.5px] ring-components-option-card-option-selected-border;
+}
+
+.dataSourceItem.disabled,
+.dataSourceItem.disabled:hover {
+  @apply cursor-not-allowed border-[0.5px] border-components-option-card-option-border bg-components-option-card-option-bg text-text-disabled shadow-none;
+}
+
+.comingTag {
+  @apply flex items-center justify-center border border-divider-accent bg-components-panel-bg text-util-colors-indigo-indigo-600;
+  position: absolute;
+  right: 8px;
+  top: -10px;
+  padding: 1px 6px;
+  height: 20px;
+  border-radius: 6px;
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.datasetIcon {
+  @apply mr-2 flex h-8 w-8 shrink-0 rounded-lg border-[0.5px] border-divider-regular bg-text-primary-on-surface bg-center bg-no-repeat backdrop-blur-sm;
+  background-image: url(../assets/file.svg);
+  background-size: 16px;
+}
+
+.datasetIcon.notion {
+  background-image: url(../assets/notion.svg);
+  background-size: 20px;
+}
+
+.datasetIcon.web {
+  background-image: url(../assets/web.svg);
+}
+
+.submitButton {
+  width: 120px;
+}
+
+.notionIcon {
+  background: var(--color-components-card-bg) center no-repeat url(../assets/notion.svg);
+  background-size: 24px;
+}

@@ -1,0 +1,104 @@
+import type { AccessControlTemplateLanguage } from '@/i18n/language'
+
+export const SubjectType = {
+  GROUP: 'group',
+  ACCOUNT: 'account',
+} as const
+
+export type SubjectType = (typeof SubjectType)[keyof typeof SubjectType]
+
+export const AccessMode = {
+  PUBLIC: 'public',
+  SPECIFIC_GROUPS_MEMBERS: 'private',
+  ORGANIZATION: 'private_all',
+  EXTERNAL_MEMBERS: 'sso_verified',
+} as const
+
+export type AccessMode = (typeof AccessMode)[keyof typeof AccessMode]
+
+const accessModes = new Set<string>(Object.values(AccessMode))
+
+export function isAccessMode(accessMode: string | null | undefined): accessMode is AccessMode {
+  return !!accessMode && accessModes.has(accessMode)
+}
+
+export type AccessControlGroup = {
+  id: string
+  name: string
+  groupSize: number
+}
+
+export type AccessControlAccount = {
+  id: string
+  name: string
+  email: string
+  avatar: string
+}
+
+export type SubjectGroup = {
+  subjectId: string
+  subjectType: SubjectType
+  groupData: AccessControlGroup
+}
+export type SubjectAccount = {
+  subjectId: string
+  subjectType: SubjectType
+  accountData: AccessControlAccount
+}
+
+export type Subject = SubjectGroup | SubjectAccount
+
+type Permission = {
+  key: string
+  name: string
+  description: string
+}
+export type PermissionGroup = {
+  group_key: string
+  group_name: string
+  description: string
+  permissions: Permission[]
+}
+
+export type PermissionKey = string
+
+type RoleType = 'workspace' | 'app' | 'dataset'
+
+export type RoleCategory = 'global_system_default' | 'global_custom'
+
+export type Role = {
+  id: string
+  tenant_id: string
+  type: RoleType
+  category: RoleCategory
+  name: string
+  description: string
+  is_builtin: boolean
+  permission_keys: PermissionKey[]
+  role_tag: 'owner' | 'admin' | '' // Identifies built-in workspace roles with special handling
+}
+
+type Pagination = {
+  total_count: number
+  per_page: number
+  current_page: number
+  total_pages: number
+}
+
+type PaginationParameters = {
+  page?: number
+  limit?: number
+  reverse?: boolean
+}
+
+export type RoleListRequest = PaginationParameters & {
+  include_owner?: 1 | 0
+  language?: AccessControlTemplateLanguage
+}
+
+export type RoleListResponse = {
+  data: Role[]
+  pagination: Pagination
+}
+
+export type AccessPolicyResourceType = 'app' | 'dataset' | 'agent'

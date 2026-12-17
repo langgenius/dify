@@ -1,0 +1,59 @@
+'use client'
+import { memo } from 'react'
+import { useTranslation } from 'react-i18next'
+import { downloadCsv } from '@/utils/csv'
+
+type ICSVDownloadProps = {
+  vars: { name: string }[]
+}
+
+const CSVDownload = ({ vars }: ICSVDownloadProps) => {
+  const { t } = useTranslation(['share'])
+  const addQueryContentVars = [...vars]
+  const template = (() => {
+    const res: Record<string, string> = {}
+    addQueryContentVars.forEach((item) => {
+      res[item.name] = ''
+    })
+    return res
+  })()
+
+  return (
+    <div className="mt-6">
+      <div className="system-sm-medium text-text-primary">
+        {t(($) => $['generation.csvStructureTitle'], { ns: 'share' })}
+      </div>
+      <div className="mt-2 max-h-125 overflow-auto">
+        <table className="w-full table-fixed border-separate border-spacing-0 rounded-lg border border-divider-regular text-xs">
+          <thead className="text-text-tertiary">
+            <tr>
+              {addQueryContentVars.map((item, i) => (
+                <th key={i} className="h-9 border-b border-divider-regular ps-3 pe-2">
+                  {item.name}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="text-text-secondary">
+            <tr>
+              {addQueryContentVars.map((item, i) => (
+                <td key={i} className="h-9 ps-4">
+                  {item.name} {t(($) => $['generation.field'], { ns: 'share' })}
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <button
+        type="button"
+        className="mt-2 flex h-4.5 items-center space-x-1 system-xs-medium text-text-accent"
+        onClick={() => downloadCsv({ data: [template], fileName: 'template' })}
+      >
+        <span aria-hidden className="i-custom-vender-solid-general-download-02 size-3" />
+        <span>{t(($) => $['generation.downloadTemplate'], { ns: 'share' })}</span>
+      </button>
+    </div>
+  )
+}
+export default memo(CSVDownload)

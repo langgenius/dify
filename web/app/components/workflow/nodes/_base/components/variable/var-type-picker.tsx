@@ -1,0 +1,72 @@
+'use client'
+import { cn } from '@langgenius/dify-ui/cn'
+import {
+  Select,
+  SelectIcon,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
+import { memo } from 'react'
+import { VarType } from '@/app/components/workflow/types'
+
+type Props = {
+  className?: string
+  readonly: boolean
+  value: VarType
+  onChange: (value: VarType) => void
+}
+
+const TYPES = [
+  VarType.string,
+  VarType.number,
+  VarType.boolean,
+  VarType.arrayNumber,
+  VarType.arrayString,
+  VarType.arrayBoolean,
+  VarType.arrayObject,
+  VarType.object,
+]
+const VarReferencePicker = ({ readonly, className, value, onChange }: Props) => {
+  return (
+    <div className={cn(className, !readonly && 'cursor-pointer select-none')}>
+      <Select<VarType>
+        value={value}
+        readOnly={readonly}
+        onValueChange={(type) => {
+          if (type) onChange(type)
+        }}
+      >
+        <SelectTrigger className="w-30 px-2.5 text-[13px] text-text-primary" title={value}>
+          <SelectValue className="capitalize" />
+          <SelectIcon />
+        </SelectTrigger>
+        <SelectPortal>
+          <SelectPositioner>
+            <SelectPopup className="w-30 rounded-lg border-0 p-1 shadow-sm">
+              <SelectList className="p-0">
+                {TYPES.map((type) => (
+                  <SelectItem<VarType>
+                    key={type}
+                    value={type}
+                    className="h-7.5 text-[13px] text-text-primary"
+                  >
+                    <SelectItemText className="capitalize">{type}</SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                ))}
+              </SelectList>
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
+    </div>
+  )
+}
+export default memo(VarReferencePicker)

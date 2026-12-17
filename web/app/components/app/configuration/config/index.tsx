@@ -1,0 +1,102 @@
+'use client'
+
+import type { ModelConfig, PromptVariable } from '@/models/debug'
+import { produce } from 'immer'
+import { memo } from 'react'
+import ConfigPrompt from '@/app/components/app/configuration/config-prompt'
+import ConfigVar from '@/app/components/app/configuration/config-var'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
+import { ModelModeType } from '@/types/app'
+import HistoryPanel from '../config-prompt/conversation-history/history-panel'
+import ConfigVision from '../config-vision'
+import DatasetConfig from '../dataset-config'
+import { useFormattingChangedDispatcher } from '../debug/hooks'
+import AgentTools from './agent/agent-tools'
+import ConfigAudio from './config-audio'
+import ConfigDocument from './config-document'
+
+const Config = () => {
+  const {
+    readonly,
+    mode,
+    isAdvancedMode,
+    modelModeType,
+    isAgent,
+    hasSetBlockStatus,
+    showHistoryModal,
+    modelConfig,
+    setModelConfig,
+    setPrevPromptConfig,
+    dataSets,
+  } = useDebugConfigurationContext()
+  const isChatApp = mode === 'agent-chat' || mode === 'chat'
+  const formattingChangedDispatcher = useFormattingChangedDispatcher()
+
+  const promptTemplate = modelConfig.configs.prompt_template
+  const promptVariables = modelConfig.configs.prompt_variables
+  // simple mode
+  const handlePromptChange = (newTemplate: string, newVariables: PromptVariable[]) => {
+    const newModelConfig = produce(modelConfig, (draft: ModelConfig) => {
+      draft.configs.prompt_template = newTemplate
+      draft.configs.prompt_variables = [...draft.configs.prompt_variables, ...newVariables]
+    })
+    if (modelConfig.configs.prompt_template !== newTemplate) formattingChangedDispatcher()
+
+    setPrevPromptConfig(modelConfig.configs)
+    setModelConfig(newModelConfig)
+  }
+
+  const handlePromptVariablesNameChange = (newVariables: PromptVariable[]) => {
+    setPrevPromptConfig(modelConfig.configs)
+    const newModelConfig = produce(modelConfig, (draft: ModelConfig) => {
+      draft.configs.prompt_variables = newVariables
+    })
+    setModelConfig(newModelConfig)
+  }
+
+  return (
+    <>
+      <div className="relative h-0 grow overflow-y-auto px-6 pb-12.5">
+        {/* Template */}
+        <ConfigPrompt
+          mode={mode}
+          promptTemplate={promptTemplate}
+          promptVariables={promptVariables}
+          onChange={handlePromptChange}
+          readonly={readonly}
+        />
+
+        {/* Variables */}
+        {!(readonly && promptVariables.length === 0) && (
+          <ConfigVar
+            promptVariables={promptVariables}
+            onPromptVariablesChange={handlePromptVariablesNameChange}
+            readonly={readonly}
+          />
+        )}
+
+        {/* Dataset */}
+        {!(readonly && dataSets.length === 0) && (
+          <DatasetConfig readonly={readonly} hideMetadataFilter={readonly} />
+        )}
+        {/* Tools */}
+        {isAgent && !(readonly && modelConfig.agentConfig.tools.length === 0) && <AgentTools />}
+
+        <ConfigVision />
+
+        <ConfigDocument />
+
+        <ConfigAudio />
+
+        {/* Chat History */}
+        {!readonly && isAdvancedMode && isChatApp && modelModeType === ModelModeType.completion && (
+          <HistoryPanel
+            showWarning={!hasSetBlockStatus.history}
+            onShowEditModal={showHistoryModal}
+          />
+        )}
+      </div>
+    </>
+  )
+}
+export default memo(Config)

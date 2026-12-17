@@ -1,0 +1,92 @@
+import type { IterationDurationMap, NodeTracing } from '@/types/workflow'
+import { Badge } from '@langgenius/dify-ui/badge'
+import { useTranslation } from 'react-i18next'
+import { NodeRunningStatus } from '@/app/components/workflow/types'
+import { LogSubItemTrigger } from '../log-sub-item-trigger'
+import { getIterationDurationMap, getIterationResultList } from '../utils/format-log/iteration'
+
+type IterationLogTriggerProps = {
+  nodeInfo: NodeTracing
+  allExecutions?: NodeTracing[]
+  onShowIterationResultList: (
+    iterationResultList: NodeTracing[][],
+    iterationResultDurationMap: IterationDurationMap,
+  ) => void
+}
+
+const getDisplayIterationCount = (nodeInfo: NodeTracing) => {
+  const iterationDurationMap = nodeInfo.execution_metadata?.iteration_duration_map
+  if (iterationDurationMap) return Object.keys(iterationDurationMap).length
+  if (nodeInfo.details?.length) return nodeInfo.details.length
+  return nodeInfo.metadata?.iterator_length ?? 0
+}
+
+const getFailedIterationIndices = (
+  details: NodeTracing[][] | undefined,
+  nodeInfo: NodeTracing,
+  allExecutions?: NodeTracing[],
+) => {
+  if (!details?.length) return new Set<number>()
+
+  const failedIterationIndices = new Set<number>()
+
+  details.forEach((iteration, index) => {
+    if (!iteration.some((item) => item.status === NodeRunningStatus.Failed)) return
+
+    const iterationIndex = iteration[0]?.execution_metadata?.iteration_index ?? index
+    failedIterationIndices.add(iterationIndex)
+  })
+
+  if (!nodeInfo.execution_metadata?.iteration_duration_map || !allExecutions)
+    return failedIterationIndices
+
+  allExecutions.forEach((execution) => {
+    if (
+      execution.execution_metadata?.iteration_id === nodeInfo.node_id &&
+      execution.status === NodeRunningStatus.Failed &&
+      execution.execution_metadata?.iteration_index !== undefined
+    ) {
+      failedIterationIndices.add(execution.execution_metadata.iteration_index)
+    }
+  })
+
+  return failedIterationIndices
+}
+
+const IterationLogTrigger = ({
+  nodeInfo,
+  allExecutions,
+  onShowIterationResultList,
+}: IterationLogTriggerProps) => {
+  const { t } = useTranslation(['workflow', 'workflowLogic'])
+
+  const handleOnShowIterationDetail = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation()
+    e.nativeEvent.stopImmediatePropagation()
+
+    onShowIterationResultList(
+      getIterationResultList(nodeInfo, allExecutions),
+      getIterationDurationMap(nodeInfo),
+    )
+  }
+
+  const displayIterationCount = getDisplayIterationCount(nodeInfo)
+  const errorCount = getFailedIterationIndices(nodeInfo.details, nodeInfo, allExecutions).size
+
+  return (
+    <LogSubItemTrigger
+      icon="i-custom-vender-workflow-iteration"
+      meta={
+        errorCount > 0
+          ? t(($) => $['tracing.errorCount'], { ns: 'workflow', count: errorCount })
+          : undefined
+      }
+      onClick={handleOnShowIterationDetail}
+    >
+      {t(($) => $['nodes.iteration.iterations'], { ns: 'workflowLogic' })}
+      <Badge size="xs">{displayIterationCount}</Badge>
+    </LogSubItemTrigger>
+  )
+}
+
+export default IterationLogTrigger

@@ -1,0 +1,196 @@
+'use client'
+import type { TriggerPluginActionPreviewCardHandle } from './action-item'
+import type {
+  TriggerDefaultValue,
+  TriggerWithProvider,
+} from '@/app/components/workflow/block-selector/types'
+import { cn } from '@langgenius/dify-ui/cn'
+import {
+  ScrollArea,
+  ScrollAreaContent,
+  ScrollAreaScrollbar,
+  ScrollAreaThumb,
+  ScrollAreaViewport,
+} from '@langgenius/dify-ui/scroll-area'
+import { memo, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { CollectionType } from '@/app/components/tools/types'
+import BlockIcon from '@/app/components/workflow/block-icon'
+import { BlockEnum } from '@/app/components/workflow/types'
+import { useGetLanguage } from '@/context/i18n'
+import { basePath } from '@/utils/var'
+import { BlockSelectorRow } from '../block-selector-row'
+import TriggerPluginActionItem from './action-item'
+
+const normalizeProviderIcon = (icon?: TriggerWithProvider['icon']) => {
+  if (!icon) return icon
+  if (
+    typeof icon === 'string' &&
+    basePath &&
+    icon.startsWith('/') &&
+    !icon.startsWith(`${basePath}/`)
+  )
+    return `${basePath}${icon}`
+  return icon
+}
+
+type Props = {
+  className?: string
+  payload: TriggerWithProvider
+  hasSearchText: boolean
+  previewCardHandle: TriggerPluginActionPreviewCardHandle
+  onSelect: (type: BlockEnum, trigger?: TriggerDefaultValue) => void
+  disabled?: boolean
+}
+
+const TriggerPluginItem = ({
+  className,
+  payload,
+  hasSearchText,
+  previewCardHandle,
+  onSelect,
+  disabled = false,
+}: Props) => {
+  const { t } = useTranslation(['workflow'])
+  const language = useGetLanguage()
+  const notShowProvider = payload.type === CollectionType.workflow
+  const actions = payload.events
+  const hasAction = !notShowProvider
+  const [isFold, setIsFold] = useState<boolean>(true)
+  const [isFoldHasSearchText, setIsFoldHasSearchText] = useState(hasSearchText)
+  const ref = useRef(null)
+
+  if (isFoldHasSearchText !== hasSearchText) {
+    setIsFoldHasSearchText(hasSearchText)
+    setIsFold(!hasSearchText)
+  }
+
+  const groupName = useMemo(() => {
+    if (payload.type === CollectionType.builtIn) return payload.author
+
+    if (payload.type === CollectionType.custom)
+      return t(($) => $['tabs.customTool'], { ns: 'workflow' })
+
+    if (payload.type === CollectionType.workflow)
+      return t(($) => $['tabs.workflowTool'], { ns: 'workflow' })
+
+    return payload.author || ''
+  }, [payload.author, payload.type, t])
+  const normalizedIcon = useMemo<TriggerWithProvider['icon']>(() => {
+    return normalizeProviderIcon(payload.icon) ?? payload.icon
+  }, [payload.icon])
+  const normalizedIconDark = useMemo(() => {
+    if (!payload.icon_dark) return undefined
+    return normalizeProviderIcon(payload.icon_dark) ?? payload.icon_dark
+  }, [payload.icon_dark])
+  const providerWithResolvedIcon = useMemo(
+    () => ({
+      ...payload,
+      icon: normalizedIcon,
+      icon_dark: normalizedIconDark,
+    }),
+    [payload, normalizedIcon, normalizedIconDark],
+  )
+
+  return (
+    <div key={payload.id} className={cn('mb-1 last-of-type:mb-0')} ref={ref}>
+      <div className={cn(className)}>
+        <BlockSelectorRow
+          nativeDisabled={disabled}
+          disabled={disabled}
+          className="group/item justify-between select-none"
+          onClick={() => {
+            if (disabled) return
+            if (hasAction) {
+              setIsFold(!isFold)
+              return
+            }
+
+            const event = actions[0]
+            const params: Record<string, string> = {}
+            if (event!.parameters) {
+              event!.parameters.forEach((item) => {
+                params[item.name] = ''
+              })
+            }
+            onSelect(BlockEnum.TriggerPlugin, {
+              plugin_id: payload.plugin_id,
+              provider_id: payload.name,
+              provider_type: payload.type,
+              provider_name: payload.name,
+              event_name: event!.name,
+              event_label: event!.label[language]!,
+              event_description: event!.description[language]!,
+              title: event!.label[language]!,
+              plugin_unique_identifier: payload.plugin_unique_identifier,
+              is_team_authorization: payload.is_team_authorization,
+              output_schema: event!.output_schema || {},
+              paramSchemas: event!.parameters,
+              params,
+            })
+          }}
+        >
+          <div className="flex min-w-0 grow items-center">
+            <BlockIcon
+              className="me-2 shrink-0"
+              type={BlockEnum.TriggerPlugin}
+              size="sm"
+              toolIcon={normalizedIcon}
+              toolIconDark={normalizedIconDark}
+            />
+            <div className="flex min-w-0 flex-1 items-center text-sm text-text-primary">
+              <span className="max-w-50 truncate">
+                {notShowProvider ? actions[0]?.label[language] : payload.label[language]}
+              </span>
+              <span className="ms-2 truncate system-xs-regular text-text-quaternary">
+                {groupName}
+              </span>
+            </div>
+          </div>
+
+          <div className="ms-2 flex items-center">
+            {hasAction && (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'size-4 shrink-0 text-text-tertiary group-hover/item:text-text-tertiary',
+                  isFold
+                    ? 'i-ri-arrow-right-s-line text-text-quaternary'
+                    : 'i-ri-arrow-down-s-line',
+                )}
+              />
+            )}
+          </div>
+        </BlockSelectorRow>
+
+        {!notShowProvider && hasAction && !isFold && (
+          <ScrollArea className="max-h-60 overflow-hidden">
+            <ScrollAreaViewport
+              aria-label={t(($) => $['tabs.allTriggers'], { ns: 'workflow' })}
+              className="max-h-60 overscroll-contain"
+              role="region"
+            >
+              <ScrollAreaContent>
+                {actions.map((action) => (
+                  <TriggerPluginActionItem
+                    key={action.name}
+                    provider={providerWithResolvedIcon}
+                    payload={action}
+                    previewCardHandle={previewCardHandle}
+                    onSelect={onSelect}
+                    disabled={disabled}
+                    isAdded={false}
+                  />
+                ))}
+              </ScrollAreaContent>
+            </ScrollAreaViewport>
+            <ScrollAreaScrollbar>
+              <ScrollAreaThumb />
+            </ScrollAreaScrollbar>
+          </ScrollArea>
+        )}
+      </div>
+    </div>
+  )
+}
+export default memo(TriggerPluginItem)

@@ -1,0 +1,162 @@
+import type { CitationItem } from '../type'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import Popup from './popup'
+
+export type Resources = {
+  documentId: string
+  documentName: string
+  dataSourceType: string
+  sources: CitationItem[]
+}
+
+type CitationProps = {
+  data: CitationItem[]
+  showHitInfo?: boolean
+  containerClassName?: string
+}
+const Citation = ({
+  data,
+  showHitInfo,
+  containerClassName = 'chat-answer-container',
+}: CitationProps) => {
+  const { t } = useTranslation(['common', 'share'])
+  const elesRef = useRef<HTMLDivElement[]>([])
+  const [measuredLimit, setMeasuredLimit] = useState<{
+    resources: Resources[]
+    containerClassName: string
+    limit: number
+  } | null>(null)
+  const [showMore, setShowMore] = useState(false)
+  const resources = useMemo(
+    () =>
+      data.reduce((prev: Resources[], next) => {
+        const documentId = next.document_id
+        const documentName = next.document_name
+        const dataSourceType = next.data_source_type
+        const documentIndex = prev.findIndex(
+          (i) =>
+            i.documentId === documentId &&
+            (dataSourceType !== 'knowledge_fs' ||
+              (i.sources[0]?.dataset_id === next.dataset_id &&
+                i.sources[0]?.document_version === next.document_version)),
+        )
+
+        if (documentIndex > -1) {
+          prev[documentIndex]!.sources.push(next)
+        } else {
+          prev.push({
+            documentId,
+            documentName,
+            dataSourceType,
+            sources: [next],
+          })
+        }
+
+        return prev
+      }, []),
+    [data],
+  )
+
+  useEffect(() => {
+    const container = document.querySelector(`.${containerClassName}`)
+    if (!container) return
+
+    const updateLimit = () => {
+      const containerWidth = Math.max(0, container.clientWidth - 40)
+      const widths = resources.map((_, index) => elesRef.current[index]?.clientWidth ?? 0)
+      const fullWidth =
+        widths.reduce((total, width) => total + width, 0) + Math.max(0, widths.length - 1) * 4
+      if (fullWidth <= containerWidth) {
+        setMeasuredLimit({ resources, containerClassName, limit: resources.length })
+        return
+      }
+      let totalWidth = 0
+      let limit = 0
+      for (const width of widths) {
+        totalWidth += width + (limit > 0 ? 4 : 0)
+        // Reserve the overflow button and its gap alongside the visible citations.
+        if (totalWidth + 4 + 34 > containerWidth) break
+        limit += 1
+      }
+      setMeasuredLimit({ resources, containerClassName, limit })
+    }
+    const observer = new ResizeObserver(updateLimit)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [containerClassName, resources])
+
+  const resourcesLength = resources.length
+  const limitNumberInOneLine =
+    measuredLimit &&
+    measuredLimit.resources === resources &&
+    measuredLimit.containerClassName === containerClassName
+      ? measuredLimit.limit
+      : resourcesLength
+  const citationTitle = t(($) => $['chat.citation.title'], { ns: 'common' })
+  const citationToggleLabel = `${
+    showMore
+      ? t(($) => $['chat.collapse'], { ns: 'share' })
+      : t(($) => $['chat.expand'], { ns: 'share' })
+  } ${citationTitle}`
+
+  return (
+    <div className="mt-3 -mb-1">
+      {data.flatMap((source) =>
+        source.knowledge_fs_citation
+          ? [<span key={source.knowledge_fs_citation.id} id={source.knowledge_fs_citation.id} />]
+          : [],
+      )}
+      <div
+        data-testid="citation-title"
+        className="mb-2 flex items-center system-xs-medium text-text-tertiary"
+      >
+        {citationTitle}
+        <div className="ms-2 h-px grow bg-divider-regular" />
+      </div>
+      <div className="relative flex flex-wrap">
+        {resources.map((res, index) => (
+          <div
+            key={`${res.sources[0]?.dataset_id}:${res.documentId}:${res.sources[0]?.document_version}`}
+            aria-hidden
+            data-testid="citation-measurement-item"
+            className="absolute inset-s-0 top-0 -z-10 me-1 mb-1 h-7 w-auto max-w-60 ps-7 pe-2 text-xs whitespace-nowrap opacity-0"
+            ref={(ele: HTMLDivElement | null) => {
+              elesRef.current[index] = ele!
+            }}
+          >
+            {res.documentName}
+          </div>
+        ))}
+        {resources.slice(0, showMore ? resourcesLength : limitNumberInOneLine).map((res) => (
+          <div
+            key={`${res.sources[0]?.dataset_id}:${res.documentId}:${res.sources[0]?.document_version}`}
+            className="me-1 mb-1 cursor-pointer"
+          >
+            <Popup data={res} showHitInfo={showHitInfo} />
+          </div>
+        ))}
+        {limitNumberInOneLine < resourcesLength && (
+          <button
+            type="button"
+            aria-expanded={showMore}
+            aria-label={citationToggleLabel}
+            className="flex h-7 appearance-none items-center rounded-lg bg-components-panel-bg px-2 system-xs-medium text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+            onClick={() => setShowMore((v) => !v)}
+          >
+            {!showMore ? (
+              `+ ${resourcesLength - limitNumberInOneLine}`
+            ) : (
+              <span
+                aria-hidden
+                className="i-ri-arrow-down-s-line size-4 rotate-180 text-text-tertiary"
+              />
+            )}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export default Citation

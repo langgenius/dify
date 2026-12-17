@@ -1,0 +1,62 @@
+import type { MetadataShape } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
+import { Badge } from '@langgenius/dify-ui/badge'
+import { Button } from '@langgenius/dify-ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
+import MetadataPanel from './metadata-panel'
+
+const MetadataTrigger = ({
+  metadataFilteringConditions,
+  metadataList = [],
+  handleRemoveCondition,
+  selectedDatasetsLoaded,
+  ...restProps
+}: MetadataShape) => {
+  const { t } = useTranslation(['workflowModels'])
+
+  useEffect(() => {
+    if (selectedDatasetsLoaded) {
+      const conditions = metadataFilteringConditions?.conditions || []
+      conditions.forEach((condition) => {
+        // First try to match by metadata_id for reliable reference
+        const foundById =
+          condition.metadata_id &&
+          metadataList.find((metadata) => metadata.id === condition.metadata_id)
+        // Fallback to name matching only for backward compatibility with old conditions
+        const foundByName =
+          !condition.metadata_id &&
+          metadataList.find((metadata) => metadata.name === condition.name)
+
+        // Only remove condition if both metadata_id and name matching fail
+        if (!foundById && !foundByName) handleRemoveCondition(condition.id)
+      })
+    }
+  }, [metadataFilteringConditions, metadataList, handleRemoveCondition, selectedDatasetsLoaded])
+
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button variant="secondary-accent" size="sm">
+            <span aria-hidden className="i-ri-filter-3-line size-3.5" />
+            {t(($) => $['nodes.knowledgeRetrieval.metadata.panel.conditions'], {
+              ns: 'workflowModels',
+            })}
+            <Badge size="xs">{metadataFilteringConditions?.conditions.length || 0}</Badge>
+          </Button>
+        }
+      />
+      <PopoverContent side="left" sideOffset={4} className="border-none bg-transparent shadow-none">
+        <MetadataPanel
+          metadataFilteringConditions={metadataFilteringConditions}
+          metadataList={metadataList}
+          handleRemoveCondition={handleRemoveCondition}
+          {...restProps}
+        />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+export default MetadataTrigger

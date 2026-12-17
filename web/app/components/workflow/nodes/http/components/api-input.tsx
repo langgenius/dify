@@ -1,0 +1,93 @@
+'use client'
+import type { Var } from '../../../types'
+import { cn } from '@langgenius/dify-ui/cn'
+import { memo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
+import { VarType } from '../../../types'
+import Selector from '../../_base/components/selector'
+import useAvailableVarList from '../../_base/hooks/use-available-var-list'
+import { Method } from '../types'
+
+const MethodOptions = [
+  { label: 'GET', value: Method.get },
+  { label: 'POST', value: Method.post },
+  { label: 'HEAD', value: Method.head },
+  { label: 'PATCH', value: Method.patch },
+  { label: 'PUT', value: Method.put },
+  { label: 'DELETE', value: Method.delete },
+]
+type Props = {
+  nodeId: string
+  readonly: boolean
+  method: Method
+  onMethodChange: (method: Method) => void
+  url: string
+  onUrlChange: (url: string) => void
+}
+
+const ApiInput = ({ nodeId, readonly, method, onMethodChange, url, onUrlChange }: Props) => {
+  const { t } = useTranslation(['workflowIntegrations'])
+
+  const [isFocus, setIsFocus] = useState(false)
+  const { availableVars, availableNodesWithParent } = useAvailableVarList(nodeId, {
+    onlyLeafNodeVar: false,
+    filterVar: (varPayload: Var) => {
+      const textVariableTypes: readonly VarType[] = [VarType.string, VarType.number, VarType.secret]
+
+      return textVariableTypes.includes(varPayload.type)
+    },
+  })
+
+  return (
+    <div className="flex items-start space-x-1">
+      <Selector
+        value={method}
+        onChange={onMethodChange}
+        options={MethodOptions}
+        trigger={
+          <span
+            className={cn(
+              readonly && 'cursor-pointer',
+              'flex h-8 shrink-0 items-center rounded-lg border border-components-button-secondary-border bg-components-button-secondary-bg px-2.5',
+            )}
+          >
+            <span className="w-12 ps-0.5 text-xs leading-4.5 font-medium text-text-primary uppercase">
+              {method}
+            </span>
+            {!readonly && (
+              <span
+                aria-hidden="true"
+                className="ms-1 i-ri-arrow-down-s-line size-3.5 text-text-secondary"
+              />
+            )}
+          </span>
+        }
+        popupClassName="w-27"
+        showChecked
+        readonly={readonly}
+      />
+
+      <Input
+        instanceId="http-api-url"
+        className={cn(
+          isFocus
+            ? 'border-components-input-border-active bg-components-input-bg-active shadow-xs'
+            : 'border-components-input-border-hover bg-components-input-bg-normal',
+          'w-0 grow rounded-lg border px-3 py-1.5',
+        )}
+        value={url}
+        onChange={onUrlChange}
+        readOnly={readonly}
+        nodesOutputVars={availableVars}
+        availableNodes={availableNodesWithParent}
+        onFocusChange={setIsFocus}
+        placeholder={
+          !readonly ? t(($) => $['nodes.http.apiPlaceholder'], { ns: 'workflowIntegrations' }) : ''
+        }
+        placeholderClassName="truncate leading-[21px]!"
+      />
+    </div>
+  )
+}
+export default memo(ApiInput)
