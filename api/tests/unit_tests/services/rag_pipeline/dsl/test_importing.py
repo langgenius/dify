@@ -431,6 +431,37 @@ class TestConfirmImport:
         assert slice_.pending_imports.consumed == ["import-1"]
         assert slice_.creator_access.granted == [(request_context(), "dataset-1")]
 
+    # spec: credential-management/import-tools-into-a-knowledge-pipeline-or-snippet
+    def test_confirmed_url_import_resets_only_app_user_tools(self, slice_: Slice) -> None:
+        """Confirm a pending pipeline and check its write drops personal settings and stale IDs."""
+        url = "https://example.com/tools"
+        slice_.sources.documents[url] = _dsl(
+            version="0.2.0",
+            extra="""
+      - id: source
+        data:
+          type: tool
+          credential_source: end_user
+          end_user_auth: {allowed_credential_types: [api-key], purpose: Search}
+          test_credential_id: test-key
+          credential_id: stale-key
+          reuse_node_id: stale-source
+      - id: shared
+        data: {type: tool, credential_source: workspace, credential_id: shared-key}
+""",
+        )
+
+        pending = slice_.import_url(url)
+        assert isinstance(pending, ImportPending)
+        result = slice_.confirm(request_context(), pending.import_id)
+
+        assert isinstance(result, ImportCompleted)
+        [write] = slice_.pipelines.writes
+        assert write.workflow.nodes[-2:] == (
+            {"id": "source", "data": {"type": "tool", "credential_source": "workspace"}},
+            {"id": "shared", "data": {"type": "tool", "credential_source": "workspace", "credential_id": "shared-key"}},
+        )
+
     def test_a_confirmed_import_refuses_invalid_dependencies(self, slice_: Slice) -> None:
         self._hold(slice_, content=_dsl(version="0.2.0", extra="dependencies: text\n"))
 

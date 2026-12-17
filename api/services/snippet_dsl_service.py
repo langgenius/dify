@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from core.helper import ssrf_proxy
 from core.plugin.entities.plugin import PluginDependency
+from domain.workflow.tool_authorization import without_app_user_auth
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_redis import redis_client
 from graphon.enums import BuiltinNodeTypes
@@ -404,7 +405,7 @@ class SnippetDslService:
         dependencies: list[PluginDependency] | None = None,
     ) -> CustomizedSnippet:
         """
-        Create or update snippet from DSL data
+        Create or update a snippet from DSL data, resetting App user tools to the workspace default.
         """
         snippet_data = data.get("snippet", {})
         workflow_data = data.get("workflow", {})
@@ -467,7 +468,7 @@ class SnippetDslService:
         # Create or update draft workflow
         retirement_candidates: set[str] = set()
         if workflow_data:
-            graph = workflow_data.get("graph", {})
+            graph = without_app_user_auth(workflow_data.get("graph", {}))
             raw_agent_packages = data.get("agent_packages") or {}
             if not isinstance(raw_agent_packages, Mapping):
                 raise ValueError("agent_packages must be a mapping")
