@@ -124,7 +124,7 @@ const HITLInputVariableBlockComponent = ({
 
   return (
     <PreviewCard>
-      <PreviewCardTrigger delay={300} closeDelay={200} render={<div>{Item}</div>} />
+      <PreviewCardTrigger render={<div>{Item}</div>} />
       <PreviewCardPortal>
         <PreviewCardPositioner>
           <PreviewCardPopup>

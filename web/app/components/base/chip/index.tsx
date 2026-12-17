@@ -127,7 +127,7 @@ function Chip<T extends ItemValue>({
               </SelectValue>
             </span>
           </span>
-          {!hasValue && <SelectIcon className="text-text-tertiary" />}
+          {!hasValue && <SelectIcon />}
         </SelectTrigger>
         {hasValue && (
           <button

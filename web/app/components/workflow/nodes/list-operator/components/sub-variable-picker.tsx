@@ -50,9 +50,9 @@ const SubVariablePicker = ({ value, onChange, className, disabled }: Props) => {
       >
         <SelectTrigger
           aria-label={t(($) => $['nodes.listFilter.filterConditionKey'], { ns: 'workflow' })}
-          className="bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent"
+          className="py-0 ps-1 pe-0"
         >
-          <SelectValue className="group/sub-variable-picker flex h-8 items-center rounded-lg bg-components-input-bg-normal ps-1 hover:bg-state-base-hover-alt">
+          <SelectValue className="flex items-center overflow-visible text-clip">
             {selectedOption ? (
               <span className="flex min-w-0 justify-start">
                 <span className="inline-flex h-6 max-w-full items-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 text-text-accent shadow-xs">
@@ -64,7 +64,7 @@ const SubVariablePicker = ({ value, onChange, className, disabled }: Props) => {
                 </span>
               </span>
             ) : (
-              <span className="flex min-w-0 items-center ps-1 system-sm-regular text-components-input-text-placeholder group-hover/sub-variable-picker:text-text-tertiary">
+              <span className="flex min-w-0 items-center ps-1 system-sm-regular text-components-input-text-placeholder group-hover/select-trigger:text-text-tertiary">
                 <span
                   aria-hidden
                   className="me-1 i-custom-vender-solid-development-variable-02 size-4 shrink-0"

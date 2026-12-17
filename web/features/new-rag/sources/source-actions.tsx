@@ -239,7 +239,7 @@ export function SourceActions({
       {canSync && displayStatus === 'error' && (
         <Button
           className="@min-[768px]/knowledge-content:hidden @min-[1280px]/knowledge-content:inline-flex"
-          size="small"
+          size="sm"
           variant="secondary"
           loading={pendingAction === 'sync'}
           disabled={pendingAction !== undefined && pendingAction !== 'sync'}

@@ -16,10 +16,12 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
 import HeaderModals from '@/app/components/plugins/plugin-detail-panel/detail-header/components/header-modals'
 import { useDetailHeaderState } from '@/app/components/plugins/plugin-detail-panel/detail-header/hooks/use-detail-header-state'
 import { usePluginOperations } from '@/app/components/plugins/plugin-detail-panel/detail-header/hooks/use-plugin-operations'
 import { OperationMenu } from '@/app/components/plugins/plugin-detail-panel/operation-menu'
+import { PluginUpgradeBadge } from '@/app/components/plugins/plugin-page/plugin-upgrade-badge'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import { useReadmePanelStore } from '@/app/components/plugins/readme-panel/store'
 import { useMarketplace, useMarketplacePluginVersions } from '@/features/marketplace/client'
@@ -52,14 +54,21 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
     isFromGitHub,
     isFromMarketplace,
   } = detailHeaderState
-  const { handleUpdate, handleUpdatedFromMarketplace, handleDelete, deleting } =
-    usePluginOperations({
-      detail,
-      modalStates,
-      canDeletePlugin,
-      canUpdatePlugin,
-      onUpdate,
-    })
+  const {
+    handleUpdate,
+    handleUpdatedFromMarketplace,
+    handleDelete,
+    deleting,
+    githubDialog,
+    showCheckVersion,
+    requiresUpgrade,
+  } = usePluginOperations({
+    detail,
+    modalStates,
+    canDeletePlugin,
+    canUpdatePlugin,
+    onUpdate,
+  })
   const displayVersion = isFromGitHub ? (detail.meta?.version ?? detail.version) : detail.version
   const pluginLabel = renderI18nObject(detail.declaration.label) || detail.name
 
@@ -101,6 +110,9 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
 
   return (
     <div className="flex shrink-0 items-center gap-1">
+      {githubDialog && (
+        <GitHubInstallDialog handle={githubDialog} onUpdated={handleUpdatedFromMarketplace} />
+      )}
       <Menu
         open={!!displayVersion && versionPicker.isShow && canChangeVersion && !loadingVersions}
         onOpenChange={versionPicker.setIsShow}
@@ -110,18 +122,14 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
             render={
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 disabled={!canChangeVersion}
                 loading={loadingVersions}
                 aria-label={`${t(($) => $['detailPanel.switchVersion'], { ns: 'plugin' })} ${pluginLabel} ${displayVersion}`}
                 className="relative h-5 overflow-visible rounded-[5px] border border-divider-deep px-1.5 system-xs-medium text-text-tertiary"
               >
                 {hasNewVersion && (
-                  <StatusDot
-                    status="error"
-                    size="small"
-                    className="absolute -inset-e-0.5 -top-0.5"
-                  />
+                  <StatusDot status="error" size="sm" className="absolute -inset-e-0.5 -top-0.5" />
                 )}
                 <span>{displayVersion}</span>
                 {canChangeVersion && !loadingVersions && (
@@ -168,24 +176,26 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
           </MenuGroup>
         </MenuContent>
       </Menu>
-      {canUpdatePlugin && (hasNewVersion || isFromGitHub) && (
+      {((canUpdatePlugin && hasNewVersion) || showCheckVersion) && (
         <Tooltip>
           <TooltipTrigger
-            delay={300}
             render={
               <Button
                 variant="secondary-accent"
-                size="small"
+                size="sm"
                 className="h-5 rounded-md px-1.5 py-0 system-xs-medium"
                 onClick={handleTriggerLatestUpdate}
-                aria-label={`${t(($) => $['detailPanel.operation.update'], { ns: 'plugin' })} ${pluginLabel}`}
               >
                 {t(($) => $['detailPanel.operation.update'], { ns: 'plugin' })}
+                <span className="sr-only">{pluginLabel}</span>
+                {requiresUpgrade && <PluginUpgradeBadge />}
               </Button>
             }
           />
           <TooltipContent>
-            {t(($) => $['detailPanel.operation.updateTooltip'], { ns: 'plugin' })}
+            {requiresUpgrade
+              ? t(($) => $['compliance.sandboxUpgradeTooltip'], { ns: 'common' })
+              : t(($) => $['detailPanel.operation.updateTooltip'], { ns: 'plugin' })}
           </TooltipContent>
         </Tooltip>
       )}
@@ -202,7 +212,8 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
         marketplacePlugin={{ org: detail.declaration.author, name: detail.declaration.name }}
         repo={detail.meta?.repo}
         triggerSize="xs"
-        showCheckVersion={canUpdatePlugin}
+        showCheckVersion={showCheckVersion}
+        requiresUpgrade={requiresUpgrade}
         showRemove={canDeletePlugin}
       />
       <HeaderModals

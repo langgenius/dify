@@ -114,7 +114,7 @@ const TypeSelector = <T extends string | number = string>({
             )}
           >
             <SelectItemText>{option.label}</SelectItemText>
-            {showChecked && <SelectItemIndicator className="text-text-primary" />}
+            {showChecked && <SelectItemIndicator />}
           </SelectItem>
         ))}
       </SelectContent>

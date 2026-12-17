@@ -149,7 +149,7 @@ const PreviewButton = ({
     <Button
       ref={buttonRef}
       variant="ghost"
-      size="small"
+      size="sm"
       aria-pressed={open}
       className="flex items-center px-2 aria-pressed:bg-state-accent-active aria-pressed:text-text-accent"
       onClick={onClick}

@@ -7,8 +7,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Select, SelectIcon, SelectTrigger, SelectValue } from '@langgenius/dify-ui/select'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { TextLink } from '@/app/components/base/text-link'
-import { useDocLink } from '@/context/i18n'
 import EvaluationFrameworkLabel from './components/evaluation-framework-label'
 import MetricSectionEmptyState from './components/metric-section/metric-section-empty-state'
 import SectionHeader, { InlineSectionHeader } from './components/section-header'
@@ -33,7 +31,6 @@ const EvaluationPreviewLayout = ({
   footer,
 }: EvaluationPreviewLayoutProps) => {
   const { t } = useTranslation(['evaluation', 'common', 'plugin'])
-  const docLink = useDocLink()
   const judgeModelTitleId = useId()
   // Knowledge bases and agents list a fixed set of metrics instead of adding them one by one.
   const canAddMetrics = resourceType === 'apps' || resourceType === 'snippets'
@@ -44,14 +41,7 @@ const EvaluationPreviewLayout = ({
         <div className="flex flex-col px-6 py-4 xl:min-h-full xl:max-w-187">
           <SectionHeader
             title={t(($) => $.title)}
-            description={
-              <>
-                {t(($) => $.description)}{' '}
-                <TextLink href={docLink('/use-dify/evaluate/run-evaluations')} target="_blank">
-                  {t(($) => $['operation.learnMore'], { ns: 'common' })}
-                </TextLink>
-              </>
-            }
+            description={t(($) => $.description)}
             descriptionClassName="xl:max-w-175"
             action={
               <div className="flex shrink-0 items-center gap-2">
@@ -112,7 +102,6 @@ const EvaluationPreviewLayout = ({
             <InlineSectionHeader
               title={t(($) => $['metrics.title'])}
               tooltip={t(($) => $['metrics.description'])}
-              docPath="/use-dify/evaluate/metrics"
             />
             <div className="mt-1 space-y-1">
               <MetricSectionEmptyState description={t(($) => $['metrics.description'])} />

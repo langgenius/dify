@@ -39,8 +39,10 @@ import {
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { NodeActionsMenu } from '@/app/components/workflow/node-actions-menu'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
+import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
 import { OldVersionLabel } from '@/app/components/workflow/nodes/human-input/old-version-label'
 import { useSetWorkflowNodePanelWidth } from '@/app/components/workflow/persistence/local-storage-options'
+import { AgentInputTruncationCanvasScope } from '@/app/components/workflow/run/agent-input-truncation-canvas-scope'
 import { useLogs } from '@/app/components/workflow/run/hooks'
 import SpecialResultPanel from '@/app/components/workflow/run/special-result-panel'
 import TracingPanel from '@/app/components/workflow/run/tracing-panel'
@@ -354,7 +356,7 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
     isPaused,
   })
   const externalRun = isExternalAgentWorkflowPreviewData(data) ? data : undefined
-  const externalDocLink = useDocLink({ product: 'self-host' })
+  const docLink = useDocLink()
   const externalBindingEpoch = externalRun
     ? (externalRun.agent_binding?.binding_epoch ?? null)
     : undefined
@@ -539,7 +541,9 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
         >
           <PanelWrap nodeName={data.title} onHide={hideSingleRun}>
             <div className="h-0 grow overflow-y-auto pb-4">
-              <SpecialResultPanel {...passedLogParams} renderTracingPanel={renderTracingPanel} />
+              <AgentInputTruncationCanvasScope enabled={resource.kind === 'app'}>
+                <SpecialResultPanel {...passedLogParams} renderTracingPanel={renderTracingPanel} />
+              </AgentInputTruncationCanvasScope>
             </div>
           </PanelWrap>
         </div>
@@ -738,9 +742,7 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
                 ))}
               <HelpLink
                 nodeType={nodeMetaType}
-                href={
-                  externalRun ? externalDocLink('/use-dify/nodes/agent#external-agents') : undefined
-                }
+                href={externalRun ? docLink('/use-dify/nodes/agent#external-agents') : undefined}
               />
               <NodeActionsMenu id={id} data={data} showHelpLink={false} />
               <div className="mx-3 h-3.5 w-px bg-divider-regular" />
@@ -847,23 +849,26 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
 
         {!isStartPlaceholderPanel && (
           <TabsPanel value={TabType.lastRun} className="flex flex-1 flex-col overflow-y-auto">
-            <LastRun
-              key={externalBindingEpoch ?? undefined}
-              nodeId={id}
-              externalAgentId={externalRun?.agent_binding?.agent_id}
-              externalBindingEpoch={externalBindingEpoch}
-              pendingExternalExecutionId={externalRun?._externalSingleRunExecutionId}
-              canSingleRun={isSupportSingleRun}
-              runningStatus={runningStatus}
-              isRunAfterSingleRun={isRunAfterSingleRun}
-              updateNodeRunningStatus={updateNodeRunningStatus}
-              onSingleRunClicked={handleSingleRun}
-              singleRunDisabledReason={singleRunDisabledReason}
-              nodeInfo={nodeInfo!}
-              singleRunResult={runResult!}
-              isPaused={isPaused}
-              {...passedLogParams}
-            />
+            <AgentInputTruncationCanvasScope enabled={resource.kind === 'app'}>
+              <LastRun
+                key={externalBindingEpoch ?? undefined}
+                nodeId={id}
+                externalAgentId={externalRun?.agent_binding?.agent_id}
+                externalBindingEpoch={externalBindingEpoch}
+                pendingExternalExecutionId={externalRun?._externalSingleRunExecutionId}
+                canSingleRun={isSupportSingleRun}
+                isNativeAgent={isAgentV2NodeData(data)}
+                runningStatus={runningStatus}
+                isRunAfterSingleRun={isRunAfterSingleRun}
+                updateNodeRunningStatus={updateNodeRunningStatus}
+                onSingleRunClicked={handleSingleRun}
+                singleRunDisabledReason={singleRunDisabledReason}
+                nodeInfo={nodeInfo!}
+                singleRunResult={runResult!}
+                isPaused={isPaused}
+                {...passedLogParams}
+              />
+            </AgentInputTruncationCanvasScope>
           </TabsPanel>
         )}
       </Tabs>

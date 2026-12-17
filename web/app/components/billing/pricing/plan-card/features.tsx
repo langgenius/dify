@@ -144,10 +144,6 @@ export function CloudPlanFeatures({ plan }: { plan: CloudPlan }) {
       description: t(($) => $['pricing.storage.tooltip']),
     },
     {
-      id: 'requests',
-      label: t(($) => $['pricing.requests'], { count: info.documentsRequestQuota }),
-    },
-    {
       id: 'processing',
       label: t(($) => $[`pricing.processing.${plan}`]),
       description: t(($) => $[`pricing.processing.${plan}Tooltip`]),

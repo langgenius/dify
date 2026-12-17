@@ -73,5 +73,7 @@ describe('useMatchSchemaType', () => {
       'general_structure',
     )
     expect(getMatchedSchemaType({ type: 'object', properties: {} }, definitions)).toBe('')
+    expect(getMatchedSchemaType({ type: 'object', description: '' }, definitions)).toBe('')
+    expect(getMatchedSchemaType({ type: 'array' }, definitions)).toBe('')
   })
 })

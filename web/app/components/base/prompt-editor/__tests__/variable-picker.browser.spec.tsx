@@ -18,11 +18,12 @@ const availableVariables: NodeOutPutVar[] = [
       { variable: 'i', type: VarType.string },
       { variable: 'j', type: VarType.string },
       { variable: 'k', type: VarType.string },
+      { variable: 'query', type: VarType.string },
     ],
   },
 ]
 
-function VariablePickerEditor() {
+function VariablePickerEditor({ batchChanges }: { batchChanges: boolean }) {
   const [queryClient] = useState(() => {
     const client = createTestQueryClient()
     seedModelProviderQueries(client)
@@ -36,6 +37,7 @@ function VariablePickerEditor() {
         <EventEmitterContextProvider>
           <PromptEditor
             aria-label="Form content"
+            batchChanges={batchChanges}
             className="min-h-20"
             value={value}
             onChange={setValue}
@@ -52,8 +54,8 @@ function VariablePickerEditor() {
   )
 }
 
-async function openBracePicker() {
-  await render(<VariablePickerEditor />)
+async function openBracePicker({ batchChanges = false } = {}) {
+  await render(<VariablePickerEditor batchChanges={batchChanges} />)
   const editor = page.getByRole('textbox', { name: 'Form content' })
   await editor.click()
   await userEvent.keyboard('{{')
@@ -103,6 +105,29 @@ it('keeps the brace picker search field usable for filtering and submission', as
 
   await expectFormValue('{{#start.j#}}')
   await expect.element(search).not.toBeInTheDocument()
+  await expect.element(editor).toHaveFocus()
+})
+
+it('keeps variable search focused when a batched prompt change reaches the form', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const editor = await openBracePicker({ batchChanges: true })
+  const search = page.getByRole('searchbox', { name: 'workflow.common.searchVar' })
+  await search.click()
+  await userEvent.keyboard('qu')
+  await expect.element(search).toHaveValue('qu')
+
+  await vi.advanceTimersByTimeAsync(250)
+  await expectFormValue('{')
+  await expect.element(search).toHaveFocus()
+  await userEvent.keyboard('ery')
+  await expect.element(search).toHaveValue('query')
+  await userEvent.keyboard('{Enter}')
+
+  await vi.advanceTimersByTimeAsync(250)
+  await expectFormValue('{{#start.query#}}')
   await expect.element(editor).toHaveFocus()
 })
 

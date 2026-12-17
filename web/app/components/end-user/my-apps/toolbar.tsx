@@ -72,15 +72,15 @@ export default function MyAppsToolbar({ filter, searchInputRef, onFilterChange }
                     <SelectItemText className="px-1 system-md-regular">
                       {sortLabels['last-used']}
                     </SelectItemText>
-                    <SelectItemIndicator className="text-text-secondary" />
+                    <SelectItemIndicator />
                   </SelectItem>
-                  <SelectSeparator className="mx-0 my-1" />
+                  <SelectSeparator />
                   {(['name', 'name-desc'] as const).map((sort) => (
                     <SelectItem key={sort} value={sort} className="gap-1">
                       <SelectItemText className="px-1 system-md-regular">
                         {sortLabels[sort]}
                       </SelectItemText>
-                      <SelectItemIndicator className="text-text-secondary" />
+                      <SelectItemIndicator />
                     </SelectItem>
                   ))}
                 </SelectList>

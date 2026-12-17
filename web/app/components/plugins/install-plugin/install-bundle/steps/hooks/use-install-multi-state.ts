@@ -15,6 +15,7 @@ import {
   pluginManifestToCardPluginProps,
 } from '@/app/components/plugins/install-plugin/utils'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
+import { usePluginInstallAccess } from '@/app/components/plugins/plugin-page/install-sources'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { marketplacePluginsByInfoQueryOptions } from '@/service/plugin-list-queries'
 
@@ -92,6 +93,7 @@ export function useInstallMultiState({
   isFromMarketPlace = false,
 }: UseInstallMultiStateParams) {
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const { github: canInstallGitHub } = usePluginInstallAccess()
 
   // Marketplace plugins filtering and index mapping
   const marketplacePlugins = useMemo(
@@ -207,28 +209,35 @@ export function useInstallMultiState({
     marketplacePluginMap.forEach((plugin, index) => {
       result[index] = plugin
     })
-    githubPluginMap.forEach((plugin, index) => {
-      result[index] = plugin
-    })
+    if (canInstallGitHub) {
+      githubPluginMap.forEach((plugin, index) => {
+        result[index] = plugin
+      })
+    }
     return result
-  }, [allPlugins, marketplacePluginMap, githubPluginMap, isFromMarketPlace])
+  }, [allPlugins, marketplacePluginMap, githubPluginMap, canInstallGitHub, isFromMarketPlace])
 
   // Merge all error sources
   const errorIndexes = useMemo(() => {
+    if (!canInstallGitHub) return [...marketplaceErrorIndexes]
     return [
       ...new Set([
         ...marketplaceErrorIndexes,
         ...githubErrorIndexes.filter((index) => !githubPluginMap.has(index)),
       ]),
     ]
-  }, [marketplaceErrorIndexes, githubErrorIndexes, githubPluginMap])
+  }, [marketplaceErrorIndexes, githubErrorIndexes, githubPluginMap, canInstallGitHub])
 
-  // Check installed status after all data is loaded
-  const isLoadedAllData = plugins.filter(Boolean).length + errorIndexes.length === allPlugins.length
+  // Restricted GitHub rows never fetch metadata and must not block the other sources.
+  const pluginIds = plugins.flatMap((plugin) => (plugin ? [getPluginKey(plugin)] : []))
+  const expectedCount = canInstallGitHub
+    ? allPlugins.length
+    : allPlugins.filter((dependency) => dependency.type !== 'github').length
+  const isLoadedAllData = pluginIds.length + errorIndexes.length === expectedCount
 
   const { installedInfo } = useCheckInstalled({
-    pluginIds: plugins.filter(Boolean).map((d) => getPluginKey(d)) || [],
-    enabled: isLoadedAllData,
+    pluginIds,
+    enabled: isLoadedAllData && pluginIds.length > 0,
   })
 
   // Callback: handle GitHub plugin fetch success

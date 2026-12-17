@@ -25,22 +25,18 @@ const GeneratedResult = ({
   onApply,
 }: GeneratedResultProps) => {
   const { t } = useTranslation(['common', 'workflowModels'])
-  const [parseError, setParseError] = useState<Error | null>(null)
   const [validationError, setValidationError] = useState<string>('')
 
-  const formatJSON = (json: SchemaRoot) => {
+  const { jsonSchema, parseError } = useMemo(() => {
     try {
-      const schema = JSON.stringify(json, null, 2)
-      setParseError(null)
-      return schema
-    } catch (e) {
-      if (e instanceof Error) setParseError(e)
-      else setParseError(new Error('Invalid JSON'))
-      return ''
+      return { jsonSchema: JSON.stringify(schema, null, 2), parseError: null }
+    } catch (error) {
+      return {
+        jsonSchema: '',
+        parseError: error instanceof Error ? error : new Error('Invalid JSON'),
+      }
     }
-  }
-
-  const jsonSchema = useMemo(() => formatJSON(schema), [schema])
+  }, [schema])
 
   const handleApply = useCallback(() => {
     const validationErrors = validateSchemaAgainstDraft7(schema)
