@@ -98,6 +98,8 @@ now refuses so it can never be saved.
 
 **Evidence.**
 
+- SNP-1464 — Tool authorization offered App user in knowledge pipelines and snippets. The editor
+  falls back to Workspace when the saved mode is unavailable and preserves the draft until selection.
 - `aeb882288dd` — "a selected copy that left its group falls back to the newest"; "Editing a
   connection drops knowledge bases that are blocked or gone".
 - `a4047a3880a` feat: connect external A2A agents (#47361) — opening the connection editor

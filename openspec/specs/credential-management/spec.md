@@ -141,6 +141,17 @@ When invoked, expired or expiring OAuth tool and datasource credentials SHALL re
 - **WHEN** the document is synced or re-read
 - **THEN** credential resolution fails rather than falling back to another workspace credential
 
+### Requirement: Limit App user authorization to app editors
+
+Knowledge pipeline and snippet editors SHALL exclude App user authentication from tool authorization choices, including connections reused from other nodes. Opening a tool node SHALL leave its saved authorization unchanged.
+
+#### Scenario: Knowledge pipelines and snippets exclude App user authorization
+
+- **GIVEN** end-user authentication is enabled and a tool node in a knowledge pipeline or snippet has a saved App user connection
+- **WHEN** a member opens the node's authorization settings
+- **THEN** Workspace is shown without modifying the saved connection, and App user is absent
+- **AND** the member can select a workspace connection or reuse a compatible workspace node
+
 ### Requirement: Validate and resolve end-user tool authentication
 
 Tool nodes MAY configure per-end-user authentication (supporting API keys, OAuth, or both) or explicitly reuse another tool node's authentication for the same provider in the workflow. When invoked by an end user, tool execution SHALL resolve that end user's own connection rather than workspace credentials. In all editions, publishing a workflow SHALL reject incomplete end-user or reuse configurations and SHALL reject combining end-user tool authentication with trigger nodes.
