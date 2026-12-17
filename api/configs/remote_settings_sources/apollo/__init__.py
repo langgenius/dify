@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from typing import Any, Protocol, override
 
-from pydantic import Field
+from pydantic import ConfigDict, Field, JsonValue, RootModel
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings
 
@@ -36,10 +36,19 @@ class ApolloSettingsSourceInfo(BaseSettings):
     )
 
 
-class ApolloConfigClient(Protocol):
-    """Read configuration values for one Apollo namespace."""
+type ApolloValues = dict[str, JsonValue]
 
-    def get_all_dicts(self, namespace: str) -> dict[str, Any] | None: ...
+
+class ApolloNamespace(RootModel[ApolloValues]):
+    """A loaded namespace has dynamic keys and may be empty, but must be a JSON object."""
+
+    model_config = ConfigDict(strict=True, hide_input_in_errors=True)
+
+
+class ApolloConfigClient(Protocol):
+    """Return the namespace's JSON values, or None if Apollo could not load it."""
+
+    def get_all_dicts(self, namespace: str) -> ApolloValues | None: ...
 
 
 class _ApolloClientFactory(Protocol):
@@ -52,7 +61,7 @@ class _ApolloClientFactory(Protocol):
 
 class ApolloSettingsSource(RemoteSettingsSource):
     def __init__(self, configs: Mapping[str, Any], *, client_factory: _ApolloClientFactory = ApolloClient) -> None:
-        """Load one namespace from the configured Apollo endpoint without enabling hot updates."""
+        """Load one namespace without hot updates, raising ValueError for missing or invalid data."""
         self.namespace: str = configs["APOLLO_NAMESPACE"]
         self.client: ApolloConfigClient = client_factory(
             app_id=configs["APOLLO_APP_ID"],
@@ -61,10 +70,9 @@ class ApolloSettingsSource(RemoteSettingsSource):
             start_hot_update=False,
             _notification_map={self.namespace: -1},
         )
-        self.remote_configs: dict[str, Any] | None = self.client.get_all_dicts(self.namespace)
+        self.remote_configs: ApolloNamespace = ApolloNamespace.model_validate(self.client.get_all_dicts(self.namespace))
 
     @override
     def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
-        if not isinstance(self.remote_configs, dict):
-            raise ValueError(f"remote configs is not dict, but {type(self.remote_configs)}")
-        return self.resolve_field_value(self.remote_configs, field, field_name)
+        """Resolve a field or its aliases against the namespace parsed at initialization."""
+        return self.resolve_field_value(self.remote_configs.root, field, field_name)
