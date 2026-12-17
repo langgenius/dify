@@ -246,13 +246,15 @@ def remove_app_and_related_data_task(
     app_id: str,
     *,
     retry: _TaskRetry | None = None,
+    schedule_binding_cleanup: Callable[[str, str], None] | None = None,
 ) -> None:
     """Delete everything an already-deleted App owned.
 
     Precondition: the App row is committed deleted, so no later request can
     reach rows this task leaves behind. Cleanup starts only after the external
     invocation fence commits. If fencing fails, retry before any cleanup step.
-    ``retry``, when passed, replaces Celery's ``self.retry``. Workers omit it.
+    ``retry``, when passed, replaces Celery's ``self.retry``. ``schedule_binding_cleanup``,
+    when passed, replaces binding-cleanup scheduling. Workers omit both.
     Postconditions: after fencing, every cleanup step whose retry evidence is
     intact is attempted, even after earlier failures. Cleanup failures cause
     a retry with one ``AppCleanupIncompleteError`` summarizing all failures.
@@ -276,10 +278,12 @@ def remove_app_and_related_data_task(
 
     run = _AppCleanupRun(tenant_id=tenant_id, app_id=app_id)
     storage_evidence = ("app storage",)
-    run.step(
-        "network access group binding",
-        lambda: _schedule_app_network_access_group_binding_cleanup(tenant_id, app_id),
+    schedule = (
+        _schedule_app_network_access_group_binding_cleanup
+        if schedule_binding_cleanup is None
+        else schedule_binding_cleanup
     )
+    run.step("network access group binding", lambda: schedule(tenant_id, app_id))
     run.step("app storage", lambda: cleanup_app_storage(tenant_id, app_id))
     # Delete related data
     run.step("evaluation data", lambda: _delete_app_evaluation_data(tenant_id, app_id))
