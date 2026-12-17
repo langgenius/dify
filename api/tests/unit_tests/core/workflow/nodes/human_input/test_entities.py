@@ -13,7 +13,7 @@ from datetime import datetime as _dify_owned_contracts_datetime
 from datetime import datetime as _entities_datetime
 from decimal import Decimal
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, override
 from unittest.mock import MagicMock
 
 import pytest
@@ -143,7 +143,7 @@ def test_human_input_node_contracts_accept_legacy_json_payload() -> None:
                 "output_variable_name": "name",
                 "default": {
                     "type": "constant",
-                    "selector": [],
+                    "selector": list[object](),
                     "value": "Alice",
                 },
             },
@@ -152,7 +152,7 @@ def test_human_input_node_contracts_accept_legacy_json_payload() -> None:
                 "output_variable_name": "decision",
                 "option_source": {
                     "type": "constant",
-                    "selector": [],
+                    "selector": list[object](),
                     "value": ["approve", "reject"],
                 },
             },
@@ -194,7 +194,7 @@ def test_human_input_required_pause_reason_keeps_legacy_payload_shape() -> None:
                 "output_variable_name": "name",
                 "default": {
                     "type": "constant",
-                    "selector": [],
+                    "selector": list[object](),
                     "value": "Alice",
                 },
             }
@@ -321,7 +321,8 @@ class InMemoryHumanInputFormRepository(HumanInputFormRepository):
         self._forms_by_node_id[params.node_id] = entity
         return entity
 
-    def get_form(self, node_id: str) -> HumanInputFormEntity | None:
+    def get_form(self, node_id: str, *, form_id: str | None = None) -> HumanInputFormEntity | None:
+        del form_id  # kept for signature compatibility with the repository protocol
         return self._forms_by_node_id.get(node_id)
 
     def mark_timeout(self, node_id: str, *, form_id: str) -> HumanInputFormEntity:
@@ -371,11 +372,11 @@ def _build_human_input_node(
         node_data=typed_node_data,
         delivery_methods=runtime._resolve_delivery_methods(node_data=typed_node_data),
         display_in_ui=runtime._display_in_ui(node_data=typed_node_data),
-        file_reference_factory=_EntitiesTestfilereferencefactory(),
+        file_reference_factory=_EntitiesTestfilereferencefactory(),  # pyrefly: ignore[bad-argument-type]
     )
     return HumanInputNode(
         node_id=node_id,
-        data=typed_node_data,
+        data=typed_node_data,  # pyrefly: ignore[bad-argument-type]
         init_params=init_params,
         runtime_state=runtime_state,
         hitl_callback=callback,
@@ -385,7 +386,7 @@ def _build_human_input_node(
 class TestDeliveryMethod:
     """Test DeliveryMethod entity."""
 
-    def test_webapp_delivery_method(self):
+    def test_webapp_delivery_method(self) -> None:
         """Test webapp delivery method creation."""
         delivery_method = WebAppDeliveryMethod(enabled=True, config=_WebAppDeliveryConfig())
 
@@ -393,7 +394,7 @@ class TestDeliveryMethod:
         assert delivery_method.enabled is True
         assert isinstance(delivery_method.config, _WebAppDeliveryConfig)
 
-    def test_email_delivery_method(self):
+    def test_email_delivery_method(self) -> None:
         """Test email delivery method creation."""
         recipients = EmailRecipients(
             include_bound_group=False,
@@ -419,7 +420,7 @@ class TestDeliveryMethod:
 class TestParagraphInputConfig:
     """Test ParagraphInputConfig entity."""
 
-    def test_paragraph_input_with_constant_default(self):
+    def test_paragraph_input_with_constant_default(self) -> None:
         """Test paragraph input with constant default value."""
         default = StringSource(type=ValueSourceType.CONSTANT, value="Enter your response here...")
 
@@ -431,7 +432,7 @@ class TestParagraphInputConfig:
         assert form_input.default.type == ValueSourceType.CONSTANT
         assert form_input.default.value == "Enter your response here..."
 
-    def test_paragraph_input_with_variable_default(self):
+    def test_paragraph_input_with_variable_default(self) -> None:
         """Test paragraph input with variable default value."""
         default = StringSource(type=ValueSourceType.VARIABLE, selector=["node_123", "output_var"])
 
@@ -441,7 +442,7 @@ class TestParagraphInputConfig:
         assert form_input.default.type == ValueSourceType.VARIABLE
         assert form_input.default.selector == ["node_123", "output_var"]
 
-    def test_form_input_without_default(self):
+    def test_form_input_without_default(self) -> None:
         """Test form input without default value."""
         form_input = ParagraphInputConfig(output_variable_name="description")
 
@@ -453,7 +454,7 @@ class TestParagraphInputConfig:
 class TestUserAction:
     """Test UserActionConfig entity."""
 
-    def test_user_action_creation(self):
+    def test_user_action_creation(self) -> None:
         """Test user action creation."""
         action = UserActionConfig(id="approve", title="Approve", button_style=ButtonStyle.PRIMARY)
 
@@ -461,13 +462,13 @@ class TestUserAction:
         assert action.title == "Approve"
         assert action.button_style == ButtonStyle.PRIMARY
 
-    def test_user_action_default_button_style(self):
+    def test_user_action_default_button_style(self) -> None:
         """Test user action with default button style."""
         action = UserActionConfig(id="cancel", title="Cancel")
 
         assert action.button_style == ButtonStyle.DEFAULT
 
-    def test_user_action_length_boundaries(self):
+    def test_user_action_length_boundaries(self) -> None:
         """Test user action id and title length boundaries."""
         action = UserActionConfig(id="a" * 20, title="b" * 100)
 
@@ -481,7 +482,7 @@ class TestUserAction:
             ("title", "b" * 101),
         ],
     )
-    def test_user_action_length_limits(self, field_name: str, value: str):
+    def test_user_action_length_limits(self, field_name: str, value: str) -> None:
         """User action fields should enforce max length."""
         data = {"id": "approve", "title": "Approve"}
         data[field_name] = value
@@ -496,7 +497,7 @@ class TestUserAction:
 class TestHumanInputNodeData:
     """Test HumanInputNodeData entity."""
 
-    def test_valid_node_data_creation(self):
+    def test_valid_node_data_creation(self) -> None:
         """Test creating valid human input node data."""
         delivery_methods = [WebAppDeliveryMethod(enabled=True, config=_WebAppDeliveryConfig())]
 
@@ -522,14 +523,14 @@ class TestHumanInputNodeData:
 
         assert node_data.title == "Human Input Test"
         assert node_data.desc == "Test node description"
-        assert len(node_data.delivery_methods) == 1
+        assert len(node_data.delivery_methods) == 1  # pyrefly: ignore[missing-attribute]
         assert node_data.form_content.startswith("# Test Form")
         assert len(node_data.inputs) == 1
         assert len(node_data.user_actions) == 1
         assert node_data.timeout == 24
         assert node_data.timeout_unit == TimeoutUnit.HOUR
 
-    def test_node_data_with_multiple_delivery_methods(self):
+    def test_node_data_with_multiple_delivery_methods(self) -> None:
         """Test node data with multiple delivery methods."""
         delivery_methods = [
             WebAppDeliveryMethod(enabled=True, config=_WebAppDeliveryConfig()),
@@ -545,11 +546,11 @@ class TestHumanInputNodeData:
             title="Test Node", delivery_methods=delivery_methods, timeout=1, timeout_unit=TimeoutUnit.DAY
         )
 
-        assert len(node_data.delivery_methods) == 2
+        assert len(node_data.delivery_methods) == 2  # pyrefly: ignore[missing-attribute]
         assert node_data.timeout == 1
         assert node_data.timeout_unit == TimeoutUnit.DAY
 
-    def test_node_data_defaults(self):
+    def test_node_data_defaults(self) -> None:
         """Test node data with default values."""
         node_data = HumanInputNodeData(title="Test Node")
 
@@ -562,7 +563,7 @@ class TestHumanInputNodeData:
         assert node_data.timeout == 36
         assert node_data.timeout_unit == TimeoutUnit.HOUR
 
-    def test_duplicate_input_output_variable_name_raises_validation_error(self):
+    def test_duplicate_input_output_variable_name_raises_validation_error(self) -> None:
         """Duplicate form input output_variable_name should raise validation error."""
         duplicate_inputs = [
             ParagraphInputConfig(output_variable_name="content"),
@@ -572,7 +573,7 @@ class TestHumanInputNodeData:
         with pytest.raises(ValidationError, match="duplicated output_variable_name 'content'"):
             HumanInputNodeData(title="Test Node", inputs=duplicate_inputs)
 
-    def test_duplicate_user_action_ids_raise_validation_error(self):
+    def test_duplicate_user_action_ids_raise_validation_error(self) -> None:
         """Duplicate user action ids should raise validation error."""
         duplicate_actions = [
             UserActionConfig(id="submit", title="Submit"),
@@ -582,7 +583,7 @@ class TestHumanInputNodeData:
         with pytest.raises(ValidationError, match="duplicated user action id 'submit'"):
             HumanInputNodeData(title="Test Node", user_actions=duplicate_actions)
 
-    def test_extract_outputs_field_names(self):
+    def test_extract_outputs_field_names(self) -> None:
         content = r"""This is titile {{#start.title#}}
 
         A content is required:
@@ -602,21 +603,21 @@ class TestHumanInputNodeData:
 class TestRecipients:
     """Test email recipient entities."""
 
-    def test_member_recipient(self):
+    def test_member_recipient(self) -> None:
         """Test member recipient creation."""
         recipient = MemberRecipient(type=EmailRecipientType.MEMBER, reference_id="user-123")
 
         assert recipient.type == EmailRecipientType.MEMBER
         assert recipient.reference_id == "user-123"
 
-    def test_external_recipient(self):
+    def test_external_recipient(self) -> None:
         """Test external recipient creation."""
         recipient = ExternalRecipient(type=EmailRecipientType.EXTERNAL, email="test@example.com")
 
         assert recipient.type == EmailRecipientType.EXTERNAL
         assert recipient.email == "test@example.com"
 
-    def test_email_recipients_bound_group(self):
+    def test_email_recipients_bound_group(self) -> None:
         """Test email recipients with the bound group enabled."""
         recipients = EmailRecipients(
             include_bound_group=True,
@@ -626,7 +627,7 @@ class TestRecipients:
         assert recipients.include_bound_group is True
         assert len(recipients.items) == 1  # Items are preserved even when include_bound_group is True
 
-    def test_email_recipients_specific_users(self):
+    def test_email_recipients_specific_users(self) -> None:
         """Test email recipients with specific users."""
         recipients = EmailRecipients(
             include_bound_group=False,
@@ -638,14 +639,17 @@ class TestRecipients:
 
         assert recipients.include_bound_group is False
         assert len(recipients.items) == 2
-        assert recipients.items[0].reference_id == "user-123"
-        assert recipients.items[1].email == "external@example.com"
+        assert recipients.items[0].reference_id == "user-123"  # pyrefly: ignore[missing-attribute]
+        assert recipients.items[1].email == "external@example.com"  # pyrefly: ignore[missing-attribute]
 
-    def test_legacy_recipient_keys_are_rejected(self):
+    def test_legacy_recipient_keys_are_rejected(self) -> None:
         with pytest.raises(ValidationError):
-            MemberRecipient(type=EmailRecipientType.MEMBER, user_id="user-123")
+            MemberRecipient(  # pyrefly: ignore[missing-argument]
+                type=EmailRecipientType.MEMBER,
+                user_id="user-123",  # pyrefly: ignore[unexpected-keyword]
+            )
 
-        recipients = EmailRecipients(whole_workspace=True, items=[])
+        recipients = EmailRecipients(whole_workspace=True, items=[])  # pyrefly: ignore[unexpected-keyword]
         assert recipients.include_bound_group is True
         assert recipients.items == []
 
@@ -668,7 +672,7 @@ class TestHumanInputNodeVariableResolution:
                 ]
             )
 
-    def test_resolves_variable_defaults(self, mocker: MockerFixture):
+    def test_resolves_variable_defaults(self, mocker: MockerFixture) -> None:
         variable_pool = VariablePool.from_bootstrap(
             system_variables=build_system_variables(
                 user_id="user",
@@ -739,7 +743,7 @@ class TestHumanInputNodeVariableResolution:
         params = create.call_args.args[0]
         assert params.resolved_default_values == expected_values
 
-    def test_debugger_falls_back_to_recipient_token_when_webapp_disabled(self, mocker: MockerFixture):
+    def test_debugger_falls_back_to_recipient_token_when_webapp_disabled(self, mocker: MockerFixture) -> None:
         variable_pool = VariablePool.from_bootstrap(
             system_variables=build_system_variables(
                 user_id="user",
@@ -795,7 +799,9 @@ class TestHumanInputNodeVariableResolution:
         assert isinstance(pause_event, PauseRequestedEvent)
         assert not hasattr(pause_event.reason, "form_token")
 
-    def test_webapp_runtime_keeps_form_visible_in_ui_when_webapp_delivery_is_enabled(self, mocker: MockerFixture):
+    def test_webapp_runtime_keeps_form_visible_in_ui_when_webapp_delivery_is_enabled(
+        self, mocker: MockerFixture
+    ) -> None:
         variable_pool = VariablePool.from_bootstrap(
             system_variables=build_system_variables(
                 user_id="user",
@@ -828,9 +834,9 @@ class TestHumanInputNodeVariableResolution:
                 "type": "human-input",
                 "title": "Human Input",
                 "form_content": "Provide your name",
-                "inputs": [],
+                "inputs": list[object](),
                 "user_actions": [{"id": "submit", "title": "Submit"}],
-                "delivery_methods": [{"enabled": True, "type": "webapp", "config": {}}],
+                "delivery_methods": [{"enabled": True, "type": "webapp", "config": dict[str, object]()}],
             },
         }
 
@@ -856,7 +862,7 @@ class TestHumanInputNodeVariableResolution:
         params = create.call_args.args[0]
         assert params.display_in_ui is True
 
-    def test_debugger_debug_mode_overrides_email_recipients(self, mocker: MockerFixture):
+    def test_debugger_debug_mode_overrides_email_recipients(self, mocker: MockerFixture) -> None:
         variable_pool = VariablePool.from_bootstrap(
             system_variables=build_system_variables(
                 user_id="user-123",
@@ -939,7 +945,7 @@ class TestHumanInputNodeVariableResolution:
 class TestValidation:
     """Test validation scenarios."""
 
-    def test_invalid_form_input_type(self):
+    def test_invalid_form_input_type(self) -> None:
         """Test validation with invalid form input type."""
         with pytest.raises(ValidationError):
             ParagraphInputConfig.model_validate(
@@ -949,7 +955,7 @@ class TestValidation:
                 }
             )
 
-    def test_invalid_button_style(self):
+    def test_invalid_button_style(self) -> None:
         """Test validation with invalid button style."""
         with pytest.raises(ValidationError):
             UserActionConfig(
@@ -958,7 +964,7 @@ class TestValidation:
                 button_style="invalid-style",  # Invalid style
             )
 
-    def test_invalid_timeout_unit(self):
+    def test_invalid_timeout_unit(self) -> None:
         """Test validation with invalid timeout unit."""
         with pytest.raises(ValidationError):
             HumanInputNodeData(
@@ -970,7 +976,7 @@ class TestValidation:
 class TestHumanInputNodeRenderedContent:
     """Tests for rendering submitted content."""
 
-    def test_replaces_outputs_placeholders_after_submission(self):
+    def test_replaces_outputs_placeholders_after_submission(self) -> None:
         variable_pool = VariablePool.from_bootstrap(
             system_variables=build_system_variables(
                 user_id="user",
@@ -1032,7 +1038,7 @@ class TestHumanInputNodeRenderedContent:
         assert node_run_result.outputs["__action_id"] == StringSegment(value="approve")
         assert node_run_result.outputs["__rendered_content"] == StringSegment(value="Name: Alice")
 
-    def test_resume_restores_file_outputs_as_runtime_segments(self):
+    def test_resume_restores_file_outputs_as_runtime_segments(self) -> None:
         variable_pool = VariablePool.from_bootstrap(
             system_variables=build_system_variables(
                 user_id="user",
@@ -1168,20 +1174,20 @@ def _persist_form(
 
 
 class _FakeFormRepository:
-    def __init__(self, form):
+    def __init__(self, form: HumanInputFormEntity) -> None:
         self._form = form
 
-    def get_form(self, *_args, **_kwargs):
+    def get_form(self, *_args: object, **_kwargs: object) -> HumanInputFormEntity:
         return self._form
 
-    def mark_timeout(self, _node_id: str, *, form_id: str):
+    def mark_timeout(self, _node_id: str, *, form_id: str) -> HumanInputFormEntity:
         assert form_id == self._form.id
-        self._form.status = HumanInputFormStatus.TIMEOUT
+        self._form.status = HumanInputFormStatus.TIMEOUT  # pyrefly: ignore[read-only]
         return self._form
 
 
 class _HumanInputFormFilledEventTestfilereferencefactory(FileReferenceFactoryProtocol):
-    def build_from_mapping(self, *, mapping: Mapping[str, Any]):
+    def build_from_mapping(self, *, mapping: Mapping[str, Any]) -> File:
         return File(
             file_id=mapping.get("id"),
             file_type=FileType(mapping["type"]),
@@ -1197,7 +1203,7 @@ class _HumanInputFormFilledEventTestfilereferencefactory(FileReferenceFactoryPro
 
 def _create_human_input_node(
     *,
-    config: dict,
+    config: dict[str, Any],
     init_params: InitParams,
     runtime_state: RuntimeState,
     repo: _FakeFormRepository,
@@ -1208,13 +1214,13 @@ def _create_human_input_node(
         else HumanInputNodeData.model_validate(config["data"])
     )
     callback = DifyHITLCallback(
-        form_repository=repo,
+        form_repository=repo,  # pyrefly: ignore[bad-argument-type]
         node_data=node_data,
-        file_reference_factory=_HumanInputFormFilledEventTestfilereferencefactory(),
+        file_reference_factory=_HumanInputFormFilledEventTestfilereferencefactory(),  # pyrefly: ignore[bad-argument-type]
     )
     node = HumanInputNode(
         node_id=config["id"],
-        data=node_data,
+        data=node_data,  # pyrefly: ignore[bad-argument-type]
         init_params=init_params,
         runtime_state=runtime_state,
         hitl_callback=callback,
@@ -1387,13 +1393,15 @@ def _build_timeout_node(
 
 def _publish_node_events(node: HumanInputNode) -> list[AppQueueEvent]:
     return _publish_graph_events(
-        _filter_human_input_events(node.run(), node=node),
+        _filter_human_input_events(node.run(), node=node),  # pyrefly: ignore[bad-argument-type]
         graph=Graph(root_node=node),
         runtime_state=node.runtime_state,
     )
 
 
-def _filter_human_input_events(events: Iterable[EngineEvent], *, node: HumanInputNode | None = None):
+def _filter_human_input_events(
+    events: Iterable[EngineEvent], *, node: HumanInputNode | None = None
+) -> Iterable[EngineEvent]:
     node = node or _build_node()
     return filter_engine_events(
         events,
@@ -1406,13 +1414,15 @@ def _filter_human_input_events(events: Iterable[EngineEvent], *, node: HumanInpu
 
 
 @pytest.mark.parametrize("event_type", [GraphEdgeTakenEvent, GraphEdgeSkippedEvent])
-def test_human_input_filter_forwards_traversals_without_waiting_for_completion(event_type):
+def test_human_input_filter_forwards_traversals_without_waiting_for_completion(
+    event_type: type[GraphEdgeTakenEvent] | type[GraphEdgeSkippedEvent],
+) -> None:
     started, _ = list(_build_node().run())
     edge = event_type(frame_id=ROOT_FRAME_ID, edge_id="human-answer", source_node_id="node-1", target_node_id="answer")
     edge_forwarded = False
 
     def source() -> Generator[EngineEvent]:
-        yield started
+        yield started  # pyrefly: ignore[invalid-yield]
         yield edge
         assert edge_forwarded, "The traversal must be forwarded before consuming more upstream events"
 
@@ -1423,7 +1433,7 @@ def test_human_input_filter_forwards_traversals_without_waiting_for_completion(e
     assert list(events) == []
 
 
-def test_form_events_keep_titles_for_interleaved_executions_of_one_node():
+def test_form_events_keep_titles_for_interleaved_executions_of_one_node() -> None:
     node = _build_node()
     started, succeeded = list(node.run())
     first_start = started.model_copy(update={"id": "first", "node_title": "First approval"})
@@ -1432,7 +1442,7 @@ def test_form_events_keep_titles_for_interleaved_executions_of_one_node():
         update={
             "id": "first",
             "container_id": "loop-1",
-            "node_run_result": succeeded.node_run_result.model_copy(
+            "node_run_result": succeeded.node_run_result.model_copy(  # pyrefly: ignore[missing-attribute]
                 update={"metadata": {WorkflowNodeExecutionMetadataKey.LOOP_ID: "loop-1"}}
             ),
         }
@@ -1441,17 +1451,22 @@ def test_form_events_keep_titles_for_interleaved_executions_of_one_node():
         update={
             "id": "second",
             "container_id": "iteration-2",
-            "node_run_result": succeeded.node_run_result.model_copy(
+            "node_run_result": succeeded.node_run_result.model_copy(  # pyrefly: ignore[missing-attribute]
                 update={"metadata": {WorkflowNodeExecutionMetadataKey.ITERATION_ID: "iteration-2"}}
             ),
         }
     )
 
-    filtered = list(_filter_human_input_events([first_start, second_start, second_result, first_result], node=node))
+    filtered = list(
+        _filter_human_input_events(
+            [first_start, second_start, second_result, first_result],  # pyrefly: ignore[bad-argument-type]
+            node=node,
+        )
+    )
     form_events = [event for event in filtered if isinstance(event, NodeRunHumanInputFormFilledEvent)]
     assert [(event.id, event.container_id, event.node_run_result.metadata) for event in form_events] == [
-        ("second", "iteration-2", second_result.node_run_result.metadata),
-        ("first", "loop-1", first_result.node_run_result.metadata),
+        ("second", "iteration-2", second_result.node_run_result.metadata),  # pyrefly: ignore[missing-attribute]
+        ("first", "loop-1", first_result.node_run_result.metadata),  # pyrefly: ignore[missing-attribute]
     ]
     events = _publish_graph_events(filtered, graph=Graph(root_node=node), runtime_state=node.runtime_state)
 
@@ -1479,6 +1494,7 @@ class _EventQueue(AppQueueManager):
         assert pub_from in {PublishFrom.APPLICATION_MANAGER, PublishFrom.TASK_PIPELINE}
         self.events.append(event)
 
+    @override
     def listen(self) -> Generator[WorkflowQueueMessage]:
         for event in self.events:
             yield WorkflowQueueMessage(task_id="task-1", app_mode=AppMode.ADVANCED_CHAT, event=event)
@@ -1601,7 +1617,7 @@ def _sse_payloads(
 @pytest.mark.parametrize("invoke_from", [InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP], ids=["full", "simple"])
 def test_submitted_human_input_reaches_response_stream(
     invoke_from: InvokeFrom, app: Flask, sqlite_session_factory: sessionmaker[Session]
-):
+) -> None:
     events = _publish_node_events(_build_node())
 
     payloads = _sse_payloads(events, invoke_from, app, sqlite_session_factory)
@@ -1633,7 +1649,9 @@ def test_submitted_human_input_reaches_response_stream(
     assert submitted_data["attachments"][0]["type"] == "image"
 
 
-def test_button_only_human_input_reaches_response_stream(app: Flask, sqlite_session_factory: sessionmaker[Session]):
+def test_button_only_human_input_reaches_response_stream(
+    app: Flask, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     events = _publish_node_events(_build_node("Approve deployment?", with_inputs=False))
 
     payloads = _sse_payloads(events, InvokeFrom.WEB_APP, app, sqlite_session_factory)
@@ -1651,7 +1669,7 @@ def test_button_only_human_input_reaches_response_stream(app: Flask, sqlite_sess
 @pytest.mark.parametrize("status", [HumanInputFormStatus.TIMEOUT, HumanInputFormStatus.WAITING])
 def test_timed_out_human_input_reaches_response_stream(
     status: HumanInputFormStatus, sqlite_session_factory: sessionmaker[Session], app: Flask
-):
+) -> None:
     expiration_time = _human_input_form_filled_event_datetime.datetime(2025, 1, 1)
     for form_id, expiration in (
         ("previous-execution", _human_input_form_filled_event_datetime.datetime(2024, 1, 1)),
@@ -1686,7 +1704,7 @@ def test_timed_out_human_input_reaches_response_stream(
 @pytest.mark.parametrize("terminal", ["end", "answer"])
 def test_human_input_completion_and_referenced_answer_reach_response_stream(
     timed_out: bool, terminal: str, mocker: MockerFixture, app: Flask, sqlite_session_factory: sessionmaker[Session]
-):
+) -> None:
     expiration_time = _human_input_form_filled_event_datetime.datetime(2025, 1, 1)
     node = (
         _build_timeout_node(expiration_time, node_id="human")
@@ -1770,7 +1788,7 @@ def test_human_input_completion_and_referenced_answer_reach_response_stream(
 @pytest.mark.parametrize("form_owner", [None, ("other-app", "node-1"), ("app", "other-node")])
 def test_timeout_rejects_missing_or_unrelated_form(
     form_owner: tuple[str, str] | None, sqlite_session_factory: sessionmaker[Session]
-):
+) -> None:
     if form_owner is not None:
         app_id, node_id = form_owner
         _persist_form(
