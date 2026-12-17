@@ -240,9 +240,13 @@ def test_virtual_start_preserves_nested_container_graphs(ownership: str, outer_t
     graph = Graph.init(graph_config=injected, node_factory=factory, root_node_id=SNIPPET_VIRTUAL_START_NODE_ID)
     assert set(graph.nodes) == {SNIPPET_VIRTUAL_START_NODE_ID, "outer", "output"}
     for container_id, expected in (("outer", {"outer-start", "inner"}), ("inner", {"inner-start"})):
+        nested_graph_config = graph.graph_config
+        assert nested_graph_config is not None
+        nested_node_factory = graph.node_factory
+        assert nested_node_factory is not None
         graph = Graph.init(
-            graph_config=graph.graph_config,  # pyrefly: ignore[bad-argument-type] - graph properties are optional.
-            node_factory=graph.node_factory,  # pyrefly: ignore[bad-argument-type] - graph properties are optional.
+            graph_config=nested_graph_config,
+            node_factory=nested_node_factory,
             root_node_id=f"{container_id}-start",
             container_id=container_id,
         )
