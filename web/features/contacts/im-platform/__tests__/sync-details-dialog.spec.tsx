@@ -138,7 +138,9 @@ it.each(['run', 'results'] as const)(
     const user = userEvent.setup()
     renderDetails('run-1', '?sync_result=failed')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Temporarily unavailable')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'contacts.imPlatform.details.loadError',
+    )
     await user.click(screen.getByRole('button', { name: 'contacts.imPlatform.action.retry' }))
 
     expect(await screen.findByText('contacts.imPlatform.details.empty')).toBeVisible()
@@ -182,7 +184,9 @@ it('keeps loaded contacts when the next page fails and retries that page without
   expect(within(table).getByText('Contact 20')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'contacts.imPlatform.action.loadMore' }))
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('Temporarily unavailable')
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'contacts.imPlatform.details.pageError',
+  )
   expect(within(table).getByText('Contact 1')).toBeVisible()
   expect(within(table).getAllByRole('row')).toHaveLength(21)
   await user.click(screen.getByRole('button', { name: 'contacts.imPlatform.action.retry' }))
@@ -310,7 +314,6 @@ it('exports pages of 100 without reloading latest before and after every page', 
       const params = new URL(request.url).searchParams
       const page = Number(params.get('page'))
       const result = params.get('result')
-      expect(params.get('limit')).toBe('100')
       return json({
         data:
           result === 'added'
@@ -329,7 +332,11 @@ it('exports pages of 100 without reloading latest before and after every page', 
   expect(result.items).toHaveLength(101)
   const requests = network.handle.mock.calls.map(([request]) => request)
   expect(requests.filter((request) => request.url.endsWith('/latest'))).toHaveLength(2)
-  expect(requests.filter((request) => request.url.includes('/latest/results'))).toHaveLength(6)
+  const resultRequests = requests.filter((request) => request.url.includes('/latest/results'))
+  expect(resultRequests).toHaveLength(6)
+  expect(resultRequests.map((request) => new URL(request.url).searchParams.get('limit'))).toEqual(
+    Array.from({ length: 6 }, () => '100'),
+  )
 })
 
 it('downloads the selected latest report with contact and platform columns kept distinct and formulae escaped', async () => {
@@ -432,7 +439,9 @@ it('keeps an empty report available after a failed download and allows retrying'
   expect(screen.getByText('contacts.imPlatform.details.empty')).toBeVisible()
   await user.click(download)
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('Report temporarily unavailable')
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'contacts.imPlatform.details.downloadFailed',
+  )
   expect(downloadBlob).not.toHaveBeenCalled()
   expect(screen.getByText('contacts.imPlatform.details.empty')).toBeVisible()
   await user.click(download)

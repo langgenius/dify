@@ -21,18 +21,60 @@ from configs import dify_config
 PROTOCOL = "knowledge-fs-celery-v1"
 MAX_FRAME_BYTES = 16_384
 
+# The parent can have credentials for multiple vector stores, including the
+# TiDB Cloud management API. Only the selected native client's settings cross IPC.
+_VECTOR_CLIENT_SETTINGS = {
+    "qdrant": ("QDRANT_URL", "QDRANT_API_KEY"),
+    "weaviate": ("WEAVIATE_ENDPOINT", "WEAVIATE_API_KEY"),
+    "tidb_on_qdrant": (
+        "KNOWLEDGE_TIDB_BINDING_KEY",
+        "KNOWLEDGE_TIDB_REDIS_URL",
+        "KNOWLEDGE_TIDB_REDIS_PREFIX",
+    ),
+    "pgvector": (
+        "PGVECTOR_HOST",
+        "PGVECTOR_PORT",
+        "PGVECTOR_USER",
+        "PGVECTOR_PASSWORD",
+        "PGVECTOR_DATABASE",
+        "PGVECTOR_MAX_CONNECTION",
+        "PGVECTOR_PG_BIGM",
+        "PGVECTOR_SSLMODE",
+    ),
+    "elasticsearch": (
+        "ELASTICSEARCH_HOST",
+        "ELASTICSEARCH_PORT",
+        "ELASTICSEARCH_USERNAME",
+        "ELASTICSEARCH_PASSWORD",
+        "ELASTICSEARCH_USE_CLOUD",
+        "ELASTICSEARCH_CLOUD_URL",
+        "ELASTICSEARCH_API_KEY",
+    ),
+}
+
 
 class KnowledgeFSBackgroundEngineError(RuntimeError):
     """A local engine could not safely complete its delivery."""
 
 
 def engine_environment(source: dict[str, str]) -> dict[str, str]:
+    """Copy the trusted worker environment into a restricted Node child environment.
+
+    Preserve explicit empty client credentials. An absent or bridge-only selector
+    passes no vector credentials. The input remains unchanged.
+    """
     allowed = {
+        "VECTOR_STORE",
+        *_VECTOR_CLIENT_SETTINGS.get(source.get("VECTOR_STORE", "").strip(), ()),
         "PATH",
         "LANG",
         "LC_ALL",
         "TMPDIR",
         "DATABASE_URL",
+        # The KnowledgeFS metadata pool must not inherit PostgreSQL server credentials.
+        "POSTGRES_CONNECTION_TIMEOUT_MS",
+        "POSTGRES_IDLE_TIMEOUT_MS",
+        "POSTGRES_POOL_MAX",
         "NODE_ENV",
         "DEPLOYMENT_EDITION",
         "BILLING_API_URL",
@@ -43,7 +85,6 @@ def engine_environment(source: dict[str, str]) -> dict[str, str]:
         "UNSTRUCTURED_",
         "RESEARCH_TASK_",
         "DURABLE_DELETION_",
-        "POSTGRES_",
         "DIFY_ROOT_",
         "DIFY_MODEL_RUNTIME_",
         "DIFY_DATASOURCE_RUNTIME_",
@@ -57,7 +98,8 @@ def engine_environment(source: dict[str, str]) -> dict[str, str]:
     result = {
         key: value
         for key, value in source.items()
-        if (key in allowed or key in inner_api or key.startswith(prefixes)) and "PRIVATE_KEY" not in key
+        if (key in allowed or key in inner_api or (key.startswith(prefixes) and not key.startswith("KNOWLEDGE_TIDB_")))
+        and "PRIVATE_KEY" not in key
     }
     result["KNOWLEDGE_BACKGROUND_EXECUTION"] = "celery"
     # Never let an inherited rollout proxy start embedded timers inside the worker.

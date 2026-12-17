@@ -18,6 +18,52 @@ export type ErrorResponse = {
   status: number
 }
 
+export type KnowledgeAgentMineResponse = {
+  agent_access_enabled: boolean
+  available: boolean
+  blocked_knowledge_base_ids: Array<string>
+  grants: Array<KnowledgeAgentGrantResponse>
+  mcp_url: string
+}
+
+export type KnowledgeAgentGrantUpdatePayload = {
+  knowledge_base_ids: Array<string>
+}
+
+export type KnowledgeAgentGrantResponse = {
+  account?: KnowledgeAgentGrantAccountResponse | null
+  client_name?: string | null
+  created_at: string
+  expires_at?: string | null
+  id: string
+  kind: GrantKind
+  knowledge_base_ids: Array<string>
+  last_used_at?: string | null
+  name: string
+  scopes: Array<string>
+  token_hint?: string | null
+}
+
+export type KnowledgeAgentTokenPayload = {
+  expires_in_days?: number | null
+  knowledge_base_ids: Array<string>
+  name: string
+}
+
+export type KnowledgeAgentTokenCreatedResponse = {
+  grant: KnowledgeAgentGrantResponse
+  token: string
+}
+
+export type KnowledgeAgentWorkspaceResponse = {
+  agent_access_enabled: boolean
+  grants: Array<KnowledgeAgentGrantResponse>
+}
+
+export type KnowledgeAgentWorkspacePayload = {
+  enabled: boolean
+}
+
 export type KnowledgeFsFeaturesResponse = {
   agent_enabled: boolean
   upload_enabled: boolean
@@ -26,6 +72,7 @@ export type KnowledgeFsFeaturesResponse = {
 export type KnowledgeFsAdmittedQueryRequest = {
   activeDocumentIds?: Array<string>
   activeEntityIds?: Array<string>
+  filters?: KnowledgeFsRetrievalMetadataFilters | null
   knowledgeSpaceId: string
   mode?: 'auto' | 'deep' | 'fast' | 'research' | null
   query?: string | null
@@ -223,17 +270,7 @@ export type KnowledgeFsBackgroundTaskResponse = {
   failures?: Array<KnowledgeFsBackgroundTaskFailureResponse> | null
   id: string
   knowledge_space_id: string
-  operation:
-    | 'document_delete'
-    | 'document_processing'
-    | 'document_reindex'
-    | 'document_upload'
-    | 'source_bulk'
-    | 'source_crawl_import'
-    | 'source_crawl_preview'
-    | 'source_online_document_import'
-    | 'source_online_drive_import'
-    | 'source_sync'
+  operation: KnowledgeFsBackgroundTaskOperation
   progress_completed: number
   progress_failed: number
   progress_percent: number
@@ -241,8 +278,8 @@ export type KnowledgeFsBackgroundTaskResponse = {
   semantic_enrichment?: KnowledgeFsSemanticEnrichmentResponse | null
   source_id?: string | null
   source_title?: string | null
-  state: 'canceled' | 'completed' | 'failed' | 'queued' | 'running'
-  task_kind: 'document' | 'document_bulk' | 'source'
+  state: KnowledgeFsBackgroundTaskState
+  task_kind: KnowledgeFsBackgroundTaskKind
   updated_at: string
 }
 
@@ -255,9 +292,9 @@ export type KnowledgeFsBulkJobResponse = {
   failures?: Array<KnowledgeFsBulkJobFailureResponse>
   id: string
   knowledge_space_id: string
-  status: 'canceled' | 'completed' | 'failed' | 'running'
+  status: KnowledgeFsBulkJobStatus
   total_items: number
-  type: 'document_delete' | 'document_reindex' | 'document_upload'
+  type: KnowledgeFsBulkJobType
   updated_at: string
 }
 
@@ -362,7 +399,7 @@ export type KnowledgeFsLogicalDocumentResponse = {
   provider_item_id?: string | null
   row_version: number
   source_id?: string | null
-  status: 'deleting' | 'failed' | 'pending' | 'ready'
+  status: KnowledgeFsLogicalDocumentStatus
   title: string
   updated_at: string
   user_metadata: {
@@ -416,7 +453,7 @@ export type KnowledgeFsDocumentChunkResponse = {
   enabled: boolean
   end_offset?: number | null
   id: string
-  kind?: 'chunk' | 'image' | 'section' | 'summary' | 'table'
+  kind?: KnowledgeFsDocumentChunkKind
   knowledge_space_id: string
   ordinal: number
   parent_chunk_id?: string | null
@@ -433,6 +470,7 @@ export type KnowledgeFsDocumentChunkResponse = {
 export type KnowledgeFsExternalAccessResponse = {
   agent_enabled: boolean
   mcp_enabled: boolean
+  personal_agent_enabled?: boolean
   revision: number
   service_api_enabled: boolean
   workflow_enabled: boolean
@@ -441,6 +479,7 @@ export type KnowledgeFsExternalAccessResponse = {
 export type KnowledgeFsExternalAccessPayload = {
   agent_enabled: boolean
   mcp_enabled?: boolean
+  personal_agent_enabled?: boolean | null
   service_api_enabled: boolean
   workflow_enabled: boolean
 }
@@ -468,7 +507,7 @@ export type KnowledgeFsGoldenQuestionPayload = {
   annotation?: string
   evidence_text?: string
   expected_evidence_ids?: Array<string>
-  match_policy?: 'all' | 'any'
+  match_policy?: KnowledgeFsGoldenQuestionMatchPolicy
   question: string
   source_bad_case_id?: string | null
   tags?: Array<string>
@@ -480,16 +519,16 @@ export type KnowledgeFsGoldenQuestionResponse = {
   evidence_text?: string
   expected_evidence_ids?: Array<string>
   id: string
-  match_policy?: 'all' | 'any'
+  match_policy?: KnowledgeFsGoldenQuestionMatchPolicy
   question: string
-  status: 'active' | 'draft' | 'paused' | 'stale'
-  status_reason?: 'source-deleted' | 'source-disabled' | null
+  status: KnowledgeFsGoldenQuestionStatus
+  status_reason?: KnowledgeFsGoldenQuestionStatusReason | null
   tags: Array<string>
   updated_at: string
 }
 
 export type KnowledgeFsGoldenQuestionBulkImportPayload = {
-  match_policy?: 'all' | 'any'
+  match_policy?: KnowledgeFsGoldenQuestionMatchPolicy
   minimum_similarity?: number
   rows: Array<KnowledgeFsGoldenQuestionBulkImportRowPayload>
 }
@@ -527,16 +566,7 @@ export type KnowledgeFsDocumentCompilationJobResponse = {
   knowledge_space_id: string
   max_execution_attempts?: number | null
   run_state?: string | null
-  stage:
-    | 'canceled'
-    | 'failed'
-    | 'nodes_generated'
-    | 'outline_built'
-    | 'parsed'
-    | 'projection_built'
-    | 'published'
-    | 'queued'
-    | 'smoke_eval_passed'
+  stage: KnowledgeFsCompilationStage
   updated_at: number
   version: number
 }
@@ -590,7 +620,7 @@ export type KnowledgeFsMetadataFieldListResponse = {
 
 export type KnowledgeFsMetadataFieldCreatePayload = {
   name: string
-  type: 'number' | 'string' | 'time'
+  type: KnowledgeFsMetadataFieldType
 }
 
 export type KnowledgeFsMetadataFieldResponse = {
@@ -599,7 +629,7 @@ export type KnowledgeFsMetadataFieldResponse = {
   id: string
   name: string
   row_version: number
-  type: 'number' | 'string' | 'time'
+  type: KnowledgeFsMetadataFieldType
   updated_at: string
 }
 
@@ -625,7 +655,7 @@ export type KnowledgeFsOverviewHealthResponse = {
   components: KnowledgeFsOverviewHealthComponentsResponse
   generated_at: string
   knowledge_space_id: string
-  state: 'degraded' | 'healthy' | 'unavailable' | 'unknown'
+  state: KnowledgeFsOverviewHealthState
 }
 
 export type KnowledgeFsOverviewInventoryResponse = {
@@ -645,7 +675,7 @@ export type KnowledgeFsOverviewQueryOutcomesResponse = {
   previous: KnowledgeFsOverviewQueryOutcomeCountsResponse
   previous_since: string
   since: string
-  window: '24h' | '30d' | '7d'
+  window: KnowledgeFsOverviewWindow
 }
 
 export type KnowledgeFsOverviewStatsResponse = {
@@ -660,7 +690,7 @@ export type KnowledgeFsOverviewStatsResponse = {
   queries: KnowledgeFsOverviewCountComparisonResponse
   source_count: number
   stale_source_count: number
-  window: '24h' | '30d' | '7d'
+  window: KnowledgeFsOverviewWindow
 }
 
 export type KnowledgeFsBadCaseListResponse = {
@@ -681,7 +711,7 @@ export type KnowledgeFsBadCaseResponse = {
   reason: string
   replay_run_id?: string | null
   revision: number
-  status: 'dismissed' | 'fixed' | 'open' | 'replaying'
+  status: KnowledgeFsBadCaseStatus
   tags: Array<string>
   updated_at: string
 }
@@ -690,7 +720,7 @@ export type KnowledgeFsBadCaseUpdatePayload = {
   expected_revision: number
   reason?: string | null
   replay_run_id?: string | null
-  status: 'dismissed' | 'fixed' | 'open' | 'replaying'
+  status: KnowledgeFsBadCaseStatus
   tags?: Array<string> | null
 }
 
@@ -705,7 +735,7 @@ export type KnowledgeFsQualityReplayListResponse = {
 
 export type KnowledgeFsQualityReplayPayload = {
   golden_question_ids?: Array<string> | null
-  mode?: 'deep' | 'fast' | 'research' | null
+  mode?: KnowledgeFsRetrievalMode | null
   selection?: 'all-active' | null
 }
 
@@ -716,10 +746,10 @@ export type KnowledgeFsQualityReplayResponse = {
   id: string
   items: Array<KnowledgeFsQualityReplayItem>
   knowledge_space_id: string
-  mode: 'deep' | 'fast' | 'research'
+  mode: KnowledgeFsRetrievalMode
   provenance: KnowledgeFsQualityReplayProvenance
   revision: number
-  state: 'canceled' | 'failed' | 'passed' | 'queued' | 'running'
+  state: KnowledgeFsQualityReplayState
   summary: KnowledgeFsQualityReplaySummary
   updated_at: string
 }
@@ -727,6 +757,7 @@ export type KnowledgeFsQualityReplayResponse = {
 export type KnowledgeFsQueryCreatePayload = {
   activeDocumentIds?: Array<string>
   activeEntityIds?: Array<string>
+  filters?: KnowledgeFsRetrievalMetadataFilters | null
   mode?: 'auto' | 'deep' | 'fast' | 'research' | null
   query?: string | null
   queryImages?: Array<KnowledgeFsQueryImageReference>
@@ -837,7 +868,7 @@ export type KnowledgeFsSettingsResponse = {
   active_profile_available: boolean
   active_profile_revisions: KnowledgeFsActiveProfileRevisions
   capabilities: KnowledgeFsReadinessCapabilities
-  configuration_state: 'active' | 'pending-validation' | 'setup-required' | 'validation-failed'
+  configuration_state: KnowledgeFsConfigurationState
   embedding: KnowledgeFsEmbeddingSettingsResponse | null
   issues: Array<KnowledgeFsReadinessIssue>
   retrieval: KnowledgeFsRetrievalSettingsResponse | null
@@ -857,8 +888,8 @@ export type KnowledgeFsSettingsUpdateResponse = {
 
 export type KnowledgeFsProfileMigrationResponse = {
   candidate_publication_fingerprint?: string | null
-  changed_kind: 'embedding' | 'retrieval'
-  checkpoint: 'activated' | 'candidate-built' | 'evaluated' | 'queued'
+  changed_kind: KnowledgeFsProfileKind
+  checkpoint: KnowledgeFsProfileMigrationCheckpoint
   completed_at?: string | null
   created_at: string
   error_code?: string | null
@@ -867,8 +898,8 @@ export type KnowledgeFsProfileMigrationResponse = {
   } | null
   id: string
   knowledge_space_id: string
-  rebuild_scope: 'clone-publication' | 'full-page-index-summary-outline' | 'full-vector-space'
-  run_state: 'canceled' | 'failed' | 'queued' | 'running' | 'succeeded'
+  rebuild_scope: KnowledgeFsProfileMigrationRebuildScope
+  run_state: KnowledgeFsProfileMigrationRunState
   updated_at: string
 }
 
@@ -878,7 +909,7 @@ export type KnowledgeFsSourceConnectionListResponse = {
 }
 
 export type KnowledgeFsSourceConnectionCreatePayload = {
-  authKind: 'api-key' | 'endpoint'
+  authKind: KnowledgeFsSourceConnectionAuthKind
   configuration?: {
     [key: string]: boolean | number | string
   }
@@ -890,7 +921,7 @@ export type KnowledgeFsSourceConnectionCreatePayload = {
 }
 
 export type KnowledgeFsSourceConnectionResponse = {
-  auth_kind: 'api-key' | 'endpoint' | 'oauth2'
+  auth_kind: KnowledgeFsSourceAuthKind
   configuration: {
     [key: string]: boolean | number | string
   }
@@ -902,7 +933,7 @@ export type KnowledgeFsSourceConnectionResponse = {
   name: string
   provider_id: string
   scopes: Array<string>
-  status: 'active' | 'error' | 'expired' | 'provisioning' | 'revoked'
+  status: KnowledgeFsSourceConnectionStatus
   updated_at: string
   version: number
 }
@@ -1069,8 +1100,8 @@ export type KnowledgeFsSourceCreatePayload = {
   }
   name: string
   permissionScope?: Array<string>
-  status?: 'active' | 'disabled' | 'error' | 'syncing' | null
-  type: 'connector' | 'object-storage' | 'upload' | 'web'
+  status?: KnowledgeFsSourceStatus | null
+  type: KnowledgeFsSourceType
   uri: string
 }
 
@@ -1086,10 +1117,10 @@ export type KnowledgeFsSourceResponse = {
   }
   name: string
   permission_scope: Array<string>
-  status: 'active' | 'disabled' | 'error' | 'syncing'
+  status: KnowledgeFsSourceStatus
   sync_policy?: KnowledgeFsSourceSyncPolicyResponse | null
   sync_workflow?: KnowledgeFsSourceWorkflowResponse | null
-  type: 'connector' | 'object-storage' | 'upload' | 'web'
+  type: KnowledgeFsSourceType
   updated_at: string
   uri: string
   version: number
@@ -1119,7 +1150,7 @@ export type KnowledgeFsSourceUpdatePayload = {
         kind: 'online_drive'
       } & KnowledgeFsSourceEditOnlineDriveSelectionPayload)
     | null
-  status?: 'active' | 'disabled' | 'error' | 'syncing' | null
+  status?: KnowledgeFsSourceStatus | null
   syncAfterUpdate?: boolean | null
   syncPolicy?: KnowledgeFsSourceEditSyncPolicyPayload | null
   uri?: string | null
@@ -1177,7 +1208,7 @@ export type KnowledgeFsSourceSyncPolicyResponse = {
   expected_source_version: number
   id: string
   knowledge_space_id: string
-  mode: 'custom' | 'interval' | 'manual'
+  mode: KnowledgeFsSyncPolicyMode
   next_run_at?: string | null
   revision: number
   source_id: string
@@ -1319,6 +1350,67 @@ export type KnowledgeFsSpaceTagsReplacePayload = {
   tag_ids?: Array<string>
 }
 
+export type KnowledgeFsTidyFindingListResponse = {
+  documents?: {
+    [key: string]: KnowledgeFsTidyDocumentCardResponse
+  }
+  items: Array<KnowledgeFsTidyFindingResponse>
+  nextCursor: string | null
+}
+
+export type KnowledgeFsTidyActionPayload = {
+  action: TidyActionName
+  also?: Array<KnowledgeFsTidyFurtherAction> | null
+  documentId?: string | null
+  expectedRevision: number
+  replacement?: string | null
+}
+
+export type KnowledgeFsTidyFindingResponse = {
+  actionId: string | null
+  createdAt: string
+  id: string
+  kind: TidyFindingKind
+  left: KnowledgeFsTidyEvidenceResponse
+  reason: string
+  revision: number
+  right: KnowledgeFsTidyEvidenceResponse
+  similarity: number | null
+  stale?: boolean
+  status: TidyFindingStatus
+}
+
+export type KnowledgeFsTidyRetryResponse = {
+  resumed: number
+}
+
+export type KnowledgeFsTidyScanListResponse = {
+  items: Array<KnowledgeFsTidyScanResponse>
+  nextCursor: string | null
+}
+
+export type KnowledgeFsTidySettingsResponse = {
+  conflicts: boolean
+  enabled: boolean
+  lastError: TidySettingsError | null
+  revision: number
+  updatedAt: string
+}
+
+export type KnowledgeFsTidySettingsPayload = {
+  acknowledgeTokenUsage?: boolean
+  conflicts?: boolean | null
+  enabled: boolean
+  expectedRevision: number
+}
+
+export type KnowledgeFsTidySummaryResponse = {
+  current?: KnowledgeFsTidyCurrentScanResponse | null
+  documents: KnowledgeFsTidyDocumentProgressResponse
+  findings: Array<KnowledgeFsTidyFindingCountResponse>
+  modelCalls: number
+}
+
 export type KnowledgeFsTraceListResponse = {
   data: Array<KnowledgeFsTraceResponse>
   next_cursor?: string | null
@@ -1329,7 +1421,7 @@ export type KnowledgeFsAnswerTraceResponse = {
   evidence_bundle_id?: string | null
   id: string
   knowledge_space_id: string
-  mode: 'auto' | 'deep' | 'fast' | 'research'
+  mode: KnowledgeFsTraceMode
   query: string
   query_images?: Array<KnowledgeFsQueryImageResponse>
   source?: KnowledgeFsTraceSource
@@ -1404,7 +1496,7 @@ export type KnowledgeFsStagedUploadResponse = {
   file_name: string
   id: string
   size_bytes: number
-  status: 'aborted' | 'claimed' | 'claiming' | 'expired' | 'failed' | 'uploaded'
+  status: KnowledgeFsStagedUploadStatus
 }
 
 export type KnowledgeFsjwkResponse = {
@@ -1414,6 +1506,27 @@ export type KnowledgeFsjwkResponse = {
   kty: 'RSA'
   n: string
   use: 'sig'
+}
+
+export type KnowledgeAgentGrantAccountResponse = {
+  email: string
+  id: string
+  name: string
+}
+
+export type GrantKind = 'oauth' | 'personal'
+
+export type KnowledgeFsRetrievalMetadataFilters = {
+  createdAfter?: string | null
+  createdBefore?: string | null
+  customMetadata?: KnowledgeFsRetrievalCustomMetadataFilter | null
+  documentTypes?: Array<string> | null
+  entities?: Array<string> | null
+  freshnessStatuses?: Array<string> | null
+  languages?: Array<string> | null
+  nodeKinds?: Array<'chunk' | 'image' | 'section' | 'summary' | 'table'> | null
+  sourceIds?: Array<string> | null
+  tags?: Array<string> | null
 }
 
 export type KnowledgeFsQueryImageReference = {
@@ -1718,6 +1831,18 @@ export type KnowledgeFsBackgroundTaskFailureResponse = {
   job_id?: string | null
 }
 
+export type KnowledgeFsBackgroundTaskOperation =
+  | 'document_delete'
+  | 'document_processing'
+  | 'document_reindex'
+  | 'document_upload'
+  | 'source_bulk'
+  | 'source_crawl_import'
+  | 'source_crawl_preview'
+  | 'source_online_document_import'
+  | 'source_online_drive_import'
+  | 'source_sync'
+
 export type KnowledgeFsSemanticEnrichmentResponse = {
   error_code?: string | null
   error_message?: string | null
@@ -1726,9 +1851,18 @@ export type KnowledgeFsSemanticEnrichmentResponse = {
   nodes_total?: number | null
   provider_calls?: number | null
   provider_calls_maximum?: number | null
-  state: 'disabled' | 'failed' | 'not_scheduled' | 'pending' | 'ready' | 'running'
+  state: KnowledgeFsSemanticEnrichmentState
   updated_at?: string | null
 }
+
+export type KnowledgeFsBackgroundTaskState =
+  | 'canceled'
+  | 'completed'
+  | 'failed'
+  | 'queued'
+  | 'running'
+
+export type KnowledgeFsBackgroundTaskKind = 'document' | 'document_bulk' | 'source'
 
 export type KnowledgeFsBulkJobFailureResponse = {
   document_id: string
@@ -1738,6 +1872,10 @@ export type KnowledgeFsBulkJobFailureResponse = {
   failure?: KnowledgeFsPublicFailureResponse | null
   job_id?: string | null
 }
+
+export type KnowledgeFsBulkJobStatus = 'canceled' | 'completed' | 'failed' | 'running'
+
+export type KnowledgeFsBulkJobType = 'document_delete' | 'document_reindex' | 'document_upload'
 
 export type KnowledgeFsDocumentStagedUploadAcceptedResponse = {
   compilation_job_id: string
@@ -1773,7 +1911,7 @@ export type KnowledgeFsBulkDeletionResultResponse = {
   document_id: string
   error?: KnowledgeFsDurableDeletionErrorResponse | null
   job?: KnowledgeFsDurableDeletionJobResponse | null
-  status: 'accepted' | 'pending' | 'rejected'
+  status: KnowledgeFsBulkDeletionStatus
   status_url?: string | null
 }
 
@@ -1785,7 +1923,7 @@ export type KnowledgeFsDocumentReindexItemResponse = {
   } | null
   document_id?: string | null
   error?: string | null
-  status: 'disabled' | 'failed' | 'not_found' | 'pending' | 'queued'
+  status: KnowledgeFsDocumentReindexStatus
   status_url?: string | null
 }
 
@@ -1829,15 +1967,17 @@ export type KnowledgeFsDocumentRevisionResponse = {
   mime_type: string
   revision: number
   size_bytes: number
-  state: 'active' | 'candidate' | 'failed' | 'superseded'
+  state: KnowledgeFsDocumentRevisionState
 }
+
+export type KnowledgeFsLogicalDocumentStatus = 'deleting' | 'failed' | 'pending' | 'ready'
 
 export type KnowledgeFsDocumentMultimodalItemResponse = {
   asset_url?: string | null
   caption?: string | null
   end_offset?: number | null
   id: string
-  modality: 'code' | 'image' | 'page' | 'table'
+  modality: KnowledgeFsMultimodalModality
   ocr_text?: string | null
   page_number?: number | null
   parse_element_id: string
@@ -1871,7 +2011,15 @@ export type KnowledgeFsDocumentOutlineNodeResponse = {
   toc_source: string
 }
 
+export type KnowledgeFsDocumentChunkKind = 'chunk' | 'image' | 'section' | 'summary' | 'table'
+
 export type FileScanFallbackAction = 'allow' | 'block'
+
+export type KnowledgeFsGoldenQuestionMatchPolicy = 'all' | 'any'
+
+export type KnowledgeFsGoldenQuestionStatus = 'active' | 'draft' | 'paused' | 'stale'
+
+export type KnowledgeFsGoldenQuestionStatusReason = 'source-deleted' | 'source-disabled'
 
 export type KnowledgeFsGoldenQuestionBulkImportRowPayload = {
   evidence: string
@@ -1884,7 +2032,7 @@ export type KnowledgeFsGoldenQuestionBulkImportItemResponse = {
   question_id: string
   row_index: number
   similarity?: number | null
-  status: 'active' | 'draft'
+  status: KnowledgeFsGoldenQuestionImportStatus
 }
 
 export type KnowledgeFsGoldenQuestionEvidenceCandidateResponse = {
@@ -1897,6 +2045,17 @@ export type KnowledgeFsGoldenQuestionEvidenceCandidateResponse = {
   text: string
 }
 
+export type KnowledgeFsCompilationStage =
+  | 'canceled'
+  | 'failed'
+  | 'nodes_generated'
+  | 'outline_built'
+  | 'parsed'
+  | 'projection_built'
+  | 'published'
+  | 'queued'
+  | 'smoke_eval_passed'
+
 export type KnowledgeFsBulkDocumentAvailabilityItem = {
   documentId: string
   expectedRowVersion: number
@@ -1904,7 +2063,7 @@ export type KnowledgeFsBulkDocumentAvailabilityItem = {
 
 export type KnowledgeFsBulkDocumentAvailabilityFailureResponse = {
   document_id: string
-  status: 'conflict' | 'not_found'
+  status: KnowledgeFsDocumentAvailabilityFailureStatus
 }
 
 export type KnowledgeFsBulkLogicalDocumentDeleteItemPayload = {
@@ -1924,19 +2083,10 @@ export type KnowledgeFsPermissionResponse = {
   status: string
 }
 
+export type KnowledgeFsMetadataFieldType = 'number' | 'string' | 'time'
+
 export type KnowledgeFsOverviewActivityResponse = {
-  action:
-    | 'document.failed'
-    | 'document.published'
-    | 'permission.updated'
-    | 'profile.published'
-    | 'query.completed'
-    | 'query.failed'
-    | 'query.requested'
-    | 'settings.updated'
-    | 'source.failed'
-    | 'source.synced'
-    | 'worker.failed'
+  action: KnowledgeFsActivityAction
   actor: KnowledgeFsOverviewActivityActorResponse
   details: {
     [key: string]: boolean | number | string
@@ -1944,7 +2094,7 @@ export type KnowledgeFsOverviewActivityResponse = {
   id: string
   occurred_at: string
   resource: KnowledgeFsOverviewActivityResourceResponse
-  result: 'canceled' | 'failure' | 'pending' | 'success'
+  result: KnowledgeFsActivityResult
 }
 
 export type KnowledgeFsOverviewAttentionResponse = {
@@ -1955,14 +2105,9 @@ export type KnowledgeFsOverviewAttentionResponse = {
   knowledge_space_id: string
   resource: KnowledgeFsOverviewAttentionResourceResponse
   revision: number
-  rule_id:
-    | 'failed-document'
-    | 'low-quality-query'
-    | 'model-readiness'
-    | 'permission-readiness'
-    | 'stale-source'
-  severity: 'critical' | 'info' | 'warning'
-  status: 'active' | 'dismissed' | 'resolved'
+  rule_id: KnowledgeFsAttentionRule
+  severity: KnowledgeFsAttentionSeverity
+  status: KnowledgeFsAttentionStatus
   title: string
   updated_at: string
 }
@@ -1975,6 +2120,8 @@ export type KnowledgeFsOverviewHealthComponentsResponse = {
   source_freshness: KnowledgeFsOverviewHealthComponentResponse
   worker_readiness: KnowledgeFsOverviewHealthComponentResponse
 }
+
+export type KnowledgeFsOverviewHealthState = 'degraded' | 'healthy' | 'unavailable' | 'unknown'
 
 export type KnowledgeFsOverviewInventoryDeltaResponse = {
   added_last_7d: number
@@ -2011,6 +2158,8 @@ export type KnowledgeFsOverviewQueryOutcomeCountsResponse = {
   query_count: number
 }
 
+export type KnowledgeFsOverviewWindow = '24h' | '30d' | '7d'
+
 export type KnowledgeFsOverviewRateComparisonResponse = {
   change_percentage_points: number
   previous_value: number
@@ -2023,14 +2172,18 @@ export type KnowledgeFsOverviewCountComparisonResponse = {
   value: number
 }
 
+export type KnowledgeFsBadCaseStatus = 'dismissed' | 'fixed' | 'open' | 'replaying'
+
+export type KnowledgeFsRetrievalMode = 'deep' | 'fast' | 'research'
+
 export type KnowledgeFsQualityReplayItem = {
   golden_question_id: string
   id: string
-  match_policy: 'all' | 'any'
+  match_policy: KnowledgeFsGoldenQuestionMatchPolicy
   ordinal: number
   question: string
   result?: KnowledgeFsQualityReplayItemResult | null
-  state: 'canceled' | 'failed' | 'passed' | 'queued' | 'running'
+  state: KnowledgeFsQualityReplayState
 }
 
 export type KnowledgeFsQualityReplayProvenance = {
@@ -2038,6 +2191,8 @@ export type KnowledgeFsQualityReplayProvenance = {
   projection: KnowledgeFsQualityReplayProjectionProvenance
   retrieval: KnowledgeFsQualityReplayRetrievalProvenance
 }
+
+export type KnowledgeFsQualityReplayState = 'canceled' | 'failed' | 'passed' | 'queued' | 'running'
 
 export type KnowledgeFsQualityReplaySummary = {
   completed: number
@@ -2104,6 +2259,12 @@ export type KnowledgeFsReadinessCapabilities = {
   source_sync: boolean
 }
 
+export type KnowledgeFsConfigurationState =
+  | 'active'
+  | 'pending-validation'
+  | 'setup-required'
+  | 'validation-failed'
+
 export type KnowledgeFsEmbeddingSettingsResponse = {
   dimension?: number | null
   model: string
@@ -2114,13 +2275,13 @@ export type KnowledgeFsEmbeddingSettingsResponse = {
 }
 
 export type KnowledgeFsReadinessIssue = {
-  code: 'binding_missing' | 'incompatible' | 'missing' | 'unavailable' | 'validation_failed'
-  field: 'embedding' | 'publication' | 'reasoning' | 'rerank'
+  code: KnowledgeFsReadinessIssueCode
+  field: KnowledgeFsReadinessIssueField
   retryable: boolean
 }
 
 export type KnowledgeFsRetrievalSettingsResponse = {
-  default_mode: 'deep' | 'fast' | 'research'
+  default_mode: KnowledgeFsRetrievalMode
   reasoning_model: KnowledgeFsEmbeddingSettingsResponse
   rerank: KnowledgeFsProductRerankProfile
   revision?: number | null
@@ -2135,17 +2296,48 @@ export type KnowledgeFsProfileModelSelection = {
 }
 
 export type KnowledgeFsProductRetrievalProfile = {
-  defaultMode: 'deep' | 'fast' | 'research'
+  defaultMode: KnowledgeFsRetrievalMode
   reasoningModel: KnowledgeFsProfileModelSelection
   rerank: KnowledgeFsProductRerankProfile
   scoreThreshold: KnowledgeFsProductScoreThreshold
   topK: number
 }
 
+export type KnowledgeFsProfileKind = 'embedding' | 'retrieval'
+
+export type KnowledgeFsProfileMigrationCheckpoint =
+  | 'activated'
+  | 'candidate-built'
+  | 'evaluated'
+  | 'queued'
+
+export type KnowledgeFsProfileMigrationRebuildScope =
+  | 'clone-publication'
+  | 'full-page-index-summary-outline'
+  | 'full-vector-space'
+
+export type KnowledgeFsProfileMigrationRunState =
+  | 'canceled'
+  | 'failed'
+  | 'queued'
+  | 'running'
+  | 'succeeded'
+
+export type KnowledgeFsSourceConnectionAuthKind = 'api-key' | 'endpoint'
+
+export type KnowledgeFsSourceAuthKind = 'api-key' | 'endpoint' | 'oauth2'
+
+export type KnowledgeFsSourceConnectionStatus =
+  | 'active'
+  | 'error'
+  | 'expired'
+  | 'provisioning'
+  | 'revoked'
+
 export type KnowledgeFsSourceProviderResponse = {
-  auth_kinds: Array<'api-key' | 'endpoint' | 'oauth2'>
+  auth_kinds: Array<KnowledgeFsSourceAuthKind>
   available: boolean
-  capabilities: Array<'online-document' | 'online-drive' | 'website-crawl'>
+  capabilities: Array<KnowledgeFsSourceCapability>
   configuration: Array<KnowledgeFsSourceProviderFieldResponse>
   display_name: string
   id: string
@@ -2159,6 +2351,10 @@ export type KnowledgeFsCrawlPreviewPageResponse = {
   source_url: string
   title?: string | null
 }
+
+export type KnowledgeFsSourceStatus = 'active' | 'disabled' | 'error' | 'syncing'
+
+export type KnowledgeFsSourceType = 'connector' | 'object-storage' | 'upload' | 'web'
 
 export type KnowledgeFsSourceEditWebsiteSelectionPayload = {
   kind: 'website_crawl'
@@ -2370,6 +2566,8 @@ export type KnowledgeFsSourceWorkspacePagesResponse = {
   workspace_name?: string | null
 }
 
+export type KnowledgeFsSyncPolicyMode = 'custom' | 'interval' | 'manual'
+
 export type KnowledgeFsOnlineDocumentWorkflowImportPayload = {
   desiredSyncPolicy?: KnowledgeFsSourceEditSyncPolicyPayload | null
   items: Array<KnowledgeFsOnlineDocumentWorkflowImportItemPayload>
@@ -2390,6 +2588,68 @@ export type KnowledgeFsSpaceTagResponse = {
   type?: 'knowledge'
 }
 
+export type KnowledgeFsTidyDocumentCardResponse = {
+  enabled: boolean
+  mimeType: string
+  publishedAt: string
+  sizeBytes: number
+  title: string
+}
+
+export type TidyActionName = 'adopt' | 'disable_document' | 'dismiss' | 'review' | 'undo'
+
+export type KnowledgeFsTidyFurtherAction = {
+  action: TidyFurtherActionName
+  documentId?: string | null
+  expectedRevision: number
+  findingId: string
+}
+
+export type TidyFindingKind = 'conflict' | 'duplicate' | 'similar'
+
+export type KnowledgeFsTidyEvidenceResponse = {
+  chunkId: string
+  documentId: string
+  end: number
+  revision: number
+  start: number
+  text: string
+  title: string
+}
+
+export type TidyFindingStatus = 'disabled' | 'dismissed' | 'open' | 'outdated' | 'reviewed'
+
+export type KnowledgeFsTidyScanResponse = {
+  documentId: string
+  error: string | null
+  modelCalls: number
+  state: TidyScanState
+  title: string
+  windows: number
+}
+
+export type TidySettingsError = 'authorization_failed' | 'model_unavailable' | 'scan_failed'
+
+export type KnowledgeFsTidyCurrentScanResponse = {
+  documentId: string
+  passagesDone: number
+  passagesTotal: number
+  title: string
+}
+
+export type KnowledgeFsTidyDocumentProgressResponse = {
+  complete: number
+  failed: number
+  pending: number
+  scanning: number
+}
+
+export type KnowledgeFsTidyFindingCountResponse = {
+  count: number
+  kind: TidyFindingKind
+  status: TidyFindingStatus
+}
+
 export type KnowledgeFsTraceResponse = {
   completed: boolean
   created_at: string
@@ -2398,7 +2658,7 @@ export type KnowledgeFsTraceResponse = {
   evidence_state?: string | null
   final_score?: number | null
   id: string
-  mode: 'auto' | 'deep' | 'fast' | 'research'
+  mode: KnowledgeFsTraceMode
   open_bad_case_id?: string | null
   profile: KnowledgeFsTraceProfileResponse
   query: string
@@ -2409,6 +2669,8 @@ export type KnowledgeFsTraceResponse = {
   stages: Array<KnowledgeFsTraceStageResponse>
 }
 
+export type KnowledgeFsTraceMode = 'auto' | 'deep' | 'fast' | 'research'
+
 export type KnowledgeFsTraceSource = 'agent' | 'mcp' | 'retrieval_test' | 'service_api' | 'workflow'
 
 export type KnowledgeFsAnswerTraceStepResponse = {
@@ -2418,11 +2680,11 @@ export type KnowledgeFsAnswerTraceStepResponse = {
   }
   name: string
   started_at: string
-  status: 'error' | 'ok' | 'skipped'
+  status: KnowledgeFsTraceStepStatus
 }
 
 export type KnowledgeFsTraceEntryResponse = {
-  kind: 'directory' | 'resource'
+  kind: KnowledgeFsTraceEntryKind
   metadata: {
     [key: string]: unknown
   }
@@ -2440,24 +2702,29 @@ export type KnowledgeFsUploadSessionResponse = {
   expected_size_bytes: number
   expires_at: number
   id: string
-  mode: 'multipart' | 'single' | 'small_fallback'
+  mode: KnowledgeFsUploadSessionMode
   multipart_part_count?: number | null
   multipart_part_size_bytes?: number | null
-  status:
-    | 'aborted'
-    | 'aborting'
-    | 'completed'
-    | 'completing'
-    | 'creating'
-    | 'expired'
-    | 'failed'
-    | 'ready'
+  status: KnowledgeFsUploadSessionStatus
 }
 
 export type KnowledgeFsUploadSessionPartPayload = {
   checksumSha256Base64?: string | null
   etag: string
   partNumber: number
+}
+
+export type KnowledgeFsStagedUploadStatus =
+  | 'aborted'
+  | 'claimed'
+  | 'claiming'
+  | 'expired'
+  | 'failed'
+  | 'uploaded'
+
+export type KnowledgeFsRetrievalCustomMetadataFilter = {
+  conditions?: Array<KnowledgeFsRetrievalCustomMetadataCondition>
+  logicalOperator?: 'and' | 'or'
 }
 
 export type KnowledgeFsInitialWebsiteCrawlOptionsPayload = {
@@ -2502,6 +2769,14 @@ export type KnowledgeFsScoreThresholdIntent = {
   value?: number | null
 }
 
+export type KnowledgeFsSemanticEnrichmentState =
+  | 'disabled'
+  | 'failed'
+  | 'not_scheduled'
+  | 'pending'
+  | 'ready'
+  | 'running'
+
 export type KnowledgeFsDocumentUploadCompilationJobResponse = {
   id: string
   stage: 'queued'
@@ -2518,36 +2793,60 @@ export type KnowledgeFsDurableDeletionErrorResponse = {
   retryable: boolean
 }
 
+export type KnowledgeFsBulkDeletionStatus = 'accepted' | 'pending' | 'rejected'
+
+export type KnowledgeFsDocumentReindexStatus =
+  | 'disabled'
+  | 'failed'
+  | 'not_found'
+  | 'pending'
+  | 'queued'
+
 export type KnowledgeFsDurableDeletionProgressResponse = {
   completed_items: number
   current_item_kind?: string | null
   total_items?: number | null
 }
 
+export type KnowledgeFsDocumentRevisionState = 'active' | 'candidate' | 'failed' | 'superseded'
+
+export type KnowledgeFsMultimodalModality = 'code' | 'image' | 'page' | 'table'
+
+export type KnowledgeFsGoldenQuestionImportStatus = 'active' | 'draft'
+
+export type KnowledgeFsDocumentAvailabilityFailureStatus = 'conflict' | 'not_found'
+
 export type KnowledgeFsControlSpacePermissionRole = 'editor' | 'owner' | 'viewer'
+
+export type KnowledgeFsActivityAction =
+  | 'document.failed'
+  | 'document.published'
+  | 'permission.updated'
+  | 'profile.published'
+  | 'query.completed'
+  | 'query.failed'
+  | 'query.requested'
+  | 'settings.updated'
+  | 'source.failed'
+  | 'source.synced'
+  | 'worker.failed'
 
 export type KnowledgeFsOverviewActivityActorResponse = {
   id?: string | null
-  type: 'member' | 'system'
+  type: KnowledgeFsActivityActorType
 }
 
 export type KnowledgeFsOverviewActivityResourceResponse = {
   id?: string | null
-  type:
-    | 'document'
-    | 'knowledge-space'
-    | 'permission'
-    | 'profile'
-    | 'publication'
-    | 'query'
-    | 'source'
-    | 'worker'
+  type: KnowledgeFsActivityResourceType
 }
 
+export type KnowledgeFsActivityResult = 'canceled' | 'failure' | 'pending' | 'success'
+
 export type KnowledgeFsOverviewAttentionActionResponse = {
-  kind: 'open-resource' | 'review-models' | 'review-permissions'
+  kind: KnowledgeFsAttentionActionKind
   resource_id?: string | null
-  resource_type: 'document' | 'failed-query' | 'knowledge-space' | 'source'
+  resource_type: KnowledgeFsAttentionResourceType
 }
 
 export type KnowledgeFsOverviewAttentionEvidenceResponse = {
@@ -2558,12 +2857,23 @@ export type KnowledgeFsOverviewAttentionEvidenceResponse = {
 
 export type KnowledgeFsOverviewAttentionResourceResponse = {
   id: string
-  type: 'document' | 'failed-query' | 'knowledge-space' | 'source'
+  type: KnowledgeFsAttentionResourceType
 }
+
+export type KnowledgeFsAttentionRule =
+  | 'failed-document'
+  | 'low-quality-query'
+  | 'model-readiness'
+  | 'permission-readiness'
+  | 'stale-source'
+
+export type KnowledgeFsAttentionSeverity = 'critical' | 'info' | 'warning'
+
+export type KnowledgeFsAttentionStatus = 'active' | 'dismissed' | 'resolved'
 
 export type KnowledgeFsOverviewHealthComponentResponse = {
   codes: Array<string>
-  state: 'degraded' | 'healthy' | 'unavailable' | 'unknown'
+  state: KnowledgeFsOverviewHealthState
 }
 
 export type KnowledgeFsQualityReplayItemResult = {
@@ -2588,6 +2898,15 @@ export type KnowledgeFsQualityReplayRetrievalProvenance = {
   rerank_model?: string | null
 }
 
+export type KnowledgeFsReadinessIssueCode =
+  | 'binding_missing'
+  | 'incompatible'
+  | 'missing'
+  | 'unavailable'
+  | 'validation_failed'
+
+export type KnowledgeFsReadinessIssueField = 'embedding' | 'publication' | 'reasoning' | 'rerank'
+
 export type KnowledgeFsProductRerankProfile = {
   enabled: boolean
   model?: KnowledgeFsProfileModelSelection | null
@@ -2595,17 +2914,19 @@ export type KnowledgeFsProductRerankProfile = {
 
 export type KnowledgeFsProductScoreThreshold = {
   enabled: boolean
-  stage?: 'mode-final' | 'rerank'
+  stage?: KnowledgeFsScoreThresholdStage
   value?: number | null
 }
 
+export type KnowledgeFsSourceCapability = 'online-document' | 'online-drive' | 'website-crawl'
+
 export type KnowledgeFsSourceProviderFieldResponse = {
   description?: string | null
-  format?: 'password' | 'uri' | null
+  format?: KnowledgeFsSourceFieldFormat | null
   name: string
   required: boolean
   secret: boolean
-  type: 'boolean' | 'integer' | 'string'
+  type: KnowledgeFsSourceFieldType
 }
 
 export type KnowledgeFsDeferredSyncPolicyPayload = {
@@ -2630,6 +2951,10 @@ export type KnowledgeFsSourcePageResponse = {
   type: string
 }
 
+export type TidyFurtherActionName = 'disable_document' | 'dismiss' | 'review'
+
+export type TidyScanState = 'complete' | 'failed' | 'pending' | 'scanning'
+
 export type KnowledgeFsTraceProfileResponse = {
   embedding_model?: string | null
   embedding_vector_space_id?: string | null
@@ -2649,8 +2974,72 @@ export type KnowledgeFsTraceScoresResponse = {
 export type KnowledgeFsTraceStageResponse = {
   candidate_count?: number | null
   name: string
-  status: 'error' | 'ok' | 'skipped'
+  status: KnowledgeFsTraceStepStatus
 }
+
+export type KnowledgeFsTraceStepStatus = 'error' | 'ok' | 'skipped'
+
+export type KnowledgeFsTraceEntryKind = 'directory' | 'resource'
+
+export type KnowledgeFsUploadSessionMode = 'multipart' | 'single' | 'small_fallback'
+
+export type KnowledgeFsUploadSessionStatus =
+  | 'aborted'
+  | 'aborting'
+  | 'completed'
+  | 'completing'
+  | 'creating'
+  | 'expired'
+  | 'failed'
+  | 'ready'
+
+export type KnowledgeFsRetrievalCustomMetadataCondition = {
+  comparisonOperator:
+    | '<'
+    | '='
+    | '>'
+    | 'after'
+    | 'before'
+    | 'contains'
+    | 'empty'
+    | 'end with'
+    | 'in'
+    | 'is'
+    | 'is not'
+    | 'not contains'
+    | 'not empty'
+    | 'not in'
+    | 'start with'
+    | '≠'
+    | '≤'
+    | '≥'
+  fieldType: 'number' | 'string' | 'time'
+  name: string
+  value?: string | number | number | null
+}
+
+export type KnowledgeFsActivityActorType = 'member' | 'system'
+
+export type KnowledgeFsActivityResourceType =
+  | 'document'
+  | 'knowledge-space'
+  | 'permission'
+  | 'profile'
+  | 'publication'
+  | 'query'
+  | 'source'
+  | 'worker'
+
+export type KnowledgeFsAttentionActionKind =
+  | 'open-resource'
+  | 'review-models'
+  | 'review-permissions'
+
+export type KnowledgeFsAttentionResourceType =
+  | 'document'
+  | 'failed-query'
+  | 'knowledge-space'
+  | 'source'
 
 export type KnowledgeFsQualityReplayEvidenceDiff = {
   evidence_items?: Array<KnowledgeFsQualityReplayEvidenceItem> | null
@@ -2672,6 +3061,12 @@ export type KnowledgeFsQualityReplayMetrics = {
   summary_candidates?: number | null
   total_ms?: number | null
 }
+
+export type KnowledgeFsScoreThresholdStage = 'mode-final' | 'rerank'
+
+export type KnowledgeFsSourceFieldFormat = 'password' | 'uri'
+
+export type KnowledgeFsSourceFieldType = 'boolean' | 'integer' | 'string'
 
 export type KnowledgeFsQualityReplayEvidenceItem = {
   available: boolean
@@ -2703,6 +3098,136 @@ export type GetKnowledgeFsWellKnownJwksJsonResponses = {
 
 export type GetKnowledgeFsWellKnownJwksJsonResponse =
   GetKnowledgeFsWellKnownJwksJsonResponses[keyof GetKnowledgeFsWellKnownJwksJsonResponses]
+
+export type GetKnowledgeFsAgentAccessData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/knowledge-fs/agent-access'
+}
+
+export type GetKnowledgeFsAgentAccessErrors = {
+  default: ErrorResponse
+}
+
+export type GetKnowledgeFsAgentAccessError =
+  GetKnowledgeFsAgentAccessErrors[keyof GetKnowledgeFsAgentAccessErrors]
+
+export type GetKnowledgeFsAgentAccessResponses = {
+  200: KnowledgeAgentMineResponse
+}
+
+export type GetKnowledgeFsAgentAccessResponse =
+  GetKnowledgeFsAgentAccessResponses[keyof GetKnowledgeFsAgentAccessResponses]
+
+export type DeleteKnowledgeFsAgentAccessGrantsByGrantIdData = {
+  body?: never
+  path: {
+    grant_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/agent-access/grants/{grant_id}'
+}
+
+export type DeleteKnowledgeFsAgentAccessGrantsByGrantIdErrors = {
+  default: ErrorResponse
+}
+
+export type DeleteKnowledgeFsAgentAccessGrantsByGrantIdError =
+  DeleteKnowledgeFsAgentAccessGrantsByGrantIdErrors[keyof DeleteKnowledgeFsAgentAccessGrantsByGrantIdErrors]
+
+export type DeleteKnowledgeFsAgentAccessGrantsByGrantIdResponses = {
+  204: void
+}
+
+export type DeleteKnowledgeFsAgentAccessGrantsByGrantIdResponse =
+  DeleteKnowledgeFsAgentAccessGrantsByGrantIdResponses[keyof DeleteKnowledgeFsAgentAccessGrantsByGrantIdResponses]
+
+export type PatchKnowledgeFsAgentAccessGrantsByGrantIdData = {
+  body: KnowledgeAgentGrantUpdatePayload
+  path: {
+    grant_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/agent-access/grants/{grant_id}'
+}
+
+export type PatchKnowledgeFsAgentAccessGrantsByGrantIdErrors = {
+  default: ErrorResponse
+}
+
+export type PatchKnowledgeFsAgentAccessGrantsByGrantIdError =
+  PatchKnowledgeFsAgentAccessGrantsByGrantIdErrors[keyof PatchKnowledgeFsAgentAccessGrantsByGrantIdErrors]
+
+export type PatchKnowledgeFsAgentAccessGrantsByGrantIdResponses = {
+  200: KnowledgeAgentGrantResponse
+}
+
+export type PatchKnowledgeFsAgentAccessGrantsByGrantIdResponse =
+  PatchKnowledgeFsAgentAccessGrantsByGrantIdResponses[keyof PatchKnowledgeFsAgentAccessGrantsByGrantIdResponses]
+
+export type PostKnowledgeFsAgentAccessTokensData = {
+  body: KnowledgeAgentTokenPayload
+  path?: never
+  query?: never
+  url: '/knowledge-fs/agent-access/tokens'
+}
+
+export type PostKnowledgeFsAgentAccessTokensErrors = {
+  default: ErrorResponse
+}
+
+export type PostKnowledgeFsAgentAccessTokensError =
+  PostKnowledgeFsAgentAccessTokensErrors[keyof PostKnowledgeFsAgentAccessTokensErrors]
+
+export type PostKnowledgeFsAgentAccessTokensResponses = {
+  201: KnowledgeAgentTokenCreatedResponse
+}
+
+export type PostKnowledgeFsAgentAccessTokensResponse =
+  PostKnowledgeFsAgentAccessTokensResponses[keyof PostKnowledgeFsAgentAccessTokensResponses]
+
+export type GetKnowledgeFsAgentAccessWorkspaceData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/knowledge-fs/agent-access/workspace'
+}
+
+export type GetKnowledgeFsAgentAccessWorkspaceErrors = {
+  default: ErrorResponse
+}
+
+export type GetKnowledgeFsAgentAccessWorkspaceError =
+  GetKnowledgeFsAgentAccessWorkspaceErrors[keyof GetKnowledgeFsAgentAccessWorkspaceErrors]
+
+export type GetKnowledgeFsAgentAccessWorkspaceResponses = {
+  200: KnowledgeAgentWorkspaceResponse
+}
+
+export type GetKnowledgeFsAgentAccessWorkspaceResponse =
+  GetKnowledgeFsAgentAccessWorkspaceResponses[keyof GetKnowledgeFsAgentAccessWorkspaceResponses]
+
+export type PatchKnowledgeFsAgentAccessWorkspaceData = {
+  body: KnowledgeAgentWorkspacePayload
+  path?: never
+  query?: never
+  url: '/knowledge-fs/agent-access/workspace'
+}
+
+export type PatchKnowledgeFsAgentAccessWorkspaceErrors = {
+  default: ErrorResponse
+}
+
+export type PatchKnowledgeFsAgentAccessWorkspaceError =
+  PatchKnowledgeFsAgentAccessWorkspaceErrors[keyof PatchKnowledgeFsAgentAccessWorkspaceErrors]
+
+export type PatchKnowledgeFsAgentAccessWorkspaceResponses = {
+  200: KnowledgeAgentWorkspaceResponse
+}
+
+export type PatchKnowledgeFsAgentAccessWorkspaceResponse =
+  PatchKnowledgeFsAgentAccessWorkspaceResponses[keyof PatchKnowledgeFsAgentAccessWorkspaceResponses]
 
 export type GetKnowledgeFsFeaturesData = {
   body?: never
@@ -6014,6 +6539,204 @@ export type PutKnowledgeFsSpacesByControlSpaceIdTagsResponses = {
 
 export type PutKnowledgeFsSpacesByControlSpaceIdTagsResponse =
   PutKnowledgeFsSpacesByControlSpaceIdTagsResponses[keyof PutKnowledgeFsSpacesByControlSpaceIdTagsResponses]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsData = {
+  body?: never
+  path: {
+    control_space_id: string
+  }
+  query?: {
+    cursor?: string
+    kind?: 'conflict' | 'duplicate' | 'similar'
+    status?: 'disabled' | 'dismissed' | 'open' | 'outdated' | 'reviewed'
+  }
+  url: '/knowledge-fs/spaces/{control_space_id}/tidy/findings'
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | KnowledgeFsSpaceNotFoundError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsError =
+  GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsErrors[keyof GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsErrors]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsResponses = {
+  200: KnowledgeFsTidyFindingListResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsResponse =
+  GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsResponses[keyof GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsResponses]
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsData = {
+  body: KnowledgeFsTidyActionPayload
+  path: {
+    control_space_id: string
+    finding_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/spaces/{control_space_id}/tidy/findings/{finding_id}/actions'
+}
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | KnowledgeFsSpaceNotFoundError | ErrorResponse
+  409: KnowledgeFsConflictError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsError =
+  PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsErrors[keyof PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsErrors]
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsResponses = {
+  200: KnowledgeFsTidyFindingResponse
+}
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsResponse =
+  PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsResponses[keyof PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsResponses]
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyRetryData = {
+  body?: never
+  path: {
+    control_space_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/spaces/{control_space_id}/tidy/retry'
+}
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyRetryErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | KnowledgeFsSpaceNotFoundError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyRetryError =
+  PostKnowledgeFsSpacesByControlSpaceIdTidyRetryErrors[keyof PostKnowledgeFsSpacesByControlSpaceIdTidyRetryErrors]
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyRetryResponses = {
+  200: KnowledgeFsTidyRetryResponse
+}
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyRetryResponse =
+  PostKnowledgeFsSpacesByControlSpaceIdTidyRetryResponses[keyof PostKnowledgeFsSpacesByControlSpaceIdTidyRetryResponses]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyScansData = {
+  body?: never
+  path: {
+    control_space_id: string
+  }
+  query?: {
+    cursor?: string
+    state?: 'complete' | 'failed' | 'pending' | 'scanning'
+  }
+  url: '/knowledge-fs/spaces/{control_space_id}/tidy/scans'
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyScansErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | KnowledgeFsSpaceNotFoundError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyScansError =
+  GetKnowledgeFsSpacesByControlSpaceIdTidyScansErrors[keyof GetKnowledgeFsSpacesByControlSpaceIdTidyScansErrors]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyScansResponses = {
+  200: KnowledgeFsTidyScanListResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyScansResponse =
+  GetKnowledgeFsSpacesByControlSpaceIdTidyScansResponses[keyof GetKnowledgeFsSpacesByControlSpaceIdTidyScansResponses]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySettingsData = {
+  body?: never
+  path: {
+    control_space_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/spaces/{control_space_id}/tidy/settings'
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySettingsErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | KnowledgeFsSpaceNotFoundError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySettingsError =
+  GetKnowledgeFsSpacesByControlSpaceIdTidySettingsErrors[keyof GetKnowledgeFsSpacesByControlSpaceIdTidySettingsErrors]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySettingsResponses = {
+  200: KnowledgeFsTidySettingsResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySettingsResponse =
+  GetKnowledgeFsSpacesByControlSpaceIdTidySettingsResponses[keyof GetKnowledgeFsSpacesByControlSpaceIdTidySettingsResponses]
+
+export type PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsData = {
+  body: KnowledgeFsTidySettingsPayload
+  path: {
+    control_space_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/spaces/{control_space_id}/tidy/settings'
+}
+
+export type PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | KnowledgeFsSpaceNotFoundError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsError =
+  PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsErrors[keyof PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsErrors]
+
+export type PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsResponses = {
+  200: KnowledgeFsTidySettingsResponse
+}
+
+export type PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsResponse =
+  PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsResponses[keyof PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsResponses]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySummaryData = {
+  body?: never
+  path: {
+    control_space_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/spaces/{control_space_id}/tidy/summary'
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySummaryErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | KnowledgeFsSpaceNotFoundError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySummaryError =
+  GetKnowledgeFsSpacesByControlSpaceIdTidySummaryErrors[keyof GetKnowledgeFsSpacesByControlSpaceIdTidySummaryErrors]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySummaryResponses = {
+  200: KnowledgeFsTidySummaryResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySummaryResponse =
+  GetKnowledgeFsSpacesByControlSpaceIdTidySummaryResponses[keyof GetKnowledgeFsSpacesByControlSpaceIdTidySummaryResponses]
 
 export type GetKnowledgeFsSpacesByControlSpaceIdTracesData = {
   body?: never

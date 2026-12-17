@@ -56,7 +56,7 @@ export default function AccountAboutDialog({
                   href="https://github.com/langgenius/dify/blob/main/LICENSE"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 >
                   Open Source License
                 </Link>
@@ -67,7 +67,7 @@ export default function AccountAboutDialog({
                     href="https://dify.ai/privacy"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                    className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   >
                     Privacy Policy
                   </Link>
@@ -76,7 +76,7 @@ export default function AccountAboutDialog({
                     href="https://dify.ai/terms"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                    className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   >
                     Terms of Service
                   </Link>
@@ -101,7 +101,7 @@ export default function AccountAboutDialog({
             href="https://github.com/langgenius/dify/releases"
             target="_blank"
             rel="noopener noreferrer"
-            className={buttonVariants({ size: 'small' })}
+            className={buttonVariants({ size: 'sm' })}
           >
             {t(($) => $['about.changeLog'], { ns: 'common' })}
           </Link>
@@ -110,7 +110,7 @@ export default function AccountAboutDialog({
               href={langGeniusVersionInfo.release_notes}
               target="_blank"
               rel="noopener noreferrer"
-              className={buttonVariants({ variant: 'primary', size: 'small' })}
+              className={buttonVariants({ variant: 'primary', size: 'sm' })}
             >
               {t(($) => $['about.updateNow'], { ns: 'common' })}
             </Link>

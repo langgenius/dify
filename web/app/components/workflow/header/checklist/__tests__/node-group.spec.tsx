@@ -1,4 +1,5 @@
 import type { ChecklistItem } from '../../../hooks/use-checklist'
+import { Popover, PopoverContent } from '@langgenius/dify-ui/popover'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { BlockEnum } from '../../../types'
@@ -21,11 +22,15 @@ describe('ChecklistNodeGroup', () => {
     const onItemClick = vi.fn()
 
     render(
-      <ChecklistNodeGroup
-        item={createItem({ unConnected: true })}
-        showGoTo={true}
-        onItemClick={onItemClick}
-      />,
+      <Popover open>
+        <PopoverContent>
+          <ChecklistNodeGroup
+            item={createItem({ unConnected: true })}
+            showGoTo={true}
+            onItemClick={onItemClick}
+          />
+        </PopoverContent>
+      </Popover>,
     )
 
     expect(screen.getByText('Needs configuration')).toBeInTheDocument()
@@ -46,11 +51,15 @@ describe('ChecklistNodeGroup', () => {
     const onItemClick = vi.fn()
 
     render(
-      <ChecklistNodeGroup
-        item={createItem({ disableGoTo: true })}
-        showGoTo={true}
-        onItemClick={onItemClick}
-      />,
+      <Popover open>
+        <PopoverContent>
+          <ChecklistNodeGroup
+            item={createItem({ disableGoTo: true })}
+            showGoTo={true}
+            onItemClick={onItemClick}
+          />
+        </PopoverContent>
+      </Popover>,
     )
 
     await user.click(screen.getByText('Needs configuration'))

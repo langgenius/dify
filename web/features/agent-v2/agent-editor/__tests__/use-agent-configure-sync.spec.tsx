@@ -140,7 +140,7 @@ vi.mock('@/app/notifications', () => ({
   toast: toastMock,
 }))
 
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: trackEventMock,
 }))
 
@@ -269,6 +269,7 @@ function renderUseAgentConfigureSync({
           enabled: props.enabled,
           publishEnabled: publishEnabled ?? props.enabled,
         })
+        // oxlint-disable-next-line typescript/only-throw-error -- React Suspense requires throwing a thenable/Promise to suspend rendering.
         if (props.suspend) throw pendingRender
 
         return sync
@@ -1002,9 +1003,9 @@ describe('useAgentConfigureSync', () => {
     expect(toastMock.error).toHaveBeenCalledWith('common.api.actionFailed')
   })
 
-  it('should show the server message when an explicit save fails', async () => {
-    const error = createHttpError(new Response(null, { status: 400 }), {
-      code: 'invalid_param',
+  it('should show the translated reason when an explicit save fails', async () => {
+    const error = createHttpError(new Response(null, { status: 409 }), {
+      code: 'agent_version_conflict_error',
       message: 'Server says why',
     })
     composerPutMutationFn.mockRejectedValueOnce(error)
@@ -1018,7 +1019,7 @@ describe('useAgentConfigureSync', () => {
     })
 
     await expect(result.current.saveDraft()).rejects.toBe(error)
-    expect(toastMock.error).toHaveBeenCalledWith('Server says why')
+    expect(toastMock.error).toHaveBeenCalledWith('requestErrors.code.agent_version_conflict_error')
   })
 
   it('should not save the draft immediately when the composer draft is unchanged', async () => {

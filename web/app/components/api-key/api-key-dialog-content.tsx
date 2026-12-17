@@ -47,7 +47,7 @@ export function ApiKeyDialogContent({
             fallback={(_error, retry) => (
               <div className="flex items-center gap-2 border-y border-divider-subtle px-6 py-4">
                 <p role="status">{t(($) => $['api.actionFailed'], { ns: 'common' })}</p>
-                <Button variant="secondary" size="small" onClick={retry}>
+                <Button variant="secondary" size="sm" onClick={retry}>
                   {t(($) => $['operation.retry'], { ns: 'common' })}
                 </Button>
               </div>

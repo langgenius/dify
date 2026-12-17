@@ -3,6 +3,7 @@ import logging
 import re
 from datetime import UTC, datetime, timedelta
 from typing import NoReturn
+from urllib.parse import urlsplit
 
 from flask import Request
 from werkzeug.exceptions import Unauthorized
@@ -25,6 +26,8 @@ logger = logging.getLogger(__name__)
 CSRF_WHITE_LIST = [
     re.compile(r"/console/api/apps/[a-f0-9-]+/workflows/draft"),
     re.compile(r"/console/api/workflow-run-archives/downloads/[a-f0-9]+/file"),
+    re.compile(r"/console/api/apps/[a-f0-9-]+/(?:conversation|workflow)-log-exports/[a-f0-9-]+/file"),
+    re.compile(r"/console/api/agent/[a-f0-9-]+/log-exports/[a-f0-9-]+/file"),
 ]
 _ACCOUNT_AVATAR_FILE_PATH = re.compile(r"/console/api/accounts/[a-f0-9-]+/avatars/[a-f0-9-]+")
 
@@ -64,6 +67,15 @@ def _try_extract_from_header(request: Request) -> str | None:
     return auth_token
 
 
+def extract_bearer_token(request: Request) -> str | None:
+    """The stripped bearer token of the ``Authorization`` header; None if absent, another scheme, or empty."""
+    header = request.headers.get("Authorization", "")
+    scheme, _, value = header.partition(" ")
+    if scheme.lower() != "bearer" or not value:
+        return None
+    return value.strip()
+
+
 def extract_refresh_token(request: Request) -> str | None:
     return request.cookies.get(_real_cookie_name(COOKIE_NAME_REFRESH_TOKEN))
 
@@ -101,7 +113,12 @@ def is_admin_api_key_request(request: Request) -> bool:
 
 
 def extract_webapp_access_token(request: Request) -> str | None:
-    return request.cookies.get(_real_cookie_name(COOKIE_NAME_WEBAPP_ACCESS_TOKEN)) or _try_extract_from_header(request)
+    return extract_webapp_cookie_token(request) or _try_extract_from_header(request)
+
+
+def extract_webapp_cookie_token(request: Request) -> str | None:
+    """Read the WebApp session without accepting Console cookies or bearer fallback."""
+    return request.cookies.get(_real_cookie_name(COOKIE_NAME_WEBAPP_ACCESS_TOKEN))
 
 
 def extract_webapp_passport(app_code: str, request: Request) -> str | None:
@@ -132,6 +149,31 @@ def set_refresh_token_to_cookie(request: Request, response: Response, token: str
         secure=is_secure(),
         samesite="Lax",
         max_age=int(60 * 60 * 24 * dify_config.REFRESH_TOKEN_EXPIRE_DAYS),
+        path="/",
+    )
+
+
+def set_webapp_access_token_to_cookie(
+    request: Request, response: Response, token: str, *, expires_at: int, samesite: str = "Lax"
+) -> None:
+    """Set or expire the Web proof on the issuing host, sharing only a configured, applicable domain.
+
+    Browsers discard the entire Set-Cookie if a separate Web API uses the Console's unrelated Domain.
+    The request host can only narrow the configured scope to host-only, never select a new domain.
+    """
+    domain = _cookie_domain()
+    if domain:
+        host = urlsplit(request.host_url).hostname
+        if host is None or (host != domain.lower() and not host.endswith(f".{domain.lower()}")):
+            domain = None
+    response.set_cookie(
+        _real_cookie_name(COOKIE_NAME_WEBAPP_ACCESS_TOKEN),
+        value=token,
+        httponly=True,
+        domain=domain,
+        secure=is_secure(),
+        samesite=samesite,
+        expires=expires_at,
         path="/",
     )
 
@@ -171,8 +213,9 @@ def clear_access_token_from_cookie(response: Response, samesite: str = "Lax"):
     _clear_cookie(response, COOKIE_NAME_ACCESS_TOKEN, samesite)
 
 
-def clear_webapp_access_token_from_cookie(response: Response, samesite: str = "Lax"):
-    _clear_cookie(response, COOKIE_NAME_WEBAPP_ACCESS_TOKEN, samesite)
+def clear_webapp_access_token_from_cookie(request: Request, response: Response, samesite: str = "Lax") -> None:
+    """Expire the Web proof with its original cookie scope; leave Console credentials untouched."""
+    set_webapp_access_token_to_cookie(request, response, "", expires_at=0, samesite=samesite)
 
 
 def clear_refresh_token_from_cookie(response: Response):

@@ -13,7 +13,7 @@ import { intersection } from 'es-toolkit/array'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockSelector from '@/app/components/workflow/block-selector'
-import { getNodeCatalogType } from '@/app/components/workflow/utils'
+import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
 import { useAvailableBlocks } from '../../../../hooks/use-available-blocks'
 import { useNodesInteractions } from '../../../../hooks/use-nodes-interactions'
 
@@ -46,7 +46,7 @@ const ChangeItem = ({ data, nodeId, sourceHandle }: ChangeItemProps) => {
       closeOnClick={false}
       className={buttonVariants({
         variant: 'ghost',
-        size: 'medium',
+        size: 'md',
         className:
           'w-[calc(100%-8px)] justify-start px-2 data-highlighted:bg-components-button-ghost-bg-hover',
       })}

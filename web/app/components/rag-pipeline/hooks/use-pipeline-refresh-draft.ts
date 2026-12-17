@@ -1,12 +1,11 @@
-import type { WorkflowDataUpdater } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-update'
-import { useWorkflowStore } from '@/app/components/workflow/store'
-import { toastActionError } from '@/app/query-error-toast'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { reportRequestError } from '@/app/query-error-toast'
 import { fetchPipelineWorkflowDraft } from '@/service/workflow'
-import { processNodesWithoutDataSource } from '../utils'
+import { processNodesWithoutDataSource } from '../utils/nodes'
 
 export const usePipelineRefreshDraft = () => {
   const { pipelineId } = useAtomValue(knowledgePipelineIdentityAtom)
@@ -32,7 +31,7 @@ export const usePipelineRefreshDraft = () => {
           ...response.graph,
           nodes: processedNodes,
           viewport,
-        } as WorkflowDataUpdater)
+        })
         setSyncWorkflowDraftHash(response.hash)
         setEnvSecrets(
           (response.environment_variables || [])
@@ -53,7 +52,7 @@ export const usePipelineRefreshDraft = () => {
         setRagPipelineVariables?.(response.rag_pipeline_variables || [])
       })
       // The canvas keeps its current graph, so the failed reload is reported here.
-      .catch(toastActionError)
+      .catch(reportRequestError)
       .finally(() => setIsSyncingWorkflowDraft(false))
   }, [handleUpdateWorkflowCanvas, workflowStore, pipelineId])
 

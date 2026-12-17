@@ -206,7 +206,7 @@ describe('AgentDetailSection', () => {
     const user = userEvent.setup()
     mocks.deleteAgent.mockRejectedValue(
       createHttpError(new Response(null, { status: 400 }), {
-        code: 'agent_in_use',
+        code: 'agent_not_found_error',
         message: 'Server says why',
       }),
     )
@@ -221,7 +221,9 @@ describe('AgentDetailSection', () => {
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.fill' }))
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Server says why')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'requestErrors.code.agent_not_found_error',
+    )
     expect(mocks.replace).not.toHaveBeenCalled()
     expect(dialog).toBeInTheDocument()
   })
@@ -242,15 +244,15 @@ describe('AgentDetailSection', () => {
     ).toHaveAttribute('href', '/agents/agent-1/evaluation')
   })
 
-  it('disables evaluation until the Agent has a published snapshot', () => {
+  it('links unpublished Agents with test-and-run access to evaluation so they can preview the page', () => {
     mocks.queryData = createAgent({ access_ready: false })
     renderAgentDetailSection()
 
     expect(
-      screen.getByRole('button', { name: 'agentV2.agentDetail.sections.evaluation' }),
-    ).toBeDisabled()
+      screen.getByRole('link', { name: 'agentV2.agentDetail.sections.evaluation' }),
+    ).toHaveAttribute('href', '/agents/agent-1/evaluation')
     expect(
-      screen.queryByRole('link', { name: 'agentV2.agentDetail.sections.evaluation' }),
+      screen.queryByRole('button', { name: 'agentV2.agentDetail.sections.evaluation' }),
     ).not.toBeInTheDocument()
   })
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Generator, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -12,6 +12,7 @@ from typing import cast
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
+from dify_agent.protocol.tool_call_limits import AGENT_TOOL_ACTIVITY_META_KEY, AgentToolActivity, ToolCallLimitMetadata
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import MessageCompleted, TraceCorrelation, TraceEvent
 from sqlalchemy import Engine as _easy_ui_based_generate_task_pipeline_Engine
@@ -66,12 +67,14 @@ from core.base.tts import AppGeneratorTTSPublisher, AudioTrunk
 from core.moderation.output_moderation import ModerationRule, OutputModeration
 from extensions.ext_redis import RedisClientWrapper
 from extensions.storage.storage_type import StorageType
+from fields.conversation_fields import AgentThought
 from graphon.file import FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.llm_entities import LLMResult as RuntimeLLMResult
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, TextPromptMessageContent
 from models.enums import ConversationFromSource, CreatorUserRole
 from models.model import AppMode, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
+from repositories.message_projection import snapshot_agent_thought
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_upload_file
 
@@ -788,6 +791,33 @@ def _set_queue_events(
     cast(_FakeQueueManager, pipeline.queue_manager).set_events(list(events))
 
 
+@pytest.mark.parametrize(
+    ("app_mode", "invoke_from", "enabled", "expected"),
+    [
+        (AppMode.CHAT, InvokeFrom.WEB_APP, True, True),
+        (AppMode.CHAT, InvokeFrom.WEB_APP, False, False),
+        (AppMode.CHAT, InvokeFrom.SERVICE_API, True, False),
+        (AppMode.CHAT, InvokeFrom.DEBUGGER, True, False),
+        (AppMode.CHAT, InvokeFrom.EXPLORE, True, False),
+        (AppMode.AGENT, InvokeFrom.WEB_APP, True, False),
+        (AppMode.AGENT_CHAT, InvokeFrom.WEB_APP, True, False),
+        (AppMode.COMPLETION, InvokeFrom.WEB_APP, True, False),
+    ],
+)
+def test_web_chat_ownership_check_uses_original_execution_metadata(
+    app_mode: AppMode,
+    invoke_from: InvokeFrom,
+    enabled: bool,
+    expected: bool,
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(WEBAPP_ACCOUNT_PASSPORT_ENABLED=enabled)
+    pipeline, _queue = _make_pipeline(app_mode=app_mode)
+    pipeline._application_generate_entity.invoke_from = invoke_from
+
+    assert pipeline._requires_web_chat_ownership_check() is expected
+
+
 def _set_method(obj: object, name: str, value: object) -> None:
     object.__setattr__(obj, name, value)
 
@@ -1226,7 +1256,50 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 MessageCompleted(message_id="msg", conversation_id="conv")
             ]
 
-        def test_agent_thought_to_stream_response_returns_payload(self, monkeypatch: pytest.MonkeyPatch):
+        @pytest.mark.parametrize("repeated", [False, True])
+        def test_classic_thought_keeps_public_json_projections(self, sqlite_session: Session, repeated: bool) -> None:
+            pipeline, _ = _make_pipeline()
+            thought = _agent_thought()
+            thought.tool = "search;search" if repeated else "search"
+            thought.tool_input = '{"search": {"query": ["JS"]}}'
+            thought.observation = '{"search": "result"}'
+            thought.tool_labels_str = '{"search": {"en_US": "Search"}}'
+            thought.tool_meta_str = '{"search": {"time_cost": 1}}'
+            if repeated:
+                thought.tool_process_data = json.dumps(
+                    {
+                        "fc_tool_calls_v1": [
+                            {
+                                "tool_name": "search",
+                                "tool_call_id": call_id,
+                                "input": {"query": [query]},
+                                "output": output,
+                                "meta": {"time_cost": 1},
+                            }
+                            for call_id, query, output in [("one", "Python", "first"), ("two", "JS", "result")]
+                        ]
+                    }
+                )
+            sqlite_session.add(thought)
+            sqlite_session.commit()
+            response = pipeline._agent_thought_to_stream_response(QueueAgentThoughtEvent(agent_thought_id=thought.id))
+            assert response is not None
+            for payload in (
+                response.model_dump(mode="json"),
+                AgentThought.model_validate(thought).model_dump(mode="json"),
+                AgentThought.model_validate(snapshot_agent_thought(thought)).model_dump(mode="json"),
+            ):
+                assert payload["tool"] == thought.tool
+                assert payload["tool_input"] == '{"search": {"query": ["JS"]}}'
+                assert payload["observation"] == '{"search": "result"}'
+                assert payload["tool_labels"] == {"search": {"en_US": "Search"}}
+                assert {"tool_process_data", "tool_meta", "ordered_tool_calls", "tool_activity"}.isdisjoint(payload)
+                assert "fc_tool_calls_v1" not in json.dumps(payload)
+
+        @pytest.mark.parametrize("metadata_kind", ["legacy", "quota", "invalid"])
+        def test_agent_thought_to_stream_response_returns_payload(
+            self, monkeypatch: pytest.MonkeyPatch, metadata_kind: str
+        ) -> None:
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
 
@@ -1239,6 +1312,29 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             )
 
             agent_thought = _agent_thought()
+            activity = AgentToolActivity(
+                id="run:call",
+                run_id="run",
+                tool_call_id="call",
+                tool_name="search",
+                status="not_executed",
+                call_limit=ToolCallLimitMetadata(
+                    tool_identity="operation",
+                    limit=3,
+                    used=3,
+                    execution_status="not_executed",
+                    reason="call_limit_reached",
+                ),
+            )
+            if metadata_kind == "quota":
+                agent_thought.tool_meta_str = json.dumps(
+                    {
+                        AGENT_TOOL_ACTIVITY_META_KEY: activity.model_dump(mode="json"),
+                        "legacy_config": {"credential": "must-not-be-exposed"},
+                    }
+                )
+            elif metadata_kind == "invalid":
+                agent_thought.tool_meta_str = json.dumps({AGENT_TOOL_ACTIVITY_META_KEY: {"status": "success"}})
 
             class _Session:
                 def __init__[**P](self, *args: P.args, **kwargs: P.kwargs):
@@ -1263,6 +1359,11 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert response is not None
             assert response.id == "thought"
             assert response.thought == "t"
+            assert response.tool_activity == (activity if metadata_kind == "quota" else None)
+            serialized = response.model_dump(mode="json")
+            assert "must-not-be-exposed" not in json.dumps(serialized)
+            if metadata_kind != "quota":
+                assert "tool_activity" not in serialized
 
         def test_agent_thought_to_stream_response_normalizes_null_display_fields(self, monkeypatch: pytest.MonkeyPatch):
             conversation = _make_conversation(AppMode.CHAT)

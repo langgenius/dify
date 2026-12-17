@@ -46,14 +46,11 @@ describe('skill metadata policy', () => {
 
     // The PATCH response has no files: the file tree must not be cleared.
     expect(client.getQueryData(detailKey)).toMatchObject({ display_name: 'Renamed', files })
-    expect(invalidatedKeys()).toEqual(
-      expect.arrayContaining([
-        detailKey,
-        skills.bySkillId.versions.get.key({ input: { params } }),
-        skills.get.key({ type: 'query' }),
-      ]),
-    )
-    expect(invalidatedKeys()).not.toContainEqual(skills.tags.get.key())
+    // Versions and skill lists refresh through the fallback; agents list the skills bound to them.
+    expect(invalidatedKeys()).toEqual([detailKey])
+    expect(skills.bySkillId.patch.mutationOptions().meta?.alsoInvalidate).toEqual([
+      'workspaces.current.agents',
+    ])
   })
 
   it('shows the refetched detail, not an older response that lands afterwards', async () => {
@@ -80,7 +77,7 @@ describe('skill metadata policy', () => {
     expect(client.getQueryData(detailKey)).toEqual(fresh)
   })
 
-  it('refreshes the tag catalog only when tags change', async () => {
+  it('leaves the tag catalog to the fallback when tags change', async () => {
     const { context, invalidatedKeys } = setup()
 
     await skills.bySkillId.patch.mutationOptions().onSuccess!(
@@ -90,40 +87,50 @@ describe('skill metadata policy', () => {
       context,
     )
 
-    expect(invalidatedKeys()).toContainEqual(skills.tags.get.key())
+    expect(invalidatedKeys()).not.toContainEqual(skills.tags.get.key())
   })
 })
 
 describe('member invitation policies', () => {
-  it('refreshes seats, members, and the workspace pending invitations after inviting', async () => {
-    const { context, invalidatedKeys } = setup()
+  it('leaves seats, members, and pending invitations to the fallback after inviting', () => {
+    const options = consoleQuery.workspaces.current.members.inviteEmail.post.mutationOptions()
 
-    await consoleQuery.workspaces.current.members.inviteEmail.post.mutationOptions().onSuccess!(
-      { result: 'success', tenant_id: 'workspace-1', invitation_results: [] },
-      { body: { emails: ['a@example.com'], role: 'normal', language: 'en-US' } },
-      undefined,
-      context,
-    )
+    expect(options.onSuccess).toBeUndefined()
+    expect(options.meta?.alsoInvalidate).toEqual([
+      'features',
+      'workspaces.byWorkspaceId.members.pendingInvitations',
+    ])
+  })
+
+  it('waits only for the pending invitations after a successful revoke', async () => {
+    const { context, invalidatedKeys } = setup()
+    const revoke = consoleQuery.workspaces.byWorkspaceId.members.pendingInvitations.revoke.post
+    const variables = {
+      params: { workspace_id: 'workspace-1' },
+      body: { email: 'a@example.com' },
+    }
+
+    await revoke.mutationOptions().onSettled!(undefined, null, variables, undefined, context)
 
     expect(invalidatedKeys()).toEqual([
-      consoleQuery.features.get.queryKey(),
-      consoleQuery.workspaces.current.members.get.key(),
       consoleQuery.workspaces.byWorkspaceId.members.pendingInvitations.get.key({
         input: { params: { workspace_id: 'workspace-1' } },
       }),
     ])
+    expect(revoke.mutationOptions().meta?.alsoInvalidate).toEqual([
+      'features',
+      'workspaces.current.members',
+    ])
   })
 
-  it('refreshes the same caches after a revoke, even a failed one', async () => {
+  it('refreshes members and seats too after a failed revoke', async () => {
     const { context, invalidatedKeys } = setup()
     const revoke = consoleQuery.workspaces.byWorkspaceId.members.pendingInvitations.revoke.post
 
     await revoke.mutationOptions().onSettled!(
       undefined,
       new Error('gone'),
-      { params: { workspace_id: 'workspace-1' }, body: { email: 'a@example.com' } } as Parameters<
-        NonNullable<ReturnType<typeof revoke.mutationOptions>['onSettled']>
-      >[2],
+      { params: { workspace_id: 'workspace-1' }, body: { email: 'a@example.com' } },
       undefined,
       context,
     )
@@ -140,46 +147,43 @@ describe('member invitation policies', () => {
 describe('workflow publish policies', () => {
   const workflows = consoleQuery.apps.byAppId.workflows
   const params = { app_id: 'app-1' }
-  const defaultMetricsKey =
-    consoleQuery.byEvaluateTargetType.byEvaluateTargetId.evaluation.defaultMetrics.get.key({
-      type: 'query',
-      input: { params: { evaluate_target_id: 'app-1', evaluate_target_type: 'apps' } },
-    })
+  // Evaluation metrics and pickers, roster agents, and deployments read the published workflow.
+  const publishedWorkflowReaders = [
+    'byEvaluateTargetType',
+    'workspaces.current.availableEvaluationWorkflows',
+    'agent',
+    'enterprise.appDeploy',
+  ]
 
-  it('refreshes evaluation metrics after a standard publish', async () => {
+  it('waits for the published workflow and declares its readers after a standard publish', async () => {
     const { context, invalidatedKeys } = setup()
     const publish = workflows.publish.post.mutationOptions()
 
     await publish.onSuccess!(
       {} as Parameters<NonNullable<typeof publish.onSuccess>>[0],
-      { params, body: {} } as Parameters<NonNullable<typeof publish.onSuccess>>[1],
+      { params, body: {} },
       undefined,
       context,
     )
 
-    expect(invalidatedKeys()).toContainEqual(defaultMetricsKey)
+    expect(invalidatedKeys()).toEqual([workflows.publish.get.key({ input: { params } })])
+    expect(publish.meta?.alsoInvalidate).toEqual(publishedWorkflowReaders)
   })
 
-  it('refreshes the app, its workflow, and evaluation lists after an evaluation publish', async () => {
+  it('waits for the published workflow and declares its readers after an evaluation publish', async () => {
     const { context, invalidatedKeys } = setup()
     const publish = workflows.publish.evaluation.post.mutationOptions()
 
     await publish.onSuccess!(
       {} as Parameters<NonNullable<typeof publish.onSuccess>>[0],
-      { params, body: {} } as Parameters<NonNullable<typeof publish.onSuccess>>[1],
+      { params, body: {} },
       undefined,
       context,
     )
 
-    expect(invalidatedKeys()).toEqual(
-      expect.arrayContaining([
-        workflows.publish.get.key({ input: { params } }),
-        consoleQuery.apps.byAppId.get.queryKey({ input: { params } }),
-        consoleQuery.apps.byAppId.triggers.get.key({ input: { params } }),
-        consoleQuery.workspaces.current.availableEvaluationWorkflows.get.key(),
-        defaultMetricsKey,
-      ]),
-    )
+    // The app detail and triggers are in the apps domain and refresh through the fallback.
+    expect(invalidatedKeys()).toEqual([workflows.publish.get.key({ input: { params } })])
+    expect(publish.meta?.alsoInvalidate).toEqual(publishedWorkflowReaders)
   })
 
   it('awaits the app detail refresh after converting the workflow kind', async () => {
@@ -194,9 +198,10 @@ describe('workflow publish policies', () => {
     )
 
     expect(invalidatedKeys()).toEqual([
-      workflows.publish.get.key({ input: { params } }),
-      consoleQuery.workspaces.current.availableEvaluationWorkflows.get.key(),
       consoleQuery.apps.byAppId.get.queryKey({ input: { params } }),
+    ])
+    expect(convert.meta?.alsoInvalidate).toEqual([
+      'workspaces.current.availableEvaluationWorkflows',
     ])
   })
 })
@@ -309,13 +314,13 @@ describe('mutations and the refetches they start', () => {
       ),
     )
     await settle()
-    expect(plugins.queryFn).toHaveBeenCalledTimes(2)
+    // Plugin counts refresh through the invalidation fallback after a success.
+    expect(plugins.queryFn).toHaveBeenCalledTimes(1)
     expect(state.done).toBe(false)
 
     list.refetch.resolve({ loaded: true })
     await settle()
     expect(state.done).toBe(true)
-    plugins.refetch.resolve({ loaded: true })
   })
 
   it('waits for the agent access settings, not agent lists, after changing the scope', async () => {
@@ -338,13 +343,13 @@ describe('mutations and the refetches they start', () => {
       ),
     )
     await settle()
-    expect(agents.queryFn).toHaveBeenCalledTimes(2)
+    // Agent lists refresh through the invalidation fallback.
+    expect(agents.queryFn).toHaveBeenCalledTimes(1)
     expect(state.done).toBe(false)
 
     settings.refetch.resolve({ loaded: true })
     await settle()
     expect(state.done).toBe(true)
-    agents.refetch.resolve({ loaded: true })
   })
 })
 
@@ -370,12 +375,10 @@ describe('evaluation config save policies', () => {
       let saved = false
       const options = evaluation().put.mutationOptions({
         mutationFn: async () => ({}) as never,
-      } as never) as MutationObserverOptions<unknown, Error, unknown, unknown>
-      const save = new MutationObserver(client, options)
-        .mutate({ params, body: {} } as never)
-        .then(() => {
-          saved = true
-        })
+      }) as MutationObserverOptions<unknown, Error, unknown, unknown>
+      const save = new MutationObserver(client, options).mutate({ params, body: {} }).then(() => {
+        saved = true
+      })
       await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(2))
       await new Promise((resolve) => setTimeout(resolve, 0))
       expect(saved).toBe(false)
@@ -617,16 +620,51 @@ describe('creates that reveal a one-time secret', () => {
   const appParams = { resource_id: 'app-1' }
   const envParams = { app_id: 'app-1', environment_id: 'env-1' }
   const access = () => consoleQuery.enterprise.appDeploy.accessService
-  it.each<Case>([
-    [
-      'personal access token',
+
+  async function expectCreateResolvesWithEntry(
+    mutationOptions: () => unknown,
+    listKey: QueryKey,
+    variables: unknown,
+    created: Record<string, unknown>,
+    loaded: unknown,
+  ) {
+    const { client } = setup()
+    const reload = createDeferred<unknown>()
+    const queryFn = vi.fn(() => (queryFn.mock.calls.length === 1 ? loaded : reload.promise))
+    const observer = new QueryObserver(client, { queryKey: listKey, queryFn })
+    const unsubscribe = observer.subscribe(() => undefined)
+    await vi.waitFor(() => expect(observer.getCurrentResult().isSuccess).toBe(true))
+
+    const options = (mutationOptions() as (options: unknown) => unknown)({
+      mutationFn: async () => created,
+    }) as MutationObserverOptions<unknown, Error, unknown, unknown>
+    await new MutationObserver(client, options).mutate(variables)
+
+    // The refetch is still pending, but the list already has the new entry.
+    expect(queryFn).toHaveBeenCalledTimes(2)
+    const ids = (client.getQueryData(listKey) as { data: Array<{ id: string; secret?: string }> })
+      .data
+    expect(ids.map((row) => row.id)).toContain(created.id)
+    reload.resolve(loaded)
+    unsubscribe()
+    return ids
+  }
+
+  it('a personal access token create resolves with the new entry without its secret before its refetch lands', async () => {
+    const created = { id: 'token-2', name: 'New token', secret: 'dpat_secret' }
+    const ids = await expectCreateResolvesWithEntry(
       () => consoleQuery.account.personalAccessTokens.post.mutationOptions,
       consoleQuery.account.personalAccessTokens.get.queryKey({
         input: { query: { page: 1 } },
-      } as never),
+      }),
       { body: { name: 'New token' } },
-      { id: 'token-2', name: 'New token', secret: 'dpat_secret' },
-    ],
+      created,
+      { data: [{ id: 'token-1' }], page: 1, limit: 20, total: 1, has_more: false },
+    )
+    expect(ids.find((row) => row.id === created.id)).not.toHaveProperty('secret')
+  })
+
+  it.each<Case>([
     [
       'app API key',
       () => consoleQuery.apps.byResourceId.apiKeys.post.mutationOptions,
@@ -646,44 +684,23 @@ describe('creates that reveal a one-time secret', () => {
     [
       'dataset API key',
       () => consoleQuery.datasets.apiKeys.post.mutationOptions,
-      consoleQuery.datasets.apiKeys.get.queryKey({} as never),
+      consoleQuery.datasets.apiKeys.get.queryKey({}),
       {},
       { id: 'key-2', token: 'dataset-secret' },
     ],
     [
       'environment API key',
       () => access().createEnvironmentApiKey.mutationOptions,
-      access().listEnvironmentApiKeys.queryKey({ input: { params: envParams } } as never),
+      access().listEnvironmentApiKeys.queryKey({ input: { params: envParams } }),
       { params: envParams },
       { id: 'key-2', token: 'env-secret' },
     ],
   ])(
     'a %s create resolves with the new entry in the list before its refetch lands',
-    async (name, mutationOptions, listKey, variables, created) => {
-      const { client } = setup()
-      const isToken = name === 'personal access token'
-      const loaded = isToken
-        ? { data: [{ id: 'token-1' }], page: 1, limit: 20, total: 1, has_more: false }
-        : { data: [{ id: 'key-1' }] }
-      const reload = createDeferred<unknown>()
-      const queryFn = vi.fn(() => (queryFn.mock.calls.length === 1 ? loaded : reload.promise))
-      const observer = new QueryObserver(client, { queryKey: listKey, queryFn })
-      const unsubscribe = observer.subscribe(() => undefined)
-      await vi.waitFor(() => expect(observer.getCurrentResult().isSuccess).toBe(true))
-
-      const options = (mutationOptions() as (options: unknown) => unknown)({
-        mutationFn: async () => created,
-      }) as MutationObserverOptions<unknown, Error, unknown, unknown>
-      await new MutationObserver(client, options).mutate(variables)
-
-      // The refetch is still pending, but the list already has the new entry.
-      expect(queryFn).toHaveBeenCalledTimes(2)
-      const ids = (client.getQueryData(listKey) as { data: Array<{ id: string; secret?: string }> })
-        .data
-      expect(ids.map((row) => row.id)).toContain(created.id)
-      if (isToken) expect(ids.find((row) => row.id === created.id)).not.toHaveProperty('secret')
-      reload.resolve(loaded)
-      unsubscribe()
+    async (_name, mutationOptions, listKey, variables, created) => {
+      await expectCreateResolvesWithEntry(mutationOptions, listKey, variables, created, {
+        data: [{ id: 'key-1' }],
+      })
     },
   )
 })

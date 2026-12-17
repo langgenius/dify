@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AgentMonitoringChart } from '../chart'
 
-vi.mock('echarts-for-react/esm/core', () => ({
+vi.mock('echarts-for-react/lib/core', () => ({
   default: ({ 'aria-hidden': ariaHidden }: { 'aria-hidden'?: boolean }) => (
     <div aria-hidden={ariaHidden} data-testid="monitoring-chart-canvas" />
   ),

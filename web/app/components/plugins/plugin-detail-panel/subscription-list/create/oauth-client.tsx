@@ -15,7 +15,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BaseForm } from '@/app/components/base/form/components/base'
+import BaseForm from '@/app/components/base/form/components/base/base-form'
 import OptionCard from '@/app/components/workflow/nodes/_base/components/option-card'
 import { toast } from '@/app/notifications'
 import { usePluginStore } from '../../store'
@@ -24,12 +24,12 @@ import {
   useOAuthClientState as useOAuthClientSettings,
 } from './hooks/use-oauth-client-state'
 
-type Props = Readonly<{
+type Props = {
   open: boolean
   oauthConfig?: TriggerOAuthConfig
   onOpenChange: (open: boolean) => void
   showOAuthCreateModal: (builder: TriggerSubscriptionBuilder) => void
-}>
+}
 
 const CLIENT_TYPE_OPTIONS = [ClientTypeEnum.Default, ClientTypeEnum.Custom] as const
 
@@ -117,7 +117,7 @@ export const OAuthClientSettingsModal = ({
                 <div className="my-1.5 system-sm-medium leading-4 break-all">
                   {oauthConfig?.redirect_uri}
                 </div>
-                <Button variant="secondary" size="small" onClick={handleCopyRedirectUri}>
+                <Button variant="secondary" size="sm" onClick={handleCopyRedirectUri}>
                   <span aria-hidden="true" className="i-ri-clipboard-line h-3.5 w-3.5" />
                   {t(($) => $['operation.copy'], { ns: 'common' })}
                 </Button>

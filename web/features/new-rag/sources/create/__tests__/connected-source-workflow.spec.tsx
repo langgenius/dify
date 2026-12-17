@@ -148,7 +148,7 @@ const notionCredential: DatasourceCredentialResponse = {
   id: 'notion-credential-1',
   is_default: true,
   name: 'Default Notion',
-  type: 'oauth2' as DatasourceCredentialResponse['type'],
+  type: 'oauth2',
 }
 
 const notionDatasourcePlugin: DataSourceItem = {
@@ -289,7 +289,7 @@ const s3Credential: DatasourceCredentialResponse = {
   id: 's3-credential-1',
   is_default: true,
   name: 'AWS S3',
-  type: 'api-key' as DatasourceCredentialResponse['type'],
+  type: 'api-key',
 }
 
 const s3DatasourcePlugin: DataSourceItem = {
@@ -612,6 +612,7 @@ describe('ConnectedSourceWorkflow', () => {
     )
   })
 
+  // spec: knowledge-sources/credential-was-deleted-after-connecting
   it('does not reuse a stale Notion connection after its credential is removed', async () => {
     clientMock.listConnections.mockResolvedValue({
       data: [connectionResponse()],
@@ -701,6 +702,7 @@ describe('ConnectedSourceWorkflow', () => {
     expect(screen.queryByText('knowledgeSources.providerUnavailable')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/connection-attempt-fails
   it('shows a failed provider connection once, with the server reason under its title', async () => {
     const message = 'The Notion credential has expired'
     clientMock.listDatasourceAuth.mockResolvedValue({
@@ -819,6 +821,7 @@ describe('ConnectedSourceWorkflow', () => {
     },
   )
 
+  // spec: knowledge-sources/source-is-accepted
   it('starts the selected Notion import and completes setup without waiting for indexing', async () => {
     const user = userEvent.setup()
     clientMock.listDatasourceAuth.mockResolvedValue({
@@ -1212,7 +1215,8 @@ describe('ConnectedSourceWorkflow', () => {
     expect(clientMock.createWorkflowImport).toHaveBeenCalledOnce()
   })
 
-  it('shows a failed import once, with the server reason next to the submit button', async () => {
+  // spec: knowledge-sources/import-is-rejected
+  it('shows a failed import once, with the translated reason next to the submit button', async () => {
     const user = userEvent.setup()
     const message = 'Too many pages are selected for this plan'
     clientMock.listDatasourceAuth.mockResolvedValue({
@@ -1242,7 +1246,7 @@ describe('ConnectedSourceWorkflow', () => {
       ],
     })
     clientMock.createWorkflowImport.mockRejectedValue(
-      createHttpError(new Response(null, { status: 422 }), { message }),
+      createHttpError(new Response(null, { status: 422 }), { code: 'limit_exceeded', message }),
     )
     // The source is still a preview, so the import did not happen.
     clientMock.getSource.mockResolvedValue(sourceResponse({ name: 'Team wiki', version: 4 }))
@@ -1254,11 +1258,12 @@ describe('ConnectedSourceWorkflow', () => {
     await user.click(await screen.findByRole('checkbox', { name: 'Product roadmap' }))
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addSource' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(await screen.findByRole('alert')).toHaveTextContent('requestErrors.code.limit_exceeded')
     expect(toast.error).not.toHaveBeenCalled()
     expect(view.onCompleted).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-sources/response-to-the-add-is-lost
   it('reconciles an accepted import when the response is lost before navigation', async () => {
     const user = userEvent.setup()
     clientMock.listDatasourceAuth.mockResolvedValue({
@@ -1461,7 +1466,7 @@ describe('ConnectedSourceWorkflow', () => {
       id: 'google-credential-1',
       is_default: true,
       name: 'docs@example.com',
-      type: 'oauth2' as DatasourceCredentialResponse['type'],
+      type: 'oauth2',
     }
     const googleProvider: KnowledgeFsSourceProviderResponse = {
       ...s3Provider,
@@ -1992,6 +1997,7 @@ describe('ConnectedSourceWorkflow', () => {
     expect(clientMock.deleteSource).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-sources/folder-larger-than-the-limit
   it('rejects an oversized folder selection atomically at the 200-file limit', async () => {
     const user = userEvent.setup()
     const s3Draft: NewKnowledgeOnlineDriveSourceDraft = {

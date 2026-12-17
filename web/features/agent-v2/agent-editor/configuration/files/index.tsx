@@ -20,7 +20,7 @@ import { noop } from 'es-toolkit/function'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useCallback, useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { toastRequestError } from '@/app/query-error-toast'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useDocLink } from '@/context/i18n'
 import { agentComposerDraftAtom } from '@/features/agent-v2/agent-composer/store'
 import {
@@ -231,7 +231,7 @@ function AgentFileItem({
   )
   const downloadFileAction = useCallback(
     (targetFile: AgentFileNode) => {
-      void downloadFile(targetFile).catch((error: unknown) => toastRequestError(error))
+      void downloadFile(targetFile).catch((error: unknown) => reportRequestError(error))
     },
     [downloadFile],
   )
@@ -269,7 +269,7 @@ function AgentFileItem({
               aria-current={selected ? 'true' : undefined}
               disabled={file.isMissing}
               className={cn(
-                'group/file-tree-row relative flex h-full min-w-0 flex-1 cursor-pointer items-center rounded-md ps-2 text-start select-none focus-visible:ring-inset',
+                'group/file-tree-row relative flex h-full min-w-0 flex-1 items-center rounded-md ps-2 text-start select-none focus-visible:-outline-offset-2',
                 file.isMissing && 'cursor-default pe-6',
               )}
             />
@@ -378,7 +378,7 @@ function AgentBuildNoteBadge() {
   const { t } = useTranslation(['agentV2'])
 
   return (
-    <FileTreeBadge className="ms-0 gap-0.5 px-1 py-0.5">
+    <FileTreeBadge className="ms-0">
       <span aria-hidden className="i-ri-sparkling-line size-3 shrink-0" />
       <span>{t(($) => $['agentDetail.configure.files.buildNote.generated'])}</span>
     </FileTreeBadge>

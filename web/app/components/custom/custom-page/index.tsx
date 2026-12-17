@@ -1,6 +1,7 @@
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { contactSalesUrl } from '@/app/components/billing/config'
 import {
   pricingQueryParamName,
@@ -44,7 +45,7 @@ const CustomPage = () => {
           </div>
           <button
             type="button"
-            className="flex h-10 w-30 cursor-pointer items-center justify-center rounded-3xl border-none bg-white p-0 system-md-semibold text-text-accent shadow-xs hover:opacity-95"
+            className="flex h-10 w-30 items-center justify-center rounded-3xl border-none bg-components-panel-bg p-0 system-md-semibold text-text-accent shadow-xs hover:opacity-95"
             onClick={() => setPricing('open')}
           >
             {t(($) => $['upgradeBtn.encourageShort'], { ns: 'billing' })}
@@ -55,14 +56,9 @@ const CustomPage = () => {
       {showContact && (
         <div className="mt-6 pb-4 text-xs leading-5 wrap-anywhere text-text-quaternary">
           {t(($) => $['customize.prefix'], { ns: 'custom' })}
-          <a
-            className="text-text-accent"
-            href={contactSalesUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
+          <TextLink href={contactSalesUrl} target="_blank">
             {t(($) => $['customize.contactUs'], { ns: 'custom' })}
-          </a>
+          </TextLink>
           {t(($) => $['customize.suffix'], { ns: 'custom' })}
         </div>
       )}

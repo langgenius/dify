@@ -7,7 +7,7 @@ async function main() {
       data: Record<string, string>
 
       constructor() {
-        this.data = {} as Record<string, string>
+        this.data = {}
       }
 
       setItem(name: string, value: string) {

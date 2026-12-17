@@ -1,5 +1,5 @@
 import type { Socket } from 'socket.io-client'
-import { LoroDoc } from 'loro-crdt'
+import { decodeImportBlobMeta, LoroDoc, UndoManager } from 'loro-crdt'
 import { CRDTProvider } from '../crdt-provider'
 import { createSocket } from './test-socket'
 
@@ -54,6 +54,34 @@ describe('CRDTProvider', () => {
     expect(emit).not.toHaveBeenCalled()
   })
 
+  it('sends only new local operations after importing a snapshot, including undo and redo', () => {
+    const doc = new LoroDoc()
+    const { socket, emit, receive } = createSocket('provider')
+    connect(socket, doc)
+    const peer = sourceDocument()
+    receive('graph_update', peer.export({ mode: 'snapshot' }))
+    const history = new UndoManager(doc, { mergeInterval: 0 })
+
+    const applyNextUpdate = (counter: number, expected: string) => {
+      const update = emit.mock.calls[counter]![1]
+      const meta = decodeImportBlobMeta(update, true)
+      expect(meta.partialStartVersionVector.toJSON()).toEqual(new Map([[doc.peerIdStr, counter]]))
+      peer.import(update)
+      expect(peer.getMap('nodes').get('prompt')).toBe(expected)
+    }
+
+    doc.getMap('nodes').set('prompt', '输入')
+    doc.commit()
+    applyNextUpdate(0, '输入')
+    doc.getMap('nodes').set('prompt', '输入完成')
+    doc.commit()
+    applyNextUpdate(1, '输入完成')
+    history.undo()
+    applyNextUpdate(2, '输入')
+    history.redo()
+    applyNextUpdate(3, '输入完成')
+  })
+
   it('stops synchronizing in both directions after destroy', () => {
     const doc = new LoroDoc()
     const { socket, emit, receive } = createSocket('provider')
@@ -75,20 +103,62 @@ describe('CRDTProvider', () => {
     expect(emit).not.toHaveBeenCalled()
   })
 
-  it.each([true, false])('honors the current snapshot fallback decision (%s)', (accept) => {
+  it('retries a late rejection once without starting another join on a second 401', () => {
+    const doc = new LoroDoc()
+    const { socket, emit } = createSocket('provider')
+    const rejoin = vi.fn()
+    const provider = new CRDTProvider(socket, doc, rejoin)
+    providers.push(provider)
+    doc.getMap('nodes').set('prompt', 'AB')
+    doc.commit()
+    const [, update, reject] = emit.mock.calls[0]!
+    provider.flushRejectedUpdates()
+    reject(401)
+    expect(emit).toHaveBeenLastCalledWith('graph_event', update, expect.any(Function))
+    emit.mock.lastCall![2](401)
+    expect(emit).toHaveBeenCalledTimes(2)
+    expect(rejoin).not.toHaveBeenCalled()
+  })
+
+  it('discards rejected operations and outstanding acknowledgements on disconnect', () => {
+    const doc = new LoroDoc()
+    const { socket, emit, receive } = createSocket('provider')
+    const rejoin = vi.fn()
+    const provider = new CRDTProvider(socket, doc, rejoin)
+    providers.push(provider)
+    for (const prompt of ['AB', 'ABC']) {
+      doc.getMap('nodes').set('prompt', prompt)
+      doc.commit()
+    }
+    emit.mock.calls[0]![2](401)
+    receive('disconnect')
+    receive('connect')
+    provider.flushRejectedUpdates()
+    emit.mock.calls[1]![2](401)
+    expect(emit).toHaveBeenCalledTimes(2)
+    expect(rejoin).toHaveBeenCalledOnce()
+  })
+
+  function deliverSnapshotFallback(accept: boolean) {
     const doc = new LoroDoc()
     const { socket, receive } = createSocket('provider')
     const source = sourceDocument()
     const onSnapshotImported = vi.fn()
     connect(socket, doc, onSnapshotImported, () => accept)
     receive('graph_update', source.export({ mode: 'snapshot' }))
-    if (accept) {
-      expect(onSnapshotImported).toHaveBeenCalledOnce()
-      expect(doc.toJSON()).toEqual(source.toJSON())
-    } else {
-      expect(doc.getMap('nodes').toJSON()).toEqual({})
-      expect(onSnapshotImported).not.toHaveBeenCalled()
-    }
+    return { doc, source, onSnapshotImported }
+  }
+
+  it('imports a snapshot fallback when accepted', () => {
+    const { doc, source, onSnapshotImported } = deliverSnapshotFallback(true)
+    expect(onSnapshotImported).toHaveBeenCalledOnce()
+    expect(doc.toJSON()).toEqual(source.toJSON())
+  })
+
+  it('ignores a snapshot fallback when declined', () => {
+    const { doc, onSnapshotImported } = deliverSnapshotFallback(false)
+    expect(doc.getMap('nodes').toJSON()).toEqual({})
+    expect(onSnapshotImported).not.toHaveBeenCalled()
   })
 
   it('continues applying valid updates after a corrupt message', () => {

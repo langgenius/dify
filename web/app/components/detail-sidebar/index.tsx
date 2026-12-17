@@ -3,15 +3,14 @@
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useHotkey } from '@tanstack/react-hotkeys'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useEffect, useRef, useState } from 'react'
-import EnvNav from '@/app/components/header/env-nav'
+import { useState } from 'react'
 import AccountSection from '@/app/components/main-nav/components/account-section'
 import ContactSupport from '@/app/components/main-nav/components/contact-support'
+import { EnvironmentBadge } from '@/app/components/main-nav/components/environment-badge'
 import HelpMenu from '@/app/components/main-nav/components/help-menu'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { usePathname } from '@/next/navigation'
 import { DETAIL_SIDEBAR_TOGGLE_HOTKEY } from './hotkeys'
 import { detailSidebarModeAtom, setDetailSidebarModeAtom } from './state'
@@ -48,10 +47,6 @@ export function DetailSidebarFrame({
   renderTop,
   renderSection,
 }: DetailSidebarFrameProps) {
-  const { data: currentEnv } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.meta.currentEnv,
-  })
   const compact = useMediaQuery('(width < 48rem)', {})
   const storedMode = useAtomValue(detailSidebarModeAtom)
   const setStoredMode = useSetAtom(setDetailSidebarModeAtom)
@@ -59,7 +54,7 @@ export function DetailSidebarFrame({
   const [compactExpandedOn, setCompactExpandedOn] = useState<{ pathname: string } | null>(null)
   const compactExpanded = compactExpandedOn?.pathname === pathname
   const [hoverPreviewOpen, setHoverPreviewOpen] = useState(false)
-  const closePreviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const closePreviewTimeout = useTimeout()
   if (compact && hoverPreviewOpen) setHoverPreviewOpen(false)
   const expanded = compact ? compactExpanded : storedMode === 'expand'
   const sidebarView: SidebarView = expanded
@@ -69,7 +64,6 @@ export function DetailSidebarFrame({
       : 'collapsed'
   const visibleExpanded = sidebarView !== 'collapsed'
   const overlayExpanded = sidebarView === 'preview' || (compact && expanded)
-  const showEnvTag = currentEnv === 'TESTING' || currentEnv === 'DEVELOPMENT'
 
   function handleToggleDetailNavigation() {
     if (compact) {
@@ -88,10 +82,7 @@ export function DetailSidebarFrame({
   }
 
   function cancelClosePreview() {
-    if (closePreviewTimerRef.current) {
-      clearTimeout(closePreviewTimerRef.current)
-      closePreviewTimerRef.current = null
-    }
+    closePreviewTimeout.clear()
   }
 
   function openHoverPreview() {
@@ -102,18 +93,10 @@ export function DetailSidebarFrame({
   }
 
   function closeHoverPreview() {
-    cancelClosePreview()
-
-    closePreviewTimerRef.current = setTimeout(() => {
+    closePreviewTimeout.start(120, () => {
       setHoverPreviewOpen(false)
-    }, 120)
+    })
   }
-
-  useEffect(() => {
-    return () => {
-      if (closePreviewTimerRef.current) clearTimeout(closePreviewTimerRef.current)
-    }
-  }, [])
 
   useHotkey(
     DETAIL_SIDEBAR_TOGGLE_HOTKEY,
@@ -161,13 +144,9 @@ export function DetailSidebarFrame({
           {renderSection({
             expand: visibleExpanded,
           })}
-          {showEnvTag && visibleExpanded && (
-            <div className="mt-auto shrink-0 px-3 pb-2">
-              <EnvNav />
-            </div>
-          )}
+          {visibleExpanded && <EnvironmentBadge />}
         </div>
-        <ContactSupport placement="sidebar" compact={!visibleExpanded} />
+        <ContactSupport placement="sidebar" compact={!visibleExpanded} showDivider />
         <div
           className={cn(
             'flex w-full shrink-0 flex-col items-center gap-0.5 rounded-lg px-2 pt-1 pb-3',

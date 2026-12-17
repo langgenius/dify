@@ -8,7 +8,7 @@ import { findRagPipelineNodes } from '../../goto-anything-search'
 import { useRagPipelineSearch } from '../use-rag-pipeline-search'
 
 vi.mock('@/app/components/workflow/hooks/use-tool-icon', () => ({
-  useGetToolIcon: () => () => null,
+  useGetToolIconSources: () => () => ({}),
 }))
 
 vi.mock('@/app/components/workflow/block-icon', () => ({

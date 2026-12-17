@@ -1,13 +1,16 @@
+import type { EditorResource } from '../../editor-resource/resource'
 import type { AssignerNodeType } from '../../nodes/assigner/types'
 import type { IterationNodeType } from '../../nodes/iteration/types'
 import type { LoopNodeType } from '../../nodes/loop/types'
 import type { Edge, Node, OnNodeAdd, ValueSelector } from '../../types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { CUSTOM_EDGE, NESTED_ELEMENT_Z_INDEX, NODE_WIDTH_X_OFFSET, X_OFFSET } from '../../constants'
+import { editorResourceKindAtom } from '../../editor-resource/state'
 import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
 import { useNodesSyncDraft } from '../../hooks/use-nodes-sync-draft'
 import { useWorkflowHistory, WorkflowHistoryEvent } from '../../hooks/use-workflow-history'
@@ -16,8 +19,9 @@ import { hasAgentV2OutputRoutes } from '../../nodes/agent-v2/types'
 import { AssignerNodeInputType } from '../../nodes/assigner/types'
 import { notifyHumanInputInsertionBlocked } from '../../nodes/human-input-v2/migration/insertion-feedback'
 import { getHumanInputNodesInsertionBlocker } from '../../nodes/human-input-v2/migration/policy'
+import { getTransferredToolData } from '../../nodes/tool/authorization-config'
 import { BlockEnum } from '../../types'
-import { getNodesConnectedSourceOrTargetHandleIdsMap } from '../../utils'
+import { getNodesConnectedSourceOrTargetHandleIdsMap } from '../../utils/workflow'
 
 type SnippetInsertPayload = Parameters<OnNodeAdd>[1]
 
@@ -208,6 +212,7 @@ const remapSnippetGraph = (
   currentNodes: Node[],
   snippetNodes: Node[],
   snippetEdges: Edge[],
+  resourceKind: EditorResource['kind'],
   insertPayload?: SnippetInsertPayload,
 ) => {
   const existingIds = new Set(currentNodes.map((node) => node.id))
@@ -262,7 +267,7 @@ const remapSnippetGraph = (
         : undefined,
       selected: true,
       data: {
-        ...node.data,
+        ...getTransferredToolData(node.data, resourceKind, (id) => idMapping.get(id)),
         selected: true,
         _children: node.data._children?.map((child) => ({
           ...child,
@@ -368,7 +373,7 @@ const createBoundaryEdges = ({
             _connectedNodeIsSelected: true,
           },
           zIndex,
-        } as Edge
+        }
       }),
     )
   }
@@ -396,7 +401,7 @@ const createBoundaryEdges = ({
             _connectedNodeIsSelected: true,
           },
           zIndex,
-        } as Edge
+        }
       }),
     )
   }
@@ -405,6 +410,7 @@ const createBoundaryEdges = ({
 }
 
 export const useInsertSnippet = () => {
+  const resourceKind = useAtomValue(editorResourceKindAtom)
   const { t } = useTranslation(['snippet', 'workflow'])
   const { t: workflowT } = useTranslation(['workflow'])
   const queryClient = useQueryClient()
@@ -440,6 +446,7 @@ export const useInsertSnippet = () => {
           currentNodes,
           snippetNodes,
           snippetEdges,
+          resourceKind,
           insertPayload,
         )
         const parentNode = getParentNode(currentNodes, insertPayload)
@@ -480,7 +487,7 @@ export const useInsertSnippet = () => {
           data: {
             ...node.data,
             selected: false,
-            ...(nodesConnectedSourceOrTargetHandleIdsMap[node.id] ?? {}),
+            ...nodesConnectedSourceOrTargetHandleIdsMap[node.id],
             _children:
               parentNode?.id === node.id
                 ? [
@@ -521,7 +528,7 @@ export const useInsertSnippet = () => {
             zIndex: shouldMoveIntoParent || isNestedInSnippet ? NESTED_ELEMENT_Z_INDEX : 0,
             data: {
               ...node.data,
-              ...(nodesConnectedSourceOrTargetHandleIdsMap[node.id] ?? {}),
+              ...nodesConnectedSourceOrTargetHandleIdsMap[node.id],
               isInIteration: shouldMoveIntoParent ? isInIteration : node.data.isInIteration,
               isInLoop: shouldMoveIntoParent ? isInLoop : node.data.isInLoop,
               iteration_id:
@@ -594,6 +601,7 @@ export const useInsertSnippet = () => {
       handleSyncWorkflowDraft,
       incrementSnippetUseCount,
       queryClient,
+      resourceKind,
       saveStateToHistory,
       t,
       workflowT,

@@ -97,7 +97,7 @@ const DatasetListHeader = ({
               render={
                 <Button
                   variant="primary"
-                  size="medium"
+                  size="md"
                   className="px-2 shadow-xs"
                   data-step-by-step-tour-target={stepByStepTourCreateMenuTarget}
                 >
@@ -110,13 +110,11 @@ const DatasetListHeader = ({
             <MenuContent
               align="end"
               {...getStepByStepTourMenuContentProps({
-                disableMotion: createMenu.controlled,
                 highlightPart: createMenu.controlled
                   ? stepByStepTourCreateMenuHighlightPart
                   : undefined,
-                interactionMode: createMenu.controlled ? 'presentation' : 'interactive',
-                className: 'w-80',
               })}
+              className="w-80"
             >
               {canCreateDataset && (
                 <>

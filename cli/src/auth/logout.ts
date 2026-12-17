@@ -18,7 +18,12 @@ export function assertNotEnvLogin(fromEnv: boolean, message: string): void {
   if (fromEnv) throw new BaseError({ code: ErrorCode.UsageInvalidFlag, message })
 }
 
-// Shared by `login` (logging out a previous session before starting a new one)
+// A 401 means the token is no longer a live session: there is nothing left to revoke.
+function alreadyRevoked(err: unknown): boolean {
+  return err instanceof BaseError && err.code === ErrorCode.AuthExpired
+}
+
+// Shared by `login` (replacing the previous session once a new login succeeds)
 // and `logout` itself: best-effort server-side revoke, then unconditional local
 // cleanup of the token, the cached catalog and the session pin.
 //
@@ -31,7 +36,7 @@ export async function revokeAndClearSession(ctx: CommandContext, login: Login): 
   try {
     await httpService.request(() => ({ method: 'DELETE', path: SESSIONS_SELF_PATH }))
   } catch (err) {
-    streams.notice(`${REVOKE_FAILED_PREFIX}${errorMessage(err)}`)
+    if (!alreadyRevoked(err)) streams.notice(`${REVOKE_FAILED_PREFIX}${errorMessage(err)}`)
   }
 
   const tokenService = await ctx.get(token)

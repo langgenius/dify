@@ -1,12 +1,15 @@
 import logging
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from unittest.mock import MagicMock, Mock, patch
 from uuid import uuid4
 
 import pytest
+import socketio
+from engineio.socket import Socket
+from gevent.pool import Group
 from socketio.exceptions import TimeoutError as SocketIOTimeoutError
-from sqlalchemy import Engine
+from socketio.packet import Packet
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.rbac import RBACPermission, RBACResourceScope
@@ -14,15 +17,15 @@ from enums import CloudPlan, DeploymentEdition
 from extensions.ext_redis import RedisClientWrapper
 from graphon.file import helpers as file_helpers
 from models.account import Account, Tenant
-from models.base import TypeBase
 from models.model import App, AppMode
 from repositories.account.repository import SQLAlchemyAccountRepository
-from repositories.workflow_collaboration_repository import WorkflowCollaborationRepository
+from repositories.workflow_collaboration_repository import WorkflowCollaborationRepository, WorkflowSessionInfo
 from services.account_avatar_service import AccountAvatarService
 from services.workflow_collaboration_service import (
     SYNC_REQUEST_TIMEOUT_SECONDS,
     WorkflowCollaborationNotEntitledError,
     WorkflowCollaborationService,
+    WorkflowPageResume,
 )
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_account, make_app, make_upload_file
@@ -50,12 +53,30 @@ def real_service(collaboration_redis: RedisClientWrapper) -> ServiceFixture:
 
 
 @pytest.fixture
-def db_session(sqlite_engine: Engine) -> Iterator[Session]:
-    """Provide a real session for tenant-scoped workflow app access checks."""
+def socket_servers(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[], socketio.Server]]:
+    """Use actual Socket.IO sessions and own the lifetime of their heartbeat tasks."""
+    tasks = Group()
 
-    TypeBase.metadata.create_all(sqlite_engine, tables=[App.__table__])
-    with Session(sqlite_engine, expire_on_commit=False) as session:
-        yield session
+    def create_server() -> socketio.Server:
+        server = socketio.Server(async_mode="gevent")
+        monkeypatch.setattr(server, "start_background_task", tasks.spawn)
+        return server
+
+    try:
+        yield create_server
+    finally:
+        tasks.kill()
+
+
+def _connect_editor(server: socketio.Server, user_id: str = "u-1") -> tuple[str, Socket]:
+    """Attach a transport and admit its authenticated identity without opening a port."""
+    eio_sid = uuid4().hex
+    transport = Socket(server.eio, eio_sid)
+    server.eio.sockets[eio_sid] = transport
+    sid = server.manager.connect(eio_sid, "/")
+    assert isinstance(sid, str)
+    server.save_session(sid, {"user_id": user_id, "tenant_id": "t-1"})
+    return sid, transport
 
 
 def _app(*, app_id: str, tenant_id: str, maintainer: str | None = None) -> App:
@@ -87,7 +108,7 @@ class TestWorkflowCollaborationService:
     def test_join_respects_workspace_entitlement(
         self,
         real_service: ServiceFixture,
-        db_session: Session,
+        sqlite_session: Session,
         edition: DeploymentEdition,
         plan: CloudPlan,
         enabled: bool,
@@ -95,8 +116,8 @@ class TestWorkflowCollaborationService:
     ) -> None:
         service, repository, socketio = real_service
         socketio.get_session.return_value = {"user_id": "u-1", "tenant_id": "t-1"}
-        db_session.add(_app(app_id="wf-1", tenant_id="t-1"))
-        db_session.commit()
+        sqlite_session.add(_app(app_id="wf-1", tenant_id="t-1"))
+        sqlite_session.commit()
 
         with (
             config_overrides_context(DEPLOYMENT_EDITION=edition, ENABLE_COLLABORATION_MODE=enabled, RBAC_ENABLED=False),
@@ -105,11 +126,11 @@ class TestWorkflowCollaborationService:
             ) as get_plan,
         ):
             if allowed:
-                result = service.authorize_and_join_workflow_room("wf-1", "sid-1", session=db_session)
+                result = service.authorize_and_join_workflow_room("wf-1", "sid-1", session=sqlite_session)
                 assert result is not None
             else:
                 with pytest.raises(WorkflowCollaborationNotEntitledError):
-                    service.authorize_and_join_workflow_room("wf-1", "sid-1", session=db_session)
+                    service.authorize_and_join_workflow_room("wf-1", "sid-1", session=sqlite_session)
 
         if edition == DeploymentEdition.CLOUD and enabled:
             get_plan.assert_called_once_with("t-1")
@@ -123,12 +144,12 @@ class TestWorkflowCollaborationService:
             socketio.emit.assert_not_called()
 
     def test_join_does_not_create_session_when_billing_fails(
-        self, real_service: ServiceFixture, db_session: Session
+        self, real_service: ServiceFixture, sqlite_session: Session
     ) -> None:
         service, repository, socketio = real_service
         socketio.get_session.return_value = {"user_id": "u-1", "tenant_id": "t-1"}
-        db_session.add(_app(app_id="wf-1", tenant_id="t-1"))
-        db_session.commit()
+        sqlite_session.add(_app(app_id="wf-1", tenant_id="t-1"))
+        sqlite_session.commit()
 
         with (
             config_overrides_context(
@@ -140,7 +161,7 @@ class TestWorkflowCollaborationService:
             ),
             pytest.raises(ValueError, match="invalid billing response"),
         ):
-            service.authorize_and_join_workflow_room("wf-1", "sid-1", session=db_session)
+            service.authorize_and_join_workflow_room("wf-1", "sid-1", session=sqlite_session)
 
         assert repository.list_sessions("wf-1") == []
         assert not repository.server_heartbeat_exists("server-1")
@@ -149,7 +170,7 @@ class TestWorkflowCollaborationService:
         socketio.emit.assert_not_called()
 
     def test_authorize_and_join_workflow_room_returns_leader_status(
-        self, real_service: ServiceFixture, db_session: Session
+        self, real_service: ServiceFixture, sqlite_session: Session
     ) -> None:
         # Arrange
         collaboration_service, repository, socketio = real_service
@@ -159,8 +180,8 @@ class TestWorkflowCollaborationService:
             "avatar": None,
             "tenant_id": "t-1",
         }
-        db_session.add(_app(app_id="wf-1", tenant_id="t-1", maintainer="owner-1"))
-        db_session.commit()
+        sqlite_session.add(_app(app_id="wf-1", tenant_id="t-1", maintainer="owner-1"))
+        sqlite_session.commit()
 
         with (
             config_overrides_context(RBAC_ENABLED=True),
@@ -168,10 +189,12 @@ class TestWorkflowCollaborationService:
                 "services.workflow_collaboration_service.RBACService.CheckAccess.check", return_value=True
             ) as check_access,
             patch.object(collaboration_service, "get_or_set_leader", return_value="sid-1") as get_leader,
-            patch.object(collaboration_service, "broadcast_online_users") as broadcast_online_users,
+            patch.object(
+                collaboration_service, "broadcast_online_users", return_value="sid-1"
+            ) as broadcast_online_users,
         ):
             # Act
-            result = collaboration_service.authorize_and_join_workflow_room("wf-1", "sid-1", session=db_session)
+            result = collaboration_service.authorize_and_join_workflow_room("wf-1", "sid-1", session=sqlite_session)
 
         # Assert
         assert result == ("u-1", True)
@@ -189,29 +212,136 @@ class TestWorkflowCollaborationService:
         socketio.start_background_task.assert_called_once()
         get_leader.assert_called_once_with("wf-1", "sid-1")
         socketio.enter_room.assert_called_once_with("sid-1", "wf-1")
-        broadcast_online_users.assert_called_once_with("wf-1")
+        broadcast_online_users.assert_called_once_with("wf-1", joining_sid="sid-1")
         socketio.emit.assert_called_once_with("status", {"isLeader": True}, room="sid-1")
 
+    @pytest.mark.usefixtures("collaboration_redis")
+    @pytest.mark.parametrize(
+        "existing_room", ["only editor", "another tab", "legacy tab", "stale leader", "old session cleaned up"]
+    )
+    def test_reconnect_supersedes_only_its_previous_sid_across_workers(
+        self,
+        socket_servers: Callable[[], socketio.Server],
+        sqlite_session: Session,
+        existing_room: str,
+    ) -> None:
+        repository = WorkflowCollaborationRepository()
+        old_server, new_server = socket_servers(), socket_servers()
+        old_worker = WorkflowCollaborationService(repository, old_server, server_id="server-1")
+        new_worker = WorkflowCollaborationService(repository, new_server, server_id="server-2")
+        old_sid, _ = _connect_editor(old_server)
+        new_sid, new_transport = _connect_editor(new_server)
+        sqlite_session.add(_app(app_id="wf-1", tenant_id="t-1"))
+        sqlite_session.commit()
+        original = WorkflowPageResume(uuid4().hex, 1)
+        expected_sids = {new_sid}
+        expected_leader = new_sid
+        other_tab_open = existing_room in ("another tab", "legacy tab")
+
+        with config_overrides_context(
+            DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, ENABLE_COLLABORATION_MODE=True, RBAC_ENABLED=False
+        ):
+            assert old_worker.authorize_and_join_workflow_room(
+                "wf-1", old_sid, session=sqlite_session, resume=original
+            ) == ("u-1", True)
+            if other_tab_open:
+                other_sid, _ = _connect_editor(old_server)
+                other_resume = WorkflowPageResume(uuid4().hex, 1) if existing_room == "another tab" else None
+                assert old_worker.authorize_and_join_workflow_room(
+                    "wf-1", other_sid, session=sqlite_session, resume=other_resume
+                ) == ("u-1", False)
+                expected_sids.add(other_sid)
+                expected_leader = other_sid
+            if existing_room == "stale leader":
+                repository.set_leader("wf-1", "sid-expired")
+            if existing_room == "old session cleaned up":
+                old_worker.disconnect_session(old_sid)
+                assert repository.get_session_sids("wf-1") == []
+
+            assert new_worker.authorize_and_join_workflow_room(
+                "wf-1", new_sid, session=sqlite_session, resume=WorkflowPageResume(original.page_id, 2)
+            ) == ("u-1", not other_tab_open)
+            assert (
+                old_worker.authorize_and_join_workflow_room("wf-1", old_sid, session=sqlite_session, resume=original)
+                is None
+            )
+            assert (
+                old_worker.authorize_and_join_workflow_room(
+                    "wf-1", old_sid, session=sqlite_session, resume=WorkflowPageResume(original.page_id, 2)
+                )
+                is None
+            )
+
+        # The local managers have no message queue, so the old worker has not
+        # received the server disconnect. The shared membership still fences it.
+        assert old_server.manager.is_connected(old_sid, "/")
+        assert old_worker.relay_graph_event(old_sid, b"late edit") == ({"msg": "unauthorized"}, 401)
+        old_worker.disconnect_session(old_sid)
+        old_server.disconnect(old_sid)
+        assert (
+            old_worker.authorize_and_join_workflow_room("wf-1", old_sid, session=sqlite_session, resume=original)
+            is None
+        )
+        assert set(repository.get_session_sids("wf-1")) == expected_sids
+        assert repository.get_current_leader("wf-1") == expected_leader
+        status = {"isLeader": False} if other_tab_open else {"isLeader": True, "requiresGraphReload": True}
+        packets = [
+            Packet(encoded_packet=new_transport.queue.get_nowait().data) for _ in range(new_transport.queue.qsize())
+        ]
+        assert [packet.data for packet in packets if isinstance(packet.data, list) and packet.data[0] == "status"] == [
+            ["status", status]
+        ]
+
+    @pytest.mark.usefixtures("collaboration_redis")
+    def test_page_resume_is_scoped_to_the_workflow_and_authenticated_account(
+        self, socket_servers: Callable[[], socketio.Server], sqlite_session: Session
+    ) -> None:
+        repository = WorkflowCollaborationRepository()
+        server = socket_servers()
+        service = WorkflowCollaborationService(repository, server)
+        original_sid, _ = _connect_editor(server)
+        other_room_sid, _ = _connect_editor(server)
+        other_user_sid, _ = _connect_editor(server, "u-2")
+        page_id = uuid4().hex
+        sqlite_session.add_all([_app(app_id="wf-1", tenant_id="t-1"), _app(app_id="wf-2", tenant_id="t-1")])
+        sqlite_session.commit()
+        with config_overrides_context(
+            DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, ENABLE_COLLABORATION_MODE=True, RBAC_ENABLED=False
+        ):
+            assert service.authorize_and_join_workflow_room(
+                "wf-1", original_sid, session=sqlite_session, resume=WorkflowPageResume(page_id, 1)
+            ) == ("u-1", True)
+            assert service.authorize_and_join_workflow_room(
+                "wf-2", other_room_sid, session=sqlite_session, resume=WorkflowPageResume(page_id, 2)
+            ) == ("u-1", True)
+            assert service.authorize_and_join_workflow_room(
+                "wf-1", other_user_sid, session=sqlite_session, resume=WorkflowPageResume(page_id, 2)
+            ) == ("u-2", False)
+
+        assert set(repository.get_session_sids("wf-1")) == {original_sid, other_user_sid}
+        assert repository.get_session_sids("wf-2") == [other_room_sid]
+        assert server.manager.is_connected(original_sid, "/")
+
     def test_authorize_and_join_workflow_room_returns_none_when_missing_user(
-        self, real_service: ServiceFixture, db_session: Session
+        self, real_service: ServiceFixture, sqlite_session: Session
     ) -> None:
         # Arrange
         collaboration_service, _repository, socketio = real_service
-        socketio.get_session.return_value = {}
+        socketio.get_session.return_value = dict[str, object]()
 
         # Act
-        result = collaboration_service.authorize_and_join_workflow_room("wf-1", "sid-1", session=db_session)
+        result = collaboration_service.authorize_and_join_workflow_room("wf-1", "sid-1", session=sqlite_session)
 
         # Assert
         assert result is None
 
     def test_authorize_and_join_workflow_room_returns_none_when_missing_tenant(
-        self, real_service: ServiceFixture, db_session: Session
+        self, real_service: ServiceFixture, sqlite_session: Session
     ) -> None:
         collaboration_service, repository, socketio = real_service
         socketio.get_session.return_value = {"user_id": "u-1", "username": "Jane", "avatar": None}
 
-        result = collaboration_service.authorize_and_join_workflow_room("wf-1", "sid-1", session=db_session)
+        result = collaboration_service.authorize_and_join_workflow_room("wf-1", "sid-1", session=sqlite_session)
 
         assert result is None
         assert repository.list_sessions("wf-1") == []
@@ -219,7 +349,7 @@ class TestWorkflowCollaborationService:
         socketio.emit.assert_not_called()
 
     def test_authorize_and_join_workflow_room_returns_none_when_workflow_is_not_accessible(
-        self, real_service: ServiceFixture, db_session: Session
+        self, real_service: ServiceFixture, sqlite_session: Session
     ) -> None:
         collaboration_service, repository, socketio = real_service
         socketio.get_session.return_value = {
@@ -228,8 +358,8 @@ class TestWorkflowCollaborationService:
             "avatar": None,
             "tenant_id": "t-1",
         }
-        db_session.add(_app(app_id="wf-1", tenant_id="t-1", maintainer="owner-1"))
-        db_session.commit()
+        sqlite_session.add(_app(app_id="wf-1", tenant_id="t-1", maintainer="owner-1"))
+        sqlite_session.commit()
 
         with (
             config_overrides_context(RBAC_ENABLED=True, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD),
@@ -240,7 +370,7 @@ class TestWorkflowCollaborationService:
             patch.object(collaboration_service, "get_or_set_leader") as get_leader,
             patch.object(collaboration_service, "broadcast_online_users") as broadcast_online_users,
         ):
-            result = collaboration_service.authorize_and_join_workflow_room("wf-1", "sid-1", session=db_session)
+            result = collaboration_service.authorize_and_join_workflow_room("wf-1", "sid-1", session=sqlite_session)
 
         assert result is None
         get_plan.assert_not_called()
@@ -277,41 +407,41 @@ class TestWorkflowCollaborationService:
             {"user_id": "u-1", "username": "Jane", "avatar": "avatar.png", "tenant_id": "t-1"},
         )
 
-    def test_can_access_workflow_uses_session(self, real_service: ServiceFixture, db_session: Session) -> None:
+    def test_can_access_workflow_uses_session(self, real_service: ServiceFixture, sqlite_session: Session) -> None:
         collaboration_service, _repository, _socketio = real_service
-        db_session.add_all(
+        sqlite_session.add_all(
             [
                 _app(app_id="wf-1", tenant_id="tenant-1"),
                 _app(app_id="wf-other", tenant_id="tenant-other"),
             ]
         )
-        db_session.commit()
+        sqlite_session.commit()
 
         with config_overrides_context(RBAC_ENABLED=False):
-            result = collaboration_service._can_access_workflow("wf-1", "tenant-1", "user-1", session=db_session)
+            result = collaboration_service._can_access_workflow("wf-1", "tenant-1", "user-1", session=sqlite_session)
 
             assert result is True
             assert (
-                collaboration_service._can_access_workflow("wf-1", "tenant-other", "user-1", session=db_session)
+                collaboration_service._can_access_workflow("wf-1", "tenant-other", "user-1", session=sqlite_session)
                 is False
             )
             assert (
-                collaboration_service._can_access_workflow("wf-other", "tenant-other", "user-1", session=db_session)
+                collaboration_service._can_access_workflow("wf-other", "tenant-other", "user-1", session=sqlite_session)
                 is True
             )
 
     def test_can_access_workflow_allows_maintainer_without_rbac_call(
-        self, real_service: ServiceFixture, db_session: Session
+        self, real_service: ServiceFixture, sqlite_session: Session
     ) -> None:
         collaboration_service, _repository, _socketio = real_service
-        db_session.add(_app(app_id="wf-1", tenant_id="tenant-1", maintainer="owner-1"))
-        db_session.commit()
+        sqlite_session.add(_app(app_id="wf-1", tenant_id="tenant-1", maintainer="owner-1"))
+        sqlite_session.commit()
 
         with (
             config_overrides_context(RBAC_ENABLED=True),
             patch("services.workflow_collaboration_service.RBACService.CheckAccess.check") as check_access,
         ):
-            result = collaboration_service._can_access_workflow("wf-1", "tenant-1", "owner-1", session=db_session)
+            result = collaboration_service._can_access_workflow("wf-1", "tenant-1", "owner-1", session=sqlite_session)
 
         assert result is True
         check_access.assert_not_called()
@@ -809,7 +939,7 @@ class TestWorkflowCollaborationService:
         }
 
         with (
-            patch.object(repository, "graph_view_state_lock", return_value=graph_view_lock()),
+            patch.object(repository, "room_state_lock", return_value=graph_view_lock()),
             patch.object(repository, "update_session_graph_active", side_effect=record_visibility),
             patch.object(collaboration_service, "refresh_session_state"),
             patch.object(
@@ -1117,7 +1247,7 @@ class TestWorkflowCollaborationService:
         # Assert
         assert result == "sid-2"
         assert not repository.session_exists("wf-1", "sid-1")
-        broadcast_leader_change.assert_called_once_with("wf-1", "sid-2")
+        broadcast_leader_change.assert_called_once_with("wf-1", "sid-2", skip_sid="sid-2")
 
         assert repository.get_current_leader("wf-1") == "sid-2"
 
@@ -1193,7 +1323,7 @@ class TestWorkflowCollaborationService:
 
         # Assert
         assert repository.get_current_leader("wf-1") == "sid-2"
-        broadcast_leader_change.assert_called_once_with("wf-1", "sid-2")
+        broadcast_leader_change.assert_called_once_with("wf-1", "sid-2", skip_sid=None)
 
     def test_handle_leader_disconnect_clears_when_empty(self, real_service: ServiceFixture) -> None:
         # Arrange
@@ -1378,7 +1508,7 @@ class TestWorkflowCollaborationService:
             collaboration_service.broadcast_online_users("wf-1")
 
         assert repository.get_current_leader("wf-1") == "sid-2"
-        broadcast_leader_change.assert_called_once_with("wf-1", "sid-2")
+        broadcast_leader_change.assert_called_once_with("wf-1", "sid-2", skip_sid=None)
         socketio.emit.assert_called_once_with(
             "online_users",
             {"workflow_id": "wf-1", "users": users, "leader": "sid-2"},
@@ -1435,6 +1565,7 @@ class TestWorkflowCollaborationService:
     def test_refresh_session_state_replaces_inactive_existing_leader(self, real_service: ServiceFixture) -> None:
         collaboration_service, repository, _socketio = real_service
         repository.set_leader("wf-1", "sid-old")
+        seed_session(repository, "sid-new")
 
         with (
             patch.object(collaboration_service, "is_session_active", return_value=False),
@@ -1540,7 +1671,7 @@ class TestWorkflowCollaborationService:
         assert collaboration_service.is_session_active("wf-1", "sid-remote") is False
 
     @staticmethod
-    def _session(sid: str, connected_at: int, graph_active: bool) -> dict:
+    def _session(sid: str, connected_at: int, graph_active: bool) -> WorkflowSessionInfo:
         return {
             "user_id": f"u-{sid}",
             "username": sid,
@@ -1654,4 +1785,4 @@ class TestWorkflowCollaborationService:
             collaboration_service.handle_leader_disconnect("wf-1", "sid-old")
 
         assert repository.get_current_leader("wf-1") == "sid-2"
-        broadcast_leader_change.assert_called_once_with("wf-1", "sid-2")
+        broadcast_leader_change.assert_called_once_with("wf-1", "sid-2", skip_sid=None)

@@ -1,9 +1,12 @@
 import type { PropsWithChildren } from 'react'
+import type { EventEmitterValue } from '@/context/event-emitter'
 import { act, render, renderHook, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import DebugConfigurationContext from '@/context/debug-configuration'
+import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptMode } from '@/models/debug'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import {
@@ -14,6 +17,7 @@ import {
 import { AgentStrategy, RETRIEVE_TYPE } from '@/types/app'
 import {
   useConfigFromDebugContext,
+  useDebugEventSubscription,
   useDebugWithSingleOrMultipleModel,
   useFormattingChangedDispatcher,
   useFormattingChangedSubscription,
@@ -22,6 +26,39 @@ import {
 describe('configuration debug hooks', () => {
   beforeEach(() => {
     localStorage.clear()
+  })
+
+  it('subscribes when an emitter becomes available and unsubscribes when it is removed', () => {
+    const emitter = new EventEmitter<EventEmitterValue>()
+    const onEvent = vi.fn()
+    const inactive = { eventEmitter: null }
+    const active = { eventEmitter: emitter }
+
+    function Subscriber() {
+      useDebugEventSubscription(onEvent)
+      return null
+    }
+
+    function Session({
+      value,
+    }: {
+      value: { eventEmitter: EventEmitter<EventEmitterValue> | null }
+    }) {
+      return (
+        <ContextSelectorProvider context={EventEmitterContext} value={value}>
+          <Subscriber />
+        </ContextSelectorProvider>
+      )
+    }
+
+    const { rerender } = render(<Session value={inactive} />)
+    rerender(<Session value={active} />)
+    act(() => emitter.emit('subscribed'))
+
+    rerender(<Session value={inactive} />)
+    act(() => emitter.emit('unsubscribed'))
+
+    expect(onEvent).toHaveBeenCalledExactlyOnceWith('subscribed')
   })
 
   it('should persist multiple-model debug settings in local storage', () => {
@@ -97,9 +134,9 @@ describe('configuration debug hooks', () => {
 
     const { result } = renderHook(() => useConfigFromDebugContext(), {
       wrapper: ({ children }: PropsWithChildren) => (
-        <DebugConfigurationContext.Provider value={configuration}>
+        <ContextSelectorProvider context={DebugConfigurationContext} value={configuration}>
           {children}
-        </DebugConfigurationContext.Provider>
+        </ContextSelectorProvider>
       ),
     })
 
@@ -135,12 +172,13 @@ describe('configuration debug hooks', () => {
       function Session() {
         const [formattingChanged, setFormattingChanged] = useState(initiallyChanged)
         return (
-          <DebugConfigurationContext.Provider
+          <ContextSelectorProvider
+            context={DebugConfigurationContext}
             value={createDebugConfigurationFixture({ formattingChanged, setFormattingChanged })}
           >
             <Conversation />
             <output>{formattingChanged ? 'Refresh required' : 'Up to date'}</output>
-          </DebugConfigurationContext.Provider>
+          </ContextSelectorProvider>
         )
       }
       const user = userEvent.setup()

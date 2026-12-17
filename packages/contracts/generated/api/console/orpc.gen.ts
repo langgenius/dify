@@ -29,12 +29,28 @@ export const contractLoaders = {
   compliance: () => import('./compliance/orpc.gen.ts').then(({ compliance }) => ({ compliance })),
   dataSource: () => import('./data-source/orpc.gen.ts').then(({ dataSource }) => ({ dataSource })),
   datasets: () => import('./datasets/orpc.gen.ts').then(({ datasets }) => ({ datasets })),
+  difyBuilder: () =>
+    import('./dify-builder/orpc.gen.ts').then(({ difyBuilder }) => ({ difyBuilder })),
   emailCodeLogin: () =>
     import('./email-code-login/orpc.gen.ts').then(({ emailCodeLogin }) => ({ emailCodeLogin })),
   emailRegister: () =>
     import('./email-register/orpc.gen.ts').then(({ emailRegister }) => ({ emailRegister })),
   evaluation: () => import('./evaluation/orpc.gen.ts').then(({ evaluation }) => ({ evaluation })),
   explore: () => import('./explore/orpc.gen.ts').then(({ explore }) => ({ explore })),
+  externalAgentInvocations: () =>
+    import('./external-agent-invocations/orpc.gen.ts').then(({ externalAgentInvocations }) => ({
+      externalAgentInvocations,
+    })),
+  externalAgentOperations: () =>
+    import('./external-agent-operations/orpc.gen.ts').then(({ externalAgentOperations }) => ({
+      externalAgentOperations,
+    })),
+  externalAgentTests: () =>
+    import('./external-agent-tests/orpc.gen.ts').then(({ externalAgentTests }) => ({
+      externalAgentTests,
+    })),
+  externalAgents: () =>
+    import('./external-agents/orpc.gen.ts').then(({ externalAgents }) => ({ externalAgents })),
   features: () => import('./features/orpc.gen.ts').then(({ features }) => ({ features })),
   fileScan: () => import('./file-scan/orpc.gen.ts').then(({ fileScan }) => ({ fileScan })),
   files: () => import('./files/orpc.gen.ts').then(({ files }) => ({ files })),
@@ -52,6 +68,7 @@ export const contractLoaders = {
     import('./knowledge-fs/orpc.gen.ts').then(({ knowledgeFs }) => ({ knowledgeFs })),
   login: () => import('./login/orpc.gen.ts').then(({ login }) => ({ login })),
   logout: () => import('./logout/orpc.gen.ts').then(({ logout }) => ({ logout })),
+  mcp: () => import('./mcp/orpc.gen.ts').then(({ mcp }) => ({ mcp })),
   notification: () =>
     import('./notification/orpc.gen.ts').then(({ notification }) => ({ notification })),
   notion: () => import('./notion/orpc.gen.ts').then(({ notion }) => ({ notion })),

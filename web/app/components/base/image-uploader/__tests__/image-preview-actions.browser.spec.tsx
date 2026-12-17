@@ -28,7 +28,7 @@ beforeEach(async () => {
   png = await createImageFile()
   dataImage = await new Promise<string>((resolve) => {
     const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
     reader.readAsDataURL(png)
   })
   copied = undefined
@@ -47,7 +47,9 @@ async function setup(props: Partial<ComponentProps<typeof ImagePreview>> = {}) {
     const [open, setOpen] = useState(false)
     return (
       <>
-        <button onClick={() => setOpen(true)}>Open preview</button>
+        <button type="button" onClick={() => setOpen(true)}>
+          Open preview
+        </button>
         {open && (
           <ImagePreview
             url={dataImage}
@@ -103,7 +105,7 @@ it.each(['data URL', 'raw base64'])(
   'opens an inline %s with its title treated as text',
   async (source) => {
     await page.viewport(640, 480)
-    await render(<iframe title="Image tab" />)
+    await render(<iframe title="Image tab" sandbox="allow-same-origin" />)
     const frame = page.getByTitle('Image tab')
     await expect.element(frame).toBeInTheDocument()
     const popup = (frame.element() as HTMLIFrameElement).contentWindow!

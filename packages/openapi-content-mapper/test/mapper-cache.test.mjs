@@ -1,14 +1,10 @@
-/* oxlint-disable vitest/no-import-node-test -- Exercise the mapper's disposable disk cache directly. */
 import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-/* oxlint-disable antfu/no-import-dist -- Verify the emitted modules used by the external compiler process. */
 import { createCachedTransform } from '../dist/tooling/mapper-cache.js'
 import { transformSpec } from '../dist/tooling/transform.js'
-/* oxlint-enable antfu/no-import-dist */
-/* oxlint-enable vitest/no-import-node-test */
 
 const spec = 'openapi: 3.1.0\npaths: {}'
 

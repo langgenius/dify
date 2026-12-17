@@ -22,12 +22,14 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectSeparator,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -228,7 +230,10 @@ function CustomIntervalEditor({
           <SelectLabel className="sr-only">
             {t(($) => $.syncPolicyCustom, { ns: 'knowledgeSources' })}
           </SelectLabel>
-          <SelectTrigger>{t(($) => $[`syncPolicyUnit.${unit}`])}</SelectTrigger>
+          <SelectTrigger>
+            <SelectValue>{t(($) => $[`syncPolicyUnit.${unit}`])}</SelectValue>
+            <SelectIcon />
+          </SelectTrigger>
           <SelectContent>
             {(['hours', 'days'] as const).map((option) => (
               <SelectItem key={option} value={option}>
@@ -246,10 +251,10 @@ function CustomIntervalEditor({
         })}
       </p>
       <div className="mt-3 flex justify-end gap-2">
-        <Button type="button" size="small" disabled={disabled} onClick={onCancel}>
+        <Button type="button" size="sm" disabled={disabled} onClick={onCancel}>
           {tCommon(($) => $['operation.cancel'])}
         </Button>
-        <Button type="submit" size="small" variant="primary" disabled={disabled}>
+        <Button type="submit" size="sm" variant="primary" disabled={disabled}>
           {t(($) => $.syncPolicyApply, { ns: 'knowledgeSources' })}
         </Button>
       </div>
@@ -269,7 +274,7 @@ export function SyncPolicyField({
   className?: string
   disabled?: boolean
   label?: boolean
-  size?: 'large' | 'medium'
+  size?: 'lg' | 'md'
   triggerClassName?: string
   value: SyncPolicyValue
   onChange: (value: SyncPolicyValue) => void
@@ -312,7 +317,10 @@ export function SyncPolicyField({
       >
         {label && <SelectLabel>{t(($) => $.syncPolicy, { ns: 'knowledgeSources' })}</SelectLabel>}
         <SelectTrigger ref={anchorRef} className={triggerClassName} size={size}>
-          {syncPolicyValueLabel(t, i18n.resolvedLanguage ?? i18n.language, value)}
+          <SelectValue>
+            {syncPolicyValueLabel(t, i18n.resolvedLanguage ?? i18n.language, value)}
+          </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="manual">

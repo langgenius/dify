@@ -15,8 +15,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from extensions.storage.storage_type import StorageType
 from models.enums import CreatorUserRole
 from models.model import UploadFile
+from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
 from services.agent.errors import RosterAgentPackageResourceUnavailableError
-from services.agent.package_resource_importer import AgentPackageResourceImporter
+from services.agent.package_resource import AgentPackageResourceImporter
 from services.agent.roster_package_entities import PackageIcon, PreparedPackageArchive, RosterAgentPackageMember
 
 
@@ -63,7 +64,13 @@ def test_materialize_icons_commits_destination_owned_uploads(
     archive, icons, payloads = packaged_icons
     storage = RecordingStorage()
 
-    mapping = AgentPackageResourceImporter(storage_backend=storage).materialize_icons(
+    def open_session() -> Session:
+        # The resource store may not open a session before every storage write finishes.
+        assert len(storage.saved) == len(icons)
+        return sqlite_session_factory()
+
+    store = SQLAlchemyAgentPackageResourceRepository(open_session, storage_type=StorageType.LOCAL)
+    mapping = AgentPackageResourceImporter(store=store, storage_backend=storage).materialize_icons(
         archive=archive, icons=icons, tenant_id="destination", account_id="importer"
     )
 
@@ -97,9 +104,10 @@ def test_materialize_icons_storage_failure_does_not_persist_partial_metadata(
     storage = RecordingStorage(failure=error)
 
     with pytest.raises(RosterAgentPackageResourceUnavailableError) as caught:
-        AgentPackageResourceImporter(storage_backend=storage).materialize_icons(
-            archive=archive, icons=icons, tenant_id="destination", account_id="importer"
-        )
+        AgentPackageResourceImporter(
+            store=SQLAlchemyAgentPackageResourceRepository(sqlite_session_factory, storage_type=StorageType.LOCAL),
+            storage_backend=storage,
+        ).materialize_icons(archive=archive, icons=icons, tenant_id="destination", account_id="importer")
 
     assert caught.value.__cause__ is error
     with sqlite_session_factory() as session:
@@ -122,9 +130,10 @@ def test_materialize_icons_commit_failure_rolls_back_all_uploads(
     event.listen(sqlite_session_factory, "before_commit", fail_commit)
     try:
         with pytest.raises(RuntimeError) as caught:
-            AgentPackageResourceImporter(storage_backend=storage).materialize_icons(
-                archive=archive, icons=icons, tenant_id="destination", account_id="importer"
-            )
+            AgentPackageResourceImporter(
+                store=SQLAlchemyAgentPackageResourceRepository(sqlite_session_factory, storage_type=StorageType.LOCAL),
+                storage_backend=storage,
+            ).materialize_icons(archive=archive, icons=icons, tenant_id="destination", account_id="importer")
     finally:
         event.remove(sqlite_session_factory, "before_commit", fail_commit)
 

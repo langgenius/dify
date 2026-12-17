@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { consoleQuery } from '@/service/console'
-import { getRequestErrorMessage } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { availablePlatformCandidatesOptions } from './available-platform-candidates'
 import { useContactsFeatureContext } from './composition-context'
 import { ContactAvatar } from './contact-avatar'
@@ -28,6 +28,7 @@ function PlatformContactPickerContent({
   onBusyChange: (busy: boolean) => void
 }) {
   const { t } = useTranslation(['contacts'])
+  const describeRequestError = useRequestErrorDescriber()
   const context = useContactsFeatureContext()
   const [search, setSearch] = useState('')
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -35,15 +36,17 @@ function PlatformContactPickerContent({
   const canImport = Boolean(
     context.workspaceId && context.imCentrallyManaged && context.permissions.canManageContacts,
   )
+  const keyword = search.trim()
+  const isSearching = canImport && keyword.length > 0
   const api = consoleQuery.workspaces.current.humanInput.v2
   const queryClient = useQueryClient()
   const candidates = useInfiniteQuery({
-    ...availablePlatformCandidatesOptions(queryClient, context.workspaceId, search),
-    enabled: canImport,
+    ...availablePlatformCandidatesOptions(queryClient, context.workspaceId, keyword),
+    enabled: isSearching,
   })
-  const contacts = candidates.data?.pages.flatMap((page) => page.data) ?? []
-  const pending = candidates.isPending
-  const error = candidates.error
+  const contacts = isSearching ? (candidates.data?.pages.flatMap((page) => page.data) ?? []) : []
+  const pending = isSearching && candidates.isPending
+  const error = isSearching ? candidates.error : null
   const add = useMutation(
     api.contacts.platform.post.mutationOptions({
       meta: { errorToast: false },
@@ -64,7 +67,10 @@ function PlatformContactPickerContent({
       ? t(($) => $['platformPicker.addForbidden'])
       : add.error && 'status' in add.error && add.error.status === 409
         ? t(($) => $['platformPicker.addConflict'])
-        : (getRequestErrorMessage(add.error) ?? t(($) => $['platformPicker.addFailed']))
+        : describeRequestError(
+            add.error,
+            t(($) => $['platformPicker.addFailed']),
+          )
   return (
     <>
       <DialogHeader>
@@ -88,13 +94,10 @@ function PlatformContactPickerContent({
           onValueChange={setSearch}
         />
       </div>
-      <div className="flex h-7 shrink-0 items-center px-3 system-xs-regular text-text-tertiary">
-        {t(($) => $['platformPicker.allMembers'])}
-      </div>
       <p role="status" aria-atomic="true" className="sr-only">
         {selectedIds.length
           ? t(($) => $['platformPicker.selected'], { count: selectedIds.length })
-          : !pending && !error
+          : isSearching && !pending && !error
             ? t(($) => $['directory.resultCount'], { count: contacts.length })
             : ''}
       </p>
@@ -104,7 +107,7 @@ function PlatformContactPickerContent({
             {t(($) => $['platformPicker.addForbidden'])}
           </p>
         )}
-        {canImport && pending && (
+        {pending && (
           <div className="space-y-2 p-3">
             {[0, 1, 2].map((key) => (
               <div
@@ -120,10 +123,13 @@ function PlatformContactPickerContent({
             className="flex min-h-40 flex-col items-center justify-center gap-3 text-center"
           >
             <p className="system-sm-regular text-text-secondary">
-              {getRequestErrorMessage(error) ?? t(($) => $['platformPicker.error'])}
+              {describeRequestError(
+                error,
+                t(($) => $['platformPicker.error']),
+              )}
             </p>
             <Button
-              size="small"
+              size="sm"
               onClick={() => {
                 void candidates.refetch()
               }}
@@ -132,17 +138,16 @@ function PlatformContactPickerContent({
             </Button>
           </div>
         )}
-        {canImport && !pending && !error && contacts.length === 0 && (
+        {isSearching && !pending && !error && contacts.length === 0 && (
           <p className="flex min-h-24 items-center justify-center p-3 text-center system-sm-regular text-text-tertiary">
             {t(($) => $['platformPicker.empty'])}
           </p>
         )}
-        {canImport &&
-          !pending &&
+        {!pending &&
           contacts.map((contact) => (
             <label
               key={contact.id}
-              className="group flex min-h-8 cursor-pointer items-center gap-2 rounded-lg py-1 ps-2 pe-3 focus-within:ring-2 focus-within:ring-state-accent-solid hover:bg-state-base-hover"
+              className="group flex min-h-8 cursor-pointer items-center gap-2 rounded-lg py-1 ps-2 pe-3 focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-state-accent-solid focus-within:outline-solid hover:bg-state-base-hover"
             >
               <Checkbox
                 aria-label={t(($) => $['platformPicker.selectContact'], { name: contact.name })}
@@ -159,11 +164,14 @@ function PlatformContactPickerContent({
               </span>
             </label>
           ))}
-        {canImport && candidates.hasNextPage && (
+        {isSearching && candidates.hasNextPage && (
           <div className="p-2">
             {candidates.isFetchNextPageError && (
               <p role="alert" className="mb-2 system-xs-regular text-text-destructive">
-                {getRequestErrorMessage(error) ?? t(($) => $['platformPicker.error'])}
+                {describeRequestError(
+                  error,
+                  t(($) => $['platformPicker.error']),
+                )}
               </p>
             )}
             <Button

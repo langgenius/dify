@@ -14,7 +14,7 @@ import {
   workflowAppIdentityAtom,
 } from '@/app/components/workflow/editor-resource/state'
 import { isExportSecretEnvironmentEvent } from '@/app/components/workflow/export-secret-env-event'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useAutoGenerateWebhookUrl } from '@/app/components/workflow/hooks/use-auto-generate-webhook-url'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import { useDSL } from '@/app/components/workflow/hooks/use-DSL'
@@ -22,10 +22,10 @@ import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-syn
 import { usePanelInteractions } from '@/app/components/workflow/hooks/use-panel-interactions'
 import { useWorkflowNodeCatalog } from '@/app/components/workflow/node-catalog'
 import PluginDependency from '@/app/components/workflow/plugin-dependency'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { generateNewNode } from '@/app/components/workflow/utils'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { generateNewNode } from '@/app/components/workflow/utils/node'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { useAutoOnboarding } from '../hooks/use-auto-onboarding'
 import WorkflowHeader from './workflow-header'
 
@@ -67,7 +67,6 @@ const getTriggerPluginNodeData = (
 const WorkflowChildren = () => {
   const appId = useAtomValue(workflowAppIdentityAtom).appId
   const isChatflow = useAtomValue(isChatflowAtom)
-  const { eventEmitter } = useEventEmitterContextContext()
   const [exportSecretsDialog] = useState(() =>
     createAlertDialogHandle<ExportSecretEnvironmentVariable[]>(),
   )
@@ -87,7 +86,7 @@ const WorkflowChildren = () => {
   const { handlePaneContextmenuCancel } = usePanelInteractions()
   const { exportCheck, handleExportDSL, isExporting } = useDSL()
 
-  eventEmitter?.useSubscription((event) => {
+  useEventEmitterSubscription((event) => {
     if (isExportSecretEnvironmentEvent(event))
       exportSecretsDialog.openWithPayload(event.payload.data)
   })

@@ -4,9 +4,11 @@ from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
+from core.workflow.file_reference import build_file_reference
+from domain.workflow.agent_node import AGENT_NODE_KIND, AGENT_NODE_VERSION, iter_agent_v2_nodes
 from graphon.enums import BuiltinNodeTypes
 from models.account import Account
 from models.agent import (
@@ -16,6 +18,7 @@ from models.agent import (
     AgentConfigRevision,
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
+    AgentDebugConversation,
     AgentIconType,
     AgentScope,
     AgentSource,
@@ -27,23 +30,53 @@ from models.agent_config_entities import (
     AgentConfigFileRefConfig,
     AgentConfigSkillRefConfig,
     AgentSoulConfig,
+    AgentSoulModelConfig,
     WorkflowNodeJobConfig,
 )
+from models.base import Base
 from models.dataset import Dataset
 from models.enums import AppStatus
-from models.model import App, AppMode, IconType
+from models.model import App, AppMode, AppModelConfig, IconType
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowType
+from repositories.agent.agent_package_resources import SQLAlchemyAgentAppYamlImportStore, load_package_soul_facts
+from repositories.agent.agent_roster_queries import unique_roster_name
+from repositories.agent.agent_skill_bindings import restore_package_workspace_skill_bindings
+from repositories.workflow.agent_package_export import read_workflow_agent_package_source
+from repositories.workflow.agent_package_import import (
+    SQLAlchemyWorkflowAgentPackageImportStore,
+    _agent_icon_type,
+    _create_snapshot,
+    _create_workflow_only_agent,
+    clone_inline_workflow_agent,
+)
+from services.agent.dependency_service import extract_package_dependencies
 from services.agent.dsl_entities import (
     AGENT_NODE_JOB_DSL_KEY,
     AGENT_PACKAGE_REF_KEY,
+    AgentNodeBindingDict,
+    AgentNodeDataDict,
+    AgentNodeGraphDict,
+    AgentNodeGraphNodeDict,
     AgentPackage,
     AgentPackageMetadata,
+    AgentPackageOmittedAsset,
+    AgentPackageWorkspaceSkill,
     make_portable_agent_package,
+    parse_agent_node_graph,
 )
-from services.agent.dsl_service import AgentDslService, AgentPackageImportResult, is_agent_v2_graph
+from services.agent.package_soul import resolve_package_soul
+from services.agent.package_store import AgentPackageExportSource, PackageSoulFacts
+from services.agent.roster_package import import_agent_app_yaml_package
 from services.entities.dsl_entities import DslImportWarning
-from tests.helpers.unit.model_factories import make_upload_file
+from services.workflow.agent_package_export import export_workflow_agent_packages
+from services.workflow.agent_package_import import (
+    graph_without_package_bindings,
+    import_workflow_agent_packages,
+    is_agent_v2_graph,
+)
+from tests.helpers.unit.model_factories import make_upload_file, make_workflow
 
 
 def _agent(
@@ -117,7 +150,7 @@ def _workflow(*, workflow_id: str = "workflow-1") -> Workflow:
         app_id="app-1",
         type=WorkflowType.WORKFLOW,
         version=Workflow.VERSION_DRAFT,
-        graph={"nodes": [], "edges": []},
+        graph=json.dumps({"nodes": [], "edges": []}),
         _features={},
         created_by="account-1",
         _environment_variables=[],
@@ -125,8 +158,12 @@ def _workflow(*, workflow_id: str = "workflow-1") -> Workflow:
     )
 
 
-def _agent_node(node_id: str, binding: object | None = None) -> dict:
-    data = {"type": BuiltinNodeTypes.AGENT, "version": "2", "agent_node_kind": "dify_agent"}
+def _agent_node(node_id: str, binding: AgentNodeBindingDict | None = None) -> AgentNodeGraphNodeDict:
+    data: AgentNodeDataDict = {
+        "type": BuiltinNodeTypes.AGENT,
+        "version": AGENT_NODE_VERSION,
+        "agent_node_kind": AGENT_NODE_KIND,
+    }
     if binding is not None:
         data["agent_binding"] = binding
     return {"id": node_id, "data": data}
@@ -150,6 +187,7 @@ def test_make_portable_agent_package_strips_workspace_credentials_and_assets(inc
                         "tool_name": "search",
                         "credential_type": "api-key",
                         "credential_ref": {"type": "tool", "id": "tool-secret"},
+                        "max_calls_per_run": 3,
                         "runtime_parameters": {
                             "query": "hello",
                             "upload_file_id": "upload-1",
@@ -199,6 +237,8 @@ def test_make_portable_agent_package_strips_workspace_credentials_and_assets(inc
     assert package.soul.model.credential_ref is None
     assert package.soul.tools.dify_tools[0].credential_type == "unauthorized"
     assert package.soul.tools.dify_tools[0].credential_ref is None
+    assert package.soul.tools.dify_tools[0].max_calls_per_run == 3
+    assert AgentPackage.model_validate_json(package.model_dump_json()).soul.tools.dify_tools[0].max_calls_per_run == 3
     assert package.soul.tools.dify_tools[0].runtime_parameters["upload_file_id"] is None
     assert package.soul.tools.dify_tools[0].runtime_parameters["api_key"] is None
     assert package.soul.config_skills[0].name == "research"
@@ -259,24 +299,32 @@ def test_agent_package_normalizes_legacy_null_missing_asset_file_ids() -> None:
 
 
 @pytest.mark.parametrize(
-    "asset",
+    ("target", "asset"),
     [
-        {"name": "research", "file_id": None, "is_missing": False},
-        {"name": "guide.md", "file_kind": "tool_file", "file_id": None, "is_missing": False},
+        (
+            "config_skills",
+            AgentConfigSkillRefConfig(name="research", file_id="skill-file"),
+        ),
+        (
+            "config_files",
+            AgentConfigFileRefConfig(name="guide.md", file_kind="tool_file", file_id="config-file"),
+        ),
     ],
 )
-def test_agent_package_rejects_null_file_id_for_available_assets(asset: dict) -> None:
+def test_agent_package_rejects_null_file_id_for_available_assets(
+    target: str, asset: AgentConfigSkillRefConfig | AgentConfigFileRefConfig
+) -> None:
     package = make_portable_agent_package(_agent(), AgentSoulConfig()).model_dump(mode="json")
-    target = "config_files" if "file_kind" in asset else "config_skills"
-    package["soul"][target] = [asset]
+    asset_payload = asset.model_dump(mode="json")
+    # Simulate a malformed export: an available asset whose file_id arrived as null.
+    asset_payload["file_id"] = None
+    package["soul"][target] = [asset_payload]
 
     with pytest.raises(ValidationError):
         AgentPackage.model_validate(package)
 
 
-def test_import_warnings_cover_runtime_setup_removed_from_package(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
-) -> None:
+def test_import_warnings_cover_runtime_setup_removed_from_package() -> None:
     soul = AgentSoulConfig.model_validate(
         {
             "tools": {
@@ -292,20 +340,24 @@ def test_import_warnings_cover_runtime_setup_removed_from_package(
             },
             "env": {"secret_refs": [{"name": "GLOBAL_TOKEN"}]},
             "human": {"contacts": [{"name": "Reviewer", "email": "reviewer@example.com"}]},
+            "knowledge": {"spaces": [{"id": "knowledge", "control_space_id": str(uuid4()), "name": "Knowledge"}]},
         }
     )
-    monkeypatch.setattr("services.agent.dsl_service.get_tenant_knowledge_dataset_rows", Mock(return_value={}))
-
-    _, warnings = AgentDslService(unbound_session).resolve_package_soul(
-        tenant_id="tenant-1",
+    resolved, warnings = resolve_package_soul(
         package=make_portable_agent_package(_agent(), soul),
         package_path="agent_packages.agent_1",
+        facts=PackageSoulFacts(dataset_ids=frozenset(), tool_file_ids=frozenset(), upload_file_ids=frozenset()),
     )
 
-    codes = [warning.code for warning in warnings]
-    assert codes.count("agent_tool_authorization_required") == 1
-    assert codes.count("agent_secret_required") == 2
-    assert codes.count("agent_human_contact_unresolved") == 1
+    assert resolved.knowledge.spaces[0].is_missing
+    assert not soul.knowledge.spaces[0].is_missing
+    assert [warning.code for warning in warnings] == [
+        "agent_tool_authorization_required",
+        "agent_secret_required",
+        "agent_secret_required",
+        "agent_human_contact_unresolved",
+        "agent_knowledge_fs_rebind_required",
+    ]
 
 
 def test_agent_package_rejects_unknown_schema_version() -> None:
@@ -316,40 +368,41 @@ def test_agent_package_rejects_unknown_schema_version() -> None:
         AgentPackage.model_validate(package)
 
 
-def test_export_agent_app_requires_backing_agent(sqlite_session: Session) -> None:
-    with pytest.raises(ValueError, match="no active backing Agent"):
-        AgentDslService(sqlite_session).export_agent_app(app=_app(), version_id=None)
-
-
-@pytest.mark.parametrize("use_draft", [True, False])
-def test_export_agent_app_uses_draft_or_active_snapshot(sqlite_session: Session, use_draft: bool) -> None:
-    agent = _agent(app_id="app-1")
-    agent.active_config_snapshot_id = "snapshot-1"
-    snapshot = _snapshot(soul=AgentSoulConfig(config_note="snapshot"))
-    rows: list[object] = [agent, snapshot]
-    if use_draft:
-        rows.append(
-            AgentConfigDraft(
-                id="draft-1",
-                tenant_id="tenant-1",
-                agent_id=agent.id,
-                draft_type=AgentConfigDraftType.DRAFT,
-                account_id=None,
-                draft_owner_key="",
-                config_snapshot=AgentSoulConfig(config_note="draft"),
-            )
+def test_parse_agent_node_graph_preserves_other_graph_fields() -> None:
+    graph = json.loads(
+        json.dumps(
+            {
+                "nodes": [
+                    {
+                        "id": "agent-1",
+                        "data": {
+                            "type": BuiltinNodeTypes.AGENT,
+                            "version": AGENT_NODE_VERSION,
+                            "agent_node_kind": AGENT_NODE_KIND,
+                            "agent_parameters": {"prompt": "preserve this"},
+                        },
+                        "position": {"x": 1, "y": 2},
+                    }
+                ],
+                "edges": [],
+                "viewport": {"x": 1, "y": 2, "zoom": 1},
+            }
         )
-    sqlite_session.add_all(rows)
-    sqlite_session.commit()
+    )
 
-    package_ref, packages = AgentDslService(sqlite_session).export_agent_app(app=_app(), version_id=None)
-
-    assert package_ref == "agent_1"
-    assert packages[package_ref].soul.config_note == ("draft" if use_draft else "snapshot")
+    assert parse_agent_node_graph(graph) == graph
 
 
-def test_export_workflow_packages_deduplicates_shared_agent(sqlite_session: Session) -> None:
-    graph = {"nodes": [_agent_node("node-1"), _agent_node("node-2")], "edges": []}
+def test_export_workflow_packages_deduplicates_exact_pins_of_shared_agent(sqlite_session: Session) -> None:
+    """Saved historical pins determine package identity; the original graph stays unchanged."""
+    pins = {"node-1": "snapshot-2", "node-2": "snapshot-1", "node-3": "snapshot-2"}
+    graph: AgentNodeGraphDict = {"nodes": [_agent_node(node_id) for node_id in pins], "edges": []}
+    agent = _agent()
+    agent.active_config_snapshot_id = "snapshot-3"
+    snapshots = [
+        _snapshot(snapshot_id=f"snapshot-{version}", version=version, soul=AgentSoulConfig(config_note=note))
+        for version, note in [(1, "old"), (2, "pinned"), (3, "active")]
+    ]
     bindings = [
         WorkflowAgentNodeBinding(
             id=f"binding-{node_id}",
@@ -359,42 +412,151 @@ def test_export_workflow_packages_deduplicates_shared_agent(sqlite_session: Sess
             workflow_version=Workflow.VERSION_DRAFT,
             node_id=node_id,
             agent_id="agent-1",
-            current_snapshot_id="snapshot-1",
+            current_snapshot_id=snapshot_id,
             binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
             node_job_config={"workflow_prompt": node_id},
             created_by="account-1",
         )
-        for node_id in ("node-1", "node-2")
+        for node_id, snapshot_id in pins.items()
+    ]
+    sqlite_session.add_all([agent, *snapshots, *bindings])
+    sqlite_session.commit()
+
+    source = read_workflow_agent_package_source(sqlite_session, workflow=_workflow(), graph=graph, include_assets=False)
+    # Assembly consumes detached values; it does not need the ORM rows or a live Session.
+    sqlite_session.close()
+    portable_graph, packages = export_workflow_agent_packages(source, resource_exporter=None)
+
+    assert list(packages) == ["agent_1", "agent_2"]
+    assert packages["agent_1"].soul.config_note == "pinned"
+    assert packages["agent_2"].soul.config_note == "old"
+    for node, package_ref in zip(portable_graph["nodes"], ["agent_1", "agent_2", "agent_1"], strict=True):
+        assert node["data"]["agent_binding"] == {
+            "binding_type": WorkflowAgentBindingType.ROSTER_AGENT.value,
+            AGENT_PACKAGE_REF_KEY: package_ref,
+        }
+        assert node["data"][AGENT_NODE_JOB_DSL_KEY]["workflow_prompt"] == node["id"]
+    assert graph == {"nodes": [_agent_node(node_id) for node_id in pins], "edges": []}
+    assert source.graph == graph
+
+
+def test_export_workflow_packages_collects_assets_and_requires_exporter(sqlite_session: Session) -> None:
+    graph: AgentNodeGraphDict = {"nodes": [_agent_node("node-1")], "edges": []}
+    binding = WorkflowAgentNodeBinding(
+        id="binding-node-1",
+        tenant_id="tenant-1",
+        app_id="app-1",
+        workflow_id="workflow-1",
+        workflow_version=Workflow.VERSION_DRAFT,
+        node_id="node-1",
+        agent_id="agent-1",
+        current_snapshot_id="snapshot-1",
+        binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+        node_job_config={"workflow_prompt": "work"},
+        created_by="account-1",
+    )
+    sqlite_session.add_all([_agent(), _snapshot(), binding])
+    sqlite_session.commit()
+
+    source = read_workflow_agent_package_source(sqlite_session, workflow=_workflow(), graph=graph, include_assets=True)
+    sqlite_session.close()
+
+    with pytest.raises(ValueError, match="requires a resource exporter"):
+        export_workflow_agent_packages(source, resource_exporter=None)
+
+    collected: list[tuple[str, str]] = []
+
+    class _Collector:
+        def collect_package(self, *, source: AgentPackageExportSource, package_ref: str) -> AgentPackage:
+            collected.append((source.agent_id, package_ref))
+            return AgentPackage(metadata=source.metadata, soul=source.soul)
+
+    _, packages = export_workflow_agent_packages(source, resource_exporter=_Collector())
+    assert collected == [("agent-1", "agent_1")]
+    assert list(packages) == ["agent_1"]
+
+
+def test_export_workflow_packages_rejects_binding_outside_workflow_scope(sqlite_session: Session) -> None:
+    """Bindings outside the admitted owner chain cannot satisfy a native node's pin."""
+    bindings = [
+        WorkflowAgentNodeBinding(
+            tenant_id=tenant_id,
+            app_id=app_id,
+            workflow_id=workflow_id,
+            workflow_version=workflow_version,
+            node_id="node-1",
+            agent_id="agent-1",
+            current_snapshot_id="snapshot-1",
+            binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+            node_job_config=WorkflowNodeJobConfig(),
+        )
+        for tenant_id, app_id, workflow_id, workflow_version in [
+            ("tenant-2", "app-1", "workflow-1", Workflow.VERSION_DRAFT),
+            ("tenant-1", "app-2", "workflow-1", Workflow.VERSION_DRAFT),
+            ("tenant-1", "app-1", "workflow-2", Workflow.VERSION_DRAFT),
+            ("tenant-1", "app-1", "workflow-1", "published"),
+        ]
     ]
     sqlite_session.add_all([_agent(), _snapshot(), *bindings])
     sqlite_session.commit()
 
-    portable_graph, packages = AgentDslService(sqlite_session).export_workflow_packages(
-        workflow=_workflow(),
-        graph=graph,
-    )
-
-    assert list(packages) == ["agent_1"]
-    for node in portable_graph["nodes"]:
-        assert node["data"]["agent_binding"] == {
-            "binding_type": WorkflowAgentBindingType.ROSTER_AGENT.value,
-            AGENT_PACKAGE_REF_KEY: "agent_1",
-        }
-        assert node["data"][AGENT_NODE_JOB_DSL_KEY]["workflow_prompt"] == node["id"]
-
-
-def test_export_workflow_packages_rejects_incomplete_binding(sqlite_session: Session) -> None:
     with pytest.raises(ValueError, match="no complete persisted binding"):
-        AgentDslService(sqlite_session).export_workflow_packages(
+        read_workflow_agent_package_source(
+            sqlite_session,
             workflow=_workflow(),
             graph={"nodes": [_agent_node("node-1")], "edges": []},
+            include_assets=False,
+        )
+
+
+@pytest.mark.parametrize(
+    ("foreign_row", "expected_error"),
+    [
+        ("agent_tenant", "source Agent is unavailable"),
+        ("snapshot_tenant", "source snapshot is unavailable"),
+        ("snapshot_agent", "source snapshot is unavailable"),
+    ],
+)
+def test_export_workflow_packages_rejects_foreign_pinned_source(
+    sqlite_session: Session, foreign_row: str, expected_error: str
+) -> None:
+    """An owned binding must resolve its Agent and exact Agent-owned snapshot in the same tenant."""
+    agent = _agent()
+    snapshot = _snapshot()
+    if foreign_row == "agent_tenant":
+        agent.tenant_id = "tenant-2"
+    elif foreign_row == "snapshot_tenant":
+        snapshot.tenant_id = "tenant-2"
+    else:
+        snapshot.agent_id = "agent-2"
+        sqlite_session.add(_agent(agent_id="agent-2", name="Another Agent"))
+    binding = WorkflowAgentNodeBinding(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        workflow_id="workflow-1",
+        workflow_version=Workflow.VERSION_DRAFT,
+        node_id="node-1",
+        agent_id=agent.id,
+        current_snapshot_id=snapshot.id,
+        binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+        node_job_config=WorkflowNodeJobConfig(),
+    )
+    sqlite_session.add_all([agent, snapshot, binding])
+    sqlite_session.commit()
+
+    with pytest.raises(ValueError, match=expected_error):
+        read_workflow_agent_package_source(
+            sqlite_session,
+            workflow=_workflow(),
+            graph={"nodes": [_agent_node("node-1")], "edges": []},
+            include_assets=False,
         )
 
 
 def test_workflow_package_roundtrip_preserves_mode_with_a_destination_generation(sqlite_session: Session) -> None:
     source_generation = str(uuid4())
     source = _workflow()
-    graph = {"nodes": [_agent_node("session-node")], "edges": list[dict[str, object]]()}
+    graph: AgentNodeGraphDict = {"nodes": [_agent_node("session-node")], "edges": []}
     binding = WorkflowAgentNodeBinding(
         tenant_id="tenant-1",
         app_id="app-1",
@@ -411,19 +573,27 @@ def test_workflow_package_roundtrip_preserves_mode_with_a_destination_generation
     account = _account()
     sqlite_session.add_all([_app(mode=AppMode.ADVANCED_CHAT), account, _agent(), _snapshot(), binding])
     sqlite_session.commit()
-    service = AgentDslService(sqlite_session)
-    portable_graph, packages = service.export_workflow_packages(workflow=source, graph=graph)
+    export_source = read_workflow_agent_package_source(
+        sqlite_session, workflow=source, graph=graph, include_assets=False
+    )
+    portable_graph, packages = export_workflow_agent_packages(export_source, resource_exporter=None)
     portable_node = portable_graph["nodes"][0]["data"]
     assert portable_node["continue_agent_session"] is False
     assert portable_node[AGENT_NODE_JOB_DSL_KEY]["continue_agent_session"] is False
 
     destination = _workflow(workflow_id="destination-workflow")
-    imported_graph, warnings, _ = service.import_workflow_packages(
-        workflow=destination,
+    import_result = import_workflow_agent_packages(
+        store=SQLAlchemyWorkflowAgentPackageImportStore(
+            session=sqlite_session,
+            workflow=destination,
+            account_id=account.id,
+        ),
+        tenant_id=destination.tenant_id,
         portable_graph=portable_graph,
         raw_packages={key: package.model_dump(mode="json") for key, package in packages.items()},
-        account=account,
     )
+    imported_graph = import_result.graph
+    warnings = import_result.warnings
     sqlite_session.flush()
     imported = sqlite_session.scalar(
         select(WorkflowAgentNodeBinding).where(WorkflowAgentNodeBinding.workflow_id == destination.id)
@@ -439,73 +609,129 @@ def test_workflow_package_roundtrip_preserves_mode_with_a_destination_generation
 
 
 def test_graph_without_package_bindings_removes_portable_fields() -> None:
-    graph = {
-        "nodes": [
-            _agent_node(
-                "portable",
-                {
-                    "binding_type": WorkflowAgentBindingType.INLINE_AGENT.value,
-                    AGENT_PACKAGE_REF_KEY: "agent_1",
-                },
-            ),
-            _agent_node("persisted", {"binding_type": "inline_agent", "agent_id": "agent-1"}),
-        ],
-        "edges": [],
-    }
-    for node in graph["nodes"]:
+    graph_nodes: list[AgentNodeGraphNodeDict] = [
+        _agent_node(
+            "portable",
+            {
+                "binding_type": WorkflowAgentBindingType.INLINE_AGENT.value,
+                AGENT_PACKAGE_REF_KEY: "agent_1",
+            },
+        ),
+        _agent_node("persisted", {"binding_type": "inline_agent", "agent_id": "agent-1"}),
+    ]
+    graph: AgentNodeGraphDict = {"nodes": graph_nodes, "edges": []}
+    for node in graph_nodes:
         node["data"][AGENT_NODE_JOB_DSL_KEY] = {"workflow_prompt": "work"}
 
-    result = AgentDslService.graph_without_package_bindings(graph)
+    result = graph_without_package_bindings(graph)
 
     assert "agent_binding" not in result["nodes"][0]["data"]
     assert result["nodes"][1]["data"]["agent_binding"]["agent_id"] == "agent-1"
     assert all(AGENT_NODE_JOB_DSL_KEY not in node["data"] for node in result["nodes"])
-    assert AGENT_NODE_JOB_DSL_KEY in graph["nodes"][0]["data"]
+    assert AGENT_NODE_JOB_DSL_KEY in graph_nodes[0]["data"]
 
 
-def test_import_agent_app_package_creates_config_and_unpublished_draft(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    service = AgentDslService(sqlite_session)
+def test_import_agent_app_package_creates_config_and_unpublished_draft(sqlite_session: Session) -> None:
+    """Stage the imported Agent, configuration, skill bindings, and Build mapping in the App transaction."""
     soul = AgentSoulConfig(config_note="portable")
-    warning = DslImportWarning(code="setup", path="agent.soul", message="setup required")
-    service.resolve_package_soul = Mock(return_value=(soul, [warning]))
-    service.unique_roster_name = Mock(return_value="Portable Agent import")
-    agent = _agent()
-    agent.active_config_snapshot_id = "snapshot-1"
-    agent.active_config_is_published = True
-    snapshot = _snapshot(soul=soul)
-    roster_service = Mock()
-
-    def create_backing_agent(**_kwargs: object) -> Agent:
-        sqlite_session.add_all([agent, snapshot])
-        sqlite_session.flush()
-        return agent
-
-    roster_service.create_backing_agent_for_app.side_effect = create_backing_agent
-    monkeypatch.setattr("services.agent.dsl_service.AgentRosterService", Mock(return_value=roster_service))
-    app = _app()
+    local_skill = Skill(
+        id="skill-local",
+        tenant_id="tenant-1",
+        name="local-skill",
+        display_name="Local Skill",
+        description="Local",
+        created_by="account-1",
+    )
+    foreign_skill = Skill(
+        id="skill-foreign",
+        tenant_id="tenant-2",
+        name="foreign-skill",
+        display_name="Foreign Skill",
+        description="Foreign",
+        created_by="account-1",
+    )
+    package = make_portable_agent_package(
+        _agent(),
+        soul,
+        workspace_skills=[
+            AgentPackageWorkspaceSkill(name="foreign-skill", priority=2),
+            AgentPackageWorkspaceSkill(name="local-skill", priority=1),
+        ],
+    )
+    package.omitted_assets = [AgentPackageOmittedAsset(kind="file", name="guide.md")]
+    app = _app(mode=AppMode.AGENT)
     app.icon_type = IconType.LINK
     app.icon = "https://example.com/override.png"
     app.icon_background = "#123456"
-    sqlite_session.add(app)
+    sqlite_session.add_all([app, local_skill, foreign_skill])
     sqlite_session.commit()
+    transaction = sqlite_session.begin()
 
-    result = service.import_agent_app_package(
-        app=app,
-        account=_account(),
-        package=make_portable_agent_package(_agent(), soul),
+    result = import_agent_app_yaml_package(
+        store=SQLAlchemyAgentAppYamlImportStore(
+            session=sqlite_session,
+            app=app,
+            account_id=_account().id,
+        ),
+        tenant_id=app.tenant_id,
+        package=package,
     )
 
-    assert result.warnings == [warning]
-    creation = roster_service.create_backing_agent_for_app.call_args.kwargs
-    assert creation["icon_type"] == AgentIconType.LINK
-    assert creation["icon"] == app.icon
-    assert creation["icon_background"] == app.icon_background
+    assert result.warnings == [
+        DslImportWarning(
+            code="agent_file_omitted",
+            path="agent.omitted_assets",
+            message="Agent file 'guide.md' was not included in the portable package.",
+            details={"kind": "file", "name": "guide.md"},
+        ),
+        DslImportWarning(
+            code="agent_workspace_skill_unresolved",
+            path="agent.workspace_skills",
+            message="Workspace Skill 'foreign-skill' is unavailable in the target workspace.",
+            details={"name": "foreign-skill"},
+        ),
+    ]
+    agent = sqlite_session.get(Agent, result.agent_id)
+    assert agent is not None
+    assert agent.name == "Portable Agent"
+    assert agent.tenant_id == app.tenant_id
+    assert agent.app_id == app.id
+    assert agent.backing_app_id == app.id
+    assert agent.source == AgentSource.IMPORTED
+    assert agent.scope == AgentScope.ROSTER
+    assert agent.icon_type == AgentIconType.LINK
+    assert agent.icon == app.icon
+    assert agent.icon_background == app.icon_background
     assert agent.active_config_is_published is False
+    snapshot = sqlite_session.get(AgentConfigSnapshot, result.snapshot_id)
+    assert snapshot is not None
+    assert snapshot.version == 1
+    assert snapshot.config_snapshot.config_note == "portable"
+    skill_bindings = sqlite_session.scalars(
+        select(AgentSkillBinding).where(AgentSkillBinding.agent_id == agent.id)
+    ).all()
+    assert [(item.skill_id, item.priority) for item in skill_bindings] == [("skill-local", 1)]
+    skill_snapshots = sqlite_session.scalars(
+        select(AgentSkillBindingSnapshot).where(AgentSkillBindingSnapshot.config_snapshot_id == snapshot.id)
+    ).all()
+    assert [(item.skill_id, item.priority) for item in skill_snapshots] == [("skill-local", 1)]
+    revision = sqlite_session.scalar(
+        select(AgentConfigRevision).where(AgentConfigRevision.current_snapshot_id == snapshot.id)
+    )
+    assert revision is not None
+    assert revision.operation == AgentConfigRevisionOperation.IMPORT_PACKAGE
     assert app.name == "Portable Agent"
     assert app.description == "description"
-    assert app.app_model_config_id is not None
+    model_config = sqlite_session.get(AppModelConfig, app.app_model_config_id)
+    assert model_config is not None
+    assert model_config.app_id == app.id
+    assert model_config.created_by == "account-1"
+    assert agent.active_config_snapshot_id == result.snapshot_id
+    mapping = sqlite_session.scalar(select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent.id))
+    assert mapping is not None
+    assert mapping.app_id == app.id
+    assert mapping.account_id == "account-1"
+    assert mapping.draft_type == AgentConfigDraftType.DEBUG_BUILD
     draft = sqlite_session.scalar(
         select(AgentConfigDraft).where(
             AgentConfigDraft.agent_id == agent.id,
@@ -513,31 +739,48 @@ def test_import_agent_app_package_creates_config_and_unpublished_draft(
         )
     )
     assert draft is not None
+    assert draft.base_snapshot_id == result.snapshot_id
     assert draft.config_snapshot.config_note == "portable"
+    assert transaction.is_active
 
 
-def test_import_workflow_packages_materializes_every_package_binding_as_inline(sqlite_session: Session) -> None:
+def test_import_workflow_packages_materializes_every_package_binding_as_inline(
+    sqlite_session: Session,
+) -> None:
     package = make_portable_agent_package(_agent(), AgentSoulConfig())
-    graph = {
-        "nodes": [
-            _agent_node(
-                "roster-1",
-                {"binding_type": WorkflowAgentBindingType.ROSTER_AGENT.value, AGENT_PACKAGE_REF_KEY: "agent_1"},
-            ),
-            _agent_node(
-                "roster-2",
-                {"binding_type": WorkflowAgentBindingType.ROSTER_AGENT.value, AGENT_PACKAGE_REF_KEY: "agent_1"},
-            ),
-            _agent_node(
-                "inline",
-                {"binding_type": WorkflowAgentBindingType.INLINE_AGENT.value, AGENT_PACKAGE_REF_KEY: "agent_1"},
-            ),
-            _agent_node("missing-binding"),
-            _agent_node("invalid-ref", {AGENT_PACKAGE_REF_KEY: 1}),
-        ],
-        "edges": [],
-    }
-    for node in graph["nodes"][:3]:
+    graph_nodes: list[AgentNodeGraphNodeDict] = [
+        _agent_node(
+            "roster-1",
+            {"binding_type": WorkflowAgentBindingType.ROSTER_AGENT.value, AGENT_PACKAGE_REF_KEY: "agent_1"},
+        ),
+        _agent_node(
+            "roster-2",
+            {"binding_type": WorkflowAgentBindingType.ROSTER_AGENT.value, AGENT_PACKAGE_REF_KEY: "agent_1"},
+        ),
+        _agent_node(
+            "inline",
+            {"binding_type": WorkflowAgentBindingType.INLINE_AGENT.value, AGENT_PACKAGE_REF_KEY: "agent_1"},
+        ),
+        _agent_node("missing-binding"),
+    ]
+    # A graph imported from an untrusted document may carry a wrongly typed reference.
+    # The untrusted document is raw JSON, so build it as text and let it arrive unparsed.
+    invalid_ref_node: AgentNodeGraphNodeDict = json.loads(
+        json.dumps(
+            {
+                "id": "invalid-ref",
+                "data": {
+                    "type": BuiltinNodeTypes.AGENT,
+                    "version": AGENT_NODE_VERSION,
+                    "agent_node_kind": AGENT_NODE_KIND,
+                    "agent_binding": {AGENT_PACKAGE_REF_KEY: 1},
+                },
+            }
+        )
+    )
+    graph_nodes.append(invalid_ref_node)
+    graph: AgentNodeGraphDict = {"nodes": graph_nodes, "edges": []}
+    for node in graph_nodes[:3]:
         node["data"][AGENT_NODE_JOB_DSL_KEY] = {"workflow_prompt": node["id"]}
     old_binding = WorkflowAgentNodeBinding(
         id="old-binding",
@@ -554,48 +797,33 @@ def test_import_workflow_packages_materializes_every_package_binding_as_inline(s
     )
     sqlite_session.add(old_binding)
     sqlite_session.commit()
-    service = AgentDslService(sqlite_session)
-    imported_results = [
-        AgentPackageImportResult(
-            agent=_agent(
-                agent_id=f"inline-agent-{index}",
-                scope=AgentScope.WORKFLOW_ONLY,
-                source=AgentSource.IMPORTED,
-            ),
-            snapshot=_snapshot(
-                snapshot_id=f"inline-snapshot-{index}",
-                agent_id=f"inline-agent-{index}",
-            ),
-            warnings=[DslImportWarning(code=f"inline-{index}", path="agent", message="inline warning")],
-        )
-        for index in range(1, 4)
-    ]
-    service._create_imported_inline_agent = Mock(side_effect=imported_results)
     workflow = _workflow()
 
-    result, warnings, retirement_candidates = service.import_workflow_packages(
-        workflow=workflow,
+    import_result = import_workflow_agent_packages(
+        store=SQLAlchemyWorkflowAgentPackageImportStore(
+            session=sqlite_session,
+            workflow=workflow,
+            account_id=_account().id,
+        ),
+        tenant_id=workflow.tenant_id,
         portable_graph=graph,
         raw_packages={"agent_1": package.model_dump(mode="json")},
-        account=_account(),
     )
+    result = import_result.graph
+    warnings = import_result.warnings
+    retirement_candidates = import_result.retirement_candidates
 
     assert sqlite_session.get(WorkflowAgentNodeBinding, old_binding.id) is None
     assert retirement_candidates == {"old-inline-agent"}
-    assert service._create_imported_inline_agent.call_count == 3
-    assert [call.kwargs["node_id"] for call in service._create_imported_inline_agent.call_args_list] == [
-        "roster-1",
-        "roster-2",
-        "inline",
-    ]
-    assert [warning.code for warning in warnings] == ["inline-1", "inline-2", "inline-3"]
+    assert warnings == []
     bindings = [result["nodes"][index]["data"]["agent_binding"] for index in range(3)]
-    assert [binding["agent_id"] for binding in bindings] == [
-        "inline-agent-1",
-        "inline-agent-2",
-        "inline-agent-3",
-    ]
+    imported_agent_ids = [binding["agent_id"] for binding in bindings]
+    assert len(set(imported_agent_ids)) == 3
     assert all(binding["binding_type"] == WorkflowAgentBindingType.INLINE_AGENT.value for binding in bindings)
+    imported_agents = [sqlite_session.get(Agent, agent_id) for agent_id in imported_agent_ids]
+    assert all(agent is not None for agent in imported_agents)
+    assert {agent.scope for agent in imported_agents if agent is not None} == {AgentScope.WORKFLOW_ONLY}
+    assert {agent.source for agent in imported_agents if agent is not None} == {AgentSource.IMPORTED}
     assert AGENT_NODE_JOB_DSL_KEY not in result["nodes"][0]["data"]
     assert json.loads(workflow.graph) == result
     added_bindings = sqlite_session.scalars(
@@ -616,28 +844,101 @@ def test_import_workflow_packages_materializes_every_package_binding_as_inline(s
     ],
 )
 def test_import_workflow_packages_rejects_invalid_package_binding(
-    sqlite_session: Session, binding: dict, error: str
+    sqlite_session: Session, binding: AgentNodeBindingDict, error: str
 ) -> None:
     package = make_portable_agent_package(_agent(), AgentSoulConfig())
+    existing = WorkflowAgentNodeBinding(
+        id="existing-binding",
+        tenant_id="tenant-1",
+        app_id="app-1",
+        workflow_id="workflow-1",
+        workflow_version=Workflow.VERSION_DRAFT,
+        node_id="existing-node",
+        binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+        agent_id="existing-agent",
+        current_snapshot_id="existing-snapshot",
+        node_job_config={},
+        created_by="account-1",
+    )
+    sqlite_session.add(existing)
+    sqlite_session.commit()
+    workflow = _workflow()
 
     with pytest.raises(ValueError, match=error):
-        AgentDslService(sqlite_session).import_workflow_packages(
-            workflow=_workflow(),
+        import_workflow_agent_packages(
+            store=SQLAlchemyWorkflowAgentPackageImportStore(
+                session=sqlite_session,
+                workflow=workflow,
+                account_id=_account().id,
+            ),
+            tenant_id=workflow.tenant_id,
             portable_graph={"nodes": [_agent_node("node-1", binding)], "edges": []},
             raw_packages={"agent_1": package.model_dump(mode="json")},
-            account=_account(),
         )
+    assert sqlite_session.get(WorkflowAgentNodeBinding, existing.id) is not None
 
 
-def test_clone_inline_binding_copies_soul(unbound_session: Session) -> None:
-    service = AgentDslService(unbound_session)
-    target_agent = _agent(
-        agent_id="target-agent",
-        scope=AgentScope.WORKFLOW_ONLY,
-        source=AgentSource.WORKFLOW,
+def test_import_workflow_packages_marks_upload_files_used_and_warns_on_missing_skills(
+    sqlite_session: Session,
+) -> None:
+    upload_id = str(uuid4())
+    upload_file = make_upload_file(file_id=upload_id, tenant_id="tenant-1")
+    job_file_id = str(uuid4())
+    job_upload_file = make_upload_file(file_id=job_file_id, tenant_id="tenant-1")
+    local_skill = Skill(
+        id="skill-1",
+        tenant_id="tenant-1",
+        name="research",
+        display_name="Research",
+        description="desc",
+        created_by="account-1",
     )
-    target_snapshot = _snapshot(snapshot_id="target-snapshot", agent_id=target_agent.id)
-    service._create_workflow_only_agent = Mock(return_value=(target_agent, target_snapshot))
+    sqlite_session.add_all([upload_file, job_upload_file, local_skill])
+    sqlite_session.commit()
+    package = AgentPackage.model_validate(
+        {
+            "metadata": {"name": "Imported Inline"},
+            "soul": {
+                "config_files": [
+                    {"name": "brief.pdf", "file_kind": "upload_file", "file_id": upload_id, "is_missing": False}
+                ]
+            },
+            "workspace_skills": [
+                {"name": "research", "priority": 1},
+                {"name": "absent-skill", "priority": 2},
+            ],
+        }
+    )
+    node = _agent_node(
+        "node-1",
+        {"binding_type": WorkflowAgentBindingType.INLINE_AGENT.value, AGENT_PACKAGE_REF_KEY: "agent_1"},
+    )
+    node["data"][AGENT_NODE_JOB_DSL_KEY] = {"workflow_prompt": f"Use {build_file_reference(record_id=job_file_id)}"}
+    workflow = _workflow()
+
+    result = import_workflow_agent_packages(
+        store=SQLAlchemyWorkflowAgentPackageImportStore(
+            session=sqlite_session,
+            workflow=workflow,
+            account_id=_account().id,
+        ),
+        tenant_id=workflow.tenant_id,
+        portable_graph={"nodes": [node], "edges": []},
+        raw_packages={"agent_1": package.model_dump(mode="json")},
+    )
+
+    sqlite_session.refresh(upload_file)
+    assert upload_file.used is True
+    assert upload_file.used_by == "account-1"
+    assert [warning.code for warning in result.warnings] == ["agent_workspace_skill_unresolved"]
+    imported_agent_id = result.graph["nodes"][0]["data"]["agent_binding"]["agent_id"]
+    bound_skills = sqlite_session.scalars(
+        select(AgentSkillBinding).where(AgentSkillBinding.agent_id == imported_agent_id)
+    ).all()
+    assert [item.skill_id for item in bound_skills] == ["skill-1"]
+
+
+def test_clone_inline_binding_copies_soul(sqlite_session: Session) -> None:
     source_agent = _agent()
     source_soul = AgentSoulConfig(
         config_note="source",
@@ -646,8 +947,11 @@ def test_clone_inline_binding_copies_soul(unbound_session: Session) -> None:
     )
     source_snapshot = _snapshot(soul=source_soul)
     workflow = _workflow()
+    sqlite_session.add(make_upload_file(file_id="config-file-1", tenant_id="tenant-1"))
+    sqlite_session.flush()
 
-    result = service.clone_inline_binding_for_node(
+    agent, snapshot = clone_inline_workflow_agent(
+        sqlite_session,
         workflow=workflow,
         node_id="target-node",
         source_agent=source_agent,
@@ -655,22 +959,35 @@ def test_clone_inline_binding_copies_soul(unbound_session: Session) -> None:
         account_id="account-1",
     )
 
-    assert result == (target_agent, target_snapshot)
-    create_kwargs = service._create_workflow_only_agent.call_args.kwargs
-    assert create_kwargs["metadata"].name == source_agent.name
-    cloned_soul = create_kwargs["soul"]
-    assert cloned_soul.config_note == "source"
-    assert [(item.name, item.file_kind, item.file_id) for item in cloned_soul.config_skills] == [
+    assert sqlite_session.get(Agent, agent.id) is agent
+    assert agent.name == source_agent.name
+    assert agent.scope == AgentScope.WORKFLOW_ONLY
+    assert agent.source == AgentSource.WORKFLOW
+    assert agent.workflow_node_id == "target-node"
+    assert agent.workflow_id == workflow.id
+    assert agent.app_id == workflow.app_id
+    assert agent.icon_type == source_agent.icon_type
+    assert agent.active_config_is_published is True
+    assert agent.active_config_snapshot_id == snapshot.id
+    assert sqlite_session.get(AgentConfigSnapshot, snapshot.id) is snapshot
+    assert snapshot.agent_id == agent.id
+    assert snapshot.version == 1
+    assert snapshot.config_snapshot.config_note == "source"
+    assert [(item.name, item.file_kind, item.file_id) for item in snapshot.config_snapshot.config_skills] == [
         ("summarizer", "tool_file", "skill-file-1")
     ]
-    assert [(item.name, item.file_kind, item.file_id) for item in cloned_soul.config_files] == [
+    assert [(item.name, item.file_kind, item.file_id) for item in snapshot.config_snapshot.config_files] == [
         ("brief.pdf", "upload_file", "config-file-1")
     ]
-    assert create_kwargs["source"] == AgentSource.WORKFLOW
+    revision = sqlite_session.scalar(
+        select(AgentConfigRevision).where(AgentConfigRevision.current_snapshot_id == snapshot.id)
+    )
+    assert revision is not None
+    assert revision.operation == AgentConfigRevisionOperation.CREATE_VERSION
 
 
 def test_extract_package_dependencies_covers_models_features_tools_and_knowledge(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     model_dependency = Mock(side_effect=lambda provider: f"model:{provider}")
     tool_dependency = Mock(side_effect=lambda provider: f"tool:{provider}")
@@ -764,9 +1081,7 @@ def test_extract_package_dependencies_covers_models_features_tools_and_knowledge
         }
     )
 
-    dependencies = AgentDslService(unbound_session).extract_package_dependencies(
-        {"agent_1": make_portable_agent_package(_agent(), soul)}
-    )
+    dependencies = extract_package_dependencies({"agent_1": make_portable_agent_package(_agent(), soul)})
 
     assert dependencies == [
         "model:provider/model",
@@ -781,7 +1096,7 @@ def test_extract_package_dependencies_covers_models_features_tools_and_knowledge
 
 
 def test_extract_package_dependencies_ignores_inactive_knowledge_models(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     model_dependency = Mock(side_effect=lambda provider: f"model:{provider}")
     monkeypatch.setattr(
@@ -828,55 +1143,33 @@ def test_extract_package_dependencies_ignores_inactive_knowledge_models(
         }
     )
 
-    dependencies = AgentDslService(unbound_session).extract_package_dependencies(
-        {"agent_1": make_portable_agent_package(_agent(), soul)}
-    )
+    dependencies = extract_package_dependencies({"agent_1": make_portable_agent_package(_agent(), soul)})
 
     assert dependencies == []
     model_dependency.assert_not_called()
 
 
-def test_create_imported_inline_agent_uses_import_provenance(unbound_session: Session) -> None:
-    service = AgentDslService(unbound_session)
-    soul = AgentSoulConfig(config_note="inline")
-    warning = DslImportWarning(code="setup", path="agent", message="setup")
-    service.resolve_package_soul = Mock(return_value=(soul, [warning]))
-    service._create_workflow_only_agent = Mock(return_value=(_agent(), _snapshot(soul=soul)))
-    workflow = _workflow()
-
-    result = service._create_imported_inline_agent(
-        workflow=workflow,
-        node_id="node-1",
-        account=_account(),
-        package=make_portable_agent_package(_agent(), soul),
-        package_path="agent_packages.agent_1",
+def test_create_workflow_only_agent_sets_backing_app_and_snapshot(sqlite_session: Session) -> None:
+    """Stage a hidden runtime App and the inline Agent version in the same transaction."""
+    workflow = make_workflow(workflow_id="workflow-1")
+    sqlite_session.add_all([_app(mode=AppMode.WORKFLOW), workflow])
+    sqlite_session.commit()
+    transaction = sqlite_session.begin()
+    soul = AgentSoulConfig(
+        model=AgentSoulModelConfig(
+            plugin_id="langgenius/openai",
+            model_provider="langgenius/openai/openai",
+            model="gpt-test",
+        )
     )
 
-    assert result.warnings == [warning]
-    assert service._create_workflow_only_agent.call_args.kwargs["source"] == AgentSource.IMPORTED
-    assert (
-        service._create_workflow_only_agent.call_args.kwargs["operation"] == AgentConfigRevisionOperation.IMPORT_PACKAGE
-    )
-
-
-def test_create_workflow_only_agent_sets_backing_app_and_snapshot(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    service = AgentDslService(sqlite_session)
-    roster_service = Mock()
-    backing_app = _app()
-    backing_app.id = "backing-app"
-    roster_service.create_hidden_backing_app_for_workflow_agent.return_value = backing_app
-    monkeypatch.setattr("services.agent.dsl_service.AgentRosterService", Mock(return_value=roster_service))
-    monkeypatch.setattr("services.agent.dsl_service.agent_soul_has_model", Mock(return_value=True))
-    workflow = _workflow()
-
-    agent, snapshot = service._create_workflow_only_agent(
+    agent, snapshot = _create_workflow_only_agent(
+        sqlite_session,
         workflow=workflow,
         node_id="node-1",
         account_id="account-1",
         metadata=AgentPackageMetadata(name="Inline", icon_type=AgentIconType.EMOJI.value),
-        soul=AgentSoulConfig(),
+        soul=soul,
         source=AgentSource.IMPORTED,
         operation=AgentConfigRevisionOperation.IMPORT_PACKAGE,
     )
@@ -884,7 +1177,21 @@ def test_create_workflow_only_agent_sets_backing_app_and_snapshot(
     assert sqlite_session.get(Agent, agent.id) is agent
     assert sqlite_session.get(AgentConfigSnapshot, snapshot.id) is snapshot
     assert agent.scope == AgentScope.WORKFLOW_ONLY
-    assert agent.backing_app_id == "backing-app"
+    assert agent.app_id == workflow.app_id
+    assert agent.workflow_id == workflow.id
+    assert agent.workflow_node_id == "node-1"
+    assert agent.backing_app_id != workflow.app_id
+    backing_app = sqlite_session.get(App, agent.backing_app_id)
+    assert backing_app is not None
+    assert backing_app.tenant_id == workflow.tenant_id
+    assert backing_app.name == "Inline"
+    assert backing_app.mode == AppMode.AGENT
+    assert backing_app.enable_site is False
+    assert backing_app.enable_api is False
+    model_config = sqlite_session.get(AppModelConfig, backing_app.app_model_config_id)
+    assert model_config is not None
+    assert model_config.app_id == backing_app.id
+    assert model_config.created_by == "account-1"
     assert agent.active_config_snapshot_id == snapshot.id
     assert agent.active_config_has_model is True
     assert agent.active_config_is_published is True
@@ -893,11 +1200,11 @@ def test_create_workflow_only_agent_sets_backing_app_and_snapshot(
     )
     assert revision is not None
     assert revision.operation == AgentConfigRevisionOperation.IMPORT_PACKAGE
+    assert transaction.is_active
 
 
-def test_resolve_package_soul_preserves_existing_and_marks_missing_knowledge(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_resolve_package_soul_preserves_existing_and_marks_missing_knowledge(sqlite_session: Session) -> None:
+    existing_id, foreign_id, missing_id = (str(uuid4()) for _ in range(3))
     soul = AgentSoulConfig.model_validate(
         {
             "config_skills": [{"name": "skill", "file_kind": "tool_file", "file_id": "skill-file"}],
@@ -908,8 +1215,10 @@ def test_resolve_package_soul_preserves_existing_and_marks_missing_knowledge(
                         "id": "set-1",
                         "name": "Set",
                         "datasets": [
-                            {"id": "existing", "name": "Existing"},
-                            {"id": "missing", "name": "Missing"},
+                            {"id": existing_id, "name": "Existing"},
+                            {"id": missing_id, "name": "Missing"},
+                            {"id": foreign_id, "name": "Foreign"},
+                            {"id": "malformed", "name": "Malformed"},
                         ],
                         "query": {"mode": "user_query", "value": "query"},
                         "retrieval": {"mode": "multiple", "top_k": 3},
@@ -918,30 +1227,30 @@ def test_resolve_package_soul_preserves_existing_and_marks_missing_knowledge(
             },
         }
     )
-    existing_dataset = Dataset(
-        id="existing",
-        tenant_id="tenant-1",
-        name="Existing",
-        created_by="account-1",
+    sqlite_session.add_all(
+        [
+            Dataset(id=existing_id, tenant_id="tenant-1", name="Existing", created_by="account-1"),
+            Dataset(id=foreign_id, tenant_id="tenant-2", name="Foreign", created_by="account-1"),
+        ]
     )
-    get_dataset_rows = Mock(return_value={"existing": existing_dataset})
-    monkeypatch.setattr("services.agent.dsl_service.get_tenant_knowledge_dataset_rows", get_dataset_rows)
+    sqlite_session.flush()
 
-    resolved, warnings = AgentDslService(sqlite_session).resolve_package_soul(
-        tenant_id="tenant-1",
-        package=make_portable_agent_package(_agent(), soul),
+    package = make_portable_agent_package(_agent(), soul)
+    resolved, warnings = resolve_package_soul(
+        package=package,
         package_path="agent_packages.agent_1",
+        facts=load_package_soul_facts(sqlite_session, tenant_id="tenant-1", soul=package.soul),
     )
 
-    get_dataset_rows.assert_called_once_with(
-        session=sqlite_session,
-        tenant_id="tenant-1",
-        dataset_ids=["existing", "missing"],
-    )
     datasets = resolved.knowledge.sets[0].datasets
-    assert datasets[0].id == "existing"
-    assert datasets[1].id is not None
-    assert datasets[1].id.startswith("missing-dataset-")
+    assert datasets[0].id == existing_id
+    assert all(dataset.id and dataset.id.startswith("missing-dataset-") for dataset in datasets[1:])
+    assert [dataset.id for dataset in soul.knowledge.sets[0].datasets] == [
+        existing_id,
+        missing_id,
+        foreign_id,
+        "malformed",
+    ]
     assert resolved.config_skills[0].model_dump(mode="json") == {
         "name": "skill",
         "description": "",
@@ -961,11 +1270,13 @@ def test_resolve_package_soul_preserves_existing_and_marks_missing_knowledge(
         "hash": None,
         "mime_type": None,
     }
-    assert {warning.code for warning in warnings} == {
+    assert [warning.code for warning in warnings] == [
         "agent_skill_omitted",
         "agent_file_omitted",
         "agent_knowledge_unresolved",
-    }
+        "agent_knowledge_unresolved",
+        "agent_knowledge_unresolved",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -999,8 +1310,10 @@ def test_resolve_legacy_package_asset_references(
         }
     )
 
-    resolved, warnings = AgentDslService(sqlite_session).resolve_package_soul(
-        tenant_id="tenant-1", package=package, package_path="agent_packages.agent_1"
+    resolved, warnings = resolve_package_soul(
+        package=package,
+        package_path="agent_packages.agent_1",
+        facts=load_package_soul_facts(sqlite_session, tenant_id="tenant-1", soul=package.soul),
     )
 
     ref = (resolved.config_skills if field == "config_skills" else resolved.config_files)[0]
@@ -1028,9 +1341,9 @@ def test_create_snapshot_increments_version_and_records_revision(sqlite_session:
         ]
     )
     sqlite_session.commit()
-    service = AgentDslService(sqlite_session)
 
-    snapshot = service._create_snapshot(
+    snapshot = _create_snapshot(
+        sqlite_session,
         tenant_id="tenant-1",
         agent=agent,
         account_id="account-1",
@@ -1058,28 +1371,73 @@ def test_unique_roster_name_uses_first_available_suffix(sqlite_session: Session)
     )
     sqlite_session.commit()
 
-    result = AgentDslService(sqlite_session).unique_roster_name(tenant_id="tenant-1", requested="Agent")
+    result = unique_roster_name(sqlite_session, tenant_id="tenant-1", requested="Agent")
 
     assert result == "Agent import 2"
 
 
-def test_require_helpers_and_graph_detection(sqlite_session: Session) -> None:
-    agent = _agent()
-    snapshot = _snapshot()
-    sqlite_session.add_all([agent, snapshot])
-    sqlite_session.commit()
-    service = AgentDslService(sqlite_session)
-
-    assert service._require_agent(tenant_id="tenant-1", agent_id="agent-1") is agent
-    with pytest.raises(ValueError, match="source Agent"):
-        service._require_agent(tenant_id="tenant-1", agent_id="missing")
-    with pytest.raises(ValueError, match="source snapshot"):
-        service._require_snapshot(tenant_id="tenant-1", agent_id="agent-1", snapshot_id=None)
-    assert service._require_snapshot(tenant_id="tenant-1", agent_id="agent-1", snapshot_id="snapshot-1") is snapshot
-    with pytest.raises(ValueError, match="source snapshot"):
-        service._require_snapshot(tenant_id="tenant-1", agent_id="agent-1", snapshot_id="missing")
-
-    assert AgentDslService._agent_icon_type(AgentIconType.EMOJI.value) == AgentIconType.EMOJI
-    assert AgentDslService._agent_icon_type(None) is None
+def test_icon_type_and_graph_detection() -> None:
+    assert _agent_icon_type(AgentIconType.EMOJI.value) == AgentIconType.EMOJI
+    assert _agent_icon_type(None) is None
     assert is_agent_v2_graph({"nodes": [_agent_node("agent")]}) is True
     assert is_agent_v2_graph({"nodes": ["invalid", {"data": {"type": "start"}}]}) is False
+    assert list(iter_agent_v2_nodes({"nodes": "not-a-list"})) == []
+    assert [node_id for node_id, _ in iter_agent_v2_nodes({"nodes": ["bad", _agent_node("agent-1")]})] == ["agent-1"]
+
+
+def test_restore_package_workspace_skill_bindings_preserves_db_collation_matching() -> None:
+    """Case-insensitive database collations still resolve workspace Skills by SQL equality."""
+    engine = create_engine("sqlite:///:memory:")
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE skills (
+                        id VARCHAR(36) PRIMARY KEY,
+                        tenant_id VARCHAR(36) NOT NULL,
+                        name VARCHAR(64) COLLATE NOCASE NOT NULL,
+                        display_name VARCHAR(128) NOT NULL DEFAULT '',
+                        icon VARCHAR(16) NOT NULL DEFAULT '',
+                        description VARCHAR(1024) NOT NULL DEFAULT '',
+                        name_manually_edited BOOLEAN NOT NULL DEFAULT 0,
+                        visibility VARCHAR(32) NOT NULL DEFAULT 'workspace',
+                        latest_published_version_id VARCHAR(36),
+                        created_by VARCHAR(36),
+                        updated_by VARCHAR(36),
+                        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+            )
+            Base.metadata.tables["agent_skill_bindings"].create(conn)
+            Base.metadata.tables["agent_skill_binding_snapshots"].create(conn)
+            conn.execute(
+                text(
+                    "INSERT INTO skills (id, tenant_id, name, display_name) VALUES (:id, :tenant_id, :name, :display)"
+                ),
+                {"id": "skill-1", "tenant_id": "tenant-1", "name": "local-skill", "display": "Local Skill"},
+            )
+
+        with Session(engine) as session:
+            missing = restore_package_workspace_skill_bindings(
+                session,
+                tenant_id="tenant-1",
+                agent_id="agent-1",
+                snapshot_id="snapshot-1",
+                workspace_skills=[
+                    AgentPackageWorkspaceSkill(name="LOCAL-SKILL", priority=1),
+                    AgentPackageWorkspaceSkill(name="absent-skill", priority=2),
+                ],
+                account_id="account-1",
+            )
+            session.flush()
+            bindings = session.scalars(select(AgentSkillBinding)).all()
+            snapshots = session.scalars(select(AgentSkillBindingSnapshot)).all()
+
+            assert missing == ("absent-skill",)
+            assert [(item.skill_id, item.priority) for item in bindings] == [("skill-1", 1)]
+            assert [(item.skill_id, item.priority) for item in snapshots] == [("skill-1", 1)]
+    finally:
+        engine.dispose()
