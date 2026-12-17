@@ -11,6 +11,7 @@ from uuid import UUID
 
 import pytest
 from flask import Flask
+from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import NotFound
 
@@ -30,24 +31,31 @@ from controllers.console.billing.app_retention_adjustment import (
 from controllers.console.billing.error import BillingOperationFailedError, BillingUnavailableError
 from machinery.context import RequestContext
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
-from models.enums import AppStatus
-from models.model import AppMode
+from models.enums import AppStatus, TagType
+from models.model import AppMode, Tag, TagBinding
 from repositories.app_quota_repository import load_app_retention_candidate_metadata
 from services.app_retention_adjustment_service import (
     AppRetentionAdjustmentFeatureDisabledError,
     AppRetentionAdjustmentService,
     AppRetentionAdjustmentView,
     AppRetentionCandidateMetadata,
+    AppRetentionCandidateTag,
     AppRetentionCandidateView,
 )
 from services.billing_client import billing
-from tests.helpers.unit.model_factories import make_app, make_tenant
+from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
+OTHER_TENANT_ID = "22222222-2222-2222-2222-222222222222"
 ADJUSTMENT_ID = "00000000-0000-0000-0000-000000000010"
 APP_ID = "00000000-0000-0000-0000-000000000101"
 AGENT_ID = "00000000-0000-0000-0000-000000000201"
 MISSING_APP_ID = "00000000-0000-0000-0000-000000000199"
+CREATOR_1_ID = "00000000-0000-0000-0000-000000000301"
+CREATOR_2_ID = "00000000-0000-0000-0000-000000000302"
+DELETED_CREATOR_ID = "00000000-0000-0000-0000-000000000399"
+APP_TAG_ID = "00000000-0000-0000-0000-000000000401"
+AGENT_TAG_ID = "00000000-0000-0000-0000-000000000402"
 
 
 def _sample_billing_reply(*, confirmed: bool = False) -> billing.AppRetentionAdjustmentReply:
@@ -99,6 +107,9 @@ def _sample_view(*, confirmed: bool = False) -> AppRetentionAdjustmentView:
                 last_run_at=datetime(2026, 12, 2, 10, 0, 0, tzinfo=UTC),
                 updated_at=datetime(2026, 12, 1, 10, 0, 0, tzinfo=UTC),
                 created_at=datetime(2026, 11, 1, 10, 0, 0, tzinfo=UTC),
+                created_by=CREATOR_1_ID,
+                author_name="Alice",
+                tags=(AppRetentionCandidateTag(id=APP_TAG_ID, name="Core", type="app"),),
             ),
             AppRetentionCandidateView(
                 kind="agent",
@@ -113,6 +124,9 @@ def _sample_view(*, confirmed: bool = False) -> AppRetentionAdjustmentView:
                 last_run_at=None,
                 updated_at=datetime(2026, 12, 1, 10, 0, 0, tzinfo=UTC),
                 created_at=datetime(2026, 11, 1, 10, 0, 0, tzinfo=UTC),
+                created_by=None,
+                author_name=None,
+                tags=(),
             ),
         ),
     )
@@ -171,10 +185,16 @@ class TestAppRetentionAdjustmentController:
         assert result["candidates"][0]["name"] == "Workflow App"
         assert result["candidates"][0]["status"] == "normal"
         assert result["candidates"][0]["enabled"] is True
+        assert result["candidates"][0]["created_by"] == CREATOR_1_ID
+        assert result["candidates"][0]["author_name"] == "Alice"
+        assert result["candidates"][0]["tags"] == [{"id": APP_TAG_ID, "name": "Core", "type": "app"}]
         assert result["candidates"][1]["kind"] == "agent"
         assert result["candidates"][1]["name"] == "Roster Agent"
         assert result["candidates"][1]["status"] == "disabled"
         assert result["candidates"][1]["enabled"] is False
+        assert result["candidates"][1]["created_by"] is None
+        assert result["candidates"][1]["author_name"] is None
+        assert result["candidates"][1]["tags"] == []
 
     def test_get_maps_forbidden_and_not_found(
         self,
@@ -224,6 +244,12 @@ class TestAppRetentionAdjustmentController:
         assert result["can_confirm"] is False
         assert result["status"] == "confirmed"
         assert result["confirmed_at"] == "2026-12-05T10:00:00Z"
+        assert result["candidates"][0]["created_by"] == CREATOR_1_ID
+        assert result["candidates"][0]["author_name"] == "Alice"
+        assert result["candidates"][0]["tags"] == [{"id": APP_TAG_ID, "name": "Core", "type": "app"}]
+        assert result["candidates"][1]["created_by"] is None
+        assert result["candidates"][1]["author_name"] is None
+        assert result["candidates"][1]["tags"] == []
 
     @pytest.mark.parametrize(
         ("upstream_error", "http_error"),
@@ -332,6 +358,9 @@ def test_app_retention_adjustment_service_hydrates_in_billing_order_and_invalida
                 last_run_at=now,
                 updated_at=now,
                 created_at=now,
+                created_by=CREATOR_1_ID,
+                author_name="Alice",
+                tags=(AppRetentionCandidateTag(id=APP_TAG_ID, name="Core", type="app"),),
             ),
             ("agent", AGENT_ID): AppRetentionCandidateMetadata(
                 name="Roster Agent",
@@ -342,6 +371,9 @@ def test_app_retention_adjustment_service_hydrates_in_billing_order_and_invalida
                 last_run_at=None,
                 updated_at=now,
                 created_at=now,
+                created_by=None,
+                author_name=None,
+                tags=(),
             ),
         }
     )
@@ -369,9 +401,20 @@ def test_app_retention_adjustment_service_hydrates_in_billing_order_and_invalida
     view = enabled.get_adjustment(context)
     get_gateway.assert_called_once_with(TENANT_ID, "owner-1")
     # Preserves Billing's order (agent first, app second) and drops concurrently deleted items.
-    assert [(c.kind, c.id, c.name, c.status, c.enabled) for c in view.candidates] == [
-        ("agent", AGENT_ID, "Roster Agent", "active", True),
-        ("app", APP_ID, "Workflow App", "normal", True),
+    assert [
+        (c.kind, c.id, c.name, c.status, c.enabled, c.created_by, c.author_name, c.tags) for c in view.candidates
+    ] == [
+        ("agent", AGENT_ID, "Roster Agent", "active", True, None, None, ()),
+        (
+            "app",
+            APP_ID,
+            "Workflow App",
+            "normal",
+            True,
+            CREATOR_1_ID,
+            "Alice",
+            (AppRetentionCandidateTag(id=APP_TAG_ID, name="Core", type="app"),),
+        ),
     ]
 
     confirmed_view = enabled.confirm_adjustment(context, adjustment_id=ADJUSTMENT_ID, app_ids=[APP_ID], agent_ids=[])
@@ -392,6 +435,73 @@ def test_load_app_retention_candidate_metadata_batches_apps_and_native_agents(
 ) -> None:
     with sqlite_session_factory.begin() as session:
         session.add(make_tenant(tenant_id=TENANT_ID, name="Workspace"))
+        session.add(make_account(account_id=CREATOR_1_ID, name="Alice", email="alice@example.com"))
+        session.add(make_account(account_id=CREATOR_2_ID, name="Bob", email="bob@example.com"))
+        session.add(
+            make_app(
+                app_id=APP_ID,
+                tenant_id=TENANT_ID,
+                name="Workflow App",
+                mode=AppMode.WORKFLOW,
+                status=AppStatus.NORMAL,
+                created_by=CREATOR_1_ID,
+            )
+        )
+        session.add(
+            Agent(
+                id=AGENT_ID,
+                tenant_id=TENANT_ID,
+                name="Roster Agent",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.ROSTER,
+                agent_kind=AgentKind.DIFY_AGENT,
+                status=AgentStatus.DISABLED,
+                created_by=CREATOR_2_ID,
+            )
+        )
+        tag_z = Tag(tenant_id=TENANT_ID, type=TagType.APP, name="Zebra", created_by=CREATOR_1_ID)
+        tag_a = Tag(tenant_id=TENANT_ID, type=TagType.APP, name="Alpha", created_by=CREATOR_1_ID)
+        agent_tag = Tag(tenant_id=TENANT_ID, type=TagType.AGENT, name="Ops", created_by=CREATOR_2_ID)
+        session.add_all([tag_z, tag_a, agent_tag])
+        session.flush()
+        session.add_all(
+            [
+                TagBinding(tenant_id=TENANT_ID, tag_id=tag_z.id, target_id=APP_ID, created_by=CREATOR_1_ID),
+                TagBinding(tenant_id=TENANT_ID, tag_id=tag_a.id, target_id=APP_ID, created_by=CREATOR_1_ID),
+                TagBinding(tenant_id=TENANT_ID, tag_id=agent_tag.id, target_id=AGENT_ID, created_by=CREATOR_2_ID),
+            ]
+        )
+        expected_app_tags = (
+            AppRetentionCandidateTag(id=tag_a.id, name="Alpha", type="app"),
+            AppRetentionCandidateTag(id=tag_z.id, name="Zebra", type="app"),
+        )
+        expected_agent_tags = (AppRetentionCandidateTag(id=agent_tag.id, name="Ops", type="agent"),)
+
+    loaded = load_app_retention_candidate_metadata(
+        sqlite_session_factory,
+        tenant_id=TENANT_ID,
+        app_ids=[APP_ID, MISSING_APP_ID],
+        agent_ids=[AGENT_ID],
+    )
+    assert set(loaded.keys()) == {("app", APP_ID), ("agent", AGENT_ID)}
+    assert loaded[("app", APP_ID)].name == "Workflow App"
+    assert loaded[("app", APP_ID)].mode == "workflow"
+    assert loaded[("app", APP_ID)].created_by == CREATOR_1_ID
+    assert loaded[("app", APP_ID)].author_name == "Alice"
+    assert loaded[("app", APP_ID)].tags == expected_app_tags
+    assert loaded[("agent", AGENT_ID)].name == "Roster Agent"
+    assert loaded[("agent", AGENT_ID)].mode == "agent"
+    assert loaded[("agent", AGENT_ID)].created_by == CREATOR_2_ID
+    assert loaded[("agent", AGENT_ID)].author_name == "Bob"
+    assert loaded[("agent", AGENT_ID)].tags == expected_agent_tags
+
+
+def test_load_app_retention_candidate_metadata_isolates_tag_pools_and_tenants(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(make_tenant(tenant_id=TENANT_ID, name="Workspace"))
+        session.add(make_tenant(tenant_id=OTHER_TENANT_ID, name="Other Workspace"))
         session.add(
             make_app(
                 app_id=APP_ID,
@@ -409,21 +519,139 @@ def test_load_app_retention_candidate_metadata_batches_apps_and_native_agents(
                 scope=AgentScope.ROSTER,
                 source=AgentSource.ROSTER,
                 agent_kind=AgentKind.DIFY_AGENT,
+                status=AgentStatus.ACTIVE,
+            )
+        )
+        app_tag = Tag(tenant_id=TENANT_ID, type=TagType.APP, name="Studio Tag", created_by=CREATOR_1_ID)
+        agent_tag = Tag(tenant_id=TENANT_ID, type=TagType.AGENT, name="Agent Tag", created_by=CREATOR_1_ID)
+        foreign_app_tag = Tag(tenant_id=OTHER_TENANT_ID, type=TagType.APP, name="Foreign Tag", created_by=CREATOR_1_ID)
+        session.add_all([app_tag, agent_tag, foreign_app_tag])
+        session.flush()
+        session.add_all(
+            [
+                # Wrong pool bindings in the same tenant must not leak across App/Agent pools.
+                TagBinding(tenant_id=TENANT_ID, tag_id=agent_tag.id, target_id=APP_ID, created_by=CREATOR_1_ID),
+                TagBinding(tenant_id=TENANT_ID, tag_id=app_tag.id, target_id=AGENT_ID, created_by=CREATOR_1_ID),
+                # Cross-tenant tags or bindings must not leak into this tenant.
+                TagBinding(
+                    tenant_id=OTHER_TENANT_ID, tag_id=foreign_app_tag.id, target_id=APP_ID, created_by=CREATOR_1_ID
+                ),
+                TagBinding(tenant_id=TENANT_ID, tag_id=foreign_app_tag.id, target_id=APP_ID, created_by=CREATOR_1_ID),
+            ]
+        )
+
+    loaded = load_app_retention_candidate_metadata(
+        sqlite_session_factory,
+        tenant_id=TENANT_ID,
+        app_ids=[APP_ID],
+        agent_ids=[AGENT_ID],
+    )
+    assert loaded[("app", APP_ID)].tags == ()
+    assert loaded[("agent", AGENT_ID)].tags == ()
+
+
+def test_load_app_retention_candidate_metadata_handles_missing_tags_and_creators(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(make_tenant(tenant_id=TENANT_ID, name="Workspace"))
+        session.add(
+            make_app(
+                app_id=APP_ID,
+                tenant_id=TENANT_ID,
+                name="Untagged App",
+                mode=AppMode.CHAT,
+                status=AppStatus.NORMAL,
+                created_by=None,
+            )
+        )
+        session.add(
+            Agent(
+                id=AGENT_ID,
+                tenant_id=TENANT_ID,
+                name="Orphan Creator Agent",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.ROSTER,
+                agent_kind=AgentKind.DIFY_AGENT,
                 status=AgentStatus.DISABLED,
+                created_by=DELETED_CREATOR_ID,
             )
         )
 
     loaded = load_app_retention_candidate_metadata(
         sqlite_session_factory,
         tenant_id=TENANT_ID,
-        app_ids=[APP_ID, MISSING_APP_ID],
+        app_ids=[APP_ID],
         agent_ids=[AGENT_ID],
     )
-    assert set(loaded.keys()) == {("app", APP_ID), ("agent", AGENT_ID)}
-    assert loaded[("app", APP_ID)].name == "Workflow App"
-    assert loaded[("app", APP_ID)].mode == "workflow"
-    assert loaded[("agent", AGENT_ID)].name == "Roster Agent"
-    assert loaded[("agent", AGENT_ID)].mode == "agent"
+    assert loaded[("app", APP_ID)].created_by is None
+    assert loaded[("app", APP_ID)].author_name is None
+    assert loaded[("app", APP_ID)].tags == ()
+    assert loaded[("agent", AGENT_ID)].created_by == DELETED_CREATOR_ID
+    assert loaded[("agent", AGENT_ID)].author_name is None
+    assert loaded[("agent", AGENT_ID)].tags == ()
+
+
+def test_load_app_retention_candidate_metadata_uses_constant_query_count(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    app_ids = [f"00000000-0000-0000-0000-00000000100{i}" for i in range(5)]
+    agent_ids = [f"00000000-0000-0000-0000-00000000200{i}" for i in range(5)]
+    with sqlite_session_factory.begin() as session:
+        session.add(make_tenant(tenant_id=TENANT_ID, name="Workspace"))
+        session.add(make_account(account_id=CREATOR_1_ID, name="Alice", email="alice@example.com"))
+        app_tag = Tag(tenant_id=TENANT_ID, type=TagType.APP, name="Shared App", created_by=CREATOR_1_ID)
+        agent_tag = Tag(tenant_id=TENANT_ID, type=TagType.AGENT, name="Shared Agent", created_by=CREATOR_1_ID)
+        session.add_all([app_tag, agent_tag])
+        session.flush()
+        for index, app_id in enumerate(app_ids):
+            session.add(
+                make_app(
+                    app_id=app_id,
+                    tenant_id=TENANT_ID,
+                    name=f"App {index}",
+                    mode=AppMode.WORKFLOW,
+                    status=AppStatus.NORMAL,
+                    created_by=CREATOR_1_ID,
+                )
+            )
+            session.add(TagBinding(tenant_id=TENANT_ID, tag_id=app_tag.id, target_id=app_id, created_by=CREATOR_1_ID))
+        for index, agent_id in enumerate(agent_ids):
+            session.add(
+                Agent(
+                    id=agent_id,
+                    tenant_id=TENANT_ID,
+                    name=f"Agent {index}",
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.ROSTER,
+                    agent_kind=AgentKind.DIFY_AGENT,
+                    status=AgentStatus.ACTIVE,
+                    created_by=CREATOR_1_ID,
+                )
+            )
+            session.add(
+                TagBinding(tenant_id=TENANT_ID, tag_id=agent_tag.id, target_id=agent_id, created_by=CREATOR_1_ID)
+            )
+
+    statements: list[str] = []
+    engine = sqlite_session_factory.kw["bind"]
+
+    def _record_statement(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _record_statement)
+    try:
+        loaded = load_app_retention_candidate_metadata(
+            sqlite_session_factory,
+            tenant_id=TENANT_ID,
+            app_ids=app_ids,
+            agent_ids=agent_ids,
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", _record_statement)
+
+    assert len(loaded) == len(app_ids) + len(agent_ids)
+    assert len(statements) == 5
 
 
 def test_non_cloud_edition_returns_404_before_role_check(monkeypatch: pytest.MonkeyPatch) -> None:
