@@ -631,7 +631,7 @@ export const stylingContractRules = {
             '[left*]',
           ],
           message:
-            '"{{className}}" changes the {{component}} position. The backdrop owns its viewport coverage, including iOS Safari; callers may change its colour, opacity and motion.',
+            '"{{className}}" changes the {{component}} position. The backdrop owns its viewport coverage, including iOS Safari; callers may change its color, opacity and motion.',
         },
         {
           pattern: '^(Dialog|AlertDialog)(Title|Description)$',

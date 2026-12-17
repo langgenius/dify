@@ -576,7 +576,7 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
   }
 })
 
-it('allows colour, opacity, overflow, and motion on overlay backdrops', () => {
+it('allows color, opacity, overflow, and motion on overlay backdrops', () => {
   const diagnostics = lintFixture(`
     import { AlertDialogBackdrop } from '@langgenius/dify-ui/alert-dialog'
     import { DialogBackdrop } from '@langgenius/dify-ui/dialog'
