@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from pathlib import Path
 from typing import Any, override
 from unittest.mock import patch
 
@@ -12,7 +13,16 @@ from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.tool import BuiltinTool
-from core.tools.entities.tool_entities import ToolInvokeMessage, ToolProviderEntity, ToolProviderType
+from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_entities import (
+    ToolEntity,
+    ToolIdentity,
+    ToolInvokeMessage,
+    ToolLabelEnum,
+    ToolProviderEntity,
+    ToolProviderIdentity,
+    ToolProviderType,
+)
 from core.tools.errors import ToolProviderNotFoundError
 
 
@@ -175,23 +185,30 @@ def test_builtin_tool_provider_init_raises_when_provider_yaml_missing() -> None:
             _ConcreteBuiltinProvider()
 
 
-def test_builtin_tool_provider_handles_empty_credentials_and_oauth() -> None:
-    provider = object.__new__(_ConcreteBuiltinProvider)
-    provider.tools = []
-    provider.entity = ToolProviderEntity.model_validate(
-        {
-            "identity": {
-                "author": "Dify",
-                "name": "fake_provider",
-                "label": {"en_US": "Fake Provider"},
-                "description": {"en_US": "Fake description"},
-                "icon": "icon.svg",
-                "tags": None,
-            },
-            "credentials_schema": [],
-            "oauth_schema": None,
-        },
+def test_builtin_tool_provider_handles_empty_credentials_and_oauth(tmp_path: Path) -> None:
+    (tmp_path / "test_provider.yaml").write_text(
+        """identity:
+  author: Dify
+  name: fake_provider
+  label:
+    en_US: Fake Provider
+  description:
+    en_US: Fake description
+  icon: icon.svg
+  tags: null
+oauth_schema: null
+""",
+        encoding="utf-8",
     )
+    (tmp_path / "tools").mkdir()
+
+    class _TempBuiltinProvider(_ConcreteBuiltinProvider):
+        @property
+        @override
+        def provider_directory(self) -> str:
+            return str(tmp_path)
+
+    provider = _TempBuiltinProvider()
 
     assert provider.get_oauth_client_schema() == []
     assert provider.get_supported_credential_types() == []
@@ -219,3 +236,75 @@ def test_builtin_tool_provider_forked_tool_runtime_is_initialized() -> None:
     assert tool.runtime.tenant_id == ""
     tool.runtime.invoke_from = InvokeFrom.DEBUGGER
     assert tool.runtime.invoke_from == InvokeFrom.DEBUGGER
+
+
+def _make_fake_tool(provider: str) -> _FakeBuiltinTool:
+    return _FakeBuiltinTool(
+        provider=provider,
+        entity=ToolEntity(
+            identity=ToolIdentity(
+                author="Dify",
+                name="tool_a",
+                label=I18nObject(en_US="Tool A"),
+                provider=provider,
+            ),
+        ),
+        runtime=ToolRuntime(tenant_id=""),
+    )
+
+
+def test_builtin_tool_provider_init_with_injected_entity_and_tools() -> None:
+    entity = ToolProviderEntity(
+        identity=ToolProviderIdentity(
+            author="Dify",
+            name="injected_provider",
+            label=I18nObject(en_US="Injected Provider"),
+            description=I18nObject(en_US="Injected description"),
+            icon="icon.svg",
+            tags=[ToolLabelEnum.SEARCH, ToolLabelEnum.NEWS],
+        ),
+    )
+    tool = _make_fake_tool("injected_provider")
+
+    provider_without_tools = _ConcreteBuiltinProvider(entity=entity)
+    assert provider_without_tools.entity is entity
+    assert provider_without_tools.get_tools() == []
+    assert provider_without_tools.tool_labels == ["search", "news"]
+
+    provider_with_tools = _ConcreteBuiltinProvider(entity=entity, tools=[tool])
+    assert provider_with_tools.entity is entity
+    assert provider_with_tools.get_tools() == [tool]
+    assert provider_with_tools.get_tool("tool_a") is tool
+
+
+def test_builtin_tool_provider_init_loads_yaml_with_injected_tools(tmp_path: Path) -> None:
+    (tmp_path / "test_provider.yaml").write_text(
+        """identity:
+  author: Dify
+  name: fake_provider
+  label:
+    en_US: Fake Provider
+  description:
+    en_US: Fake description
+  icon: icon.svg
+  tags:
+    - search
+oauth_schema: null
+""",
+        encoding="utf-8",
+    )
+
+    class _TempBuiltinProvider(_ConcreteBuiltinProvider):
+        @property
+        @override
+        def provider_directory(self) -> str:
+            return str(tmp_path)
+
+    tool = _make_fake_tool("fake_provider")
+
+    provider = _TempBuiltinProvider(tools=[tool])
+
+    assert provider.entity.identity.name == "fake_provider"
+    assert provider.tool_labels == ["search"]
+    assert provider.get_tools() == [tool]
+    assert provider.get_tool("tool_a") is tool

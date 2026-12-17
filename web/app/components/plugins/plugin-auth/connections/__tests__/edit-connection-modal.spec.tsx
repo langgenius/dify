@@ -27,7 +27,9 @@ const renderModal = (
     const [open, setOpen] = useState(true)
     return (
       <>
-        <button onClick={() => setOpen(true)}>Open edit dialog</button>
+        <button type="button" onClick={() => setOpen(true)}>
+          Open edit dialog
+        </button>
         <EditConnectionModal
           providerName="Gmail"
           credential={connection}

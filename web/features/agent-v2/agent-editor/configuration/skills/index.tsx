@@ -684,7 +684,7 @@ export function AgentSkills() {
                   <Button
                     aria-label={t(($) => $['agentDetail.configure.skills.add'])}
                     variant="ghost"
-                    size="small"
+                    size="sm"
                     className="shrink-0 gap-1 px-2 data-popup-open:bg-state-base-hover"
                   >
                     <span aria-hidden className="i-ri-add-line size-3.5" />

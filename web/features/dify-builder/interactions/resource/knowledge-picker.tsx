@@ -166,7 +166,7 @@ export function KnowledgePicker({
                 )}
               </ComboboxList>
               {selected.length > 0 && (
-                <Button size="small" variant="ghost" onClick={() => onChange([])}>
+                <Button size="sm" variant="ghost" onClick={() => onChange([])}>
                   {t(($) => $['operation.clear'], { ns: 'common' })}
                 </Button>
               )}

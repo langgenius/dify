@@ -1,10 +1,77 @@
 """Read and stage Agent skill bindings in a caller-owned transaction."""
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from collections.abc import Sequence
 
-from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
+from sqlalchemy import select
+from sqlalchemy.orm import Session, load_only
+
+from models.agent import Agent
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion
+from models.tools import ToolFile
+from services.agent.config_assets_store import SkillIdentity, WorkspaceSkillSelection, WorkspaceSkillSource
 from services.agent.dsl_entities import AgentPackageWorkspaceSkill
+from services.entities.file_grant_entities import FileContentRecord
+
+
+def read_workspace_skill_sources(
+    session: Session, selection: WorkspaceSkillSelection
+) -> tuple[WorkspaceSkillSource, ...]:
+    """Select membership and the latest published content together in the caller's transaction.
+
+    Draft bindings ignore the snapshot. Published bindings use the requested snapshot,
+    falling back to the active one only if no ID was supplied. Skip incomplete owner
+    chains. Return plain metadata in Skill name order without opening any archives.
+    """
+    tenant_id = selection.tenant_id
+    binding = AgentSkillBinding if selection.include_draft else AgentSkillBindingSnapshot
+    statement = (
+        select(Skill, SkillVersion, ToolFile, binding.priority)
+        .options(
+            load_only(Skill.name, Skill.display_name, Skill.description),
+            load_only(SkillVersion.manifest, SkillVersion.archive_size, SkillVersion.hash_code),
+            load_only(ToolFile.name, ToolFile.size, ToolFile.mimetype, ToolFile.file_key),
+        )
+        .select_from(binding)
+        .join(Agent, Agent.id == binding.agent_id)
+        .join(Skill, Skill.id == binding.skill_id)
+        .join(
+            SkillVersion, (SkillVersion.id == Skill.latest_published_version_id) & (SkillVersion.skill_id == Skill.id)
+        )
+        .join(ToolFile, ToolFile.id == SkillVersion.archive_tool_file_id)
+        .where(
+            binding.tenant_id == tenant_id,
+            binding.agent_id == selection.agent_id,
+            Agent.tenant_id == tenant_id,
+            Skill.tenant_id == tenant_id,
+            ToolFile.tenant_id == tenant_id,
+        )
+        .order_by(Skill.name)
+    )
+    if not selection.include_draft:
+        snapshot = selection.config_snapshot_id
+        if snapshot is None:
+            snapshot = Agent.active_config_snapshot_id
+        statement = statement.where(AgentSkillBindingSnapshot.config_snapshot_id == snapshot)
+    return tuple(
+        WorkspaceSkillSource(
+            skill_id=skill.id,
+            version_id=version.id,
+            tool_file_id=file.id,
+            archive=FileContentRecord(
+                name=file.name or "", size=file.size, mime_type=file.mimetype, storage_key=file.file_key
+            ),
+            priority=priority,
+            archive_size=version.archive_size,
+            hash=version.hash_code,
+            published=SkillIdentity.from_manifest(
+                name=version.manifest.name,
+                display_name=version.manifest.display_name,
+                description=version.manifest.description,
+            ),
+            current=SkillIdentity(skill.name, skill.display_name, skill.description),
+        )
+        for skill, version, file, priority in session.execute(statement)
+    )
 
 
 def publish_agent_bindings(session: Session, *, tenant_id: str, agent_id: str, snapshot_id: str, user_id: str) -> None:
@@ -179,3 +246,64 @@ def read_package_workspace_skills(
         )
         for binding, skill in rows
     ]
+
+
+def restore_package_workspace_skill_bindings(
+    session: Session,
+    *,
+    tenant_id: str,
+    agent_id: str,
+    snapshot_id: str,
+    workspace_skills: Sequence[AgentPackageWorkspaceSkill],
+    account_id: str,
+) -> tuple[str, ...]:
+    """Stage tenant-scoped draft and snapshot skill bindings for an imported Agent.
+
+    Preconditions: ``session`` is an open caller-owned transaction and ``agent_id`` /
+    ``snapshot_id`` have already been flushed in ``tenant_id``.
+    Postconditions: stages ``AgentSkillBinding`` and ``AgentSkillBindingSnapshot`` rows
+    for each matching tenant Skill in priority order using database equality collation
+    semantics, and returns missing Skill names in that same order. Does not commit the
+    caller's transaction.
+    """
+    ordered_skills = sorted(workspace_skills, key=lambda item: item.priority)
+    if not ordered_skills:
+        return ()
+    requested_names = list({item.name for item in ordered_skills})
+    matched_rows = session.scalars(
+        select(Skill).where(Skill.tenant_id == tenant_id, Skill.name.in_(requested_names))
+    ).all()
+    skill_ids_by_name: dict[str, str] = {}
+    for skill in matched_rows:
+        skill_ids_by_name.setdefault(skill.name, skill.id)
+
+    missing_names: list[str] = []
+    for workspace_skill in ordered_skills:
+        skill_id = skill_ids_by_name.get(workspace_skill.name)
+        if skill_id is None and matched_rows:
+            skill_id = session.scalar(
+                select(Skill.id).where(Skill.tenant_id == tenant_id, Skill.name == workspace_skill.name).limit(1)
+            )
+        if skill_id is None:
+            missing_names.append(workspace_skill.name)
+        else:
+            session.add(
+                AgentSkillBinding(
+                    tenant_id=tenant_id,
+                    agent_id=agent_id,
+                    skill_id=skill_id,
+                    priority=workspace_skill.priority,
+                    created_by=account_id,
+                )
+            )
+            session.add(
+                AgentSkillBindingSnapshot(
+                    tenant_id=tenant_id,
+                    agent_id=agent_id,
+                    config_snapshot_id=snapshot_id,
+                    skill_id=skill_id,
+                    priority=workspace_skill.priority,
+                    created_by=account_id,
+                )
+            )
+    return tuple(missing_names)

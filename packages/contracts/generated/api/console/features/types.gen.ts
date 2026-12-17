@@ -27,9 +27,13 @@ export type ConsoleFeatureResponse = {
   knowledge_pipeline: KnowledgePipeline
   members: LimitationModel
   model_load_balancing_enabled: boolean
+  plugin_debug_enabled: boolean
+  plugin_github_install_enabled: boolean
+  plugin_local_package_install_enabled: boolean
   trigger_event: Quota
   webapp_account_login_enabled: boolean
   webapp_copyright_enabled: boolean
+  workflow_agent_text_variable_character_limit: number
   workflow_collaboration_enabled: boolean
   workflow_collaboration_upgrade_available: boolean
   workflow_max_tree_depth: number | null

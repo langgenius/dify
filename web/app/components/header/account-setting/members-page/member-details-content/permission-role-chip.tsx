@@ -37,8 +37,6 @@ export const PermissionRoleChip = memo(
       <span className={chipRootClassName}>
         <PopoverTrigger
           openOnHover
-          delay={300}
-          closeDelay={200}
           render={
             <button
               type="button"

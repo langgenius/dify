@@ -52,8 +52,11 @@ describe('LoopLogTrigger', () => {
       )
       container.addEventListener('click', onParentClick)
 
-      expect(screen.getByText(/workflowLogic\.nodes\.loop\.loop/)).toBeInTheDocument()
-      expect(screen.getByText(/workflowLogic\.nodes\.loop\.error/)).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', {
+          name: 'workflowLogic.nodes.loop.loops 2 workflow.tracing.errorCount:{"count":1}',
+        }),
+      ).toBeInTheDocument()
 
       await user.click(screen.getByRole('button'))
 

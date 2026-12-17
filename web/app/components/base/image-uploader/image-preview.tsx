@@ -147,10 +147,10 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
     shareImage()
   }, [t, url])
 
-  const handleWheel = useCallback((e: WheelEvent<HTMLDivElement>) => {
+  const handleWheel = (e: WheelEvent<HTMLDivElement>) => {
     if (e.deltaY < 0) zoomIn()
     else zoomOut()
-  }, [])
+  }
 
   const handleMouseDown = useCallback(
     (e: MouseEvent<HTMLDivElement>) => {

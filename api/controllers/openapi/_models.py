@@ -249,22 +249,27 @@ class WorkspaceDetailResponse(BaseModel):
     created_at: str | None = None
 
 
+class DeviceFlowError(StrEnum):
+    """Device-flow error codes: the RFC 8628 ones plus Dify's own."""
+
+    UNSUPPORTED_CLIENT = "unsupported_client"
+    SLOW_DOWN = "slow_down"
+    EXPIRED_TOKEN = "expired_token"
+    AUTHORIZATION_PENDING = "authorization_pending"
+    ACCESS_DENIED = "access_denied"
+    APPROVAL_SUPERSEDED = "approval_superseded"
+    EXPIRED_OR_UNKNOWN = "expired_or_unknown"
+    ALREADY_RESOLVED = "already_resolved"
+    APPROVE_IN_PROGRESS = "approve_in_progress"
+    APPROVAL_OUTCOME_UNKNOWN = "approval_outcome_unknown"
+    STATE_LOST = "state_lost"
+
+
 class DeviceFlowErrorResponse(BaseModel):
     """RFC 8628-style device-flow error. These routes keep the OAuth ``{"error": code}`` shape
     instead of ``ErrorBody`` because device clients parse it."""
 
-    error: Literal[
-        "unsupported_client",
-        "slow_down",
-        "expired_token",
-        "authorization_pending",
-        "access_denied",
-        "expired_or_unknown",
-        "already_resolved",
-        "approve_in_progress",
-        "approval_outcome_unknown",
-        "state_lost",
-    ]
+    error: DeviceFlowError
 
 
 class DeviceCodeResponse(BaseModel):
@@ -2103,3 +2108,111 @@ class DocumentIndexingStatusResponse(BaseModel):
     display_status: DocumentDisplayStatus
     error: str | None
     documents: list[DocumentBatchItem]
+
+
+class TriggerEventRow(BaseModel):
+    name: str
+    label: str
+    description: str
+
+
+class _TriggerProviderBase(BaseModel):
+    provider: str
+    label: str
+    description: str
+    plugin_id: str | None = None
+    plugin_unique_identifier: str | None = None
+    supported_creation_methods: list[str] = Field(default_factory=list)
+
+
+class TriggerProviderRow(_TriggerProviderBase):
+    event_count: int = 0
+
+
+class TriggerProviderListResponse(PaginationEnvelope[TriggerProviderRow]):
+    pass
+
+
+class TriggerSubscriptionRow(BaseModel):
+    id: str
+    name: str
+    provider: str
+    endpoint: str
+    credential_type: str
+    credentials: dict[str, Any] = Field(default_factory=dict)
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    properties: dict[str, Any] = Field(default_factory=dict)
+    workflows_in_use: int = 0
+
+
+class TriggerProviderDetailResponse(_TriggerProviderBase, Hinted):
+    subscription_form: list[CredentialFormField] = Field(default_factory=list)
+    credential_form: list[CredentialFormField] = Field(default_factory=list)
+    parameter_form: list[CredentialFormField] = Field(default_factory=list)
+    events: list[TriggerEventRow] = Field(default_factory=list)
+    subscriptions: list[TriggerSubscriptionRow] = Field(default_factory=list)
+
+
+class TriggerSubscriptionListResponse(PaginationEnvelope[TriggerSubscriptionRow]):
+    pass
+
+
+class TriggerSubscriptionCreatePayload(BaseModel):
+    """Manual subscription: the caller supplies the provider's subscription properties."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, description="Display name for this trigger subscription.")
+    properties: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Values for the provider's subscription_form (e.g. verification token, encrypt key, app id).",
+    )
+
+
+class TriggerApiKeySubscriptionCreatePayload(BaseModel):
+    """API-key subscription: Dify registers the remote webhook with the provider using these credentials."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, description="Display name for this trigger subscription.")
+    credentials: dict[str, Any] = Field(
+        ..., min_length=1, description="Values for the provider's credential_form (e.g. api_key)."
+    )
+    parameters: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Values for the provider's parameter_form, used when registering the remote webhook.",
+    )
+    verify: bool = Field(
+        default=True,
+        description="Verify the credentials with the provider before creating the subscription.",
+    )
+
+
+class TriggerSubscriptionUpdatePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, description="New display name for the subscription.")
+    properties: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Manual subscriptions only. Keys to change; keys left out keep their stored values. "
+            "A value of [__HIDDEN__] also keeps the stored value."
+        ),
+    )
+    parameters: dict[str, Any] | None = Field(
+        default=None,
+        description="API-key subscriptions only. Replaces the parameters and re-registers the remote webhook.",
+    )
+    credentials: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "API-key subscriptions only. Replaces the credentials and re-registers the remote webhook; "
+            "a value of [__HIDDEN__] keeps the stored secret."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _requires_a_change(self) -> Self:
+        if all(v is None for v in (self.name, self.properties, self.parameters, self.credentials)):
+            raise ValueError("provide at least one of name, properties, parameters, or credentials")
+        return self

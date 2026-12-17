@@ -37,9 +37,9 @@ export function WorkflowReferencesTable({ agentId, enabled = true }: WorkflowRef
 
   return (
     <div className="min-w-0 overflow-x-auto">
-      <table className="w-full min-w-303 table-fixed border-collapse">
+      <table className="w-full min-w-200 table-fixed border-collapse">
         <colgroup>
-          <col className="w-143" />
+          <col />
           <col className="w-40" />
           <col className="w-32" />
           <col className="w-51" />
@@ -76,7 +76,7 @@ export function WorkflowReferencesTable({ agentId, enabled = true }: WorkflowRef
                 <span>{t(($) => $['agentDetail.access.workflow.loadFailed'])}</span>
                 <Button
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   onClick={() => {
                     void workflowReferencesQuery.refetch()
                   }}

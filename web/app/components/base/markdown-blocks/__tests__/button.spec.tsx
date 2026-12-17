@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { ChatContextProvider } from '@/app/components/base/chat/chat/context-provider'
 import MarkdownButton from '../button'
+import { getMarkdownButtonAppearance } from '../button-appearance'
 
 type TestNode = NonNullable<ExtraProps['node']>
 
@@ -76,5 +77,22 @@ describe('MarkdownButton (integration)', () => {
     await user.click(screen.getByRole('button', { name: 'Msg' }))
 
     expect(onSendSpy).toHaveBeenCalledWith('msg-only')
+  })
+})
+
+describe('getMarkdownButtonAppearance', () => {
+  it.each([
+    ['sm', 'sm'],
+    ['md', 'md'],
+    ['lg', 'lg'],
+    ['small', 'sm'],
+    ['medium', 'md'],
+    ['large', 'lg'],
+    ['unknown', undefined],
+  ] as const)('maps data-size=%s to size=%s', (input, expected) => {
+    expect(getMarkdownButtonAppearance('primary', input)).toEqual({
+      variant: 'primary',
+      size: expected,
+    })
   })
 })

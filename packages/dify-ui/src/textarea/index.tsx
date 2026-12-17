@@ -12,16 +12,16 @@ const textareaVariants = cva([textControlClassName, 'min-h-20 overflow-auto'], {
   variants: {
     /**
      * The padding, corner radius, and type scale of the textarea.
-     * @default 'medium'
+     * @default 'md'
      */
     size: {
-      small: 'rounded-md px-2 py-1 system-xs-regular',
-      medium: 'rounded-lg px-3 py-2 system-sm-regular',
-      large: 'rounded-[10px] px-4 py-2 system-md-regular',
+      sm: 'rounded-md px-2 py-1 system-xs-regular',
+      md: 'rounded-lg px-3 py-2 system-sm-regular',
+      lg: 'rounded-[10px] px-4 py-2 system-md-regular',
     },
   },
   defaultVariants: {
-    size: 'medium',
+    size: 'md',
   },
 })
 
@@ -100,7 +100,7 @@ function Textarea({
   onValueChange,
   ref,
   rows,
-  size = 'medium',
+  size = 'md',
   value,
   wrap,
   ...controlProps

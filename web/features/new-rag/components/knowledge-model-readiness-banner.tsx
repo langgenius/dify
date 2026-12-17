@@ -54,12 +54,12 @@ export function KnowledgeModelReadinessBanner({
       {description && <AlertDescription>{description}</AlertDescription>}
       <AlertActions>
         {query.isError ? (
-          <Button size="small" onClick={() => void query.refetch()}>
+          <Button size="sm" onClick={() => void query.refetch()}>
             {tCommon(($) => $['operation.retry'])}
           </Button>
         ) : (
           <Link
-            className={buttonVariants({ size: 'small' })}
+            className={buttonVariants({ size: 'sm' })}
             href={newKnowledgeSettingsReturnPath(knowledgeSpaceId, { capability, returnTo })}
           >
             {t(($) => $['overview.attention.action.configureModels'], { ns: 'knowledgeSpace' })}

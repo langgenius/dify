@@ -250,7 +250,7 @@ function AgentRosterDrawer({
                     )}
                     <Button
                       variant="secondary"
-                      size="medium"
+                      size="md"
                       className="min-w-0 flex-1 px-3"
                       loading={isCopyPending}
                       onClick={onMakeCopy}
@@ -438,7 +438,7 @@ export function AgentRosterField({
             render={
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 loading={isPending}
                 className="shrink-0 text-text-tertiary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
               />
@@ -473,7 +473,7 @@ export function AgentRosterField({
           {onRetry && (
             <Button
               variant="secondary"
-              size="small"
+              size="sm"
               className="shrink-0"
               loading={isRetrying}
               onClick={onRetry}

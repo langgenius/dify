@@ -172,10 +172,10 @@ class ErrorBoundaryInner extends Component<
 
           {enableRecovery && (
             <div className="flex gap-3">
-              <Button variant="primary" size="small" onClick={resetErrorBoundary}>
+              <Button variant="primary" size="sm" onClick={resetErrorBoundary}>
                 {copy.tryAgain}
               </Button>
-              <Button variant="secondary" size="small" onClick={() => window.location.reload()}>
+              <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
                 {copy.reload}
               </Button>
             </div>

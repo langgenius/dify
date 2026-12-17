@@ -8,6 +8,7 @@ import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
   expectedAutoLogExportDownload,
+  logExportResultDismissHandlers,
 } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { setupFakeApi } from '@/test/fake-api'
@@ -153,6 +154,7 @@ const fake = setupFakeApi(() => {
   latestTask = null
   return {
     console: {
+      workspaces: { current: { logExports: logExportResultDismissHandlers } },
       apps: {
         byAppId: {
           annotations: { count: { get: () => ({ count: 2 }) } },
@@ -392,9 +394,8 @@ it('copies Chatflow list filters including all time into export while keeping ed
   expect(conversationLogExports.preview.get.mock.lastCall?.[0].query).not.toHaveProperty('start')
   expect(conversationLogExports.preview.get.mock.lastCall?.[0].query).not.toHaveProperty('end')
 
-  await dialog
-    .getByRole('button', { name: 'appLog.export.clearFilter:{"label":"appLog.export.timeRange"}' })
-    .click()
+  await exportPeriod.click()
+  await page.getByRole('option', { name: 'appLog.filter.period.last7days' }).click()
   await expect.element(exportPeriod).toHaveTextContent('appLog.filter.period.last7days')
   await expect
     .poll(() => conversationLogExports.preview.get.mock.lastCall?.[0].query)

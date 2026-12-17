@@ -12,6 +12,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
@@ -185,7 +186,11 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
                     )}
                   </button>
                 ))}
-                {isFetchingNextPage && <LoadingPlaceholder />}
+                {isFetchingNextPage && (
+                  <div className="flex w-full items-center justify-center">
+                    <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
+                  </div>
+                )}
                 {hasLoadableNextPage && (
                   <InfiniteScrollSentinel
                     canLoadMore={!isFetching}

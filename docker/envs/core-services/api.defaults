@@ -36,6 +36,8 @@ PLUGIN_DAEMON_TIMEOUT=${PLUGIN_DAEMON_TIMEOUT:-600.0}
 # KNOWLEDGE_FS_COMMUNITY_DEV_ENABLED=${KNOWLEDGE_FS_COMMUNITY_DEV_ENABLED:-false}
 # Production deployments require HTTPS; plain HTTP is limited to non-production or loopback.
 # KNOWLEDGE_FS_BASE_URL=
+# Accept plain HTTP in production. Only for a KnowledgeFS reachable solely over a trusted private network.
+# KNOWLEDGE_FS_ALLOW_INSECURE_HTTP=false
 # Optional trusted direct origin for KnowledgeFS internal requests.
 # KNOWLEDGE_FS_DIRECT_ORIGIN=
 # KNOWLEDGE_FS_LIFECYCLE_WORKER_ENABLED=false

@@ -334,7 +334,7 @@ function ImBindingEditor({
                       : t(($) => $['imBinding.select'])}
                   </span>
                 )}
-                <ComboboxIcon className="text-text-quaternary" />
+                <ComboboxIcon />
               </ComboboxTrigger>
               <ComboboxPortal>
                 <ComboboxPositioner>
@@ -588,7 +588,7 @@ function ContactIMChannels({
                   (unbound ? (
                     <Button
                       variant="ghost-accent"
-                      size="small"
+                      size="sm"
                       aria-describedby={`contact-channel-${contact.id}-${provider}`}
                       disabled={busy}
                       onClick={() => openEditor(provider)}
@@ -626,7 +626,7 @@ function ContactIMChannels({
             )}
           </p>
           <Button
-            size="small"
+            size="sm"
             className="mt-1"
             onClick={() => {
               void configured.refetch()

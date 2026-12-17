@@ -11,6 +11,7 @@ import {
   zAgentSoulLockedError,
   zAgentVersionConflictError,
   zAgentVersionNotFoundError,
+  zAppImportListModeMismatchError,
   zAppNotFoundError,
   zAppSuggestedQuestionsAfterAnswerDisabledError,
   zAppTriggerNotFoundError,
@@ -685,6 +686,7 @@ export const post2 = oc
   .output(zPostAppsImportsResponse)
   .errors({
     agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
+    app_import_list_mode_mismatch: { status: 400, data: zAppImportListModeMismatchError },
     invalid_roster_agent_package: { status: 400, data: zInvalidRosterAgentPackageError },
     recommended_app_not_found: { status: 404, data: zRecommendedAppNotFoundError },
     roster_agent_package_import_failed: { status: 500, data: zRosterAgentPackageImportFailedError },
