@@ -93,7 +93,7 @@ nobody able to see or cut it.
 **Test case.** `api/tests/unit_tests/services/knowledge_agent/test_access_service.py` ›
 `test_leaving_the_workspace_ends_connections_on_the_next_request`;
 `api/tests/unit_tests/controllers/mcp/test_knowledge_agent.py` ›
-`test_a_tool_call_costs_two_statements_and_two_permission_lookups`.
+`test_a_tool_call_costs_three_statements_and_two_permission_lookups`.
 
 ### DIFY-SEC-04 — Ending a credential ends everything derived from it, at once
 
@@ -116,10 +116,10 @@ reuse detection a copied token and the original keep refreshing side by side.
 - `56b627899eb` — "a rotated access token is refused at once (cache invalidated after commit,
   bearer compared with the current hash)"; "Refresh requires client_id for OAuth grants."
 
-**Test case.** `api/tests/unit_tests/services/knowledge_agent/test_access_service.py` ›
+**Test case.** `api/tests/unit_tests/services/authorization_server/test_sign_in.py` ›
 `test_revoking_the_row_from_the_account_session_list_ends_the_connection`,
 `test_refresh_tokens_rotate_and_reuse_ends_the_connection`;
-`api/tests/unit_tests/services/knowledge_agent/test_access_edges.py` ›
+`api/tests/unit_tests/services/authorization_server/test_edges.py` ›
 `test_a_rotated_access_token_is_refused_even_if_its_cache_entry_comes_back`,
 `test_refreshing_requires_the_client_to_name_itself`.
 
@@ -148,8 +148,8 @@ credential; a general token accepted at a scoped endpoint bypasses the grant's c
 
 **Test case.** `api/tests/unit_tests/controllers/service_api/test_dataset_flask_admission.py` ›
 `test_resource_access_token_collection_read_retains_bound_dataset_scope`;
-`api/tests/unit_tests/services/knowledge_agent/test_access_service.py` ›
-`test_knowledge_agent_bearers_and_account_bearers_never_cross`;
+`api/tests/unit_tests/services/authorization_server/test_verify.py` ›
+`test_a_token_fails_on_any_other_server`;
 `api/tests/unit_tests/controllers/mcp/test_knowledge_agent.py` ›
 `test_only_a_bearer_token_is_authenticated`.
 
@@ -169,7 +169,7 @@ built from `Host` lets one caller poison the URLs served to the next.
 
 - `56b627899eb` — "The Origin allow-list holds configured origins only; discovery built from the
   Host header is not cacheable."
-- `api/services/knowledge_agent/__init__.py` › `knowledge_agent_origin_allowed`;
+- `api/controllers/mcp/knowledge_agent.py` › `_origin_allowed`;
   `api/controllers/well_known.py`.
 
 **Test case.** `api/tests/unit_tests/controllers/mcp/test_knowledge_agent.py` ›
@@ -195,11 +195,12 @@ hammer.
   limits — "The … counter was INCR then EXPIRE; a crash between them blocked the address for
   good. The counter is created with its expiry, a deployment-wide ceiling bounds abuse when
   callers share an address, and refusals carry Retry-After."
-- `api/services/knowledge_agent/clients.py` › `_count_attempt`.
+- `api/services/authorization_server/adapters.py` (the registration counter).
 
-**Test case.** `api/tests/unit_tests/services/knowledge_agent/test_access_edges.py` ›
-`test_a_rate_counter_never_exists_without_an_expiry`,
-`test_registration_stops_deployment_wide_at_the_hourly_ceiling_whatever_the_address`;
+**Test case.** `api/tests/unit_tests/services/authorization_server/test_edges.py` ›
+`test_a_rate_counter_never_exists_without_an_expiry`;
+`api/tests/unit_tests/services/authorization_server/test_server_settings.py` ›
+`test_registration_limits_follow_the_configuration`;
 `api/tests/unit_tests/controllers/mcp/test_knowledge_agent.py` ›
 `test_registration_is_limited_by_the_address_the_shared_helper_reports`.
 
@@ -234,7 +235,7 @@ an unproxied request reaches internal addresses.
 `test_upload_rejects_body_larger_than_successful_head_claim`;
 `api/tests/unit_tests/controllers/mcp/test_knowledge_agent.py` ›
 `test_oversized_bodies_are_refused_without_being_loaded`;
-`api/tests/unit_tests/services/knowledge_agent/test_access_edges.py` ›
+`api/tests/unit_tests/services/authorization_server/test_edges.py` ›
 `test_an_oversized_client_metadata_document_is_refused_without_being_read_to_the_end`.
 
 ### DIFY-SEC-09 — Never name a resource the caller cannot read
@@ -253,10 +254,8 @@ of resources they have no access to — an enumeration of other teams' data.
   can read."
 - `api/services/knowledge_agent/policy.py` › `blocked_knowledge_bases`.
 
-**Test case.** `api/tests/unit_tests/services/knowledge_agent/test_access_edges.py` ›
-`test_blocked_knowledge_bases_are_only_those_the_member_can_read`;
-`api/tests/unit_tests/controllers/console/knowledge_fs/test_agent_access.py` ›
-`test_the_consent_page_names_only_blocked_bases_the_member_can_read`.
+**Test case.** `api/tests/unit_tests/controllers/console/auth/test_mcp_authorize.py` ›
+`test_the_knowledge_section_names_only_blocked_bases_the_member_can_read`.
 
 ### DIFY-SEC-10 — Clients get a fixed, safe message; exception text and secrets stay out of responses and logs
 

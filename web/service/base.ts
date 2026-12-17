@@ -3,6 +3,7 @@ import type { IOtherOptions } from './fetch'
 import type { RequestGuard } from './request-guard'
 import { ORPCError } from '@orpc/client'
 import { discardRegistrationSessionState } from '@/app/components/base/amplitude/registration-session-state'
+import { CONSENT_PAGE_PATHS } from '@/features/auth-consent/consent-page-paths'
 import { asyncRunSafe } from '@/utils'
 import { isClient } from '@/utils/client'
 import { resolveLoginRedirectTarget } from '@/utils/login-redirect'
@@ -244,10 +245,10 @@ export const request = async <T>(url: string, options = {}, otherOptions?: IOthe
       if (refreshErr === null) return baseFetch<T>(url, options, otherOptionsForBaseFetch)
       // Preserve the transient failure so callers can retry instead of treating the session as ended.
       if (isTransientHttpError(refreshErr)) return Promise.reject(refreshErr)
-      // /device is the device-flow chooser; logged-out is a valid state
-      // there. Redirecting to /signin loses the user_code context and
-      // the post-login flow lands on /apps instead of returning here.
-      if (window.location.pathname === `${basePath}/device`) return Promise.reject(err)
+      // Consent pages show their own sign-in prompt, which saves the return URL that
+      // social and SSO sign-in drop. Redirecting here would skip it.
+      if (CONSENT_PAGE_PATHS.some((path) => window.location.pathname === `${basePath}${path}`))
+        return Promise.reject(err)
       discardRegistrationStateForConsoleAuthBoundary(otherOptionsForBaseFetch)
       // On the sign-in page itself the sign-in forms own the failure, so there is nowhere to go.
       if (window.location.pathname !== `${basePath}/signin`) jumpTo(buildSigninUrlWithRedirect())

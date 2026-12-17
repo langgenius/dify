@@ -26,31 +26,6 @@ export type KnowledgeAgentMineResponse = {
   mcp_url: string
 }
 
-export type KnowledgeAgentAuthorizationResponse = {
-  agent_access_enabled: boolean
-  blocked_knowledge_base_ids: Array<string>
-  client: KnowledgeAgentAuthorizationClientResponse
-  scopes: Array<string>
-  workspace: KnowledgeAgentAuthorizationWorkspaceResponse
-}
-
-export type KnowledgeAgentAuthorizationPayload = {
-  approve: boolean
-  client_id?: string | null
-  code_challenge?: string | null
-  code_challenge_method?: string | null
-  knowledge_base_ids?: Array<string>
-  redirect_uri?: string | null
-  resource?: string | null
-  response_type?: string | null
-  scope?: string | null
-  state?: string | null
-}
-
-export type KnowledgeAgentAuthorizationDecisionResponse = {
-  redirect_to: string
-}
-
 export type KnowledgeAgentGrantUpdatePayload = {
   knowledge_base_ids: Array<string>
 }
@@ -61,7 +36,7 @@ export type KnowledgeAgentGrantResponse = {
   created_at: string
   expires_at?: string | null
   id: string
-  kind: KnowledgeAgentGrantKind
+  kind: GrantKind
   knowledge_base_ids: Array<string>
   last_used_at?: string | null
   name: string
@@ -1533,24 +1508,13 @@ export type KnowledgeFsjwkResponse = {
   use: 'sig'
 }
 
-export type KnowledgeAgentAuthorizationClientResponse = {
-  kind: KnowledgeAgentClientKind
-  name: string
-  redirect_host: string
-}
-
-export type KnowledgeAgentAuthorizationWorkspaceResponse = {
-  id: string
-  name: string
-}
-
 export type KnowledgeAgentGrantAccountResponse = {
   email: string
   id: string
   name: string
 }
 
-export type KnowledgeAgentGrantKind = 'oauth' | 'personal'
+export type GrantKind = 'oauth' | 'personal'
 
 export type KnowledgeFsRetrievalMetadataFilters = {
   createdAfter?: string | null
@@ -2758,8 +2722,6 @@ export type KnowledgeFsStagedUploadStatus =
   | 'failed'
   | 'uploaded'
 
-export type KnowledgeAgentClientKind = 'cimd' | 'dcr'
-
 export type KnowledgeFsRetrievalCustomMetadataFilter = {
   conditions?: Array<KnowledgeFsRetrievalCustomMetadataCondition>
   logicalOperator?: 'and' | 'or'
@@ -3157,57 +3119,6 @@ export type GetKnowledgeFsAgentAccessResponses = {
 
 export type GetKnowledgeFsAgentAccessResponse =
   GetKnowledgeFsAgentAccessResponses[keyof GetKnowledgeFsAgentAccessResponses]
-
-export type GetKnowledgeFsAgentAccessAuthorizeData = {
-  body?: never
-  path?: never
-  query?: {
-    client_id?: string
-    code_challenge?: string
-    code_challenge_method?: string
-    redirect_uri?: string
-    resource?: string
-    response_type?: string
-    scope?: string
-    state?: string
-  }
-  url: '/knowledge-fs/agent-access/authorize'
-}
-
-export type GetKnowledgeFsAgentAccessAuthorizeErrors = {
-  default: ErrorResponse
-}
-
-export type GetKnowledgeFsAgentAccessAuthorizeError =
-  GetKnowledgeFsAgentAccessAuthorizeErrors[keyof GetKnowledgeFsAgentAccessAuthorizeErrors]
-
-export type GetKnowledgeFsAgentAccessAuthorizeResponses = {
-  200: KnowledgeAgentAuthorizationResponse
-}
-
-export type GetKnowledgeFsAgentAccessAuthorizeResponse =
-  GetKnowledgeFsAgentAccessAuthorizeResponses[keyof GetKnowledgeFsAgentAccessAuthorizeResponses]
-
-export type PostKnowledgeFsAgentAccessAuthorizeData = {
-  body: KnowledgeAgentAuthorizationPayload
-  path?: never
-  query?: never
-  url: '/knowledge-fs/agent-access/authorize'
-}
-
-export type PostKnowledgeFsAgentAccessAuthorizeErrors = {
-  default: ErrorResponse
-}
-
-export type PostKnowledgeFsAgentAccessAuthorizeError =
-  PostKnowledgeFsAgentAccessAuthorizeErrors[keyof PostKnowledgeFsAgentAccessAuthorizeErrors]
-
-export type PostKnowledgeFsAgentAccessAuthorizeResponses = {
-  200: KnowledgeAgentAuthorizationDecisionResponse
-}
-
-export type PostKnowledgeFsAgentAccessAuthorizeResponse =
-  PostKnowledgeFsAgentAccessAuthorizeResponses[keyof PostKnowledgeFsAgentAccessAuthorizeResponses]
 
 export type DeleteKnowledgeFsAgentAccessGrantsByGrantIdData = {
   body?: never
