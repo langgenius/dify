@@ -151,6 +151,10 @@ class OpenApiErrorCode(StrEnum):
     UPLOAD_ARCHIVE_INVALID = "upload_archive_invalid"
     TRANSFERS_BUSY = "transfers_busy"
     FILE_TRANSFERS_DISABLED = "file_transfers_disabled"
+    TRIGGER_SUBSCRIPTION_NOT_FOUND = "trigger_subscription_not_found"
+    TRIGGER_SUBSCRIPTION_CONFLICT = "trigger_subscription_conflict"
+    TRIGGER_SUBSCRIPTION_LIMIT_EXCEEDED = "trigger_subscription_limit_exceeded"
+    TRIGGER_SUBSCRIPTION_PROVIDER_ERROR = "trigger_subscription_provider_error"
 
 
 class ErrorDetail(BaseModel):
@@ -557,6 +561,11 @@ class ProviderNotFound(OpenApiError):  # noqa: N818
     hint = "Provider ids look like langgenius/openai/openai; get.plugin shows them under provides."
 
 
+class TriggerProviderNotFound(ProviderNotFound):
+    description = "No trigger provider with this id in the workspace."
+    hint = "Trigger provider ids look like langgenius/lark_trigger/lark_trigger; get.trigger_provider lists them."
+
+
 class CredentialInvalid(OpenApiError):  # noqa: N818
     code = 422
     error_code = OpenApiErrorCode.CREDENTIAL_INVALID
@@ -831,6 +840,31 @@ class FileTransfersDisabled(OpenApiError):  # noqa: N818
     error_code = OpenApiErrorCode.FILE_TRANSFERS_DISABLED
     description = "File transfers are turned off on this server."
     hint = "Ask an admin to turn on OPENAPI_MCP_ENABLED."
+
+
+class TriggerSubscriptionNotFound(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.TRIGGER_SUBSCRIPTION_NOT_FOUND
+    description = "No trigger subscription with this id for this provider in this workspace."
+    hint = "Trigger subscriptions are listed under get.trigger_provider.subscription."
+
+
+class TriggerSubscriptionConflict(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.TRIGGER_SUBSCRIPTION_CONFLICT
+    description = "Trigger subscription name already exists or the subscription changed concurrently."
+
+
+class TriggerSubscriptionLimitExceeded(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.TRIGGER_SUBSCRIPTION_LIMIT_EXCEEDED
+    description = "This trigger provider has reached the maximum number of subscriptions."
+
+
+class TriggerSubscriptionProviderFailed(OpenApiError):  # noqa: N818
+    code = 502
+    error_code = OpenApiErrorCode.TRIGGER_SUBSCRIPTION_PROVIDER_ERROR
+    description = "The trigger provider plugin could not complete the requested subscription operation."
 
 
 def require_uuid(value: str, *, not_found: type[OpenApiError]) -> str:
