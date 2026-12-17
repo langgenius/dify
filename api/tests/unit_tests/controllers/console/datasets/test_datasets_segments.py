@@ -37,13 +37,14 @@ from controllers.console.datasets.datasets_segments import (
     _raise_segment_status_error,
 )
 from controllers.console.datasets.error import ChildChunkDeleteIndexError, ChildChunkIndexingError, InvalidActionError
-from enums import DeploymentEdition
+from enums import CloudPlan, DeploymentEdition
 from enums.account import TenantAccountRole
 from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import Account
 from services.enterprise.rbac_service import RBACService
+from services.entities.feature_entities import VectorSpaceLimitationModel
 from services.knowledge.entities.segments import ChildChunkRecord, ChildChunkUpdateArgs, SegmentRecord
 from services.knowledge.segments.application import (
     ChildChunkDeleteIndexApplicationError,
@@ -158,6 +159,28 @@ class BatchImportRoutes:
     segments: Mock
 
 
+@dataclass(frozen=True)
+class FeatureQueriesStub:
+    vector_space: VectorSpaceLimitationModel
+
+    def get_workspace_vector_space(self, tenant_id: str) -> VectorSpaceLimitationModel:
+        del tenant_id
+        return self.vector_space
+
+
+@dataclass(frozen=True)
+class WrapsApplicationServicesStub:
+    feature_queries: FeatureQueriesStub
+
+
+@dataclass(frozen=True)
+class ChildChunkRoutes:
+    client: FlaskClient
+    segments: Mock
+    get_workspace_plan: Mock
+    set_plan: Callable[[CloudPlan], None]
+
+
 def _patch_services(segments: DatasetSegmentApplicationService) -> AbstractContextManager[object]:
     return patch(
         "controllers.console.datasets.datasets_segments.application_services",
@@ -198,6 +221,66 @@ def batch_import_routes(
         lambda: ApplicationServiceStub(knowledge=KnowledgeServiceStub(segments=segments)),
     )
     return BatchImportRoutes(client=app.test_client(), account=account, segments=segments)
+
+
+@pytest.fixture
+def child_chunk_routes(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> ChildChunkRoutes:
+    config_overrides(
+        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
+        LOGIN_DISABLED=True,
+        RBAC_ENABLED=False,
+    )
+    app = Flask(__name__)
+    app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
+    api = ExternalApi(app)
+    api.add_resource(
+        ChildChunkAddApi,
+        "/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/segments/<uuid:segment_id>/child_chunks",
+    )
+    api.add_resource(
+        ChildChunkUpdateApi,
+        "/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/segments/<uuid:segment_id>/child_chunks/<uuid:child_chunk_id>",
+    )
+
+    account = make_account(account_id="account-1", role=TenantAccountRole.EDITOR)
+    identity = AccountWithTenant(account=account, tenant_id="workspace-1")
+    monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
+    monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: identity)
+    monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
+    monkeypatch.setattr(wraps, "check_knowledge_rate_limit", lambda: None)
+    monkeypatch.setattr(
+        wraps,
+        "application_services",
+        lambda: WrapsApplicationServicesStub(
+            feature_queries=FeatureQueriesStub(vector_space=VectorSpaceLimitationModel(size=1, limit=100))
+        ),
+    )
+
+    current_plan = {"value": CloudPlan.SANDBOX}
+    get_workspace_plan = Mock(side_effect=lambda _tenant_id: current_plan["value"])
+    monkeypatch.setattr(wraps.FeatureService, "get_workspace_plan", get_workspace_plan)
+
+    segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
+    segments.update_child_chunks.return_value = (_child_chunk_data(),)
+    segments.update_child_chunk.return_value = _child_chunk_data()
+    monkeypatch.setattr(
+        controller,
+        "application_services",
+        lambda: ApplicationServiceStub(knowledge=KnowledgeServiceStub(segments=segments)),
+    )
+
+    def set_plan(plan: CloudPlan) -> None:
+        current_plan["value"] = plan
+
+    return ChildChunkRoutes(
+        client=app.test_client(),
+        segments=segments,
+        get_workspace_plan=get_workspace_plan,
+        set_plan=set_plan,
+    )
 
 
 def test_list_segments_delegates_typed_query_and_serializes_page(app: Flask) -> None:
@@ -570,6 +653,115 @@ def test_child_chunk_delete_maps_delete_index_failure(app: Flask) -> None:
             "segment-1",
             "child-1",
         )
+
+
+_CHILD_CHUNKS_PATH = (
+    "/datasets/00000000-0000-0000-0000-000000000001/"
+    "documents/00000000-0000-0000-0000-000000000002/"
+    "segments/00000000-0000-0000-0000-000000000003/child_chunks"
+)
+
+
+@pytest.mark.parametrize(
+    "new_item",
+    [
+        {"content": "added child"},
+        {"id": None, "content": "added child"},
+        {"id": "", "content": "added child"},
+    ],
+    ids=["omitted_id", "none_id", "empty_id"],
+)
+def test_batch_child_chunks_rejects_sandbox_mixed_batch_before_any_writes(
+    child_chunk_routes: ChildChunkRoutes,
+    new_item: dict[str, object],
+) -> None:
+    # Existing segment has two child chunks (child-1, child-2). Submitting an edit for child-1,
+    # omitting child-2 (delete), and adding one new chunk keeps total count unchanged (net delta = 0),
+    # yet must still be rejected as a whole before any DB or vector index mutation runs.
+    response = child_chunk_routes.client.patch(
+        _CHILD_CHUNKS_PATH,
+        json={"chunks": [{"id": "child-1", "content": "edited child"}, new_item]},
+    )
+
+    assert response.status_code == 403
+    assert "upgrade to a paid plan" in response.get_json()["message"]
+    child_chunk_routes.get_workspace_plan.assert_called_once_with("workspace-1")
+    child_chunk_routes.segments.update_child_chunks.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "chunks_payload",
+    [
+        [{"id": "child-1", "content": "edited child"}],
+        [],
+    ],
+    ids=["pure_edit_or_edit_and_delete", "delete_all"],
+)
+def test_batch_child_chunks_allows_sandbox_without_additions(
+    child_chunk_routes: ChildChunkRoutes,
+    chunks_payload: list[dict[str, str]],
+) -> None:
+    response = child_chunk_routes.client.patch(
+        _CHILD_CHUNKS_PATH,
+        json={"chunks": chunks_payload},
+    )
+
+    assert response.status_code == 200
+    child_chunk_routes.get_workspace_plan.assert_not_called()
+    child_chunk_routes.segments.update_child_chunks.assert_called_once()
+
+
+def test_single_child_chunk_edit_and_delete_allow_authorized_sandbox(
+    child_chunk_routes: ChildChunkRoutes,
+) -> None:
+    item_path = f"{_CHILD_CHUNKS_PATH}/00000000-0000-0000-0000-000000000004"
+
+    edit_response = child_chunk_routes.client.patch(item_path, json={"content": "edited child"})
+    delete_response = child_chunk_routes.client.delete(item_path)
+
+    assert edit_response.status_code == 200
+    assert delete_response.status_code == 204
+    child_chunk_routes.get_workspace_plan.assert_not_called()
+    child_chunk_routes.segments.update_child_chunk.assert_called_once()
+    child_chunk_routes.segments.delete_child_chunk.assert_called_once()
+
+
+@pytest.mark.parametrize("plan", [CloudPlan.PROFESSIONAL, CloudPlan.TEAM])
+def test_batch_child_chunks_allows_paid_plan_with_additions(
+    child_chunk_routes: ChildChunkRoutes,
+    plan: CloudPlan,
+) -> None:
+    child_chunk_routes.set_plan(plan)
+
+    response = child_chunk_routes.client.patch(
+        _CHILD_CHUNKS_PATH,
+        json={"chunks": [{"id": "child-1", "content": "edited"}, {"content": "added child"}]},
+    )
+
+    assert response.status_code == 200
+    child_chunk_routes.get_workspace_plan.assert_called_once_with("workspace-1")
+    child_chunk_routes.segments.update_child_chunks.assert_called_once()
+    submitted = child_chunk_routes.segments.update_child_chunks.call_args.kwargs["chunks"]
+    assert submitted == [
+        ChildChunkUpdateArgs(id="child-1", content="edited"),
+        ChildChunkUpdateArgs(id=None, content="added child"),
+    ]
+
+
+def test_batch_child_chunks_allows_additions_outside_cloud(
+    child_chunk_routes: ChildChunkRoutes,
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
+
+    response = child_chunk_routes.client.patch(
+        _CHILD_CHUNKS_PATH,
+        json={"chunks": [{"content": "added child"}]},
+    )
+
+    assert response.status_code == 200
+    child_chunk_routes.get_workspace_plan.assert_not_called()
+    child_chunk_routes.segments.update_child_chunks.assert_called_once()
 
 
 @pytest.mark.parametrize(

@@ -483,7 +483,7 @@ class DatasetChildChunkApi(DatasetApiResource):
             404: "Dataset, document, segment, or child chunk not found",
         }
     )
-    @dataset_admission(rate_limit=True, require_paid_segments=True)
+    @dataset_admission(rate_limit=True)
     def delete(
         self,
         request_context: RequestContext,
@@ -527,7 +527,7 @@ class DatasetChildChunkApi(DatasetApiResource):
     @service_api_ns.response(
         200, "Child chunk updated successfully", service_api_ns.models[ChildChunkDetailResponse.__name__]
     )
-    @dataset_admission(rate_limit=True, billing_resources=("vector_space",), require_paid_segments=True)
+    @dataset_admission(rate_limit=True, billing_resources=("vector_space",))
     @model_validate(ChildChunkUpdatePayload)
     def patch(
         self,

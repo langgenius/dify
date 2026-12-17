@@ -31,7 +31,9 @@ from controllers.console.wraps import (
     RBACResourceScope,
     _is_setup_completed,
     account_initialization_required,
+    check_cloud_edition_billing_knowledge_limit,
     check_knowledge_rate_limit,
+    cloud_edition_billing_knowledge_limit_check,
     cloud_edition_billing_paid_plan_required,
     cloud_edition_billing_resource_check,
     cloud_utm_record,
@@ -1642,6 +1644,55 @@ class TestSystemSetup:
             assert other.scalar(staged) is None
         scoped.rollback()
         registry.remove()
+
+
+class TestCloudEditionBillingKnowledgeLimit:
+    """Test cloud edition knowledge add_segment plan gate helper and decorator."""
+
+    def test_helper_rejects_cloud_sandbox_for_add_segment(self, config_overrides: Callable[..., None]) -> None:
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        app = create_app_with_login()
+
+        with (
+            app.test_request_context(),
+            patch("controllers.console.wraps.FeatureService.get_workspace_plan", return_value=CloudPlan.SANDBOX),
+            pytest.raises(HTTPException) as exc_info,
+        ):
+            check_cloud_edition_billing_knowledge_limit("add_segment", "tenant-1")
+
+        assert exc_info.value.code == 403
+        assert "upgrade to a paid plan" in str(exc_info.value.description)
+
+    def test_helper_allows_paid_plan_and_non_cloud(self, config_overrides: Callable[..., None]) -> None:
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        with patch(
+            "controllers.console.wraps.FeatureService.get_workspace_plan", return_value=CloudPlan.PROFESSIONAL
+        ) as get_plan:
+            check_cloud_edition_billing_knowledge_limit("add_segment", "tenant-1")
+        get_plan.assert_called_once_with("tenant-1")
+
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
+        with patch("controllers.console.wraps.FeatureService.get_workspace_plan") as get_plan:
+            check_cloud_edition_billing_knowledge_limit("add_segment", "tenant-1")
+        get_plan.assert_not_called()
+
+    def test_decorator_delegates_to_shared_limit_check(self, config_overrides: Callable[..., None]) -> None:
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        app = create_app_with_login()
+
+        @cloud_edition_billing_knowledge_limit_check("add_segment")
+        def create_segment() -> str:
+            return "created"
+
+        with (
+            app.test_request_context(),
+            patch("controllers.console.wraps.current_account_with_tenant", return_value=(MockUser("u1"), "tenant-1")),
+            patch("controllers.console.wraps.FeatureService.get_workspace_plan", return_value=CloudPlan.SANDBOX),
+            pytest.raises(HTTPException) as exc_info,
+        ):
+            create_segment()
+
+        assert exc_info.value.code == 403
 
 
 class TestEnterpriseLicense:

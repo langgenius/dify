@@ -319,6 +319,18 @@ def cloud_edition_billing_resource_check[**P, R](resource: str) -> Callable[[Cal
     return interceptor
 
 
+def check_cloud_edition_billing_knowledge_limit(resource: str, tenant_id: str | None = None) -> None:
+    resolved_tenant_id = tenant_id if tenant_id is not None else current_account_with_tenant()[1]
+    if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD or resource != "add_segment":
+        return
+
+    if FeatureService.get_workspace_plan(resolved_tenant_id) == CloudPlan.SANDBOX:
+        abort(
+            403,
+            "To unlock this feature and elevate your Dify experience, please upgrade to a paid plan.",
+        )
+
+
 def cloud_edition_billing_knowledge_limit_check[**P, R](
     resource: str,
 ) -> Callable[[Callable[P, R]], Callable[P, R]]:
@@ -326,15 +338,7 @@ def cloud_edition_billing_knowledge_limit_check[**P, R](
         @wraps(view)
         def decorated(*args: P.args, **kwargs: P.kwargs):
             _, current_tenant_id = current_account_with_tenant()
-            if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD or resource != "add_segment":
-                return view(*args, **kwargs)
-
-            if FeatureService.get_workspace_plan(current_tenant_id) == CloudPlan.SANDBOX:
-                abort(
-                    403,
-                    "To unlock this feature and elevate your Dify experience, please upgrade to a paid plan.",
-                )
-
+            check_cloud_edition_billing_knowledge_limit(resource, current_tenant_id)
             return view(*args, **kwargs)
 
         return decorated
