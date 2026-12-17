@@ -274,6 +274,12 @@ PLUGIN_MAX_PACKAGE_SIZE=${PLUGIN_MAX_PACKAGE_SIZE-52428800}
 # PLUGIN_MODEL_SCHEMA_CACHE_TTL=3600
 # PLUGIN_MODEL_PROVIDERS_CACHE_ENABLED=true
 # PLUGIN_MODEL_PROVIDERS_CACHE_TTL=86400
+# Hosted Credits metering. Empty disables rollout, * enables all workspaces.
+# HOSTED_CREDITS_METERED_TENANT_IDS=
+# Comma-separated canonical provider:model IDs, provider:* or * for all eligible hosted LLMs.
+# HOSTED_CREDITS_METERED_MODELS=langgenius/openai/openai:gpt-4o-mini
+# Optional fixed Credits fallback for missing prices or output token rules only.
+# HOSTED_CREDITS_UNPRICED_FALLBACK_TO_LEGACY=false
 # Comma-separated marketplace plugin IDs whose latest versions are installed for newly registered users.
 # Example: langgenius/openai,langgenius/gemini
 # NEW_USER_DEFAULT_PLUGIN_IDS=

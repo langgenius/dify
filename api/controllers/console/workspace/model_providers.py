@@ -10,6 +10,7 @@ from controllers.common.fields import SimpleResultResponse, ValidationResultResp
 from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
+from controllers.console.workspace.hosted_credit_fields import MeteredCreditBalanceResponse
 from controllers.console.wraps import (
     RBACPermission,
     account_initialization_required,
@@ -116,6 +117,7 @@ class ModelProviderCreditsResponse(ResponseModel):
     is_exhausted: bool
     exhausted_at: int | None
     next_credit_reset_date: int | None
+    metered_balance: MeteredCreditBalanceResponse | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ProviderCredentialsResponse(ResponseModel):

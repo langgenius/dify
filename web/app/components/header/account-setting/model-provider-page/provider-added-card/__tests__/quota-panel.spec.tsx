@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
+import { createMeteredBalanceFixture } from '@/test/console/current-workspace'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import QuotaPanel from '../quota-panel'
@@ -174,6 +175,15 @@ describe('QuotaPanel', () => {
     expect(screen.getByText(/modelProvider\.used/)).toBeInTheDocument()
     expect(screen.queryByText(/modelProvider\.ranOutDate/)).not.toBeInTheDocument()
     expect(screen.getByText(/modelProvider\.resetDate/)).toBeInTheDocument()
+  })
+
+  it('shows the exact metered balance in the model provider quota panel', () => {
+    credits = createCredits({ metered_balance: createMeteredBalanceFixture() })
+    renderQuotaPanel(<QuotaPanel providers={mockProviders} />)
+
+    expect(screen.getByText('99.996848')).toBeInTheDocument()
+    expect(screen.getByText('billing.hostedCredits.title')).toBeInTheDocument()
+    expect(screen.queryByText(/modelProvider\.used/)).not.toBeInTheDocument()
   })
 
   it('keeps cached quota visible during refetch and displays the updated response', async () => {

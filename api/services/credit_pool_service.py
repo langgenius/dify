@@ -16,7 +16,9 @@ from uuid import uuid4
 from core.credit_usage import normalize_credit_usage_app_type, normalize_credit_usage_created_by
 from core.errors.error import InsufficientHostedCreditsError
 from models.enums import ProviderQuotaType
-from services.errors.billing import BillingUpstreamUnavailableError
+from services.billing_client import billing
+from services.entities.hosted_credits import MeteredCreditBalance, display_microcredits
+from services.errors.billing import BillingUpstreamError, BillingUpstreamUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +101,112 @@ class CreditPoolReservation:
 
 
 class CreditPoolService:
+    @classmethod
+    def get_metered_balance(cls, *, tenant_id: str, bucket: str) -> MeteredCreditBalance | None:
+        """Expose an active wallet for an enabled workspace; keep legacy balances available on read failure."""
+        from services.billing_service import BillingService
+        from services.feature_service import FeatureService
+
+        if not FeatureService.can_read_metered_hosted_credits(tenant_id):
+            return None
+        try:
+            balance = BillingService.get_hosted_credits_balance(tenant_id=tenant_id, bucket=bucket)
+        except BillingUpstreamError as error:
+            if error.status_code != 404:
+                logger.warning("Hosted Credits balance unavailable for workspace %s", tenant_id, exc_info=True)
+            return None
+        if balance.tenant_id != tenant_id or balance.bucket != bucket or balance.status != "active":
+            return None
+        debt = balance.debt_amount if balance.debt_amount is not None else max(0, -balance.signed_balance)
+        return MeteredCreditBalance(
+            bucket=balance.bucket.value,
+            signed_balance=str(balance.signed_balance),
+            display_signed_balance=display_microcredits(
+                balance.signed_balance, balance.display_signed_balance, balance.display_signed_credits
+            ),
+            effective_quota=str(balance.effective_quota),
+            display_effective_quota=display_microcredits(balance.effective_quota, balance.display_effective_quota),
+            debt_amount=str(debt),
+            display_debt_amount=display_microcredits(debt, balance.display_debt_amount),
+            in_flight_reserved=str(balance.in_flight_reserved),
+            available_for_reserve=str(balance.available_for_reserve),
+            is_unlimited=balance.is_unlimited,
+        )
+
+    @classmethod
+    def list_metered_ledger(
+        cls,
+        *,
+        tenant_id: str,
+        bucket: billing.HostedCreditsBucket | None,
+        entry_type: billing.HostedCreditsLedgerEntryType | None,
+        limit: int,
+        cursor: str | None,
+    ) -> billing.ListHostedCreditsLedgerReply:
+        """Read a page for an admitted workspace, or return an empty page when the ledger is unavailable by rollout."""
+        from services.billing_service import BillingService
+        from services.feature_service import FeatureService
+
+        if FeatureService.can_read_metered_hosted_credits(tenant_id):
+            try:
+                return BillingService.list_hosted_credits_ledger(
+                    tenant_id=tenant_id, bucket=bucket, entry_type=entry_type, limit=limit, cursor=cursor
+                )
+            except billing.BillingHostedCreditsUpstreamInvalidResponseError as error:
+                if error.status_code != 404:
+                    raise
+        return billing.ListHostedCreditsLedgerReply(entries=[], next_cursor="", has_more=False)
+
+    @classmethod
+    def prepare_hosted_model_invocation(
+        cls,
+        *,
+        tenant_id: str,
+        invocation_id: str,
+        bucket: str,
+        provider: str,
+        model_name: str,
+        est_input_tokens: int,
+        output_token_cap: int,
+        meta: Mapping[str, str],
+    ) -> None:
+        """Admit a metered invocation or propagate Billing's definitive denial/upstream failure."""
+        from services.billing_service import BillingService
+
+        BillingService.prepare_hosted_model_invocation(
+            tenant_id=tenant_id,
+            invocation_id=invocation_id,
+            bucket=bucket,
+            provider=provider,
+            model_name=model_name,
+            est_input_tokens=est_input_tokens,
+            output_token_cap=output_token_cap,
+            meta=meta,
+        )
+
+    @classmethod
+    def finish_hosted_model_invocation(
+        cls,
+        *,
+        tenant_id: str,
+        invocation_id: str,
+        usage_missing: bool,
+        actual_input_tokens: int | None,
+        actual_output_tokens: int | None,
+        meta: Mapping[str, str],
+    ) -> None:
+        """Settle the admitted invocation once; retries preserve invocation identity and counts."""
+        from services.billing_service import BillingService
+
+        BillingService.finish_hosted_model_invocation(
+            tenant_id=tenant_id,
+            invocation_id=invocation_id,
+            usage_missing=usage_missing,
+            actual_input_tokens=actual_input_tokens,
+            actual_output_tokens=actual_output_tokens,
+            meta=meta,
+        )
+
     @staticmethod
     def _normalize_pool_type(pool_type: str | ProviderQuotaType) -> str:
         return pool_type.value if isinstance(pool_type, ProviderQuotaType) else str(pool_type)

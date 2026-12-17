@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Generator
+from contextlib import closing
 
 from flask import Response, stream_with_context
 from flask_restx import Resource
@@ -62,15 +63,16 @@ class AgentLLMInvokeApi(Resource):
 
         def generate() -> Generator[str]:
             try:
-                for chunk in service.invoke(prepared):
-                    # Agent owns its history. Do not reserialize opaque request
-                    # messages through the runtime's typed PromptMessage field.
-                    envelope = {
-                        "code": 0,
-                        "message": "",
-                        "data": chunk.model_dump(mode="json", exclude={"prompt_messages"}),
-                    }
-                    yield f"data: {json.dumps(envelope, ensure_ascii=False, separators=(',', ':'))}\n\n"
+                with closing(service.invoke(prepared)) as chunks:
+                    for chunk in chunks:
+                        # Agent owns its history. Do not reserialize opaque request
+                        # messages through the runtime's typed PromptMessage field.
+                        envelope = {
+                            "code": 0,
+                            "message": "",
+                            "data": chunk.model_dump(mode="json", exclude={"prompt_messages"}),
+                        }
+                        yield f"data: {json.dumps(envelope, ensure_ascii=False, separators=(',', ':'))}\n\n"
             except GeneratorExit:
                 raise
             except QuotaExceededError as exc:

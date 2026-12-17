@@ -4,7 +4,10 @@ The reservation entry point covers every model invocation type. Legacy quota
 helpers remain LLM-specific because token-based settlement requires LLM usage.
 """
 
+import logging
 import warnings
+from collections.abc import Generator, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import StrEnum, auto
 from typing import Any
@@ -14,6 +17,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
+from core.app.llm.model_key import canonical_model_key
+from core.app.llm.output_cap import (
+    MeteredOutputCap,
+    positive_schema_limit,
+    resolve_metered_output_cap,
+    resolve_schema_output_limit,
+)
+from core.app.llm.token_estimator import DEFAULT_METERED_CONTEXT_SIZE, estimate_input_tokens
+from core.app.llm.usage_capture import RawLLMUsageTracker, capture_raw_llm_usage, stream_with_usage_capture
 from core.credit_usage import (
     CreditUsageAppType,
     CreditUsageAppTypeInput,
@@ -24,22 +36,28 @@ from core.credit_usage import (
 )
 from core.entities.model_entities import ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration, configuration_for_model
-from core.entities.provider_entities import ProviderQuotaType, QuotaUnit
-from core.errors.error import QuotaExceededError
+from core.entities.provider_entities import ProviderQuotaType, QuotaUnit, current_quota_configuration
+from core.errors.error import InsufficientHostedCreditsError, QuotaExceededError
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from extensions.ext_database import db
-from graphon.model_runtime.entities.llm_entities import LLMUsage
-from graphon.model_runtime.entities.model_entities import ModelType
+from graphon.model_runtime.callbacks.base_callback import Callback
+from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMUsage
+from graphon.model_runtime.entities.message_entities import PromptMessage, PromptMessageTool
+from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
+from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from libs.datetime_utils import naive_utc_now
 from models.provider import Provider, ProviderType
 from models.provider_ids import ModelProviderID
+from services.billing_client.billing import BillingHostedCreditsUpstreamInvalidResponseError
 from services.credit_pool_service import (
     CREDIT_USAGE_APP_TYPE_META_KEY,
     CREDIT_USAGE_CREATED_BY_META_KEY,
     CreditPoolReservation,
     CreditPoolService,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class ModelQuotaReservationState(StrEnum):
@@ -117,6 +135,291 @@ LLMQuotaReservationState = ModelQuotaReservationState
 LLMQuotaReservation = ModelQuotaReservation
 
 
+@dataclass(frozen=True)
+class PreparedHostedInvocation:
+    """One admitted physical invocation with immutable billing identity."""
+
+    tenant_id: str
+    invocation_id: str
+    cap: MeteredOutputCap
+    meta: dict[str, str]
+
+
+@dataclass(frozen=True)
+class HostedMeteredInvocationManager:
+    """Own the metered lifecycle of an eligible, bound System LLM route.
+
+    Prepare precedes inference; Finish observes only raw usage and executes once
+    after the source closes. Only an explicitly unpriced call may switch to
+    fixed Credits before admission. The invocation still owns accounting.
+    """
+
+    instance: ModelInstance
+    provider: str
+    model_name: str
+    bucket: str
+
+    @classmethod
+    def for_instance(cls, instance: ModelInstance) -> "HostedMeteredInvocationManager | None":
+        """Select only finite trial/paid System credit LLMs included in the rollout."""
+        if not dify_config.HOSTED_CREDITS_METERED_TENANT_IDS.strip():
+            return None
+        route = cls.metered_route(
+            instance.provider_model_bundle.configuration,
+            model_type=instance.model_type_instance.model_type,
+            model_name=instance.model_name,
+        )
+        if route is None:
+            return None
+        return cls(instance, *route)
+
+    @staticmethod
+    def metered_route(
+        configuration: ProviderConfiguration, *, model_type: ModelType, model_name: str
+    ) -> tuple[str, str, str] | None:
+        """Return the canonical provider, model and bucket for an eligible bound route.
+
+        Balance and custom fallback do not change ownership once a System route is bound.
+        The same predicate is used when selecting an executor and when saving a message.
+        """
+        if (
+            model_type != ModelType.LLM
+            or configuration.using_provider_type != ProviderType.SYSTEM
+            or not dify_config.is_hosted_credits_metered_tenant_enabled(configuration.tenant_id)
+        ):
+            return None
+        quota = current_quota_configuration(configuration.system_configuration)
+        if not configuration.system_configuration.enabled or quota is None or not quota.uses_metered_hosted_credits:
+            return None
+        provider, canonical_name = canonical_model_key(configuration, model_type=model_type, model_name=model_name)
+        if not dify_config.is_hosted_credits_metered_enabled(configuration.tenant_id, provider, canonical_name):
+            return None
+        return provider, canonical_name, quota.quota_type.value
+
+    def _log_legacy_fallback(self, reason: str) -> None:
+        """Record an opted-in pre-admission fallback without logging credentials or prompt data."""
+        attributes = {
+            "tenant_id": self.instance.provider_model_bundle.configuration.tenant_id,
+            "provider": self.provider,
+            "model": self.model_name,
+            "fallback_reason": reason,
+        }
+        logger.warning(
+            "Hosted LLM falling back to fixed Credits tenant_id=%(tenant_id)s provider=%(provider)s "
+            "model=%(model)s fallback_reason=%(fallback_reason)s",
+            attributes,
+            extra={"attributes": attributes},
+        )
+
+    def prepare(
+        self,
+        *,
+        prompt_messages: Sequence[PromptMessage],
+        model_parameters: Mapping[str, Any] | None,
+        tools: Sequence[PromptMessageTool] | None,
+        request_id: str | None,
+        request_metadata: Mapping[str, object] | None,
+    ) -> PreparedHostedInvocation | None:
+        """Resolve schema and reserve the exact enforced cap before dispatch.
+
+        None requests fixed Credits only for an opted-in missing output rule
+        or definitive missing price. Denials and all other errors propagate.
+        A successful reservation always requires Finish.
+        """
+        configuration = self.instance.provider_model_bundle.configuration
+        configuration.require_enabled_system_model(ModelType.LLM, self.instance.model_name)
+        schema = self.instance.get_model_schema()
+        output_parameter, _ = resolve_schema_output_limit(schema)
+        if output_parameter is None:
+            if dify_config.HOSTED_CREDITS_UNPRICED_FALLBACK_TO_LEGACY:
+                self._log_legacy_fallback("missing_output_token_rule")
+                return None
+            raise ValueError("Hosted metered LLM must declare an output token parameter.")
+        context_size = (
+            positive_schema_limit(schema.model_properties.get(ModelPropertyKey.CONTEXT_SIZE))
+            or DEFAULT_METERED_CONTEXT_SIZE
+        )
+        cap = resolve_metered_output_cap(schema, model_parameters or {})
+        metadata = request_metadata or {}
+        meta = {
+            "source": "llm.invoke",
+            "provider": self.provider,
+            "model": self.model_name,
+            CREDIT_USAGE_APP_TYPE_META_KEY: normalize_credit_usage_app_type(metadata.get("app_type")).value,
+            CREDIT_USAGE_CREATED_BY_META_KEY: normalize_credit_usage_created_by(metadata.get("created_by")).value,
+        }
+        prepared = PreparedHostedInvocation(
+            tenant_id=configuration.tenant_id,
+            invocation_id=request_id or str(uuid4()),
+            cap=cap,
+            meta=meta,
+        )
+        estimated_tokens = estimate_input_tokens(
+            model_name=self.model_name, prompt_messages=prompt_messages, tools=tools, context_size=context_size
+        )
+        try:
+            CreditPoolService.prepare_hosted_model_invocation(
+                tenant_id=prepared.tenant_id,
+                invocation_id=prepared.invocation_id,
+                bucket=self.bucket,
+                provider=self.provider,
+                model_name=self.model_name,
+                est_input_tokens=estimated_tokens,
+                output_token_cap=cap.effective_output_cap,
+                meta=prepared.meta,
+            )
+        except BillingHostedCreditsUpstreamInvalidResponseError as error:
+            if (
+                not dify_config.HOSTED_CREDITS_UNPRICED_FALLBACK_TO_LEGACY
+                or error.status_code != 404
+                or error.reason != "HOSTED_CREDITS_PRICE_NOT_FOUND"
+            ):
+                raise
+            self._log_legacy_fallback(error.reason)
+            return None
+        return prepared
+
+    def _invoke(
+        self,
+        prepared: PreparedHostedInvocation,
+        *,
+        prompt_messages: Sequence[PromptMessage],
+        tools: Sequence[PromptMessageTool] | None,
+        stop: Sequence[str] | None,
+        callbacks: list[Callback] | None,
+        request_metadata: Mapping[str, object] | None,
+        stream: bool,
+    ) -> LLMResult | Generator[LLMResultChunk]:
+        """Dispatch the bound System model with invocation-local credentials and cap."""
+        model = self.instance.model_type_instance
+        if not isinstance(model, LargeLanguageModel):
+            raise TypeError("Hosted metered invocation requires an LLM.")
+        return model.invoke(
+            model=self.instance.model_name,
+            credentials=self.dispatch_credentials(),
+            prompt_messages=list(prompt_messages),
+            model_parameters=prepared.cap.enforced_model_parameters,
+            tools=list(tools) if tools else None,
+            stop=list(stop) if stop else None,
+            stream=stream,
+            callbacks=callbacks,
+            request_metadata=request_metadata,
+        )
+
+    def dispatch_credentials(self) -> dict[str, Any]:
+        """Copy the bound hosted credentials with strict raw usage enabled for this dispatch."""
+        credentials = deepcopy(self.instance.credentials)
+        credentials["__dify_strict_actual_usage__"] = True
+        return credentials
+
+    @staticmethod
+    def finish(prepared: PreparedHostedInvocation, usage: LLMUsage | None, *, suppress_error: bool) -> None:
+        """Finish an admitted invocation with raw counts, or release it if raw usage is absent.
+
+        The execution owner calls this once and suppresses errors while unwinding a failed invocation.
+        """
+        try:
+            CreditPoolService.finish_hosted_model_invocation(
+                tenant_id=prepared.tenant_id,
+                invocation_id=prepared.invocation_id,
+                usage_missing=usage is None,
+                actual_input_tokens=usage.prompt_tokens if usage is not None else None,
+                actual_output_tokens=usage.completion_tokens if usage is not None else None,
+                meta=prepared.meta,
+            )
+        except Exception:
+            if not suppress_error:
+                raise
+            logger.warning(
+                "Hosted Credits finish failed while preserving invocation failure: tenant_id=%s invocation_id=%s",
+                prepared.tenant_id,
+                prepared.invocation_id,
+                extra={
+                    "tenant_id": prepared.tenant_id,
+                    "invocation_id": prepared.invocation_id,
+                    "usage_missing": usage is None,
+                    "actual_input_tokens": usage.prompt_tokens if usage is not None else None,
+                    "actual_output_tokens": usage.completion_tokens if usage is not None else None,
+                },
+                exc_info=True,
+            )
+
+    def invoke_non_stream(
+        self,
+        prepared: PreparedHostedInvocation,
+        *,
+        prompt_messages: Sequence[PromptMessage],
+        tools: Sequence[PromptMessageTool] | None,
+        stop: Sequence[str] | None,
+        callbacks: list[Callback] | None,
+        request_metadata: Mapping[str, object] | None,
+    ) -> LLMResult:
+        """Settle raw usage before returning; settlement failure after success propagates."""
+        tracker = RawLLMUsageTracker()
+        successful = False
+        try:
+            with capture_raw_llm_usage(tracker):
+                result = self._invoke(
+                    prepared,
+                    prompt_messages=prompt_messages,
+                    tools=tools,
+                    stop=stop,
+                    callbacks=callbacks,
+                    request_metadata=request_metadata,
+                    stream=False,
+                )
+            if isinstance(result, Generator):
+                result.close()
+                raise TypeError("Non-streaming LLM invocation returned a generator.")
+            successful = True
+            return result
+        finally:
+            try:
+                tracker.close_raw_streams()
+            except Exception:
+                successful = False
+                raise
+            finally:
+                self.finish(prepared, tracker.latest_usage, suppress_error=not successful)
+
+    def invoke_stream(
+        self,
+        prepared: PreparedHostedInvocation,
+        *,
+        prompt_messages: Sequence[PromptMessage],
+        tools: Sequence[PromptMessageTool] | None,
+        stop: Sequence[str] | None,
+        callbacks: list[Callback] | None,
+        request_metadata: Mapping[str, object] | None,
+    ) -> Generator[LLMResultChunk]:
+        """Yield each chunk immediately and settle once after raw stream closure.
+
+        Call only inside the consuming generator immediately after Prepare.
+        Finish failures after normal exhaustion propagate on the terminal next;
+        after inference error or explicit close they are logged but do not mask it.
+        """
+        tracker = RawLLMUsageTracker()
+
+        def invoke() -> Generator[LLMResultChunk]:
+            result = self._invoke(
+                prepared,
+                prompt_messages=prompt_messages,
+                tools=tools,
+                stop=stop,
+                callbacks=callbacks,
+                request_metadata=request_metadata,
+                stream=True,
+            )
+            if not isinstance(result, Generator):
+                raise TypeError("Streaming LLM invocation did not return a generator.")
+            yield from result
+
+        def finish(observed: RawLLMUsageTracker, successful: bool) -> None:
+            self.finish(prepared, observed.latest_usage, suppress_error=not successful)
+
+        yield from stream_with_usage_capture(invoke, tracker, finish)
+
+
 def _get_provider_configuration(*, tenant_id: str, provider: str):
     """Resolve the tenant-bound provider configuration for quota decisions."""
     provider_manager = create_plugin_provider_manager(tenant_id=tenant_id)
@@ -164,7 +467,9 @@ def reserve_model_quota_for_configuration(
     Custom routes incur no hosted charge. A System route must offer its selected quota
     or raise QuotaExceededError without reserving credits. Only an active, typed model
     offered by that bucket qualifies for zero-credit admission without settlement.
-    Billing evaluates the live balance for positive metered credit charges.
+    A known exhausted finite hosted credit pool and a live Billing denial both
+    raise InsufficientHostedCreditsError before inference. Other quota errors
+    cannot authorize a switch to workspace credentials.
     """
     tenant_id = provider_configuration.tenant_id
     provider = provider_configuration.provider.provider
@@ -192,7 +497,10 @@ def reserve_model_quota_for_configuration(
 
     provider_model = provider_configuration.get_provider_model(model_type=model_type, model=model)
     if provider_model and provider_model.status == ModelStatus.QUOTA_EXCEEDED:
-        raise QuotaExceededError(f"Model provider {provider} quota exceeded.")
+        message = f"Model provider {provider} quota exceeded."
+        if quota_configuration.uses_metered_hosted_credits:
+            raise InsufficientHostedCreditsError(message)
+        raise QuotaExceededError(message)
     if quota_configuration.quota_limit == -1:
         return reservation
 

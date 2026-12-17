@@ -4,7 +4,7 @@
     "title": "",
     "version": "0.0.1"
   },
-  "x-dify-saas-commit": "403d9ad8a37d9b627f9a885ae70757803bca89a7",
+  "x-dify-saas-commit": "d46cc2b314fdbd1bc69c8077f7e4675e1d72fa2f",
   "paths": {
     "/v1/subscription/info": {
       "get": {
@@ -653,6 +653,176 @@
           }
         }
       }
+    },
+    "/v1/hosted-credits/prepare": {
+      "post": {
+        "tags": [
+          "BillingHostedCredits"
+        ],
+        "operationId": "BillingHostedCredits_PrepareHostedModelInvocation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareHostedModelInvocationReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepareHostedModelInvocationReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/hosted-credits/finish": {
+      "post": {
+        "tags": [
+          "BillingHostedCredits"
+        ],
+        "operationId": "BillingHostedCredits_FinishHostedModelInvocation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishHostedModelInvocationReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinishHostedModelInvocationReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/hosted-credits/balance": {
+      "get": {
+        "tags": [
+          "BillingHostedCredits"
+        ],
+        "operationId": "BillingHostedCredits_GetHostedCreditsBalance",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bucket",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetHostedCreditsBalanceReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/hosted-credits/ledger": {
+      "get": {
+        "tags": [
+          "BillingHostedCredits"
+        ],
+        "description": "List a tenant's ledger in descending creation time and ID order. Requires Billing-Api-Secret-Key.",
+        "operationId": "BillingHostedCredits_ListHostedCreditsLedger",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "Required nonzero UUID.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bucket",
+            "in": "query",
+            "description": "Optional. Either paid or trial. Omit to include both.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entry_type",
+            "in": "query",
+            "description": "Optional. One of grant, debt_offset, invocation_commit, cycle_rollover_debt, test_grant, admin_adjust.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size between 1 and 100 inclusive. Defaults to 20.",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque next_cursor from the previous page. Keep the same tenant and filters.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListHostedCreditsLedgerReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query (HOSTED_CREDITS_INVALID_REQUEST), invalid secret (INVALID_SECRET_KEY), or malformed query encoding (CODEC).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -754,6 +924,32 @@
         ],
         "type": "string",
         "description": "Reasons returned by the BillingEducation service: values of the proto enums dify.saas.api.billing.CommonErrorReason and dify.saas.api.billing.BillingEducationErrorReason, plus the reasons emitted by Kratos itself: CODEC and VALIDATOR (400), UNKNOWN (500, recovered panic) and an empty string (500, unclassified error).",
+        "properties": {}
+      },
+      "BillingHostedCreditsErrorReason": {
+        "enum": [
+          "",
+          "CODEC",
+          "VALIDATOR",
+          "UNKNOWN",
+          "INVALID_SECRET_KEY",
+          "REQUEST_IN_PROGRESS",
+          "MISSING_TENANT_ID",
+          "INVALID_TENANT_ID",
+          "MISSING_ACCOUNT_ID",
+          "INVALID_ACCOUNT_ID",
+          "MISSING_PREFILLED_EMAIL",
+          "HOSTED_CREDITS_INVALID_REQUEST",
+          "HOSTED_CREDITS_IDEMPOTENCY_CONFLICT",
+          "HOSTED_CREDITS_CYCLE_NOT_FOUND",
+          "HOSTED_CREDITS_INVOCATION_NOT_FOUND",
+          "HOSTED_CREDITS_PRICE_NOT_FOUND",
+          "HOSTED_CREDITS_PRICE_VERSION_NOT_FOUND",
+          "HOSTED_CREDITS_AMOUNT_OVERFLOW",
+          "HOSTED_CREDITS_RESERVATION_UNAVAILABLE"
+        ],
+        "type": "string",
+        "description": "Reasons returned by the BillingHostedCredits service: values of the proto enums dify.saas.api.billing.CommonErrorReason and dify.saas.api.billing.BillingHostedCreditsErrorReason, plus the reasons emitted by Kratos itself: CODEC and VALIDATOR (400), UNKNOWN (500, recovered panic) and an empty string (500, unclassified error).",
         "properties": {}
       },
       "BillingInvoiceErrorReason": {
@@ -999,6 +1195,158 @@
         },
         "description": "Error body returned with every non-2xx response."
       },
+      "FinishHostedModelInvocationReply": {
+        "required": [
+          "invocation_id",
+          "cycle_id",
+          "price_version_id",
+          "unit_version",
+          "status",
+          "usage_status",
+          "reserved_amount",
+          "calculated_amount",
+          "actual_amount",
+          "released_amount",
+          "settled_balance_after",
+          "display_actual_credits",
+          "display_released_credits",
+          "display_signed_credits",
+          "pricing_breakdown"
+        ],
+        "type": "object",
+        "properties": {
+          "invocation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reservation_id": {
+            "nullable": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          "cycle_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "price_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit_version": {
+            "enum": [
+              "v2_micro_1e6"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "committed",
+              "released",
+              "expired",
+              "denied"
+            ],
+            "type": "string"
+          },
+          "usage_status": {
+            "enum": [
+              "pending",
+              "reported",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "reserved_amount": {
+            "type": "string",
+            "format": "int64"
+          },
+          "actual_input_tokens": {
+            "nullable": true,
+            "type": "string",
+            "format": "int64"
+          },
+          "actual_output_tokens": {
+            "nullable": true,
+            "type": "string",
+            "format": "int64"
+          },
+          "actual_tier_index": {
+            "nullable": true,
+            "type": "integer",
+            "format": "int32"
+          },
+          "calculated_amount": {
+            "type": "string",
+            "format": "int64"
+          },
+          "actual_amount": {
+            "type": "string",
+            "format": "int64"
+          },
+          "released_amount": {
+            "type": "string",
+            "format": "int64"
+          },
+          "settled_balance_after": {
+            "type": "string",
+            "format": "int64"
+          },
+          "display_actual_credits": {
+            "type": "string"
+          },
+          "display_released_credits": {
+            "type": "string"
+          },
+          "display_signed_credits": {
+            "type": "string"
+          },
+          "pricing_breakdown": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Expired reservations retain the calculated fee for audit, but actual_amount is zero."
+      },
+      "FinishHostedModelInvocationReq": {
+        "required": [
+          "tenant_id",
+          "invocation_id",
+          "usage_missing",
+          "meta"
+        ],
+        "type": "object",
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invocation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "usage_missing": {
+            "type": "boolean"
+          },
+          "actual_input_tokens": {
+            "nullable": true,
+            "type": "string",
+            "format": "int64"
+          },
+          "actual_output_tokens": {
+            "nullable": true,
+            "type": "string",
+            "format": "int64"
+          },
+          "meta": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Actual counts must both be present (including explicit zero) unless usage_missing is true."
+      },
       "GetEducationIdentityStatusReply": {
         "required": [
           "result",
@@ -1031,6 +1379,161 @@
             "description": "True when the account has an active education identity and has not redeemed its discount in any workspace during the current verification period."
           }
         }
+      },
+      "GetHostedCreditsBalanceReply": {
+        "required": [
+          "cycle_id",
+          "tenant_id",
+          "bucket",
+          "unit_version",
+          "grant_amount",
+          "carried_debt_in",
+          "debt_offset_amount",
+          "effective_quota",
+          "carried_debt_out",
+          "settled_usage",
+          "is_unlimited",
+          "status",
+          "period_start",
+          "reset_key",
+          "source_type",
+          "created_at",
+          "updated_at",
+          "signed_balance",
+          "display_signed_credits",
+          "in_flight_reserved",
+          "available_for_reserve",
+          "display_reserved_credits",
+          "display_available_credits"
+        ],
+        "type": "object",
+        "properties": {
+          "cycle_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bucket": {
+            "enum": [
+              "paid",
+              "trial"
+            ],
+            "type": "string"
+          },
+          "unit_version": {
+            "enum": [
+              "v2_micro_1e6"
+            ],
+            "type": "string"
+          },
+          "grant_amount": {
+            "type": "string",
+            "format": "int64"
+          },
+          "carried_debt_in": {
+            "type": "string",
+            "format": "int64"
+          },
+          "debt_offset_amount": {
+            "type": "string",
+            "format": "int64"
+          },
+          "effective_quota": {
+            "type": "string",
+            "format": "int64"
+          },
+          "carried_debt_out": {
+            "type": "string",
+            "format": "int64"
+          },
+          "settled_usage": {
+            "type": "string",
+            "format": "int64"
+          },
+          "is_unlimited": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "closed"
+            ],
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_end": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time"
+          },
+          "reset_key": {
+            "type": "string"
+          },
+          "source_type": {
+            "enum": [
+              "test_grant",
+              "stripe_invoice",
+              "annual_reload",
+              "sandbox_upgrade",
+              "education_grant"
+            ],
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "signed_balance": {
+            "type": "string",
+            "format": "int64"
+          },
+          "display_signed_credits": {
+            "type": "string"
+          },
+          "in_flight_reserved": {
+            "type": "string",
+            "format": "int64"
+          },
+          "available_for_reserve": {
+            "type": "string",
+            "format": "int64"
+          },
+          "display_reserved_credits": {
+            "type": "string"
+          },
+          "display_available_credits": {
+            "type": "string"
+          },
+          "display_signed_balance": {
+            "nullable": true,
+            "type": "string",
+            "description": "Optional additions for older billing server deployments. Debt is the magnitude of a negative signed balance."
+          },
+          "display_effective_quota": {
+            "nullable": true,
+            "type": "string"
+          },
+          "debt_amount": {
+            "nullable": true,
+            "type": "string",
+            "format": "int64"
+          },
+          "display_debt_amount": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "description": "available_for_reserve is max(0, signed_balance - in_flight_reserved) for\n finite balances; for unlimited wallets it is the safe integer cap minus reservations."
       },
       "GetInvoicesReply": {
         "type": "object",
@@ -1163,6 +1666,193 @@
           "url"
         ]
       },
+      "HostedCreditsLedgerEntry": {
+        "required": [
+          "id",
+          "tenant_id",
+          "bucket",
+          "cycle_id",
+          "entry_type",
+          "source_type",
+          "source_id",
+          "unit_version",
+          "created_at",
+          "amount_delta",
+          "balance_after",
+          "display_amount_delta",
+          "display_balance_after"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bucket": {
+            "enum": [
+              "paid",
+              "trial"
+            ],
+            "type": "string"
+          },
+          "cycle_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entry_type": {
+            "enum": [
+              "grant",
+              "debt_offset",
+              "invocation_commit",
+              "cycle_rollover_debt",
+              "test_grant",
+              "admin_adjust"
+            ],
+            "type": "string"
+          },
+          "source_type": {
+            "enum": [
+              "test_grant",
+              "stripe_invoice",
+              "annual_reload",
+              "sandbox_upgrade",
+              "education_grant",
+              "hosted_invocation",
+              "hosted_cycle_rollover",
+              "hosted_cycle_debt_offset",
+              "hosted_cross_bucket_debt_out",
+              "hosted_cross_bucket_debt_in",
+              "hosted_upgrade_carry_in",
+              "hosted_invocation_rollover",
+              "hosted_late_trial_debt_out",
+              "hosted_late_trial_debt_in"
+            ],
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "unit_version": {
+            "enum": [
+              "v2_micro_1e6"
+            ],
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "amount_delta": {
+            "type": "string",
+            "format": "int64"
+          },
+          "balance_after": {
+            "type": "string",
+            "format": "int64"
+          },
+          "display_amount_delta": {
+            "type": "string"
+          },
+          "display_balance_after": {
+            "type": "string"
+          },
+          "invocation": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HostedCreditsLedgerInvocation"
+              }
+            ],
+            "description": "Available on entries that reference a hosted invocation."
+          },
+          "debt_offset_amount": {
+            "nullable": true,
+            "type": "string",
+            "description": "A debt_offset row records grant funds already reflected in the signed balance.\n M1 grant rows expose this value through their original metadata.",
+            "format": "int64"
+          },
+          "display_debt_offset_amount": {
+            "nullable": true,
+            "type": "string"
+          }
+        }
+      },
+      "HostedCreditsLedgerInvocation": {
+        "required": [
+          "invocation_id",
+          "provider",
+          "model_name",
+          "price_version_id",
+          "reserved_amount",
+          "calculated_amount",
+          "actual_amount",
+          "released_amount",
+          "display_actual_amount"
+        ],
+        "type": "object",
+        "properties": {
+          "invocation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model_name": {
+            "type": "string"
+          },
+          "price_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actual_input_tokens": {
+            "nullable": true,
+            "type": "string",
+            "format": "int64"
+          },
+          "actual_output_tokens": {
+            "nullable": true,
+            "type": "string",
+            "format": "int64"
+          },
+          "reserved_amount": {
+            "type": "string",
+            "format": "int64"
+          },
+          "calculated_amount": {
+            "type": "string",
+            "format": "int64"
+          },
+          "actual_amount": {
+            "type": "string",
+            "format": "int64"
+          },
+          "released_amount": {
+            "type": "string",
+            "format": "int64"
+          },
+          "display_actual_amount": {
+            "type": "string"
+          },
+          "actual_tier_index": {
+            "nullable": true,
+            "type": "integer",
+            "format": "int32"
+          },
+          "applied_input_rate": {
+            "nullable": true,
+            "type": "string"
+          },
+          "applied_output_rate": {
+            "nullable": true,
+            "type": "string"
+          }
+        }
+      },
       "KnowledgeRateLimit": {
         "type": "object",
         "properties": {
@@ -1181,6 +1871,28 @@
           "limit"
         ]
       },
+      "ListHostedCreditsLedgerReply": {
+        "required": [
+          "entries",
+          "next_cursor",
+          "has_more"
+        ],
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HostedCreditsLedgerEntry"
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        }
+      },
       "ListSubscriptionCleanupWhitelistReply": {
         "type": "object",
         "properties": {
@@ -1195,6 +1907,126 @@
         "required": [
           "data"
         ]
+      },
+      "PrepareHostedModelInvocationReply": {
+        "required": [
+          "admitted",
+          "denial_reason",
+          "invocation_id",
+          "cycle_id",
+          "price_version_id",
+          "unit_version",
+          "reserved_amount",
+          "signed_balance",
+          "available_for_reserve",
+          "display_reserved_credits",
+          "display_available_credits"
+        ],
+        "type": "object",
+        "properties": {
+          "admitted": {
+            "type": "boolean"
+          },
+          "denial_reason": {
+            "enum": [
+              "",
+              "insufficient_credits"
+            ],
+            "type": "string"
+          },
+          "invocation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reservation_id": {
+            "nullable": true,
+            "type": "string",
+            "format": "uuid"
+          },
+          "cycle_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "price_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit_version": {
+            "enum": [
+              "v2_micro_1e6"
+            ],
+            "type": "string"
+          },
+          "reserved_amount": {
+            "type": "string",
+            "format": "int64"
+          },
+          "signed_balance": {
+            "type": "string",
+            "format": "int64"
+          },
+          "available_for_reserve": {
+            "type": "string",
+            "format": "int64"
+          },
+          "display_reserved_credits": {
+            "type": "string"
+          },
+          "display_available_credits": {
+            "type": "string"
+          }
+        },
+        "description": "Admission snapshot is replayed exactly on duplicate invocation identifiers."
+      },
+      "PrepareHostedModelInvocationReq": {
+        "required": [
+          "tenant_id",
+          "invocation_id",
+          "bucket",
+          "provider",
+          "model_name",
+          "est_input_tokens",
+          "output_token_cap",
+          "meta"
+        ],
+        "type": "object",
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invocation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bucket": {
+            "enum": [
+              "paid",
+              "trial"
+            ],
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model_name": {
+            "type": "string"
+          },
+          "est_input_tokens": {
+            "type": "string",
+            "format": "int64"
+          },
+          "output_token_cap": {
+            "type": "string",
+            "format": "int64"
+          },
+          "meta": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
       },
       "QuotaCommitReply": {
         "type": "object",

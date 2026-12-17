@@ -10,6 +10,7 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
+import { HostedCreditsDebtNotice } from '@/app/components/billing/hosted-credits/debt-notice'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
@@ -70,7 +71,7 @@ type MarketplacePluginToInstall = {
 }
 
 const QuotaPanel = ({ providers }: QuotaPanelProps) => {
-  const { t } = useTranslation(['common', 'modelProvider'])
+  const { t } = useTranslation(['billing', 'common', 'modelProvider'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
@@ -83,6 +84,7 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
     isLoading,
     exhaustedAt,
     nextCreditResetDate,
+    meteredBalance,
   } = useTrialCredits()
   const isCloud = deploymentEdition === 'CLOUD'
   const { data: trialModels = [], isPending: isTrialModelsPending } = useQuery(
@@ -187,7 +189,8 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
   return (
     <div
       className={cn(
-        'relative h-16 min-w-18 shrink-0 overflow-hidden rounded-xl border-[0.5px] ps-4 pe-2.5 pt-3 pb-2.5 shadow-xs',
+        'relative min-w-18 shrink-0 overflow-hidden rounded-xl border-[0.5px] ps-4 pe-2.5 pt-3 pb-2.5 shadow-xs',
+        meteredBalance ? 'min-h-16' : 'h-16',
         isExhausted
           ? 'border-state-destructive-border hover:bg-state-destructive-hover'
           : 'border-components-panel-border bg-third-party-model-bg-default',
@@ -196,8 +199,10 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
       <div className={cn('pointer-events-none absolute inset-0', styles.gridBg)} />
       <div className="relative">
         <div className="mb-0.5 flex h-4 items-center system-xs-medium-uppercase text-text-tertiary">
-          {t(($) => $['modelProvider.quotaLabel'], { ns: 'modelProvider' })}
-          <QuotaInfotip tipText={tipText} />
+          {meteredBalance
+            ? t(($) => $['hostedCredits.title'], { ns: 'billing' })
+            : t(($) => $['modelProvider.quotaLabel'], { ns: 'modelProvider' })}
+          {!meteredBalance && <QuotaInfotip tipText={tipText} />}
         </div>
         <div className="flex h-6 items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-1.5">
@@ -206,6 +211,18 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
                 <span className="system-xl-semibold text-text-secondary">
                   {t(($) => $['license.unlimited'], { ns: 'common' })}
                 </span>
+              ) : meteredBalance ? (
+                <>
+                  <bdi dir="ltr" className={cn('system-xl-semibold', creditUsageTextClassName)}>
+                    {meteredBalance.display_signed_balance}
+                  </bdi>
+                  <span className="system-xs-regular text-text-tertiary">
+                    {t(($) => $['hostedCredits.effectiveQuota'], {
+                      ns: 'billing',
+                      amount: meteredBalance.display_effective_quota,
+                    })}
+                  </span>
+                </>
               ) : (
                 <>
                   <span className={cn('system-xl-semibold', creditUsageTextClassName)}>
@@ -303,6 +320,11 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
             })}
           </div>
         </div>
+        {meteredBalance && (
+          <div className="mt-2 empty:hidden">
+            <HostedCreditsDebtNotice balance={meteredBalance} />
+          </div>
+        )}
       </div>
       {selectedPlugin && canInstallPlugin && (
         <PluginInstallPermissionProvider

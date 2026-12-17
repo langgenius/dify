@@ -1,6 +1,9 @@
 'use client'
 
-import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type {
+  GetWorkspacesCurrentSummaryResponse,
+  MeteredCreditBalanceResponse,
+} from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -16,6 +19,8 @@ import { useQueryState } from 'nuqs'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
+import { isMeteredBalance } from '@/app/components/billing/hosted-credits/balance'
+import { HostedCreditsDebtNotice } from '@/app/components/billing/hosted-credits/debt-notice'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -91,6 +96,7 @@ function WorkspaceCardTrigger({
   name,
   status,
   credits,
+  meteredBalance,
   showCloudBilling,
   showPlanAction,
   planActionLabel,
@@ -101,6 +107,7 @@ function WorkspaceCardTrigger({
   name: string
   status: ReactNode
   credits: number | null
+  meteredBalance: MeteredCreditBalanceResponse | undefined
   showCloudBilling: boolean
   showPlanAction: boolean
   planActionLabel: string
@@ -108,15 +115,15 @@ function WorkspaceCardTrigger({
   onPrefetchWorkspaces: () => void
   onPlanClick: () => void
 }) {
-  const { t } = useTranslation(['common', 'navigation'])
-  const creditsUnit = t(($) => $['mainNav.workspace.creditsUnit'], { ns: 'navigation' })
+  const { t } = useTranslation(['billing', 'common', 'navigation'])
+  const creditsUnit = meteredBalance
+    ? t(($) => $['hostedCredits.title'], { ns: 'billing' })
+    : t(($) => $['mainNav.workspace.creditsUnit'], { ns: 'navigation' })
   const openMenuLabel = t(($) => $['mainNav.workspace.openMenu'], { ns: 'navigation' })
-  const isUnlimited = credits === -1
+  const isUnlimited = meteredBalance?.is_unlimited ?? credits === -1
   const formattedCredits = isUnlimited
     ? t(($) => $['license.unlimited'], { ns: 'common' })
-    : credits === null
-      ? ''
-      : formatCredits(credits)
+    : (meteredBalance?.display_signed_balance ?? (credits === null ? '' : formatCredits(credits)))
   const showStatus = status !== undefined && status !== null
 
   return (
@@ -147,7 +154,7 @@ function WorkspaceCardTrigger({
       </PopoverTrigger>
       {showCloudBilling && (
         <div className="flex items-center justify-center gap-1.5 border-t border-divider-subtle py-2 ps-2 pe-2.5">
-          {credits !== null && (
+          {(credits !== null || meteredBalance) && (
             <Link
               href={creditsHref}
               className="flex min-w-0 flex-1 items-center gap-0.5 px-1 text-start text-text-tertiary -outline-offset-2 outline-state-accent-solid transition-colors hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-solid"
@@ -169,6 +176,11 @@ function WorkspaceCardTrigger({
               {planActionLabel}
             </button>
           )}
+        </div>
+      )}
+      {showCloudBilling && meteredBalance && (
+        <div className="px-2 pb-2 empty:hidden">
+          <HostedCreditsDebtNotice balance={meteredBalance} compact />
         </div>
       )}
     </div>
@@ -240,7 +252,7 @@ function WorkspaceMenuHeader({
 
 type CurrentWorkspaceCardSource = Pick<
   GetWorkspacesCurrentSummaryResponse,
-  'id' | 'name' | 'plan' | 'credits'
+  'id' | 'name' | 'plan' | 'credits' | 'role' | 'metered_balance'
 >
 
 const selectCurrentWorkspaceCardData = (workspace: CurrentWorkspaceCardSource) => ({
@@ -248,6 +260,10 @@ const selectCurrentWorkspaceCardData = (workspace: CurrentWorkspaceCardSource) =
   name: workspace.name,
   plan: workspace.plan,
   credits: workspace.credits,
+  role: workspace.role,
+  meteredBalance: isMeteredBalance(workspace.metered_balance)
+    ? workspace.metered_balance
+    : undefined,
 })
 
 export function WorkspaceCard() {
@@ -326,10 +342,15 @@ export function WorkspaceCard() {
           name={currentWorkspace.name}
           status={renderWorkspaceStatus()}
           credits={currentWorkspace.credits}
+          meteredBalance={currentWorkspace.meteredBalance}
           showCloudBilling={showCloudBilling}
           showPlanAction={showPlanAction}
           planActionLabel={planActionLabel}
-          creditsHref={buildIntegrationPath('provider')}
+          creditsHref={
+            currentWorkspace.meteredBalance && ['owner', 'admin'].includes(currentWorkspace.role)
+              ? '?settings=billing'
+              : buildIntegrationPath('provider')
+          }
           onPrefetchWorkspaces={prefetchWorkspaces}
           onPlanClick={() => setPricing('open')}
         />

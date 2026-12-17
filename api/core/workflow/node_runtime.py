@@ -17,6 +17,7 @@ from core.app.file_access import (
     grant_upload_file_access,
     is_retriever_segment_access_granted,
 )
+from core.app.llm.quota import HostedMeteredInvocationManager, PreparedHostedInvocation
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
 from core.db.session_factory import session_factory
 from core.helper.trace_id_helper import ParentTraceContext
@@ -351,9 +352,25 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
         model_type_instance = cast(LargeLanguageModel, model_instance.model_type_instance)
         self._polling_runtime = cast(PollingLLMRuntimeProtocol, model_type_instance.model_runtime)
         self._polling_quota_reservation = None
+        self._metered_polling: tuple[HostedMeteredInvocationManager, PreparedHostedInvocation] | None = None
+        self._polling_usage: LLMUsage | None = None
+        self._polling_credentials = model_instance.credentials
+
+    def _finish_metered_polling(self, *, suppress_error: bool) -> None:
+        """Consume the current metered admission once before delivering or abandoning a task."""
+        admission = self._metered_polling
+        usage = self._polling_usage
+        self._metered_polling = None
+        self._polling_usage = None
+        if admission is not None:
+            manager, prepared = admission
+            manager.finish(prepared, usage, suppress_error=suppress_error)
 
     @override
     def finalize_llm_polling(self) -> None:
+        """Clean up an outstanding task on cancellation, failure, or a new start."""
+        self._finish_metered_polling(suppress_error=True)
+        self._polling_credentials = self._model_instance.credentials
         reservation = self._polling_quota_reservation
         self._polling_quota_reservation = None
         if reservation is not None:
@@ -367,6 +384,9 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
         use the same policy, and backend failures propagate without approval.
         """
         reservation = self._polling_quota_reservation
+        if self._metered_polling is not None and polling_result.result is not None:
+            # Polling returns the plugin result directly, before Graphon can synthesize usage.
+            self._polling_usage = polling_result.result.usage.model_copy(deep=True)
         if polling_result.status == LLMPollingStatus.RUNNING:
             return polling_result
 
@@ -374,18 +394,22 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
             if polling_result.status == LLMPollingStatus.SUCCEEDED:
                 if polling_result.result is None:
                     raise ValueError("A successful LLM polling result must include a model result.")
+                self._finish_metered_polling(suppress_error=False)
                 if reservation is not None:
                     reservation.commit(polling_result.result.usage)
                 if self._model_instance.moderation is not None:
                     self._model_instance.moderation.check_result(polling_result.result)
-            elif reservation is not None:
-                reservation.release()
+            else:
+                self._finish_metered_polling(suppress_error=True)
+                if reservation is not None:
+                    reservation.release()
         except Exception:
             if reservation is not None:
                 QuotaManagedModelInstance.release_quota_safely(reservation)
             raise
         finally:
             self._polling_quota_reservation = None
+            self._polling_credentials = self._model_instance.credentials
 
         return polling_result
 
@@ -403,23 +427,44 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
 
         Previous task resources are finalized first. Rejected input submits no
         new task and creates no new reservation; terminal output is checked after
-        accounting and before delivery. Submission and moderation failures propagate.
+        accounting and before delivery. Fixed-credit admission either holds
+        one reservation or uses custom credentials after a credit denial.
+        Submission and moderation failures propagate.
         """
         self.finalize_llm_polling()
 
         if self._model_instance.moderation is not None:
             self._model_instance.moderation.check_inputs(prompt_messages)
 
-        if isinstance(self._model_instance, QuotaManagedModelInstance):
-            self._polling_quota_reservation = self._model_instance._reserve_quota_for_request(self._request_metadata)
-
         try:
+            parameters = dict(model_parameters)
+            if isinstance(self._model_instance, QuotaManagedModelInstance):
+                route = self._model_instance._prepare_metered_invocation(
+                    prompt_messages=prompt_messages,
+                    model_parameters=parameters,
+                    tools=tools,
+                    request_metadata=self._request_metadata,
+                )
+                if route is None:
+                    admission = self._model_instance._prepare_invocation(self._request_metadata)
+                    if isinstance(admission, ModelInstance):
+                        self._polling_credentials = admission.credentials
+                    else:
+                        self._polling_quota_reservation = admission
+                elif isinstance(route, ModelInstance):
+                    self._polling_credentials = route.credentials
+                else:
+                    self._metered_polling = route
+                    metered, prepared = route
+                    parameters = prepared.cap.enforced_model_parameters
+                    self._polling_credentials = metered.dispatch_credentials()
+
             polling_result = self._polling_runtime.start_llm_polling(
                 provider=self.provider,
                 model=self.model_name,
-                credentials=self._model_instance.credentials,
+                credentials=self._polling_credentials,
                 prompt_messages=prompt_messages,
-                model_parameters=dict(model_parameters),
+                model_parameters=parameters,
                 tools=tools,
                 stop=stop,
                 json_schema=dict(json_schema) if json_schema is not None else None,
@@ -445,7 +490,7 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
             polling_result = self._polling_runtime.check_llm_polling(
                 provider=self.provider,
                 model=self.model_name,
-                credentials=self._model_instance.credentials,
+                credentials=self._polling_credentials,
                 plugin_state=dict(plugin_state),
             )
             return self._finalize_polling_result(polling_result)

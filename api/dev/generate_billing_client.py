@@ -67,6 +67,34 @@ ERROR_REASON_SUFFIX = "ErrorReason"
 ERROR_CLASS_SUFFIXES = ("UpstreamError", "UpstreamUnavailableError", "UpstreamInvalidResponseError")
 # Older Billing versions omit these fields; a missing value means the same as a current protojson null.
 LEGACY_OMITTABLE_FIELDS = {("QuotaGetInfoReply", "app_runs")}
+# The new hosted-credit DTOs preserve protobuf's int64 JSON representation and
+# use named enum types without changing existing generated DTO contracts.
+HOSTED_CREDIT_MODELS = frozenset(
+    {
+        "PrepareHostedModelInvocationReq",
+        "PrepareHostedModelInvocationReply",
+        "FinishHostedModelInvocationReq",
+        "FinishHostedModelInvocationReply",
+        "GetHostedCreditsBalanceReply",
+        "HostedCreditsLedgerEntry",
+        "HostedCreditsLedgerInvocation",
+        "ListHostedCreditsLedgerReply",
+    }
+)
+HOSTED_CREDIT_ENUMS = {
+    "PrepareHostedModelInvocationReq.bucket": "HostedCreditsBucket",
+    "GetHostedCreditsBalanceReply.bucket": "HostedCreditsBucket",
+    "PrepareHostedModelInvocationReply.denial_reason": "HostedCreditsDenialReason",
+    "FinishHostedModelInvocationReply.status": "HostedCreditsInvocationStatus",
+    "FinishHostedModelInvocationReply.usage_status": "HostedCreditsUsageStatus",
+    "GetHostedCreditsBalanceReply.status": "HostedCreditsCycleStatus",
+    "GetHostedCreditsBalanceReply.source_type": "HostedCreditsCycleSource",
+    "HostedCreditsLedgerEntry.bucket": "HostedCreditsBucket",
+    "HostedCreditsLedgerEntry.entry_type": "HostedCreditsLedgerEntryType",
+    "HostedCreditsLedgerEntry.source_type": "HostedCreditsLedgerSourceType",
+}
+# Gnostic does not emit the ledger's proto validation annotations on GET parameters.
+_LEDGER_OPTIONAL_QUERY_PARAMS = frozenset({"bucket", "entry_type", "limit", "cursor"})
 
 
 @dataclass(frozen=True)
@@ -98,6 +126,10 @@ ALLOWED_OPERATIONS: dict[Service, tuple[AllowedOperation, ...]] = {
         AllowedOperation("POST", "/v1/quota/release", "BILLING_QUOTA"),
         AllowedOperation("GET", "/v1/quota/balance", "BILLING_QUOTA"),
         AllowedOperation("POST", "/v1/quota/consume-capped", "BILLING_QUOTA"),
+        AllowedOperation("POST", "/v1/hosted-credits/prepare", "BILLING_QUOTA"),
+        AllowedOperation("POST", "/v1/hosted-credits/finish", "BILLING_QUOTA"),
+        AllowedOperation("GET", "/v1/hosted-credits/balance", "BILLING_QUOTA"),
+        AllowedOperation("GET", "/v1/hosted-credits/ledger", "BILLING_QUOTA"),
     ),
     "saas": (
         AllowedOperation("DELETE", "/v1/account", "SAAS"),
@@ -267,13 +299,14 @@ def build_snapshot(service: Service, source: JsonObject, commit: str) -> JsonObj
     }
 
 
-def take_snapshots() -> dict[Service, JsonObject]:
+def take_snapshots(services: tuple[Service, ...] = SERVICES) -> dict[Service, JsonObject]:
+    """Read the selected upstream documents without changing other services' committed snapshots."""
     root = dify_saas_root()
     if not (root / "pkg" / "apis").is_dir():
         raise GenerationError(f"dify-saas checkout not found at {root}; set DIFY_SAAS_REPO")
     commit = dify_saas_commit(root)
     snapshots: dict[Service, JsonObject] = {}
-    for service in SERVICES:
+    for service in services:
         source = yaml.safe_load((root / "pkg" / "apis" / service / "openapi.yaml").read_text())
         snapshots[service] = build_snapshot(service, source, commit)
     return snapshots
@@ -331,7 +364,16 @@ def python_type(schema: JsonObject, context: str) -> str:
     if "enum" in schema:
         if schema_type != "string":
             raise GenerationError(f"{context}: only string enums are supported")
+        if context in HOSTED_CREDIT_ENUMS:
+            return HOSTED_CREDIT_ENUMS[context]
         return f"Literal[{', '.join(json.dumps(value) for value in schema['enum'])}]"
+    if context.partition(".")[0] in HOSTED_CREDIT_MODELS:
+        if schema_type == "string" and schema.get("format") == "int64":
+            return "ProtoJSONInt64"
+        if schema_type == "boolean":
+            return "StrictBool"
+        if schema_type == "integer":
+            return "StrictInt"
     if schema_type == "integer" or (schema_type == "string" and schema.get("format") in {"int64", "uint64"}):
         return "int"
     if schema_type == "string" and schema.get("format") == "date-time":
@@ -444,11 +486,20 @@ def render_operation(service: Service, allowed: AllowedOperation, operation: Jso
     arguments: list[str] = []
     path_params: list[str] = []
     query_params: list[str] = []
+    filter_optional_params = False
     template = allowed.path.removeprefix(PATH_VERSION_PREFIX)
     for parameter in operation.get("parameters", []):
         wire_name = parameter["name"]
         argument = python_name(wire_name)
         annotation = python_type(parameter["schema"], f"{context} {wire_name}")
+        optional = (
+            allowed.path == "/v1/hosted-credits/ledger"
+            and parameter["in"] == "query"
+            and wire_name in _LEDGER_OPTIONAL_QUERY_PARAMS
+        )
+        if optional:
+            annotation += " | None = None"
+            filter_optional_params = True
         arguments.append(f"{argument}: {annotation}")
         if parameter["in"] == "path":
             template = template.replace(f"{{{wire_name}}}", f"{{{argument}}}")
@@ -465,6 +516,9 @@ def render_operation(service: Service, allowed: AllowedOperation, operation: Jso
         raise GenerationError(f"{context}: argument names collide")
 
     signature = f"def {function_name}({'*, ' + ', '.join(arguments) if arguments else ''}) -> {response}:"
+    params = "{" + ", ".join(query_params) + "}"
+    if filter_optional_params:
+        params = "{key: value for key, value in " + params + ".items() if value is not None}"
     docstring = f'    """{allowed.method} {allowed.path} ({operation["operationId"]})."""'
     if len(docstring) > LINE_LENGTH:
         docstring = f'    """{allowed.method} {allowed.path}\n\n    {operation["operationId"]}\n    """'
@@ -478,7 +532,7 @@ def render_operation(service: Service, allowed: AllowedOperation, operation: Jso
         f"        response_model={response},",
         f"        errors={service_errors_name(proto_service(operation['operationId']))},",
         f"        path_params={{{', '.join(path_params)}}},",
-        f"        params={{{', '.join(query_params)}}},",
+        f"        params={params},",
         f"        body={body},",
         "    )",
     ]
@@ -550,7 +604,19 @@ def render_module(service: Service, snapshot: JsonObject) -> str:
     schemas: dict[str, JsonObject] = snapshot["components"]["schemas"]
     protos = proto_services(service, snapshot)
     check_error_schemas(service, protos, schemas)
-    blocks = [block for name in model_order(schemas) if (block := render_schema(name, schemas[name]))]
+    enums: dict[str, list[str]] = {}
+    for context, enum_name in HOSTED_CREDIT_ENUMS.items():
+        model_name, _, field_name = context.partition(".")
+        if model_name in schemas:
+            values = schemas[model_name]["properties"][field_name]["enum"]
+            if enum_name in enums and enums[enum_name] != values:
+                raise GenerationError(f"{enum_name}: inconsistent schema values")
+            enums[enum_name] = values
+    blocks = [
+        [f"class {name}(StrEnum):", *(f"    {value.upper() or 'NONE'} = {json.dumps(value)}" for value in values)]
+        for name, values in sorted(enums.items())
+    ]
+    blocks.extend(block for name in model_order(schemas) if (block := render_schema(name, schemas[name])))
     blocks.extend(render_errors(proto) for proto in protos)
     for allowed in ALLOWED_OPERATIONS[service]:
         operation = snapshot["paths"][allowed.path][allowed.method.lower()]
@@ -562,11 +628,12 @@ def render_module(service: Service, snapshot: JsonObject) -> str:
         f"# dify-saas commit: {snapshot[SNAPSHOT_COMMIT_KEY]}",
         "",
         "from datetime import datetime",
+        "from enum import StrEnum",
         "from typing import Literal, TypeIs, get_args",
         "",
-        "from pydantic import Field",
+        "from pydantic import Field, StrictBool, StrictInt",
         "",
-        "from services.billing_client.transport import BillingModel, ServiceErrors, Upstream, request",
+        "from services.billing_client.transport import BillingModel, ProtoJSONInt64, ServiceErrors, Upstream, request",
         "from services.errors.billing import (",
         "    BillingUpstreamError,",
         "    BillingUpstreamInvalidResponseError,",
@@ -632,14 +699,16 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--from-snapshot", action="store_true", help="generate from the committed snapshots")
     mode.add_argument("--check", action="store_true", help="fail if regenerating the committed snapshots differs")
+    parser.add_argument("--service", choices=SERVICES, help="operate on one service snapshot")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
     try:
+        services = tuple(service for service in SERVICES if args.service is None or service == args.service)
         if args.check or args.from_snapshot:
-            snapshots = {service: load_snapshot(service) for service in SERVICES}
+            snapshots = {service: load_snapshot(service) for service in services}
         else:
-            snapshots = take_snapshots()
+            snapshots = take_snapshots(services)
         files = expected_files(snapshots)
     except GenerationError as error:
         sys.stderr.write(f"error: {error}\n")

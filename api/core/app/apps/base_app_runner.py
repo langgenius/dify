@@ -2,6 +2,7 @@ import base64
 import logging
 import time
 from collections.abc import Generator, Mapping, Sequence
+from contextlib import closing
 from mimetypes import guess_extension
 from typing import TYPE_CHECKING, Any
 
@@ -244,15 +245,16 @@ class AppRunner:
                     queue_manager=queue_manager,
                 )
             case _ if stream and isinstance(invoke_result, Generator):
-                self._handle_invoke_result_stream(
-                    invoke_result=invoke_result,
-                    queue_manager=queue_manager,
-                    agent=agent,
-                    message_id=message_id,
-                    user_id=user_id,
-                    tenant_id=tenant_id,
-                    app_id=app_id,
-                )
+                with closing(invoke_result):
+                    self._handle_invoke_result_stream(
+                        invoke_result=invoke_result,
+                        queue_manager=queue_manager,
+                        agent=agent,
+                        message_id=message_id,
+                        user_id=user_id,
+                        tenant_id=tenant_id,
+                        app_id=app_id,
+                    )
             case _:
                 raise NotImplementedError(f"unsupported invoke result type: {type(invoke_result)}")
 

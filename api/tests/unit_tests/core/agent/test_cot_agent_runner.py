@@ -1,5 +1,6 @@
 import json
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import closing
 from decimal import Decimal
 from unittest.mock import MagicMock
 
@@ -15,8 +16,10 @@ from core.agent.cot_agent_runner import CotAgentRunner
 from core.agent.entities import AgentScratchpadUnit
 from core.agent.errors import AgentMaxIterationError
 from core.app.entities.app_invoke_entities import CreditUsageCreatedBy
+from core.app.llm.usage_capture import RawLLMUsageTracker, stream_with_usage_capture
 from core.credit_usage import CreditUsageAppType
-from graphon.model_runtime.entities.llm_entities import LLMUsage
+from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta, LLMUsage
+from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 from libs.datetime_utils import naive_utc_now
 from models.enums import ConversationFromSource, MessageStatus
 from models.model import AppMode, Conversation, Message
@@ -258,6 +261,36 @@ class TestOrganizeHistoricPromptMessages:
 
 
 class TestRun:
+    @pytest.mark.parametrize("interrupted", [False, True], ids=["exhausted", "closed-early"])
+    def test_run_finalizes_metered_generator(self, runner: DummyRunner, interrupted: bool) -> None:
+        provider_closed: list[bool] = []
+        settlements: list[bool] = []
+
+        def provider_stream() -> Generator[LLMResultChunk]:
+            try:
+                for content in ("first", "second"):
+                    yield LLMResultChunk(
+                        model="test-model",
+                        delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content=content)),
+                    )
+            finally:
+                provider_closed.append(True)
+
+        def on_finish(_tracker: RawLLMUsageTracker, successful: bool) -> None:
+            assert provider_closed == [True]
+            settlements.append(successful)
+
+        chunks = stream_with_usage_capture(provider_stream, RawLLMUsageTracker(), on_finish)
+        runner.model_instance.invoke_llm.return_value = chunks
+
+        with closing(runner.run(runner.session, _make_message(), "query", {})) as response:
+            assert next(response).delta.message.content == "f"
+            assert not settlements
+            if not interrupted:
+                list(response)
+
+        assert settlements == [not interrupted]
+
     def test_run_handles_empty_parser_output(self, runner: DummyRunner, mocker: MockerFixture):
         message = _make_message()
         message.id = "msg-id"

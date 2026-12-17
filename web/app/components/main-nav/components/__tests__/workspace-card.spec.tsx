@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/constants'
 import { consoleQuery } from '@/service/console'
+import { createMeteredBalanceFixture } from '@/test/console/current-workspace'
 import {
   createConsoleQueryClient,
   renderWithConsoleQuery as renderWithoutPricing,
@@ -167,6 +168,25 @@ describe('WorkspaceCard', () => {
 
     expect(creditsLink).toHaveAttribute('href', '/integrations/model-provider')
     expect(creditsLink).toHaveTextContent('7,500 navigation.mainNav.workspace.creditsUnit')
+  })
+
+  it('links the exact metered balance to billing and shows the outstanding debt', () => {
+    mockCurrentWorkspaceQuery({
+      ...currentWorkspaceValue,
+      credits: 0,
+      metered_balance: createMeteredBalanceFixture({
+        signed_balance: '-3019',
+        display_signed_balance: '-0.003019',
+        debt_amount: '3019',
+        display_debt_amount: '0.003019',
+        available_for_reserve: '0',
+      }),
+    })
+    renderWorkspaceCard({ systemFeatures: { deployment_edition: 'CLOUD' } })
+
+    const creditsLink = screen.getByRole('link', { name: '-0.003019 billing.hostedCredits.title' })
+    expect(creditsLink).toHaveAttribute('href', '?settings=billing')
+    expect(screen.getByText(/billing\.hostedCredits\.debtNotice/)).toBeInTheDocument()
   })
 
   it('renders unlimited credits from the summary contract', () => {

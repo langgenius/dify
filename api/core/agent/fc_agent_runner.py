@@ -2,6 +2,7 @@ import json
 import logging
 import re
 from collections.abc import Generator
+from contextlib import closing
 from copy import deepcopy
 from typing import Any
 
@@ -206,17 +207,19 @@ class FunctionCallAgentRunner(BaseAgentRunner):
             if isinstance(chunks, Generator):
                 accumulator = LLMResultAccumulator()
                 is_first_chunk = True
-                for chunk in chunks:
-                    if is_first_chunk:
-                        self.queue_manager.publish(
-                            QueueAgentThoughtEvent(agent_thought_id=agent_thought_id), PublishFrom.APPLICATION_MANAGER
-                        )
-                        is_first_chunk = False
-                    accumulator.consume(chunk)
-                    if chunk.delta.usage:
-                        current_llm_usage = chunk.delta.usage
-                        increase_usage(llm_usage, current_llm_usage)
-                    yield chunk
+                with closing(chunks):
+                    for chunk in chunks:
+                        if is_first_chunk:
+                            self.queue_manager.publish(
+                                QueueAgentThoughtEvent(agent_thought_id=agent_thought_id),
+                                PublishFrom.APPLICATION_MANAGER,
+                            )
+                            is_first_chunk = False
+                        accumulator.consume(chunk)
+                        if chunk.delta.usage:
+                            current_llm_usage = chunk.delta.usage
+                            increase_usage(llm_usage, current_llm_usage)
+                        yield chunk
                 result = accumulator.to_result(model=model_instance.model_name, prompt_messages=prompt_messages)
             else:
                 result = chunks

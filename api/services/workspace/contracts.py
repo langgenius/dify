@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Literal, NamedTuple
 
 from enums import CloudPlan
+from services.entities.hosted_credits import MeteredCreditBalance
 
 
 @dataclass(frozen=True)
@@ -121,6 +122,7 @@ class EffectiveCreditPool:
     quota_used: int | None = None
     exhausted_at: int | None = None
     next_credit_reset_date: int | None = None
+    metered_balance: MeteredCreditBalance | None = None
 
     @property
     def remaining_credits(self) -> int | None:
