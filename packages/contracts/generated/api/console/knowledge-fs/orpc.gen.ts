@@ -591,12 +591,17 @@ export const features = {
   get: get5,
 }
 
+/**
+ * Validate the presented capability headers and query before forwarding a single stream request
+ */
 export const post3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postKnowledgeFsQueryStream',
     path: '/knowledge-fs/query-stream',
+    summary:
+      'Validate the presented capability headers and query before forwarding a single stream request',
     tags: ['console'],
   })
   .input(z.object({ body: zPostKnowledgeFsQueryStreamBody }))
