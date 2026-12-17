@@ -2793,6 +2793,24 @@ class TestWorkflowServiceCases:
             with pytest.raises(ValueError, match="Missing provider or model configuration"):
                 service._validate_workflow_credentials(workflow, session=sqlite_session)
 
+        @pytest.mark.parametrize("node_type", ["knowledge-retrieval", "parameter-extractor", "question-classifier"])
+        def test_validate_workflow_credentials_skips_model_steps_named_with_hyphens_golden(
+            self, service: WorkflowService, sqlite_session: Session, node_type: str
+        ) -> None:
+            """Golden: publish lists these types with underscores, so their models are never checked today."""
+            workflow = self._make_workflow([{"id": "model-node", "data": {"type": node_type, "model": {}}}])
+
+            service._validate_workflow_credentials(workflow, session=sqlite_session)
+
+        @pytest.mark.parametrize("node_type", ["knowledge_retrieval", "parameter_extractor", "question_classifier"])
+        def test_validate_workflow_credentials_checks_the_underscore_spellings_golden(
+            self, service: WorkflowService, sqlite_session: Session, node_type: str
+        ) -> None:
+            workflow = self._make_workflow([{"id": "model-node", "data": {"type": node_type, "model": {}}}])
+
+            with pytest.raises(ValueError, match="Missing provider or model configuration"):
+                service._validate_workflow_credentials(workflow, session=sqlite_session)
+
         def test_validate_workflow_credentials_should_wrap_unexpected_exception_in_value_error(
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
