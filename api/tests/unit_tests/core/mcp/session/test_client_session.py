@@ -1,6 +1,6 @@
 import queue
 import threading
-from typing import Any, cast
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -38,6 +38,40 @@ from core.mcp.types import (
 )
 
 Streams = tuple[queue.Queue[_client_session_SessionMessage], queue.Queue[_client_session_SessionMessage]]
+
+
+def _request_id(message: _client_session_SessionMessage) -> types.RequestId:
+    """Return the id of a JSON-RPC request, narrowing the root union by type."""
+    root = message.message.root
+    if not isinstance(root, types.JSONRPCRequest):
+        raise AssertionError(f"expected a JSON-RPC request, got {type(root).__name__}")
+    return root.id
+
+
+def _method(message: _client_session_SessionMessage) -> str:
+    """Return the method of a JSON-RPC request or notification."""
+    root = message.message.root
+    if not isinstance(root, types.JSONRPCRequest | types.JSONRPCNotification):
+        raise AssertionError(f"expected a JSON-RPC request or notification, got {type(root).__name__}")
+    return root.method
+
+
+def _params(message: _client_session_SessionMessage) -> dict[str, Any]:
+    """Return the params of a JSON-RPC request or notification."""
+    root = message.message.root
+    if not isinstance(root, types.JSONRPCRequest | types.JSONRPCNotification):
+        raise AssertionError(f"expected a JSON-RPC request or notification, got {type(root).__name__}")
+    if root.params is None:
+        raise AssertionError("expected JSON-RPC params")
+    return root.params
+
+
+def _response(message: _client_session_SessionMessage) -> types.JSONRPCResponse:
+    """Return the response of a JSON-RPC response message, narrowing the root union by type."""
+    root = message.message.root
+    if not isinstance(root, types.JSONRPCResponse):
+        raise AssertionError(f"expected a JSON-RPC response, got {type(root).__name__}")
+    return root
 
 
 def _custom_sampling_callback(
@@ -559,16 +593,14 @@ class TestClientSessionCases:
         def mock_server() -> None:
             # Handle initialize request
             msg = write_stream.get(timeout=2)
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            req_id = _request_id(msg)
 
             resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result=expected_result.model_dump())
             read_stream.put(_client_session_SessionMessage(message=types.JSONRPCMessage(resp)))
 
             # Expect initialized notification
             notif = write_stream.get(timeout=2)
-            assert (
-                cast("JSONRPCRequest | JSONRPCNotification", notif.message.root).method == "notifications/initialized"
-            )
+            assert _method(notif) == "notifications/initialized"
 
         import threading
 
@@ -594,13 +626,13 @@ class TestClientSessionCases:
 
         def mock_server() -> None:
             msg = write_stream.get(timeout=2)
-            params = cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).params
+            params = _params(msg)
             assert params is not None
             # Check that capabilities are set because we provided custom callbacks
             assert params["capabilities"]["sampling"] is not None
             assert params["capabilities"]["roots"]["listChanged"] is True
 
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            req_id = _request_id(msg)
             resp = types.JSONRPCResponse(
                 jsonrpc="2.0",
                 id=req_id,
@@ -629,7 +661,7 @@ class TestClientSessionCases:
 
         def mock_server() -> None:
             msg = write_stream.get(timeout=2)
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            req_id = _request_id(msg)
             resp = types.JSONRPCResponse(
                 jsonrpc="2.0",
                 id=req_id,
@@ -658,8 +690,8 @@ class TestClientSessionCases:
 
         def mock_server() -> None:
             msg = write_stream.get(timeout=2)
-            assert cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).method == "ping"
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            assert _method(msg) == "ping"
+            req_id = _request_id(msg)
             resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={})
             read_stream.put(_client_session_SessionMessage(message=types.JSONRPCMessage(resp)))
 
@@ -680,21 +712,10 @@ class TestClientSessionCases:
         session.send_progress_notification(progress_token="token", progress=50.0, total=100.0)
 
         msg = write_stream.get_nowait()
-        assert cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).method == "notifications/progress"
-        assert (
-            cast("dict[str, object]", cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).params)[
-                "progressToken"
-            ]
-            == "token"
-        )
-        assert (
-            cast("dict[str, object]", cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).params)["progress"]
-            == 50.0
-        )
-        assert (
-            cast("dict[str, object]", cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).params)["total"]
-            == 100.0
-        )
+        assert _method(msg) == "notifications/progress"
+        assert _params(msg)["progressToken"] == "token"
+        assert _params(msg)["progress"] == 50.0
+        assert _params(msg)["total"] == 100.0
 
     @staticmethod
     def test_set_logging_level(streams: Streams) -> None:
@@ -703,14 +724,9 @@ class TestClientSessionCases:
 
         def mock_server() -> None:
             msg = write_stream.get(timeout=2)
-            assert cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).method == "logging/setLevel"
-            assert (
-                cast("dict[str, object]", cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).params)[
-                    "level"
-                ]
-                == "debug"
-            )
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            assert _method(msg) == "logging/setLevel"
+            assert _params(msg)["level"] == "debug"
+            req_id = _request_id(msg)
             resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={})
             read_stream.put(_client_session_SessionMessage(message=types.JSONRPCMessage(resp)))
 
@@ -730,8 +746,8 @@ class TestClientSessionCases:
 
         def mock_server() -> None:
             msg = write_stream.get(timeout=2)
-            assert cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).method == "resources/list"
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            assert _method(msg) == "resources/list"
+            req_id = _request_id(msg)
             resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"resources": []})
             read_stream.put(_client_session_SessionMessage(message=types.JSONRPCMessage(resp)))
 
@@ -752,8 +768,8 @@ class TestClientSessionCases:
 
         def mock_server() -> None:
             msg = write_stream.get(timeout=2)
-            assert cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).method == "resources/templates/list"
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            assert _method(msg) == "resources/templates/list"
+            req_id = _request_id(msg)
             resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"resourceTemplates": []})
             read_stream.put(_client_session_SessionMessage(message=types.JSONRPCMessage(resp)))
 
@@ -775,11 +791,9 @@ class TestClientSessionCases:
 
         def mock_server() -> None:
             msg = write_stream.get(timeout=2)
-            assert cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).method == "resources/read"
-            assert cast("dict[str, object]", cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).params)[
-                "uri"
-            ] == str(uri)
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            assert _method(msg) == "resources/read"
+            assert _params(msg)["uri"] == str(uri)
+            req_id = _request_id(msg)
             resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"contents": []})
             read_stream.put(_client_session_SessionMessage(message=types.JSONRPCMessage(resp)))
 
@@ -801,11 +815,9 @@ class TestClientSessionCases:
 
         def mock_server() -> None:
             msg = write_stream.get(timeout=2)
-            assert cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).method == "resources/subscribe"
-            assert cast("dict[str, object]", cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).params)[
-                "uri"
-            ] == str(uri)
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            assert _method(msg) == "resources/subscribe"
+            assert _params(msg)["uri"] == str(uri)
+            req_id = _request_id(msg)
             resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={})
             read_stream.put(_client_session_SessionMessage(message=types.JSONRPCMessage(resp)))
 
@@ -826,11 +838,9 @@ class TestClientSessionCases:
 
         def mock_server() -> None:
             msg = write_stream.get(timeout=2)
-            assert cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).method == "resources/unsubscribe"
-            assert cast("dict[str, object]", cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).params)[
-                "uri"
-            ] == str(uri)
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            assert _method(msg) == "resources/unsubscribe"
+            assert _params(msg)["uri"] == str(uri)
+            req_id = _request_id(msg)
             resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={})
             read_stream.put(_client_session_SessionMessage(message=types.JSONRPCMessage(resp)))
 
@@ -850,15 +860,10 @@ class TestClientSessionCases:
 
         def mock_server() -> None:
             msg = write_stream.get(timeout=2)
-            assert cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).method == "tools/call"
-            assert (
-                cast("dict[str, object]", cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).params)["name"]
-                == "test-tool"
-            )
-            assert cast("dict[str, object]", cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).params)[
-                "arguments"
-            ] == {"arg": 1}
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            assert _method(msg) == "tools/call"
+            assert _params(msg)["name"] == "test-tool"
+            assert _params(msg)["arguments"] == {"arg": 1}
+            req_id = _request_id(msg)
             resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"content": [], "isError": False})
             read_stream.put(_client_session_SessionMessage(message=types.JSONRPCMessage(resp)))
 
@@ -879,8 +884,8 @@ class TestClientSessionCases:
 
         def mock_server() -> None:
             msg = write_stream.get(timeout=2)
-            assert cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).method == "prompts/list"
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            assert _method(msg) == "prompts/list"
+            req_id = _request_id(msg)
             resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"prompts": []})
             read_stream.put(_client_session_SessionMessage(message=types.JSONRPCMessage(resp)))
 
@@ -901,12 +906,9 @@ class TestClientSessionCases:
 
         def mock_server() -> None:
             msg = write_stream.get(timeout=2)
-            assert cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).method == "prompts/get"
-            assert (
-                cast("dict[str, object]", cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).params)["name"]
-                == "test-prompt"
-            )
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            assert _method(msg) == "prompts/get"
+            assert _params(msg)["name"] == "test-prompt"
+            req_id = _request_id(msg)
             resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"messages": []})
             read_stream.put(_client_session_SessionMessage(message=types.JSONRPCMessage(resp)))
 
@@ -928,8 +930,8 @@ class TestClientSessionCases:
 
         def mock_server() -> None:
             msg = write_stream.get(timeout=2)
-            assert cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).method == "completion/complete"
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            assert _method(msg) == "completion/complete"
+            req_id = _request_id(msg)
             resp = types.JSONRPCResponse(
                 jsonrpc="2.0", id=req_id, result={"completion": {"values": [], "hasMore": False}}
             )
@@ -952,8 +954,8 @@ class TestClientSessionCases:
 
         def mock_server() -> None:
             msg = write_stream.get(timeout=2)
-            assert cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).method == "tools/list"
-            req_id = cast("JSONRPCRequest", msg.message.root).id
+            assert _method(msg) == "tools/list"
+            req_id = _request_id(msg)
             resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"tools": []})
             read_stream.put(_client_session_SessionMessage(message=types.JSONRPCMessage(resp)))
 
@@ -975,9 +977,7 @@ class TestClientSessionCases:
         session.send_roots_list_changed()
 
         msg = write_stream.get_nowait()
-        assert (
-            cast("JSONRPCRequest | JSONRPCNotification", msg.message.root).method == "notifications/roots/list_changed"
-        )
+        assert _method(msg) == "notifications/roots/list_changed"
 
     @staticmethod
     def test_received_request_sampling(streams: Streams) -> None:
@@ -1002,7 +1002,7 @@ class TestClientSessionCases:
         session._received_request(responder)
 
         msg = write_stream.get_nowait()
-        assert cast("JSONRPCResponse", msg.message.root).result["model"] == "gpt-4"
+        assert _response(msg).result["model"] == "gpt-4"
         sampling_cb.assert_called_once()
 
     @staticmethod
@@ -1020,7 +1020,7 @@ class TestClientSessionCases:
         session._received_request(responder)
 
         msg = write_stream.get_nowait()
-        assert cast("JSONRPCResponse", msg.message.root).result["roots"] == []
+        assert _response(msg).result["roots"] == []
         list_roots_cb.assert_called_once()
 
     @staticmethod
@@ -1037,7 +1037,7 @@ class TestClientSessionCases:
         session._received_request(responder)
 
         msg = write_stream.get_nowait()
-        assert cast("JSONRPCResponse", msg.message.root).result == {}
+        assert _response(msg).result == {}
 
     @staticmethod
     def test_handle_incoming(streams: Streams) -> None:
