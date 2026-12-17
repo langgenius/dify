@@ -18,8 +18,11 @@ from core.plugin.entities.plugin_daemon import (
     as_plugin_daemon_json_array,
     as_plugin_daemon_json_object,
 )
-from core.plugin.impl import base as plugin_client_module
-from core.plugin.impl.datasource import PluginDatasourceManager
+from core.plugin.impl.datasource import (
+    OnlineDriveDownloadFilePayload,
+    OnlineDriveDownloadStreamPayload,
+    PluginDatasourceManager,
+)
 from core.schemas.resolver import SchemaType
 from tests.helpers.unit.core.datasource.factories import (
     datasource_entity,
@@ -35,11 +38,6 @@ class _DatasourceProviderListRequesterFake:
     """Apply the production response transformer to a canned daemon envelope."""
 
     def __init__(self, response: PluginDaemonRawResponse) -> None:
-        """Inputs: ``response`` is daemon envelope accepted by the list transformer.
-        Preconditions: The test supplies a validated ``PluginDaemonRawResponse``.
-        Result/effects: Stores the envelope and call records; no entities are fabricated.
-        Failure: Transformer/Pydantic errors propagate when the fake is called.
-        """
         self.response = response
         self.tenant_ids: list[str] = []
         self.transformed_payloads: list[PluginDaemonRawResponse] = []
@@ -50,11 +48,6 @@ class _DatasourceProviderListRequesterFake:
         tenant_id: str,
         transformer: _Transformer,
     ) -> list[PluginDatasourceProviderEntity]:
-        """Inputs: Tenant scope and the raw-envelope transformer.
-        Preconditions: Transformer accepts the stored envelope and yields complete records.
-        Result/effects: Records calls/envelopes; sparse records are never fabricated as entities.
-        Failure: Transformer and entity-validation errors propagate.
-        """
         self.tenant_ids.append(tenant_id)
         transformed = transformer(self.response.model_copy(deep=True))
         self.transformed_payloads.append(transformed)
@@ -65,11 +58,6 @@ class _DatasourceProviderListRequesterFake:
 
 
 def _plugin_datasource_provider(name: str = "provider") -> PluginDatasourceProviderEntity:
-    """Build one validated provider entity with a datasource. Inputs: ``name`` is the non-empty daemon provider name.
-    Preconditions: Factory values satisfy the entity model.
-    Result/effects: Returns a complete entity without external or shared-state effects.
-    Failure: Pydantic validation errors propagate.
-    """
     declaration = datasource_provider_entity(DatasourceProviderType.ONLINE_DOCUMENT)
     declaration.identity.name = name
     declaration.datasources = [datasource_entity("documents")]
@@ -82,12 +70,29 @@ def _plugin_datasource_provider(name: str = "provider") -> PluginDatasourceProvi
 
 
 def _plugin_icon_url(tenant_id: str, filename: str) -> str:
-    """Resolve a plugin icon URL. Inputs: tenant ID and icon filename supplied by the manager.
-    Preconditions: Both values are strings.
-    Result/effects: Returns a deterministic URL without external I/O.
-    Failure: None for the supported string inputs.
-    """
     return f"https://icons.example/{tenant_id}/{filename}"
+
+
+def _make_list_harness(
+    schema_ref: str = "#/doc",
+    *,
+    get_plugin_icon_url: Callable[[str, str], str] = _plugin_icon_url,
+) -> tuple[PluginDatasourceManager, _DatasourceProviderListRequesterFake, list[SchemaType]]:
+    provider = _plugin_datasource_provider("remote")
+    provider.declaration.datasources[0].output_schema = {"$ref": schema_ref}
+    requester = _DatasourceProviderListRequesterFake(_raw_response([provider.model_dump(mode="json")]))
+    resolved_schemas: list[SchemaType] = []
+
+    def fake_schema_ref_resolver(schema: SchemaType) -> SchemaType:
+        resolved_schemas.append(schema)
+        return {"resolved": True}
+
+    manager = PluginDatasourceManager(
+        get_plugin_icon_url=get_plugin_icon_url,
+        datasource_provider_list_requester=requester,
+        schema_ref_resolver=fake_schema_ref_resolver,
+    )
+    return manager, requester, resolved_schemas
 
 
 def _raw_response(data: JsonValue) -> PluginDaemonRawResponse:
@@ -105,86 +110,34 @@ def _datasource_provider(name: str = "provider") -> SimpleNamespace:
 
 
 class TestPluginDatasourceManager:
-    def test_fetch_datasource_providers(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager(get_plugin_icon_url=_plugin_icon_url)
-        provider = _plugin_datasource_provider("remote")
-        mocker.patch("core.plugin.impl.datasource.resolve_dify_schema_refs", return_value={"resolved": True})
-
-        def fake_request(
-            method: str, path: str, type_: object, *, transformer: _Transformer, **kwargs: object
-        ) -> list[PluginDatasourceProviderEntity]:
-            payload = _raw_response(
-                [
-                    {
-                        "declaration": {
-                            "identity": {"name": "remote"},
-                            "datasources": [{"identity": {"provider": "old"}, "output_schema": {"$ref": "#/doc"}}],
-                        }
-                    }
-                ]
-            )
-            transformed = transformer(payload)
-            assert transformed.data == [
-                {
-                    "declaration": {
-                        "identity": {"name": "remote"},
-                        "datasources": [{"identity": {"provider": "remote"}, "output_schema": {"resolved": True}}],
-                    }
-                }
-            ]
-            return [provider]
-
-        request_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response", side_effect=fake_request)
+    def test_fetch_datasource_providers(self) -> None:
+        manager, requester, resolved_schemas = _make_list_harness()
 
         result = manager.fetch_datasource_providers("tenant-1")
 
-        assert request_mock.call_count == 1
+        assert requester.tenant_ids == ["tenant-1"]
+        assert resolved_schemas == [{"$ref": "#/doc"}]
         assert len(result) == 2
         assert result[0].plugin_id == "langgenius/file"
         assert result[1].declaration.identity.name == "org/plugin/remote"
         assert result[1].declaration.datasources[0].identity.provider == "org/plugin/remote"
+        assert result[1].declaration.datasources[0].output_schema == {"resolved": True}
         assert result[1].declaration.identity.icon == "https://icons.example/tenant-1/icon.svg"
 
-    def test_fetch_installed_datasource_providers(self, mocker: MockerFixture) -> None:
-        manager = PluginDatasourceManager(get_plugin_icon_url=_plugin_icon_url)
-        provider = _plugin_datasource_provider("remote")
-        mocker.patch("core.plugin.impl.datasource.resolve_dify_schema_refs", return_value={"resolved": True})
-
-        def fake_request(
-            method: str, path: str, type_: object, *, transformer: _Transformer, **kwargs: object
-        ) -> list[PluginDatasourceProviderEntity]:
-            payload = _raw_response(
-                [
-                    {
-                        "declaration": {
-                            "identity": {"name": "remote"},
-                            "datasources": [{"identity": {"provider": "old"}, "output_schema": {"$ref": "#/doc"}}],
-                        }
-                    }
-                ]
-            )
-            transformed = transformer(payload)
-            assert transformed.data == [
-                {
-                    "declaration": {
-                        "identity": {"name": "remote"},
-                        "datasources": [{"identity": {"provider": "remote"}, "output_schema": {"resolved": True}}],
-                    }
-                }
-            ]
-            return [provider]
-
-        request_mock = mocker.patch.object(manager, "_request_with_plugin_daemon_response", side_effect=fake_request)
+    def test_fetch_installed_datasource_providers(self) -> None:
+        manager, requester, resolved_schemas = _make_list_harness()
 
         result = manager.fetch_installed_datasource_providers("tenant-1")
 
-        assert request_mock.call_count == 1
+        assert requester.tenant_ids == ["tenant-1"]
+        assert resolved_schemas == [{"$ref": "#/doc"}]
         assert len(result) == 1
         assert result[0].declaration.identity.name == "org/plugin/remote"
         assert result[0].declaration.datasources[0].identity.provider == "org/plugin/remote"
+        assert result[0].declaration.datasources[0].output_schema == {"resolved": True}
         assert result[0].declaration.identity.icon == "https://icons.example/tenant-1/icon.svg"
 
-    def test_fetch_datasource_provider_local_and_remote(self, mocker: MockerFixture) -> None:
+    def test_fetch_datasource_provider_local_and_remote(self) -> None:
         """Inputs: Local provider ID and remote daemon payload with one schema reference.
         Preconditions: MockTransport and injected resolver accept the request and schema.
         Result/effects: Returns a normalized entity and records one GET and resolver input.
@@ -201,12 +154,7 @@ class TestPluginDatasourceManager:
             resolved_schemas.append(schema)
             return {"resolved": True}
 
-        manager = PluginDatasourceManager(schema_ref_resolver=fake_schema_ref_resolver)
         requests: list[httpx.Request] = []
-
-        local = manager.fetch_datasource_provider("tenant-1", "langgenius/file/file")
-        assert local.plugin_id == "langgenius/file"
-
         remote = _plugin_datasource_provider("provider")
         remote.declaration.datasources[0].output_schema = {"$ref": "#/x"}
         daemon_response = {"code": 0, "message": "", "data": remote.model_dump(mode="json")}
@@ -216,7 +164,12 @@ class TestPluginDatasourceManager:
             return httpx.Response(200, json=daemon_response)
 
         with httpx.Client(transport=httpx.MockTransport(handle)) as http_client:
-            mocker.patch.object(plugin_client_module, "_httpx_client", http_client)
+            manager = PluginDatasourceManager(
+                httpx_client=http_client,
+                schema_ref_resolver=fake_schema_ref_resolver,
+            )
+            local = manager.fetch_datasource_provider("tenant-1", "langgenius/file/file")
+            assert local.plugin_id == "langgenius/file"
             result = manager.fetch_datasource_provider("tenant-1", "org/plugin/provider")
 
         assert len(requests) == 1
@@ -229,28 +182,9 @@ class TestPluginDatasourceManager:
         assert resolved_schemas == [{"$ref": "#/x"}]
 
     def test_list_paths_use_injected_schema_ref_resolver(self) -> None:
-        """Inputs: Complete daemon provider with a truthy output-schema reference.
-        Preconditions: Fake requester applies the transformer; resolver accepts the schema.
-        Result/effects: Both routes return resolved entities and record resolver calls.
-        Failure: Request, transformation, validation, and resolver errors fail assertions.
-        """
-        resolved_schemas: list[SchemaType] = []
-
-        def fake_schema_ref_resolver(schema: SchemaType) -> SchemaType:
-            resolved_schemas.append(schema)
-            return {"resolved": True}
-
-        def get_plugin_icon_url(tenant_id: str, filename: str) -> str:
-            return f"https://custom-icon-resolver.example/{tenant_id}/{filename}"
-
-        provider = _plugin_datasource_provider("remote")
-        provider.declaration.datasources[0].output_schema = {"$ref": "#/x"}
-        response = _raw_response([provider.model_dump(mode="json")])
-        requester = _DatasourceProviderListRequesterFake(response)
-        manager = PluginDatasourceManager(
-            get_plugin_icon_url=get_plugin_icon_url,
-            datasource_provider_list_requester=requester,
-            schema_ref_resolver=fake_schema_ref_resolver,
+        manager, requester, resolved_schemas = _make_list_harness(
+            "#/x",
+            get_plugin_icon_url=lambda tid, fn: f"https://custom-icon-resolver.example/{tid}/{fn}",
         )
 
         listed_providers = manager.fetch_datasource_providers("tenant-1")
@@ -338,7 +272,7 @@ class TestPluginDatasourceManager:
         properties = as_plugin_daemon_json_object(output_schema.get("properties"))
         assert "qa_chunks" in properties
 
-    def test_list_and_installed_provider_paths_use_custom_icon_resolver(self, mocker: MockerFixture) -> None:
+    def test_list_and_installed_provider_paths_use_custom_icon_resolver(self) -> None:
         icon_url_calls: list[tuple[str, str]] = []
         requests: list[httpx.Request] = []
 
@@ -346,24 +280,18 @@ class TestPluginDatasourceManager:
             icon_url_calls.append((tenant_id, filename))
             return f"https://custom-icon-resolver.example/{tenant_id}/{filename}"
 
-        declaration = datasource_provider_entity(DatasourceProviderType.ONLINE_DOCUMENT)
-        declaration.identity.name = "remote"
-        declaration.datasources = [datasource_entity("documents")]
-        provider = PluginDatasourceProviderEntity(
-            provider="remote",
-            plugin_unique_identifier="org/plugin@1.0.0",
-            plugin_id="org/plugin",
-            declaration=declaration,
-        )
+        provider = _plugin_datasource_provider("remote")
         daemon_response = {"code": 0, "message": "", "data": [provider.model_dump(mode="json")]}
 
         def handle(request: httpx.Request) -> httpx.Response:
             requests.append(request)
             return httpx.Response(200, json=daemon_response)
 
-        manager = PluginDatasourceManager(get_plugin_icon_url=get_plugin_icon_url)
         with httpx.Client(transport=httpx.MockTransport(handle)) as http_client:
-            mocker.patch.object(plugin_client_module, "_httpx_client", http_client)
+            manager = PluginDatasourceManager(
+                httpx_client=http_client,
+                get_plugin_icon_url=get_plugin_icon_url,
+            )
             listed_providers = manager.fetch_datasource_providers("tenant-1")
             installed_providers = manager.fetch_installed_datasource_providers("tenant-1")
 
@@ -493,7 +421,7 @@ class TestPluginDatasourceManager:
                         str,
                         type[OnlineDriveDownloadMessage],
                         dict[str, str],
-                        dict[str, object],
+                        OnlineDriveDownloadStreamPayload,
                     ]
                 ] = []
 
@@ -504,7 +432,7 @@ class TestPluginDatasourceManager:
                 response_model: type[OnlineDriveDownloadMessage],
                 *,
                 headers: dict[str, str],
-                data: dict[str, object],
+                data: OnlineDriveDownloadStreamPayload,
             ) -> Iterator[OnlineDriveDownloadMessage]:
                 self.calls.append((method, path, response_model, headers, data))
                 return iter(self.messages)
@@ -535,15 +463,15 @@ class TestPluginDatasourceManager:
                     "X-Plugin-ID": "org/plugin",
                     "Content-Type": "application/json",
                 },
-                {
-                    "user_id": "user-1",
-                    "data": {
-                        "provider": "provider",
-                        "datasource": "drive",
-                        "credentials": {"k": "v"},
-                        "request": request.model_dump(),
-                    },
-                },
+                OnlineDriveDownloadStreamPayload(
+                    user_id="user-1",
+                    data=OnlineDriveDownloadFilePayload(
+                        provider="provider",
+                        datasource="drive",
+                        credentials={"k": "v"},
+                        request=request,
+                    ),
+                ),
             )
         ]
 

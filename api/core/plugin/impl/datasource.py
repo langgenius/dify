@@ -1,6 +1,9 @@
 from collections.abc import Callable, Generator, Iterable, Mapping
 from typing import Any, Literal, Protocol
 
+import httpx
+from pydantic import BaseModel
+
 from core.datasource.entities.datasource_entities import (
     DatasourceMessage,
     GetOnlineDocumentPageContentRequest,
@@ -56,6 +59,22 @@ class DatasourceSchemaRefResolver(Protocol):
         ...
 
 
+class OnlineDriveDownloadFilePayload(BaseModel):
+    """Typed inner ``data`` payload for online-drive file download requests."""
+
+    provider: str
+    datasource: str
+    credentials: dict[str, Any]
+    request: OnlineDriveDownloadFileRequest
+
+
+class OnlineDriveDownloadStreamPayload(BaseModel):
+    """Typed daemon request body passed to ``OnlineDriveDownloadStreamRequester``."""
+
+    user_id: str
+    data: OnlineDriveDownloadFilePayload
+
+
 class OnlineDriveDownloadStreamRequester(Protocol):
     """Request one online-drive download stream from the plugin daemon."""
 
@@ -66,9 +85,9 @@ class OnlineDriveDownloadStreamRequester(Protocol):
         response_model: type[OnlineDriveDownloadMessage],
         *,
         headers: dict[str, str],
-        data: dict[str, Any],
+        data: OnlineDriveDownloadStreamPayload,
     ) -> Iterable[DatasourceMessage]:
-        """Inputs: A POST route, download response model, headers, and JSON request data.
+        """Inputs: A POST route, download response model, headers, and typed download request payload.
         Preconditions: The supplied request targets the online-drive download endpoint.
         Result/effects: Returns a lazy stream of typed datasource messages without buffering.
         Failure: Transport, parsing, and iteration errors propagate unchanged.
@@ -81,18 +100,19 @@ class PluginDatasourceManager(BasePluginClient):
         self,
         *,
         plugin_unique_identifier: str | None = None,
+        httpx_client: httpx.Client | None = None,
         get_plugin_icon_url: Callable[[str, str], str] = PluginService.get_plugin_icon_url,
         datasource_provider_list_requester: DatasourceProviderListRequester | None = None,
         schema_ref_resolver: DatasourceSchemaRefResolver | None = None,
         online_drive_download_stream_requester: OnlineDriveDownloadStreamRequester | None = None,
     ) -> None:
-        """Inputs: Identifier is None or non-empty; injected callbacks implement their typed protocols;
-        absent optional dependencies select production defaults.
+        """Inputs: Identifier is None or non-empty; optional httpx client overrides the pooled client;
+        injected callbacks implement their typed protocols; absent optional dependencies select production defaults.
         Preconditions: A provider-list requester applies the transformer; the download requester returns typed messages.
         Result/effects: Initializes the base client and stores dependencies without invoking them.
         Failure: Empty ID preserves BasePluginClient validation; selected dependency errors propagate.
         """
-        super().__init__(plugin_unique_identifier=plugin_unique_identifier)
+        super().__init__(plugin_unique_identifier=plugin_unique_identifier, httpx_client=httpx_client)
         self._get_plugin_icon_url = get_plugin_icon_url
         self._datasource_provider_list_requester = datasource_provider_list_requester
         self._schema_ref_resolver = schema_ref_resolver
@@ -406,15 +426,15 @@ class PluginDatasourceManager(BasePluginClient):
 
         datasource_provider_id = GenericProviderID(datasource_provider)
         path = f"plugin/{tenant_id}/dispatch/datasource/online_drive_download_file"
-        data: dict[str, Any] = {
-            "user_id": user_id,
-            "data": {
-                "provider": datasource_provider_id.provider_name,
-                "datasource": datasource_name,
-                "credentials": credentials,
-                "request": request.model_dump(),
-            },
-        }
+        payload = OnlineDriveDownloadStreamPayload(
+            user_id=user_id,
+            data=OnlineDriveDownloadFilePayload(
+                provider=datasource_provider_id.provider_name,
+                datasource=datasource_name,
+                credentials=credentials,
+                request=request,
+            ),
+        )
         headers = {
             "X-Plugin-ID": datasource_provider_id.plugin_id,
             "Content-Type": "application/json",
@@ -427,14 +447,14 @@ class PluginDatasourceManager(BasePluginClient):
                 path,
                 OnlineDriveDownloadMessage,
                 headers=headers,
-                data=data,
+                data=payload,
             )
         else:
             response = self._request_with_plugin_daemon_response_stream(
                 "POST",
                 path,
                 OnlineDriveDownloadMessage,
-                data=data,
+                data=payload.model_dump(),
                 headers=headers,
             )
         yield from response
