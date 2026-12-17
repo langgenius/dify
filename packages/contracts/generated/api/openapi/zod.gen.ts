@@ -2084,6 +2084,10 @@ export const zOpenApiErrorCode = z.enum([
   'too_many_files',
   'too_many_requests',
   'transfers_busy',
+  'trigger_subscription_conflict',
+  'trigger_subscription_limit_exceeded',
+  'trigger_subscription_not_found',
+  'trigger_subscription_provider_error',
   'trigger_workflow_service_mode_unavailable',
   'unauthorized',
   'unknown',
@@ -2995,6 +2999,117 @@ export const zTransferredFile = z.object({
  */
 export const zFileResultResponse = z.object({
   file: zTransferredFile,
+})
+
+/**
+ * TriggerApiKeySubscriptionCreatePayload
+ *
+ * API-key subscription: Dify registers the remote webhook with the provider using these credentials.
+ */
+export const zTriggerApiKeySubscriptionCreatePayload = z.object({
+  credentials: z.record(z.string(), z.unknown()),
+  name: z.string().min(1),
+  parameters: z.record(z.string(), z.unknown()).optional(),
+  verify: z.boolean().optional().default(true),
+})
+
+/**
+ * TriggerEventRow
+ */
+export const zTriggerEventRow = z.object({
+  description: z.string(),
+  label: z.string(),
+  name: z.string(),
+})
+
+/**
+ * TriggerProviderRow
+ */
+export const zTriggerProviderRow = z.object({
+  description: z.string(),
+  event_count: z.int().optional().default(0),
+  label: z.string(),
+  plugin_id: z.string().nullish(),
+  plugin_unique_identifier: z.string().nullish(),
+  provider: z.string(),
+  supported_creation_methods: z.array(z.string()).optional(),
+})
+
+/**
+ * TriggerProviderListResponse
+ */
+export const zTriggerProviderListResponse = z.object({
+  data: z.array(zTriggerProviderRow),
+  has_more: z.boolean(),
+  hints: z.array(zHint).optional(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
+ * TriggerSubscriptionCreatePayload
+ *
+ * Manual subscription: the caller supplies the provider's subscription properties.
+ */
+export const zTriggerSubscriptionCreatePayload = z.object({
+  name: z.string().min(1),
+  properties: z.record(z.string(), z.unknown()).optional(),
+})
+
+/**
+ * TriggerSubscriptionRow
+ */
+export const zTriggerSubscriptionRow = z.object({
+  credential_type: z.string(),
+  credentials: z.record(z.string(), z.unknown()).optional(),
+  endpoint: z.string(),
+  id: z.string(),
+  name: z.string(),
+  parameters: z.record(z.string(), z.unknown()).optional(),
+  properties: z.record(z.string(), z.unknown()).optional(),
+  provider: z.string(),
+  workflows_in_use: z.int().optional().default(0),
+})
+
+/**
+ * TriggerProviderDetailResponse
+ */
+export const zTriggerProviderDetailResponse = z.object({
+  credential_form: z.array(zCredentialFormField).optional(),
+  description: z.string(),
+  events: z.array(zTriggerEventRow).optional(),
+  hints: z.array(zHint).optional(),
+  label: z.string(),
+  parameter_form: z.array(zCredentialFormField).optional(),
+  plugin_id: z.string().nullish(),
+  plugin_unique_identifier: z.string().nullish(),
+  provider: z.string(),
+  subscription_form: z.array(zCredentialFormField).optional(),
+  subscriptions: z.array(zTriggerSubscriptionRow).optional(),
+  supported_creation_methods: z.array(z.string()).optional(),
+})
+
+/**
+ * TriggerSubscriptionListResponse
+ */
+export const zTriggerSubscriptionListResponse = z.object({
+  data: z.array(zTriggerSubscriptionRow),
+  has_more: z.boolean(),
+  hints: z.array(zHint).optional(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
+ * TriggerSubscriptionUpdatePayload
+ */
+export const zTriggerSubscriptionUpdatePayload = z.object({
+  credentials: z.record(z.string(), z.unknown()).nullish(),
+  name: z.string().min(1).nullish(),
+  parameters: z.record(z.string(), z.unknown()).nullish(),
+  properties: z.record(z.string(), z.unknown()).nullish(),
 })
 
 /**
@@ -5432,6 +5547,118 @@ export const zGetWorkspacesByWorkspaceIdToolsQuery = z.object({
  * Tools
  */
 export const zGetWorkspacesByWorkspaceIdToolsResponse = zToolListResponse
+
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersPath = z.object({
+  workspace_id: z.string(),
+})
+
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).optional().default(1),
+})
+
+/**
+ * Trigger providers
+ */
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersResponse = zTriggerProviderListResponse
+
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderPath = z.object({
+  provider: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * Trigger provider
+ */
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponse =
+  zTriggerProviderDetailResponse
+
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsBody =
+  zTriggerApiKeySubscriptionCreatePayload
+
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsPath =
+  z.object({
+    provider: z.string(),
+    workspace_id: z.string(),
+  })
+
+/**
+ * Trigger subscription created
+ */
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponse =
+  zTriggerSubscriptionRow
+
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsPath = z.object({
+  provider: z.string(),
+  workspace_id: z.string(),
+})
+
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).optional().default(1),
+})
+
+/**
+ * Trigger subscriptions
+ */
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse =
+  zTriggerSubscriptionListResponse
+
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBody =
+  zTriggerSubscriptionCreatePayload
+
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsPath = z.object({
+  provider: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * Trigger subscription created
+ */
+export const zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse =
+  zTriggerSubscriptionRow
+
+export const zDeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdPath =
+  z.object({
+    provider: z.string(),
+    subscription_id: z.string(),
+    workspace_id: z.string(),
+  })
+
+/**
+ * Trigger subscription deleted
+ */
+export const zDeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse =
+  zSimpleResultResponse
+
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdPath =
+  z.object({
+    provider: z.string(),
+    subscription_id: z.string(),
+    workspace_id: z.string(),
+  })
+
+/**
+ * Trigger subscription
+ */
+export const zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse =
+  zTriggerSubscriptionRow
+
+export const zPatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdBody =
+  zTriggerSubscriptionUpdatePayload
+
+export const zPatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdPath =
+  z.object({
+    provider: z.string(),
+    subscription_id: z.string(),
+    workspace_id: z.string(),
+  })
+
+/**
+ * Trigger subscription updated
+ */
+export const zPatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse =
+  zTriggerSubscriptionRow
 
 export const zPostWorkspacesByWorkspaceIdWorkflowToolsBody = zWorkflowToolCreatePayload
 

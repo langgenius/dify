@@ -506,6 +506,62 @@ class TestRerankModelRunnerMultimodal(_UsesSQLiteSession):
         assert len(result) == 1
         assert result[0].metadata["score"] == 0.88
 
+    @pytest.mark.parametrize("include_text", [False, True])
+    def test_vision_model_ranks_authorized_images_for_text_queries(
+        self, rerank_runner: RerankModelRunner, mock_model_instance: MagicMock, include_text: bool
+    ) -> None:
+        mock_model_instance.get_model_schema.return_value.features = [ModelFeature.VISION]
+        text = Document(page_content="guide", metadata={"doc_id": "text"}, provider="dify")
+        image = Document(
+            page_content="diagram",
+            metadata={"doc_id": "image", "doc_type": DocType.IMAGE},
+            provider="dify",
+        )
+        unavailable = image.model_copy(update={"metadata": {"doc_id": "other", "doc_type": DocType.IMAGE}})
+        documents = [text, unavailable, image, image] if include_text else [unavailable, image]
+        mock_model_instance.invoke_rerank.return_value = RerankResult(model="rerank-model", docs=[])
+        mock_model_instance.invoke_multimodal_rerank.return_value = RerankResult(
+            model="rerank-model",
+            docs=[RerankDocument(index=1 if include_text else 0, text="diagram", score=0.93)],
+        )
+
+        with (
+            patch(
+                "core.rag.rerank.rerank_model.get_authorized_retrieval_attachment_file_keys",
+                return_value={"image": "diagram.png"},
+            ) as resolve,
+            patch("core.rag.rerank.rerank_model.storage.load_once", return_value=b"png") as load,
+        ):
+            ranked = rerank_runner.run("show wiring", documents, score_threshold=0.7, top_n=1)
+
+        assert [doc.metadata["doc_id"] for doc in ranked] == ["image"]
+        assert ranked[0].metadata["score"] == pytest.approx(0.93)
+        assert resolve.call_args.kwargs["tenant_id"] == self.tenant_id
+        assert resolve.call_args.kwargs["dataset_document_filters"] == self.dataset_document_filters
+        assert set(resolve.call_args.kwargs["attachment_ids"]) == {"image", "other"}
+        load.assert_called_once_with("diagram.png")
+        mock_model_instance.invoke_rerank.assert_not_called()
+        payload = mock_model_instance.invoke_multimodal_rerank.call_args.kwargs
+        assert payload["query"] == {"content": "show wiring", "content_type": DocType.TEXT}
+        assert payload["score_threshold"] == 0.7
+        assert payload["top_n"] == 1
+        assert len(payload["docs"]) == (2 if include_text else 1)
+        assert payload["docs"][-1] == {"content": "cG5n", "content_type": DocType.IMAGE}
+        if include_text:
+            assert payload["docs"][0] == {"content": "guide", "content_type": DocType.TEXT}
+
+    def test_text_only_vision_rerank_skips_attachment_lookup(
+        self, rerank_runner: RerankModelRunner, mock_model_instance: MagicMock
+    ) -> None:
+        mock_model_instance.get_model_schema.return_value.features = [ModelFeature.VISION]
+        mock_model_instance.invoke_rerank.return_value = RerankResult(model="rerank-model", docs=[])
+        document = Document(page_content="guide", metadata={"doc_id": "text"}, provider="dify")
+        with patch("core.rag.rerank.rerank_model.get_authorized_retrieval_attachment_file_keys") as resolve:
+            rerank_runner.run("show wiring", [document])
+        resolve.assert_not_called()
+        mock_model_instance.invoke_rerank.assert_called_once()
+        mock_model_instance.invoke_multimodal_rerank.assert_not_called()
+
     def test_fetch_multimodal_rerank_delegates_text_query_without_loading_images(
         self, rerank_runner: RerankModelRunner
     ):

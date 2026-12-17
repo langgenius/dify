@@ -749,6 +749,54 @@ ROUTES: tuple[Route, ...] = (
         "/workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}",
         frozenset({Trait.ACCOUNT_PRIMARY}),
     ),
+    Route(
+        "trigger_providers.get",
+        "GET",
+        "/workspaces/{workspace_id}/trigger-providers",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.describe",
+        "GET",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.get",
+        "GET",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.create",
+        "POST",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.api_key_subscriptions.create",
+        "POST",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/api-key-subscriptions",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.describe",
+        "GET",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.set",
+        "PATCH",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
+        "trigger_providers.subscriptions.delete",
+        "DELETE",
+        "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
     Route("skills.list", "GET", "/workspaces/{workspace_id}/skills", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route("skills.describe", "GET", "/workspaces/{workspace_id}/skills/{skill_id}", frozenset({Trait.ACCOUNT_PRIMARY})),
     Route(
@@ -1687,6 +1735,10 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "mcp_providers.set": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
     "mcp_providers.delete": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
     "mcp_providers.refresh": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "trigger_providers.subscriptions.get": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "trigger_providers.subscriptions.create": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "trigger_providers.api_key_subscriptions.create": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "trigger_providers.subscriptions.delete": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "create.dataset": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "describe.dataset": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
     "set.dataset": dict(_ACCOUNT_MEMBER_WITH_ROLE),
@@ -1995,6 +2047,22 @@ _REQ_PLUGIN_TASK = (
     CheckWorkspaceMember(),
     CheckPluginInstallSetting(),
 )
+_REQ_TRIGGER_SUBSCRIPTION_READ = (
+    *_REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    CheckRBACPermission(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace())),
+    CheckWorkspaceRole(_EDITOR_UP),
+)
+_REQ_TRIGGER_SUBSCRIPTION_WRITE = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckScope(Scope.WORKSPACE_WRITE),
+    CheckWorkspaceMember(),
+    CheckRBACPermission(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace())),
+    CheckWorkspaceRole(_EDITOR_UP),
+)
+_REQ_TRIGGER_API_KEY_SUBSCRIPTION_CREATE = (
+    *_REQ_TRIGGER_SUBSCRIPTION_WRITE,
+    CheckRBACPermission(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace())),
+)
 
 
 def _settings_req(
@@ -2108,6 +2176,14 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "tool_providers.credential.create": _req_admin_write(RBACPermission.CREDENTIAL_CREATE),
     "tool_providers.credential.set": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
     "tool_providers.credential.delete": _req_admin_write(RBACPermission.CREDENTIAL_MANAGE),
+    "trigger_providers.get": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "trigger_providers.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "trigger_providers.subscriptions.get": _REQ_TRIGGER_SUBSCRIPTION_READ,
+    "trigger_providers.subscriptions.create": _REQ_TRIGGER_SUBSCRIPTION_WRITE,
+    "trigger_providers.api_key_subscriptions.create": _REQ_TRIGGER_API_KEY_SUBSCRIPTION_CREATE,
+    "trigger_providers.subscriptions.describe": _REQ_TRIGGER_SUBSCRIPTION_READ,
+    "trigger_providers.subscriptions.set": _REQ_TRIGGER_SUBSCRIPTION_WRITE,
+    "trigger_providers.subscriptions.delete": _req_admin_write(RBACPermission.PLUGIN_PREFERENCES),
     "skills.list": _REQ_SKILL_READ,
     "skills.describe": _REQ_SKILL_READ,
     "skills.versions": _REQ_SKILL_READ,
@@ -2485,6 +2561,7 @@ def _url(route: Route, world: World, scenario: Scenario, bearer: Bearer | None) 
         "plugin_id": "langgenius/openai",
         "provider": "langgenius/openai/openai",
         "credential_id": str(uuid.uuid4()),
+        "subscription_id": str(uuid.uuid4()),
         "api_key_id": str(uuid.uuid4()),
         "model_type": "llm",
         "provider_id": str(uuid.uuid4()),
@@ -2688,6 +2765,26 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
         {"200", "422", "default"}
     ),
     ("delete", "/workspaces/{workspace_id}/tool-providers/{provider}/credentials/{credential_id}"): frozenset(
+        {"200", "default"}
+    ),
+    ("get", "/workspaces/{workspace_id}/trigger-providers"): frozenset({"200", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/trigger-providers/{provider}"): frozenset({"200", "default"}),
+    ("get", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions"): frozenset(
+        {"200", "422", "default"}
+    ),
+    ("post", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions"): frozenset(
+        {"201", "422", "default"}
+    ),
+    ("post", "/workspaces/{workspace_id}/trigger-providers/{provider}/api-key-subscriptions"): frozenset(
+        {"201", "422", "default"}
+    ),
+    ("get", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}"): frozenset(
+        {"200", "default"}
+    ),
+    ("patch", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}"): frozenset(
+        {"200", "422", "default"}
+    ),
+    ("delete", "/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}"): frozenset(
         {"200", "default"}
     ),
     ("get", "/workspaces/{workspace_id}/model-providers/{provider}"): frozenset({"200", "default"}),
@@ -3082,6 +3179,14 @@ class TestAuthMatrixCases:
             "tool_providers.credential.create",
             "tool_providers.credential.set",
             "tool_providers.credential.delete",
+            "trigger_providers.get",
+            "trigger_providers.describe",
+            "trigger_providers.subscriptions.get",
+            "trigger_providers.subscriptions.create",
+            "trigger_providers.api_key_subscriptions.create",
+            "trigger_providers.subscriptions.describe",
+            "trigger_providers.subscriptions.set",
+            "trigger_providers.subscriptions.delete",
             "api_tool_providers.get",
             "api_tool_providers.create",
             "api_tool_providers.describe",
