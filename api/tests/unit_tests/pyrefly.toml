@@ -87,7 +87,6 @@ project-excludes = [
   "services/knowledge/external/test_service.py",
   "services/test_snippet_generate_service.py",
   "services/test_snippet_service.py",
-  "services/test_workflow_service.py",
   "tasks/app_generate/test_workflow_execute_task.py",
 ]
 

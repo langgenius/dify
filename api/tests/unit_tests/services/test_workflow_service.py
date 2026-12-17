@@ -60,6 +60,8 @@ from graphon.enums import (
 from graphon.errors import WorkflowNodeRunFailedError
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.node_events import NodeRunResult
+from graphon.nodes.base.node import BaseNodeData, Node
+from graphon.nodes.container_effects import ContainerAwaitRequest
 from graphon.nodes.http_request import HTTP_REQUEST_CONFIG_FILTER_KEY, HttpRequestNode, HttpRequestNodeConfig
 from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
@@ -322,7 +324,7 @@ def test_draft_sync_checks_the_hash_against_the_refreshed_draft(
         seed_session.add_all([app, draft])
 
     service = WorkflowService(sqlite_session_factory)
-    latest_graph = {"nodes": [{"id": "latest", "data": {"type": "start"}}], "edges": []}
+    latest_graph: dict[str, object] = {"nodes": [{"id": "latest", "data": {"type": "start"}}], "edges": []}
     with sqlite_session_factory() as stale_session:
         cached_draft = stale_session.get(Workflow, draft.id)
         assert cached_draft is not None
@@ -473,7 +475,7 @@ class TestWorkflowAssociatedDataFactory:
         return account
 
     @staticmethod
-    def create_valid_workflow_graph(include_start: bool = True, include_trigger: bool = False) -> dict:
+    def create_valid_workflow_graph(include_start: bool = True, include_trigger: bool = False) -> dict[str, object]:
         """
         Create a valid workflow graph structure for testing.
 
@@ -488,8 +490,8 @@ class TestWorkflowAssociatedDataFactory:
             Start nodes and trigger nodes cannot coexist in the same workflow.
             This is validated by the workflow service.
         """
-        nodes = []
-        edges = []
+        nodes: list[dict[str, object]] = []
+        edges: list[dict[str, object]] = []
 
         # Add START node for regular workflows (user-initiated)
         if include_start:
@@ -499,7 +501,7 @@ class TestWorkflowAssociatedDataFactory:
                     "data": {
                         "type": BuiltinNodeTypes.START,
                         "title": "START",
-                        "variables": [],
+                        "variables": list[object](),
                     },
                 }
             )
@@ -585,7 +587,9 @@ class TestWorkflowServiceCases:
         # ==================== Workflow Existence Tests ====================
         # These tests verify the service can check if a draft workflow exists
 
-        def test_is_workflow_exist_returns_true(self, workflow_service: WorkflowService, sqlite_session: Session):
+        def test_is_workflow_exist_returns_true(
+            self, workflow_service: WorkflowService, sqlite_session: Session
+        ) -> None:
             """
             Test is_workflow_exist returns True when draft workflow exists.
 
@@ -600,7 +604,9 @@ class TestWorkflowServiceCases:
 
             assert result is True
 
-        def test_is_workflow_exist_returns_false(self, workflow_service: WorkflowService, sqlite_session: Session):
+        def test_is_workflow_exist_returns_false(
+            self, workflow_service: WorkflowService, sqlite_session: Session
+        ) -> None:
             """Test is_workflow_exist returns False when no draft workflow exists."""
             app = TestWorkflowAssociatedDataFactory.create_app()
 
@@ -611,7 +617,7 @@ class TestWorkflowServiceCases:
         # ==================== Get Draft Workflow Tests ====================
         # These tests verify retrieval of draft workflows (version="draft")
 
-        def test_get_draft_workflow_success(self, workflow_service: WorkflowService, sqlite_session: Session):
+        def test_get_draft_workflow_success(self, workflow_service: WorkflowService, sqlite_session: Session) -> None:
             """
             Test get_draft_workflow returns draft workflow successfully.
 
@@ -629,7 +635,7 @@ class TestWorkflowServiceCases:
 
         def test_get_draft_workflow_uses_provided_session(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """Test get_draft_workflow can reuse an injected SQLAlchemy session."""
             app = TestWorkflowAssociatedDataFactory.create_app()
             workflow = TestWorkflowAssociatedDataFactory.create_workflow()
@@ -640,7 +646,9 @@ class TestWorkflowServiceCases:
 
             assert result is workflow
 
-        def test_get_draft_workflow_returns_none(self, workflow_service: WorkflowService, sqlite_session: Session):
+        def test_get_draft_workflow_returns_none(
+            self, workflow_service: WorkflowService, sqlite_session: Session
+        ) -> None:
             """Test get_draft_workflow returns None when no draft exists."""
             app = TestWorkflowAssociatedDataFactory.create_app()
 
@@ -651,7 +659,7 @@ class TestWorkflowServiceCases:
         # ==================== Get Published Workflow Tests ====================
         # These tests verify retrieval of published workflows (versioned snapshots)
 
-        def test_get_published_workflow_by_id_reuses_provided_session(self, sqlite_session: Session):
+        def test_get_published_workflow_by_id_reuses_provided_session(self, sqlite_session: Session) -> None:
             """Published lookup sees uncommitted rows through the caller's session."""
             app = TestWorkflowAssociatedDataFactory.create_app()
             workflow_id = "workflow-123"
@@ -663,7 +671,9 @@ class TestWorkflowServiceCases:
 
             assert result is workflow
 
-        def test_get_published_workflow_by_id_success(self, workflow_service: WorkflowService, sqlite_session: Session):
+        def test_get_published_workflow_by_id_success(
+            self, workflow_service: WorkflowService, sqlite_session: Session
+        ) -> None:
             """Test get_published_workflow_by_id returns published workflow."""
             app = TestWorkflowAssociatedDataFactory.create_app()
             workflow_id = "workflow-123"
@@ -677,7 +687,7 @@ class TestWorkflowServiceCases:
 
         def test_get_published_workflow_by_id_can_lock_restore_source(
             self, workflow_service: WorkflowService, sqlite_session: Session, mocker: MockerFixture
-        ):
+        ) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app()
             workflow = TestWorkflowAssociatedDataFactory.create_workflow(version="v1")
             session = sqlite_session
@@ -699,7 +709,7 @@ class TestWorkflowServiceCases:
 
         def test_get_published_workflow_by_id_raises_error_for_draft(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """
             Test get_published_workflow_by_id raises error when workflow is draft.
 
@@ -719,7 +729,7 @@ class TestWorkflowServiceCases:
 
         def test_get_published_workflow_by_id_returns_none(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """Test get_published_workflow_by_id returns None when workflow not found."""
             app = TestWorkflowAssociatedDataFactory.create_app()
             workflow_id = "nonexistent-workflow"
@@ -738,7 +748,7 @@ class TestWorkflowServiceCases:
             app_id: str,
             workflow_service: WorkflowService,
             sqlite_session: Session,
-        ):
+        ) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app()
             workflow = TestWorkflowAssociatedDataFactory.create_workflow(
                 workflow_id="workflow-123",
@@ -753,7 +763,9 @@ class TestWorkflowServiceCases:
 
             assert result is None
 
-        def test_get_published_workflow_success(self, workflow_service: WorkflowService, sqlite_session: Session):
+        def test_get_published_workflow_success(
+            self, workflow_service: WorkflowService, sqlite_session: Session
+        ) -> None:
             """Test get_published_workflow returns published workflow."""
             workflow_id = "workflow-123"
             app = TestWorkflowAssociatedDataFactory.create_app(workflow_id=workflow_id)
@@ -767,7 +779,7 @@ class TestWorkflowServiceCases:
 
         def test_get_published_workflow_returns_none_when_no_workflow_id(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """Test get_published_workflow returns None when app has no workflow_id."""
             app = TestWorkflowAssociatedDataFactory.create_app(workflow_id=None)
 
@@ -780,7 +792,7 @@ class TestWorkflowServiceCases:
 
         def test_sync_draft_workflow_creates_new_draft(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """
             Test sync_draft_workflow creates new draft workflow when none exists.
 
@@ -823,7 +835,7 @@ class TestWorkflowServiceCases:
 
         def test_sync_draft_workflow_updates_existing_draft(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """
             Test sync_draft_workflow updates existing draft workflow.
 
@@ -879,11 +891,11 @@ class TestWorkflowServiceCases:
             commits = []
 
             @event.listens_for(sqlite_session, "do_orm_execute")
-            def capture_statement(execute_state):
-                statements.append(execute_state.statement)
+            def capture_statement(execute_state: object) -> None:
+                statements.append(execute_state.statement)  # pyrefly: ignore[missing-attribute] - SQLAlchemy event state.
 
             @event.listens_for(sqlite_session, "before_commit")
-            def capture_commit(_session):
+            def capture_commit(_session) -> None:
                 commits.append(True)
 
             result = workflow_service.sync_draft_workflow(
@@ -974,7 +986,7 @@ class TestWorkflowServiceCases:
 
         def test_sync_draft_workflow_graph_only_preserves_independently_updated_draft_fields(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app()
             account = TestWorkflowAssociatedDataFactory.create_account()
             existing_features = {"file_upload": {"enabled": True}}
@@ -998,7 +1010,9 @@ class TestWorkflowServiceCases:
             sqlite_session.commit()
             unique_hash = workflow.unique_hash
             updated_graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
-            updated_graph["nodes"][0]["data"]["title"] = "Updated graph"
+            updated_nodes = cast("list[dict[str, object]]", updated_graph["nodes"])
+            first_node_data = cast("dict[str, object]", updated_nodes[0]["data"])
+            first_node_data["title"] = "Updated graph"
 
             with patch("services.workflow_service.app_draft_workflow_was_synced"):
                 result = workflow_service.sync_draft_workflow(
@@ -1031,7 +1045,7 @@ class TestWorkflowServiceCases:
 
         def test_sync_draft_workflow_graph_only_creates_complete_initial_draft(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app()
             account = TestWorkflowAssociatedDataFactory.create_account()
             graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
@@ -1068,7 +1082,7 @@ class TestWorkflowServiceCases:
 
         def test_sync_draft_workflow_raises_hash_not_equal_error(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """
             Test sync_draft_workflow raises error when hash doesn't match.
 
@@ -1098,7 +1112,7 @@ class TestWorkflowServiceCases:
 
         def test_restore_published_workflow_to_draft_keeps_source_features_unmodified(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app()
             account = TestWorkflowAssociatedDataFactory.create_account()
             legacy_features = {
@@ -1113,7 +1127,7 @@ class TestWorkflowServiceCases:
                 "retriever_resource": {"enabled": True},
                 "sensitive_word_avoidance": {"enabled": False},
                 "speech_to_text": {"enabled": False},
-                "suggested_questions": [],
+                "suggested_questions": list[object](),
                 "suggested_questions_after_answer": {"enabled": False},
                 "text_to_speech": {"enabled": False, "language": "", "voice": ""},
             }
@@ -1201,7 +1215,7 @@ class TestWorkflowServiceCases:
                         },
                     }
                 ],
-                "edges": [],
+                "edges": list[object](),
             }
             historical = TestWorkflowAssociatedDataFactory.create_workflow(
                 workflow_id="historical-workflow",
@@ -1307,14 +1321,14 @@ class TestWorkflowServiceCases:
         # ==================== Workflow Validation Tests ====================
         # These tests verify graph structure and feature configuration validation
 
-        def test_validate_graph_structure_empty_graph(self, workflow_service: WorkflowService):
+        def test_validate_graph_structure_empty_graph(self, workflow_service: WorkflowService) -> None:
             """Test validate_graph_structure accepts empty graph."""
-            graph = {"nodes": []}
+            graph: dict[str, object] = {"nodes": list[object]()}
 
             # Should not raise any exception
             workflow_service.validate_graph_structure(graph)
 
-        def test_validate_graph_structure_valid_graph(self, workflow_service: WorkflowService):
+        def test_validate_graph_structure_valid_graph(self, workflow_service: WorkflowService) -> None:
             """Test validate_graph_structure accepts valid graph."""
             graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
 
@@ -1323,7 +1337,7 @@ class TestWorkflowServiceCases:
 
         def test_validate_graph_structure_start_and_trigger_coexist_raises_error(
             self, workflow_service: WorkflowService
-        ):
+        ) -> None:
             """
             Test validate_graph_structure raises error when start and trigger nodes coexist.
 
@@ -1352,13 +1366,13 @@ class TestWorkflowServiceCases:
                         },
                     },
                 ],
-                "edges": [],
+                "edges": list[object](),
             }
 
             with pytest.raises(ValueError, match="Start node and trigger nodes cannot coexist"):
                 workflow_service.validate_graph_structure(graph)
 
-        def test_validate_features_structure_workflow_mode(self, workflow_service: WorkflowService):
+        def test_validate_features_structure_workflow_mode(self, workflow_service: WorkflowService) -> None:
             """
             Test validate_features_structure for workflow mode.
 
@@ -1374,7 +1388,7 @@ class TestWorkflowServiceCases:
                     tenant_id=app.tenant_id, config=features, only_structure_validate=True
                 )
 
-        def test_validate_features_structure_advanced_chat_mode(self, workflow_service: WorkflowService):
+        def test_validate_features_structure_advanced_chat_mode(self, workflow_service: WorkflowService) -> None:
             """Test validate_features_structure for advanced chat mode."""
             app = TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.ADVANCED_CHAT)
             features = {"opening_statement": "Hello"}
@@ -1385,7 +1399,7 @@ class TestWorkflowServiceCases:
                     tenant_id=app.tenant_id, config=features, only_structure_validate=True
                 )
 
-        def test_validate_features_structure_invalid_mode_raises_error(self, workflow_service: WorkflowService):
+        def test_validate_features_structure_invalid_mode_raises_error(self, workflow_service: WorkflowService) -> None:
             """Test validate_features_structure raises error for invalid mode."""
             app = TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.COMPLETION)
             features = {}
@@ -1444,8 +1458,8 @@ class TestWorkflowServiceCases:
             statements = []
 
             @event.listens_for(sqlite_session, "do_orm_execute")
-            def capture_statement(execute_state):
-                statements.append(execute_state.statement)
+            def capture_statement(execute_state: object) -> None:
+                statements.append(execute_state.statement)  # pyrefly: ignore[missing-attribute] - SQLAlchemy event state.
 
             workflow_service.patch_draft_workflow_environment_variables(
                 app_model=app,
@@ -1500,7 +1514,8 @@ class TestWorkflowServiceCases:
             app = TestWorkflowAssociatedDataFactory.create_app()
             account = TestWorkflowAssociatedDataFactory.create_account()
             graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
-            graph["nodes"].append({"id": "personal", "data": {"type": "tool", "credential_source": "end_user"}})
+            graph_nodes = cast("list[dict[str, object]]", graph["nodes"])
+            graph_nodes.append({"id": "personal", "data": {"type": "tool", "credential_source": "end_user"}})
             draft = TestWorkflowAssociatedDataFactory.create_workflow(version=Workflow.VERSION_DRAFT, graph=graph)
             sqlite_session.add(draft)
             sqlite_session.commit()
@@ -1535,7 +1550,7 @@ class TestWorkflowServiceCases:
                 ]
             }
             provider = MagicMock()
-            provider.get_supported_credential_types.return_value = []
+            provider.get_supported_credential_types.return_value = list[object]()
             with patch(
                 "services.end_user_connection_adapters.PluginApiKeyCredentialGateway.provider", return_value=provider
             ):
@@ -1624,7 +1639,7 @@ class TestWorkflowServiceCases:
             }
             workflow_service._validate_publish_tool_credentials(workflow)
 
-        def test_publish_workflow_success(self, workflow_service: WorkflowService, sqlite_session: Session):
+        def test_publish_workflow_success(self, workflow_service: WorkflowService, sqlite_session: Session) -> None:
             """
             Test publish_workflow creates new published version.
 
@@ -1659,7 +1674,7 @@ class TestWorkflowServiceCases:
 
         def test_publish_workflow_numbers_versions_from_one(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """
             Test publish_workflow assigns an app-scoped version number starting at #1.
 
@@ -1685,7 +1700,7 @@ class TestWorkflowServiceCases:
 
         def test_publish_workflow_does_not_reuse_a_deleted_version_number(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """
             Test version numbers are never handed out twice, even after a version is deleted.
 
@@ -1714,7 +1729,7 @@ class TestWorkflowServiceCases:
 
         def test_publish_workflow_numbers_each_app_independently(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """
             Test the counter is scoped per app rather than global.
 
@@ -1745,7 +1760,7 @@ class TestWorkflowServiceCases:
 
         def test_publish_workflow_no_draft_raises_error(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """
             Test publish_workflow raises error when no draft exists.
 
@@ -1783,14 +1798,18 @@ class TestWorkflowServiceCases:
             app = TestWorkflowAssociatedDataFactory.create_app()
             account = TestWorkflowAssociatedDataFactory.create_account()
             graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
-            llm_node = next(node for node in graph["nodes"] if node["data"]["type"] == BuiltinNodeTypes.LLM)
-            llm_node["data"]["model"] = {
+            graph_nodes = cast("list[dict[str, object]]", graph["nodes"])
+            llm_node = next(
+                node for node in graph_nodes if cast("dict[str, object]", node["data"])["type"] == BuiltinNodeTypes.LLM
+            )
+            llm_node_data = cast("dict[str, object]", llm_node["data"])
+            llm_node_data["model"] = {
                 "provider": "provider",
                 "name": "model",
                 "mode": "chat",
-                "completion_params": {},
+                "completion_params": dict[str, object](),
             }
-            llm_node["data"]["model_selector"] = ["env", "shared_model"]
+            llm_node_data["model_selector"] = ["env", "shared_model"]
             draft = TestWorkflowAssociatedDataFactory.create_workflow(graph=graph)
             draft.environment_variables = environment_variables
             sqlite_session.add(draft)
@@ -1819,7 +1838,7 @@ class TestWorkflowServiceCases:
             config_overrides: Callable[..., None],
             trigger_types: list[str],
             exceeds_limit: bool,
-        ):
+        ) -> None:
             """Cloud Sandbox may publish up to two trigger nodes; a third one is rejected."""
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
             app = TestWorkflowAssociatedDataFactory.create_app()
@@ -1829,7 +1848,7 @@ class TestWorkflowServiceCases:
                     {"id": f"trigger-{index}", "data": {"type": trigger_type}}
                     for index, trigger_type in enumerate(trigger_types)
                 ],
-                "edges": [],
+                "edges": list[object](),
             }
             draft = TestWorkflowAssociatedDataFactory.create_workflow(version=Workflow.VERSION_DRAFT, graph=graph)
             sqlite_session.add(draft)
@@ -1855,7 +1874,7 @@ class TestWorkflowServiceCases:
 
         def test_get_all_published_workflow_with_pagination(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """
             Test get_all_published_workflow returns paginated results.
 
@@ -1881,7 +1900,7 @@ class TestWorkflowServiceCases:
 
         def test_get_all_published_workflow_lists_the_draft_first(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """
             Test the draft heads the version list no matter how old it is.
 
@@ -1919,7 +1938,7 @@ class TestWorkflowServiceCases:
 
         def test_get_all_published_workflow_excludes_draft_when_requested(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """`include_draft=False` filters the draft out at query level so callers that
             only understand published versions (e.g. the openapi version-list op, where the
             draft breaks restore and ordering) get an exact page.
@@ -1950,7 +1969,9 @@ class TestWorkflowServiceCases:
             assert [workflow.id for workflow in workflows] == ["workflow-3"]
             assert has_more is False
 
-        def test_get_all_published_workflow_has_more(self, workflow_service: WorkflowService, sqlite_session: Session):
+        def test_get_all_published_workflow_has_more(
+            self, workflow_service: WorkflowService, sqlite_session: Session
+        ) -> None:
             """
             Test get_all_published_workflow indicates has_more when results exceed limit.
 
@@ -1976,7 +1997,7 @@ class TestWorkflowServiceCases:
 
         def test_get_all_published_workflow_no_workflow_id(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """Test get_all_published_workflow returns empty when app has no workflow_id."""
             app = TestWorkflowAssociatedDataFactory.create_app(workflow_id=None)
 
@@ -1990,7 +2011,7 @@ class TestWorkflowServiceCases:
         # ==================== Update Workflow Tests ====================
         # These tests verify updating workflow metadata (name, comments, etc.)
 
-        def test_update_workflow_success(self, workflow_service: WorkflowService, sqlite_session: Session):
+        def test_update_workflow_success(self, workflow_service: WorkflowService, sqlite_session: Session) -> None:
             """
             Test update_workflow updates workflow attributes.
 
@@ -2022,7 +2043,7 @@ class TestWorkflowServiceCases:
             assert workflow.marked_comment == "Updated Comment"
             assert workflow.updated_by == account_id
 
-        def test_update_workflow_not_found(self, workflow_service: WorkflowService, sqlite_session: Session):
+        def test_update_workflow_not_found(self, workflow_service: WorkflowService, sqlite_session: Session) -> None:
             """Test update_workflow returns None when workflow not found."""
             result = workflow_service.update_workflow(
                 session=sqlite_session,
@@ -2035,7 +2056,7 @@ class TestWorkflowServiceCases:
 
         def test_update_workflow_with_ref_scopes_lookup_to_app(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """Test update_workflow includes the trusted app owner in the lookup."""
             workflow_id = "workflow-123"
             tenant_id = "tenant-456"
@@ -2061,7 +2082,7 @@ class TestWorkflowServiceCases:
         # ==================== Delete Workflow Tests ====================
         # These tests verify workflow deletion with safety checks
 
-        def test_delete_workflow_success(self, workflow_service: WorkflowService, sqlite_session: Session):
+        def test_delete_workflow_success(self, workflow_service: WorkflowService, sqlite_session: Session) -> None:
             """
             Test delete_workflow successfully deletes a published workflow.
 
@@ -2129,7 +2150,7 @@ class TestWorkflowServiceCases:
 
         def test_delete_workflow_locks_source_until_caller_commits(
             self, workflow_service: WorkflowService, sqlite_session: Session, mocker: MockerFixture
-        ):
+        ) -> None:
             workflow = TestWorkflowAssociatedDataFactory.create_workflow(version="v1")
             workflow_ref = WorkflowRef(
                 tenant_id=workflow.tenant_id,
@@ -2154,7 +2175,7 @@ class TestWorkflowServiceCases:
 
         def test_delete_workflow_with_ref_scopes_lookup_to_app(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """Test delete_workflow includes the trusted app owner in the lookup."""
             workflow_id = "workflow-123"
             tenant_id = "tenant-456"
@@ -2171,7 +2192,9 @@ class TestWorkflowServiceCases:
 
             assert sqlite_session.get(Workflow, workflow_id) is workflow
 
-        def test_delete_workflow_draft_raises_error(self, workflow_service: WorkflowService, sqlite_session: Session):
+        def test_delete_workflow_draft_raises_error(
+            self, workflow_service: WorkflowService, sqlite_session: Session
+        ) -> None:
             """
             Test delete_workflow raises error when trying to delete draft.
 
@@ -2195,7 +2218,7 @@ class TestWorkflowServiceCases:
 
         def test_delete_workflow_in_use_by_app_raises_error(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """
             Test delete_workflow raises error when workflow is in use by app.
 
@@ -2227,7 +2250,7 @@ class TestWorkflowServiceCases:
 
         def test_delete_workflow_published_as_tool_raises_error(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """
             Test delete_workflow raises error when workflow is published as tool.
 
@@ -2260,7 +2283,7 @@ class TestWorkflowServiceCases:
 
         def test_delete_workflow_not_found_raises_error(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """Test delete_workflow raises error when workflow not found."""
             workflow_id = "nonexistent"
             tenant_id = "tenant-456"
@@ -2272,7 +2295,7 @@ class TestWorkflowServiceCases:
         # ==================== Get Default Block Config Tests ====================
         # These tests verify retrieval of default node configurations
 
-        def test_get_default_block_configs(self, workflow_service: WorkflowService):
+        def test_get_default_block_configs(self, workflow_service: WorkflowService) -> None:
             """
             Test get_default_block_configs returns list of default configs.
 
@@ -2283,7 +2306,7 @@ class TestWorkflowServiceCases:
             with patch("services.workflow_service.get_node_type_classes_mapping") as mock_mapping:
                 # Mock node class with default config
                 mock_node_class = MagicMock()
-                mock_node_class.get_default_config.return_value = {"type": "llm", "config": {}}
+                mock_node_class.get_default_config.return_value = {"type": "llm", "config": dict[str, object]()}
 
                 mock_mapping.return_value = {BuiltinNodeTypes.LLM: {"latest": mock_node_class}}
 
@@ -2292,7 +2315,9 @@ class TestWorkflowServiceCases:
 
                     assert len(result) > 0
 
-        def test_get_default_block_configs_http_request_injects_default_config(self, workflow_service: WorkflowService):
+        def test_get_default_block_configs_http_request_injects_default_config(
+            self, workflow_service: WorkflowService
+        ) -> None:
             injected_config = HttpRequestNodeConfig(
                 max_connect_timeout=15,
                 max_read_timeout=25,
@@ -2312,9 +2337,12 @@ class TestWorkflowServiceCases:
                 ) as mock_build_config,
             ):
                 mock_http_node_class = MagicMock()
-                mock_http_node_class.get_default_config.return_value = {"type": "http-request", "config": {}}
+                mock_http_node_class.get_default_config.return_value = {
+                    "type": "http-request",
+                    "config": dict[str, object](),
+                }
                 mock_llm_node_class = MagicMock()
-                mock_llm_node_class.get_default_config.return_value = {"type": "llm", "config": {}}
+                mock_llm_node_class.get_default_config.return_value = {"type": "llm", "config": dict[str, object]()}
                 mock_mapping.return_value = {
                     BuiltinNodeTypes.HTTP_REQUEST: {"latest": mock_http_node_class},
                     BuiltinNodeTypes.LLM: {"latest": mock_llm_node_class},
@@ -2331,7 +2359,7 @@ class TestWorkflowServiceCases:
                 assert passed_http_filters[HTTP_REQUEST_CONFIG_FILTER_KEY] is injected_config
                 mock_llm_node_class.get_default_config.assert_called_once_with(filters=None)
 
-        def test_get_default_block_config_for_node_type(self, workflow_service: WorkflowService):
+        def test_get_default_block_config_for_node_type(self, workflow_service: WorkflowService) -> None:
             """
             Test get_default_block_config returns config for specific node type.
 
@@ -2355,17 +2383,19 @@ class TestWorkflowServiceCases:
                 assert result == mock_config
                 mock_node_class.get_default_config.assert_called_once()
 
-        def test_get_default_block_config_invalid_node_type(self, workflow_service: WorkflowService):
+        def test_get_default_block_config_invalid_node_type(self, workflow_service: WorkflowService) -> None:
             """Test get_default_block_config returns empty dict for invalid node type."""
             with patch("services.workflow_service.get_node_type_classes_mapping") as mock_mapping:
-                mock_mapping.return_value = {}
+                mock_mapping.return_value = dict[object, object]()
 
                 # Use a valid NodeType but one that's not in the mapping
                 result = workflow_service.get_default_block_config(BuiltinNodeTypes.LLM)
 
                 assert result == {}
 
-        def test_get_default_block_config_http_request_injects_default_config(self, workflow_service: WorkflowService):
+        def test_get_default_block_config_http_request_injects_default_config(
+            self, workflow_service: WorkflowService
+        ) -> None:
             injected_config = HttpRequestNodeConfig(
                 max_connect_timeout=11,
                 max_read_timeout=22,
@@ -2385,7 +2415,7 @@ class TestWorkflowServiceCases:
                 ) as mock_build_config,
             ):
                 mock_node_class = MagicMock()
-                expected = {"type": "http-request", "config": {}}
+                expected: dict[str, object] = {"type": "http-request", "config": {}}
                 mock_node_class.get_default_config.return_value = expected
                 mock_mapping.return_value = {BuiltinNodeTypes.HTTP_REQUEST: {"latest": mock_node_class}}
 
@@ -2396,7 +2426,9 @@ class TestWorkflowServiceCases:
                 passed_filters = mock_node_class.get_default_config.call_args.kwargs["filters"]
                 assert passed_filters[HTTP_REQUEST_CONFIG_FILTER_KEY] is injected_config
 
-        def test_get_default_block_config_http_request_uses_passed_config(self, workflow_service: WorkflowService):
+        def test_get_default_block_config_http_request_uses_passed_config(
+            self, workflow_service: WorkflowService
+        ) -> None:
             provided_config = HttpRequestNodeConfig(
                 max_connect_timeout=13,
                 max_read_timeout=23,
@@ -2413,7 +2445,7 @@ class TestWorkflowServiceCases:
                 patch("services.workflow_service.build_http_request_config") as mock_build_config,
             ):
                 mock_node_class = MagicMock()
-                expected = {"type": "http-request", "config": {}}
+                expected: dict[str, object] = {"type": "http-request", "config": {}}
                 mock_node_class.get_default_config.return_value = expected
                 mock_mapping.return_value = {BuiltinNodeTypes.HTTP_REQUEST: {"latest": mock_node_class}}
 
@@ -2429,7 +2461,7 @@ class TestWorkflowServiceCases:
 
         def test_get_default_block_config_http_request_malformed_config_raises_type_error(
             self, workflow_service: WorkflowService
-        ):
+        ) -> None:
             with (
                 patch(
                     "services.workflow_service.get_node_type_classes_mapping",
@@ -2446,7 +2478,9 @@ class TestWorkflowServiceCases:
         # ==================== Workflow Conversion Tests ====================
         # These tests verify converting basic apps to workflow apps
 
-        def test_convert_to_workflow_from_chat_app(self, workflow_service: WorkflowService, sqlite_session: Session):
+        def test_convert_to_workflow_from_chat_app(
+            self, workflow_service: WorkflowService, sqlite_session: Session
+        ) -> None:
             """
             Test convert_to_workflow converts chat app to workflow.
 
@@ -2475,7 +2509,7 @@ class TestWorkflowServiceCases:
 
         def test_convert_to_workflow_from_completion_app(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """
             Test convert_to_workflow converts completion app to workflow.
 
@@ -2498,7 +2532,7 @@ class TestWorkflowServiceCases:
 
         def test_convert_to_workflow_invalid_mode_raises_error(
             self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        ) -> None:
             """
             Test convert_to_workflow raises error for invalid app mode.
 
@@ -2548,7 +2582,7 @@ class TestWorkflowServiceCases:
                     },
                     {"id": "workspace", "data": {"type": "tool", "credential_id": "shared"}},
                 ],
-                "edges": [],
+                "edges": list[object](),
             }
             with patch("services.workflow_service.app_draft_workflow_was_synced"):
                 saved = workflow_service.sync_draft_workflow(
@@ -2612,7 +2646,7 @@ class TestWorkflowServiceCases:
             return WorkflowService(sessionmaker(bind=sqlite_engine, expire_on_commit=False))
 
         @staticmethod
-        def _make_workflow(nodes: list[dict]) -> Workflow:
+        def _make_workflow(nodes: list[dict[str, object]]) -> Workflow:
             return TestWorkflowAssociatedDataFactory.create_workflow(
                 tenant_id="tenant-1",
                 app_id="app-1",
@@ -2625,7 +2659,7 @@ class TestWorkflowServiceCases:
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
             # Arrange
-            nodes = [
+            nodes: list[dict[str, object]] = [
                 {
                     "id": "tool-node",
                     "data": {
@@ -2647,7 +2681,7 @@ class TestWorkflowServiceCases:
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
             # Arrange
-            nodes = [
+            nodes: list[dict[str, object]] = [
                 {
                     "id": "tool-node",
                     "data": {
@@ -2671,7 +2705,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """Tool nodes without a provider_id should be silently skipped."""
             # Arrange
-            nodes = [{"id": "tool-node", "data": {"type": "tool"}}]
+            nodes: list[dict[str, object]] = [{"id": "tool-node", "data": {"type": "tool"}}]
             workflow = self._make_workflow(nodes)
 
             # Act + Assert (no error raised)
@@ -2683,7 +2717,7 @@ class TestWorkflowServiceCases:
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
             # Arrange
-            nodes = [
+            nodes: list[dict[str, object]] = [
                 {
                     "id": "llm-node",
                     "data": {
@@ -2781,7 +2815,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """LLM nodes without provider AND name should raise ValueError."""
             # Arrange
-            nodes = [
+            nodes: list[dict[str, object]] = [
                 {
                     "id": "llm-node",
                     "data": {"type": "llm", "model": {"provider": "openai"}},  # name missing
@@ -2798,7 +2832,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """Non-ValueError exceptions from validation must be re-raised as ValueError."""
             # Arrange
-            nodes = [
+            nodes: list[dict[str, object]] = [
                 {
                     "id": "llm-node",
                     "data": {
@@ -2818,14 +2852,14 @@ class TestWorkflowServiceCases:
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
             # Arrange
-            nodes = [
+            nodes: list[dict[str, object]] = [
                 {
                     "id": "agent-node",
                     "data": {
                         "type": "agent",
                         "agent_parameters": {
                             "model": {"value": {"provider": "openai", "model": "gpt-4"}},
-                            "tools": {"value": []},
+                            "tools": {"value": list[object]()},
                         },
                     },
                 }
@@ -2847,13 +2881,13 @@ class TestWorkflowServiceCases:
         ) -> None:
             """Each agent tool with a provider should be checked for credential compliance."""
             # Arrange
-            nodes = [
+            nodes: list[dict[str, object]] = [
                 {
                     "id": "agent-node",
                     "data": {
                         "type": "agent",
                         "agent_parameters": {
-                            "model": {"value": {}},  # no model config
+                            "model": {"value": dict[str, object]()},  # no model config
                             "tools": {
                                 "value": [
                                     {"provider_name": "provider-a", "credential_id": "cred-a"},
@@ -2917,7 +2951,7 @@ class TestWorkflowServiceCases:
         def test_validate_llm_model_config_model_not_found(self, service: WorkflowService) -> None:
             """Test ValueError when model is not found in provider configurations."""
             mock_configs = MagicMock()
-            mock_configs.get_models.return_value = []  # No models
+            mock_configs.get_models.return_value = list[object]()  # No models
             assembly = MagicMock()
             assembly.provider_manager.get_configurations.return_value = mock_configs
 
@@ -3019,7 +3053,7 @@ class TestWorkflowServiceCases:
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
             # Arrange
-            predefined = [{"credential_id": "cred-a"}, {"credential_id": None}]
+            predefined: list[dict[str, object]] = [{"credential_id": "cred-a"}, {"credential_id": None}]
             custom = [{"credential_id": "cred-b"}]
             with patch(
                 "services.model_load_balancing_service.ModelLoadBalancingService.get_load_balancing_configs",
@@ -3157,7 +3191,7 @@ class TestWorkflowServiceCases:
             # Arrange
             node = MagicMock()
             node.error_strategy = ErrorStrategy.FAIL_BRANCH
-            node.default_value_dict = {}
+            node.default_value_dict = dict[str, object]()
             original = NodeRunResult(
                 status=WorkflowNodeExecutionStatus.FAILED,
                 error="something went wrong",
@@ -3291,8 +3325,8 @@ class TestWorkflowServiceCases:
                 start_at=naive_utc_now(),
             )
 
-            def invoke_fn():
-                def _gen():
+            def invoke_fn() -> tuple[Node[BaseNodeData], Generator[NodeEvent | ContainerAwaitRequest]]:
+                def _gen() -> Generator[NodeEvent]:
                     yield succeeded_event
 
                 return node, _gen()
@@ -3324,8 +3358,8 @@ class TestWorkflowServiceCases:
                 error="node exploded",
             )
 
-            def invoke_fn():
-                def _gen():
+            def invoke_fn() -> tuple[Node[BaseNodeData], Generator[NodeEvent | ContainerAwaitRequest]]:
+                def _gen() -> Generator[NodeEvent]:
                     yield failed_event
 
                 return node, _gen()
@@ -3344,11 +3378,11 @@ class TestWorkflowServiceCases:
             node = MagicMock()
             exc = WorkflowNodeRunFailedError(node, "runtime failure")
 
-            def invoke_fn():
+            def invoke_fn() -> None:
                 raise exc
 
             # Act
-            out_node, out_result, run_succeeded, error = service._execute_node_safely(invoke_fn)
+            out_node, out_result, run_succeeded, error = service._execute_node_safely(invoke_fn)  # pyrefly: ignore[bad-argument-type] - raises before returning.
 
             # Assert
             assert out_node is node
@@ -3362,8 +3396,8 @@ class TestWorkflowServiceCases:
             node = MagicMock()
             node.error_strategy = None
 
-            def invoke_fn():
-                def _gen():
+            def invoke_fn() -> tuple[Node[BaseNodeData], Generator[NodeEvent | ContainerAwaitRequest]]:
+                def _gen() -> Generator[NodeEvent]:
                     yield from []
 
                 return node, _gen()
@@ -3408,7 +3442,7 @@ class TestWorkflowServiceCases:
             # Arrange
             node = MagicMock()
             node.error_strategy = ErrorStrategy.FAIL_BRANCH
-            node.default_value_dict = {}
+            node.default_value_dict = dict[str, object]()
 
             original_result = NodeRunResult(
                 status=WorkflowNodeExecutionStatus.FAILED,
@@ -3425,8 +3459,8 @@ class TestWorkflowServiceCases:
                 error="oops",
             )
 
-            def invoke_fn():
-                def _gen():
+            def invoke_fn() -> tuple[Node[BaseNodeData], Generator[NodeEvent | ContainerAwaitRequest]]:
+                def _gen() -> Generator[NodeEvent]:
                     yield failed_event
 
                 return node, _gen()
@@ -3730,7 +3764,7 @@ class TestWorkflowServiceCases:
         Tests for the module-level `_rebuild_file_for_user_inputs_in_start_node` function.
         """
 
-        def _make_start_node_data(self, variables: list) -> MagicMock:
+        def _make_start_node_data(self, variables: list[object]) -> MagicMock:
             start_data = MagicMock()
             start_data.variables = variables
             return start_data
@@ -3803,7 +3837,7 @@ class TestWorkflowServiceCases:
         Tests for the static helper `_resolve_human_input_delivery_method`.
         """
 
-        def _make_method(self, method_id) -> MagicMock:
+        def _make_method(self, method_id: str) -> MagicMock:
             m = MagicMock()
             m.id = method_id
             return m
@@ -3920,7 +3954,7 @@ class TestWorkflowServiceCases:
                 mock_execution_record = MagicMock()
                 mock_execution_record.node_type = "start"
                 mock_execution_record.node_id = "start-node"
-                mock_execution_record.load_full_outputs.return_value = {}
+                mock_execution_record.load_full_outputs.return_value = dict[str, object]()
                 service._node_execution_service_repo.get_execution_by_id.return_value = mock_execution_record
 
                 # Act
@@ -4370,7 +4404,7 @@ class TestWorkflowServiceCases:
         def test_get_human_input_form_preview_should_raise_if_workflow_not_init(
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
-            service.get_draft_workflow = MagicMock(return_value=None)
+            service.get_draft_workflow = MagicMock(return_value=None)  # pyrefly: ignore[method-assign] - test double.
             with pytest.raises(ValueError, match="Workflow not initialized"):
                 service.get_human_input_form_preview(
                     app_model=TestWorkflowAssociatedDataFactory.create_app(),
@@ -4385,7 +4419,7 @@ class TestWorkflowServiceCases:
             draft = TestWorkflowAssociatedDataFactory.create_workflow(
                 graph={"nodes": [{"id": "node-1", "data": {"type": "llm", "title": "LLM"}}], "edges": []}
             )
-            service.get_draft_workflow = MagicMock(return_value=draft)
+            service.get_draft_workflow = MagicMock(return_value=draft)  # pyrefly: ignore[method-assign] - test double.
             with pytest.raises(ValueError, match="Node type must be human-input"):
                 service.get_human_input_form_preview(
                     app_model=TestWorkflowAssociatedDataFactory.create_app(),
@@ -4398,7 +4432,7 @@ class TestWorkflowServiceCases:
             app_model = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
             account = TestWorkflowAssociatedDataFactory.create_account(account_id="user-1")
             draft = self._create_human_input_workflow()
-            service.get_draft_workflow = MagicMock(return_value=draft)
+            service.get_draft_workflow = MagicMock(return_value=draft)  # pyrefly: ignore[method-assign] - test double.
 
             mock_node = MagicMock()
             mock_node.render_form_content_before_submission.return_value = "rendered"
@@ -4423,7 +4457,7 @@ class TestWorkflowServiceCases:
             app_model = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
             account = TestWorkflowAssociatedDataFactory.create_account(account_id="user-1")
             draft = self._create_human_input_workflow()
-            service.get_draft_workflow = MagicMock(return_value=draft)
+            service.get_draft_workflow = MagicMock(return_value=draft)  # pyrefly: ignore[method-assign] - test double.
 
             mock_node = MagicMock()
             mock_node.node_data = MagicMock()
@@ -4431,7 +4465,7 @@ class TestWorkflowServiceCases:
                 SimpleNamespace(id="submit", title="card_visa_enterprise_001"),
             ]
             mock_node.node_data.outputs_field_names.return_value = ["field1"]
-            mock_node.node_data.inputs = []
+            mock_node.node_data.inputs = list[object]()
             mock_node.render_form_content_before_submission.return_value = "Ticket: {{#$output.field1#}}"
             mock_node.render_form_content_with_outputs.return_value = "Ticket: val1"
 
@@ -4461,7 +4495,7 @@ class TestWorkflowServiceCases:
 
         def test_test_human_input_delivery_success(self, service: WorkflowService, sqlite_session: Session) -> None:
             draft = self._create_human_input_workflow()
-            service.get_draft_workflow = MagicMock(return_value=draft)
+            service.get_draft_workflow = MagicMock(return_value=draft)  # pyrefly: ignore[method-assign] - test double.
 
             with (
                 patch("services.workflow_service.HumanInputNodeData.model_validate"),
@@ -4486,7 +4520,7 @@ class TestWorkflowServiceCases:
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
             draft = self._create_human_input_workflow()
-            service.get_draft_workflow = MagicMock(return_value=draft)
+            service.get_draft_workflow = MagicMock(return_value=draft)  # pyrefly: ignore[method-assign] - test double.
 
             with (
                 patch("services.workflow_service.HumanInputNodeData.model_validate"),
@@ -4617,7 +4651,7 @@ class TestWorkflowServiceCases:
 
         def test_validate_features_structure_invalid_mode(self, service: WorkflowService) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app()
-            app.mode = "invalid"
+            app.mode = "invalid"  # pyrefly: ignore[bad-argument-type] - rejected before use.
             with pytest.raises(ValueError, match="Invalid app mode"):
                 service.validate_features_structure(app, {})
 
@@ -4648,7 +4682,10 @@ class TestWorkflowServiceCases:
                 patch("services.workflow_service.HumanInputNodeData.model_validate", return_value=node_data),
             ):
                 node = service._build_human_input_node_for_debugging(
-                    workflow=workflow, account=account, node_config=node_config, variable_pool=variable_pool
+                    workflow=workflow,
+                    account=account,
+                    node_config=node_config,  # pyrefly: ignore[bad-argument-type] - literal node config.
+                    variable_pool=variable_pool,
                 )
                 mock_adapt_node_data.assert_called_once_with(node_config["data"])
                 assert node.node_id == "n-1"
@@ -4750,7 +4787,7 @@ def _make_email_method(enabled: bool = True, debug_mode: bool = False) -> EmailD
 class TestWorkflowHumanInputDeliveryCases:
     @staticmethod
     @pytest.mark.parametrize("sqlite_session", [(Workflow,)], indirect=True)
-    def test_human_input_delivery_requires_draft_workflow(sqlite_session: Session):
+    def test_human_input_delivery_requires_draft_workflow(sqlite_session: Session) -> None:
         service = _make_service(sqlite_session)
         app_model = _app()
         account = _account()
