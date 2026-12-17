@@ -211,6 +211,42 @@ Get account avatar url
 | 200 | Success | **application/json**: [AccountIntegrateListResponse](#accountintegratelistresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /account/mcp-server
+**Where an agent connects to the openapi MCP server, and whether it is on in this deployment**
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [AccountMcpServerResponse](#accountmcpserverresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /account/mcp-server/connections
+**The agents signed in to the openapi MCP server as this account, newest first**
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [AccountMcpConnectionsResponse](#accountmcpconnectionsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [DELETE] /account/mcp-server/connections/{grant_id}
+**Disconnect one of this account's agents; its tokens stop working at once**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| grant_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 204 | Disconnected |  |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /account/password
 **Change admitted Account credentials only while password login is enabled**
 
@@ -9648,14 +9684,15 @@ match. Invalid IDs fail before the service and do not start a task.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /features
-**Get workspace features and availability of Console EndUser entry points**
+**Get workspace features and Console-only limits and settings**
 
 Get feature availability and limits for the current workspace
 Preconditions: an admitted Console account has an active workspace, and
 trusted deployment configuration supplies the EndUser feature flags.
 Postconditions: preserve workspace features and report the independent
-workflow tool configuration and Web App Account login gates. Issue no
-credentials and change no state. Feature-query failures propagate unchanged.
+workflow tool configuration and Web App Account login gates and the text
+limit enforced by Workflow Agent. Issue no credentials and change no state.
+Feature-query failures propagate unchanged.
 
 #### Responses
 
@@ -10655,45 +10692,6 @@ Get instruction generation template
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Your agent connections | **application/json**: [KnowledgeAgentMineResponse](#knowledgeagentmineresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [GET] /knowledge-fs/agent-access/authorize
-**Validate an agent's authorization request for the consent page**
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| client_id | query |  | No | string |
-| code_challenge | query |  | No | string |
-| code_challenge_method | query |  | No | string |
-| redirect_uri | query |  | No | string |
-| resource | query |  | No | string |
-| response_type | query |  | No | string |
-| scope | query |  | No | string |
-| state | query |  | No | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Authorization request | **application/json**: [KnowledgeAgentAuthorizationResponse](#knowledgeagentauthorizationresponse)<br> |
-| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
-
-### [POST] /knowledge-fs/agent-access/authorize
-**Approve (with chosen knowledge bases) or deny; returns the agent's redirect URI**
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [KnowledgeAgentAuthorizationPayload](#knowledgeagentauthorizationpayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Where the browser goes next | **application/json**: [KnowledgeAgentAuthorizationDecisionResponse](#knowledgeagentauthorizationdecisionresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /knowledge-fs/agent-access/grants/{grant_id}
@@ -13774,6 +13772,45 @@ Called by /signin in the Account origin before showing a login form and after su
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /mcp/authorize
+**Validate an agent's authorization request for the consent page**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| client_id | query |  | No | string |
+| code_challenge | query |  | No | string |
+| code_challenge_method | query |  | No | string |
+| redirect_uri | query |  | No | string |
+| resource | query |  | No | string |
+| response_type | query |  | No | string |
+| scope | query |  | No | string |
+| state | query |  | No | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Authorization request | **application/json**: [McpAuthorizationResponse](#mcpauthorizationresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /mcp/authorize
+**Approve with the member's answers, or deny; returns the agent's redirect URI**
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [McpAuthorizationPayload](#mcpauthorizationpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Where the browser goes next | **application/json**: [McpAuthorizationDecisionResponse](#mcpauthorizationdecisionresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /mcp/oauth/callback
@@ -22280,6 +22317,32 @@ This email account has been deleted within the past 30 days and is temporarily u
 | link | string |  | No |
 | provider | string |  | Yes |
 
+#### AccountMcpConnectionResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | dateTime |  | Yes |
+| expires_at | string | Ends unless the agent refreshes before then | Yes |
+| id | string |  | Yes |
+| last_used_at | string |  | No |
+| name | string | The agent's name when it signed in | Yes |
+| scopes | [ string ] |  | Yes |
+| workspace_id | string | Absent: every workspace of the account | Yes |
+
+#### AccountMcpConnectionsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [AccountMcpConnectionResponse](#accountmcpconnectionresponse) ] |  | Yes |
+| limit | integer | How many agents the account may have signed in at once | Yes |
+
+#### AccountMcpServerResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| mcp_enabled | boolean | Whether the openapi MCP server is on in this deployment | Yes |
+| mcp_url | string | Where an agent connects to the openapi MCP server | Yes |
+
 #### AccountNotFoundError
 
 Account not found.
@@ -27093,6 +27156,12 @@ Create child chunk index failed: {message}
 | ---- | ---- | ----------- | -------- |
 | content | string | Child chunk text content. | Yes |
 
+#### ClientKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ClientKind | string, <br>**Available values:** "cimd", "dcr" |  |  |
+
 #### CloudPlan
 
 Enum representing user plan types in the cloud platform.
@@ -27514,6 +27583,7 @@ Expose Console feature entry points only after account admission.
 | trigger_event | [Quota](#quota) |  | Yes |
 | webapp_account_login_enabled | boolean | Whether Account login is enabled for Web Apps and the personal Web App portal. | Yes |
 | webapp_copyright_enabled | boolean |  | Yes |
+| workflow_agent_text_variable_character_limit | integer | Maximum characters retained from each text variable referenced in a Workflow Agent task. | Yes |
 | workflow_collaboration_enabled | boolean |  | Yes |
 | workflow_collaboration_upgrade_available | boolean |  | Yes |
 | workflow_max_tree_depth | integer | Maximum nodes per workflow branch on Cloud; null uses the Web deployment limit. | Yes |
@@ -32431,6 +32501,20 @@ Response body for reading the latest IM sync run summary.
 | ---- | ---- | ----------- | -------- |
 | run | [IMSyncRun](#imsyncrun) | Latest sync run summary. | Yes |
 
+#### GrantKind
+
+How a connection was made: an OAuth sign-in, or a personal token minted in the Console.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| GrantKind | string, <br>**Available values:** "oauth", "personal" | How a connection was made: an OAuth sign-in, or a personal token minted in the Console. |  |
+
+#### GrantScope
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| GrantScope | string, <br>**Available values:** "knowledge:read", "openapi:read", "openapi:write" |  |  |
+
 #### HitTestingChildChunk
 
 | Name | Type | Description | Required |
@@ -33606,73 +33690,6 @@ Attributes:
 | conditions | [ [JudgmentCondition](#judgmentcondition) ] |  | No |
 | logical_operator | string, <br>**Available values:** "and", "or", <br>**Default:** and | *Enum:* `"and"`, `"or"` | No |
 
-#### KnowledgeAgentAuthorizationClientResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| kind | [KnowledgeAgentClientKind](#knowledgeagentclientkind) |  | Yes |
-| name | string |  | Yes |
-| redirect_host | string |  | Yes |
-
-#### KnowledgeAgentAuthorizationDecisionResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| redirect_to | string |  | Yes |
-
-#### KnowledgeAgentAuthorizationPayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| approve | boolean |  | Yes |
-| client_id | string |  | No |
-| code_challenge | string |  | No |
-| code_challenge_method | string |  | No |
-| knowledge_base_ids | [ string ] |  | No |
-| redirect_uri | string |  | No |
-| resource | string |  | No |
-| response_type | string |  | No |
-| scope | string |  | No |
-| state | string |  | No |
-
-#### KnowledgeAgentAuthorizationQuery
-
-The OAuth authorization request the agent opened the consent page with.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| client_id | string |  | No |
-| code_challenge | string |  | No |
-| code_challenge_method | string |  | No |
-| redirect_uri | string |  | No |
-| resource | string |  | No |
-| response_type | string |  | No |
-| scope | string |  | No |
-| state | string |  | No |
-
-#### KnowledgeAgentAuthorizationResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| agent_access_enabled | boolean |  | Yes |
-| blocked_knowledge_base_ids | [ string ] |  | Yes |
-| client | [KnowledgeAgentAuthorizationClientResponse](#knowledgeagentauthorizationclientresponse) |  | Yes |
-| scopes | [ string ] |  | Yes |
-| workspace | [KnowledgeAgentAuthorizationWorkspaceResponse](#knowledgeagentauthorizationworkspaceresponse) |  | Yes |
-
-#### KnowledgeAgentAuthorizationWorkspaceResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| id | string |  | Yes |
-| name | string |  | Yes |
-
-#### KnowledgeAgentClientKind
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| KnowledgeAgentClientKind | string, <br>**Available values:** "cimd", "dcr" |  |  |
-
 #### KnowledgeAgentGrantAccountResponse
 
 | Name | Type | Description | Required |
@@ -33680,12 +33697,6 @@ The OAuth authorization request the agent opened the consent page with.
 | email | string |  | Yes |
 | id | string |  | Yes |
 | name | string |  | Yes |
-
-#### KnowledgeAgentGrantKind
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| KnowledgeAgentGrantKind | string, <br>**Available values:** "oauth", "personal" |  |  |
 
 #### KnowledgeAgentGrantResponse
 
@@ -33696,7 +33707,7 @@ The OAuth authorization request the agent opened the consent page with.
 | created_at | dateTime |  | Yes |
 | expires_at | string | Absent for a token that never expires | No |
 | id | string |  | Yes |
-| kind | [KnowledgeAgentGrantKind](#knowledgeagentgrantkind) |  | Yes |
+| kind | [GrantKind](#grantkind) |  | Yes |
 | knowledge_base_ids | [ string ] |  | Yes |
 | last_used_at | string |  | No |
 | name | string |  | Yes |
@@ -33746,6 +33757,19 @@ The OAuth authorization request the agent opened the consent page with.
 | ---- | ---- | ----------- | -------- |
 | agent_access_enabled | boolean |  | Yes |
 | grants | [ [KnowledgeAgentGrantResponse](#knowledgeagentgrantresponse) ] |  | Yes |
+
+#### KnowledgeBasesConsentAnswer
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| knowledge_base_ids | [ string ] |  | Yes |
+
+#### KnowledgeBasesConsentResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_access_enabled | boolean | The workspace switch | Yes |
+| blocked_knowledge_base_ids | [ string ] | Bases the member can read but agents may not | Yes |
 
 #### KnowledgeChoiceDisabledReason
 
@@ -37804,6 +37828,85 @@ The API key limit has been reached.
 | ---- | ---- | ----------- | -------- |
 | MaxKeysExceededError |  | The API key limit has been reached. |  |
 
+#### McpAuthorizationClientResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| kind | [ClientKind](#clientkind) |  | Yes |
+| name | string |  | Yes |
+| redirect_host | string |  | Yes |
+
+#### McpAuthorizationDecisionResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| redirect_to | string |  | Yes |
+
+#### McpAuthorizationPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| approve | boolean |  | Yes |
+| client_id | string |  | No |
+| code_challenge | string |  | No |
+| code_challenge_method | string |  | No |
+| knowledge_bases | [KnowledgeBasesConsentAnswer](#knowledgebasesconsentanswer) | Required by the knowledge server, refused by every other | No |
+| reach | [Reach](#reach) | Absent: this workspace | No |
+| redirect_uri | string |  | No |
+| resource | string |  | No |
+| response_type | string |  | No |
+| scope | string |  | No |
+| scopes | [ string ] | Absent: the server's least access | No |
+| state | string |  | No |
+| workspace_id | string | The workspace the page showed; refused unless it is still the active one | Yes |
+
+#### McpAuthorizationQuery
+
+The OAuth authorization request the agent opened the consent page with.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| client_id | string |  | No |
+| code_challenge | string |  | No |
+| code_challenge_method | string |  | No |
+| redirect_uri | string |  | No |
+| resource | string |  | No |
+| response_type | string |  | No |
+| scope | string |  | No |
+| state | string |  | No |
+
+#### McpAuthorizationResourceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| path | string |  | Yes |
+| scopes | [ [GrantScope](#grantscope) ] | From least to most access | Yes |
+
+#### McpAuthorizationResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| client | [McpAuthorizationClientResponse](#mcpauthorizationclientresponse) |  | Yes |
+| form | [McpConsentFormResponse](#mcpconsentformresponse) |  | Yes |
+| knowledge_bases | [KnowledgeBasesConsentResponse](#knowledgebasesconsentresponse) | The knowledge server's own field; null for other servers | Yes |
+| resource | [McpAuthorizationResourceResponse](#mcpauthorizationresourceresponse) | The MCP server the agent asks to connect to | Yes |
+| scopes | [ [GrantScope](#grantscope) ] | The scopes the agent asked for | Yes |
+| workspace | [McpAuthorizationWorkspaceResponse](#mcpauthorizationworkspaceresponse) |  | Yes |
+
+#### McpAuthorizationWorkspaceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| name | string |  | Yes |
+
+#### McpConsentFormResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| reaches | [ [Reach](#reach) ] | The first is the default; one alone is not a choice | Yes |
+
 #### MemberActionResponse
 
 | Name | Type | Description | Required |
@@ -41014,6 +41117,14 @@ Rate Limit Error
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | RateLimitError |  | Rate Limit Error |  |
+
+#### Reach
+
+Which workspaces a connection covers.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| Reach | string, <br>**Available values:** "all", "workspace" | Which workspaces a connection covers. |  |
 
 #### ReasoningChunkStreamResponseData
 

@@ -286,6 +286,7 @@
   "env.modal.valueRequired": "Wartość nie może być pusta",
   "errorMsg.authRequired": "Wymagana autoryzacja",
   "errorMsg.configureModel": "Skonfiguruj model",
+  "errorMsg.configureTestRunConnection": "Skonfiguruj połączenie do testów.",
   "errorMsg.duplicateOutputVariable": "Zduplikowana zmienna węzła wyjściowego \"{{variable}}\". Nazwy zmiennych węzła wyjściowego muszą być unikalne.",
   "errorMsg.endUserAuthWithTrigger": "Autoryzacja użytkowników aplikacji nie jest obsługiwana w przepływach pracy z wyzwalaczami.",
   "errorMsg.fieldRequired": "{{field}} jest wymagane",

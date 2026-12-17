@@ -325,12 +325,12 @@ function MentionInputInner({
                 <span aria-hidden className="i-ri-at-line size-4 text-text-tertiary" />
               </IconButton>
               <div className="flex items-center gap-2">
-                <Button variant="secondary" size="small" onClick={onCancel} disabled={loading}>
+                <Button variant="secondary" size="sm" onClick={onCancel} disabled={loading}>
                   {t(($) => $['operation.cancel'], { ns: 'common' })}
                 </Button>
                 <Button
                   variant="primary"
-                  size="small"
+                  size="sm"
                   disabled={loading || !value.trim()}
                   onClick={() => handleSubmit()}
                 >

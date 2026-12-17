@@ -34,6 +34,7 @@ from controllers.openapi.app_run import (
     CompletionRunApi,
     _translate_service_errors,
 )
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import Subject, subject_from_auth
 from controllers.service_api.app.error import TriggerWorkflowServiceModeUnavailableError
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
@@ -41,7 +42,6 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import AppInvokeQuotaExceededError
 from extensions.ext_application_services import ApplicationServices
 from graphon.file import FileType
-from libs.oauth_bearer import AuthContext
 from models import Account
 from models.enums import CreatorUserRole
 from models.model import App, AppMode, EndUser, UploadFile

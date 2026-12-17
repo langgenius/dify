@@ -196,7 +196,7 @@
   "planLimit.knowledgeRateLimit": "Dosežena je omejitev zahtev za zbirko znanja vašega paketa. Poskusite pozneje ali nadgradite paket.",
   "planLimit.members": "Dosežena je omejitev članov vašega paketa. Nadgradite paket, če želite dodati več.",
   "planLimit.paidPlan": "Ta funkcija zahteva plačljiv paket. Nadgradite paket, če jo želite uporabljati.",
-  "planLimit.vectorSpace": "Prostor za shranjevanje znanja vašega paketa je poln. Nadgradite paket ali sprostite prostor.",
+  "planLimit.vectorSpace": "Vektorski pomnilnik baze znanja vašega načrta je poln. Nadgradite načrt ali sprostite prostor.",
   "planLimit.workspaceCustom": "Prilagajanje delovnega prostora ni vključeno v vaš paket. Nadgradite paket, če ga želite uporabljati.",
   "template.dataset_name_duplicate": "Zbirka znanja z imenom „{{name}}“ že obstaja. Izberite drugo ime.",
   "template.email_change_rate_limit_exceeded": "Poslanih je bilo preveč e-poštnih sporočil za spremembo e-poštnega naslova. Poskusite znova čez {{minutes}} min.",

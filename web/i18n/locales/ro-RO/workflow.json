@@ -286,6 +286,7 @@
   "env.modal.valueRequired": "Valoarea nu poate fi goală",
   "errorMsg.authRequired": "Autorizarea este necesară",
   "errorMsg.configureModel": "Configurați un model",
+  "errorMsg.configureTestRunConnection": "Configurează o conexiune pentru teste.",
   "errorMsg.duplicateOutputVariable": "Variabilă duplicată a nodului de ieșire „{{variable}}”. Numele variabilelor nodului de ieșire trebuie să fie unice.",
   "errorMsg.endUserAuthWithTrigger": "Autorizarea utilizatorilor aplicației nu este acceptată în fluxurile de lucru cu declanșatoare.",
   "errorMsg.fieldRequired": "{{field}} este obligatoriu",

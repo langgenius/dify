@@ -10,6 +10,7 @@ import type { PluginTriggerNodeType } from '../nodes/trigger-plugin/types'
 import type { CommonNodeType, Edge, EnvironmentVariable, Node, ValueSelector } from '../types'
 import type { ToolIconSources } from './use-tool-icon'
 import type { ModelItem } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { AppUserAuthDraft } from '@/app/components/plugins/plugin-auth/app-user-auth/draft'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { AgentToolPublishIssue } from '@/features/agent-v2/agent-editor/tool-provider-catalog'
 import { safe } from '@orpc/client'
@@ -46,6 +47,7 @@ import { IndexingType as IndexMethodEnum } from '@/models/datasets'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
+import { matchesProviderReference } from '@/utils/provider-reference'
 import { CUSTOM_NODE } from '../constants'
 import { useDatasetsDetailStore } from '../datasets-detail-store/store'
 import { getNodeUsedVars, isSpecialVar } from '../nodes/_base/components/variable/utils'
@@ -91,7 +93,11 @@ export type ChecklistItem = ToolIconSources & {
   isPluginMissing?: boolean
   pluginUniqueIdentifier?: string
   openInlineAgentPanel?: boolean
+  missingTestConnection?: boolean
 }
+
+export const hasWorkflowError = (item: ChecklistItem) =>
+  item.errorMessages.length > 0 || !!item.unConnected
 
 type CheckValidExtraData = Record<string, unknown> | undefined
 type NodeValidator = NonNullable<
@@ -510,8 +516,9 @@ export const useChecklist = (
     [datasetsDetail, embeddingModelList, knowledgeBaseProviderModelMap, rerankModelList],
   )
 
-  const needWarningNodes = useMemo<ChecklistItem[]>(() => {
+  const { displayItems, testConnections } = useMemo(() => {
     const list: ChecklistItem[] = []
+    const testConnections = new Map<string, { provider?: string; draft: AppUserAuthDraft }>()
     const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
     const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
     const installedPluginIds = new Set(modelProviders.map((p) => extractPluginId(p.provider)))
@@ -719,7 +726,12 @@ export const useChecklist = (
         const shouldShowError =
           errorMessages.length > 0 || (isUnconnected && !canSkipConnectionCheck)
 
-        if (shouldShowError) {
+        if (!isPluginMissing && appUserAuthDraft) {
+          const { provider_id } = node!.data as ToolNodeType
+          const provider = buildInTools?.find((tool) => matchesProviderReference(tool, provider_id))
+          testConnections.set(node!.id, { provider: provider?.name, draft: appUserAuthDraft.draft })
+        }
+        if (shouldShowError || testConnections.has(node!.id)) {
           list.push({
             id: node!.id,
             type: node!.data.type,
@@ -781,7 +793,7 @@ export const useChecklist = (
       }
     })
 
-    return list
+    return { displayItems: list, testConnections }
   }, [
     nodes,
     filteredNodes,
@@ -811,6 +823,9 @@ export const useChecklist = (
     contactLookup,
   ])
 
+  // Test connections belong to Studio. Only workflow errors should block publishing or preview.
+  const needWarningNodes = useMemo(() => displayItems.filter(hasWorkflowError), [displayItems])
+
   useEffect(() => {
     const currentChecklistItems = workflowStore.getState().checklistItems
     if (isDeepEqual(currentChecklistItems, needWarningNodes)) return
@@ -818,7 +833,7 @@ export const useChecklist = (
     workflowStore.setState({ checklistItems: needWarningNodes })
   }, [needWarningNodes, workflowStore])
 
-  return { needWarningNodes, maxDepth }
+  return { needWarningNodes, displayItems, testConnections, maxDepth }
 }
 
 type PublishChecklistOptions = {

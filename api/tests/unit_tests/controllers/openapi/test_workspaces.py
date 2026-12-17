@@ -52,10 +52,10 @@ from controllers.openapi._models import (
     MemberRoleUpdatePayload,
 )
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.loaders import load_caller, load_workspace
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.workspaces import WorkspaceMemberApi, WorkspaceMembersApi
-from libs.oauth_bearer import AuthContext
 from models import Account, Tenant, TenantAccountJoin
 from models.account import TenantAccountRole
 from services.account_errors import AccountNotFoundError, AccountRegisterError
@@ -112,7 +112,9 @@ def _context(session: Session, account_id: uuid.UUID, workspace_id: str) -> Cont
     subject, the request's session and its path params, plus the workspace and
     caller these routes' requirements load off the same rows.
     """
-    ctx = Context(AccountSubject(_auth_ctx(account_id)), session, {"workspace_id": workspace_id})
+    ctx = Context(
+        AccountSubject(_auth_ctx(account_id)), session, {"workspace_id": workspace_id}, grant_scopes=frozenset()
+    )
     load_workspace(ctx)
     load_caller(ctx)
     return ctx

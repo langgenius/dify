@@ -229,7 +229,7 @@ export function DocumentDetailTasksDrawer({
                       aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.tasksErrorDescription)}`}
                       className="mt-3"
                       loading={taskQueryFetching}
-                      size="small"
+                      size="sm"
                       onBlur={(event) => {
                         if (event.relatedTarget) queryRetryFocusRequestedRef.current = false
                       }}
@@ -252,7 +252,7 @@ export function DocumentDetailTasksDrawer({
                       aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.documentsErrorDescription)}`}
                       className="mt-3"
                       loading={documentQueryFetching}
-                      size="small"
+                      size="sm"
                       onBlur={(event) => {
                         if (event.relatedTarget) queryRetryFocusRequestedRef.current = false
                       }}

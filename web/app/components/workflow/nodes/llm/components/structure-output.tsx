@@ -45,7 +45,7 @@ export function StructureOutput({ className, value, onChange, readOnly }: Props)
           <DialogTrigger
             handle={dialogHandle}
             render={
-              <Button ref={configureButtonRef} size="small" variant="secondary" className="flex" />
+              <Button ref={configureButtonRef} size="sm" variant="secondary" className="flex" />
             }
           >
             <i className="i-ri-edit-line size-3.5" aria-hidden="true" />

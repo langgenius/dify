@@ -11,6 +11,7 @@ from typing import Final, Protocol
 
 from flask_restx import Resource
 
+from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
@@ -224,6 +225,7 @@ def start_job(
 class JobWaitApi(Resource):
     @endpoint(
         op=WAIT_JOB_OP,
+        grant_scope=Scope.OPENAPI_WRITE,
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Wait for a background job to finish or pause, and read its state",

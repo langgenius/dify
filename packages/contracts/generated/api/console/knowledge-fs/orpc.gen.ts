@@ -55,8 +55,6 @@ import {
   zDeleteKnowledgeFsSpacesByControlSpaceIdSourcesBySourceIdResponse,
   zDeleteKnowledgeFsUploadsByUploadIdPath,
   zDeleteKnowledgeFsUploadsByUploadIdResponse,
-  zGetKnowledgeFsAgentAccessAuthorizeQuery,
-  zGetKnowledgeFsAgentAccessAuthorizeResponse,
   zGetKnowledgeFsAgentAccessResponse,
   zGetKnowledgeFsAgentAccessWorkspaceResponse,
   zGetKnowledgeFsFeaturesResponse,
@@ -246,8 +244,6 @@ import {
   zPatchKnowledgeFsSpacesByControlSpaceIdTidySettingsBody,
   zPatchKnowledgeFsSpacesByControlSpaceIdTidySettingsPath,
   zPatchKnowledgeFsSpacesByControlSpaceIdTidySettingsResponse,
-  zPostKnowledgeFsAgentAccessAuthorizeBody,
-  zPostKnowledgeFsAgentAccessAuthorizeResponse,
   zPostKnowledgeFsAgentAccessTokensBody,
   zPostKnowledgeFsAgentAccessTokensResponse,
   zPostKnowledgeFsQueryStreamBody,
@@ -415,41 +411,6 @@ export const wellKnown = {
 }
 
 /**
- * Validate an agent's authorization request for the consent page
- */
-export const get2 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getKnowledgeFsAgentAccessAuthorize',
-    path: '/knowledge-fs/agent-access/authorize',
-    summary: "Validate an agent's authorization request for the consent page",
-    tags: ['console'],
-  })
-  .input(z.object({ query: zGetKnowledgeFsAgentAccessAuthorizeQuery.optional() }).optional())
-  .output(zGetKnowledgeFsAgentAccessAuthorizeResponse)
-
-/**
- * Approve (with chosen knowledge bases) or deny; returns the agent's redirect URI
- */
-export const post = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postKnowledgeFsAgentAccessAuthorize',
-    path: '/knowledge-fs/agent-access/authorize',
-    summary: "Approve (with chosen knowledge bases) or deny; returns the agent's redirect URI",
-    tags: ['console'],
-  })
-  .input(z.object({ body: zPostKnowledgeFsAgentAccessAuthorizeBody }))
-  .output(zPostKnowledgeFsAgentAccessAuthorizeResponse)
-
-export const authorize = {
-  get: get2,
-  post,
-}
-
-/**
  * Disconnect: yours, or any member's for workspace admins
  *
  * Takes effect at once.
@@ -500,7 +461,7 @@ export const grants = {
 /**
  * Create a personal token for chosen knowledge bases; the token is shown once
  */
-export const post2 = oc
+export const post = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -514,13 +475,13 @@ export const post2 = oc
   .output(zPostKnowledgeFsAgentAccessTokensResponse)
 
 export const tokens = {
-  post: post2,
+  post,
 }
 
 /**
  * The workspace switch and every member's connections (workspace admins)
  */
-export const get3 = oc
+export const get2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -547,14 +508,14 @@ export const patch2 = oc
   .output(zPatchKnowledgeFsAgentAccessWorkspaceResponse)
 
 export const workspace = {
-  get: get3,
+  get: get2,
   patch: patch2,
 }
 
 /**
  * Your agent connections in the current workspace, the MCP URL and both switches
  */
-export const get4 = oc
+export const get3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -566,8 +527,7 @@ export const get4 = oc
   .output(zGetKnowledgeFsAgentAccessResponse)
 
 export const agentAccess = {
-  get: get4,
-  authorize,
+  get: get3,
   grants,
   tokens,
   workspace,
@@ -576,7 +536,7 @@ export const agentAccess = {
 /**
  * Get which Agent Knowledge Base capabilities this deployment offers
  */
-export const get5 = oc
+export const get4 = oc
   .route({
     description: 'Get which Agent Knowledge Base capabilities this deployment offers',
     inputStructure: 'detailed',
@@ -588,10 +548,10 @@ export const get5 = oc
   .output(zGetKnowledgeFsFeaturesResponse)
 
 export const features = {
-  get: get5,
+  get: get4,
 }
 
-export const post3 = oc
+export const post2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -613,10 +573,10 @@ export const post3 = oc
   })
 
 export const queryStream = {
-  post: post3,
+  post: post2,
 }
 
-export const get6 = oc
+export const get5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -643,7 +603,7 @@ export const get6 = oc
   })
 
 export const events = {
-  get: get6,
+  get: get5,
 }
 
 export const byTaskId = {
@@ -674,7 +634,7 @@ export const delete2 = oc
     knowledge_fs_upstream_unavailable: { status: 503, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const get7 = oc
+export const get6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -696,10 +656,10 @@ export const get7 = oc
 
 export const byJobId = {
   delete: delete2,
-  get: get7,
+  get: get6,
 }
 
-export const post4 = oc
+export const post3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -721,11 +681,11 @@ export const post4 = oc
   })
 
 export const jobs = {
-  post: post4,
+  post: post3,
   byJobId,
 }
 
-export const post5 = oc
+export const post4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -741,7 +701,7 @@ export const post5 = oc
   })
 
 export const sourceProviderPreview = {
-  post: post5,
+  post: post4,
   jobs,
 }
 
@@ -778,7 +738,7 @@ export const byCallerKind = {
   byAppId,
 }
 
-export const get8 = oc
+export const get7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -823,12 +783,12 @@ export const put = oc
   })
 
 export const appBindings = {
-  get: get8,
+  get: get7,
   put,
   byCallerKind,
 }
 
-export const post6 = oc
+export const post5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -856,10 +816,10 @@ export const post6 = oc
   })
 
 export const cancel = {
-  post: post6,
+  post: post5,
 }
 
-export const post7 = oc
+export const post6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -887,7 +847,7 @@ export const post7 = oc
   })
 
 export const retry = {
-  post: post7,
+  post: post6,
 }
 
 export const byTaskId2 = {
@@ -899,7 +859,7 @@ export const byTaskKind = {
   byTaskId: byTaskId2,
 }
 
-export const get9 = oc
+export const get8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -928,11 +888,11 @@ export const get9 = oc
   })
 
 export const backgroundTasks = {
-  get: get9,
+  get: get8,
   byTaskKind,
 }
 
-export const get10 = oc
+export const get9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -955,14 +915,14 @@ export const get10 = oc
   })
 
 export const byJobId2 = {
-  get: get10,
+  get: get9,
 }
 
 export const bulkJobs = {
   byJobId: byJobId2,
 }
 
-export const get11 = oc
+export const get10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -990,7 +950,7 @@ export const get11 = oc
   })
 
 export const resolve = {
-  get: get11,
+  get: get10,
 }
 
 export const documentReferences = {
@@ -1031,7 +991,7 @@ export const bulk = {
   delete: delete4,
 }
 
-export const post8 = oc
+export const post7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1061,10 +1021,10 @@ export const post8 = oc
   })
 
 export const reindex = {
-  post: post8,
+  post: post7,
 }
 
-export const get12 = oc
+export const get11 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1093,14 +1053,14 @@ export const get12 = oc
   })
 
 export const asset = {
-  get: get12,
+  get: get11,
 }
 
 export const byItemId = {
   asset,
 }
 
-export const get13 = oc
+export const get12 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1125,11 +1085,11 @@ export const get13 = oc
   })
 
 export const multimodal = {
-  get: get13,
+  get: get12,
   byItemId,
 }
 
-export const get14 = oc
+export const get13 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1154,10 +1114,10 @@ export const get14 = oc
   })
 
 export const outline = {
-  get: get14,
+  get: get13,
 }
 
-export const get15 = oc
+export const get14 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1188,10 +1148,10 @@ export const get15 = oc
   })
 
 export const byChunkId = {
-  get: get15,
+  get: get14,
 }
 
-export const get16 = oc
+export const get15 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1224,7 +1184,7 @@ export const get16 = oc
   })
 
 export const chunks = {
-  get: get16,
+  get: get15,
   byChunkId,
 }
 
@@ -1232,7 +1192,7 @@ export const byRevision = {
   chunks,
 }
 
-export const get17 = oc
+export const get16 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1260,7 +1220,7 @@ export const get17 = oc
   })
 
 export const revisions = {
-  get: get17,
+  get: get16,
   byRevision,
 }
 
@@ -1294,7 +1254,7 @@ export const delete5 = oc
     knowledge_fs_upstream_unavailable: { status: 503, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const get18 = oc
+export const get17 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1346,14 +1306,14 @@ export const patch3 = oc
 
 export const byDocumentId = {
   delete: delete5,
-  get: get18,
+  get: get17,
   patch: patch3,
   multimodal,
   outline,
   revisions,
 }
 
-export const get19 = oc
+export const get18 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1383,7 +1343,7 @@ export const get19 = oc
 /**
  * Claim a workspace-staged upload. Multipart file bodies remain accepted as a legacy compatibility path.
  */
-export const post9 = oc
+export const post8 = oc
   .route({
     description:
       'Claim a workspace-staged upload. Multipart file bodies remain accepted as a legacy compatibility path.',
@@ -1418,14 +1378,14 @@ export const post9 = oc
   })
 
 export const documents = {
-  get: get19,
-  post: post9,
+  get: get18,
+  post: post8,
   bulk,
   reindex,
   byDocumentId,
 }
 
-export const get20 = oc
+export const get19 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1470,14 +1430,14 @@ export const put2 = oc
   })
 
 export const externalAccess = {
-  get: get20,
+  get: get19,
   put: put2,
 }
 
 /**
  * Get the malware scan policy of an Agent Knowledge Base
  */
-export const get21 = oc
+export const get20 = oc
   .route({
     description: 'Get the malware scan policy of an Agent Knowledge Base',
     inputStructure: 'detailed',
@@ -1510,11 +1470,11 @@ export const put3 = oc
   .output(zPutKnowledgeFsSpacesByControlSpaceIdFileScanPolicyResponse)
 
 export const fileScanPolicy = {
-  get: get21,
+  get: get20,
   put: put3,
 }
 
-export const post10 = oc
+export const post9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1544,10 +1504,10 @@ export const post10 = oc
   })
 
 export const bulkImport = {
-  post: post10,
+  post: post9,
 }
 
-export const post11 = oc
+export const post10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1575,7 +1535,7 @@ export const post11 = oc
   })
 
 export const evidenceMatches = {
-  post: post11,
+  post: post10,
 }
 
 export const delete6 = oc
@@ -1635,7 +1595,7 @@ export const byQuestionId = {
   patch: patch4,
 }
 
-export const get22 = oc
+export const get21 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1662,7 +1622,7 @@ export const get22 = oc
     knowledge_fs_upstream_unavailable: { status: 503, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const post12 = oc
+export const post11 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1692,14 +1652,14 @@ export const post12 = oc
   })
 
 export const goldenQuestions = {
-  get: get22,
-  post: post12,
+  get: get21,
+  post: post11,
   bulkImport,
   evidenceMatches,
   byQuestionId,
 }
 
-export const post13 = oc
+export const post12 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1723,7 +1683,7 @@ export const post13 = oc
   })
 
 export const retry2 = {
-  post: post13,
+  post: post12,
 }
 
 export const delete7 = oc
@@ -1749,7 +1709,7 @@ export const delete7 = oc
     knowledge_fs_upstream_unavailable: { status: 503, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const get23 = oc
+export const get22 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1773,7 +1733,7 @@ export const get23 = oc
 
 export const byJobId3 = {
   delete: delete7,
-  get: get23,
+  get: get22,
   retry: retry2,
 }
 
@@ -1815,7 +1775,7 @@ export const bulk2 = {
   delete: delete8,
 }
 
-export const post14 = oc
+export const post13 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1843,10 +1803,10 @@ export const post14 = oc
   })
 
 export const downloadZip = {
-  post: post14,
+  post: post13,
 }
 
-export const get24 = oc
+export const get23 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1873,7 +1833,7 @@ export const get24 = oc
   })
 
 export const download = {
-  get: get24,
+  get: get23,
 }
 
 export const delete9 = oc
@@ -1906,7 +1866,7 @@ export const delete9 = oc
     knowledge_fs_upstream_unavailable: { status: 503, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const get25 = oc
+export const get24 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1960,12 +1920,12 @@ export const patch5 = oc
 
 export const byDocumentId2 = {
   delete: delete9,
-  get: get25,
+  get: get24,
   patch: patch5,
   download,
 }
 
-export const get26 = oc
+export const get25 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2020,7 +1980,7 @@ export const patch6 = oc
   })
 
 export const logicalDocuments = {
-  get: get26,
+  get: get25,
   patch: patch6,
   bulk: bulk2,
   downloadZip,
@@ -2117,7 +2077,7 @@ export const byFieldId = {
   patch: patch7,
 }
 
-export const get27 = oc
+export const get26 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2145,7 +2105,7 @@ export const get27 = oc
     knowledge_fs_upstream_unavailable: { status: 503, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const post15 = oc
+export const post14 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2175,12 +2135,12 @@ export const post15 = oc
   })
 
 export const metadata = {
-  get: get27,
-  post: post15,
+  get: get26,
+  post: post14,
   byFieldId,
 }
 
-export const get28 = oc
+export const get27 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2208,10 +2168,10 @@ export const get28 = oc
   })
 
 export const activity = {
-  get: get28,
+  get: get27,
 }
 
-export const get29 = oc
+export const get28 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2239,10 +2199,10 @@ export const get29 = oc
   })
 
 export const attention = {
-  get: get29,
+  get: get28,
 }
 
-export const get30 = oc
+export const get29 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2265,10 +2225,10 @@ export const get30 = oc
   })
 
 export const health = {
-  get: get30,
+  get: get29,
 }
 
-export const get31 = oc
+export const get30 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2291,10 +2251,10 @@ export const get31 = oc
   })
 
 export const inventory = {
-  get: get31,
+  get: get30,
 }
 
-export const get32 = oc
+export const get31 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2322,10 +2282,10 @@ export const get32 = oc
   })
 
 export const queryOutcomes = {
-  get: get32,
+  get: get31,
 }
 
-export const get33 = oc
+export const get32 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2353,7 +2313,7 @@ export const get33 = oc
   })
 
 export const stats = {
-  get: get33,
+  get: get32,
 }
 
 export const overview = {
@@ -2365,7 +2325,7 @@ export const overview = {
   stats,
 }
 
-export const get34 = oc
+export const get33 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2385,10 +2345,10 @@ export const get34 = oc
   })
 
 export const permissions = {
-  get: get34,
+  get: get33,
 }
 
-export const get35 = oc
+export const get34 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2416,10 +2376,10 @@ export const get35 = oc
   })
 
 export const traceReference = {
-  get: get35,
+  get: get34,
 }
 
-export const get36 = oc
+export const get35 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2471,12 +2431,12 @@ export const patch8 = oc
   })
 
 export const byBadCaseId = {
-  get: get36,
+  get: get35,
   patch: patch8,
   traceReference,
 }
 
-export const get37 = oc
+export const get36 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2504,7 +2464,7 @@ export const get37 = oc
     knowledge_fs_upstream_unavailable: { status: 503, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const post16 = oc
+export const post15 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2534,12 +2494,12 @@ export const post16 = oc
   })
 
 export const badCases = {
-  get: get37,
-  post: post16,
+  get: get36,
+  post: post15,
   byBadCaseId,
 }
 
-export const get38 = oc
+export const get37 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2568,10 +2528,10 @@ export const get38 = oc
   })
 
 export const byRunId = {
-  get: get38,
+  get: get37,
 }
 
-export const get39 = oc
+export const get38 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2599,7 +2559,7 @@ export const get39 = oc
     knowledge_fs_upstream_unavailable: { status: 503, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const post17 = oc
+export const post16 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2630,8 +2590,8 @@ export const post17 = oc
   })
 
 export const replayRuns = {
-  get: get39,
-  post: post17,
+  get: get38,
+  post: post16,
   byRunId,
 }
 
@@ -2640,7 +2600,7 @@ export const quality = {
   replayRuns,
 }
 
-export const post18 = oc
+export const post17 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2666,13 +2626,13 @@ export const post18 = oc
   })
 
 export const admission = {
-  post: post18,
+  post: post17,
 }
 
 /**
  * @deprecated
  */
-export const post19 = oc
+export const post18 = oc
   .route({
     deprecated: true,
     inputStructure: 'detailed',
@@ -2697,14 +2657,14 @@ export const post19 = oc
   })
 
 export const queries = {
-  post: post19,
+  post: post18,
   admission,
 }
 
 /**
  * @deprecated
  */
-export const post20 = oc
+export const post19 = oc
   .route({
     deprecated: true,
     inputStructure: 'detailed',
@@ -2726,10 +2686,10 @@ export const post20 = oc
   })
 
 export const queryStreamCapability = {
-  post: post20,
+  post: post19,
 }
 
-export const post21 = oc
+export const post20 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2757,10 +2717,10 @@ export const post21 = oc
   })
 
 export const plan = {
-  post: post21,
+  post: post20,
 }
 
-export const get40 = oc
+export const get39 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2788,7 +2748,7 @@ export const get40 = oc
   })
 
 export const partials = {
-  get: get40,
+  get: get39,
 }
 
 export const delete11 = oc
@@ -2814,7 +2774,7 @@ export const delete11 = oc
     knowledge_fs_upstream_unavailable: { status: 503, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const get41 = oc
+export const get40 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2838,11 +2798,11 @@ export const get41 = oc
 
 export const byTaskId3 = {
   delete: delete11,
-  get: get41,
+  get: get40,
   partials,
 }
 
-export const get42 = oc
+export const get41 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2869,7 +2829,7 @@ export const get42 = oc
     knowledge_fs_upstream_unavailable: { status: 503, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const post22 = oc
+export const post21 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2900,13 +2860,13 @@ export const post22 = oc
   })
 
 export const researchTasks2 = {
-  get: get42,
-  post: post22,
+  get: get41,
+  post: post21,
   plan,
   byTaskId: byTaskId3,
 }
 
-export const get43 = oc
+export const get42 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2931,14 +2891,14 @@ export const get43 = oc
   })
 
 export const byMigrationId = {
-  get: get43,
+  get: get42,
 }
 
 export const migrations = {
   byMigrationId,
 }
 
-export const get44 = oc
+export const get43 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -2990,12 +2950,12 @@ export const patch9 = oc
   })
 
 export const settings = {
-  get: get44,
+  get: get43,
   patch: patch9,
   migrations,
 }
 
-export const post23 = oc
+export const post22 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3024,14 +2984,14 @@ export const post23 = oc
   })
 
 export const refresh = {
-  post: post23,
+  post: post22,
 }
 
 export const byConnectionId = {
   refresh,
 }
 
-export const get45 = oc
+export const get44 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3057,7 +3017,7 @@ export const get45 = oc
     knowledge_fs_upstream_unavailable: { status: 503, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const post24 = oc
+export const post23 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3087,12 +3047,12 @@ export const post24 = oc
   })
 
 export const sourceConnections = {
-  get: get45,
-  post: post24,
+  get: get44,
+  post: post23,
   byConnectionId,
 }
 
-export const get46 = oc
+export const get45 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3114,10 +3074,10 @@ export const get46 = oc
   })
 
 export const sourceProviders = {
-  get: get46,
+  get: get45,
 }
 
-export const post25 = oc
+export const post24 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3146,10 +3106,10 @@ export const post25 = oc
   })
 
 export const cancel2 = {
-  post: post25,
+  post: post24,
 }
 
-export const get47 = oc
+export const get46 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3177,10 +3137,10 @@ export const get47 = oc
   })
 
 export const pages = {
-  get: get47,
+  get: get46,
 }
 
-export const post26 = oc
+export const post25 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3206,10 +3166,10 @@ export const post26 = oc
   })
 
 export const retry3 = {
-  post: post26,
+  post: post25,
 }
 
-export const post27 = oc
+export const post26 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3240,10 +3200,10 @@ export const post27 = oc
   })
 
 export const selection = {
-  post: post27,
+  post: post26,
 }
 
-export const get48 = oc
+export const get47 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3266,7 +3226,7 @@ export const get48 = oc
   })
 
 export const byRunId2 = {
-  get: get48,
+  get: get47,
   cancel: cancel2,
   pages,
   retry: retry3,
@@ -3277,7 +3237,7 @@ export const sourceWorkflows = {
   byRunId: byRunId2,
 }
 
-export const post28 = oc
+export const post27 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3308,10 +3268,10 @@ export const post28 = oc
   })
 
 export const asyncImport = {
-  post: post28,
+  post: post27,
 }
 
-export const post29 = oc
+export const post28 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3342,10 +3302,10 @@ export const post29 = oc
   })
 
 export const crawlImport = {
-  post: post29,
+  post: post28,
 }
 
-export const post30 = oc
+export const post29 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3375,10 +3335,10 @@ export const post30 = oc
   })
 
 export const crawlPreview = {
-  post: post30,
+  post: post29,
 }
 
-export const get49 = oc
+export const get48 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3406,10 +3366,10 @@ export const get49 = oc
   })
 
 export const files = {
-  get: get49,
+  get: get48,
 }
 
-export const post31 = oc
+export const post30 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3438,10 +3398,10 @@ export const post31 = oc
   })
 
 export const import_ = {
-  post: post31,
+  post: post30,
 }
 
-export const post32 = oc
+export const post31 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3470,10 +3430,10 @@ export const post32 = oc
   })
 
 export const importFiles = {
-  post: post32,
+  post: post31,
 }
 
-export const get50 = oc
+export const get49 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3501,10 +3461,10 @@ export const get50 = oc
   })
 
 export const pages2 = {
-  get: get50,
+  get: get49,
 }
 
-export const post33 = oc
+export const post32 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3534,10 +3494,10 @@ export const post33 = oc
   })
 
 export const sync = {
-  post: post33,
+  post: post32,
 }
 
-export const get51 = oc
+export const get50 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3588,11 +3548,11 @@ export const put5 = oc
   })
 
 export const syncPolicy = {
-  get: get51,
+  get: get50,
   put: put5,
 }
 
-export const post34 = oc
+export const post33 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3615,10 +3575,10 @@ export const post34 = oc
   })
 
 export const test = {
-  post: post34,
+  post: post33,
 }
 
-export const post35 = oc
+export const post34 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3649,7 +3609,7 @@ export const post35 = oc
   })
 
 export const workflowImports = {
-  post: post35,
+  post: post34,
 }
 
 export const delete12 = oc
@@ -3683,7 +3643,7 @@ export const delete12 = oc
     knowledge_fs_upstream_unavailable: { status: 503, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const get52 = oc
+export const get51 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3735,7 +3695,7 @@ export const patch10 = oc
 
 export const bySourceId = {
   delete: delete12,
-  get: get52,
+  get: get51,
   patch: patch10,
   asyncImport,
   crawlImport,
@@ -3750,7 +3710,7 @@ export const bySourceId = {
   workflowImports,
 }
 
-export const get53 = oc
+export const get52 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3777,7 +3737,7 @@ export const get53 = oc
     knowledge_fs_upstream_unavailable: { status: 503, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const post36 = oc
+export const post35 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3808,12 +3768,12 @@ export const post36 = oc
   })
 
 export const sources = {
-  get: get53,
-  post: post36,
+  get: get52,
+  post: post35,
   bySourceId,
 }
 
-export const get54 = oc
+export const get53 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -3857,7 +3817,7 @@ export const put6 = oc
   })
 
 export const tags = {
-  get: get54,
+  get: get53,
   put: put6,
 }
 
@@ -3866,7 +3826,7 @@ export const tags = {
  *
  * A conflict (409) carries ``details.parameters.status`` when a passage could not be rewritten.
  */
-export const post37 = oc
+export const post36 = oc
   .route({
     description:
       'A conflict (409) carries ``details.parameters.status`` when a passage could not be rewritten.',
@@ -3899,7 +3859,7 @@ export const post37 = oc
   })
 
 export const actions = {
-  post: post37,
+  post: post36,
 }
 
 export const byFindingId = {
@@ -3911,7 +3871,7 @@ export const byFindingId = {
  *
  * Unknown query parameters and malformed cursors are answered 400.
  */
-export const get55 = oc
+export const get54 = oc
   .route({
     description: 'Unknown query parameters and malformed cursors are answered 400.',
     inputStructure: 'detailed',
@@ -3942,14 +3902,14 @@ export const get55 = oc
   })
 
 export const findings = {
-  get: get55,
+  get: get54,
   byFindingId,
 }
 
 /**
  * Retry the knowledge base's Tidy scans and report how many were resumed
  */
-export const post38 = oc
+export const post37 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3973,7 +3933,7 @@ export const post38 = oc
   })
 
 export const retry4 = {
-  post: post38,
+  post: post37,
 }
 
 /**
@@ -3981,7 +3941,7 @@ export const retry4 = {
  *
  * Unknown query parameters and malformed cursors are answered 400.
  */
-export const get56 = oc
+export const get55 = oc
   .route({
     description: 'Unknown query parameters and malformed cursors are answered 400.',
     inputStructure: 'detailed',
@@ -4011,13 +3971,13 @@ export const get56 = oc
   })
 
 export const scans = {
-  get: get56,
+  get: get55,
 }
 
 /**
  * Read whether Tidy and its conflict detection are on for the knowledge base, with the settings revision
  */
-export const get57 = oc
+export const get56 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4074,14 +4034,14 @@ export const patch11 = oc
   })
 
 export const settings2 = {
-  get: get57,
+  get: get56,
   patch: patch11,
 }
 
 /**
  * Count findings by status and kind, and report scan progress and model calls so far
  */
-export const get58 = oc
+export const get57 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4105,7 +4065,7 @@ export const get58 = oc
   })
 
 export const summary = {
-  get: get58,
+  get: get57,
 }
 
 export const tidy = {
@@ -4116,7 +4076,7 @@ export const tidy = {
   summary,
 }
 
-export const get59 = oc
+export const get58 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4144,10 +4104,10 @@ export const get59 = oc
   })
 
 export const conflicts = {
-  get: get59,
+  get: get58,
 }
 
-export const get60 = oc
+export const get59 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4175,10 +4135,10 @@ export const get60 = oc
   })
 
 export const evidence = {
-  get: get60,
+  get: get59,
 }
 
-export const get61 = oc
+export const get60 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4206,10 +4166,10 @@ export const get61 = oc
   })
 
 export const missing = {
-  get: get61,
+  get: get60,
 }
 
-export const get62 = oc
+export const get61 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4232,13 +4192,13 @@ export const get62 = oc
   })
 
 export const byTraceId = {
-  get: get62,
+  get: get61,
   conflicts,
   evidence,
   missing,
 }
 
-export const get63 = oc
+export const get62 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4267,11 +4227,11 @@ export const get63 = oc
   })
 
 export const traces = {
-  get: get63,
+  get: get62,
   byTraceId,
 }
 
-export const post39 = oc
+export const post38 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4302,10 +4262,10 @@ export const post39 = oc
   })
 
 export const abort = {
-  post: post39,
+  post: post38,
 }
 
-export const post40 = oc
+export const post39 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4336,10 +4296,10 @@ export const post40 = oc
   })
 
 export const complete = {
-  post: post40,
+  post: post39,
 }
 
-export const post41 = oc
+export const post40 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4374,7 +4334,7 @@ export const post41 = oc
   })
 
 export const presign = {
-  post: post41,
+  post: post40,
 }
 
 export const byPartNumber = {
@@ -4385,7 +4345,7 @@ export const parts = {
   byPartNumber,
 }
 
-export const post42 = oc
+export const post41 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4416,7 +4376,7 @@ export const post42 = oc
   })
 
 export const smallFile = {
-  post: post42,
+  post: post41,
 }
 
 export const byUploadSessionId = {
@@ -4426,7 +4386,7 @@ export const byUploadSessionId = {
   smallFile,
 }
 
-export const post43 = oc
+export const post42 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4459,7 +4419,7 @@ export const post43 = oc
   })
 
 export const uploadSessions = {
-  post: post43,
+  post: post42,
   byUploadSessionId,
 }
 
@@ -4484,7 +4444,7 @@ export const delete13 = oc
     knowledge_fs_space_not_found: { status: 404, data: zKnowledgeFsSpaceNotFoundError },
   })
 
-export const get64 = oc
+export const get63 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4532,7 +4492,7 @@ export const patch12 = oc
 
 export const byControlSpaceId = {
   delete: delete13,
-  get: get64,
+  get: get63,
   patch: patch12,
   appBindings,
   backgroundTasks,
@@ -4563,7 +4523,7 @@ export const byControlSpaceId = {
   uploadSessions,
 }
 
-export const get65 = oc
+export const get64 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -4582,7 +4542,7 @@ export const get65 = oc
     knowledge_fs_upstream_unavailable: { status: 503, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const post44 = oc
+export const post43 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4604,12 +4564,12 @@ export const post44 = oc
   })
 
 export const spaces = {
-  get: get65,
-  post: post44,
+  get: get64,
+  post: post43,
   byControlSpaceId,
 }
 
-export const post45 = oc
+export const post44 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4635,7 +4595,7 @@ export const post45 = oc
   })
 
 export const streamCapability = {
-  post: post45,
+  post: post44,
 }
 
 export const byTaskId4 = {
@@ -4668,7 +4628,7 @@ export const byUploadId = {
   delete: delete14,
 }
 
-export const post46 = oc
+export const post45 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4689,7 +4649,7 @@ export const post46 = oc
   })
 
 export const uploads = {
-  post: post46,
+  post: post45,
   byUploadId,
 }
 
