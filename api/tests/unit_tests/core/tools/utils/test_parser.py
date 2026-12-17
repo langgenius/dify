@@ -609,3 +609,61 @@ paths:
     assert schema_type == ApiProviderSchemaType.SWAGGER
     assert [bundle.server_url for bundle in bundles] == ["https://petstore.example.com/v2/pet/{petId}"]
     assert bundles[0].operation_id == "getPetById"
+
+
+def test_parse_openapi_to_tool_bundle_inherits_path_level_parameters(app: Flask) -> None:
+    """Path Item parameters apply to every operation; operation ones override."""
+    openapi = {
+        "openapi": "3.0.0",
+        "info": {"title": "Users API", "version": "1.0.0"},
+        "servers": [{"url": "https://api.example.com"}],
+        "paths": {
+            "/users/{user_id}": {
+                "parameters": [
+                    {"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}},
+                    {"name": "verbose", "in": "query", "required": False, "schema": {"type": "boolean"}},
+                ],
+                "get": {
+                    "operationId": "getUser",
+                    "summary": "Get a user",
+                    "parameters": [
+                        {
+                            "name": "verbose",
+                            "in": "query",
+                            "required": True,
+                            "description": "operation-level override",
+                            "schema": {"type": "boolean"},
+                        }
+                    ],
+                    "responses": {"200": {"description": "ok"}},
+                },
+            }
+        },
+    }
+
+    with app.test_request_context():
+        bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+
+    assert len(bundles) == 1
+    assert [parameter.name for parameter in bundles[0].parameters] == ["user_id", "verbose"]
+    # The operation-level declaration wins over the inherited one.
+    assert bundles[0].parameters[1].required is True
+    # The merged list is what ApiTool consults for path substitution.
+    assert [parameter["name"] for parameter in bundles[0].openapi["parameters"]] == ["user_id", "verbose"]
+
+
+def test_parse_swagger_to_openapi_keeps_path_level_parameters() -> None:
+    converted = ApiBasedToolSchemaParser.parse_swagger_to_openapi(
+        {
+            "servers": [{"url": "https://api.example.com"}],
+            "paths": {
+                "/users/{user_id}": {
+                    "parameters": [{"name": "user_id", "in": "path", "required": True, "type": "string"}],
+                    "get": {"operationId": "getUser", "summary": "Get a user", "responses": {}},
+                }
+            },
+        }
+    )
+
+    parameters = converted["paths"]["/users/{user_id}"]["get"]["parameters"]
+    assert [parameter["name"] for parameter in parameters] == ["user_id"]
