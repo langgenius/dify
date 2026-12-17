@@ -146,7 +146,7 @@ export function ExternalAgentDetailsForm({
                 <Button
                   type="button"
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   disabled={pending}
                   onClick={onDiscard}
                 >

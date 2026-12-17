@@ -53,7 +53,7 @@ export function FileDropFormDemo() {
         <p id={promptId} className="w-full truncate system-sm-regular text-text-secondary">
           {file ? file.name : 'Drop a .difypkg plugin package here'}
         </p>
-        <FileDropTrigger render={<Button size="small" />} aria-describedby={describedBy}>
+        <FileDropTrigger render={<Button size="sm" />} aria-describedby={describedBy}>
           {file ? 'Choose another package' : 'Choose package'}
         </FileDropTrigger>
       </FileDrop>

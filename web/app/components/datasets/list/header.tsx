@@ -97,7 +97,7 @@ const DatasetListHeader = ({
               render={
                 <Button
                   variant="primary"
-                  size="medium"
+                  size="md"
                   className="px-2 shadow-xs"
                   data-step-by-step-tour-target={stepByStepTourCreateMenuTarget}
                 >

@@ -24,7 +24,7 @@ export function SystemFeaturesBootstrapBoundary({ children }: { children: ReactN
       <div role="alert" className="system-sm-regular text-text-tertiary">
         {t(($) => $['errorBoundary.message'])}
       </div>
-      <Button size="small" variant="secondary" onClick={() => void refetch()}>
+      <Button size="sm" variant="secondary" onClick={() => void refetch()}>
         {t(($) => $['errorBoundary.tryAgain'])}
       </Button>
     </div>

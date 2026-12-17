@@ -22,7 +22,7 @@ const AddField = () => {
   return (
     <div className="py-2 ps-5">
       <Button
-        size="small"
+        size="sm"
         variant="secondary-accent"
         className="flex items-center"
         onClick={handleAddField}

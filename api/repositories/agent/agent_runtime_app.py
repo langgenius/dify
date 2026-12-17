@@ -1,6 +1,8 @@
 """Persist backing Agents and resolve their runtime Apps in a caller-owned session."""
 
-from sqlalchemy import and_, or_, select
+from datetime import datetime
+
+from sqlalchemy import Select, and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from domain.app_quota import AppQuotaAllowance
@@ -23,7 +25,7 @@ from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, IconType
 from repositories.agent.agent_debug_conversations import get_or_create_agent_debug_conversation
 from repositories.agent.agent_drafts import create_composer_snapshot
-from repositories.agent.console_visibility import read_console_agent_projection
+from repositories.agent.console_visibility import read_console_agent_pair, read_console_agent_projection
 from repositories.app_quota_repository import (
     create_hidden_agent_runtime_app_record,
     create_roster_agent_record,
@@ -200,16 +202,12 @@ def get_or_create_agent_build_conversation(
     )
 
 
-def find_runtime_resolvable_agent(
-    session: Session, *, tenant_id: str, agent_id: str, include_disabled: bool = False
-) -> Agent | None:
-    """Load an Agent that is eligible to resolve to a runtime backing App.
-
-    Identity-only callers may resolve a disabled owner for authorization. Execution
-    also excludes quota-disabled owners, without severing any backing App relation.
-    """
-
-    stmt = select(Agent).where(
+def _runtime_agent_statement(*, tenant_id: str, agent_id: str) -> Select[tuple[Agent]]:
+    """Limit runtime and authorization lookups to non-archived, addressable Agents in this workspace."""
+    return select(Agent).where(
+        Agent.tenant_id == tenant_id,
+        Agent.id == agent_id,
+        Agent.status != AgentStatus.ARCHIVED,
         or_(
             and_(Agent.scope == AgentScope.ROSTER, Agent.source.in_(APP_BACKED_AGENT_SOURCES)),
             and_(
@@ -220,51 +218,99 @@ def find_runtime_resolvable_agent(
             ),
         ),
     )
+
+
+def find_runtime_resolvable_agent(
+    session: Session, *, tenant_id: str, agent_id: str, include_disabled: bool = False
+) -> Agent | None:
+    """Resolve identity without provisioning a runtime App. Only identity reads may include disabled owners."""
+    stmt = _runtime_agent_statement(tenant_id=tenant_id, agent_id=agent_id)
     return read_console_agent_projection(
         session, stmt, tenant_id=tenant_id, agent_id=agent_id, include_disabled=include_disabled
     )
 
 
-def find_runtime_app(session: Session, *, tenant_id: str, app_id: str) -> App | None:
-    """Return the normal Agent runtime App in the supplied tenant, or None if it is missing."""
-    return session.scalar(
-        select(App)
-        .where(
-            App.tenant_id == tenant_id,
-            App.id == app_id,
-            App.mode == AppMode.AGENT,
-            App.status == AppStatus.NORMAL,
+def _runtime_agent_and_app(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App | None] | None:
+    """Load both owners together, retaining eligible inline Agents that still need a hidden App."""
+    # An inline Agent's app_id belongs to the parent workflow. Only roster
+    # Agents may fall back to their public App when backing_app_id is absent.
+    runtime_app_id = func.coalesce(Agent.backing_app_id, case((Agent.scope == AgentScope.ROSTER, Agent.app_id)))
+    stmt = (
+        _runtime_agent_statement(tenant_id=tenant_id, agent_id=agent_id)
+        .add_columns(App)
+        .outerjoin(
+            App,
+            and_(
+                App.id == runtime_app_id,
+                App.tenant_id == Agent.tenant_id,
+                App.mode == AppMode.AGENT,
+                App.status == AppStatus.NORMAL,
+            ),
         )
-        .limit(1)
     )
+    return read_console_agent_pair(session, stmt)
 
 
-def find_existing_agent_runtime_app(session: Session, *, tenant_id: str, agent_id: str) -> App | None:
-    """Resolve the tenant's runtime App without creating a missing inline backing App."""
-    agent = find_runtime_resolvable_agent(session, tenant_id=tenant_id, agent_id=agent_id)
-    if agent is None:
+def find_existing_agent_runtime_app(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App] | None:
+    """Read an eligible Agent and its normal runtime App without provisioning a missing App."""
+    target = _runtime_agent_and_app(session, tenant_id=tenant_id, agent_id=agent_id)
+    if target is None or target[1] is None:
         return None
-    app_id = agent.backing_app_id if agent.scope == AgentScope.WORKFLOW_ONLY else agent.backing_app_id or agent.app_id
-    return find_runtime_app(session, tenant_id=tenant_id, app_id=app_id) if app_id else None
+    return target[0], target[1]
 
 
-def resolve_agent_runtime_app(session: Session, *, tenant_id: str, agent_id: str) -> App | None:
-    """Resolve the tenant's runtime App and persist any missing workflow-only backing App.
+def resolve_agent_runtime_app(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App] | None:
+    """Return the eligible Agent and its runtime App, provisioning a missing inline App if needed.
 
-    The caller supplies a session with no unrelated writes. A newly materialized
-    backing App is committed before downstream reads, as in the legacy runtime
-    path. An ineligible Agent or unavailable App returns None.
+    The caller supplies a session with no unrelated writes. Only newly created
+    hidden Apps are committed here. Recheck both owners across that commit.
     """
-    agent = find_runtime_resolvable_agent(session, tenant_id=tenant_id, agent_id=agent_id)
+    target = _runtime_agent_and_app(session, tenant_id=tenant_id, agent_id=agent_id)
+    if target is None:
+        return None
+    agent, app = target
+    if app is not None:
+        return agent, app
+    if agent.scope != AgentScope.WORKFLOW_ONLY or agent.backing_app_id:
+        return None
+    ensure_workflow_agent_backing_app(session, agent=agent, account_id=agent.updated_by or agent.created_by)
+    session.commit()
+    return find_existing_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
+
+
+def sync_backing_agent_identity(
+    agent: Agent | None,
+    *,
+    account_id: str,
+    updated_at: datetime,
+    name: str | None = None,
+    description: str | None = None,
+    role: str | None = None,
+    icon_type: IconType | str | None = None,
+    icon: str | None = None,
+    icon_background: str | None = None,
+) -> None:
+    """Mirror supplied App identity fields on the resolved roster Agent in the caller's transaction.
+
+    An unbound App has no identity to sync. Omitted fields preserve their values,
+    including the role, which an explicit empty string clears. The Soul is unchanged.
+    """
     if agent is None:
-        return None
-    created = agent.scope == AgentScope.WORKFLOW_ONLY and not agent.backing_app_id
-    app_id = ensure_workflow_agent_backing_app(session, agent=agent, account_id=agent.updated_by or agent.created_by)
-    if not app_id:
-        return None
-    if created:
-        session.commit()
-    return find_runtime_app(session, tenant_id=tenant_id, app_id=app_id)
+        return
+    if name is not None:
+        agent.name = name
+    if description is not None:
+        agent.description = description
+    if role is not None:
+        agent.role = role
+    if icon_type is not None:
+        agent.icon_type = AgentIconType(icon_type)
+    if icon is not None:
+        agent.icon = icon
+    if icon_background is not None:
+        agent.icon_background = icon_background
+    agent.updated_by = account_id
+    agent.updated_at = updated_at
 
 
 def create_backing_agent_for_app(

@@ -20,7 +20,7 @@ from controllers.openapi.auth.requirements import CheckAppQuota
 from controllers.openapi.auth.subjects import AccountSubject
 from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from events.app_event import app_draft_workflow_was_synced
-from extensions.application_services.agent import build_agent_app_repository
+from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.application_services.app import build_roster_agent_package_importer
 from extensions.ext_storage import storage
 from libs.oauth_bearer import AuthContext
@@ -354,10 +354,14 @@ def test_app_lifecycle_gateway_and_workflow_tool_plan_enforce_projected_quota(
         assert count_app_quota_resources(session, tenant_id=tenant_id) == 1
 
     # Workflow tool planning counts missing tools plus the new root App.
+    workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     exporter = RosterAgentPackageExporter(
-        storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+        workspace_skills=workspace_skills,
+        storage_backend=storage,
+        store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )
     transfers = AppTransferGateway(
+        workspace_skills=workspace_skills,
         session_factory=sqlite_session_factory,
         dsl_factory=AppDslService,
         packages=AppPackageService(),

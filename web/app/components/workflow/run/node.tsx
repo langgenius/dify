@@ -28,6 +28,7 @@ import { ExternalAgentInvocationTraceDetails } from '@/features/agent-v2/externa
 import BlockIcon from '../block-icon'
 import { BlockEnum } from '../types'
 import LargeDataAlert from '../variable-inspect/large-data-alert'
+import { AgentInputTruncationWarnings } from './agent-input-truncation-warnings'
 import { AgentLogTrigger } from './agent-log/agent-log-trigger'
 import { ExternalTraceRow } from './external-trace-row'
 import IterationLogTrigger from './iteration-log/iteration-log-trigger'
@@ -43,6 +44,7 @@ import {
   TracingItemStatus,
   tracingItemTitleClassName,
 } from './tracing-item'
+import { useAgentInputTruncationWarnings } from './use-agent-input-truncation-warnings'
 import { WorkflowToolTracingContext } from './workflow-tool-tracing-context'
 
 type Props = {
@@ -87,6 +89,7 @@ const NodePanel = ({
 }: Props) => {
   const workflowToolTracing = use(WorkflowToolTracingContext)
   const externalInvocationId = getExternalAgentInvocationId(nodeInfo)
+  const inputTruncationWarnings = useAgentInputTruncationWarnings(nodeInfo, externalInvocationId)
   const externalCancellation = getExternalAgentCancellationDetails(nodeInfo)
   const pauseReasons = use(WorkflowPauseReasonsContext)
   const externalWaiting =
@@ -342,7 +345,7 @@ const NodePanel = ({
                     </dl>
                   </div>
                 )}
-                {nodeInfo.inputs && (
+                {(nodeInfo.inputs || inputTruncationWarnings) && (
                   <div>
                     <CodeEditor
                       readOnly
@@ -350,6 +353,11 @@ const NodePanel = ({
                       language={CodeLanguage.json}
                       value={nodeInfo.inputs}
                       isJSONStringifyBeauty
+                      tip={
+                        inputTruncationWarnings && (
+                          <AgentInputTruncationWarnings {...inputTruncationWarnings} />
+                        )
+                      }
                       footer={
                         nodeInfo.inputs_truncated && (
                           <LargeDataAlert textHasNoExport className="mx-1 mt-2 mb-1" />

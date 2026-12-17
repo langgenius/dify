@@ -33,6 +33,7 @@ export type ConsoleFeatureResponse = {
   trigger_event: Quota
   webapp_account_login_enabled: boolean
   webapp_copyright_enabled: boolean
+  workflow_agent_text_variable_character_limit: number
   workflow_collaboration_enabled: boolean
   workflow_collaboration_upgrade_available: boolean
   workflow_max_tree_depth: number | null

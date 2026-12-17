@@ -25,6 +25,7 @@ from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.agent.package_resource import AgentPackageResourceImporter
 from services.agent.package_store import RosterAgentPackageImportStore
 from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
+from services.agent.workspace_skills import WorkspaceSkillReader
 from services.api_token_service import ApiTokenCache
 from services.app.api_key_service import AppApiKeyService
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess
@@ -97,6 +98,7 @@ def build_app_services(
     oauth: OAuthServerService,
     recommended_packages: RecommendedAppPackageService,
     agent_packages: RosterAgentPackageExporter,
+    workspace_skills: WorkspaceSkillReader,
     agent_repository: RosterAgentPackageImportStore,
     repository: ConsoleAppRepository,
     rbac_members: MemberService,
@@ -107,6 +109,7 @@ def build_app_services(
         dsl_factory=AppDslService,
         packages=AppPackageService(),
         agent_packages=agent_packages,
+        workspace_skills=workspace_skills,
         agent_importer=build_roster_agent_package_importer(
             database_client=database_client, repository=agent_repository
         ),

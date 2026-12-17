@@ -112,7 +112,7 @@ export function CredentialField({
                   className="h-8 gap-1.5 py-1 ps-3 pe-1 system-md-regular data-selected:bg-state-base-hover"
                 >
                   <span className="flex size-2 shrink-0 items-center justify-center">
-                    <StatusDot size="small" />
+                    <StatusDot size="sm" />
                   </span>
                   <SelectItemText className="me-0 system-md-regular">
                     {candidate.display_name || candidate.credential_id}

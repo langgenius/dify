@@ -29,6 +29,20 @@ def find_console_agent(
     )
 
 
+def read_console_agent_pair[T](session: Session, statement: Select[tuple[Agent, T]]) -> tuple[Agent, T] | None:
+    """Read a tenant-scoped, non-archived Agent and its target, rejecting quota locks in the same query.
+
+    A missing Agent returns None. Check the owner even when an inline runtime App has yet to be created.
+    """
+    row = session.execute(statement.add_columns(agent_quota_disabled())).one_or_none()
+    if row is None:
+        return None
+    agent, target, disabled = row
+    if disabled:
+        raise ConsoleResourceQuotaDisabledError(ResourceKind.ROSTER_AGENT)
+    return agent, target
+
+
 def read_console_agent_projection[T](
     session: Session,
     projection: Select[tuple[T]],

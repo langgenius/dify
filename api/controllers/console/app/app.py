@@ -61,7 +61,8 @@ from models import DatasetPermissionEnum
 from models.account import TenantAccountRole
 from models.enums import AppStatus
 from models.model import IconType
-from services.agent.errors import RosterAgentPackageExportFailedError
+from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
+from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError, RosterAgentPackageExportFailedError
 from services.app.console_service import (
     AppExportAgentNotFoundError,
     AppExportPaidPlanRequiredError,
@@ -322,6 +323,10 @@ class AppResource(Resource):
     def dispatch_request(self, *args, **kwargs):
         try:
             return super().dispatch_request(*args, **kwargs)
+        except AgentAppNameConflictError as error:
+            raise AgentNameConflictError from error
+        except AgentAppAccessNotReadyError as error:
+            raise AgentAccessNotReadyError from error
         except (InvalidAppExportError, InvalidAppAccessModesError) as error:
             raise BadRequest(str(error)) from error
         except (AppExportPaidPlanRequiredError, NoPermissionError) as error:

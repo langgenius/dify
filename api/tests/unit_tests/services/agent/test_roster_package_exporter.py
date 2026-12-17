@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
+from extensions.application_services.agent import build_workspace_skill_reader
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
 from models.agent import (
@@ -193,6 +194,7 @@ def exporter(
     storage = _Storage(sessions=sessions, reads=[])
     return (
         RosterAgentPackageExporter(
+            workspace_skills=build_workspace_skill_reader(database_client=create_read_session),
             store=SQLAlchemyAgentRosterRepository(session_factory=create_read_session),
             storage_backend=storage,
             dependency_provider=discover_dependencies,
@@ -394,6 +396,7 @@ def test_yaml_serializes_resolved_plugin_dependencies(
 
     storage = _Storage(sessions=[], reads=[])
     service = RosterAgentPackageExporter(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
         storage_backend=storage,
         dependency_provider=discover_dependencies,
@@ -428,6 +431,7 @@ def test_yaml_rejects_non_native_agent_before_external_io(
 
     storage = _Storage(sessions=[], reads=[])
     exporter = RosterAgentPackageExporter(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
         storage_backend=storage,
         dependency_provider=discover_dependencies,

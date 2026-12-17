@@ -237,7 +237,7 @@ function TestDrawer() {
               </span>
               <Button
                 ref={exampleRef}
-                size="small"
+                size="sm"
                 variant="secondary"
                 className={cn(
                   'h-auto min-h-6 max-w-full py-1 whitespace-normal',
@@ -257,7 +257,7 @@ function TestDrawer() {
             <div className="flex gap-1">
               <Button
                 variant="tertiary"
-                size="large"
+                size="lg"
                 className="h-auto min-h-9 min-w-0 flex-1 rounded-lg px-2 py-2 whitespace-normal"
               >
                 <span aria-hidden className="i-ri-upload-cloud-2-line size-4 shrink-0" />
@@ -265,7 +265,7 @@ function TestDrawer() {
               </Button>
               <Button
                 variant="tertiary"
-                size="large"
+                size="lg"
                 className="h-auto min-h-9 min-w-0 flex-1 rounded-lg px-2 py-2 whitespace-normal"
               >
                 <span aria-hidden className="i-ri-link size-4 shrink-0" />
@@ -282,7 +282,7 @@ function TestDrawer() {
         <Button
           ref={runRef}
           variant={running ? 'secondary' : 'primary'}
-          size={running ? 'medium' : 'large'}
+          size={running ? 'md' : 'lg'}
           disabled={!filled}
           className={cn('w-full shrink-0 rounded-lg', !running && sceneHoverClassName.primary)}
         >

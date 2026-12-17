@@ -36,10 +36,10 @@ from repositories.app.console_repository import (
 from repositories.app.console_visibility import find_console_app
 from repositories.app.response import app_record
 from repositories.app_quota_repository import lock_tenant_app_quota
-from services.agent.agent_app_contracts import AgentAppDetail
-from services.agent.errors import AgentNameConflictError
+from services.agent.agent_app_contracts import AgentAppDetail, AgentAppNameConflictError
 from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.agent.roster_package_entities import RosterAgentPackageExport
+from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app.access import AppAccessFilter, resolve_app_access_filter
 from services.app.console_service import (
     AppExportAgentNotFoundError,
@@ -279,6 +279,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         dsl_factory: Callable[[Session], AppDslService],
         packages: AppPackageService,
         agent_packages: RosterAgentPackageExporter,
+        workspace_skills: WorkspaceSkillReader,
         agent_importer: RosterAgentPackageImporter,
         recommended_packages: RecommendedAppPackageService,
     ) -> None:
@@ -286,6 +287,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         self._dsl_factory = dsl_factory
         self._packages = packages
         self._agent_packages = agent_packages
+        self._workspace_skills = workspace_skills
         self._agent_importer = agent_importer
         self._recommended_packages = recommended_packages
 
@@ -588,6 +590,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
 
     def _package_app(self, context: RequestContext, app: App, options: AppExportOptions) -> RosterAgentPackageExport:
         return self._packages.export_app(
+            workspace_skills=self._workspace_skills,
             app_model=app,
             include_secret=options.include_secret,
             workflow_id=options.workflow_id,
@@ -667,7 +670,7 @@ class AppLifecycleGateway(AppLifecycle):
             if app.mode == AppMode.AGENT:
                 initial_soul = AppService.prepare_agent_soul(context.active_workspace_id, session=session)
                 try:
-                    create_backing_agent_for_app(
+                    agent = create_backing_agent_for_app(
                         session,
                         tenant_id=context.active_workspace_id,
                         account_id=context.account_id,
@@ -682,7 +685,8 @@ class AppLifecycleGateway(AppLifecycle):
                         quota=quota,
                     )
                 except IntegrityError as exc:
-                    raise AgentNameConflictError() from exc
+                    raise AgentAppNameConflictError from exc
+                return app_record(app, session=session, projection="detail-with-site", bound_agent_id=agent.id)
             return app_record(app, session=session, projection="detail-with-site")
 
     @override
