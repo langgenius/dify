@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 import zipfile
 from collections.abc import Callable, Generator, Mapping
 from types import SimpleNamespace
@@ -457,6 +458,94 @@ class TestWorkflowPackageServiceCases:
             assert (
                 sqlite_session.scalar(select(AgentSkillBinding).where(AgentSkillBinding.agent_id == agent.id)) is None
             )
+
+    @staticmethod
+    def test_workflow_export_layout_golden(sqlite_session: Session, storage: _MemoryStorage) -> None:
+        """Golden: the exact members and manifest of a workflow package export today.
+
+        Checksums and sizes are normalized because zipped skills carry timestamps; their format is checked.
+        """
+        app = _source(sqlite_session, storage, mode=AppMode.WORKFLOW, published=False)
+        with AppPackageService().export_app(
+            workspace_skills=_workspace_skills(sqlite_session, storage),
+            may_bundle=_bundle_any_app,
+            app_model=app,
+            workflow_id=None,
+        ) as exported:
+            filename = exported.filename
+            content = exported.archive.read()
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            names = archive.namelist()
+            manifest = yaml.safe_load(archive.read("manifest.yaml"))
+
+        def normalized(resource: dict[str, object]) -> dict[str, object]:
+            assert re.fullmatch(r"[0-9a-f]{64}", str(resource["sha256"]))
+            assert isinstance(resource["size"], int)
+            assert resource["size"] > 0
+            return {**resource, "sha256": "<sha256>", "size": "<size>"}
+
+        assert filename == "inline-workflow.ifpkg"
+        assert names == [
+            "s_000001.zip",
+            "s_000003.zip",
+            "f_000001.txt",
+            "f_000002.txt",
+            "s_000002.zip",
+            "f_000003.txt",
+            "f_000004.txt",
+            "manifest.yaml",
+            "app.yaml",
+        ]
+        assert list(manifest) == ["agent_resources", "apps", "format", "format_version"]
+        assert (manifest["format"], manifest["format_version"]) == ("dify.app", 2)
+        assert [normalized(app_entry) for app_entry in manifest["apps"]] == [
+            {"path": "app.yaml", "sha256": "<sha256>", "size": "<size>"}
+        ]
+        assert {
+            agent: {kind: [normalized(item) for item in items] for kind, items in group.items()}
+            for agent, group in manifest["agent_resources"].items()
+        } == {
+            "agent_1": {
+                "files": [
+                    {"id": "f_000001", "path": "f_000001.txt", "sha256": "<sha256>", "size": "<size>"},
+                    {"id": "f_000002", "path": "f_000002.txt", "sha256": "<sha256>", "size": "<size>"},
+                ],
+                "skills": [
+                    {
+                        "id": "s_000001",
+                        "name": "research",
+                        "path": "s_000001.zip",
+                        "scope": "agent_config",
+                        "sha256": "<sha256>",
+                        "size": "<size>",
+                    },
+                    {
+                        "id": "s_000003",
+                        "name": "workspace",
+                        "path": "s_000003.zip",
+                        "scope": "workspace",
+                        "sha256": "<sha256>",
+                        "size": "<size>",
+                    },
+                ],
+            },
+            "agent_2": {
+                "files": [
+                    {"id": "f_000003", "path": "f_000003.txt", "sha256": "<sha256>", "size": "<size>"},
+                    {"id": "f_000004", "path": "f_000004.txt", "sha256": "<sha256>", "size": "<size>"},
+                ],
+                "skills": [
+                    {
+                        "id": "s_000002",
+                        "name": "research",
+                        "path": "s_000002.zip",
+                        "scope": "agent_config",
+                        "sha256": "<sha256>",
+                        "size": "<size>",
+                    },
+                ],
+            },
+        }
 
     @staticmethod
     @pytest.mark.parametrize("share_site_icon_with_agent", [False, True])
