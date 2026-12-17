@@ -97,6 +97,7 @@ export type KnowledgeFsFeaturesResponse = {
 export type KnowledgeFsAdmittedQueryRequest = {
   activeDocumentIds?: Array<string>
   activeEntityIds?: Array<string>
+  filters?: KnowledgeFsRetrievalMetadataFilters | null
   knowledgeSpaceId: string
   mode?: 'auto' | 'deep' | 'fast' | 'research' | null
   query?: string | null
@@ -781,6 +782,7 @@ export type KnowledgeFsQualityReplayResponse = {
 export type KnowledgeFsQueryCreatePayload = {
   activeDocumentIds?: Array<string>
   activeEntityIds?: Array<string>
+  filters?: KnowledgeFsRetrievalMetadataFilters | null
   mode?: 'auto' | 'deep' | 'fast' | 'research' | null
   query?: string | null
   queryImages?: Array<KnowledgeFsQueryImageReference>
@@ -1549,6 +1551,19 @@ export type KnowledgeAgentGrantAccountResponse = {
 }
 
 export type KnowledgeAgentGrantKind = 'oauth' | 'personal'
+
+export type KnowledgeFsRetrievalMetadataFilters = {
+  createdAfter?: string | null
+  createdBefore?: string | null
+  customMetadata?: KnowledgeFsRetrievalCustomMetadataFilter | null
+  documentTypes?: Array<string> | null
+  entities?: Array<string> | null
+  freshnessStatuses?: Array<string> | null
+  languages?: Array<string> | null
+  nodeKinds?: Array<'chunk' | 'image' | 'section' | 'summary' | 'table'> | null
+  sourceIds?: Array<string> | null
+  tags?: Array<string> | null
+}
 
 export type KnowledgeFsQueryImageReference = {
   uploadFileId: string
@@ -2745,6 +2760,11 @@ export type KnowledgeFsStagedUploadStatus =
 
 export type KnowledgeAgentClientKind = 'cimd' | 'dcr'
 
+export type KnowledgeFsRetrievalCustomMetadataFilter = {
+  conditions?: Array<KnowledgeFsRetrievalCustomMetadataCondition>
+  logicalOperator?: 'and' | 'or'
+}
+
 export type KnowledgeFsInitialWebsiteCrawlOptionsPayload = {
   include_subpages?: boolean
   limit?: number
@@ -3010,6 +3030,31 @@ export type KnowledgeFsUploadSessionStatus =
   | 'expired'
   | 'failed'
   | 'ready'
+
+export type KnowledgeFsRetrievalCustomMetadataCondition = {
+  comparisonOperator:
+    | '<'
+    | '='
+    | '>'
+    | 'after'
+    | 'before'
+    | 'contains'
+    | 'empty'
+    | 'end with'
+    | 'in'
+    | 'is'
+    | 'is not'
+    | 'not contains'
+    | 'not empty'
+    | 'not in'
+    | 'start with'
+    | '≠'
+    | '≤'
+    | '≥'
+  fieldType: 'number' | 'string' | 'time'
+  name: string
+  value?: string | number | number | null
+}
 
 export type KnowledgeFsActivityActorType = 'member' | 'system'
 

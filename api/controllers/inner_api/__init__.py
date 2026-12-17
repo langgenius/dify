@@ -36,7 +36,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     from .agent import files, knowledge, llm, runtime_usage, tools, tracing
     from .app import app, dsl, file_grants
     from .knowledge import retrieval
-    from .knowledge_fs import background, storage, texts, vectors
+    from .knowledge_fs import background, storage, texts, tidb_binding, vectors
     from .plugin import agent_config, plugin, skills
     from .workspace import workspace
 
@@ -57,6 +57,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         background,
         storage,
         texts,
+        tidb_binding,
         vectors,
         agent_config,
         plugin,
@@ -82,6 +83,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     _knowledge_fs_background,
     _knowledge_fs_storage,
     _knowledge_fs_texts,
+    _knowledge_fs_tidb_binding,
     _knowledge_fs_vectors,
     _agent_config,
     _plugin,
@@ -105,6 +107,7 @@ __all__ = [
     "_knowledge_fs_background",
     "_knowledge_fs_storage",
     "_knowledge_fs_texts",
+    "_knowledge_fs_tidb_binding",
     "_knowledge_fs_vectors",
     "_knowledge_retrieval",
     "_mail",
