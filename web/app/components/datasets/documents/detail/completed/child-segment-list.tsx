@@ -180,7 +180,9 @@ const ChildSegmentList = ({
             <ChildChunkItem
               key={childChunk.id}
               childChunk={childChunk}
-              isFocused={currChildChunk?.childChunkInfo?.id === childChunk.id}
+              isFocused={
+                currChildChunk?.showModal && currChildChunk.childChunkInfo?.id === childChunk.id
+              }
               isFullDocMode={isFullDocMode}
               canEdit={canEdit}
               onDelete={onDelete}
