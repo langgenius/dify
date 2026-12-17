@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
-from dify_agent.layers.config import DifyConfigLayerConfig
+from dify_agent.layers.config import DifyConfigLayerConfig, DifyConfigSkillConfig
 from dify_agent.layers.dify_core_tools import DifyCoreToolConfig, DifyCoreToolsLayerConfig
 from dify_agent.layers.dify_plugin import DifyPluginLLMLayerConfig, DifyPluginToolConfig, DifyPluginToolsLayerConfig
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
@@ -66,6 +66,8 @@ from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, Recordi
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+type _AppInputValue = str | int | bool | None | list[str | int] | dict[str, str]
+
 
 class _TraceRecorder:
     def __init__(self) -> None:
@@ -83,7 +85,7 @@ def use_real_skill_bindings() -> bool:
 
 @pytest.fixture(autouse=True)
 def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch, use_real_skill_bindings: bool) -> None:
-    def _empty_skills(**_kwargs: object) -> list[object]:
+    def _empty_skills(**_kwargs: str | None) -> list[DifyConfigSkillConfig]:
         return []
 
     if not use_real_skill_bindings:
@@ -94,10 +96,10 @@ def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch, use_real_skill_bin
 
 
 @pytest.fixture(autouse=True)
-def model_context_window_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, str, str]]:
-    calls: list[tuple[object, str, str]] = []
+def model_context_window_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[DifyRunContext, str, str]]:
+    calls: list[tuple[DifyRunContext, str, str]] = []
 
-    def resolve(*, run_context: object, provider_name: str, model_name: str) -> ModelRuntimeProfile:
+    def resolve(*, run_context: DifyRunContext, provider_name: str, model_name: str) -> ModelRuntimeProfile:
         calls.append((run_context, provider_name, model_name))
         return ModelRuntimeProfile(32_768, ["vision", "audio", "video", "document"])
 
@@ -354,7 +356,9 @@ class TestAgentAppRuntimeRequestBuilder:
         serialize.assert_called_once()
         assert result.request.metadata["access_token"] == "private"
 
-    def test_build_maps_soul_to_run_request(self, model_context_window_calls: list[tuple[object, str, str]]) -> None:
+    def test_build_maps_soul_to_run_request(
+        self, model_context_window_calls: list[tuple[DifyRunContext, str, str]]
+    ) -> None:
         builder = AgentAppRuntimeRequestBuilder(
             dify_tools_builder=_NoToolsBuilder(),
         )
@@ -404,7 +408,7 @@ class TestAgentAppRuntimeRequestBuilder:
         assert result.metadata["conversation_id"] == "conv-1"
 
     def test_build_sends_images_directly_to_vision_model(
-        self, monkeypatch: pytest.MonkeyPatch, model_context_window_calls: list[tuple[object, str, str]]
+        self, monkeypatch: pytest.MonkeyPatch, model_context_window_calls: list[tuple[DifyRunContext, str, str]]
     ) -> None:
         prompt_content_calls: list[tuple[File, ImagePromptMessageContent.DETAIL | None]] = []
 
@@ -449,7 +453,7 @@ class TestAgentAppRuntimeRequestBuilder:
         assert prompt_content_calls == [(_image_file(), ImagePromptMessageContent.DETAIL.HIGH)]
 
     def test_build_keeps_image_locator_for_non_vision_model(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        def resolve_non_vision(**_kwargs: object) -> ModelRuntimeProfile:
+        def resolve_non_vision(**_kwargs: DifyRunContext | str) -> ModelRuntimeProfile:
             return ModelRuntimeProfile(32_768, [])
 
         monkeypatch.setattr(
@@ -480,7 +484,7 @@ class TestAgentAppRuntimeRequestBuilder:
     ) -> None:
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
 
-        def resolve_profile(**_kwargs: object) -> ModelRuntimeProfile:
+        def resolve_profile(**_kwargs: DifyRunContext | str) -> ModelRuntimeProfile:
             return ModelRuntimeProfile(32_768, ["vision"] if vision else [])
 
         monkeypatch.setattr(
@@ -565,16 +569,20 @@ class TestAgentAppRuntimeRequestBuilder:
             assert content.vendor_metadata == {"filename": file.filename, "detail": "low"}
 
     def test_build_preserves_inline_base64_transport_for_vision_model(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        def resolve_vision(**_kwargs: object) -> ModelRuntimeProfile:
+        def resolve_vision(**_kwargs: DifyRunContext | str) -> ModelRuntimeProfile:
             return ModelRuntimeProfile(32_768, ["vision"])
 
-        def base64_image(*_args: object, **_kwargs: object) -> ImagePromptMessageContent:
+        def base64_image(
+            _file: File,
+            *,
+            image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
+        ) -> ImagePromptMessageContent:
             return ImagePromptMessageContent(
                 format="png",
                 base64_data="aW1hZ2UtYnl0ZXM=",
                 mime_type="image/png",
                 filename="earth.png",
-                detail="low",
+                detail=image_detail_config or ImagePromptMessageContent.DETAIL.LOW,
             )
 
         monkeypatch.setattr(
@@ -597,16 +605,20 @@ class TestAgentAppRuntimeRequestBuilder:
         assert image.base64_data == "aW1hZ2UtYnl0ZXM="
 
     def test_build_keeps_non_image_locator_when_vision_image_is_direct(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        def resolve_vision(**_kwargs: object) -> ModelRuntimeProfile:
+        def resolve_vision(**_kwargs: DifyRunContext | str) -> ModelRuntimeProfile:
             return ModelRuntimeProfile(32_768, ["vision"])
 
-        def url_image(*_args: object, **_kwargs: object) -> ImagePromptMessageContent:
+        def url_image(
+            _file: File,
+            *,
+            image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
+        ) -> ImagePromptMessageContent:
             return ImagePromptMessageContent(
                 format="png",
                 url="https://files.example.com/earth.png",
                 mime_type="image/png",
                 filename="earth.png",
-                detail="low",
+                detail=image_detail_config or ImagePromptMessageContent.DETAIL.LOW,
             )
 
         monkeypatch.setattr(
@@ -1000,7 +1012,7 @@ class TestAgentAppRuntimeRequestBuilder:
         ids=["mixed", "nested", "all-skipped", "empty", "whitespace"],
     )
     def test_build_injects_only_declared_nonempty_inputs_in_declaration_order(
-        self, inputs: dict[str, object], expected_block: str | None
+        self, inputs: dict[str, _AppInputValue], expected_block: str | None
     ) -> None:
         soul = _soul_with_model()
         soul.app_variables = [
