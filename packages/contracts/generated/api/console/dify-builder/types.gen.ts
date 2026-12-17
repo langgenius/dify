@@ -43,11 +43,6 @@ export type BuilderModelAvailabilityUnknownError = ErrorResponse & {
   status: 400
 }
 
-export type BuilderModelInvocationFailedError = ErrorResponse & {
-  code: 'builder_model_invocation_failed'
-  status: 400
-}
-
 export type BuilderModelNotAllowedError = ErrorResponse & {
   code: 'builder_model_not_allowed'
   status: 400
@@ -972,7 +967,7 @@ export type DifyBuilderCommandFinishedEventData = {
 }
 
 export type DifyBuilderErrorEventData = {
-  code?: string | null
+  code?: BuilderModelErrorCode | string | null
   command_id?: string | null
   message: string
   reason_code?: string | null
@@ -1477,6 +1472,12 @@ export type DifyBuilderExecutionActivityResponse = {
   parent_id?: string | null
   state: 'active' | 'done' | 'failed' | 'stopped'
 }
+
+export type BuilderModelErrorCode =
+  | 'builder_model_availability_unknown'
+  | 'builder_model_invocation_failed'
+  | 'builder_model_not_allowed'
+  | 'builder_model_unavailable'
 
 export type ExecutionActivity = {
   id: string
@@ -2009,7 +2010,6 @@ export type PostDifyBuilderSessionsErrors = {
   400:
     | DifyBuilderErrorResponse
     | BuilderModelAvailabilityUnknownError
-    | BuilderModelInvocationFailedError
     | BuilderModelNotAllowedError
     | BuilderModelUnavailableError
     | ErrorResponse
@@ -2086,7 +2086,6 @@ export type PostDifyBuilderSessionsBySessionIdActionsErrors = {
   400:
     | DifyBuilderErrorResponse
     | BuilderModelAvailabilityUnknownError
-    | BuilderModelInvocationFailedError
     | BuilderModelNotAllowedError
     | BuilderModelUnavailableError
     | ErrorResponse
@@ -2201,7 +2200,6 @@ export type PostDifyBuilderSessionsBySessionIdFixIntentsData = {
 export type PostDifyBuilderSessionsBySessionIdFixIntentsErrors = {
   400:
     | BuilderModelAvailabilityUnknownError
-    | BuilderModelInvocationFailedError
     | BuilderModelNotAllowedError
     | BuilderModelUnavailableError
     | ErrorResponse
@@ -2231,7 +2229,6 @@ export type PostDifyBuilderSessionsBySessionIdMessagesErrors = {
   400:
     | DifyBuilderErrorResponse
     | BuilderModelAvailabilityUnknownError
-    | BuilderModelInvocationFailedError
     | BuilderModelNotAllowedError
     | BuilderModelUnavailableError
     | ErrorResponse

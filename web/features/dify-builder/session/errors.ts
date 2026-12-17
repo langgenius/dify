@@ -1,6 +1,6 @@
 import type {
+  BuilderModelErrorCode,
   DifyBuilderErrorEventData,
-  PostDifyBuilderSessionsErrors,
 } from '@dify/contracts/api/console/dify-builder/types.gen'
 
 export const UNEXPECTED_EOF_ERROR = 'Builder stream ended before a terminal event.'
@@ -16,7 +16,7 @@ export const requestErrorStatus = (error: unknown): number | undefined => {
 }
 
 export type BuilderModelError = {
-  code: Extract<PostDifyBuilderSessionsErrors[400], { code: `builder_model_${string}` }>['code']
+  code: BuilderModelErrorCode
   recoverable?: boolean | null
   retryPrompt?: string
 }

@@ -8773,7 +8773,7 @@ Delete an API key for a dataset
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Dify Builder session created | **application/json**: [DifyBuilderCreatedSessionResponse](#difybuildercreatedsessionresponse)<br> |
-| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[BuilderModelAvailabilityUnknownError](#buildermodelavailabilityunknownerror)<br>[BuilderModelInvocationFailedError](#buildermodelinvocationfailederror)<br>[BuilderModelNotAllowedError](#buildermodelnotallowederror)<br>[BuilderModelUnavailableError](#buildermodelunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[BuilderModelAvailabilityUnknownError](#buildermodelavailabilityunknownerror)<br>[BuilderModelNotAllowedError](#buildermodelnotallowederror)<br>[BuilderModelUnavailableError](#buildermodelunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /dify-builder/sessions/{session_id}
@@ -8829,7 +8829,7 @@ Delete an API key for a dataset
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Dify Builder action submitted | **application/json**: [DifyBuilderCommandSubmissionResponse](#difybuildercommandsubmissionresponse)<br> |
-| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[BuilderModelAvailabilityUnknownError](#buildermodelavailabilityunknownerror)<br>[BuilderModelInvocationFailedError](#buildermodelinvocationfailederror)<br>[BuilderModelNotAllowedError](#buildermodelnotallowederror)<br>[BuilderModelUnavailableError](#buildermodelunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[BuilderModelAvailabilityUnknownError](#buildermodelavailabilityunknownerror)<br>[BuilderModelNotAllowedError](#buildermodelnotallowederror)<br>[BuilderModelUnavailableError](#buildermodelunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Session not found | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Session conflict | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -8913,7 +8913,7 @@ Delete an API key for a dataset
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Validated Fix intent | **application/json**: [DifyBuilderFixIntentResponse](#difybuilderfixintentresponse)<br> |
-| 400 | Bad Request | **application/json**: [BuilderModelAvailabilityUnknownError](#buildermodelavailabilityunknownerror)<br>[BuilderModelInvocationFailedError](#buildermodelinvocationfailederror)<br>[BuilderModelNotAllowedError](#buildermodelnotallowederror)<br>[BuilderModelUnavailableError](#buildermodelunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [BuilderModelAvailabilityUnknownError](#buildermodelavailabilityunknownerror)<br>[BuilderModelNotAllowedError](#buildermodelnotallowederror)<br>[BuilderModelUnavailableError](#buildermodelunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /dify-builder/sessions/{session_id}/messages
@@ -8934,7 +8934,7 @@ Delete an API key for a dataset
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Dify Builder message submitted | **application/json**: [DifyBuilderCommandSubmissionResponse](#difybuildercommandsubmissionresponse)<br> |
-| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[BuilderModelAvailabilityUnknownError](#buildermodelavailabilityunknownerror)<br>[BuilderModelInvocationFailedError](#buildermodelinvocationfailederror)<br>[BuilderModelNotAllowedError](#buildermodelnotallowederror)<br>[BuilderModelUnavailableError](#buildermodelunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Invalid request | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[BuilderModelAvailabilityUnknownError](#buildermodelavailabilityunknownerror)<br>[BuilderModelNotAllowedError](#buildermodelnotallowederror)<br>[BuilderModelUnavailableError](#buildermodelunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Session not found | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Session conflict | **application/json**: [DifyBuilderErrorResponse](#difybuildererrorresponse)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -26710,13 +26710,11 @@ Builder could not check model availability.
 | ---- | ---- | ----------- | -------- |
 | BuilderModelAvailabilityUnknownError |  | Builder could not check model availability. |  |
 
-#### BuilderModelInvocationFailedError
-
-Builder model invocation failed.
+#### BuilderModelErrorCode
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| BuilderModelInvocationFailedError |  | Builder model invocation failed. |  |
+| BuilderModelErrorCode | string, <br>**Available values:** "builder_model_availability_unknown", "builder_model_invocation_failed", "builder_model_not_allowed", "builder_model_unavailable" |  |  |
 
 #### BuilderModelNotAllowedError
 
@@ -29577,7 +29575,7 @@ Create a Build, Edit, failed-run Fix, or checklist Fix session.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| code | string |  | No |
+| code | [BuilderModelErrorCode](#buildermodelerrorcode)<br>string |  | No |
 | command_id | string |  | No |
 | message | string |  | Yes |
 | reason_code | string |  | No |

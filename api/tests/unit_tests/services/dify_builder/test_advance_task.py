@@ -16,7 +16,7 @@ exception detail leaked).
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict
 from typing import NoReturn, TypedDict, override
 
@@ -38,7 +38,7 @@ from core.dify_builder.models import (
     Turn,
 )
 from core.dify_builder.state import PcState
-from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
+from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 from services.dify_builder import wiring
 from services.dify_builder.agent.llm_agent import LlmBuilderAgent
@@ -47,6 +47,7 @@ from services.dify_builder.cognition_model_gateway import PolicyModelInstance
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.service import DifyBuilderService
 from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, FakeEditDifyPort, StubAgent, saved_test_context
+from tests.unit_tests.services.dify_builder.model_responses import text_result
 from tests.unit_tests.services.dify_builder.presentation_helpers import english_text, english_tree
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
@@ -737,18 +738,40 @@ def test_model_failure_reaches_stream_with_public_code(
     assert "private provider diagnostics" not in str(data)
 
 
-@pytest.mark.parametrize("fail_on_call", [1, 2], ids=["language-detection", "after-user-message"])
+@pytest.mark.parametrize(
+    ("fail_on_call", "chunks"),
+    [
+        pytest.param(1, None, id="language-detection"),
+        pytest.param(2, None, id="after-user-message"),
+        pytest.param(2, (), id="before-first-chunk"),
+        pytest.param(2, ("Partial reply.",), id="after-first-chunk"),
+    ],
+)
 def test_provider_failure_reaches_stream_without_replaying_the_message(
-    repo: SqlDifyBuilderRepository, wired: Wired, monkeypatch: pytest.MonkeyPatch, fail_on_call: int
+    repo: SqlDifyBuilderRepository,
+    wired: Wired,
+    monkeypatch: pytest.MonkeyPatch,
+    fail_on_call: int,
+    chunks: tuple[str, ...] | None,
 ) -> None:
-    class FailingProvider:
-        calls = 0
+    """A failed dispatch (chunks=None) or stream must report one error without saving a fallback or replaying."""
+    stream_flags: list[bool] = []
 
-        def invoke_llm(self, **_kwargs: object) -> LLMResult:
-            self.calls += 1
-            if self.calls >= fail_on_call:
+    def failing_stream(parts: tuple[str, ...]) -> Iterator[LLMResultChunk]:
+        for index, text in enumerate(parts):
+            yield LLMResultChunk(
+                model="test", delta=LLMResultChunkDelta(index=index, message=AssistantPromptMessage(content=text))
+            )
+        raise RuntimeError("private provider diagnostics")
+
+    class FailingProvider:
+        def invoke_llm(self, *, stream: bool, **_kwargs: object) -> LLMResult | Iterator[LLMResultChunk]:
+            stream_flags.append(stream)
+            if len(stream_flags) < fail_on_call:
+                return text_result("en")
+            if chunks is None:
                 raise RuntimeError("private provider diagnostics")
-            return LLMResult(model="test", message=AssistantPromptMessage(content="en"), usage=LLMUsage.empty_usage())
+            return failing_stream(chunks)
 
     provider = FailingProvider()
     model = PolicyModelInstance(lambda: provider)
@@ -766,7 +789,7 @@ def test_provider_failure_reaches_stream_without_replaying_the_message(
     action = _act("message", 1, text="Explain the change", client_turn_id="turn-1")
     mod.advance_session(session.id, action, _ACTOR_DICT, "tok-model")
 
-    assert provider.calls == fail_on_call
+    assert stream_flags == ([False] if fail_on_call == 1 else [False, True])
     assert released == [(session.id, "tok-model")]
     assert [item.kind for item in repo.list_conversation(session.id)] == ([] if fail_on_call == 1 else ["user"])
     public = wiring._progress_event(json.dumps(events[-1][1]).encode())
@@ -778,6 +801,7 @@ def test_provider_failure_reaches_stream_without_replaying_the_message(
     assert data["recoverable"] is True
     assert "reason_code" not in data
     assert "private provider diagnostics" not in str(data)
+    assert [event["delta"] for _, event in events if event["kind"] == "agent_message"] == list(chunks or ())
 
 
 def test_advance_session_conflict_error_publishes_conflict_and_releases_lock(

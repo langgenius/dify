@@ -7,11 +7,6 @@ from runtime_contracts.builder.model_errors import MODEL_FAILURES
 from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError
 
 
-class BuilderModelInvocationFailedError(BaseHTTPException):
-    code = 400
-    error_code, description = MODEL_FAILURES["model_invocation_failed"]
-
-
 class BuilderModelNotAllowedError(BaseHTTPException):
     code = 400
     error_code, description = MODEL_FAILURES["model_not_allowed"]
@@ -27,19 +22,18 @@ class BuilderModelAvailabilityUnknownError(BaseHTTPException):
     error_code, description = MODEL_FAILURES["model_availability_unknown"]
 
 
-MODEL_ERRORS = (
-    BuilderModelInvocationFailedError,
+MODEL_ADMISSION_ERRORS = (
     BuilderModelNotAllowedError,
     BuilderModelUnavailableError,
     BuilderModelAvailabilityUnknownError,
 )
-_MODEL_HTTP_ERRORS = {error.error_code: error for error in MODEL_ERRORS}
+_MODEL_HTTP_ERRORS = {error.error_code: error for error in MODEL_ADMISSION_ERRORS}
 
 
 def dify_builder_error_response(exc: Exception) -> tuple[dict, int] | None:
-    """Raise documented model errors and preserve unrelated legacy Builder responses.
+    """Raise model admission errors and preserve unrelated legacy Builder responses.
 
-    Unknown exceptions return None so the caller can re-raise the original failure.
+    Unknown exceptions and worker-only failures return None for the caller to re-raise.
     Model diagnostics are never included in the public body.
     """
     if isinstance(exc, ModelUnavailableError):
@@ -47,7 +41,10 @@ def dify_builder_error_response(exc: Exception) -> tuple[dict, int] | None:
     if isinstance(exc, CognitionPolicyDeniedError):
         failure = MODEL_FAILURES.get(exc.reason)
         if failure is not None:
-            raise _MODEL_HTTP_ERRORS[failure.code]() from exc
+            error = _MODEL_HTTP_ERRORS.get(failure.code)
+            if error is None:
+                return None
+            raise error() from exc
         return {
             "code": "model_unavailable",
             "message": "Workspace Builder configuration requires administrator attention",

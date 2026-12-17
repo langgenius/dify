@@ -18,14 +18,6 @@ const zBuilderModelAvailabilityUnknownError = /* @__PURE__ */ (() =>
     }),
   ))()
 
-const zBuilderModelInvocationFailedError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('builder_model_invocation_failed'),
-      status: z.literal(400),
-    }),
-  ))()
-
 const zBuilderModelNotAllowedError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -44,28 +36,24 @@ const zBuilderModelUnavailableError = /* @__PURE__ */ (() =>
 
 export const post3Errors = {
   builder_model_availability_unknown: { status: 400, data: zBuilderModelAvailabilityUnknownError },
-  builder_model_invocation_failed: { status: 400, data: zBuilderModelInvocationFailedError },
   builder_model_not_allowed: { status: 400, data: zBuilderModelNotAllowedError },
   builder_model_unavailable: { status: 400, data: zBuilderModelUnavailableError },
 }
 
 export const post5Errors = {
   builder_model_availability_unknown: { status: 400, data: zBuilderModelAvailabilityUnknownError },
-  builder_model_invocation_failed: { status: 400, data: zBuilderModelInvocationFailedError },
   builder_model_not_allowed: { status: 400, data: zBuilderModelNotAllowedError },
   builder_model_unavailable: { status: 400, data: zBuilderModelUnavailableError },
 }
 
 export const post6Errors = {
   builder_model_availability_unknown: { status: 400, data: zBuilderModelAvailabilityUnknownError },
-  builder_model_invocation_failed: { status: 400, data: zBuilderModelInvocationFailedError },
   builder_model_not_allowed: { status: 400, data: zBuilderModelNotAllowedError },
   builder_model_unavailable: { status: 400, data: zBuilderModelUnavailableError },
 }
 
 export const post9Errors = {
   builder_model_availability_unknown: { status: 400, data: zBuilderModelAvailabilityUnknownError },
-  builder_model_invocation_failed: { status: 400, data: zBuilderModelInvocationFailedError },
   builder_model_not_allowed: { status: 400, data: zBuilderModelNotAllowedError },
   builder_model_unavailable: { status: 400, data: zBuilderModelUnavailableError },
 }

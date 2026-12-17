@@ -4,7 +4,6 @@ import { eventIterator, oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
   zBuilderModelAvailabilityUnknownError,
-  zBuilderModelInvocationFailedError,
   zBuilderModelNotAllowedError,
   zBuilderModelUnavailableError,
 } from './zod.gen.ts'
@@ -120,7 +119,6 @@ export const post3 = oc
       status: 400,
       data: zBuilderModelAvailabilityUnknownError,
     },
-    builder_model_invocation_failed: { status: 400, data: zBuilderModelInvocationFailedError },
     builder_model_not_allowed: { status: 400, data: zBuilderModelNotAllowedError },
     builder_model_unavailable: { status: 400, data: zBuilderModelUnavailableError },
   })
@@ -205,7 +203,6 @@ export const post5 = oc
       status: 400,
       data: zBuilderModelAvailabilityUnknownError,
     },
-    builder_model_invocation_failed: { status: 400, data: zBuilderModelInvocationFailedError },
     builder_model_not_allowed: { status: 400, data: zBuilderModelNotAllowedError },
     builder_model_unavailable: { status: 400, data: zBuilderModelUnavailableError },
   })
@@ -235,7 +232,6 @@ export const post6 = oc
       status: 400,
       data: zBuilderModelAvailabilityUnknownError,
     },
-    builder_model_invocation_failed: { status: 400, data: zBuilderModelInvocationFailedError },
     builder_model_not_allowed: { status: 400, data: zBuilderModelNotAllowedError },
     builder_model_unavailable: { status: 400, data: zBuilderModelUnavailableError },
   })
@@ -338,7 +334,6 @@ export const post9 = oc
       status: 400,
       data: zBuilderModelAvailabilityUnknownError,
     },
-    builder_model_invocation_failed: { status: 400, data: zBuilderModelInvocationFailedError },
     builder_model_not_allowed: { status: 400, data: zBuilderModelNotAllowedError },
     builder_model_unavailable: { status: 400, data: zBuilderModelUnavailableError },
   })

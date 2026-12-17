@@ -96,7 +96,9 @@ in a localised UI. Free text can be neither translated nor tested.
   was swallowed.
 - `eab9a8b4515` feat(builder): introduce Dify App Builder (#47022) — a single model error hid
   whether the invocation failed, a workspace disallowed the model, or availability was unknown.
-  Console errors and worker events now carry the same specific `code` for each failure.
+  Console routes and worker events share three model admission codes. Only the worker reports
+  `builder_model_invocation_failed`, including when a provider stream fails before its first
+  chunk or after a partial reply.
 - `web/docs/toasts.md` › Errors ("Add a `requestErrors` entry when the backend documents a new
   code").
 
@@ -104,6 +106,8 @@ in a localised UI. Free text can be neither translated nor tested.
 `test_json_remote_replaces_registered_failure_messages_with_safe_bff_copy`;
 `api/tests/unit_tests/controllers/console/knowledge_fs/test_resources.py` ›
 `test_console_settings_conflict_exposes_documented_failure_details`;
+`api/tests/unit_tests/services/dify_builder/test_advance_task.py` ›
+`test_provider_failure_reaches_stream_without_replaying_the_message`.
 `web/features/new-rag/settings/__tests__/save-error.spec.ts`. Gap: no test fails when a backend
 error code documented in the generated contract has no `requestErrors` entry.
 

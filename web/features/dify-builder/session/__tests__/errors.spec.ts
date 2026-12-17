@@ -30,11 +30,10 @@ describe('Builder request errors', () => {
   })
 
   it.each([
-    'builder_model_invocation_failed',
     'builder_model_availability_unknown',
     'builder_model_not_allowed',
     'builder_model_unavailable',
-  ])('uses the same model code for HTTP, oRPC and stream failures: %s', async (code) => {
+  ])('recognizes model admission failures over HTTP, oRPC and the stream: %s', async (code) => {
     const body = { status: 400, code, message: 'Provider diagnostics' }
     const response = new Response(JSON.stringify(body), { status: 400 })
     expect(await sessionRequestError(response)).toEqual({ code })

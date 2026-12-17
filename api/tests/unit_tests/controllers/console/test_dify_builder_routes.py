@@ -1107,7 +1107,6 @@ def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
 @pytest.mark.parametrize(
     ("failure", "expected_code"),
     [
-        (CognitionPolicyDeniedError("model_invocation_failed"), "builder_model_invocation_failed"),
         (CognitionPolicyDeniedError("model_not_allowed"), "builder_model_not_allowed"),
         (CognitionPolicyDeniedError("model_unavailable"), "builder_model_unavailable"),
         (CognitionPolicyDeniedError("model_availability_unknown"), "builder_model_availability_unknown"),

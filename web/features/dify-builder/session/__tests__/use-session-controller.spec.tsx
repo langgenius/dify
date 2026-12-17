@@ -138,12 +138,11 @@ describe('useDifyBuilderSessionController lifecycle', () => {
   })
 
   it.each([
-    { code: 'builder_model_invocation_failed', canRetry: true, refreshModels: false },
-    { code: 'builder_model_availability_unknown', canRetry: true, refreshModels: true },
-    { code: 'builder_model_not_allowed', canRetry: false, refreshModels: true },
+    { code: 'builder_model_availability_unknown', canRetry: true },
+    { code: 'builder_model_not_allowed', canRetry: false },
   ])(
     'restores the opening prompt and selects recovery by code for $code',
-    async ({ code, canRetry, refreshModels }) => {
+    async ({ code, canRetry }) => {
       const prompt = 'Build a support workflow'
       clientMocks.create.mockRejectedValueOnce({
         data: { status: 400, code, message: 'Model request failed.' },
@@ -157,7 +156,7 @@ describe('useDifyBuilderSessionController lifecycle', () => {
       })
       expect(store.get(difyBuilderDraftAtom)).toBe(prompt)
       expect(store.get(difyBuilderCanRetryPromptAtom)).toBe(canRetry)
-      expect(queryClient.getQueryState(builderModelListQueryKey)?.isInvalidated).toBe(refreshModels)
+      expect(queryClient.getQueryState(builderModelListQueryKey)?.isInvalidated).toBe(true)
       expect(clientMocks.create).toHaveBeenCalledOnce()
     },
   )
