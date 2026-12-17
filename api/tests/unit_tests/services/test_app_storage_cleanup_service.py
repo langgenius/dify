@@ -305,7 +305,7 @@ def test_clickzetta_failed_existence_check_preserves_retry_references(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     file_id, offload_id = _offload(sqlite_session, "app-1", "owned.json")
-    monkeypatch.setattr(ClickZettaVolumeStorage, "__init__", lambda self: None)
+    monkeypatch.setattr(ClickZettaVolumeStorage, "__init__", lambda self, config=None: None)
     backend = ClickZettaVolumeStorage()
     monkeypatch.setattr(backend, "_config", SimpleNamespace(volume_type="user", dify_prefix="dify"), raising=False)
     monkeypatch.setattr(backend, "_execute_sql", MagicMock(side_effect=RuntimeError("backend unavailable")))
