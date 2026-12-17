@@ -17,7 +17,7 @@ from typing import Any, Protocol, cast, override
 from uuid import UUID
 
 import sqlalchemy as sa
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
@@ -46,16 +46,23 @@ from models.evaluation import EvaluationTargetType
 from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconType, Site, Tag, TagBinding
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow
+from repositories.agent.agent_app_queries import (
+    AgentRuntimeSnapshotUnavailableError,
+    find_published_agent_soul,
+)
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.app.audio import draft_speech_settings, speech_source
 from repositories.app.response import app_record, app_summary
-from repositories.app_definition_query_repository import load_app_parameter_config
+from repositories.app_definition_query_repository import audio_asr_enabled, load_app_parameter_config
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.tag_repository import TagRepository
 from repositories.workflow.draft_variable_repository import find_draft_workflow_id
+from services.agent.agent_config_contracts import AgentConfigVersionMissingError
 from services.agent.errors import (
     AgentAccessNotReadyError,
     AgentNameConflictError,
 )
+from services.app.audio.contracts import AudioAppRef, SpeechSource
 from services.app.console_service import ConsoleAppNotFoundError, ConsoleApps
 from services.app.draft_definition_contracts import DraftDefinitionApps
 from services.app.query_service import AppDescription, DiscoveryApps, RelatedApps
@@ -92,7 +99,9 @@ from services.entities.app_entities import (
     StarredAppListParams,
     UpdateAppParams,
 )
+from services.entities.message_entities import MessageAccount
 from services.errors.app import AppDiscoveryNotFoundError
+from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.base import NoPermissionError
 from services.openapi.visibility import apply_openapi_gate
 from services.retention.log_export_command import AppLogExportTarget
@@ -106,6 +115,7 @@ _app_trace_settings_adapter = TypeAdapter(AppTraceSettings)
 
 # Modes whose apps own a draft workflow; only chatflows also hold conversation variables.
 _DRAFT_APP_MODES = frozenset({AppMode.ADVANCED_CHAT, AppMode.WORKFLOW})
+_AUDIO_TRANSCRIPT_MODES = frozenset({AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT})
 _CONVERSATION_VARIABLE_APP_MODES = frozenset({AppMode.ADVANCED_CHAT})
 
 
@@ -142,12 +152,14 @@ def require_console_app(session: Session, context: RequestContext, app_id: str) 
     return app
 
 
-def _require_app_of_mode(session: Session, *, workspace_id: str, app_id: str, modes: frozenset[AppMode]) -> App:
-    """Load a visible app of one of ``modes``; an app of another mode is reported as not found."""
+def _require_app_of_mode(
+    session: Session, *, workspace_id: str, app_id: str, modes: frozenset[AppMode] | None = None
+) -> App:
+    """Require a visible App, optionally restricted to the indicated modes."""
     app = find_console_app(session, workspace_id=workspace_id, app_id=app_id)
     if app is None:
         raise ConsoleAppNotFoundError("App not found.")
-    if app.mode not in modes:
+    if modes is not None and app.mode not in modes:
         supported = {mode.value for mode in modes}
         raise ConsoleAppNotFoundError(f"App mode is not in the supported list: {supported}")
     return app
@@ -167,6 +179,40 @@ def console_app_actor(session: Session, context: RequestContext) -> Account:
 class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerReader, DraftDefinitionApps):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    def require_audio_app(self, context: RequestContext, app_id: str) -> AudioAppRef:
+        """Require a visible App in the active workspace, releasing the read before voice lookup."""
+        with self._session_factory() as session:
+            app = _require_app_of_mode(session, workspace_id=context.active_workspace_id, app_id=app_id)
+            return AudioAppRef(app.id, app.tenant_id, app.mode.value)
+
+    def get_app_asr(self, context: RequestContext, app_id: str) -> tuple[AudioAppRef, bool]:
+        """Read the scoped App and published ASR configuration together without retaining ORM state."""
+        with self._session_factory() as session:
+            app = _require_app_of_mode(
+                session,
+                workspace_id=context.active_workspace_id,
+                app_id=app_id,
+                modes=_AUDIO_TRANSCRIPT_MODES,
+            )
+            soul = None
+            if app.mode == AppMode.AGENT:
+                try:
+                    soul = find_published_agent_soul(session, tenant_id=app.tenant_id, app_id=app.id)
+                except AgentRuntimeSnapshotUnavailableError as exc:
+                    raise AgentConfigVersionMissingError from exc
+                except ValidationError:
+                    raise AppModelConfigBrokenError() from None
+            return AudioAppRef(app.id, app.tenant_id, app.mode.value), audio_asr_enabled(session, app, soul=soul)
+
+    def get_app_tts_source(
+        self, context: RequestContext, app_id: str, *, message_id: str | None, read_draft: bool
+    ) -> SpeechSource:
+        """Detach the owned answer and any requested workflow draft settings in a single read."""
+        with self._session_factory() as session:
+            app = _require_app_of_mode(session, workspace_id=context.active_workspace_id, app_id=app_id)
+            source = speech_source(session, app=app, actor=MessageAccount(context.account_id), message_id=message_id)
+            return replace(source, settings=draft_speech_settings(session, app)) if read_draft else source
 
     @override
     def require_draft_owner(self, *, workspace_id: str, owner_id: str) -> None:

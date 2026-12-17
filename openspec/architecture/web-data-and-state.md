@@ -3,9 +3,10 @@
 Scope: server state and view state in `web/` — how the application calls the API, caches and
 refreshes what it read, reports failures, and keeps local state consistent with the server.
 
-Read with `web/AGENTS.md`, `web/service/console/README.md` (policy ownership, cache updates after
-writes) and `web/docs/toasts.md` (who presents an error). Those documents own the mechanisms; the
-rules below are what a reviewer checks, with the fixes that show why.
+See [web package contracts](../../web/AGENTS.md#package-contracts),
+[query and cache policies](../../web/service/console/README.md),
+[error reporting](../../web/docs/toasts.md#errors) and
+[web test setup](../../web/docs/test.md#dify-test-setup).
 
 ## Rules
 
@@ -21,20 +22,6 @@ through `mutationOptions()` so they carry the generated mutation key.
 **Why.** A hand-written wrapper compiles against a shape someone typed once; when the API changes
 it keeps compiling and fails at runtime. A hand-written `useMutation` is invisible to the cache
 refresh that every write gets, so the screen keeps the old data.
-
-**Evidence.**
-
-- `web/AGENTS.md` › Package Contracts; `web/service/console/README.md` › Freshness ("forwarding
-  hooks and handwritten API DTOs create a second owner").
-- `e0bbae0a54e` refactor(web): retire thin service wrappers and connect callers directly (#47574);
-  `a8c51cd13d0` refactor(web): let contract types flow through web/service instead of casts
-  (#47120); `96a8b647cf0` refactor(web): retire legacy base/fetch service dependencies in share
-  and device-flow (#47540).
-- `51a028ca684` refactor(web): gate missing query params with skipToken instead of placeholder
-  inputs (#47133); `5e2ae463e2c` fix(web): patch oRPC so skipToken inputs use TanStack's skipToken
-  queryFn (#47141).
-- `b498c4e9594` refactor(web): run new-rag mutations through contract mutation options (#47130);
-  `90593c359f5` refactor(web): run component mutations through mutation options (#47129).
 
 **Test case.** `web/service/console/__tests__/skip-token.spec.ts`;
 `web/service/console/__tests__/mutation-coverage.spec.ts`; lint rule
@@ -52,14 +39,6 @@ split into parts that are each atomic, and steps that must not be combined never
 **Why.** With N requests, a failure half way leaves some records changed and others not, the list
 has already changed under the remaining steps, and the action cannot be retried safely.
 
-**Evidence.**
-
-- `aeb882288dd` fix(knowledge-fs): close the MCP scope bypass and address review findings — "A
-  keep-one merge is one request …, applied to every finding or none, instead of a sequence of
-  requests with a cache refresh after each."
-- `web/docs/toasts.md` › Errors ("For multi-request actions, let the business flow choose one
-  message for the overall result") — the fallback when one request is not possible.
-
 **Test case.** `web/features/new-rag/tidy/__tests__/review.spec.ts` › "sends a merge as one
 request so it applies to every finding or none", "starts another request once one is full".
 
@@ -72,12 +51,6 @@ per-item actions remain.
 
 **Why.** Groups built from one API page look smaller than they are: "keep this one, disable the
 rest" leaves the members on the next page untouched while the user believes the group is settled.
-
-**Evidence.**
-
-- `e7e8dde32fb` fix(knowledge-fs): group Tidy findings across pages and harden client registration
-  limits — "Open findings are now loaded across pages (up to a cap) before grouping … Past the
-  cap, whole-group actions are withheld and the list says why."
 
 **Test case.** `web/features/new-rag/tidy/__tests__/page.spec.tsx` › "groups copies whose findings
 span API pages and merges them in one request", "stops loading at the page cap, says the list is
@@ -95,18 +68,6 @@ longer valid, the invalid entries are removed, the user is told which, and the r
 **Why.** After a refetch the copy is stale: confirming acts on an item that no longer exists, a
 lagging store looks like a new event and restarts work, and a form re-submits values the server
 now refuses so it can never be saved.
-
-**Evidence.**
-
-- `aeb882288dd` — "a selected copy that left its group falls back to the newest"; "Editing a
-  connection drops knowledge bases that are blocked or gone".
-- `30d7fbbf4cc` fix(web): stop overview snapshot polling once tasks finish and re-enable skipped
-  specs (#47127) — a second store "can briefly report an older result after a task finishes".
-- `9d920ce8bb1` refactor(web): read tool actions, code defaults and log rows from queries instead
-  of copies (#47134); `ccbf7b061a5` refactor(web): derive the share conversation list from the
-  query cache (#47125); `6f59eedac4f` refactor(web): derive the GitHub bundle item payload from
-  its query (#47135).
-- `5613273ee01` fix(web): eliminate all eslint-react/set-state-in-effect suppressions (#47675).
 
 **Test case.** Lint `eslint-react/set-state-in-effect` (`error` in `packages/tooling/lint.config.ts`);
 `web/features/new-rag/tidy/__tests__/review-cards.spec.tsx` › "falls back to the newest copy when
@@ -126,13 +87,6 @@ indicates a change.
 **Why.** A tab left open polls several endpoints every few seconds for data where nothing is
 happening, or keeps polling after every task finished: load on the API and its dependencies per
 open tab, for nothing.
-
-**Evidence.**
-
-- `56b627899eb` fix(knowledge-fs): address low-severity review findings — "polls only while a scan
-  is active; when idle only the summary is read, once a minute."
-- `30d7fbbf4cc` — overview polling stops when tasks finish and resumes when one starts.
-- `d6382f10e74` refactor(web): poll batch indexing status with a query (#47132).
 
 **Test case.** `web/features/new-rag/tidy/__tests__/page.spec.tsx` › "asks for nothing but the
 summary while no scan runs and polls again once one does";
@@ -155,19 +109,6 @@ passed the wrong way silently replaces the policy, so the write succeeds and the
 old row; an invalidation joins a read that started before the write and keeps the pre-write
 response.
 
-**Evidence.**
-
-- `web/service/console/README.md` › Policy ownership, Cache updates after writes.
-- `6b6bb591dbc` refactor(web): move shared mutation invalidation into cache policies (#47144);
-  `1843f6dfa8e` refactor(web): split console cache policies by domain and centralize read
-  freshness (#47145).
-- `17cb5171621` fix(web): keep mutation cache policies when call sites pass callbacks (#47143).
-- `a8aa445900c` fix(web): restart pre-write reads when policies invalidate (#47148).
-- `82878829527` refactor(web): invalidate queries after writes instead of refetching (#47124).
-- `65f87a36120` fix(web): harden webAppQuery mutation policies, invalidation, and scoped keys
-  (#47503).
-- `482cdf5f65d`, `9eb9cefc48b`, `271dbaf8195` — "leave … refreshes to the invalidation fallback".
-
 **Test case.** `web/service/console/__tests__/mutation-coverage.spec.ts` (fails for a write no
 policy, declaration or opt-out covers);
 `web/service/console/__tests__/first-load-invalidation.spec.ts`; lint rules
@@ -189,20 +130,6 @@ where the user acted.
 it, or — for queries that opted out — as an empty panel with no explanation; generic fallback
 text replaces the server's reason (quota, name conflict, model not ready).
 
-**Evidence.**
-
-- `web/docs/toasts.md`.
-- `c3221f578a4` fix(web): keep error feedback at business boundaries (#45151).
-- `a5d95213de6` refactor(web): report request errors from the query cache instead of the fetch
-  layer (#47220); `38dc09c73d8` refactor(web): remove the silent request option (#47228);
-  `61528c0797d` refactor(web): report request errors through one entry point (#47349).
-- `2695025ecff` fix(web): give opted-out queries that showed nothing an error state (#47246);
-  `830c01f3211` fix(web): show each request failure once where its owner presents it (#47252);
-  `36953d44311` fix(web): report failed marketplace lookups instead of failing silently (#47245);
-  `df053963e41` fix(web): report failed editor draft loads and saves (#47247).
-- `d4b93ecb3db` fix(web): show the server's message in workflow and app error handlers (#47242);
-  `188802b10dc` fix(web): show why a chat answer failed and keep its conversation (#47592).
-
 **Test case.** `web/features/new-rag/tidy/__tests__/page.spec.tsx` › "leaves a failure of a
 cancelled confirmation in the dialog, not on the page";
 `web/features/new-rag/settings/__tests__/save-error.spec.ts`. Gap: no lint rule reports
@@ -219,15 +146,6 @@ scoped to the same resource) so the input keeps focus and the list does not flas
 **Why.** Client-side search only looks at the pages already loaded: an item on page 21 cannot be
 found. Replacing the list with a skeleton on every keystroke unmounts the search field the user
 is typing in.
-
-**Evidence.**
-
-- `e8b9a3c7fae` fix(web): search all New RAG documents and restore scrolling (#44818) — the
-  client-side filter atom was removed; the list query takes `{ search, filter }`.
-- `aa15427c703` fix: paginate workspace members and search access permission candidates (#47461).
-- `a0adc7fafc8` fix(web): keep Chatflow log search focused while typing (#46805);
-  `f22f3b4e985` perf(web): keep previous list data across pagination and filter transitions
-  (#47594).
 
 **Test case.** `web/features/new-rag/documents/__tests__/page.spec.tsx` › "finds a document beyond
 twenty unfiltered pages and clears an exhausted search";
@@ -247,12 +165,6 @@ resets cursor and page. "Next" is disabled while placeholder data of the previou
 **Why.** Without it a reload or shared link loses the view; Back from a later page jumps to the
 start, and a double click on Next during a transition skips a page.
 
-**Evidence.**
-
-- `56b627899eb` — "Back returns to the previous page of handled findings and scans."
-- `6a2da8a7d53` refactor(web): share nuqs contracts for navigation links (#46937).
-- `web/docs/test.md` › Dify Test Setup (use `web/test/nuqs-testing.tsx` and assert URL updates).
-
 **Test case.** `web/features/new-rag/tidy/__tests__/page.spec.tsx` › "goes back one page of
 handled findings at a time", "goes back to the first page from a linked page, whose earlier pages
 it cannot know".
@@ -266,12 +178,6 @@ offered, so no item is unreachable.
 
 **Why.** The user sees "1" and an empty list, or an item in a state the UI has no filter for can
 never be found again.
-
-**Evidence.**
-
-- `01567efb734` fix(tidy): keep the overlap card when a pair also has conflicts — folding one item
-  into another "made it vanish from the list while the kind filter still counted it".
-- `aa15427c703` — the members page keeps the workspace total while paging.
 
 **Test case.** `web/features/new-rag/tidy/__tests__/kinds.spec.ts` › "offers every status the API
 can filter by, outdated decisions included";
@@ -289,15 +195,6 @@ the user's edits.
 **Why.** Reopening inside the refetch window shows the old value and a second save overwrites the
 first; two overlapping saves leave whichever answered last.
 
-**Evidence.**
-
-- `fbf95d3a044` fix(web): close golden question edits after the save succeeds (#46934).
-- `c63c55737d5` fix(web): prevent conflicting endpoint sessions during saves (#47393);
-  `63069f5f47e` fix(web): protect model configuration while saving (#46867);
-  `b9081dc682e` fix(web): allow saving model configuration during background refresh (#46873).
-- `web/service/console/README.md` › Policy ownership ("Editors and flows copy these values into
-  local state right after a save …, so a late refetch would let them act on the old row").
-
 **Test case.** `web/features/new-rag/quality/__tests__/golden-question-edit.browser.spec.tsx` ›
 "closes after saving and reopens with the saved value while the list refreshes";
 `web/app/components/header/account-setting/model-provider-page/provider-added-card/__tests__/model-load-balancing-modal.spec.tsx`
@@ -313,11 +210,6 @@ cancel rather than a timeout.
 **Why.** A fixed timeout aborts large files and slow connections that would have completed, with
 an error that blames the content.
 
-**Evidence.**
-
-- `bf38ee59228` fix(web): stop aborting new RAG document uploads after 30s (#44965).
-- `a6ea1b0f9bd` fix(web): allow canceling workflow DSL exports (#46901).
-
 **Test case.** Gap: Given an upload whose request stays pending longer than the removed timeout
 (fake timers, `hold()` on the fake API), When time advances, Then the request is not aborted and
 the row still shows progress.
@@ -332,11 +224,6 @@ alternative.
 
 **Why.** Self-hosted deployments reached over plain HTTP could not start an action at all: the
 call threw before any request was sent.
-
-**Evidence.**
-
-- `1848a09d8e3` fix(web): generate client IDs without crypto.randomUUID over plain HTTP (#46720)
-  — four call sites switched to `uuid`, and the lint restriction was added.
 
 **Test case.** `no-restricted-properties` with `insecureContextRestrictedProperties`
 (`packages/tooling/lint.config.ts`: "crypto.randomUUID is unavailable over plain HTTP").

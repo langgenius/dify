@@ -2,13 +2,15 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import httpx
 import pytest
+import sqlalchemy as sa
 from flask import Flask
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Unauthorized
 
 from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_WEBAPP_ACCESS_TOKEN, HEADER_NAME_PASSPORT
-from controllers.web import passport, wraps
+from controllers.web import bp, passport, wraps
 from enums import DeploymentEdition, WebAppAccessMode
 from extensions.ext_application_services import ApplicationServices
 from libs.passport import PassportService
@@ -16,9 +18,10 @@ from models.enums import CustomizeTokenStrategy
 from models.model import App, AppMode, AppModelConfig, EndUser, Site
 from repositories.web_passport_repository import WebPassportRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
+from services.enterprise.base import EnterpriseRequest
 from services.web_authentication_adapters import PassportWebAppSessionGateway
 from services.web_identity_service import WebIdentityService
-from services.web_passport_gateways import DeploymentWebPassportAuthGateway, PassportTokenGateway
+from services.web_passport_gateways import PassportTokenGateway
 from services.web_passport_service import WebPassportAccountExchangeDisabledError, WebPassportService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.unit_tests.web_identity_fakes import ACCOUNT_ID, WebAccounts, webapp_login_claims
@@ -96,11 +99,7 @@ def identity_flow(
             passports=WebPassportRepository(
                 session_factory=sqlite_session_factory, generate_session_id=lambda: str(uuid4())
             ),
-            auth=DeploymentWebPassportAuthGateway(
-                webapp_auth_enabled=False,
-                get_app_access_mode=lambda _: pytest.fail("Public flow must not call Enterprise"),
-                is_user_allowed=lambda _user, _app: pytest.fail("Public flow must not call Enterprise"),
-            ),
+            auth=application_service_graph.webapp_access,
             tokens=PassportTokenGateway(passport=signer),
             identities=identity,
             account_passports_enabled=enabled,
@@ -110,7 +109,6 @@ def identity_flow(
 
     services = replace(application_service_graph, web_identity=identity, web_passport=service(True))
     monkeypatch.setitem(app.extensions, "application_services", services)
-    monkeypatch.setattr(wraps.SystemFeatureService, "is_webapp_auth_enabled", lambda **_kwargs: False)
     return IdentityFlow(signer, accounts, services, service(False), sessions)
 
 
@@ -305,3 +303,63 @@ def test_console_session_cannot_override_matching_webapp_cookie(app: Flask, iden
     ):
         _, end_user = wraps.decode_jwt_token()
         assert end_user.account_id == ACCOUNT_ID
+
+
+@pytest.mark.parametrize(
+    ("mode", "decision", "status", "code"),
+    [
+        ("private", True, 200, None),
+        ("private", False, 401, "web_app_access_denied"),
+        ("private_all", False, 401, "web_app_access_denied"),
+        ("private", "false", 503, "web_app_access_unavailable"),
+        ("private", None, 503, "web_app_access_unavailable"),
+        ("sso_verified", True, 401, "end_user_login_required"),
+        ("invalid_mode_marker", True, 503, "web_app_access_unavailable"),
+        ({"invalid_mode_marker": True}, True, 503, "web_app_access_unavailable"),
+        (httpx.ReadTimeout("invalid_mode_marker"), True, 503, "web_app_access_unavailable"),
+    ],
+)
+# spec: webapp-auth-and-passport/ee-account-passport-requires-an-explicit-decision-for-restricted-apps
+# spec: webapp-auth-and-passport/ee-invalid-access-policy-responses-cannot-grant-access
+def test_account_passport_uses_one_validated_policy(
+    identity_flow: IdentityFlow,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    mode: object,
+    decision: object,
+    status: int,
+    code: str | None,
+) -> None:
+    flask = Flask(__name__)
+    flask.extensions["application_services"] = identity_flow.services
+    flask.register_blueprint(bp)
+    monkeypatch.setattr(identity_flow.services.webapp_access, "_webapp_auth_enabled", True)
+    modes = iter([mode, "sso_verified"])
+    checked = False
+
+    def request(_method: str, path: str, *, params: dict[str, str]) -> object:
+        nonlocal checked
+        if path == "/webapp/access-mode/id":
+            current = next(modes)
+            if isinstance(current, Exception):
+                raise current
+            return {"accessMode": current}
+        assert path == "/webapp/permission"
+        assert params["userId"] == ACCOUNT_ID
+        checked = True
+        return {"result": decision}
+
+    monkeypatch.setattr(EnterpriseRequest, "send_request", request)
+    client = flask.test_client()
+    client.set_cookie(COOKIE_NAME_WEBAPP_ACCESS_TOKEN, identity_flow.signer.issue(webapp_login_claims()))
+    response = client.get("/api/passport?mode=end_user", headers={"X-App-Code": "app-a"})
+    assert response.status_code == status, response.data
+    assert checked == (mode in ("private", "private_all"))
+    assert "invalid_mode_marker" not in response.text + caplog.text
+    assert sqlite_session.scalar(sa.select(sa.func.count()).select_from(EndUser)) == int(status == 200)
+    if code:
+        assert response.get_json()["code"] == code
+        assert "access_token" not in response.get_json()
+    else:
+        assert identity_flow.signer.verify(response.get_json()["access_token"])["token_source"] == "webapp_account"

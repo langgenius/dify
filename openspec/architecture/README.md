@@ -1,22 +1,8 @@
 # Architecture and code-convention rules
 
-This directory is the standing rule book for the **whole repository**: the Python backend in
-`api/`, the web application in `web/`, the shared packages in `packages/`, and the CI that gates
-them. A rule applies to anyone changing any module; the feature named in a rule's evidence is
-only where the lesson was learned.
-
-It is not a changelog and not generic best practice. Rules come from two sources:
-
-1. **Fixes and optimisations in the git history.** Every bug fix implies a rule that would have
-   prevented the bug. A rule cites the commits that show what happens without it.
-2. **Conventions the repository already documents or enforces.** `AGENTS.md`, `api/AGENTS.md`,
-   `web/AGENTS.md`, `docs/BACKEND_*.md`, `web/docs/`, `api/.importlinter`, the guard scripts in
-   `scripts/`, the lint configuration in `packages/tooling/` and the workflows in
-   `.github/workflows/`. A rule names the document, lint rule or guard that states or enforces it.
-
-Those documents remain the owners of their mechanisms; a rule here does not restate them in full,
-it states the part a reviewer checks in a diff and links the evidence. Product behaviour (what a
-feature does for a user) lives in `openspec/specs/`.
+These rules apply across the backend, web application, shared packages and CI. They describe
+what reviewers should check in a change and why it matters. Each topic links to the documents
+that explain the relevant conventions. Product behaviour lives in [the capability specs](../specs/).
 
 ## Rule format
 
@@ -28,21 +14,16 @@ alternative.
 
 **Why.** The failure this prevents, as a user, operator or the bill would see it.
 
-**Evidence.** Commits (short hash + subject + what was wrong and what the fix did) and/or the
-convention source (document, lint rule, guard script, configuration).
-
 **Test case.** An existing test (file › test title), a CI guard or lint rule (command), or
 "Gap:" followed by the concrete check that should exist.
 ```
 
 - IDs are `DIFY-<TOPIC>-<NN>` and are permanent. A retired rule keeps its number and is marked
   "Retired by <change>"; numbers are never reused.
-- The title, **Rule** and **Why** are written without feature vocabulary, so that they can be
-  applied to a different module. Feature names, paths and commits appear under **Evidence** and
-  **Test case** only.
-- Evidence is real: every cited commit exists in this repository (`git cat-file -e <hash>`), on
-  `origin/main` or — for the granular commits behind the squash `d80a16f715c`, PR #45514 — on
-  `origin/codex/tidy-v1`; every cited file and test exists in the tree.
+- Write the title, **Rule** and **Why** so the rule applies across modules. Keep specific test
+  names and commands in **Test case**.
+- Link to the relevant guide or section in the topic introduction. Check that the document and
+  any named test exist in the repository.
 - A rule whose test case starts with or contains "Gap:" is itself a finding: the next change in
   that area should close it.
 
@@ -64,10 +45,9 @@ convention source (document, lint rule, guard script, configuration).
    description (see `openspec/README.md` › Workflow) lists the rule IDs it depends on or constrains, for example "new token endpoint: DIFY-SEC-01,
    DIFY-SEC-05, DIFY-DATA-05". A reviewer checks the diff against exactly those rules; a rule
    that had to be bent is named with the reason.
-2. **A bug fix teaches something.** A fix either adds an evidence line (hash, subject, what was
-   wrong) to the rule it broke, or adds a new rule with the next free number in the topic. A fix
-   that does neither says why in its description ("typo, no rule applies"). A fix that closes a
-   "Gap:" replaces the gap with the check it added.
+2. **Keep rules and checks current.** When a fix exposes a missing constraint, clarify the
+   relevant rule or add a rule with the next free number in the topic. When a fix closes a
+   "Gap:", replace the gap with the check that covers it.
 
 ## Known gaps
 

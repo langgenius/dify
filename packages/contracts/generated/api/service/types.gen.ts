@@ -3998,11 +3998,6 @@ export type ProviderNotInitializeError = ErrorResponse & {
   status: 400
 }
 
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
-  status: 400
-}
-
 export type ProviderQuotaExceededError = ErrorResponse & {
   code: 'provider_quota_exceeded'
   status: 400
@@ -4206,6 +4201,49 @@ export type SelectInputConfig = {
   type?: 'select'
 }
 
+export type ServiceSpeechPayload = (
+  | {
+      message_id: string
+      streaming?: boolean | null
+      text?: string | null
+      voice?: string | null
+    }
+  | {
+      message_id?: string | null
+      streaming?: boolean | null
+      text: string
+      voice?: string | null
+    }
+) & {
+  message_id?: string | null
+  streaming?: boolean | null
+  text?: string | null
+  voice?: string | null
+}
+
+export type ServiceSpeechPayloadWithUser = (
+  | {
+      message_id: string
+      streaming?: boolean | null
+      text?: string | null
+      user?: string
+      voice?: string | null
+    }
+  | {
+      message_id?: string | null
+      streaming?: boolean | null
+      text: string
+      user?: string
+      voice?: string | null
+    }
+) & {
+  message_id?: string | null
+  streaming?: boolean | null
+  text?: string | null
+  user?: string
+  voice?: string | null
+}
+
 export type SimpleAccountResponse = {
   email: string
   id: string
@@ -4315,21 +4353,6 @@ export type TagUnbindingPayload =
 export type TagUpdatePayload = {
   name: string
   tag_id: string
-}
-
-export type TextToAudioPayload = {
-  message_id?: string | null
-  streaming?: boolean | null
-  text?: string | null
-  voice?: string | null
-}
-
-export type TextToAudioPayloadWithUser = {
-  message_id?: string | null
-  streaming?: boolean | null
-  text?: string | null
-  user?: string
-  voice?: string | null
 }
 
 export type TooManyFilesError = ErrorResponse & {
@@ -4968,12 +4991,18 @@ export type PostAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
   401: ErrorResponse
-  403: ErrorResponse
+  403:
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
   415: UnsupportedAudioTypeError | ErrorResponse
   500: ErrorResponse
@@ -9307,7 +9336,7 @@ export type GetSiteResponses = {
 export type GetSiteResponse = GetSiteResponses[keyof GetSiteResponses]
 
 export type PostTextToAudioData = {
-  body: TextToAudioPayloadWithUser
+  body: ServiceSpeechPayloadWithUser
   path?: never
   query?: never
   url: '/text-to-audio'
@@ -9322,7 +9351,15 @@ export type PostTextToAudioErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: ErrorResponse
-  403: ErrorResponse
+  403:
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  422: ErrorResponse
   500: ErrorResponse
   default: ErrorResponse
 }
@@ -9330,7 +9367,7 @@ export type PostTextToAudioErrors = {
 export type PostTextToAudioError = PostTextToAudioErrors[keyof PostTextToAudioErrors]
 
 export type PostTextToAudioResponses = {
-  200: Blob | File
+  200: null | Blob | File
 }
 
 export type PostTextToAudioResponse = PostTextToAudioResponses[keyof PostTextToAudioResponses]

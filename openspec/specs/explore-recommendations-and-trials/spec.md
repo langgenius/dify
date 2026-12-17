@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the observable contract for Explore discovery and trial execution: recommended app and Learn Dify catalog querying and source fallback, Explore banners, recommended app details and published Agent package exports, read-only app and workflow template previews, and quota-governed trial execution and file/audio support. Note: trial usage count increment currently performs a non-atomic read-modify-write per account and app (code-alignment TODO tracked separately).
+Define the observable contract for Explore discovery and trial execution: recommended app and Learn Dify catalog querying and source fallback, Explore banners, recommended app details and published Agent package exports, read-only app and workflow template previews, and quota-governed trial execution and file/audio support.
 
 ## Requirements
 
@@ -48,7 +48,20 @@ Preview endpoints (site, parameters, detail, agent composer, workflow, datasets)
 
 ### Requirement: Enforce trial app quotas and execute trial apps
 
-Trial execution, audio, suggested questions, uploads, and `stop` SHALL require trial apps to be enabled. Active execution and audio SHALL require `used_count < trial_limit` (allowing first use when unrecorded, even if `trial_limit` is `0`), while `stop` bypasses quota. Execution SHALL enforce mode, force `auto_generate_name: false`, increment usage after generation or audio inspection before SSE consumption, and store uploads in the app's workspace.
+Trial apps MUST be enabled for execution, audio, suggestions, uploads and stop. Stop bypasses quota. Execution and audio SHALL reserve quota before model calls and refund early failures or missing speech results. Stream consumption does not affect usage. Execution SHALL enforce mode and force `auto_generate_name: false`. Uploads use the app's workspace. Every voice requires published TTS to be enabled.
+
+#### Scenario: Concurrent requests compete for the last trial
+
+- **GIVEN** an account with a single trial remaining
+- **WHEN** two requests compete for that trial
+- **THEN** only one invokes a model and the other fails with the trial limit error
+
+#### Scenario: A member can stop their last trial workflow
+
+- **GIVEN** a member has used their last trial on a running workflow
+- **WHEN** the member stops it and attempts another run
+- **THEN** their own workflow can be stopped and the next run is refused
+- **AND** another member cannot stop that workflow
 
 #### Scenario: Zero-limit trial permits first use then blocks second use while stop bypasses quota
 
@@ -56,8 +69,25 @@ Trial execution, audio, suggested questions, uploads, and `stop` SHALL require t
 - **WHEN** the account runs a chat generation, then attempts a second chat generation, and then stops an active task
 - **THEN** the first generation succeeds and increments usage to `1`, the second generation is rejected as trial limit exceeded, and task stop is admitted without quota rejection
 
+#### Scenario: A voice cannot enable disabled trial speech
+
+- **GIVEN** a trial app whose published text-to-speech feature is disabled
+- **WHEN** the caller requests speech with or without a voice
+- **THEN** the request fails before model invocation and the caller retains the same quota
+
 #### Scenario: Early audio MIME or provider failure does not consume trial quota
 
-- **GIVEN** a trial app with remaining quota where text-to-audio fails MIME inspection or provider credentials are uninitialized
+- **GIVEN** a trial app with remaining quota where the provider returns zero audio bytes, MIME inspection fails or provider credentials are uninitialized
 - **WHEN** an authenticated account invokes text-to-audio or generation
 - **THEN** the failure is returned and the account's trial usage count is not incremented
+
+#### Scenario: Leading empty chunks precede valid speech
+
+- **WHEN** a trial speech provider sends empty chunks followed by valid audio
+- **THEN** the listener receives the complete audio and the account uses one trial
+
+#### Scenario: Unavailable speech does not consume a trial
+
+- **WHEN** a caller requests speech for a missing, inaccessible or blank reply
+- **THEN** the response is JSON null and the model is not called
+- **AND** the caller retains their remaining trials
