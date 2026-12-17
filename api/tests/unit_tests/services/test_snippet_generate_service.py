@@ -1,5 +1,7 @@
 import json
+from collections.abc import Generator, Iterator, Mapping
 from copy import deepcopy
+from typing import cast
 
 import pytest
 from sqlalchemy import inspect
@@ -8,10 +10,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from controllers.console.app.workflow import LoopNodeRunPayload
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
+from core.app.entities.app_invoke_entities import InvokeFrom
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.snippet_start import SNIPPET_VIRTUAL_START_NODE_ID
-from graphon.file import FileUploadConfig
+from graphon.file import FileTransferMethod, FileType, FileUploadConfig
 from graphon.file.models import File
 from graphon.graph import Graph
 from graphon.runtime import RuntimeState, VariablePool
@@ -47,11 +50,11 @@ def _snippet_generate_service(session_factory: sessionmaker[Session]) -> Snippet
     )
 
 
-def _workflow(graph: dict) -> Workflow:
+def _workflow(graph: Mapping[str, object]) -> Workflow:
     return make_workflow(workflow_id="workflow-1", app_id="snippet-1", kind=WorkflowKind.SNIPPET, graph=graph)
 
 
-def _snippet(*, input_fields: list[dict] | None = None) -> CustomizedSnippet:
+def _snippet(*, input_fields: list[dict[str, object]] | None = None) -> CustomizedSnippet:
     return CustomizedSnippet(
         id="snippet-1",
         tenant_id="tenant-1",
@@ -71,7 +74,7 @@ def _set_draft_workflow(
     monkeypatch: pytest.MonkeyPatch,
     workflow: Workflow | None,
 ) -> None:
-    def get_draft_workflow(_self, *, snippet):
+    def get_draft_workflow(_self: SnippetService, *, snippet: CustomizedSnippet) -> Workflow | None:
         _ = snippet
         return workflow
 
@@ -93,14 +96,14 @@ def test_snippet_as_app_has_no_app_tracing() -> None:
     assert app.tracing is None
 
 
-def test_filter_virtual_start_events_keeps_blocking_response_unchanged():
+def test_filter_virtual_start_events_keeps_blocking_response_unchanged() -> None:
     response = {"data": {"outputs": {"text": "ok"}}}
 
     assert SnippetGenerateService._filter_virtual_start_events(response) is response
 
 
-def test_filter_virtual_start_events_removes_virtual_start_node_events():
-    stream = iter(
+def test_filter_virtual_start_events_removes_virtual_start_node_events() -> None:
+    stream: Iterator[Mapping[str, object] | str] = iter(
         [
             {"event": "node_started", "data": {"node_id": SNIPPET_VIRTUAL_START_NODE_ID}},
             {"event": "node_finished", "data": {"node_id": "llm-1"}},
@@ -108,7 +111,9 @@ def test_filter_virtual_start_events_removes_virtual_start_node_events():
         ]
     )
 
-    filtered = SnippetGenerateService._filter_virtual_start_events(stream)
+    filtered = SnippetGenerateService._filter_virtual_start_events(
+        cast("Generator[Mapping[str, object] | str]", stream)
+    )
 
     assert list(filtered) == [{"event": "node_finished", "data": {"node_id": "llm-1"}}, "raw-event"]
 
@@ -122,12 +127,12 @@ def test_filter_virtual_start_events_removes_virtual_start_node_events():
         ({"event": "node_started", "data": {"node_id": SNIPPET_VIRTUAL_START_NODE_ID}}, True),
     ],
 )
-def test_is_virtual_start_event(message, expected):
+def test_is_virtual_start_event(message: Mapping[str, object] | str, expected: bool) -> None:
     assert SnippetGenerateService._is_virtual_start_event(message) is expected
 
 
-def test_ensure_start_node_returns_workflow_when_start_already_exists():
-    workflow = _workflow({"nodes": [{"id": "start", "data": {"type": "start"}}], "edges": []})
+def test_ensure_start_node_returns_workflow_when_start_already_exists() -> None:
+    workflow = _workflow({"nodes": [{"id": "start", "data": {"type": "start"}}], "edges": list[object]()})
     snippet = _snippet()
 
     result = SnippetGenerateService._ensure_start_node(workflow, snippet)
@@ -135,7 +140,7 @@ def test_ensure_start_node_returns_workflow_when_start_already_exists():
     assert result is workflow
 
 
-def test_ensure_start_node_injects_virtual_start_for_root_candidates(sqlite_session: Session):
+def test_ensure_start_node_injects_virtual_start_for_root_candidates(sqlite_session: Session) -> None:
     graph = {
         "nodes": [
             {"id": "llm-1", "data": {"type": "llm"}},
@@ -170,11 +175,11 @@ def test_ensure_start_node_injects_virtual_start_for_root_candidates(sqlite_sess
     assert inspect(workflow).transient
 
 
-def _nested_snippet_graph(ownership: str, outer_type: str) -> dict:
+def _nested_snippet_graph(ownership: str, outer_type: str) -> dict[str, object]:
     inner_type = "iteration" if outer_type == "loop" else "loop"
-    nodes = []
+    nodes: list[dict[str, object]] = []
     for node_id, node_type in (("outer", outer_type), ("inner", inner_type)):
-        data = {"type": node_type, "title": node_id, "start_node_id": f"{node_id}-start"}
+        data: dict[str, object] = {"type": node_type, "title": node_id, "start_node_id": f"{node_id}-start"}
         if node_type == "loop":
             data.update(loop_count=1, break_conditions=[], logical_operator="and")
         else:
@@ -185,21 +190,22 @@ def _nested_snippet_graph(ownership: str, outer_type: str) -> dict:
                 {"id": f"{node_id}-start", "data": {"type": f"{node_type}-start", "title": "Container start"}},
             ]
         )
-    nodes.append({"id": "output", "data": {"type": "end", "title": "Output", "outputs": []}})
+    nodes.append({"id": "output", "data": {"type": "end", "title": "Output", "outputs": list[object]()}})
     owners = {"outer-start": "outer", "inner": "outer", "inner-start": "inner"}
     for node in nodes:
-        owner = owners.get(node["id"], "")
+        node_data = cast("dict[str, object]", node["data"])
+        owner = owners.get(cast("str", node["id"]), "")
         if ownership == "canonical":
-            node["data"]["container_id"] = owner
+            node_data["container_id"] = owner
             node["parentId"] = "stale-parent"
-            node["data"].update(iteration_id="stale-iteration", loop_id="stale-loop")
+            node_data.update(iteration_id="stale-iteration", loop_id="stale-loop")
         elif ownership == "parent":
             if owner:
                 node["parentId"] = owner
         elif owner:
-            node["data"][f"{outer_type}_id"] = "outer"
+            node_data[f"{outer_type}_id"] = "outer"
             if owner == "inner":
-                node["data"][f"{inner_type}_id"] = "inner"
+                node_data[f"{inner_type}_id"] = "inner"
     return {
         "nodes": nodes,
         "edges": [{"source": "outer", "target": "output"}, {"source": "outer-start", "target": "inner"}],
@@ -227,8 +233,8 @@ def test_virtual_start_preserves_nested_container_graphs(ownership: str, outer_t
     assert set(graph.nodes) == {SNIPPET_VIRTUAL_START_NODE_ID, "outer", "output"}
     for container_id, expected in (("outer", {"outer-start", "inner"}), ("inner", {"inner-start"})):
         graph = Graph.init(
-            graph_config=graph.graph_config,
-            node_factory=graph.node_factory,
+            graph_config=graph.graph_config,  # pyrefly: ignore[bad-argument-type] - graph properties are optional.
+            node_factory=graph.node_factory,  # pyrefly: ignore[bad-argument-type] - graph properties are optional.
             root_node_id=f"{container_id}-start",
             container_id=container_id,
         )
@@ -237,7 +243,7 @@ def test_virtual_start_preserves_nested_container_graphs(ownership: str, outer_t
 
 
 def test_virtual_start_connects_all_flat_roots_without_changing_the_input() -> None:
-    graph_config = {
+    graph_config: dict[str, object] = {
         "nodes": [{"id": node_id, "data": {"type": "end"}} for node_id in ("first", "second", "downstream")],
         "edges": [{"source": "first", "target": "downstream"}],
     }
@@ -254,7 +260,8 @@ def test_virtual_start_connects_all_flat_roots_without_changing_the_input() -> N
 
 def test_virtual_start_does_not_promote_disconnected_owned_nodes() -> None:
     graph_config = _nested_snippet_graph("canonical", "loop")
-    graph_config["nodes"].append({"id": "detached", "data": {"type": "end", "container_id": "inner"}})
+    nodes = cast("list[dict[str, object]]", graph_config["nodes"])
+    nodes.append({"id": "detached", "data": {"type": "end", "container_id": "inner"}})
 
     injected = SnippetGenerateService._inject_virtual_start_node(graph_config, [])
 
@@ -265,8 +272,9 @@ def test_virtual_start_does_not_promote_disconnected_owned_nodes() -> None:
 
 def test_virtual_start_keeps_missing_container_ownership_invalid() -> None:
     graph_config = _nested_snippet_graph("legacy", "loop")
-    nodes = {node["id"]: node for node in graph_config["nodes"]}
-    nodes["inner-start"]["data"]["container_id"] = "missing-container"
+    graph_nodes = cast("list[dict[str, object]]", graph_config["nodes"])
+    nodes = {cast("str", node["id"]): node for node in graph_nodes}
+    cast("dict[str, object]", nodes["inner-start"]["data"])["container_id"] = "missing-container"
     original = deepcopy(graph_config)
 
     injected = SnippetGenerateService._inject_virtual_start_node(graph_config, [])
@@ -288,8 +296,9 @@ def test_virtual_start_keeps_missing_container_ownership_invalid() -> None:
 
 def test_virtual_start_rejects_ambiguous_legacy_container_ownership() -> None:
     graph_config = _nested_snippet_graph("legacy", "loop")
-    nodes = {node["id"]: node for node in graph_config["nodes"]}
-    del nodes["inner"]["data"]["loop_id"]
+    graph_nodes = cast("list[dict[str, object]]", graph_config["nodes"])
+    nodes = {cast("str", node["id"]): node for node in graph_nodes}
+    del cast("dict[str, object]", nodes["inner"]["data"])["loop_id"]
     original = deepcopy(graph_config)
 
     with pytest.raises(ValueError, match="ambiguous legacy container owners"):
@@ -297,30 +306,30 @@ def test_virtual_start_rejects_ambiguous_legacy_container_ownership() -> None:
     assert graph_config == original
 
 
-def test_parse_files_returns_empty_when_upload_config_disabled(monkeypatch: pytest.MonkeyPatch):
+def test_parse_files_returns_empty_when_upload_config_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     workflow = _workflow({"nodes": [], "edges": []})
 
-    def convert(_config, is_vision):
-        _ = is_vision
+    def convert(_config: FileUploadConfig | None, is_vision: bool) -> None:
+        _ = _config, is_vision
 
     monkeypatch.setattr(FileUploadConfigManager, "convert", convert)
 
     assert SnippetGenerateService.parse_files(workflow, files=[{"id": "file-1"}]) == []
 
 
-def test_parse_files_delegates_to_file_factory(monkeypatch: pytest.MonkeyPatch):
+def test_parse_files_delegates_to_file_factory(monkeypatch: pytest.MonkeyPatch) -> None:
     workflow = _workflow({"nodes": [], "edges": []})
     upload_config = FileUploadConfig()
-    files = [File.model_construct(id="file-1")]
+    files = [File.model_construct(id="file-1", type=FileType.IMAGE, transfer_method=FileTransferMethod.LOCAL_FILE)]
 
-    def convert(_config, is_vision):
-        _ = is_vision
+    def convert(_config: FileUploadConfig | None, is_vision: bool) -> FileUploadConfig:
+        _ = _config, is_vision
         return upload_config
 
     monkeypatch.setattr(FileUploadConfigManager, "convert", convert)
     captured: dict[str, object] = {}
 
-    def build_from_mappings(**kwargs):
+    def build_from_mappings(**kwargs: object) -> list[File]:
         captured.update(kwargs)
         return files
 
@@ -345,7 +354,7 @@ def test_generate_raises_when_draft_workflow_missing(
             snippet=_snippet(),
             user=_account(),
             args={"inputs": {}},
-            invoke_from="debugger",
+            invoke_from=InvokeFrom.DEBUGGER,
         )
 
 
@@ -366,15 +375,17 @@ def test_generate_delegates_to_workflow_generator_and_filters_stream(
     ensure_calls: list[tuple[Workflow, CustomizedSnippet]] = []
     converted: list[object] = []
 
-    def generate(_self, **kwargs):
+    def generate(_self, **kwargs: object) -> Iterator[Mapping[str, object] | str]:
         generate_kwargs.update(kwargs)
         return raw_stream
 
-    def ensure_start_node(_cls, current_workflow, current_snippet):
+    def ensure_start_node(
+        _cls: type[SnippetGenerateService], current_workflow: Workflow, current_snippet: CustomizedSnippet
+    ) -> Workflow:
         ensure_calls.append((current_workflow, current_snippet))
         return current_workflow
 
-    def convert_to_event_stream(response):
+    def convert_to_event_stream(response: object) -> object:
         converted.append(response)
         return response
 
@@ -388,13 +399,13 @@ def test_generate_delegates_to_workflow_generator_and_filters_stream(
         snippet=snippet,
         user=user,
         args={"inputs": {"query": "hello"}},
-        invoke_from="debugger",
+        invoke_from=InvokeFrom.DEBUGGER,
     )
 
     assert list(result) == [{"event": "node_finished", "data": {"node_id": "llm-1"}}]
     assert ensure_calls == [(workflow, snippet)]
     kwargs = generate_kwargs
-    assert kwargs["app_model"].id == "snippet-1"
+    assert cast("_SnippetAsApp", kwargs["app_model"]).id == "snippet-1"
     assert kwargs["workflow"] is workflow
     assert kwargs["user"] is user
     assert kwargs["streaming"] is True
@@ -405,18 +416,20 @@ def test_generate_delegates_to_workflow_generator_and_filters_stream(
 def test_run_published_delegates_to_workflow_generator_non_streaming(
     monkeypatch: pytest.MonkeyPatch,
     unbound_session_factory: sessionmaker[Session],
-):
+) -> None:
     workflow = _workflow({"nodes": [{"id": "llm-1", "data": {"type": "llm"}}], "edges": []})
     snippet = _snippet()
     user = _account()
     generate_kwargs: dict[str, object] = {}
     ensure_calls: list[tuple[Workflow, CustomizedSnippet]] = []
 
-    def generate(_self, **kwargs):
+    def generate(_self, **kwargs: object) -> dict[str, object]:
         generate_kwargs.update(kwargs)
         return {"data": {"outputs": {"answer": "ok"}}}
 
-    def ensure_start_node(_cls, current_workflow, current_snippet):
+    def ensure_start_node(
+        _cls: type[SnippetGenerateService], current_workflow: Workflow, current_snippet: CustomizedSnippet
+    ) -> Workflow:
         ensure_calls.append((current_workflow, current_snippet))
         return current_workflow
 
@@ -428,13 +441,13 @@ def test_run_published_delegates_to_workflow_generator_non_streaming(
         snippet=snippet,
         user=user,
         args={"inputs": {"query": "hello"}},
-        invoke_from="service-api",
+        invoke_from=InvokeFrom.SERVICE_API,
     )
 
     assert result == {"data": {"outputs": {"answer": "ok"}}}
     assert ensure_calls == [(workflow, snippet)]
     kwargs = generate_kwargs
-    assert kwargs["app_model"].id == "snippet-1"
+    assert cast("_SnippetAsApp", kwargs["app_model"]).id == "snippet-1"
     assert kwargs["streaming"] is False
     assert kwargs["call_depth"] == 0
     assert kwargs["capture_agent_evaluation_trace"] is False
@@ -442,21 +455,23 @@ def test_run_published_delegates_to_workflow_generator_non_streaming(
 
 def test_run_published_loads_requested_workflow_snapshot(
     monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
-):
+) -> None:
     workflow = _workflow({"nodes": [{"id": "llm-1", "data": {"type": "llm"}}], "edges": []})
     snippet = _snippet()
     user = _account()
     snapshot_calls: list[tuple[CustomizedSnippet, str]] = []
     generate_kwargs: dict[str, object] = {}
 
-    def get_published_workflow_by_id(_self: SnippetService, current_snippet: CustomizedSnippet, workflow_id: str):
+    def get_published_workflow_by_id(
+        _self: SnippetService, current_snippet: CustomizedSnippet, workflow_id: str
+    ) -> Workflow:
         snapshot_calls.append((current_snippet, workflow_id))
         return workflow
 
-    def unexpected_published_workflow(_self: SnippetService, _snippet: CustomizedSnippet):
+    def unexpected_published_workflow(_self: SnippetService, _snippet: CustomizedSnippet) -> Workflow:
         raise AssertionError("A pinned run must not load the latest published workflow")
 
-    def generate(_self: WorkflowAppGenerator, **kwargs: object):
+    def generate(_self: WorkflowAppGenerator, **kwargs: object) -> dict[str, object]:
         generate_kwargs.update(kwargs)
         return {"data": {"outputs": {"answer": "ok"}}}
 
@@ -471,7 +486,7 @@ def test_run_published_loads_requested_workflow_snapshot(
         snippet=snippet,
         user=user,
         args={"inputs": {"query": "hello"}},
-        invoke_from="service-api",
+        invoke_from=InvokeFrom.SERVICE_API,
         workflow_id="workflow-version-7",
         task_id="evaluation-task-1",
         capture_agent_evaluation_trace=True,
@@ -482,12 +497,14 @@ def test_run_published_loads_requested_workflow_snapshot(
     assert generate_kwargs["capture_agent_evaluation_trace"] is True
 
 
-def test_ensure_start_node_for_worker_delegates(monkeypatch: pytest.MonkeyPatch):
+def test_ensure_start_node_for_worker_delegates(monkeypatch: pytest.MonkeyPatch) -> None:
     workflow = _workflow({"nodes": [], "edges": []})
     snippet = _snippet()
     ensure_calls: list[tuple[Workflow, CustomizedSnippet]] = []
 
-    def ensure_start_node(_cls, current_workflow, current_snippet):
+    def ensure_start_node(
+        _cls: type[SnippetGenerateService], current_workflow: Workflow, current_snippet: CustomizedSnippet
+    ) -> Workflow:
         ensure_calls.append((current_workflow, current_snippet))
         return current_workflow
 
@@ -509,7 +526,7 @@ def test_run_draft_node_delegates_to_workflow_service(
     execution = WorkflowNodeExecutionModel(id="execution-1")
     run_kwargs: dict[str, object] = {}
 
-    def run_draft_workflow_node(_self, **kwargs):
+    def run_draft_workflow_node(_self, **kwargs: object) -> WorkflowNodeExecutionModel:
         run_kwargs.update(kwargs)
         return execution
 
@@ -528,7 +545,7 @@ def test_run_draft_node_delegates_to_workflow_service(
 
     assert result is execution
     kwargs = run_kwargs
-    assert kwargs["app_model"].id == "snippet-1"
+    assert cast("_SnippetAsApp", kwargs["app_model"]).id == "snippet-1"
     assert kwargs["draft_workflow"] is workflow
     assert kwargs["node_id"] == "llm-1"
     assert kwargs["user_inputs"] == {"query": "hello"}
@@ -564,11 +581,11 @@ def test_generate_single_iteration_delegates_to_workflow_generator(
     generate_kwargs: dict[str, object] = {}
     converted: list[object] = []
 
-    def single_iteration_generate(_self, **kwargs):
+    def single_iteration_generate(_self, **kwargs: object) -> Iterator[str]:
         generate_kwargs.update(kwargs)
         return response
 
-    def convert_to_event_stream(item):
+    def convert_to_event_stream(item: object) -> object:
         converted.append(item)
         return item
 
@@ -586,7 +603,7 @@ def test_generate_single_iteration_delegates_to_workflow_generator(
 
     assert list(result) == ["event"]
     kwargs = generate_kwargs
-    assert kwargs["app_model"].id == "snippet-1"
+    assert cast("_SnippetAsApp", kwargs["app_model"]).id == "snippet-1"
     assert kwargs["workflow"] is workflow
     assert kwargs["node_id"] == "iteration-1"
     assert kwargs["user"] is user
@@ -621,11 +638,11 @@ def test_generate_single_loop_delegates_to_workflow_generator(
     generate_kwargs: dict[str, object] = {}
     converted: list[object] = []
 
-    def single_loop_generate(_self, **kwargs):
+    def single_loop_generate(_self, **kwargs: object) -> Iterator[str]:
         generate_kwargs.update(kwargs)
         return response
 
-    def convert_to_event_stream(item):
+    def convert_to_event_stream(item: object) -> object:
         converted.append(item)
         return item
 
@@ -643,7 +660,7 @@ def test_generate_single_loop_delegates_to_workflow_generator(
 
     assert list(result) == ["event"]
     kwargs = generate_kwargs
-    assert kwargs["app_model"].id == "snippet-1"
+    assert cast("_SnippetAsApp", kwargs["app_model"]).id == "snippet-1"
     assert kwargs["workflow"] is workflow
     assert kwargs["node_id"] == "loop-1"
     assert kwargs["user"] is user
