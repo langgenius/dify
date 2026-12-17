@@ -5,14 +5,14 @@ import {
   appAccessStore,
   captureAppAccessScope,
 } from '@/features/app-access-error/state'
-import { createDeferred } from '@/test/deferred'
 // oxlint-disable-next-line no-restricted-imports -- Exercise identity retirement through the real public JSON and SSE transports.
-import { request } from '../base'
-import { streamEvents } from '../event-stream'
-import * as requestGuard from '../request-guard'
-import { webAppClient } from '../webapp'
-import { getWebAppPassport, setWebAppAccessToken, setWebAppPassport } from '../webapp-auth'
-import { workflowRunEventsRequest } from '../workflow-events'
+import { request } from '@/service/base'
+import { streamEvents } from '@/service/event-stream'
+import * as requestGuard from '@/service/request-guard'
+import { webAppClient } from '@/service/webapp'
+import { getWebAppPassport, setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
+import { workflowRunEventsRequest } from '@/service/workflow-events'
+import { createDeferred } from '@/test/deferred'
 
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
 

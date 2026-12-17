@@ -9,6 +9,7 @@ import {
   createNode,
   createNodeTracing,
   createStartNode,
+  createTriggerNode,
   createWorkflowRunningData,
 } from '@/app/components/workflow/__tests__/fixtures'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
@@ -31,6 +32,11 @@ const getChildExecutions = vi.hoisted(() =>
     typeof import('@/service/console').consoleClient.apps.byAppId.workflowRuns.byRunId.nodeExecutions.byNodeExecutionId.children.get
   >(),
 )
+const getTraceRun = vi.hoisted(() =>
+  vi.fn<
+    typeof import('@/service/console').consoleClient.apps.byAppId.traceRuns.bySourceKind.bySourceId.get
+  >(),
+)
 const preflight = vi.hoisted(() =>
   vi.fn<
     typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.testCredentials.preflight.post
@@ -48,6 +54,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.traceRuns.bySourceKind.bySourceId.get': getTraceRun,
       'apps.byAppId.workflowRuns.byRunId.nodeExecutions.byNodeExecutionId.children.get':
         getChildExecutions,
       'apps.byAppId.workflows.draft.testCredentials.preflight.post': preflight,
@@ -82,6 +89,12 @@ vi.mock('react-i18next', async () => {
 const renderPreview = (options: Parameters<typeof renderWorkflowEditor>[1] = {}) =>
   renderWorkflowEditor(<WorkflowPreview />, options)
 const mockSubmitHumanInputForm = vi.mocked(submitHumanInputForm)
+
+// Preload the real renderer so output assertions wait for preview state changes.
+beforeAll(async () => {
+  await import('@/app/components/base/markdown/streamdown-wrapper')
+})
+
 type PreviewRun = NonNullable<Shape['workflowRunningData']>
 const createPreviewRunningData = (overrides: Partial<PreviewRun> = {}): PreviewRun => ({
   ...createWorkflowRunningData(),
@@ -156,7 +169,7 @@ function ConnectionGraph() {
   return <output aria-label="Connection graph">{JSON.stringify(nodes)}</output>
 }
 const readConnectionGraph = () =>
-  JSON.parse(screen.getByLabelText('Connection graph').textContent!) as ReturnType<
+  JSON.parse(screen.getByLabelText('Connection graph').textContent) as ReturnType<
     typeof createNode
   >[]
 
@@ -214,6 +227,11 @@ const renderConnectionPreview = ({
 }
 
 beforeEach(() => {
+  getTraceRun.mockImplementation(async ({ params }) => ({
+    status: 'not_collected',
+    source_kind: params.source_kind,
+    source_id: params.source_id,
+  }))
   getChildExecutions.mockReset()
   getPauseDetails.mockReset()
   mockSubmitHumanInputForm.mockReset().mockResolvedValue({ result: 'success' })
@@ -348,28 +366,45 @@ it('validates required inputs before saving and checking test credentials', asyn
   )
 })
 
-it.each(['invalid', 'request-error', 'save-error'] as const)(
-  'keeps connection setup and does not run after %s',
-  async (failure) => {
+it.each([
+  {
+    failure: 'invalid' as const,
+    setupPreflight: () => preflight.mockResolvedValue(connectionReadiness('invalid')),
+    syncResult: { hash: 'saved', updatedAt: 1 },
+    bannerRole: 'status' as const,
+    bannerText: 'share.connections.apiKeys.warning',
+    preflightCalls: 1,
+  },
+  {
+    failure: 'request-error' as const,
+    setupPreflight: () => preflight.mockRejectedValue(new Error('preflight unavailable')),
+    syncResult: { hash: 'saved', updatedAt: 1 },
+    bannerRole: 'alert' as const,
+    bannerText: 'common.api.actionFailed',
+    preflightCalls: 1,
+  },
+  {
+    failure: 'save-error' as const,
+    setupPreflight: () => preflight.mockResolvedValue(connectionReadiness('invalid')),
+    syncResult: null,
+    bannerRole: 'alert' as const,
+    bannerText: 'common.api.actionFailed',
+    preflightCalls: 0,
+  },
+])(
+  'keeps connection setup and does not run after $failure',
+  async ({ setupPreflight, syncResult, bannerRole, bannerText, preflightCalls }) => {
     const user = userEvent.setup()
-    if (failure === 'request-error') preflight.mockRejectedValue(new Error('preflight unavailable'))
-    else preflight.mockResolvedValue(connectionReadiness('invalid'))
-    const sync = vi.fn(async () =>
-      failure === 'save-error' ? null : { hash: 'saved', updatedAt: 1 },
-    )
+    setupPreflight()
+    const sync = vi.fn(async () => syncResult)
     const { handleRun } = renderConnectionPreview({ sync })
 
     await user.click(screen.getByRole('button', { name: 'workflow.singleRun.startRun' }))
     const setup = screen.getByRole('region', { name: 'share.connections.configure.title' })
-    if (failure === 'invalid')
-      expect(await within(setup).findByRole('status')).toHaveTextContent(
-        'share.connections.apiKeys.warning',
-      )
-    else
-      expect(await within(setup).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    expect(await within(setup).findByRole(bannerRole)).toHaveTextContent(bannerText)
     expect(screen.getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeDisabled()
     expect(handleRun).not.toHaveBeenCalled()
-    if (failure === 'save-error') expect(preflight).not.toHaveBeenCalled()
+    expect(preflight).toHaveBeenCalledTimes(preflightCalls)
   },
 )
 
@@ -547,7 +582,9 @@ it('loads the approval URL for the live run after it pauses and details are open
   })
   await user.click(screen.getByText('runLog.detail'))
 
-  const approval = await screen.findByRole('link', { name: '/human-input/live-approval-token' })
+  const approval = await screen.findByRole('link', {
+    name: '/human-input/live-approval-token common.operation.opensInNewTab',
+  })
   expect(approval).toHaveAttribute('href', '/human-input/live-approval-token')
   expect(
     screen.getByText('workflowHumanInput.nodes.humanInput.log.reasonContent'),
@@ -645,9 +682,9 @@ it('opens the trace from the partial-success warning', async () => {
     },
   })
   await user.click(screen.getByText('runLog.detail'))
-  await user.click(screen.getByRole('link', { name: /TRACING/ }))
+  await user.click(screen.getByRole('button', { name: /TRACING/ }))
   expect(screen.getByText('Recoverable error')).toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: /TRACING/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /TRACING/ })).not.toBeInTheDocument()
 })
 
 it('loads nested tool traces using the editor app identity and preview run ID', async () => {
@@ -676,8 +713,11 @@ it('loads nested tool traces using the editor app identity and preview run ID', 
     },
   })
 
-  const [, resultTracingButton] = await screen.findAllByRole('button', { name: 'runLog.tracing' })
-  await user.click(resultTracingButton!)
+  await user.click(
+    await screen.findByRole('button', {
+      name: (name, element) => name === 'runLog.tracing' && !element.hasAttribute('aria-pressed'),
+    }),
+  )
   expect(await screen.findByText('common.noData')).toBeInTheDocument()
   expect(getChildExecutions).toHaveBeenCalledWith({
     params: {
@@ -713,8 +753,72 @@ it('shows the test run destination from its execution identity', async () => {
       }),
     },
   })
-  expect(await screen.findByRole('link', { name: 'app.tracing.run.viewTrace' })).toHaveAttribute(
-    'href',
-    'https://traces.example.com/preview-run',
-  )
+  expect(
+    await screen.findByRole('link', {
+      name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+    }),
+  ).toHaveAttribute('href', 'https://traces.example.com/preview-run')
+})
+
+describe('Evaluation guidance', () => {
+  const evaluationHref = '/app/app-1/evaluation'
+  const queryGuidance = () =>
+    screen.queryByRole('link', { name: 'evaluation.testRunGuidance.action' })
+  const renderFinishedRun = ({
+    status = WorkflowRunningStatus.Succeeded,
+    resultText = 'billing',
+    href = evaluationHref,
+    nodes = [createStartNode()],
+  }: {
+    status?: WorkflowRunningStatus
+    resultText?: string
+    href?: string | null
+    nodes?: ReturnType<typeof createNode>[]
+  } = {}) =>
+    renderWorkflowEditor(<WorkflowPreview evaluationHref={href ?? undefined} />, {
+      nodes,
+      initialStoreState: {
+        workflowRunningData: createPreviewRunningData({
+          resultText,
+          result: createWorkflowResult({ status, outputs: '{"category":"billing"}' }),
+        }),
+      },
+    })
+
+  it('links to Evaluation below a succeeded result', async () => {
+    const user = userEvent.setup()
+    renderFinishedRun()
+    await user.click(screen.getByRole('button', { name: 'runLog.result' }))
+
+    expect(await screen.findByText('billing')).toBeInTheDocument()
+    expect(queryGuidance()).toHaveAttribute('href', evaluationHref)
+  })
+
+  it('links to Evaluation in the detail tab when structured output opens it automatically', () => {
+    renderFinishedRun({ resultText: '' })
+
+    expect(screen.getByRole('button', { name: 'runLog.detail' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(queryGuidance()).toHaveAttribute('href', evaluationHref)
+  })
+
+  it.each([
+    ['the run is still running', { status: WorkflowRunningStatus.Running }],
+    ['the run failed', { status: WorkflowRunningStatus.Failed }],
+    ['the run is paused', { status: WorkflowRunningStatus.Paused }],
+    ['Evaluation is unavailable', { href: null }],
+    ['a trigger starts the workflow', { nodes: [createTriggerNode(BlockEnum.TriggerWebhook)] }],
+  ])('does not link to Evaluation when %s', async (_, options) => {
+    const user = userEvent.setup()
+    renderFinishedRun(options)
+
+    for (const name of ['runLog.result', 'runLog.detail']) {
+      const tab = screen.getByRole('button', { name })
+      await user.click(tab)
+      expect(tab).toHaveAttribute('aria-pressed', 'true')
+      expect(queryGuidance()).not.toBeInTheDocument()
+    }
+  })
 })

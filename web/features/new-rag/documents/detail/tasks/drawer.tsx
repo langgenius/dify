@@ -73,9 +73,7 @@ export function DocumentDetailTasksDrawer({
       enabled: open,
       input: (pageParam) => ({
         params: { control_space_id: knowledgeSpaceId },
-        query: {
-          ...(typeof pageParam === 'string' ? { cursor: pageParam } : {}),
-        },
+        query: typeof pageParam === 'string' ? { cursor: pageParam } : {},
       }),
       getNextPageParam: (lastPage) => lastPage.next_cursor,
       initialPageParam: null as string | null,
@@ -231,7 +229,7 @@ export function DocumentDetailTasksDrawer({
                       aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.tasksErrorDescription)}`}
                       className="mt-3"
                       loading={taskQueryFetching}
-                      size="small"
+                      size="sm"
                       onBlur={(event) => {
                         if (event.relatedTarget) queryRetryFocusRequestedRef.current = false
                       }}
@@ -254,7 +252,7 @@ export function DocumentDetailTasksDrawer({
                       aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.documentsErrorDescription)}`}
                       className="mt-3"
                       loading={documentQueryFetching}
-                      size="small"
+                      size="sm"
                       onBlur={(event) => {
                         if (event.relatedTarget) queryRetryFocusRequestedRef.current = false
                       }}

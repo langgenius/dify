@@ -3,7 +3,6 @@ import type { NotionPageRow as NotionPageRowData, NotionPageSelectionMode } from
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Radio } from '@langgenius/dify-ui/radio-group'
-import { RiArrowDownSLine, RiArrowRightSLine } from '@remixicon/react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import NotionIcon from '@/app/components/base/notion-icon'
@@ -67,18 +66,24 @@ const NotionPageRow = ({
         />
       )}
       {!searchValue && row.hasChild && (
-        <div
-          className="me-1 flex size-5 shrink-0 items-center justify-center rounded-md hover:bg-components-button-ghost-bg-hover"
+        <button
+          type="button"
+          aria-expanded={row.expand}
+          aria-label={row.page.page_name}
+          className="me-1 flex size-5 shrink-0 items-center justify-center rounded-md border-0 bg-transparent p-0 hover:bg-components-button-ghost-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           style={{ marginLeft: row.depth * 8 }}
           onClick={() => onToggle(pageId)}
           data-testid={`notion-page-toggle-${pageId}`}
         >
           {row.expand ? (
-            <RiArrowDownSLine className="size-4 text-text-tertiary" />
+            <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4 text-text-tertiary" />
           ) : (
-            <RiArrowRightSLine className="size-4 text-text-tertiary" />
+            <span
+              aria-hidden="true"
+              className="i-ri-arrow-right-s-line size-4 text-text-tertiary"
+            />
           )}
-        </div>
+        </button>
       )}
       {!searchValue && !row.hasChild && row.parentExists && (
         <div className="me-1 size-5 shrink-0" style={{ marginLeft: row.depth * 8 }} />
@@ -93,7 +98,7 @@ const NotionPageRow = ({
       {showPreview && (
         <button
           type="button"
-          className="ms-1 hidden h-6 shrink-0 items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-2 text-xs leading-4 font-medium text-components-button-secondary-text shadow-xs shadow-shadow-shadow-3 backdrop-blur-[10px] group-hover:flex hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="ms-1 hidden h-6 shrink-0 items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-2 text-xs leading-4 font-medium text-components-button-secondary-text shadow-xs shadow-shadow-shadow-3 backdrop-blur-[10px] group-hover:flex hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={() => onPreview(pageId)}
           data-testid={`notion-page-preview-${pageId}`}
         >

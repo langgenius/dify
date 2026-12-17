@@ -3,9 +3,9 @@ import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { isDefinedError, ORPCError } from '@orpc/client'
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { reportRequestError } from '@/app/query-error-toast'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -89,7 +89,7 @@ export const useWorkflowInit = () => {
     workflowStore.getState().setFileUploadConfig(fileUploadConfigResponse)
   }, [fileUploadConfigResponse, workflowStore])
 
-  const handleGetInitialWorkflowData = useCallback(async (): Promise<void> => {
+  const handleGetInitialWorkflowData = async (): Promise<void> => {
     try {
       const res = await fetchAppWorkflowDraft(appDetail.id)
       const initialData = {
@@ -192,19 +192,15 @@ export const useWorkflowInit = () => {
       }
       await handleGetInitialWorkflowData()
     }
-  }, [
-    appACLCapabilities.canEdit,
-    appDetail,
-    getWorkflowDraftGraphForCanvas,
-    nodesTemplate,
-    edgesTemplate,
-    workflowStore,
-    setSyncWorkflowDraftHash,
-  ])
+  }
+
+  const initWorkflowData = useEffectEvent(() => {
+    void handleGetInitialWorkflowData()
+  })
 
   useEffect(() => {
-    handleGetInitialWorkflowData()
-  }, [])
+    initWorkflowData()
+  }, [appDetail.id])
 
   const handleFetchPreloadData = useCallback(async () => {
     const [nodesDefaultConfigsResult, publishedWorkflowResult] = await Promise.allSettled([

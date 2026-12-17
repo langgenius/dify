@@ -100,7 +100,7 @@ const DatasetListHeader = ({
         {showStorageButton && canConnectExternalDataset && (
           <Link
             href="/datasets/connect"
-            className={buttonVariants({ variant: 'secondary', size: 'medium' })}
+            className={buttonVariants({ variant: 'secondary', size: 'md' })}
           >
             {t(($) => $.connectDataset, { ns: 'dataset' })}
           </Link>
@@ -108,7 +108,7 @@ const DatasetListHeader = ({
         {showStorageButton && (
           <DialogTrigger
             handle={storageLimitDialog}
-            render={<Button variant="primary" size="medium" className="px-2 shadow-xs" />}
+            render={<Button variant="primary" size="md" className="px-2 shadow-xs" />}
           >
             <span aria-hidden className="i-ri-lock-line size-4 shrink-0" />
             <span>{t(($) => $['operation.create'], { ns: 'common' })}</span>
@@ -121,7 +121,7 @@ const DatasetListHeader = ({
               render={
                 <Button
                   variant="primary"
-                  size="medium"
+                  size="md"
                   className="px-2 shadow-xs"
                   data-step-by-step-tour-target={stepByStepTourCreateMenuTarget}
                 >

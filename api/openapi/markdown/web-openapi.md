@@ -849,11 +849,19 @@ Submit a form with inputs, an action, and email verification proof.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /form/human-input/v2/public/{form_token}/access-request
+**Issue email proof in the page's language, or English when the locale is omitted**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | form_token | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  No | **application/json**: [FormAccessRequestPayload](#formaccessrequestpayload)<br> |
 
 #### Responses
 
@@ -862,6 +870,7 @@ Submit a form with inputs, an action, and email verification proof.
 | 200 | Success | **application/json**: [FormAccessRequestResponse](#formaccessrequestresponse)<br> |
 | 404 | Not Found | **application/json**: [HumanInputFormNotFoundError](#humaninputformnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 412 | Precondition Failed | **application/json**: [HumanInputFormExpiredError](#humaninputformexpirederror)<br>[HumanInputFormSubmittedError](#humaninputformsubmittederror)<br>[ErrorResponse](#errorresponse)<br> |
+| 422 | Invalid request body | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 429 | Too Many Requests | **application/json**: [HumanInputAccessRateLimitExceededError](#humaninputaccessratelimitexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 503 | Service Unavailable | **application/json**: [HumanInputAccessDeliveryFailedError](#humaninputaccessdeliveryfailederror)<br>[HumanInputV2UnavailableError](#humaninputv2unavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -1947,7 +1956,7 @@ Agent config version not found.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AppMode | string |  |  |
+| AppMode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "channel", "chat", "completion", "rag-pipeline", "workflow" |  |  |
 
 #### AppMoreLikeThisDisabledError
 
@@ -1967,7 +1976,7 @@ The 'More like this' feature is disabled. Please refresh your page.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AppSelectorScope | string |  |  |
+| AppSelectorScope | string, <br>**Available values:** "all", "chat", "completion", "workflow" |  |  |
 
 #### AppSuggestedQuestionsAfterAnswerDisabledError
 
@@ -2003,7 +2012,7 @@ Audio size exceeded. {message}
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AuthReasonCode | string |  |  |
+| AuthReasonCode | string, <br>**Available values:** "credential_expired", "credential_invalid", "credential_revoked", "provider_network_error", "provider_rate_limited", "provider_timeout", "provider_unavailable" |  |  |
 
 #### AuthenticationFailedError
 
@@ -2041,7 +2050,7 @@ Button styles for user actions.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ButtonStyle | string | Button styles for user actions. |  |
+| ButtonStyle | string, <br>**Available values:** "accent", "default", "ghost", "primary" | Button styles for user actions. |  |
 
 #### ChangeEmailResetPayload
 
@@ -2131,7 +2140,7 @@ Completion request failed.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ConnectionClaimErrorCode | string |  |  |
+| ConnectionClaimErrorCode | string, <br>**Available values:** "app_not_found", "connection_claim_unavailable", "connection_conflict", "end_user_busy", "end_user_login_required", "migration_not_ready", "unauthorized", "web_app_access_denied" |  |  |
 
 #### ConnectionClaimErrorResponse
 
@@ -2241,13 +2250,13 @@ must never be written back as a global credential state change.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ConnectionCredentialStatus | string | Last known credential lifecycle state, not readiness for a particular node.  Keep the existing storage values. App-specific Client mismatches and unbinding must never be written back as a global credential state change. |  |
+| ConnectionCredentialStatus | string, <br>**Available values:** "connected", "invalid", "reconnect_required" | Last known credential lifecycle state, not readiness for a particular node.  Keep the existing storage values. App-specific Client mismatches and unbinding must never be written back as a global credential state change. |  |
 
 #### ConnectionCredentialType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ConnectionCredentialType | string |  |  |
+| ConnectionCredentialType | string, <br>**Available values:** "api-key", "oauth2" |  |  |
 
 #### ConnectionCredentialsInvalidError
 
@@ -2451,7 +2460,7 @@ Outcome of a single provider check, separate from stored credential state.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| CredentialCheckStatus | string | Outcome of a single provider check, separate from stored credential state. |  |
+| CredentialCheckStatus | string, <br>**Available values:** "invalid", "temporarily_unavailable", "unsupported", "valid" | Outcome of a single provider check, separate from stored credential state. |  |
 
 #### CredentialCheckUnavailableError
 
@@ -2475,7 +2484,7 @@ Enum representing the deployment edition of the platform.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| DeploymentEdition | string | Enum representing the deployment edition of the platform. |  |
+| DeploymentEdition | string, <br>**Available values:** "CLOUD", "COMMUNITY", "ENTERPRISE" | Enum representing the deployment edition of the platform. |  |
 
 #### EmailAlreadyInUseError
 
@@ -2680,7 +2689,7 @@ stays open because ``HTTPException.data`` may carry extra keys.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ExecutionContentType | string |  |  |
+| ExecutionContentType | string, <br>**Available values:** "human_input" |  |  |
 
 #### ExpiredError
 
@@ -2749,13 +2758,13 @@ File size exceeded. {message}
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FileTransferMethod | string |  |  |
+| FileTransferMethod | string, <br>**Available values:** "datasource_file", "local_file", "remote_url", "tool_file" |  |  |
 
 #### FileType
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| FileType | string |  |  |
+| FileType | string, <br>**Available values:** "audio", "custom", "document", "image", "video" |  |  |
 
 #### FileWithSignedUrl
 
@@ -2800,6 +2809,14 @@ The specified filename does not exist.
 | ---- | ---- | ----------- | -------- |
 | email | string |  | Yes |
 | language | string |  | No |
+
+#### FormAccessRequestPayload
+
+Optional approval-page preference for the verification email.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| language | string | Locale selected by the page. When omitted, use English. | No |
 
 #### FormAccessRequestResponse
 
@@ -3104,7 +3121,7 @@ Immutable evidence identity; no signed URLs, tokens or storage keys.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| LicenseStatus | string |  |  |
+| LicenseStatus | string, <br>**Available values:** "active", "expired", "expiring", "inactive", "lost", "none" |  |  |
 
 #### LicenseStatusModel
 
@@ -3116,7 +3133,7 @@ Immutable evidence identity; no signed URLs, tokens or storage keys.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| LoginMode | string |  |  |
+| LoginMode | string, <br>**Available values:** "console", "end_user" |  |  |
 
 #### LoginPayload
 
@@ -3203,7 +3220,7 @@ Dify Hosted OpenAI trial currently not support the GPT-4 model.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ModelSelectorScope | string |  |  |
+| ModelSelectorScope | string, <br>**Available values:** "llm", "moderation", "rerank", "speech2text", "text-embedding", "tts", "vision" |  |  |
 
 #### NoAudioUploadedError
 
@@ -3227,7 +3244,7 @@ The current selection's effective status for one published Tool node.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| NodeConnectionStatus | string | The current selection's effective status for one published Tool node. |  |
+| NodeConnectionStatus | string, <br>**Available values:** "connected", "disconnected", "invalid", "reconnect_required" | The current selection's effective status for one published Tool node. |  |
 
 #### NotChatAppError
 
@@ -3317,7 +3334,7 @@ Too many password reset emails have been sent. Please try again in {minutes} min
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| PluginInstallationScope | string |  |  |
+| PluginInstallationScope | string, <br>**Available values:** "all", "none", "official_and_specific_partners", "official_only" |  |  |
 
 #### ProviderConfig
 
@@ -3341,7 +3358,7 @@ Model class for common provider settings like credentials
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ProviderConfigType | string |  |  |
+| ProviderConfigType | string, <br>**Available values:** "app-selector", "array[tools]", "boolean", "model-selector", "secret-input", "select", "text-input" |  |  |
 
 #### ProviderNotInitializeError
 
@@ -3547,7 +3564,7 @@ Keep the existing resolved-form wire shape without exposing storage metadata.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| SSOProtocol | string |  |  |
+| SSOProtocol | string, <br>**Available values:** "oauth2", "oidc", "saml" |  |  |
 
 #### SavedMessageCreatePayload
 
@@ -3702,7 +3719,7 @@ Usage at this call's dispatch boundary and its authoritative disposition.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ToolSelectorScope | string |  |  |
+| ToolSelectorScope | string, <br>**Available values:** "all", "builtin", "custom", "workflow" |  |  |
 
 #### TriggerWorkflowServiceModeUnavailableError
 
@@ -3753,7 +3770,7 @@ in form definition, or a variable while the workflow is running.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| ValueSourceType | string | ValueSourceType records whether the value comes from a static setting in form definition, or a variable while the workflow is running. |  |
+| ValueSourceType | string, <br>**Available values:** "constant", "variable" | ValueSourceType records whether the value comes from a static setting in form definition, or a variable while the workflow is running. |  |
 
 #### VerificationTokenResponse
 

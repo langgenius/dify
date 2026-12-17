@@ -40,6 +40,7 @@ from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import (
     HumanInputRequired,
     PauseReason,
+    serialize_workflow_pause_reason,
 )
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
@@ -740,7 +741,7 @@ def _build_pause_event(
     paused_nodes = list(
         dict.fromkeys(reason.node_id for reason in resolved_pause_reasons if isinstance(reason, HumanInputRequired))
     )
-    reasons = [reason.model_dump(mode="json") for reason in resolved_pause_reasons]
+    reasons = [serialize_workflow_pause_reason(reason) for reason in resolved_pause_reasons]
     human_input_form_ids = [
         reason.form_id
         for reason in resolved_pause_reasons

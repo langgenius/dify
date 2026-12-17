@@ -32,7 +32,7 @@ it.each([
     .element(screen.getByRole('status', { name: 'Submitted image' }))
     .not.toBeEmptyDOMElement()
   const result = JSON.parse(
-    screen.getByRole('status', { name: 'Submitted image' }).element().textContent!,
+    screen.getByRole('status', { name: 'Submitted image' }).element().textContent,
   )
   expect(result).toEqual({
     _id: expect.any(String),
@@ -54,7 +54,7 @@ it('keeps the entered URL through a disabled transition and disables submission 
   await screen.rerender(<LinkExample />)
   await submit.click()
   await expect
-    .poll(() => JSON.parse(screen.getByRole('status').element().textContent!).url)
+    .poll(() => JSON.parse(screen.getByRole('status').element().textContent).url)
     .toBe('https://example.com/image.png')
   await input.fill('')
   await expect.element(submit).toBeDisabled()

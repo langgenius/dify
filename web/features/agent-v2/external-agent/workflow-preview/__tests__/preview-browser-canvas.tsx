@@ -14,8 +14,8 @@ import { NodeComponentMap } from '@/app/components/workflow/nodes/components'
 import Panel from '@/app/components/workflow/nodes/panel'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { initialEdges, initialNodes } from '@/app/components/workflow/utils'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { initialEdges, initialNodes } from '@/app/components/workflow/utils/workflow-init'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { asRecord } from '../../model'
 import { isExternalAgentWorkflowPreviewData } from '../types'
 
@@ -73,8 +73,7 @@ export function ExternalAgentWorkflowCanvas({ graph }: { graph: WorkflowDataUpda
 function WorkflowCanvas({ graph }: { graph: WorkflowDataUpdater }) {
   const { handleNodeClick } = useNodesInteractions()
   const store = useStoreApi()
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription((event) => {
+  useEventEmitterSubscription((event) => {
     if (typeof event !== 'string' && event.type === WORKFLOW_DATA_UPDATE) {
       const payload = asRecord(event.payload)
       if (Array.isArray(payload.nodes)) store.getState().setNodes(payload.nodes)

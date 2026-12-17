@@ -72,8 +72,9 @@ const AccessRuleSection = ({
 
       observer = new IntersectionObserver(
         (entries) => {
+          // A callback can batch multiple transitions for the same pagination anchor.
           if (
-            entries[0]!.isIntersecting &&
+            entries.at(-1)?.isIntersecting &&
             !isLoadingRules &&
             !isFetchingNextPage &&
             !error &&
@@ -119,7 +120,7 @@ const AccessRuleSection = ({
         </CollapsibleTrigger>
         <div className="flex shrink-0 items-center gap-3">
           {canManage && (
-            <Button variant="primary" size="medium" onClick={onCreate} disabled={isLoadingRules}>
+            <Button variant="primary" size="md" onClick={onCreate} disabled={isLoadingRules}>
               <span className="i-ri-add-line size-3.5" />
               <span>{t(($) => $['accessRule.newPermissionSet'], { ns: 'permission' })}</span>
             </Button>

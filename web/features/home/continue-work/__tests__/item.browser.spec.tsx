@@ -10,7 +10,11 @@ import appMessages from '@/i18n/locales/en-US/app.json'
 import billing from '@/i18n/locales/en-US/billing.json'
 import common from '@/i18n/locales/en-US/common.json'
 import explore from '@/i18n/locales/en-US/explore.json'
+import { consoleQuery } from '@/service/console'
+import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { installFakeApi } from '@/test/fake-api'
+import { createAppDetailFixture } from '@/test/fixtures/app'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { AppACLPermission } from '@/utils/permission'
 import { ContinueWork } from '../continue-work'
@@ -38,7 +42,7 @@ const createApp = (overrides: Partial<RecentAppResponse> = {}): RecentAppRespons
   ...overrides,
 })
 
-async function renderRecents(content: ReactNode, rbacEnabled = true) {
+async function renderRecents(content: ReactNode, apps: RecentAppResponse[], rbacEnabled = true) {
   onTestFinished(guardUnexpectedFetch())
   const i18n = createInstance()
   await i18n.init({
@@ -47,12 +51,18 @@ async function renderRecents(content: ReactNode, rbacEnabled = true) {
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
-  const { wrapper: Providers } = createConsoleQueryWrapper({
+  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
     accountProfile: { id: 'user-1' },
     workspacePermissionKeys: ['app.create_and_management'],
     currentWorkspace: { role: 'owner' },
     systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: rbacEnabled },
   })
+  for (const app of apps) {
+    queryClient.setQueryData(
+      consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: app.id } } }),
+      createAppDetailFixture({ id: app.id, name: app.name }),
+    )
+  }
   return render(
     <Providers>
       <NuqsTestingAdapter>
@@ -67,7 +77,7 @@ async function renderRecents(content: ReactNode, rbacEnabled = true) {
 }
 
 const renderItem = (app: RecentAppResponse, rbacEnabled = true) =>
-  renderRecents(<ContinueWorkItem app={app} />, rbacEnabled)
+  renderRecents(<ContinueWorkItem app={app} />, [app], rbacEnabled)
 
 beforeEach(() => {
   preview.enabled = false
@@ -129,9 +139,8 @@ it.each([true, false])(
   async (canUpgrade) => {
     preview.enabled = true
     preview.canUpgrade = canUpgrade
-    const screen = await renderRecents(
-      <ContinueWork apps={[createApp(), createApp({ id: 'app-2', name: 'Other app' })]} />,
-    )
+    const apps = [createApp(), createApp({ id: 'app-2', name: 'Other app' })]
+    const screen = await renderRecents(<ContinueWork apps={apps} />, apps)
     const card = screen.getByRole('button', { name: 'Continue App Chatbot', exact: true })
     await card.click()
     const dialog = screen.getByRole('dialog', { name: appMessages['studio.planLocked.title'] })
@@ -143,8 +152,7 @@ it.each([true, false])(
           : appMessages['studio.planLocked.contactDescription'],
       )
     const upgrade = dialog.getByRole('button', { name: 'Upgrade', exact: true })
-    if (canUpgrade) await expect.element(upgrade).toBeVisible()
-    else await expect.element(upgrade).not.toBeInTheDocument()
+    await expect.poll(() => upgrade.elements().length).toBe(Number(canUpgrade))
     await dialog.getByRole('button', { name: 'Close' }).click()
     await expect.element(card).toHaveFocus()
     await expect
@@ -152,3 +160,75 @@ it.each([true, false])(
       .toHaveAttribute('href', '/app/app-2/configuration')
   },
 )
+
+it('prefetches app detail on sustained hover or focus and skips preview-only recent apps', async () => {
+  const i18n = createInstance()
+  await i18n.init({
+    lng: 'en-US',
+    resources: { 'en-US': { app: appMessages, common, explore } },
+    keySeparator: false,
+    interpolation: { escapeValue: false },
+  })
+  const fake = installFakeApi({
+    console: {
+      apps: {
+        byAppId: {
+          get: ({ params }) => createAppDetailFixture({ id: params.app_id, name: 'Continue App' }),
+        },
+      },
+    },
+  })
+  onTestFinished(fake)
+
+  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
+    accountProfile: { id: 'user-1' },
+    workspacePermissionKeys: ['app.create_and_management'],
+    systemFeatures: { rbac_enabled: true },
+  })
+  const screen = await render(
+    <Providers>
+      <I18nextProvider i18n={i18n}>
+        <div style={{ width: 400 }}>
+          <ContinueWorkItem app={createApp({ id: TEST_APP_ID })} />
+          <ContinueWorkItem
+            app={createApp({
+              id: '019a0000-0000-7000-8000-000000000002',
+              name: 'Preview App',
+              permission_keys: [AppACLPermission.Preview],
+            })}
+          />
+        </div>
+        <AppToaster />
+      </I18nextProvider>
+    </Providers>,
+  )
+
+  const link = screen.getByRole('link', { name: 'Continue App Chatbot', exact: true })
+  const previewButton = screen.getByRole('button', { name: 'Preview App Chatbot', exact: true })
+  const expectedKey = consoleQuery.apps.byAppId.get.queryKey({
+    input: { params: { app_id: TEST_APP_ID } },
+  })
+
+  // Fast sweep across the card fires 0 requests.
+  link.element().dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }))
+  link.element().dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }))
+  await new Promise((resolve) => setTimeout(resolve, 180))
+  expect(fake.console.apps.byAppId.get).not.toHaveBeenCalled()
+
+  // Sustained hover populates the exact appDetail cache key.
+  await link.hover()
+  await expect.poll(() => fake.console.apps.byAppId.get.mock.calls.length).toBe(1)
+  await expect.poll(() => queryClient.getQueryData(expectedKey)).toMatchObject({ id: TEST_APP_ID })
+
+  // Repeat hover within staleTime triggers 0 extra network requests.
+  await previewButton.hover()
+  await link.hover()
+  await new Promise((resolve) => setTimeout(resolve, 180))
+  expect(fake.console.apps.byAppId.get).toHaveBeenCalledTimes(1)
+
+  // Preview-only card hover/focus must trigger 0 prefetch requests.
+  previewButton.element().focus()
+  await previewButton.hover()
+  await new Promise((resolve) => setTimeout(resolve, 180))
+  expect(fake.console.apps.byAppId.get).toHaveBeenCalledTimes(1)
+})

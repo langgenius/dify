@@ -75,7 +75,7 @@ export function CreateSourceSetup(props: CreateSourceSetupProps) {
           <Button
             type="button"
             variant="ghost-accent"
-            size="small"
+            size="sm"
             disabled={disabled}
             className="gap-0.5 px-2.75"
             onClick={() =>
@@ -354,6 +354,7 @@ function CreateSourceSetupSession({
           disabled={disabled}
           icon={
             <SourceProviderIcon
+              framed={false}
               fallbackIcon={installedProviderOption.fallbackIcon}
               icon={
                 installedProviderOption.datasource.identity.icon ||
@@ -449,7 +450,7 @@ function CreateSourceSetupSession({
                 <Button
                   type="button"
                   variant="ghost-accent"
-                  size="small"
+                  size="sm"
                   className="ms-auto shrink-0"
                   loading={stoppingPreview}
                   onClick={() => void stopPreview()}
@@ -510,7 +511,7 @@ function CreateSourceSetupSession({
             disabled={disabled}
             draft={providerDraft}
             onDraftChange={updateDraftWithoutReset}
-            size="medium"
+            size="md"
           />
         </div>
       ) : providerDraft.sourceType !== 'websiteCrawl' && installedProviderOption && credential ? (

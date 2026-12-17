@@ -68,7 +68,7 @@ export function HomeAppRetentionPreview({ recentApps }: { recentApps: RecentAppR
             date: deadline,
           })}
           action={
-            <DialogTrigger render={<Button variant="secondary" size="medium" />}>
+            <DialogTrigger render={<Button variant="secondary" size="md" />}>
               {actionLabel}
             </DialogTrigger>
           }

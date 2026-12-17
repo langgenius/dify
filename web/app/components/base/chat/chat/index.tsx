@@ -1,4 +1,4 @@
-import type { FC, ReactNode, Ref, RefObject } from 'react'
+import type { ComponentType, ReactNode, Ref, RefObject } from 'react'
 import type { Theme } from '../embedded-chatbot/theme/theme'
 import type { ChatConfig, ChatItem, OnFeedback, OnRegenerate, OnSend } from '../types'
 import type { HumanInputFormSubmitData } from './answer/human-input-content/type'
@@ -18,6 +18,7 @@ import { ChatContextProvider } from './context-provider'
 import Question from './question'
 import TryToAsk from './try-to-ask'
 import { useChatLayout } from './use-chat-layout'
+import { useStableCallback } from './use-stable-callback'
 
 export type ChatProps = {
   answerActionPosition?: AnswerActionPosition
@@ -46,6 +47,18 @@ export type ChatProps = {
   questionIcon?: ReactNode
   answerIcon?: ReactNode
   allToolIcons?: Record<string, ToolIcon>
+  annotationControls?: {
+    canCreate: boolean
+    EditAnnotation: ComponentType<{
+      appId: string
+      annotationId: string
+      question: string
+      answer: string
+      createdAt?: number
+      onEdited: (question: string, answer: string) => void
+      onRemoved: () => void
+    }>
+  }
   onAnnotationEdited?: (question: string, answer: string, index: number) => void
   onAnnotationAdded?: (
     annotationId: string,
@@ -93,7 +106,7 @@ export type ChatProps = {
   getHumanInputNodeData?: (nodeID: string) => Node<HumanInputNodeType> | undefined
 }
 
-const Chat: FC<ChatProps> = ({
+const Chat = ({
   answerActionPosition,
   isTryApp,
   readonly = false,
@@ -119,6 +132,7 @@ const Chat: FC<ChatProps> = ({
   canOpenLog,
   questionIcon,
   answerIcon,
+  annotationControls,
   onAnnotationAdded,
   onAnnotationEdited,
   onAnnotationRemoved,
@@ -153,7 +167,7 @@ const Chat: FC<ChatProps> = ({
   humanInputFormDisabled,
   onHumanInputFormSubmit,
   getHumanInputNodeData,
-}) => {
+}: ChatProps) => {
   const { t } = useTranslation(['agentV2', 'appDebug'])
   const responseStatusRef = useRef<HTMLDivElement>(null)
   const wasRespondingRef = useRef(false)
@@ -182,10 +196,16 @@ const Chat: FC<ChatProps> = ({
       sidebarCollapseState,
     })
 
+  const stableOnSend = useStableCallback(onSend)
+  const stableSwitchSibling = useStableCallback(switchSibling)
+  const stableOnHumanInputFormSubmit = useStableCallback(onHumanInputFormSubmit)
+
   useImperativeHandle(externalChatContainerRef, () => chatContainerRef.current!, [chatContainerRef])
 
   const hasTryToAsk =
-    config?.suggested_questions_after_answer?.enabled && !!suggestedQuestions?.length && onSend
+    config?.suggested_questions_after_answer?.enabled &&
+    !!suggestedQuestions?.length &&
+    stableOnSend
 
   return (
     <ChatContextProvider
@@ -197,9 +217,10 @@ const Chat: FC<ChatProps> = ({
       canOpenLog={canOpenLog}
       questionIcon={questionIcon}
       answerIcon={answerIcon}
-      onSend={onSend}
+      onSend={stableOnSend}
       onRegenerate={onRegenerate}
       showRegenerate={showRegenerate}
+      annotationControls={annotationControls}
       onAnnotationAdded={onAnnotationAdded}
       onAnnotationEdited={onAnnotationEdited}
       onAnnotationRemoved={onAnnotationRemoved}
@@ -247,12 +268,12 @@ const Chat: FC<ChatProps> = ({
                     chatAnswerContainerInner={chatAnswerContainerInner}
                     hideProcessDetail={hideProcessDetail}
                     noChatInput={noChatInput}
-                    switchSibling={switchSibling}
+                    switchSibling={stableSwitchSibling}
                     hideAvatar={hideAvatar}
                     renderAgentContent={renderAgentContent}
-                    footer={renderMessageFooter?.(item)}
+                    renderMessageFooter={renderMessageFooter}
                     humanInputFormDisabled={humanInputFormDisabled}
-                    onHumanInputFormSubmit={onHumanInputFormSubmit}
+                    onHumanInputFormSubmit={stableOnHumanInputFormSubmit}
                   />
                 )
               }
@@ -263,7 +284,7 @@ const Chat: FC<ChatProps> = ({
                   questionIcon={questionIcon}
                   theme={theme}
                   enableEdit={config?.questionEditEnable}
-                  switchSibling={switchSibling}
+                  switchSibling={stableSwitchSibling}
                   hideAvatar={hideAvatar}
                 />
               )
@@ -299,7 +320,9 @@ const Chat: FC<ChatProps> = ({
                 </Button>
               </div>
             )}
-            {hasTryToAsk && <TryToAsk suggestedQuestions={suggestedQuestions} onSend={onSend} />}
+            {hasTryToAsk && (
+              <TryToAsk suggestedQuestions={suggestedQuestions} onSend={stableOnSend} />
+            )}
             {!noChatInput && (
               <ChatInputArea
                 botName={inputPlaceholderBotName || appData?.site?.title || 'Bot'}
@@ -316,7 +339,7 @@ const Chat: FC<ChatProps> = ({
                 speechToTextConfig={config?.speech_to_text}
                 speechToTextTarget={speechToTextTarget}
                 onBeforeSpeechToText={onBeforeSpeechToText}
-                onSend={onSend}
+                onSend={stableOnSend}
                 inputs={inputs}
                 inputsForm={inputsForm}
                 theme={theme}

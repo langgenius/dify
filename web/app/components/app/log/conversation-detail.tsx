@@ -23,6 +23,7 @@ import {
 import { noop } from 'es-toolkit/function'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { chatAnnotationControls } from '@/app/components/app/annotation/chat-controls'
 import TextGeneration from '@/app/components/app/text-generate/item'
 import AgentLogModal from '@/app/components/base/agent-log-modal'
 import Chat from '@/app/components/base/chat/chat'
@@ -291,6 +292,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
                 } as ChatConfig
               }
               chatList={threadChatItems}
+              annotationControls={chatAnnotationControls}
               onAnnotationAdded={handleAnnotationAdded}
               onAnnotationEdited={handleAnnotationEdited}
               onAnnotationRemoved={handleAnnotationRemoved}
@@ -334,6 +336,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
                   } as ChatConfig
                 }
                 chatList={threadChatItems}
+                annotationControls={chatAnnotationControls}
                 onAnnotationAdded={handleAnnotationAdded}
                 onAnnotationEdited={handleAnnotationEdited}
                 onAnnotationRemoved={handleAnnotationRemoved}
@@ -356,32 +359,29 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
           </div>
         )}
       </div>
-      {logKind === 'workflow' && (
-        <WorkflowContextProvider>
-          <MessageLogModal
-            appId={appDetail.id}
-            width={width}
-            currentLogItem={selectedLogItem}
-            onCancel={() => setSelectedLogItem(undefined)}
-          />
-        </WorkflowContextProvider>
-      )}
-      {logKind === 'agent' && (
-        <AgentLogModal
+      <WorkflowContextProvider>
+        <MessageLogModal
+          open={logKind === 'workflow'}
           appId={appDetail.id}
-          floating
           width={width}
           currentLogItem={selectedLogItem}
           onCancel={() => setSelectedLogItem(undefined)}
         />
-      )}
-      {logKind === 'prompt' && (
-        <PromptLogModal
-          width={width}
-          currentLogItem={selectedLogItem}
-          onCancel={() => setSelectedLogItem(undefined)}
-        />
-      )}
+      </WorkflowContextProvider>
+      <AgentLogModal
+        open={logKind === 'agent'}
+        appId={appDetail.id}
+        floating
+        width={width}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
+      <PromptLogModal
+        open={logKind === 'prompt'}
+        width={width}
+        currentLogItem={selectedLogItem}
+        onCancel={() => setSelectedLogItem(undefined)}
+      />
     </div>
   )
 }

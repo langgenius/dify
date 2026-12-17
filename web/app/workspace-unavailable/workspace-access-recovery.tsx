@@ -72,7 +72,7 @@ export function WorkspaceAccessRecovery() {
             }}
           >
             <SelectTrigger
-              size="large"
+              size="lg"
               disabled={!canSwitchWorkspace || switchWorkspace.isPending}
               aria-labelledby={switchLabelId}
               className="w-fit bg-components-button-tertiary-bg ps-4 pe-2 system-md-medium text-components-button-tertiary-text data-placeholder:text-components-button-tertiary-text"

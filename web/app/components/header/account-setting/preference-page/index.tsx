@@ -1,9 +1,10 @@
 'use client'
 import type { ThemePreference } from '@/features/theme/theme'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -74,8 +75,9 @@ export default function PreferencePage() {
           }}
         >
           <SelectLabel>{t(($) => $['theme.label'], { ns: 'common' })}</SelectLabel>
-          <SelectTrigger size="medium">
+          <SelectTrigger size="md">
             <SelectValue<ThemePreference> />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {themeItems.map((item) => (
@@ -98,10 +100,11 @@ export default function PreferencePage() {
           }}
         >
           <SelectLabel>{t(($) => $['language.displayLanguage'], { ns: 'common' })}</SelectLabel>
-          <SelectTrigger size="medium">
+          <SelectTrigger size="md">
             <SelectValue<Locale>
               placeholder={t(($) => $['placeholder.select'], { ns: 'common' })}
             />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {languageItems.map((item) => (

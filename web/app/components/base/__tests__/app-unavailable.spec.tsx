@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import AppUnavailable from '../app-unavailable'
+import AppUnavailable from '@/app/components/base/app-unavailable'
 
 describe('AppUnavailable', () => {
   it('shows the error code and default unavailable message', () => {

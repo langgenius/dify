@@ -2,6 +2,7 @@ import { noop } from '@tanstack/react-query'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { render } from 'vitest-browser-react'
+import { chatAnnotationControls } from '@/app/components/app/annotation/chat-controls'
 import HeaderOptions from '@/app/components/app/annotation/header-opts'
 import Operation from '@/app/components/base/chat/chat/answer/operation'
 import { ChatContextProvider } from '@/app/components/base/chat/chat/context-provider'
@@ -147,6 +148,7 @@ it('hides creation from chat answers and keeps existing annotations editable', a
         <ChatContextProvider
           chatList={[unannotated, annotated]}
           config={config}
+          annotationControls={chatAnnotationControls}
           onAnnotationAdded={noop}
           onAnnotationEdited={noop}
           onAnnotationRemoved={noop}

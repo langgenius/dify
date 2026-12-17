@@ -1,7 +1,7 @@
 'use client'
 import type { Annotation } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
-import type { FC, RefObject } from 'react'
+import type { RefObject } from 'react'
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -16,8 +16,7 @@ import {
 } from '@langgenius/dify-ui/menu'
 import { noop, useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { jsonToCSV } from 'react-papaparse'
 import { useLocale } from '#i18n'
@@ -36,10 +35,10 @@ import { ClearAllAnnotationsConfirmContent } from '../clear-all-annotations-conf
 const CSV_HEADER_QA_EN = ['Question', 'Answer']
 const CSV_HEADER_QA_CN = ['问题', '答案']
 
-type Props = Readonly<{
+type Props = {
   appId: string
   onAdded: () => void
-}>
+}
 
 type OperationsMenuProps = {
   list: Annotation[]
@@ -69,13 +68,13 @@ const downloadAnnotationCsv = (list: Annotation[], locale: string) => {
   downloadBlob({ data: file, fileName: `annotations-${locale}.csv` })
 }
 
-const OperationsMenu: FC<OperationsMenuProps> = ({
+const OperationsMenu = ({
   list,
   creationRestricted,
   onBulkImport,
   onClearAll,
   onExportJsonl,
-}) => {
+}: OperationsMenuProps) => {
   const { t } = useTranslation(['appAnnotation'])
   const locale = useLocale()
   const annotationUnavailable = list.length === 0
@@ -160,7 +159,7 @@ function AnnotationCreationLimitDialog({
   )
 }
 
-const HeaderOptions: FC<Props> = ({ appId, onAdded }) => {
+const HeaderOptions = ({ appId, onAdded }: Props) => {
   const { t } = useTranslation(['appAnnotation', 'common'])
   const locale = useLocale()
   const creationRestricted =
@@ -190,7 +189,7 @@ const HeaderOptions: FC<Props> = ({ appId, onAdded }) => {
       },
     }),
   )
-  const handleShowBulkImportModal = React.useCallback(() => {
+  const handleShowBulkImportModal = useCallback(() => {
     if (creationRestricted) {
       creationLimitReturnFocusRef.current = moreMenuTriggerRef.current
       creationLimitDialog.open(null)
@@ -198,10 +197,10 @@ const HeaderOptions: FC<Props> = ({ appId, onAdded }) => {
     }
     setShowBulkImportModal(true)
   }, [creationLimitDialog, creationRestricted])
-  const handleClearAll = React.useCallback(() => {
+  const handleClearAll = useCallback(() => {
     setShowClearConfirm(true)
   }, [])
-  const handleExportJsonl = React.useCallback(() => {
+  const handleExportJsonl = useCallback(() => {
     downloadAnnotationJsonl(list, locale)
   }, [list, locale])
 
@@ -246,7 +245,7 @@ const HeaderOptions: FC<Props> = ({ appId, onAdded }) => {
           finalFocus={creationLimitReturnFocusRef}
         />
       )}
-      {!creationRestricted && showBulkImportModal && (
+      {!creationRestricted && (
         <BatchAddModal
           appId={appId}
           isShow={showBulkImportModal}
@@ -272,4 +271,4 @@ const HeaderOptions: FC<Props> = ({ appId, onAdded }) => {
     </div>
   )
 }
-export default React.memo(HeaderOptions)
+export default memo(HeaderOptions)

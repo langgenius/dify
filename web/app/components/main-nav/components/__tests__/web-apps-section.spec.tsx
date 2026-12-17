@@ -4,10 +4,7 @@ import WebAppsSection from '../web-apps-section'
 
 vi.mock('@/next/navigation', () => ({ usePathname: () => '/published-apps' }))
 
-it.each([
-  { permissions: ['app_library.access'], visible: true },
-  { permissions: [], visible: false },
-])('server-renders Published apps only with access: $visible', async ({ permissions, visible }) => {
+async function renderWebAppsHtml(permissions: string[]) {
   const { wrapper: Wrapper } = createConsoleQueryWrapper({
     workspacePermissionKeys: permissions,
   })
@@ -19,12 +16,19 @@ it.each([
     { onError },
   )
   const html = await new Response(stream).text()
-  if (visible) {
-    expect(html).toContain('href="/published-apps"')
-    expect(html).toContain('navigation.mainNav.publishedApps')
-    expect(html).toContain('aria-current="page"')
-  } else {
-    expect(html).not.toContain('href="/published-apps"')
-  }
+  return { html, onError }
+}
+
+it('server-renders Published apps with app_library.access permission', async () => {
+  const { html, onError } = await renderWebAppsHtml(['app_library.access'])
+  expect(html).toContain('href="/published-apps"')
+  expect(html).toContain('navigation.mainNav.publishedApps')
+  expect(html).toContain('aria-current="page"')
+  expect(onError).not.toHaveBeenCalled()
+})
+
+it('omits Published apps without app_library.access permission', async () => {
+  const { html, onError } = await renderWebAppsHtml([])
+  expect(html).not.toContain('href="/published-apps"')
   expect(onError).not.toHaveBeenCalled()
 })

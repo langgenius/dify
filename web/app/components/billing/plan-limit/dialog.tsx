@@ -43,7 +43,7 @@ export function PlanLimitDialog({
 }: PlanLimitDialogProps) {
   const descriptionId = useId()
   const { t } = useTranslation(['common'])
-  const [_pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
+  const [pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   return (
     <Dialog
       handle={handle}
@@ -70,7 +70,7 @@ export function PlanLimitDialog({
               onClick={() => {
                 if (handle) handle.close()
                 else onClose()
-                void setPricing('open')
+                if (pricing !== 'open') void setPricing('open')
               }}
             />
           )}

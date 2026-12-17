@@ -1,10 +1,10 @@
 import type { InputField } from './input-fields-utils'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { getExampleValue } from './input-fields-utils'
 
 type UploadRunPopoverProps = {
@@ -27,14 +27,17 @@ type UploadRunPopoverProps = {
 function UploadRunDropzone({ onUploadFile }: Pick<UploadRunPopoverProps, 'onUploadFile'>) {
   const { t } = useTranslation(['evaluation'])
   const { t: tCommon } = useTranslation(['common', 'datasetCreation'])
+  const hintId = useId()
   const errorId = useId()
   const [error, setError] = useState<string | null>(null)
-  const describedBy = error ? errorId : undefined
+  const describedBy = error ? `${hintId} ${errorId}` : hintId
 
   return (
     <div>
       <FileDrop
         accept=".xlsx,.csv"
+        role="group"
+        aria-label={t(($) => $['batch.uploadTitle'])}
         onFileSelect={(file) => {
           setError(null)
           onUploadFile(file)
@@ -52,13 +55,9 @@ function UploadRunDropzone({ onUploadFile }: Pick<UploadRunPopoverProps, 'onUplo
         }}
         className="flex min-h-20 w-full items-center justify-center gap-3 rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg p-3 text-start hover:border-components-button-secondary-border data-dragging:border-components-dropzone-border-accent data-dragging:bg-components-dropzone-bg-accent"
       >
-        <FileDropTrigger
-          aria-describedby={describedBy}
-          className="flex shrink-0 rounded-sm p-3 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-        >
-          <span aria-hidden="true" className="i-ri-file-upload-line h-6 w-6 text-text-tertiary" />
-          <span className="sr-only">{t(($) => $['batch.uploadTitle'])}</span>
-        </FileDropTrigger>
+        <span aria-hidden="true" className="flex shrink-0 p-3">
+          <span className="i-ri-file-upload-line h-6 w-6 text-text-tertiary" />
+        </span>
         <div className="min-w-0 flex-1 text-start">
           <div className="system-md-regular text-text-secondary">
             <Trans
@@ -70,14 +69,14 @@ function UploadRunDropzone({ onUploadFile }: Pick<UploadRunPopoverProps, 'onUplo
           <div className="mt-0.5 flex flex-wrap items-center gap-x-1 system-xs-regular text-text-tertiary">
             <FileDropTrigger
               aria-describedby={describedBy}
-              className="rounded-sm text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="rounded-sm text-text-accent hover:underline"
             >
               {t(($) => $['batch.uploadDropzoneUploadButton'])}
             </FileDropTrigger>
             <span aria-hidden="true" className="text-text-quaternary">
               ·
             </span>
-            <span>{t(($) => $['batch.uploadHint'])}</span>
+            <span id={hintId}>{t(($) => $['batch.uploadHint'])}</span>
           </div>
         </div>
       </FileDrop>
@@ -147,7 +146,9 @@ const UploadRunPopover = ({
                       <span className="uppercase">{currentFileExtension}</span>
                     )}
                     {!!currentFileExtension && !!currentFileSize && (
-                      <span className="text-text-quaternary">·</span>
+                      <span aria-hidden="true" className="text-text-quaternary">
+                        ·
+                      </span>
                     )}
                     {!!currentFileSize && <span>{currentFileSize}</span>}
                   </div>

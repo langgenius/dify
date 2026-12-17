@@ -117,7 +117,7 @@ def test_send_email_login_code_persists_challenge_and_queues_mail() -> None:
         result = gateway.send_email_login_code(
             account_id="account-1",
             email="user@example.com",
-            language="en-US",
+            language="ja-JP",
         )
 
     assert result == "challenge"
@@ -127,7 +127,7 @@ def test_send_email_login_code_persists_challenge_and_queues_mail() -> None:
         token_type="email_code_login",
         additional_data={"code": "123456"},
     )
-    send_mail.assert_called_once_with(language="en-US", to="user@example.com", code="123456")
+    send_mail.assert_called_once_with(language="ja-JP", to="user@example.com", code="123456")
 
 
 def test_send_reset_password_code_rejects_rate_limited_email() -> None:

@@ -12,8 +12,9 @@ import {
   waitForEditorReady,
 } from '../../__tests__/test-helpers'
 import { CustomTextNode } from '../../custom-text/node'
-import { DELETE_CURRENT_BLOCK_COMMAND } from '../commands'
-import { CurrentBlock, CurrentBlockNode, INSERT_CURRENT_BLOCK_COMMAND } from '../index'
+import { DELETE_CURRENT_BLOCK_COMMAND, INSERT_CURRENT_BLOCK_COMMAND } from '../commands'
+import { CurrentBlock } from '../index'
+import { CurrentBlockNode } from '../node'
 
 const renderCurrentBlock = (props?: {
   generatorType?: GeneratorType

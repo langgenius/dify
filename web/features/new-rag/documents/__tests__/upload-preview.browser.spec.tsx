@@ -88,13 +88,13 @@ it.each([true, false])(
     const dialog = screen.getByRole('dialog', { name: 'billing.vectorSpace.documentLimitTitle' })
     const upgrade = dialog.getByRole('button', { name: 'billing.upgradeBtn.plan' })
     await expect.element(dialog).toBeVisible()
-    if (canUpgrade) {
-      await expect.element(upgrade).toBeVisible()
-    } else {
-      await expect
-        .element(dialog)
-        .toHaveAccessibleDescription('billing.planLimit.contactWorkspaceAdmin')
-      await expect.element(upgrade).not.toBeInTheDocument()
-    }
+    await expect.element(upgrade).toHaveLength(canUpgrade ? 1 : 0)
+    await expect
+      .element(dialog)
+      .toHaveAccessibleDescription(
+        canUpgrade
+          ? 'billing.vectorSpace.documentLimitDescription'
+          : 'billing.planLimit.contactWorkspaceAdmin',
+      )
   },
 )

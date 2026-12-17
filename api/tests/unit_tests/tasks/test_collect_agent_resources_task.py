@@ -1,15 +1,34 @@
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 import pytest
+from dify_agent.client import DifyAgentHTTPError
 from flask import Flask
+from sqlalchemy.orm import Session, sessionmaker
 
-from services.agent.deletion_service import AgentDeletionService
+from models.agent import (
+    Agent,
+    AgentHomeSnapshot,
+    AgentScope,
+    AgentSource,
+    AgentStatus,
+    AgentWorkingResourceStatus,
+    AgentWorkspace,
+    AgentWorkspaceBinding,
+)
+from services.agent.resource_collection_service import AgentResourceCollectionService
+from services.agent.resource_collection_store import AgentResourceCollectionError
 from tasks.collect_agent_resources_task import (
     collect_agent_resources,
     enqueue_agent_resource_collection,
 )
+from tests.unit_tests.services.agent.test_resource_collection_service import (
+    _CleanupBackend,
+    _serve_collection_backend,
+    _snapshot,
+)
+from tests.unit_tests.services.agent.test_workspace_service import _binding, _workspace
 
 
 @runtime_checkable
@@ -17,41 +36,37 @@ class _TaskWithQueue(Protocol):
     queue: str
 
 
-@dataclass
-class _CollectionRecorder:
-    """Record task dispatches and raise any queued failures for a resource."""
-
-    calls: list[tuple[str, str, str]] = field(default_factory=list)
-    failures: dict[str, list[Exception]] = field(default_factory=dict)
-
-    def collect_retired_workspace(self, *, tenant_id: str, workspace_id: str) -> None:
-        self._record("workspace", tenant_id, workspace_id)
-
-    def collect_retired_binding(self, *, tenant_id: str, binding_id: str) -> None:
-        self._record("binding", tenant_id, binding_id)
-
-    def collect_retired_home_snapshot(self, *, tenant_id: str, home_snapshot_id: str) -> None:
-        self._record("home_snapshot", tenant_id, home_snapshot_id)
-
-    def _record(self, resource_type: str, tenant_id: str, resource_id: str) -> None:
-        self.calls.append((resource_type, tenant_id, resource_id))
-        if failures := self.failures.get(resource_id):
-            raise failures.pop(0)
-
-
 @dataclass(frozen=True)
 class _Services:
-    agent_resource_collection: _CollectionRecorder
+    agent_resource_collection: AgentResourceCollectionService
 
 
 @pytest.fixture
-def collection() -> Iterator[_CollectionRecorder]:
-    """Bind the recorder through the Flask extension resolved by workers."""
+def collection(sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]) -> Iterator[_CleanupBackend]:
+    """Install the real collection service with an archived Agent and retired resources."""
+    retired = AgentWorkingResourceStatus.RETIRED
+    sqlite_session.add_all(
+        [
+            Agent(
+                id="agent-1",
+                tenant_id="tenant-1",
+                name="Agent",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                status=AgentStatus.ARCHIVED,
+            ),
+            _workspace(status=retired),
+            _workspace(workspace_id="active-workspace", owner_scope_key="binding"),
+            _binding(binding_id="workspace-anchor", status=retired),
+            _binding(workspace_id="active-workspace", status=retired),
+            _snapshot(),
+        ]
+    )
+    sqlite_session.commit()
     app = Flask(__name__)
-    recorder = _CollectionRecorder()
-    app.extensions["application_services"] = _Services(agent_resource_collection=recorder)
-    with app.app_context():
-        yield recorder
+    with _serve_collection_backend(sqlite_session_factory) as (collector, backend), app.app_context():
+        app.extensions["application_services"] = _Services(agent_resource_collection=collector)
+        yield backend
 
 
 def test_collection_task_uses_retention_queue() -> None:
@@ -87,13 +102,15 @@ def test_enqueue_deduplicates_ids_and_skips_empty_input(monkeypatch: pytest.Monk
 
 
 def test_collection_runs_in_workspace_binding_snapshot_order(
-    collection: _CollectionRecorder, monkeypatch: pytest.MonkeyPatch
+    collection: _CleanupBackend, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
-    def purge(*, tenant_id: str, agent_ids: list[str]) -> None:
-        collection.calls.extend(("purge", tenant_id, agent_id) for agent_id in agent_ids)
+    """Purge the Agent after every backend operation while preserving their order."""
 
-    monkeypatch.setattr(AgentDeletionService, "purge_archived_agents", purge)
+    def assert_not_purged() -> None:
+        with sqlite_session_factory() as session:
+            assert session.get(Agent, "agent-1") is not None
 
+    collection.before_delete = assert_not_purged
     collect_agent_resources.run(
         tenant_id="tenant-1",
         workspace_ids=["workspace-1"],
@@ -102,107 +119,88 @@ def test_collection_runs_in_workspace_binding_snapshot_order(
         purge_agent_ids=["agent-1"],
     )
 
-    assert collection.calls == [
-        ("workspace", "tenant-1", "workspace-1"),
-        ("binding", "tenant-1", "binding-1"),
-        ("home_snapshot", "tenant-1", "home-1"),
-        ("purge", "tenant-1", "agent-1"),
-    ]
+    assert collection.requests == ["workspace-anchor-ref", "binding-1-ref", "snapshot-ref-1"]
+    with sqlite_session_factory() as session:
+        assert session.get(Agent, "agent-1") is None
 
 
 def test_collection_failure_propagates_after_attempting_remaining_resources(
-    collection: _CollectionRecorder, monkeypatch: pytest.MonkeyPatch
+    collection: _CleanupBackend, sqlite_session_factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
 ) -> None:
-    first_error = RuntimeError("workspace-1 failed")
-    collection.failures.update(
-        {
-            "workspace-1": [first_error],
-            "workspace-2": [RuntimeError("workspace-2 failed")],
-            "binding-1": [RuntimeError("binding-1 failed")],
-            "home-2": [RuntimeError("home-2 failed")],
-        }
-    )
-    logged_exceptions: list[tuple[str, dict[str, object]]] = []
+    """Retain failed resources and still delete later snapshots before reporting the batch failure."""
+    collection.failing_refs.update({"workspace-anchor-ref", "snapshot-ref-1"})
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            AgentHomeSnapshot(
+                id="home-2",
+                tenant_id="tenant-1",
+                agent_id="agent-1",
+                snapshot_ref="snapshot-ref-2",
+                status=AgentWorkingResourceStatus.RETIRED,
+            )
+        )
 
-    def log_exception(message: str, *, extra: dict[str, object]) -> None:
-        logged_exceptions.append((message, extra))
-
-    monkeypatch.setattr("tasks.collect_agent_resources_task.logger.exception", log_exception)
-    purge_calls: list[tuple[str, list[str]]] = []
-
-    def purge(*, tenant_id: str, agent_ids: list[str]) -> None:
-        purge_calls.append((tenant_id, agent_ids))
-
-    monkeypatch.setattr(AgentDeletionService, "purge_archived_agents", purge)
-
-    with pytest.raises(RuntimeError) as exc_info:
+    with pytest.raises(AgentResourceCollectionError) as exc_info:
         collect_agent_resources.run(
             tenant_id="tenant-1",
-            workspace_ids=["workspace-1", "workspace-2", "workspace-3"],
-            binding_ids=["binding-1", "binding-2"],
-            home_snapshot_ids=["home-1", "home-2", "home-3"],
+            workspace_ids=["workspace-1"],
+            binding_ids=["binding-1"],
+            home_snapshot_ids=["home-1", "home-2"],
             purge_agent_ids=["agent-1"],
         )
 
-    assert exc_info.value.__cause__ is first_error
+    error = exc_info.value.__cause__
+    assert isinstance(error, DifyAgentHTTPError)
+    assert error.status_code == 503
     assert str(exc_info.value) == (
-        "Failed to collect 4 retired Agent resource(s): "
-        "workspace:workspace-1, workspace:workspace-2, binding:binding-1, home_snapshot:home-2"
+        "Failed to collect 2 retired Agent resource(s): workspace:workspace-1, home_snapshot:home-1"
     )
-    assert collection.calls == [
-        ("workspace", "tenant-1", "workspace-1"),
-        ("workspace", "tenant-1", "workspace-2"),
-        ("workspace", "tenant-1", "workspace-3"),
-        ("binding", "tenant-1", "binding-1"),
-        ("binding", "tenant-1", "binding-2"),
-        ("home_snapshot", "tenant-1", "home-1"),
-        ("home_snapshot", "tenant-1", "home-2"),
-        ("home_snapshot", "tenant-1", "home-3"),
-    ]
-    assert purge_calls == []
-    assert logged_exceptions == [
-        (
-            "Failed to collect retired Agent resource",
-            {
-                "tenant_id": "tenant-1",
-                "resource_type": resource_type,
-                "resource_id": resource_id,
-            },
-        )
-        for resource_type, resource_id in (
-            ("workspace", "workspace-1"),
-            ("workspace", "workspace-2"),
-            ("binding", "binding-1"),
-            ("home_snapshot", "home-2"),
-        )
-    ]
+    assert collection.requests == ["workspace-anchor-ref", "binding-1-ref", "snapshot-ref-1", "snapshot-ref-2"]
+    assert [
+        (record.__dict__["tenant_id"], record.__dict__["resource_type"], record.__dict__["resource_id"])
+        for record in caplog.records
+        if record.message == "Failed to collect retired Agent resource"
+    ] == [("tenant-1", "workspace", "workspace-1"), ("tenant-1", "home_snapshot", "home-1")]
+    with sqlite_session_factory() as session:
+        assert session.get(Agent, "agent-1") is not None
+        assert session.get(AgentWorkspace, "workspace-1") is not None
+        assert session.get(AgentWorkspaceBinding, "binding-1") is None
+        assert session.get(AgentHomeSnapshot, "home-1") is not None
+        assert session.get(AgentHomeSnapshot, "home-2") is None
 
 
 def test_collection_retries_transient_workspace_failure(
-    collection: _CollectionRecorder, monkeypatch: pytest.MonkeyPatch
+    collection: _CleanupBackend, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
-    collection.failures["workspace-1"] = [RuntimeError("sandbox gateway unavailable") for _ in range(2)]
-    purged: list[str] = []
+    """Retry the failed workspace and purge only once all resources are collected."""
+    collection.failing_refs.add("workspace-anchor-ref")
 
-    def purge(*, tenant_id: str, agent_ids: list[str]) -> None:
-        assert tenant_id == "tenant-1"
-        purged.extend(agent_ids)
+    def allow_third_attempt() -> None:
+        if collection.requests.count("workspace-anchor-ref") == 3:
+            collection.failing_refs.clear()
 
-    monkeypatch.setattr(AgentDeletionService, "purge_archived_agents", purge)
+    collection.before_delete = allow_third_attempt
     result = collect_agent_resources.apply(
         kwargs={
             "tenant_id": "tenant-1",
             "workspace_ids": ["workspace-1"],
-            "binding_ids": [],
-            "home_snapshot_ids": [],
+            "binding_ids": ["binding-1"],
+            "home_snapshot_ids": ["home-1"],
             "purge_agent_ids": ["agent-1"],
         },
         throw=False,
     )
 
     assert result.successful()
-    assert collection.calls == [("workspace", "tenant-1", "workspace-1")] * 3
-    assert purged == ["agent-1"]
+    assert collection.requests == [
+        "workspace-anchor-ref",
+        "binding-1-ref",
+        "snapshot-ref-1",
+        "workspace-anchor-ref",
+        "workspace-anchor-ref",
+    ]
+    with sqlite_session_factory() as session:
+        assert session.get(Agent, "agent-1") is None
 
 
 def test_enqueue_failure_propagates(monkeypatch: pytest.MonkeyPatch) -> None:

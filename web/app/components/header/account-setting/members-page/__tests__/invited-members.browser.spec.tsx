@@ -182,20 +182,12 @@ it.each([true, false])(
       </QueryClientTestProvider>,
     )
 
-    const notice = screen.getByText(/workspaceMembers\.members\.accessLimited/)
-    if (showNotice) {
-      await expect.element(notice).toBeVisible()
-      await expect
-        .element(notice)
-        .toHaveTextContent(
-          'workspaceMembers.members.accessLimited billing.planLimit.contactWorkspaceAdmin',
-        )
-    } else {
-      await expect.element(notice).not.toBeInTheDocument()
-      await expect
-        .element(screen.getByText('billing.planLimit.contactWorkspaceAdmin'))
-        .toBeVisible()
-    }
+    await expect
+      .element(screen.getByText(/workspaceMembers\.members\.accessLimited/))
+      .toHaveLength(showNotice ? 1 : 0)
+    await expect
+      .element(screen.getByText(/billing\.planLimit\.contactWorkspaceAdmin/))
+      .toBeVisible()
     await expect
       .element(
         screen

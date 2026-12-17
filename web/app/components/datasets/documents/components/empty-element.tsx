@@ -1,6 +1,5 @@
 'use client'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
@@ -14,12 +13,12 @@ type EmptyElementProps = {
   uploadLimitDialog?: DialogHandle
 }
 
-const EmptyElement: FC<EmptyElementProps> = ({
+const EmptyElement = ({
   canAdd = false,
   onClick,
   type = 'upload',
   uploadLimitDialog,
-}) => {
+}: EmptyElementProps) => {
   const { t } = useTranslation(['datasetDocuments'])
   const addFileButton = (
     <Button
@@ -29,10 +28,7 @@ const EmptyElement: FC<EmptyElementProps> = ({
     >
       <span
         aria-hidden
-        className={cn(
-          'me-2 size-4',
-          uploadLimitDialog ? 'i-ri-lock-line' : 'i-heroicons-plus-solid',
-        )}
+        className={cn('me-2 size-4', uploadLimitDialog ? 'i-ri-lock-line' : 'i-ri-add-line')}
       />
       {t(($) => $['list.addFile'], { ns: 'datasetDocuments' })}
     </Button>

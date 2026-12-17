@@ -2,27 +2,22 @@
 import type { MouseEvent, RefObject } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useId, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
-import { toast } from '@/app/notifications'
 import { formatFileSize } from '@/utils/format'
+import { importFormats } from './import-formats'
+import { useImportRejectionToast } from './use-import-rejection-toast'
 
-const importFormats = {
-  app: { accept: '.yaml,.yml,.ifpkg', displayName: 'DSL' },
-  dsl: { accept: '.yaml,.yml', displayName: 'YAML' },
-  pipeline: { accept: '.pipeline', displayName: 'PIPELINE' },
-} as const
-
-type Props = Readonly<{
+type Props = {
   file: File | undefined
   updateFile: (file?: File) => void
   browseButtonRef?: RefObject<HTMLButtonElement | null>
   className?: string
   importType?: 'app' | 'dsl' | 'pipeline'
   disabled?: boolean
-}>
+}
 
 export function Uploader({
   file,
@@ -34,6 +29,7 @@ export function Uploader({
 }: Props) {
   const { t } = useTranslation(['app', 'common', 'datasetCreation'])
   const { accept, displayName: formatName } = importFormats[importType]
+  const reportRejections = useImportRejectionToast(accept)
   const isPackage = importType === 'app' && file?.name.toLowerCase().endsWith('.ifpkg')
   const displayName = isPackage ? t(($) => $.appPackage, { ns: 'app' }) : formatName
   const fileIconClassName = isPackage
@@ -93,19 +89,7 @@ export function Uploader({
       }}
       onFilesReject={(rejections) => {
         pendingFocusRef.current = null
-        if (rejections.some(({ reason }) => reason === 'count')) {
-          toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
-          return
-        }
-        toast.error(
-          t(($) => $['dslUploader.invalidFileType'], {
-            ns: 'app',
-            types: accept
-              .split(',')
-              .map((extension) => extension.trim())
-              .join(', '),
-          }),
-        )
+        reportRejections(rejections)
       }}
       className={cn('group/drop mt-6', className)}
     >
@@ -126,7 +110,7 @@ export function Uploader({
                   render={
                     <Button
                       variant="ghost-accent"
-                      size="small"
+                      size="sm"
                       className="ms-1 h-6 px-1 text-sm font-normal hover:bg-transparent hover:not-data-disabled:underline"
                     />
                   }
@@ -151,7 +135,7 @@ export function Uploader({
           aria-labelledby={fileNameId}
           aria-describedby={fileMetadataId}
           className={cn(
-            'group flex items-center rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg shadow-xs focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+            'group flex items-center rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg shadow-xs focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             'hover:bg-components-panel-on-panel-item-bg-hover',
           )}
         >
@@ -170,7 +154,9 @@ export function Uploader({
               className="font-inter flex flex-wrap items-center gap-1 self-stretch text-2xs leading-3 font-medium text-text-tertiary uppercase"
             >
               <span>{displayName}</span>
-              <span className="text-text-quaternary">·</span>
+              <span aria-hidden="true" className="text-text-quaternary">
+                ·
+              </span>
               <span>{formatFileSize(file.size)}</span>
             </div>
           </div>

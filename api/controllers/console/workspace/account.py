@@ -601,12 +601,11 @@ def send_change_email_code(
     change the Account; service failures retain their existing Console responses.
     """
     ip_address = extract_remote_ip(request)
-    language = "zh-Hans" if args.language == "zh-Hans" else "en-US"
     try:
         token = application_services().accounts.change_email.send_code(
             context,
             requested_email=args.email,
-            language=language,
+            language=args.language,
             phase=args.phase,
             predecessor_token=args.token,
             ip_address=ip_address,
@@ -669,13 +668,15 @@ def reset_change_email(
         raise AccountNotFound() from None
 
 
-def check_change_email_available(args: CheckEmailUniquePayload) -> SimpleResultResponse:
+def check_change_email_available(
+    context: AccountRequestContext | RequestContext, args: CheckEmailUniquePayload
+) -> SimpleResultResponse:
     """Check an admitted caller's validated address using existing Console policy and errors.
 
     Availability checks leave Account and token state unchanged, including on failure.
     """
     try:
-        application_services().accounts.change_email.ensure_available(args.email)
+        application_services().accounts.change_email.ensure_available(args.email, account_id=context.account_id)
     except account_errors.AccountEmailDomainSuspendedError:
         raise EmailDomainSuspendedError() from None
     except account_errors.AccountEmailFrozenError:
@@ -731,4 +732,4 @@ class CheckEmailUnique(Resource):
     @console_account_admission()
     @model_validate(CheckEmailUniquePayload)
     def post(self, args: CheckEmailUniquePayload, request_context: RequestContext):
-        return check_change_email_available(args).model_dump(mode="json")
+        return check_change_email_available(request_context, args).model_dump(mode="json")

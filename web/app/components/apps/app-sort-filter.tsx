@@ -4,6 +4,7 @@ import type { GetAppsData } from '@dify/contracts/api/console/apps/types.gen'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -74,7 +75,7 @@ export function AppSortSelect<Value extends string>({
       }}
     >
       <SelectTrigger aria-labelledby={sortLabelId} className="w-auto">
-        <span className="flex min-w-0 items-center gap-1 whitespace-nowrap">
+        <span className="flex min-w-0 grow items-center gap-1 whitespace-nowrap">
           {/* aria-labelledby names the control; exclude this prefix from its accessible value. */}
           <span
             id={sortLabelId}
@@ -83,8 +84,9 @@ export function AppSortSelect<Value extends string>({
           >
             {label}
           </span>{' '}
-          <SelectValue className="min-w-0 truncate font-medium text-text-secondary" />
+          <SelectValue className="font-medium text-text-secondary" />
         </span>
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent>
         {options.map((option) => (

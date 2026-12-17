@@ -4,9 +4,8 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { ChunkingMode } from '@/models/datasets'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { IndexingType } from '../../../create/step-two'
 import NewSegmentModal from '../new-segment'
 
 vi.mock('@/next/navigation', () => ({

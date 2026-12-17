@@ -72,7 +72,8 @@ it.each([true, false])(
     await expect.element(dialog).not.toBeInTheDocument()
     await expect.element(create).toHaveFocus()
     const connect = screen.getByRole('link', { name: 'dataset.connectDataset' })
-    if (canConnect) await expect.element(connect).toHaveAttribute('href', '/datasets/connect')
-    else await expect.element(connect).not.toBeInTheDocument()
+    await expect
+      .poll(() => connect.elements().map((link) => link.getAttribute('href')))
+      .toEqual(canConnect ? ['/datasets/connect'] : [])
   },
 )

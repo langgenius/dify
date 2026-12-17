@@ -723,6 +723,10 @@ export type ForgotPasswordSendPayload = {
   language?: string | null
 }
 
+export type FormAccessRequestPayload = {
+  language?: string | null
+}
+
 export type FormAccessRequestResponse = {
   challenge_token: string
   expires_in_seconds: number
@@ -3152,7 +3156,7 @@ export type PostFormHumanInputV2PublicByFormTokenResponse =
   PostFormHumanInputV2PublicByFormTokenResponses[keyof PostFormHumanInputV2PublicByFormTokenResponses]
 
 export type PostFormHumanInputV2PublicByFormTokenAccessRequestData = {
-  body?: never
+  body?: FormAccessRequestPayload
   path: {
     form_token: string
   }
@@ -3163,6 +3167,7 @@ export type PostFormHumanInputV2PublicByFormTokenAccessRequestData = {
 export type PostFormHumanInputV2PublicByFormTokenAccessRequestErrors = {
   404: HumanInputFormNotFoundError | ErrorResponse
   412: HumanInputFormExpiredError | HumanInputFormSubmittedError | ErrorResponse
+  422: ErrorResponse
   429: HumanInputAccessRateLimitExceededError | ErrorResponse
   503: HumanInputAccessDeliveryFailedError | HumanInputV2UnavailableError | ErrorResponse
   default: ErrorResponse

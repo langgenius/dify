@@ -7,7 +7,8 @@ import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useEffect, useImperativeHandle, useMemo } from 'react'
+import { memo, useCallback, useEffect, useEffectEvent, useImperativeHandle, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import Chat from '@/app/components/base/chat/chat'
 import { getLastAnswer, isValidGeneratedAnswer } from '@/app/components/base/chat/utils'
@@ -16,7 +17,7 @@ import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resour
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleClient, consoleQuery } from '@/service/console'
-import { useStore, useWorkflowStore } from '../../store'
+import { useStore, useWorkflowStore } from '../../store/workflow'
 import { BlockEnum, WorkflowRunningStatus } from '../../types'
 import { TestConnectionSetup } from '../test-connections'
 import ConversationVariableModal from './conversation-variable-modal'
@@ -46,6 +47,7 @@ const ChatWrapper = ({
 }: ChatWrapperProps & {
   ref: React.RefObject<ChatWrapperRefType | null>
 }) => {
+  const { t } = useTranslation(['workflow'])
   const nodes = useNodes<StartNodeType>()
   const startNode = nodes.find((node) => node.data.type === BlockEnum.Start)
   const startVariables = startNode?.data.variables
@@ -56,6 +58,7 @@ const ChatWrapper = ({
   )
   const workflowStore = useWorkflowStore()
   const setMessageLogItem = useStore((state) => state.setMessageLogItem)
+  const warning = useStore((s) => s.checklistItems[0])
   const inputs = useStore((s) => s.inputs)
   const setInputs = useStore((s) => s.setInputs)
   const { beforeRun: checkTestConnections, cancelPendingCheck } = testConnections
@@ -157,7 +160,9 @@ const ChatWrapper = ({
 
   const doSend: OnSend = useCallback(
     async (message, files, isRegenerate = false, parentAnswer: ChatItem | null = null) => {
+      if (workflowStore.getState().checklistItems.length > 0) return false
       if (!(await checkTestConnections({ openOnFailure: hasConversation }))) return false
+      if (workflowStore.getState().checklistItems.length > 0) return false
       handleSend(
         {
           query: message,
@@ -189,7 +194,7 @@ const ChatWrapper = ({
         ? chatItem
         : chatList.find((item) => item.id === chatItem.parentMessageId)!
       const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
-      doSend(
+      void doSend(
         editedQuestion ? editedQuestion.message : question.content,
         editedQuestion ? editedQuestion.files : question.message_files,
         true,
@@ -234,13 +239,15 @@ const ChatWrapper = ({
     }
   }, [handleRestartChat])
 
+  const syncInitialInputs = useEffectEvent(() => {
+    setInputs({
+      ...initialInputs,
+      ...inputs,
+    })
+  })
+
   useEffect(() => {
-    if (Object.keys(initialInputs).length > 0) {
-      setInputs({
-        ...initialInputs,
-        ...inputs,
-      })
-    }
+    if (Object.keys(initialInputs).length > 0) syncInitialInputs()
   }, [initialInputs])
 
   useEffect(() => {
@@ -255,6 +262,7 @@ const ChatWrapper = ({
             {
               ...config,
               supportCitationHitInfo: true,
+              questionEditEnable: !warning,
             } as any
           }
           speechToTextTarget={{ type: 'consoleApp', appId }}
@@ -264,13 +272,16 @@ const ChatWrapper = ({
           chatContainerInnerClassName="pt-6 w-full max-w-full mx-auto"
           chatFooterClassName="px-4 rounded-bl-2xl"
           chatFooterInnerClassName="pb-0"
+          readonly={!!warning}
           showFileUpload
           showFeatureBar
+          featureBarReadonly={false}
           onFeatureBarClick={setShowFeaturesPanel}
-          onSend={doSend}
+          onSend={warning ? undefined : doSend}
           inputs={inputs}
           inputsForm={(startVariables || []) as any}
           onRegenerate={doRegenerate}
+          showRegenerate={!warning}
           onStopResponding={handleStop}
           onHumanInputFormSubmit={doHumanInputFormSubmit}
           getHumanInputNodeData={getHumanInputNodeData}
@@ -295,16 +306,24 @@ const ChatWrapper = ({
           canOpenLog={(item) => !!item.workflow_run_id}
           chatAnswerContainerInner="pr-2!"
           switchSibling={doSwitchSibling}
-          inputDisabled={inputDisabled || testConnections.checking}
+          inputDisabled={!!warning || inputDisabled || testConnections.checking}
+          footerNotice={
+            warning && (
+              <span role="status">
+                {warning.title && <strong>{warning.title} </strong>}
+                {warning.errorMessages[0] ??
+                  t(($) => $['common.needConnectTip'], { ns: 'workflow' })}
+              </span>
+            )
+          }
           hideAvatar
         />
       </div>
-      {showConversationVariableModal && (
-        <ConversationVariableModal
-          conversationID={conversationId}
-          onHide={onConversationModalHide}
-        />
-      )}
+      <ConversationVariableModal
+        open={showConversationVariableModal}
+        conversationID={conversationId}
+        onHide={onConversationModalHide}
+      />
     </div>
   )
 }

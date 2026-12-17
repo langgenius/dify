@@ -1,25 +1,24 @@
 'use client'
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
-import type { FC } from 'react'
 import type { TriggerDefaultValue, TriggerWithProvider } from '../types'
 import type { Event } from '@/app/components/tools/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { PreviewCardTrigger } from '@langgenius/dify-ui/preview-card'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGetLanguage } from '@/context/i18n'
 import BlockIcon from '../../block-icon'
 import { BlockEnum } from '../../types'
 import { BlockSelectorPreviewCardContent } from '../preview-card'
 
-type Props = Readonly<{
+type Props = {
   provider: TriggerWithProvider
   payload: Event
   previewCardHandle: TriggerPluginActionPreviewCardHandle
   disabled?: boolean
   isAdded?: boolean
   onSelect: (type: BlockEnum, trigger?: TriggerDefaultValue) => void
-}>
+}
 
 export type TriggerPluginActionPreviewPayload = {
   provider: TriggerWithProvider
@@ -30,17 +29,17 @@ export type TriggerPluginActionPreviewPayload = {
 export type TriggerPluginActionPreviewCardHandle =
   PreviewCardHandle<TriggerPluginActionPreviewPayload>
 
-const TriggerPluginActionItem: FC<Props> = ({
+const TriggerPluginActionItem = ({
   provider,
   payload,
   previewCardHandle,
   onSelect,
   disabled,
   isAdded,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['tools'])
   const language = useGetLanguage()
-  const previewDescriptionId = React.useId()
+  const previewDescriptionId = useId()
   const previewDescription = payload.description[language]
 
   const row = (
@@ -49,7 +48,7 @@ const TriggerPluginActionItem: FC<Props> = ({
       aria-describedby={previewDescription ? previewDescriptionId : undefined}
       disabled={disabled}
       className={cn(
-        'flex w-full items-center justify-between rounded-lg border-0 bg-transparent ps-5.25 pe-1 text-start focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden',
+        'flex w-full items-center justify-between rounded-lg border-0 bg-transparent ps-5.25 pe-1 text-start focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         disabled ? 'cursor-default' : 'hover:bg-state-base-hover',
       )}
       onClick={() => {
@@ -121,6 +120,7 @@ export function TriggerPluginActionPreviewCard({ payload }: TriggerPluginActionP
         className="mb-2"
         type={BlockEnum.TriggerPlugin}
         toolIcon={payload.provider.icon}
+        toolIconDark={payload.provider.icon_dark}
       />
       <div className="mb-1 text-sm/5 text-text-primary">
         {payload.payload.label[payload.language]}
@@ -132,4 +132,4 @@ export function TriggerPluginActionPreviewCard({ payload }: TriggerPluginActionP
   )
 }
 
-export default React.memo(TriggerPluginActionItem)
+export default memo(TriggerPluginActionItem)

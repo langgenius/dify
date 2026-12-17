@@ -1,4 +1,5 @@
 import type { TenantListItemResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -31,7 +32,6 @@ import {
 } from '@langgenius/dify-ui/menu'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
 
 type WorkspaceCreationMenuProps = {
@@ -51,7 +51,7 @@ export function WorkspaceCreationMenu({ currentWorkspace }: WorkspaceCreationMen
       <Menu>
         <MenuTrigger
           ref={switchTriggerRef}
-          render={<Button size="large" variant="tertiary" />}
+          render={<Button size="lg" variant="tertiary" />}
           className="gap-0.5 ps-4 pe-2 font-medium"
         >
           {t(($) => $['workspaceUnavailable.switchWorkspace'])}
@@ -73,13 +73,7 @@ export function WorkspaceCreationMenu({ currentWorkspace }: WorkspaceCreationMen
                   <span className="min-w-0 flex-1 system-md-regular wrap-break-word text-text-placeholder">
                     {workspaceName}
                   </span>
-                  <Badge
-                    as="span"
-                    size="xs"
-                    variant="dimm"
-                    uppercase={false}
-                    className="shrink-0 px-1.25 system-2xs-medium!"
-                  >
+                  <Badge size="xs">
                     {t(($) => $['plansCommon.unavailable'], { ns: 'billing' })}
                   </Badge>
                   <MenuRadioItemIndicator className="ms-0" />

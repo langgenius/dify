@@ -1,5 +1,4 @@
 import type { QueryClient } from '@tanstack/react-query'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import { act, waitFor } from '@testing-library/react'
 import { useNodes } from 'reactflow'
@@ -125,7 +124,7 @@ const renderPipelineRun = (initialStoreState: Record<string, unknown> = {}) =>
   renderWorkflowCanvasHook(() => ({ run: usePipelineRunByCanEdit(true), nodes: useNodes() }), {
     resource,
     queryClient,
-    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
     nodes: [
       createNode({
         id: 'source',
@@ -413,7 +412,7 @@ describe('usePipelineRunByCanEdit', () => {
       const onData = vi.fn()
       const { result } = renderPipelineRun()
 
-      const stream = await startRun(result.current.run, { onData } as IOtherOptions)
+      const stream = await startRun(result.current.run, { onData })
 
       expect(stream.onData).toBe(onData)
     })

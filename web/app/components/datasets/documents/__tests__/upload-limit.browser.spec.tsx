@@ -2,6 +2,7 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -56,22 +57,20 @@ it.each([
       url: `/datasets/${TEST_DATASET_ID}/documents`,
       params: { datasetId: TEST_DATASET_ID },
     })
+    const datasetContext = {
+      dataset: createDatasetFixture({
+        embedding_available: true,
+        permission_keys: [DatasetACLPermission.Use],
+      }),
+    }
     const screen = await render(
       <ConsoleProvider>
         <NuqsTestingAdapter>
-          {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
-          <DatasetDetailContext.Provider
-            value={{
-              dataset: createDatasetFixture({
-                embedding_available: true,
-                permission_keys: [DatasetACLPermission.Use],
-              }),
-            }}
-          >
+          <ContextSelectorProvider context={DatasetDetailContext} value={datasetContext}>
             <div className="isolate h-screen">
               <Documents datasetId={TEST_DATASET_ID} />
             </div>
-          </DatasetDetailContext.Provider>
+          </ContextSelectorProvider>
         </NuqsTestingAdapter>
       </ConsoleProvider>,
       { wrapper: NavigationProvider },

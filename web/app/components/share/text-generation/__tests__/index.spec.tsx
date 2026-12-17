@@ -135,7 +135,7 @@ describe('TextGeneration', () => {
     const handlers = vi.mocked(sendCompletionMessage).mock.calls[0]![1]
     act(() => {
       handlers.onData?.('Hello Alice', false, { messageId: 'message-1', taskId: 'task-1' })
-      handlers.onCompleted?.()
+      void handlers.onCompleted?.()
     })
     expect(await screen.findByText('Hello Alice')).toBeInTheDocument()
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
@@ -169,7 +169,7 @@ describe('TextGeneration', () => {
         messageId: 'message-1',
         taskId: 'task-1',
       })
-      handlers.onCompleted?.()
+      void handlers.onCompleted?.()
     })
     expect(await screen.findByText('Batch result for Alice')).toBeInTheDocument()
     expect(within(batch).getByRole('button', { name: 'share.generation.run' })).toBeEnabled()

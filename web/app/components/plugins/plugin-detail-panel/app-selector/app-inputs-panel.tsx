@@ -4,8 +4,8 @@ import { Button } from '@langgenius/dify-ui/button'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import AppInputsForm from '@/app/components/plugins/plugin-detail-panel/app-selector/app-inputs-form'
-import { useAppInputsFormSchema } from '@/app/components/plugins/plugin-detail-panel/app-selector/hooks/use-app-inputs-form-schema'
+import AppInputsForm from './app-inputs-form'
+import { useAppInputsFormSchema } from './hooks/use-app-inputs-form-schema'
 
 type AppInputsPanelProps = {
   inputs: Record<string, unknown>
@@ -39,7 +39,7 @@ const AppInputsPanel = ({ inputs, appDetail, onFormChange }: AppInputsPanelProps
           role="alert"
         >
           <span>{t(($) => $['errorBoundary.title'], { ns: 'common' })}</span>
-          <Button size="small" variant="secondary" onClick={retry}>
+          <Button size="sm" variant="secondary" onClick={retry}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         </div>

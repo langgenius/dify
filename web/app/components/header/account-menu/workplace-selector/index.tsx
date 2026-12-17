@@ -1,5 +1,6 @@
 import type { TenantListItemResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { SelectContentProps } from '@langgenius/dify-ui/select'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   SelectContent,
@@ -11,7 +12,6 @@ import {
 } from '@langgenius/dify-ui/select'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
 import { PlanBadge } from '@/app/components/header/plan-badge'
 
@@ -52,15 +52,7 @@ const WorkplaceSelectorItem = memo(
           {workspaceName}
         </SelectItemText>
         {unavailable ? (
-          <Badge
-            as="span"
-            size="xs"
-            variant="dimm"
-            uppercase={false}
-            className="shrink-0 px-1.25 system-2xs-medium!"
-          >
-            {unavailableLabel}
-          </Badge>
+          <Badge size="xs">{unavailableLabel}</Badge>
         ) : (
           <PlanBadge plan={workspace.plan ?? 'sandbox'} />
         )}

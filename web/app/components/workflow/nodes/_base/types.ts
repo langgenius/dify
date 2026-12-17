@@ -1,5 +1,3 @@
-import type { ValueSelector } from '@/app/components/workflow/types'
-
 // Generic variable types for all resource forms
 export const VarKindType = {
   variable: 'variable',
@@ -14,6 +12,6 @@ export type ResourceVarInputs = Record<
   string,
   {
     type: VarKindType
-    value?: string | ValueSelector | any
+    value?: any
   }
 >

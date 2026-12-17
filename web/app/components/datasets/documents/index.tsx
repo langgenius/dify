@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -13,13 +12,8 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  useSuspenseQuery,
-} from '@tanstack/react-query'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -35,6 +29,7 @@ import { DataSourceType } from '@/models/datasets'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -53,7 +48,7 @@ const POLLING_INTERVAL = 2500
 const TERMINAL_INDEXING_STATUSES = new Set(['completed', 'paused', 'error'])
 const FORCED_POLLING_STATUSES = new Set(['queuing', 'indexing', 'paused'])
 
-const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
+const Documents = ({ datasetId }: IDocumentsProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments', 'billing'])
   const describeRequestError = useRequestErrorDescriber()
   const listRef = useRef<HTMLDivElement>(null)
@@ -104,7 +99,11 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
   } = useDocumentsPageState()
 
   // Fetch document list
-  const { data: documentsRes, isLoading: isListLoading } = useQuery(
+  const {
+    data: documentsRes,
+    isLoading: isListLoading,
+    isPlaceholderData,
+  } = useQuery(
     consoleQuery.datasets.byDatasetId.documents.get.queryOptions({
       input: {
         params: { dataset_id: datasetId },
@@ -116,7 +115,12 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
           sort: sortValue,
         }),
       },
-      placeholderData: keepPreviousData,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.datasets.byDatasetId.documents.get.key({
+          input: { params: { dataset_id: datasetId } },
+          type: 'query',
+        }),
+      ),
       refetchInterval: (query) => {
         const shouldForcePolling =
           normalizedStatusFilterValue !== 'all' &&
@@ -133,6 +137,7 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
 
   // Invalidation hooks
   const queryClient = useQueryClient()
+  const refreshSegmentsTimeout = useTimeout()
   const invalidDocumentList = useCallback(
     () =>
       invalidateQueryKeys(queryClient, [
@@ -154,7 +159,7 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
           consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
         ])
       }
-      setTimeout(() => {
+      refreshSegmentsTimeout.start(5000, () => {
         const params = { dataset_id: datasetId }
         void invalidateQueryKeys(queryClient, [
           consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
@@ -164,9 +169,9 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
             { input: { params } },
           ),
         ])
-      }, 5000)
+      })
     },
-    [queryClient, datasetId],
+    [queryClient, datasetId, refreshSegmentsTimeout],
   )
 
   // Metadata editing hook
@@ -215,7 +220,9 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
 
   // Render content based on loading and data state
   const renderContent = () => {
-    if (isListLoading && !documentsRes) return <LoadingPlaceholder className="h-full" />
+    // An empty result kept from the previous filter says nothing about the next one.
+    if ((isListLoading && !documentsRes) || (isPlaceholderData && total === 0))
+      return <LoadingPlaceholder className="h-full" />
 
     if (total > 0) {
       return (
@@ -223,6 +230,7 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
           embeddingAvailable={embeddingAvailable}
           documents={documentsList || []}
           datasetId={datasetId}
+          isPlaceholderData={isPlaceholderData}
           onUpdate={handleUpdate}
           onDelete={(id, row) => {
             const adjacentFocusTargets = getAdjacentFocusTargets(row, (sibling) =>

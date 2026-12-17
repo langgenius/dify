@@ -250,7 +250,7 @@ function AgentRosterDrawer({
                     )}
                     <Button
                       variant="secondary"
-                      size="medium"
+                      size="md"
                       className="min-w-0 flex-1 px-3"
                       loading={isCopyPending}
                       onClick={onMakeCopy}
@@ -414,7 +414,7 @@ export function AgentRosterField({
       type="button"
       aria-label={t(($) => $[`${i18nPrefix}.roster.openPanel`], { ns: 'workflowAgent', name })}
       aria-busy={isLoading || undefined}
-      className="flex h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg py-2 ps-2 pe-4 text-start shadow-xs shadow-shadow-shadow-3 hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+      className="flex h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg py-2 ps-2 pe-4 text-start shadow-xs shadow-shadow-shadow-3 hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       onClick={onClick}
     >
       {isLoading ? loadingContent : agentContent}
@@ -438,7 +438,7 @@ export function AgentRosterField({
             render={
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 loading={isPending}
                 className="shrink-0 text-text-tertiary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
               />
@@ -473,7 +473,7 @@ export function AgentRosterField({
           {onRetry && (
             <Button
               variant="secondary"
-              size="small"
+              size="sm"
               className="shrink-0"
               loading={isRetrying}
               onClick={onRetry}

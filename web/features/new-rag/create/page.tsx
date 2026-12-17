@@ -480,6 +480,7 @@ function CreateKnowledgeSession() {
 
   return (
     <Dialog
+      // oxlint-disable-next-line dify/no-always-open-overlay -- Route-owned dialog stays open while mounted on the creation route and dismisses by navigating away.
       open
       disablePointerDismissal
       onOpenChange={(open) => {
@@ -604,7 +605,7 @@ function CreateKnowledgeSession() {
 
                     <div className="flex flex-col gap-3">
                       <Fieldset>
-                        <FieldsetLegend className="py-0 system-md-semibold">
+                        <FieldsetLegend className="mb-1 system-md-semibold">
                           {t(($) => $.startWith, { ns: 'knowledgeCreate' })}
                         </FieldsetLegend>
                         <p className="pb-1.5 body-xs-regular text-text-tertiary">

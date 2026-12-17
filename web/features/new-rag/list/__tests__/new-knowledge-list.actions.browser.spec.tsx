@@ -1,6 +1,13 @@
 import { page, userEvent } from 'vite-plus/test/browser'
 import { apiError, pendingResponse, setupFakeApi } from '@/test/fake-api'
-import { datasetsPage, members, setup, space, spacesPage } from './new-knowledge-list-test-env'
+import {
+  datasetsPage,
+  members,
+  setup,
+  space,
+  spaceDetail,
+  spacesPage,
+} from './new-knowledge-list-test-env'
 
 // TODO(subscription-downgrade-preview): Use real downgrade and role states after API integration.
 const preview = vi.hoisted(() => ({ enabled: false, canUpgrade: false }))
@@ -19,7 +26,10 @@ const fake = setupFakeApi(() => ({
     knowledgeFs: {
       spaces: {
         get: async () => spacesPage(),
-        byControlSpaceId: { delete: async () => {} },
+        byControlSpaceId: {
+          get: async ({ params }) => spaceDetail(params.control_space_id),
+          delete: async () => {},
+        },
       },
     },
     workspaces: { current: { members: { get: async () => ({ accounts: members }) } } },
@@ -53,6 +63,7 @@ describe('NewKnowledgeList card actions', () => {
   })
 
   describe('card actions', () => {
+    // spec: knowledge-spaces/a-viewer-sees-no-destructive-actions
     it('keeps card actions outside the link and opens edit settings', async () => {
       const user = userEvent
       fake.console.knowledgeFs.spaces.get.mockResolvedValue(
@@ -199,12 +210,13 @@ it.each([true, false])(
     const dialog = page.getByRole('dialog', { name: 'billing.vectorSpace.createLimitTitle' })
     await expect.element(dialog).toBeVisible()
     const upgrade = dialog.getByRole('button', { name: 'billing.upgradeBtn.plan' })
-    if (canUpgrade) await expect.element(upgrade).toBeVisible()
-    else {
-      await expect.element(upgrade).not.toBeInTheDocument()
-      await expect
-        .element(dialog)
-        .toHaveAccessibleDescription('billing.planLimit.contactWorkspaceAdmin')
-    }
+    await expect.element(upgrade).toHaveLength(canUpgrade ? 1 : 0)
+    await expect
+      .element(dialog)
+      .toHaveAccessibleDescription(
+        canUpgrade
+          ? 'billing.vectorSpace.createLimitDescription'
+          : 'billing.planLimit.contactWorkspaceAdmin',
+      )
   },
 )

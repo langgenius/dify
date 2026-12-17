@@ -124,7 +124,7 @@ const setup = ({
   const content = (nodeId = 'node-1') => (
     <ConsoleQueryWrapper>
       <UrlState>
-        <TooltipProvider delay={0} closeDelay={0}>
+        <TooltipProvider delay={0}>
           <GraphProbe onReady={onReady} />
           <section aria-label="Current node authorization">
             <ToolAuthorization
@@ -584,7 +584,7 @@ describe('Workflow tool authorization persistence', () => {
     document.addEventListener('workflow:select-node', onSelect, { once: true })
     await user.click(screen.getByRole('button', { name: locateLabel }))
     expect(onSelect).toHaveBeenCalledOnce()
-    expect((onSelect.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({
+    expect((onSelect.mock.calls[0]?.[0] as CustomEvent | undefined)?.detail).toEqual({
       nodeId: 'source',
       focus: true,
     })

@@ -150,7 +150,7 @@ export function DocumentUploadFileList({
                     canPreviewLocalFile(item.file) && (
                       <Button
                         className="shrink-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none"
-                        size="small"
+                        size="sm"
                         type="button"
                         onClick={() => {
                           setPreviewFile(item.file)
@@ -173,7 +173,7 @@ export function DocumentUploadFileList({
                     aria-label={`${tCommon(($) => $['operation.remove'])}${
                       variant === 'compact' ? ' ' : ' · '
                     }${item.file.name}`}
-                    className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:text-text-disabled"
+                    className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:text-text-disabled"
                     disabled={disabled}
                     type="button"
                     onClick={() => onRemove(item)}
@@ -201,7 +201,7 @@ export function DocumentUploadFileList({
                       })}
                       className="shrink-0"
                       disabled={disabled}
-                      size="small"
+                      size="sm"
                       type="button"
                       onClick={() => onRetry(item)}
                     >

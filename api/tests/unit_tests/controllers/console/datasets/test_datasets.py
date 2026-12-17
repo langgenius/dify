@@ -51,7 +51,6 @@ from controllers.console.datasets.error import (
 from machinery.context import RequestContext
 from models.knowledge_fs import KnowledgeFSUpgradeJob, KnowledgeFSUpgradeJobStatus, KnowledgeFSUpgradeStage
 from services.data_source.entities.notion_import import NotionPageType
-from services.data_source.entities.website import WebsiteJobSelection
 from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeConflictError,
     KnowledgeFSUpgradeModelsUnavailableError,
@@ -71,6 +70,7 @@ from services.knowledge.entities.indexing_estimate import (
     NotionEstimateSource,
     UploadFileEstimateSource,
     WebsiteEstimateSource,
+    WebsiteJobSelection,
 )
 from services.knowledge.indexing.estimate import (
     EstimateSourceNotFoundError,
@@ -84,7 +84,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSUpgradeModelsPayload,
     KnowledgeFSUpgradePreparationResponse,
 )
-from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
+from tests.helpers.unit.controllers.rbac_introspection import all_rbac_checks, rbac_checks
 
 CONTEXT = RequestContext("request-1", None, "account-1", "tenant-1")
 DATASET_ID = UUID(int=1)
@@ -491,9 +491,7 @@ def test_upgrade_writes_require_dataset_edit_permission() -> None:
         [check] = rbac_checks(method)
         assert check.scene is RBACPermission.DATASET_EDIT
         assert isinstance(check.locator, DatasetId)
-    [check] = rbac_checks(DatasetKnowledgeFSUpgradeJobsApi.get)
-    assert check.scene is RBACPermission.DATASET_READONLY
-    assert isinstance(check.locator, Workspace)
+    assert all_rbac_checks(DatasetKnowledgeFSUpgradeJobsApi.get) == []
 
 
 def test_upgrade_jobs_serializes_recoverable_jobs(app: Flask, upgrades: MagicMock) -> None:

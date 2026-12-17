@@ -1,5 +1,4 @@
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
-import type { ReactElement, ReactNode } from 'react'
 import type { ChatItem, Feedback } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -21,13 +20,11 @@ import { Toggle } from '@langgenius/dify-ui/toggle'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { memo, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import EditAnnotationDialog from '@/app/components/app/annotation/edit-annotation-modal'
 import Log from '@/app/components/base/chat/chat/log'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import AnnotationCtrlButton from '@/app/components/base/features/new-feature-panel/annotation-reply/annotation-ctrl-button'
 import NewAudioButton from '@/app/components/base/new-audio-button'
-import { subscriptionDowngradePreview } from '@/features/subscription-downgrade/preview-config'
-import { useChatContext } from '../context'
+import { useChatConfigContext } from '../context'
 
 type OperationProps = {
   answerActionPosition?: AnswerActionPosition
@@ -42,12 +39,7 @@ type OperationProps = {
 
 export type AnswerActionPosition = 'auto' | 'below'
 
-type FeedbackTooltipProps = {
-  content: ReactNode
-  children: ReactElement
-}
-
-const feedbackTooltipClassName = 'max-w-[260px]'
+const feedbackTooltipClassName = 'max-w-65'
 const answerActiveFlexClassName = 'group-hover:flex group-has-[[data-popup-open]]:flex'
 const answerActiveBlockClassName = 'group-hover:block group-has-[[data-popup-open]]:block'
 const feedbackActionsClassName =
@@ -72,15 +64,6 @@ function getPublicResponseContent(item: ChatItem) {
   if (responseContent) return responseContent
 
   return joinPublicContent(item.agent_thoughts?.map((thought) => thought.answer) ?? [])
-}
-
-const FeedbackTooltip = ({ content, children }: FeedbackTooltipProps) => {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={children} />
-      <TooltipContent className={feedbackTooltipClassName}>{content}</TooltipContent>
-    </Tooltip>
-  )
 }
 
 type FeedbackFormProps = {
@@ -159,6 +142,7 @@ function Operation({
     config,
     onOpenLog,
     canOpenLog,
+    annotationControls,
     onAnnotationAdded,
     onAnnotationEdited,
     onAnnotationRemoved,
@@ -166,7 +150,7 @@ function Operation({
     onRegenerate,
     showRegenerate,
     readonly,
-  } = useChatContext()
+  } = useChatConfigContext()
   // Submitting replaces the dialog trigger with the current rating button.
   const feedbackRef = useRef<HTMLButtonElement>(null)
   const feedbackActionsRef = useRef<DialogActions>(null)
@@ -192,11 +176,10 @@ function Operation({
     !isOpeningStatement && config?.supportFeedback && !!onFeedback && !!config?.supportAnnotation
   const canManageAnnotation =
     !readonly && !!onAnnotationAdded && !!onAnnotationEdited && !!onAnnotationRemoved
-  const hideAnnotationCreation =
-    subscriptionDowngradePreview.enabled && subscriptionDowngradePreview.hideAnnotationCreation
+  const EditAnnotation = annotationControls?.EditAnnotation
   const shouldShowAnnotationAction =
     canManageAnnotation &&
-    (!!annotation?.id || !hideAnnotationCreation) &&
+    (annotation?.id ? !!EditAnnotation : annotationControls?.canCreate) &&
     hasPublicContent &&
     !!config?.supportAnnotation &&
     !!config.annotation_reply?.enabled &&
@@ -318,53 +301,72 @@ function Operation({
               )}
             >
               {hasUserFeedback ? (
-                <FeedbackTooltip
-                  content={buildFeedbackTooltip(displayUserFeedback, userFeedbackLabel)}
-                >
-                  <Toggle
-                    ref={feedbackRef}
-                    className={
-                      displayUserFeedback?.rating === 'like'
-                        ? accentPressedClassName
-                        : destructivePressedClassName
-                    }
-                    pressed
-                    onPressedChange={(pressed) =>
-                      !pressed && void handleFeedback(null, undefined, 'user')
-                    }
+                <Tooltip>
+                  <TooltipTrigger
                     render={
-                      <IconButton
-                        aria-label={`${userFeedbackLabel}: ${displayUserFeedback?.rating === 'like' ? likeLabel : dislikeLabel}`}
-                      >
-                        {displayUserFeedback?.rating === 'like' ? (
-                          <span aria-hidden="true" className="i-ri-thumb-up-line size-4" />
-                        ) : (
-                          <span aria-hidden="true" className="i-ri-thumb-down-line size-4" />
-                        )}
-                      </IconButton>
+                      <Toggle
+                        ref={feedbackRef}
+                        className={
+                          displayUserFeedback?.rating === 'like'
+                            ? accentPressedClassName
+                            : destructivePressedClassName
+                        }
+                        pressed
+                        onPressedChange={(pressed) =>
+                          !pressed && void handleFeedback(null, undefined, 'user')
+                        }
+                        render={
+                          <IconButton
+                            aria-label={`${userFeedbackLabel}: ${displayUserFeedback?.rating === 'like' ? likeLabel : dislikeLabel}`}
+                          >
+                            {displayUserFeedback?.rating === 'like' ? (
+                              <span aria-hidden="true" className="i-ri-thumb-up-line size-4" />
+                            ) : (
+                              <span aria-hidden="true" className="i-ri-thumb-down-line size-4" />
+                            )}
+                          </IconButton>
+                        }
+                      />
                     }
                   />
-                </FeedbackTooltip>
+                  <TooltipContent className={feedbackTooltipClassName}>
+                    {buildFeedbackTooltip(displayUserFeedback, userFeedbackLabel)}
+                  </TooltipContent>
+                </Tooltip>
               ) : (
                 <>
-                  <Toggle
-                    className={accentPressedClassName}
-                    pressed={false}
-                    onPressedChange={(pressed) => pressed && handleLikeClick('user')}
-                    render={
-                      <IconButton aria-label={`${userFeedbackLabel}: ${likeLabel}`}>
-                        <span aria-hidden="true" className="i-ri-thumb-up-line size-4" />
-                      </IconButton>
-                    }
-                  />
-                  <DialogTrigger
-                    ref={feedbackRef}
-                    render={
-                      <IconButton aria-label={`${userFeedbackLabel}: ${dislikeLabel}`}>
-                        <span aria-hidden="true" className="i-ri-thumb-down-line size-4" />
-                      </IconButton>
-                    }
-                  />
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Toggle
+                          className={accentPressedClassName}
+                          pressed={false}
+                          onPressedChange={(pressed) => pressed && handleLikeClick('user')}
+                          render={
+                            <IconButton aria-label={`${userFeedbackLabel}: ${likeLabel}`}>
+                              <span aria-hidden="true" className="i-ri-thumb-up-line size-4" />
+                            </IconButton>
+                          }
+                        />
+                      }
+                    />
+                    <TooltipContent>{likeLabel}</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <DialogTrigger
+                          ref={feedbackRef}
+                          render={
+                            <IconButton aria-label={`${userFeedbackLabel}: ${dislikeLabel}`}>
+                              <span aria-hidden="true" className="i-ri-thumb-down-line size-4" />
+                            </IconButton>
+                          }
+                        />
+                      }
+                    />
+                    <TooltipContent>{dislikeLabel}</TooltipContent>
+                  </Tooltip>
                 </>
               )}
             </div>
@@ -377,91 +379,107 @@ function Operation({
               )}
             >
               {displayUserFeedback?.rating && (
-                <FeedbackTooltip
-                  content={buildFeedbackTooltip(displayUserFeedback, userFeedbackLabel)}
-                >
-                  <span
-                    role="img"
-                    aria-label={buildFeedbackTooltip(displayUserFeedback, userFeedbackLabel)}
-                    className={cn(
-                      'inline-flex size-6 items-center justify-center rounded-lg p-0.5',
-                      displayUserFeedback.rating === 'like'
-                        ? 'bg-state-accent-active text-text-accent'
-                        : 'bg-state-destructive-hover text-text-destructive',
-                    )}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        'size-4',
-                        displayUserFeedback.rating === 'like'
-                          ? 'i-ri-thumb-up-line'
-                          : 'i-ri-thumb-down-line',
-                      )}
-                    />
-                  </span>
-                </FeedbackTooltip>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <span
+                        role="img"
+                        aria-label={buildFeedbackTooltip(displayUserFeedback, userFeedbackLabel)}
+                        className={cn(
+                          'inline-flex size-6 items-center justify-center rounded-lg p-0.5',
+                          displayUserFeedback.rating === 'like'
+                            ? 'bg-state-accent-active text-text-accent'
+                            : 'bg-state-destructive-hover text-text-destructive',
+                        )}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'size-4',
+                            displayUserFeedback.rating === 'like'
+                              ? 'i-ri-thumb-up-line'
+                              : 'i-ri-thumb-down-line',
+                          )}
+                        />
+                      </span>
+                    }
+                  />
+                  <TooltipContent className={feedbackTooltipClassName}>
+                    {buildFeedbackTooltip(displayUserFeedback, userFeedbackLabel)}
+                  </TooltipContent>
+                </Tooltip>
               )}
 
               {displayUserFeedback?.rating && (
                 <div className="mx-1 h-3 w-[0.5px] bg-components-actionbar-border" />
               )}
               {hasAdminFeedback ? (
-                <FeedbackTooltip
-                  content={buildFeedbackTooltip(displayAdminFeedback, adminFeedbackLabel)}
-                >
-                  <Toggle
-                    ref={feedbackRef}
-                    className={
-                      displayAdminFeedback?.rating === 'like'
-                        ? accentPressedClassName
-                        : destructivePressedClassName
-                    }
-                    pressed
-                    onPressedChange={(pressed) =>
-                      !pressed && void handleFeedback(null, undefined, 'admin')
-                    }
+                <Tooltip>
+                  <TooltipTrigger
                     render={
-                      <IconButton
-                        aria-label={`${adminFeedbackLabel}: ${displayAdminFeedback?.rating === 'like' ? likeLabel : dislikeLabel}`}
-                      >
-                        {displayAdminFeedback?.rating === 'like' ? (
-                          <span aria-hidden="true" className="i-ri-thumb-up-line size-4" />
-                        ) : (
-                          <span aria-hidden="true" className="i-ri-thumb-down-line size-4" />
-                        )}
-                      </IconButton>
+                      <Toggle
+                        ref={feedbackRef}
+                        className={
+                          displayAdminFeedback?.rating === 'like'
+                            ? accentPressedClassName
+                            : destructivePressedClassName
+                        }
+                        pressed
+                        onPressedChange={(pressed) =>
+                          !pressed && void handleFeedback(null, undefined, 'admin')
+                        }
+                        render={
+                          <IconButton
+                            aria-label={`${adminFeedbackLabel}: ${displayAdminFeedback?.rating === 'like' ? likeLabel : dislikeLabel}`}
+                          >
+                            {displayAdminFeedback?.rating === 'like' ? (
+                              <span aria-hidden="true" className="i-ri-thumb-up-line size-4" />
+                            ) : (
+                              <span aria-hidden="true" className="i-ri-thumb-down-line size-4" />
+                            )}
+                          </IconButton>
+                        }
+                      />
                     }
                   />
-                </FeedbackTooltip>
+                  <TooltipContent className={feedbackTooltipClassName}>
+                    {buildFeedbackTooltip(displayAdminFeedback, adminFeedbackLabel)}
+                  </TooltipContent>
+                </Tooltip>
               ) : (
                 <>
-                  <FeedbackTooltip
-                    content={buildFeedbackTooltip(displayAdminFeedback, adminFeedbackLabel)}
-                  >
-                    <Toggle
-                      className={accentPressedClassName}
-                      pressed={false}
-                      onPressedChange={(pressed) => pressed && handleLikeClick('admin')}
+                  <Tooltip>
+                    <TooltipTrigger
                       render={
-                        <IconButton aria-label={`${adminFeedbackLabel}: ${likeLabel}`}>
-                          <span aria-hidden="true" className="i-ri-thumb-up-line size-4" />
-                        </IconButton>
+                        <Toggle
+                          className={accentPressedClassName}
+                          pressed={false}
+                          onPressedChange={(pressed) => pressed && handleLikeClick('admin')}
+                          render={
+                            <IconButton aria-label={`${adminFeedbackLabel}: ${likeLabel}`}>
+                              <span aria-hidden="true" className="i-ri-thumb-up-line size-4" />
+                            </IconButton>
+                          }
+                        />
                       }
                     />
-                  </FeedbackTooltip>
-                  <FeedbackTooltip
-                    content={buildFeedbackTooltip(displayAdminFeedback, adminFeedbackLabel)}
-                  >
-                    <DialogTrigger
-                      ref={feedbackRef}
+                    <TooltipContent>{`${adminFeedbackLabel}: ${likeLabel}`}</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger
                       render={
-                        <IconButton aria-label={`${adminFeedbackLabel}: ${dislikeLabel}`}>
-                          <span aria-hidden="true" className="i-ri-thumb-down-line size-4" />
-                        </IconButton>
+                        <DialogTrigger
+                          ref={feedbackRef}
+                          render={
+                            <IconButton aria-label={`${adminFeedbackLabel}: ${dislikeLabel}`}>
+                              <span aria-hidden="true" className="i-ri-thumb-down-line size-4" />
+                            </IconButton>
+                          }
+                        />
                       }
                     />
-                  </FeedbackTooltip>
+                    <TooltipContent>{`${adminFeedbackLabel}: ${dislikeLabel}`}</TooltipContent>
+                  </Tooltip>
                 </>
               )}
             </div>
@@ -491,14 +509,21 @@ function Operation({
             {hasPublicContent && !humanInputFormDataList?.length && (
               <CopyFeedback content={content} />
             )}
-            {(!noChatInput || showRegenerate) && (
-              <IconButton aria-label={regenerateLabel} onClick={() => onRegenerate?.(item)}>
-                <span aria-hidden="true" className="i-ri-reset-left-line size-4" />
-              </IconButton>
+            {(showRegenerate ?? !noChatInput) && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <IconButton aria-label={regenerateLabel} onClick={() => onRegenerate?.(item)}>
+                      <span aria-hidden="true" className="i-ri-reset-left-line size-4" />
+                    </IconButton>
+                  }
+                />
+                <TooltipContent>{regenerateLabel}</TooltipContent>
+              </Tooltip>
             )}
             {shouldShowAnnotationAction &&
-              (annotation?.id ? (
-                <EditAnnotationDialog
+              (annotation?.id && EditAnnotation ? (
+                <EditAnnotation
                   appId={config?.appId || ''}
                   annotationId={annotation.id}
                   question={question}

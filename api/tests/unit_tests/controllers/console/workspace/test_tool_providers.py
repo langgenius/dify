@@ -5,7 +5,7 @@ import importlib
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from inspect import unwrap
-from types import FunctionType, ModuleType, SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, create_autospec, patch
 from uuid import NAMESPACE_URL, uuid5
 
@@ -17,7 +17,6 @@ from sqlalchemy.orm import Session, scoped_session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
 from controllers.common.rbac import RBACPermission, Workspace
-from controllers.console.datasets.rag_pipeline.datasource_auth import DatasourceAuthOauthCustomClient
 from controllers.console.workspace.tool_providers import (
     ApiToolProviderAddPayload,
     ApiToolProviderDeletePayload,
@@ -92,19 +91,12 @@ def test_builtin_provider_create_response_requires_id_and_excludes_secrets() -> 
 
 class TestOauthCustomClientPermissionsCases:
     @staticmethod
-    @pytest.mark.parametrize(
-        ("method", "legacy_gate"),
-        [
-            (ToolOAuthCustomClient.delete, "is_admin_or_owner_required"),
-            (DatasourceAuthOauthCustomClient.delete, "edit_permission_required"),
-        ],
-    )
-    def test_custom_oauth_client_delete_requires_management_permission(method: FunctionType, legacy_gate: str) -> None:
-        legacy_wrapper = unwrap(method, stop=lambda wrapper: legacy_gate in wrapper.__code__.co_qualname)
-        assert legacy_gate in legacy_wrapper.__code__.co_qualname
+    def test_custom_oauth_client_delete_requires_management_permission() -> None:
+        method = ToolOAuthCustomClient.delete
+        gate = "is_admin_or_owner_required"
+        wrapper = unwrap(method, stop=lambda wrapper: gate in wrapper.__code__.co_qualname)
+        assert gate in wrapper.__code__.co_qualname
 
-        # Both routes pass resource_required=False, so their bundle resolves to a Workspace
-        # locator regardless of the resource_type they declared (see _single_check).
         [check] = rbac_checks(method)
         assert check.scene == RBACPermission.CREDENTIAL_MANAGE
         assert isinstance(check.locator, Workspace)
@@ -1465,14 +1457,20 @@ class TestToolProvidersCases:
         user = _mock_account()
         _set_current_account(monkeypatch, controller_module, user, "tenant-12")
         service_payload, expected_response = _api_provider_detail_response(controller_module)
-        service_mock = MagicMock(return_value=service_payload)
-        monkeypatch.setattr(controller_module.ApiToolManageService, "get_api_tool_provider", service_mock)
+        providers = {("tenant-12", "foo"): service_payload}
+
+        def get_api_tool_provider(user_id: str, tenant_id: str, provider: str, *, session: Session) -> dict:
+            """Serve the providers above; unknown ones raise like the real service."""
+            if (tenant_id, provider) not in providers:
+                raise ValueError(f"you have not added provider {provider}")
+            return providers[(tenant_id, provider)]
+
+        monkeypatch.setattr(controller_module.ApiToolManageService, "get_api_tool_provider", get_api_tool_provider)
 
         with app.test_request_context("/get?provider=foo"):
             resp = controller_module.ToolApiProviderGetApi().get()
 
         assert resp == expected_response
-        service_mock.assert_called_once_with(user.id, "tenant-12", "foo")
 
     @staticmethod
     def test_builtin_provider_credentials_schema_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):

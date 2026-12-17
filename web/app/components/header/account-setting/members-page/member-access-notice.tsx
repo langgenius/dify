@@ -8,7 +8,7 @@ import {
 
 export function MemberAccessNotice({ canUpgrade }: { canUpgrade: boolean }) {
   const { t } = useTranslation(['workspaceMembers', 'billing'])
-  const [_pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
+  const [pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
 
   return (
     <div className="flex items-start gap-2 ps-2 pb-5 text-text-tertiary">
@@ -24,7 +24,9 @@ export function MemberAccessNotice({ canUpgrade }: { canUpgrade: boolean }) {
                 <Button
                   variant="ghost"
                   className="inline h-auto rounded-xs p-0 whitespace-normal text-inherit [font:inherit] hover:bg-transparent hover:underline"
-                  onClick={() => void setPricing('open')}
+                  onClick={() => {
+                    if (pricing !== 'open') void setPricing('open')
+                  }}
                 />
               ),
             }}

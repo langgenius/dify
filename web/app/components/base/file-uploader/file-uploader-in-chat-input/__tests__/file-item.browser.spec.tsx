@@ -31,7 +31,7 @@ beforeEach(async () => {
   audioFile = new File([await (await fetch(audioUrl)).blob()], 'audio.mp3', { type: 'audio/mpeg' })
   audioData = await new Promise<string>((resolve) => {
     const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
     reader.readAsDataURL(audioFile)
   })
   // boundary: preview transport rejects backend requests while native local URLs stay real.
@@ -141,7 +141,7 @@ it.each([
     await render(
       <>
         <FileItem file={createFile({ url })} showDownloadAction={showDownloadAction} />
-        <button>After attachment</button>
+        <button type="button">After attachment</button>
       </>,
     )
     await page.getByText('document.pdf').hover()
@@ -178,7 +178,7 @@ it.each([
           canPreview={canPreview}
           showDownloadAction={false}
         />
-        <button>After attachment</button>
+        <button type="button">After attachment</button>
       </>,
     )
     await page.getByText('filename').click()

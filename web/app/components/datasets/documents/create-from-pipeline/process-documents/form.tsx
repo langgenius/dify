@@ -66,9 +66,8 @@ const Form = ({
         form.handleSubmit()
       }}
     >
-      <form.Subscribe
-        selector={(state) => state.isDirty}
-        children={(isDirty) => (
+      <form.Subscribe selector={(state) => state.isDirty}>
+        {(isDirty) => (
           <Header
             onReset={handleReset}
             resetDisabled={!isDirty}
@@ -76,15 +75,11 @@ const Form = ({
             previewDisabled={isRunning}
           />
         )}
-      />
+      </form.Subscribe>
       <div className="flex flex-col gap-3 border-t border-divider-subtle px-4 py-3">
-        {configurations.map((config, index) => {
-          const FieldComponent = BaseField({
-            initialData,
-            config,
-          })
-          return <FieldComponent key={index} form={form} />
-        })}
+        {configurations.map((config) => (
+          <BaseField key={config.variable} form={form} config={config} />
+        ))}
       </div>
     </form>
   )

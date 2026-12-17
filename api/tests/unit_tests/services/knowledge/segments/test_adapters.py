@@ -67,10 +67,13 @@ from services.knowledge.segments.application import (
 )
 from services.knowledge.segments.contracts import (
     ChildChunkState,
+    SegmentBatchImport,
     SegmentCreateRecord,
     SegmentDatasetRecord,
     SegmentDetail,
     SegmentDocumentMutationBusyError,
+    SegmentImportIssue,
+    SegmentImportResult,
     SegmentListFilter,
     SegmentStatusAction,
 )
@@ -926,13 +929,21 @@ def test_redis_state_uses_existing_keys_and_decodes_status() -> None:
     from services.knowledge.segments.adapters import RedisSegmentClient
 
     redis = create_autospec(RedisSegmentClient, instance=True, spec_set=True)
-    redis.get.side_effect = [b"running", b"completed"]
+    report = SegmentImportResult(success_count=1, failed_count=1, errors=(SegmentImportIssue(row=3, message="Empty"),))
+    redis.get.side_effect = [b"running", b"completed", None, b"completed", report.model_dump_json().encode()]
     locks = create_autospec(KnowledgeIndexingLock, instance=True, spec_set=True)
     state = RedisSegmentIndexingState(redis, locks=locks)
 
     assert state.is_document_indexing("document-1") is True
-    state.set_batch_waiting("job-1")
-    assert state.get_batch_status("job-1") == "completed"
+    state.set_batch_waiting("job-1", DatasetRef("workspace-1", "dataset-1"))
+    assert state.get_batch_status("job-1") == SegmentBatchImport("job-1", "completed")
+    assert state.get_batch_status("job-2") == SegmentBatchImport("job-2", "completed", report)
+    redis.get.side_effect = [b"dataset-1", None]
+    assert state.get_batch_dataset_id("workspace-1", "job-1") == "dataset-1"
+    assert state.get_batch_dataset_id("workspace-2", "job-1") is None
+    redis.setex.assert_called_once_with("segment_batch_import_job-1_dataset_workspace-1", 86_400, "dataset-1")
+    redis.get.assert_any_call("segment_batch_import_job-1_dataset_workspace-1")
+    redis.get.assert_any_call("segment_batch_import_job-1_dataset_workspace-2")
     redis.get.assert_any_call("document_document-1_indexing")
     redis.set.assert_called_once_with("segment_batch_import_job-1", "waiting", nx=True, ex=86_400)
 
@@ -1584,6 +1595,46 @@ def test_child_query_escapes_wildcards_and_enforces_complete_scope(
     assert page is not None
     assert page.total == 1
     assert [child.content for child in page.items] == ["50%_literal"]
+
+
+@pytest.mark.parametrize(
+    ("csv_text", "expected_content", "failed", "error_line", "reason"),
+    [
+        ('segment content\r\n"first, chunk"\r\n"next\nline"\r\n', ["first, chunk", "next\nline"], 0, None, None),
+        ("another column\r\n", [], 0, 1, "no data rows"),
+        ('segment content\r\n""\r\n', [], 1, 2, "Content is empty"),
+        ("segment content\r\n\udcff\udcfe\udc80\r\n", [], 1, 2, "UTF-8"),
+        ('segment content\r\n"valid\nchunk"\r\n""\r\nlast\r\n', ["valid\nchunk", "last"], 1, 4, "Content is empty"),
+        (' \t\r\ncontent\r\n\r\n"one\r\n   \r\ntwo"\r\n \t\r\n""\r\n', ["one\r\n   \r\ntwo"], 1, 8, "Content is empty"),
+        ("content\nfirst\nbad\x00text\nlast\n", ["first", "last"], 1, 3, "NUL"),
+        ('content\n"unterminated', [], 1, 2, "Invalid CSV"),
+    ],
+)
+def test_csv_import_reports_match_persisted_segments(
+    indexing_probe: IndexingProbe,
+    sqlite_session_factory: sessionmaker[Session],
+    csv_text: str,
+    expected_content: list[str],
+    failed: int,
+    error_line: int | None,
+    reason: str | None,
+) -> None:
+    app, _, _ = indexing_probe
+    result = app.import_segments(
+        DatasetRef("workspace-1", "dataset-1").document("document-1"),
+        actor_id="author",
+        lines=csv_text.splitlines(keepends=True),
+    )
+    assert (result.success_count, result.failed_count) == (len(expected_content), failed)
+    if reason:
+        assert len(result.errors) == 1
+        assert result.errors[0].row == error_line
+        assert reason in result.errors[0].message
+    else:
+        assert not result.errors
+    with sqlite_session_factory() as session:
+        saved = session.scalars(select(DocumentSegment.content).order_by(DocumentSegment.position)).all()
+        assert list(saved) == expected_content
 
 
 def test_batch_status_and_delete_only_modify_scoped_segments(

@@ -39,6 +39,7 @@ _ACTIVE = AgentWorkingResourceStatus.ACTIVE
 class _CleanupBackend:
     """Record real backend SDK requests and make remote failures deterministic."""
 
+    requests: list[str] = field(default_factory=list)
     bindings: list[DestroyExecutionBindingRequest] = field(default_factory=list)
     snapshots: list[str] = field(default_factory=list)
     failing_refs: set[str] = field(default_factory=set)
@@ -54,6 +55,7 @@ class _CleanupBackend:
             assert path == "/home-snapshots/delete"
             backend_ref = DeleteHomeSnapshotRequest.model_validate_json(body).snapshot_ref
             self.snapshots.append(backend_ref)
+        self.requests.append(backend_ref)
         if self.before_delete is not None:
             self.before_delete()
         return 503 if backend_ref in self.failing_refs else 204

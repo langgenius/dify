@@ -67,7 +67,7 @@ export class WorkflowVariableBlockNode extends DecoratorNode<React.JSX.Element> 
         nodeKey={this.getKey()}
         variables={this.__variables}
         workflowNodesMap={this.__workflowNodesMap}
-        getVarType={this.__getVarType!}
+        getVarType={this.__getVarType}
         availableVariables={this.__availableVariables}
       />
     )

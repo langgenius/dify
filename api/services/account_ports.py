@@ -51,7 +51,7 @@ class AccountRepository(Protocol):
         workspace_id: str | None,
     ) -> AccountInitializationResult: ...
 
-    def email_exists(self, email: str) -> bool: ...
+    def email_in_use(self, email: str, *, account_id: str) -> bool: ...
 
     def has_active_email(self, email: str) -> bool: ...
 
@@ -125,7 +125,9 @@ class AccountDeletionVerificationGateway(Protocol):
 
 
 class AccountDeletionVerificationNotifier(Protocol):
-    def send(self, *, email: str, code: str) -> None: ...
+    def send(self, *, email: str, code: str, language: str) -> None:
+        """Enqueue the verification code with the recipient's selected locale."""
+        ...
 
 
 class AccountDeletionSyncGateway(Protocol):

@@ -1,5 +1,5 @@
 import type { Metadata } from '@/next'
-import { CommonLayoutHydrationBoundary } from '@/app/(commonLayout)/hydration-boundary'
+import { ConsoleHydrationBoundary } from '@/app/(console)/hydration-boundary'
 import { SettingsModal } from '@/app/components/header/account-setting/settings-modal'
 import AccountSection from '@/app/components/main-nav/components/account-section'
 import { getRouteMetadata } from '@/app/route-metadata'
@@ -13,7 +13,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default function WorkspaceUnavailablePage() {
   return (
-    <CommonLayoutHydrationBoundary>
+    <ConsoleHydrationBoundary>
       <div className="grid min-h-dvh grid-rows-[1fr_auto_1fr] bg-neutral-50 dark:bg-background-body">
         <WorkspaceAccessRecovery />
         <footer className="row-start-3 w-60 max-w-full self-end py-3 ps-3 pe-1">
@@ -21,6 +21,6 @@ export default function WorkspaceUnavailablePage() {
         </footer>
       </div>
       <SettingsModal />
-    </CommonLayoutHydrationBoundary>
+    </ConsoleHydrationBoundary>
   )
 }

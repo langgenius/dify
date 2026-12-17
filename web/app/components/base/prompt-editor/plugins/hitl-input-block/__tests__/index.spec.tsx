@@ -16,8 +16,9 @@ import {
 } from '../../__tests__/test-helpers'
 import { CustomTextNode } from '../../custom-text/node'
 import { UPDATE_WORKFLOW_NODES_MAP } from '../../workflow-variable-block/commands'
-import { DELETE_HITL_INPUT_BLOCK_COMMAND } from '../commands'
-import { HITLInputBlock, HITLInputNode, INSERT_HITL_INPUT_BLOCK_COMMAND } from '../index'
+import { DELETE_HITL_INPUT_BLOCK_COMMAND, INSERT_HITL_INPUT_BLOCK_COMMAND } from '../commands'
+import { HITLInputBlock } from '../index'
+import { HITLInputNode } from '../node'
 
 type UpdateWorkflowNodesMapPluginProps = {
   onUpdate: (payload: unknown) => void

@@ -16,9 +16,11 @@ import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import dynamic from 'next/dynamic'
 import { useCallback, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { chatAnnotationControls } from '@/app/components/app/annotation/chat-controls'
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
 import { useChat } from '@/app/components/base/chat/chat/hooks'
 import { getLastAnswer, isValidGeneratedAnswer } from '@/app/components/base/chat/utils'
+import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -189,6 +191,9 @@ export function AgentPreviewChatConversation({
 
         if (files?.length) data.files = files
 
+        // Continuing a loaded conversation makes it this session's, so refreshing its history
+        // after the answer must not remount the conversation and drop the completion.
+        if (conversationId) onCurrentSessionConversationIdChange(conversationId)
         sendMessage({
           agentId,
           data: data as Parameters<typeof handleSend>[1],
@@ -223,14 +228,12 @@ export function AgentPreviewChatConversation({
                   : t(($) => $['agentDetail.configure.preview.errors.agentRunLimitExceeded'])
                 toast.error(errorMessage, {
                   description: (
-                    <a
+                    <TextLink
                       href={docLink('/use-dify/build/new-agent/build#publish')}
                       target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-text-accent hover:underline"
                     >
                       {t(($) => $['agentDetail.configure.rightPanel.learnMore'])}
-                    </a>
+                    </TextLink>
                   ),
                   timeout: 0,
                 })
@@ -288,7 +291,7 @@ export function AgentPreviewChatConversation({
       if (!question) return
 
       const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
-      doSend(
+      void doSend(
         editedQuestion ? editedQuestion.message : question.content,
         editedQuestion ? editedQuestion.files : question.message_files,
         true,
@@ -346,6 +349,7 @@ export function AgentPreviewChatConversation({
           <AvatarImage src={userProfile.avatar_url || undefined} alt="" />
         </Avatar>
       }
+      annotationControls={chatAnnotationControls}
       onAnnotationEdited={handleAnnotationEdited}
       onAnnotationAdded={handleAnnotationAdded}
       onAnnotationRemoved={handleAnnotationRemoved}

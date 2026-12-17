@@ -152,7 +152,10 @@ func handleWaitJob(svc *Service, config *Config) http.HandlerFunc {
 		if req.IdleFlushSeconds == 0 {
 			req.IdleFlushSeconds = DefaultIdleFlushSeconds
 		}
-		result, err := svc.WaitJob(jobID, &req)
+		result, err := svc.WaitJob(r.Context(), jobID, &req)
+		if r.Context().Err() != nil {
+			return
+		}
 		if err != nil {
 			writeServerError(w, err)
 			return

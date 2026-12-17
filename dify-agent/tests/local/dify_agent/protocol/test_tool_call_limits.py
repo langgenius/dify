@@ -5,6 +5,7 @@ import hashlib
 from pydantic import JsonValue, ValidationError
 import pytest
 
+from dify_agent.protocol.schemas import CreateRunRequest, RunComposition
 from dify_agent.protocol.tool_call_limits import (
     AGENT_TOOL_ACTIVITY_META_KEY,
     TOOL_CALL_LIMIT_METADATA_KEY,
@@ -15,9 +16,45 @@ from dify_agent.protocol.tool_call_limits import (
     ToolCallLimitSnapshot,
     agent_tool_activity_from_metadata,
     runtime_tool_failed,
+    tool_call_digest,
     unconfirmed_reservation,
     validated_call_limit,
 )
+
+
+def test_initial_reservations_are_omitted_when_empty_and_roundtrip_when_present() -> None:
+    original = CreateRunRequest(composition=RunComposition(layers=[]))
+    assert "initial_tool_call_limits" not in original.model_dump(mode="json")
+    explicit_empty = CreateRunRequest.model_validate(original.model_dump() | {"initial_tool_call_limits": {}})
+    assert explicit_empty.model_dump_json() == original.model_dump_json()
+    summary = ToolCallLimitSnapshot(tool_identity="search", limit=3, used=1, call_ids={tool_call_digest("call"): 1})
+    inherited = CreateRunRequest(
+        composition=original.composition, initial_tool_call_limits={tool_call_digest("search"): summary}
+    )
+    assert CreateRunRequest.model_validate_json(inherited.model_dump_json()) == inherited
+
+
+@pytest.mark.parametrize(
+    "changes", [{"used": 4}, {"used": 2}, {"call_ids": {"hash": 2}}, {"tool_identity": "different"}]
+)
+def test_initial_reservations_reject_invalid_counts_and_identity_keys(changes: dict[str, object]) -> None:
+    snapshot = {"tool_identity": "search", "limit": 3, "used": 1, "call_ids": {"hash": 1}}
+    with pytest.raises(ValidationError):
+        CreateRunRequest.model_validate(
+            {
+                "composition": {"layers": []},
+                "initial_tool_call_limits": {tool_call_digest("search"): snapshot | changes},
+            }
+        )
+
+
+def test_initial_reservations_revalidate_mutated_snapshot_instances() -> None:
+    summary = ToolCallLimitSnapshot(tool_identity="search", limit=3, used=1, call_ids={tool_call_digest("call"): 1})
+    summary.call_ids.clear()
+    with pytest.raises(ValidationError, match="reservation ordinals"):
+        CreateRunRequest(
+            composition=RunComposition(layers=[]), initial_tool_call_limits={tool_call_digest("search"): summary}
+        )
 
 
 @pytest.mark.parametrize(

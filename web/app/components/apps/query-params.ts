@@ -44,6 +44,7 @@ export const appListQueryParsers = {
   keywords: parseAsString.withDefault('').withOptions({
     limitUrlUpdates: debounce(APP_LIST_SEARCH_DEBOUNCE_MS),
   }),
+  published: parseAsStringLiteral(['all', 'published', 'unpublished']).withDefault('all'),
 }
 
 export const serializeAppListQuery = createSerializer(appListQueryParsers)

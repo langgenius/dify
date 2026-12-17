@@ -24,6 +24,7 @@ from services.oauth_device_contracts import (
     ApprovalInProgressError,
     ApprovalOutcomeUnknownError,
     ApprovalSessionConsumedError,
+    ApprovalSupersededError,
     ApprovalTransitionConfirmation,
     AuthorizationPendingError,
     DeviceFlowStatus,
@@ -189,6 +190,7 @@ class FakeTokens:
     rollbacks: list[str] = field(default_factory=list)
     sessions: tuple[OAuthDeviceSession, ...] = ()
     revoke_allowed: bool = True
+    live: bool = True
 
     def issue_account_token(
         self,
@@ -217,6 +219,10 @@ class FakeTokens:
     def rollback_token(self, token: IssuedOAuthToken) -> bool:
         self.rollbacks.append(token.token_id)
         return True
+
+    def token_is_live(self, *, token_id: str, token: str) -> bool:
+        _ = (token_id, token)
+        return self.live
 
     def list_account_sessions(self, *, account_id: str, page: int, limit: int) -> OAuthDeviceSessionPage:
         _ = account_id
@@ -330,11 +336,7 @@ def _harness(*, settings: FakeSettings | None = None) -> Harness:
     token = IssuedOAuthToken(
         token="secret-token",
         expires_at="2030-01-01T00:00:00+00:00",
-        rotation=OAuthDeviceTokenRotation(
-            token_id="token-1",
-            replaced_token_id=None,
-            replaced_token_hash=None,
-        ),
+        rotation=OAuthDeviceTokenRotation(token_id="token-1", replaced=None),
     )
     tokens = FakeTokens(account_token=token, external_token=token)
     external_assertion = ExternalSubjectAssertion(
@@ -684,6 +686,31 @@ def test_poll_does_not_return_a_token_consumed_by_another_request() -> None:
         harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")
 
 
+# spec: openapi-auth/superseded-approval-is-not-handed-out
+def test_poll_refuses_a_token_a_later_approval_replaced() -> None:
+    harness = _harness()
+    harness.service.approve(RequestContext("request-1", None, "account-1", "workspace-1"), user_code="ABCD-EFGH")
+    harness.tokens.live = False
+
+    with pytest.raises(ApprovalSupersededError):
+        harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")
+    with pytest.raises(ExpiredTokenError):
+        harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")
+
+
+def test_poll_keeps_the_approval_when_the_liveness_check_fails() -> None:
+    harness = _harness()
+    harness.service.approve(RequestContext("request-1", None, "account-1", "workspace-1"), user_code="ABCD-EFGH")
+
+    with (
+        patch.object(harness.tokens, "token_is_live", side_effect=RuntimeError("database unavailable")),
+        pytest.raises(RuntimeError),
+    ):
+        harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")
+
+    assert harness.service.poll(device_code="device-1", poll_ip="127.0.0.1")["token"]
+
+
 def test_approved_token_is_only_returned_once() -> None:
     harness = _harness()
     harness.service.approve(RequestContext("request-1", None, "account-1", "workspace-1"), user_code="ABCD-EFGH")
@@ -1026,9 +1053,7 @@ def test_approval_context_requires_verified_grant() -> None:
 @pytest.mark.parametrize("token_type", [TokenType.OAUTH_ACCOUNT, TokenType.OAUTH_EXTERNAL_SSO], ids=lambda t: t.value)
 def test_the_issuer_follows_the_subject_binding(token_type: TokenType) -> None:
     tokens = create_autospec(OAuthDeviceTokenPersistence, instance=True)
-    tokens.rotate_token.return_value = OAuthDeviceTokenRotation(
-        token_id="token-1", replaced_token_id=None, replaced_token_hash=None
-    )
+    tokens.rotate_token.return_value = OAuthDeviceTokenRotation(token_id="token-1", replaced=None)
     ttl_policy = create_autospec(OAuthDeviceTokenTTLPolicy, instance=True)
     ttl_policy.ttl_days.return_value = 1
     gateway = OAuthDeviceTokenIssuanceGateway(tokens=tokens, ttl_policy=ttl_policy)

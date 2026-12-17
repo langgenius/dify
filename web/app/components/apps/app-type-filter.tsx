@@ -5,6 +5,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -79,6 +80,7 @@ export function AppTypeFilter({
         <SelectValue className="text-text-tertiary">
           {isFiltered ? undefined : typesLabel}
         </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent className="w-55">
         {options.map((option) => (

@@ -3,6 +3,7 @@ import type { TraceAppConfigResponse } from '@dify/contracts/api/console/apps/ty
 import type { ReactNode } from 'react'
 import type { ConfigurableTracingProvider } from './providers'
 import type { NativeTracingResource } from './resource'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
@@ -55,7 +56,7 @@ export function ProviderPanel({
       selectable={hasConfigured && !configError && !readOnly}
       actions={
         configError ? (
-          <Button size="small" disabled={configError.isRetrying} onClick={configError.onRetry}>
+          <Button size="sm" disabled={configError.isRetrying} onClick={configError.onRetry}>
             {t(($) => $['errorBoundary.tryAgain'], { ns: 'common' })}
           </Button>
         ) : (
@@ -63,7 +64,7 @@ export function ProviderPanel({
             <div className="relative flex items-center justify-between space-x-1">
               {hasConfigured && (
                 <a
-                  className={buttonVariants({ size: 'small' })}
+                  className={buttonVariants({ size: 'sm' })}
                   href={projectUrl || undefined}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -74,7 +75,7 @@ export function ProviderPanel({
                   {t(($) => $[`${I18N_PREFIX}.view`], { ns: 'app' })}
                 </a>
               )}
-              <DialogTrigger payload={type} render={<Button size="small" disabled={pending} />}>
+              <DialogTrigger payload={type} render={<Button size="sm" disabled={pending} />}>
                 <span aria-hidden className="i-ri-equalizer-2-line size-3.5" />
                 {t(($) => $[`${I18N_PREFIX}.config`], { ns: 'app' })}
               </DialogTrigger>
@@ -132,9 +133,9 @@ export function TracingProviderCard({
         <div className="flex items-center">
           <span aria-hidden className={cn(tracingProviders[provider].panelIcon, 'h-6')} />
           {selected && (
-            <div className="ms-1 flex min-w-4.5 items-center justify-center rounded-[5px] bg-components-badge-bg-dimm px-1.25 py-0.75 system-2xs-medium-uppercase text-text-accent inset-ring-1 inset-ring-text-accent">
+            <Badge tone="accent" className="ms-1">
               {t(($) => $['tracing.inUse'])}
-            </div>
+            </Badge>
           )}
         </div>
         {actions}
