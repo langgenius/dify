@@ -6,6 +6,7 @@ import { onTestFinished } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import SnippetCreateButton from '@/app/components/snippet-list/components/snippet-create-button'
+import { importedSnippetDraft } from '@/app/components/workflow/utils/imported-draft'
 import { manager, toast } from '@/app/notifications'
 import { TEST_SNIPPET_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -143,6 +144,7 @@ it('imports a DSL URL without rewriting a workspace-only draft', async () => {
     expect.objectContaining({ params: { snippet_id: TEST_SNIPPET_ID } }),
   )
   expect(draft.post).not.toHaveBeenCalled()
+  expect(importedSnippetDraft.take(TEST_SNIPPET_ID)).toEqual(importedDraft())
 })
 
 // spec: credential-management/import-tools-into-a-knowledge-pipeline-or-snippet
@@ -191,6 +193,11 @@ it('resets only imported App user tools after version confirmation and before na
   expect(imports.byImportId.confirm.post).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ params: { import_id: 'import-1' } }),
   )
+  expect(importedSnippetDraft.take(TEST_SNIPPET_ID)).toMatchObject({
+    hash: 'saved-hash',
+    updated_at: 1,
+    graph: { nodes: [{ data: { credential_source: 'workspace' } }, workspaceTool] },
+  })
   expect(draft.post).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       params: { snippet_id: TEST_SNIPPET_ID },
@@ -224,6 +231,7 @@ it('opens the imported snippet even if saving its workspace authorization fails'
     `/snippets/${TEST_SNIPPET_ID}/orchestrate`,
   )
   expect(imports.post).toHaveBeenCalledOnce()
+  expect(importedSnippetDraft.take(TEST_SNIPPET_ID)).toBeUndefined()
 })
 
 async function setupInvalidDslRetry(step: 'import' | 'confirm') {

@@ -4,10 +4,9 @@ import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { prepareImportedPipelineDraft } from '@/app/components/rag-pipeline/utils/imported-draft'
+import { prepareNewPipeline } from '@/app/components/rag-pipeline/utils/imported-draft'
 import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
-import { reportRequestError } from '@/app/query-error-toast'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
@@ -84,10 +83,7 @@ export const useDSLImport = ({
   const openImportedPipeline = useCallback(
     async ({ pipeline_id, dataset_id }: RagPipelineImportResponse) => {
       if (pipeline_id) {
-        await Promise.all([
-          prepareImportedPipelineDraft(pipeline_id).catch(reportRequestError),
-          handleCheckPluginDependencies(pipeline_id, true),
-        ])
+        await prepareNewPipeline(pipeline_id, handleCheckPluginDependencies)
       }
       push(`/datasets/${dataset_id}/pipeline`)
     },

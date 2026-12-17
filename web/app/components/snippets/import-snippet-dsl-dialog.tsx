@@ -29,6 +29,7 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getImportedToolGraph } from '@/app/components/workflow/nodes/tool/authorization-config'
+import { importedSnippetDraft } from '@/app/components/workflow/utils/imported-draft'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -70,11 +71,20 @@ async function resetImportedToolAuthorization(response: SnippetImportResponse) {
     const draft = await fetchSnippetDraftWorkflow(snippetId)
     if (!draft) return
     const graph = getImportedToolGraph(draft.graph, 'snippet')
-    if (graph === draft.graph) return
+    if (graph === draft.graph) {
+      importedSnippetDraft.prepare(snippetId, draft)
+      return
+    }
 
-    await consoleClient.snippets.bySnippetId.workflows.draft.post({
+    const saved = await consoleClient.snippets.bySnippetId.workflows.draft.post({
       params: { snippet_id: snippetId },
       body: { graph, hash: draft.hash, input_fields: draft.input_fields },
+    })
+    importedSnippetDraft.prepare(snippetId, {
+      ...draft,
+      graph,
+      hash: saved.hash,
+      updated_at: saved.updated_at,
     })
   } catch (error) {
     // The snippet already exists. Keep the editor navigation so a retry cannot duplicate it.

@@ -1,4 +1,6 @@
 import { getImportedToolGraph } from '@/app/components/workflow/nodes/tool/authorization-config'
+import { importedPipelineDraft } from '@/app/components/workflow/utils/imported-draft'
+import { reportRequestError } from '@/app/query-error-toast'
 import { consoleClient } from '@/service/console'
 import { fetchPipelineWorkflowDraft } from '@/service/workflow'
 
@@ -13,4 +15,15 @@ export async function prepareImportedPipelineDraft(pipelineId: string) {
     body: { graph, hash: draft.hash },
   })
   return { ...draft, graph, hash: saved.hash, updated_at: saved.updated_at }
+}
+
+export async function prepareNewPipeline(
+  pipelineId: string,
+  checkDependencies: (id: string, isPipeline: boolean) => Promise<unknown>,
+) {
+  const [draft] = await Promise.all([
+    prepareImportedPipelineDraft(pipelineId).catch(reportRequestError),
+    checkDependencies(pipelineId, true),
+  ])
+  if (draft) importedPipelineDraft.prepare(pipelineId, draft)
 }

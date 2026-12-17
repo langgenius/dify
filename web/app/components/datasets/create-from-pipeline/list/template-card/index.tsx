@@ -4,11 +4,10 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
-import { prepareImportedPipelineDraft } from '@/app/components/rag-pipeline/utils/imported-draft'
+import { prepareNewPipeline } from '@/app/components/rag-pipeline/utils/imported-draft'
 import { selectPipelineTemplate } from '@/app/components/rag-pipeline/utils/query-select'
 import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
-import { reportRequestError } from '@/app/query-error-toast'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
@@ -63,10 +62,7 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
         onSuccess: async (newDataset) => {
           toast.success(t(($) => $['creation.successTip'], { ns: 'datasetPipeline' }))
           if (newDataset.pipeline_id) {
-            await Promise.all([
-              prepareImportedPipelineDraft(newDataset.pipeline_id).catch(reportRequestError),
-              handleCheckPluginDependencies(newDataset.pipeline_id, true),
-            ])
+            await prepareNewPipeline(newDataset.pipeline_id, handleCheckPluginDependencies)
           }
           trackEvent('create_datasets_with_pipeline', {
             template_name: pipeline.name,

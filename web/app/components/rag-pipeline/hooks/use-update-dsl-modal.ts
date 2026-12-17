@@ -98,7 +98,10 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
         notifyError()
         return
       }
-      // The import is saved; a failed canvas reload leaves the old graph on screen.
+      // The import is already saved. Check plugins while the canvas reloads.
+      const dependencyCheck = handleCheckPluginDependencies(pipelineId, true).catch(
+        reportRequestError,
+      )
       await updateWorkflow(pipelineId).catch(reportRequestError)
       onImport?.()
       const isWarning = status === DSLImportStatus.COMPLETED_WITH_WARNINGS
@@ -111,7 +114,7 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
           description: isWarning && t(($) => $['common.importWarningDetails'], { ns: 'workflow' }),
         },
       )
-      await handleCheckPluginDependencies(pipelineId, true)
+      await dependencyCheck
       setLoading(false)
       onCancel()
     },

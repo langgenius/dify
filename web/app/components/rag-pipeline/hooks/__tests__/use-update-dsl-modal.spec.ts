@@ -1,4 +1,4 @@
-import { act } from '@testing-library/react'
+import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { WORKFLOW_DATA_UPDATE } from '@/app/components/workflow/constants'
@@ -8,6 +8,7 @@ import { toast } from '@/app/notifications'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { createHttpError, httpErrorFromResponse } from '@/service/http-error'
 import { fetchPipelineWorkflowDraft } from '@/service/workflow'
+import { createDeferred } from '@/test/deferred'
 import { useUpdateDSLModal } from '../use-update-dsl-modal'
 
 class MockFileReader {
@@ -164,6 +165,49 @@ describe('useUpdateDSLModal', () => {
           rag_pipeline_variables: [],
         },
       })
+    })
+
+    it('checks plugin dependencies while the imported draft is still loading', async () => {
+      const draft = createDeferred<void>()
+      vi.mocked(fetchPipelineWorkflowDraft, { partial: true }).mockImplementationOnce(async () => {
+        await draft.promise
+        return { graph: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } } }
+      })
+      const { result } = renderUpdateDSLModal()
+      act(() => result.current.handleFile(createFile()))
+
+      await act(async () => {
+        const importing = (result.current.handleImport as AsyncFn)()
+        try {
+          await waitFor(() => expect(fetchPipelineWorkflowDraft).toHaveBeenCalledOnce())
+          expect(mockHandleCheckPluginDependencies).toHaveBeenCalledOnce()
+          expect(mockOnCancel).not.toHaveBeenCalled()
+        } finally {
+          draft.resolve()
+          await importing
+        }
+      })
+
+      expect(mockEmit).toHaveBeenCalledOnce()
+      expect(mockOnCancel).toHaveBeenCalledOnce()
+    })
+
+    it('still loads the imported canvas if the plugin check fails', async () => {
+      mockHandleCheckPluginDependencies.mockRejectedValueOnce(
+        createHttpError(
+          { status: 500, statusText: '', headers: new Headers() },
+          { message: 'Plugin check unavailable' },
+        ),
+      )
+      const { result } = renderUpdateDSLModal()
+      act(() => result.current.handleFile(createFile()))
+      await act(async () => {
+        await (result.current.handleImport as AsyncFn)()
+      })
+
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith('Plugin check unavailable')
+      expect(mockEmit).toHaveBeenCalledOnce()
+      expect(mockOnCancel).toHaveBeenCalledOnce()
     })
 
     // spec: credential-management/import-tools-into-a-knowledge-pipeline-or-snippet
