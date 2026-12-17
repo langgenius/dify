@@ -24,6 +24,7 @@ from controllers.console.datasets.error import (
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
+    check_cloud_edition_billing_knowledge_limit,
     cloud_edition_billing_knowledge_limit_check,
     cloud_edition_billing_rate_limit_check,
     cloud_edition_billing_resource_check,
@@ -550,6 +551,8 @@ class ChildChunkAddApi(Resource):
         document_id: UUID,
         segment_id: UUID,
     ):
+        if any(not chunk.id for chunk in req_data.chunks):
+            check_cloud_edition_billing_knowledge_limit("add_segment", request_context.active_workspace_id)
         try:
             child_chunks = application_services().knowledge.segments.update_child_chunks(
                 request_context,
