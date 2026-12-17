@@ -1,18 +1,19 @@
 import logging
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import ModuleType
 from typing import override
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, func, select, text
+from sqlalchemy.engine import Connection
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 import tasks.remove_app_and_related_data_task as remove_app_task_module
 from enums import DeploymentEdition
@@ -104,12 +105,36 @@ class _TransactionWatch:
     open_count: int = 0
     begun: int = 0
 
-    def begin(self, _session: Session, _transaction: object, _connection: object) -> None:
+    def begin(self, session: Session, transaction: SessionTransaction, connection: Connection) -> None:
+        del session, transaction, connection
         self.open_count += 1
         self.begun += 1
 
-    def end(self, _session: Session, _transaction: object) -> None:
+    def end(self, session: Session, transaction: SessionTransaction) -> None:
+        del session, transaction
         self.open_count -= 1
+
+
+def _ignore_tenant_app(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session] | None = None) -> None:
+    del tenant_id, app_id, session_maker
+
+
+def _ignore_draft(app_id: str, *, session_maker: sessionmaker[Session]) -> int:
+    del app_id, session_maker
+    return 0
+
+
+def _ignore_variables(*, app_id: str) -> None:
+    del app_id
+
+
+def _ignore_cleanup_step(name: str) -> Callable[..., None] | Callable[..., int]:
+    """A no-op whose parameters match the production step ``name``."""
+    if name == "_delete_draft_variables":
+        return _ignore_draft
+    if name == "_delete_conversation_variables":
+        return _ignore_variables
+    return _ignore_tenant_app
 
 
 @contextmanager
@@ -265,22 +290,29 @@ def test_app_cleanup_removes_agent_bindings_before_workflows(
         "_delete_workflow_trigger_logs",
     )
     for name in other_cleanup_names:
-        monkeypatch.setattr(remove_app_task_module, name, lambda *_args, **_kwargs: None)
+        monkeypatch.setattr(remove_app_task_module, name, _ignore_cleanup_step(name))
 
     def delete_bindings(tenant_id: str, app_id: str) -> None:
         assert (tenant_id, app_id) == ("tenant-1", "app-1")
         events.append("bindings")
 
-    def delete_workflows(tenant_id: str, app_id: str, **_kwargs: object) -> None:
+    def delete_workflows(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
+        del session_maker
         assert (tenant_id, app_id) == ("tenant-1", "app-1")
         events.append("workflows")
 
+    def record_executions(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
+        del tenant_id, app_id, session_maker
+        events.append("executions")
+
+    def record_runs(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
+        del tenant_id, app_id, session_maker
+        events.append("runs")
+
     monkeypatch.setattr(remove_app_task_module, "_delete_workflow_agent_node_bindings", delete_bindings)
     monkeypatch.setattr(remove_app_task_module, "_delete_app_workflows", delete_workflows)
-    monkeypatch.setattr(
-        remove_app_task_module, "_delete_app_workflow_node_executions", lambda *_args: events.append("executions")
-    )
-    monkeypatch.setattr(remove_app_task_module, "_delete_app_workflow_runs", lambda *_args: events.append("runs"))
+    monkeypatch.setattr(remove_app_task_module, "_delete_app_workflow_node_executions", record_executions)
+    monkeypatch.setattr(remove_app_task_module, "_delete_app_workflow_runs", record_runs)
 
     remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
 
@@ -308,18 +340,13 @@ def test_app_cleanup_removes_legacy_workflow_tool_execution_before_its_owner_run
             "repositories.sqlalchemy_api_workflow_run_repository.DifyAPISQLAlchemyWorkflowRunRepository"
         ),
     )
-    monkeypatch.setattr(
-        type(remove_app_task_module.db),
-        "engine",
-        property(lambda _self: sqlite_session_factory.kw["bind"]),
-    )
-    monkeypatch.setattr(remove_app_task_module, "cleanup_app_storage", lambda *_args: None)
+    monkeypatch.setattr(remove_app_task_module, "cleanup_app_storage", _ignore_tenant_app)
     for name in tuple(vars(remove_app_task_module)):
         if name.startswith("_delete_") and name not in {
             "_delete_app_workflow_node_executions",
             "_delete_app_workflow_runs",
         }:
-            monkeypatch.setattr(remove_app_task_module, name, lambda *_args, **_kwargs: None)
+            monkeypatch.setattr(remove_app_task_module, name, _ignore_cleanup_step(name))
 
     with sqlite_session_factory.begin() as session:
         session.add(
@@ -488,10 +515,10 @@ def test_app_cleanup_retries_remaining_model_configs_after_a_real_delete_failure
     )
     # Keep the production task, lease and model-config batch helper real while
     # isolating unrelated cleanup owners from this database-failure regression.
-    monkeypatch.setattr(remove_app_task_module, "cleanup_app_storage", lambda *_args: None)
+    monkeypatch.setattr(remove_app_task_module, "cleanup_app_storage", _ignore_tenant_app)
     for name in tuple(vars(remove_app_task_module)):
         if name.startswith("_delete_") and name not in {"_delete_records", "_delete_app_model_configs"}:
-            monkeypatch.setattr(remove_app_task_module, name, lambda *_args, **_kwargs: None)
+            monkeypatch.setattr(remove_app_task_module, name, _ignore_cleanup_step(name))
     with sqlite_session_factory() as session:
         session.add_all(
             [AppModelConfig(app_id="app-1"), AppModelConfig(app_id="app-1"), AppModelConfig(app_id="other-app")]
@@ -553,21 +580,45 @@ def _isolate_cleanup_steps(monkeypatch: pytest.MonkeyPatch, events: list[str]) -
             "cleanup_app_uploads",
         }:
 
-            def record(*_args: object, _name: str = name, **_kwargs: object) -> None:
+            def record_tenant(
+                tenant_id: str,
+                app_id: str,
+                *,
+                session_maker: sessionmaker[Session] | None = None,
+                _name: str = name,
+            ) -> None:
+                del tenant_id, app_id, session_maker
                 events.append(_name)
 
-            monkeypatch.setattr(remove_app_task_module, name, record)
+            def record_draft(app_id: str, *, session_maker: sessionmaker[Session], _name: str = name) -> int:
+                del app_id, session_maker
+                events.append(_name)
+                return 0
+
+            def record_variables(*, app_id: str, _name: str = name) -> None:
+                del app_id
+                events.append(_name)
+
+            if name == "_delete_draft_variables":
+                recorder = record_draft
+            elif name == "_delete_conversation_variables":
+                recorder = record_variables
+            else:
+                recorder = record_tenant
+            monkeypatch.setattr(remove_app_task_module, name, recorder)
 
 
 def test_app_cleanup_runs_every_later_step_after_one_step_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     events: list[str] = []
     _isolate_cleanup_steps(monkeypatch, events)
 
-    def fail_site(*_args: object, **_kwargs: object) -> None:
+    def fail_site(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
+        del tenant_id, app_id, session_maker
         events.append("_delete_app_site")
         raise RuntimeError("site row is locked")
 
-    def fail_triggers(*_args: object, **_kwargs: object) -> None:
+    def fail_triggers(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
+        del tenant_id, app_id, session_maker
         events.append("_delete_app_triggers")
         raise RuntimeError("trigger row is locked")
 
@@ -598,7 +649,8 @@ def test_app_cleanup_keeps_storage_evidence_rows_while_storage_cleanup_fails(
     events: list[str] = []
     _isolate_cleanup_steps(monkeypatch, events)
 
-    def fail_storage(*_args: object) -> None:
+    def fail_storage(tenant_id: str, app_id: str) -> None:
+        del tenant_id, app_id
         raise RuntimeError("object storage unavailable")
 
     monkeypatch.setattr(remove_app_task_module, "cleanup_app_storage", fail_storage)
@@ -623,10 +675,10 @@ def test_app_cleanup_retries_through_celery_with_the_failure_summary(monkeypatch
     events: list[str] = []
     _isolate_cleanup_steps(monkeypatch, events)
 
-    def fail_messages(*_args: object, **_kwargs: object) -> None:
+    def fail_messages(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]) -> None:
+        del tenant_id, app_id, session_maker
         raise RuntimeError("message row is locked")
 
-    monkeypatch.setattr(remove_app_task_module, "_delete_app_messages", fail_messages)
     retry_error = RuntimeError("retry scheduled")
     retry_calls: list[tuple[Exception, int]] = []
 
@@ -637,7 +689,9 @@ def test_app_cleanup_retries_through_celery_with_the_failure_summary(monkeypatch
     monkeypatch.setattr(remove_app_task_module.remove_app_and_related_data_task, "retry", retry)
 
     with pytest.raises(RuntimeError, match="retry scheduled"):
-        remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+        remove_app_task_module.remove_app_and_related_data_task.run(
+            tenant_id="tenant-1", app_id="app-1", delete_messages=fail_messages
+        )
 
     assert len(retry_calls) == 1
     error, countdown = retry_calls[0]
@@ -679,7 +733,8 @@ def test_parent_retries_without_cleanup_when_external_fence_fails(monkeypatch: p
         assert (tenant_id, kind, owner_id) == ("tenant-1", ExternalDeletionKind.APP, "app-1")
         raise fence_error
 
-    def schedule_binding_cleanup(*_args: str) -> None:
+    def schedule_binding_cleanup(tenant_id: str, app_id: str) -> None:
+        del tenant_id, app_id
         events.append("network access cleanup")
 
     def retry(*, exc: Exception, countdown: int) -> None:
@@ -747,19 +802,36 @@ class TestDeleteDraftVariablesBatch:
         with pytest.raises(ValueError, match="batch_size must be positive"):
             delete_draft_variables_batch(app_id, 0, session_maker=sqlite_session_factory)
 
-    @patch("tasks.remove_app_and_related_data_task.delete_draft_variables_batch")
-    def test_delete_draft_variables_calls_batch_function(
-        self, mock_batch_delete: MagicMock, sqlite_session_factory: sessionmaker[Session]
+    def test_delete_draft_variables_removes_only_that_apps_rows(
+        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
-        """Test that _delete_draft_variables calls the batch function correctly."""
-        app_id = "test-app-id"
-        expected_return = 42
-        mock_batch_delete.return_value = expected_return
+        """The wrapper deletes one app's draft variables and returns how many rows went away."""
+        target = WorkflowDraftVariable.new_node_variable(
+            app_id="app-1",
+            user_id="account-1",
+            node_id="node-1",
+            name="value",
+            value=StringSegment(value="target"),
+            node_execution_id="execution-1",
+        )
+        kept = WorkflowDraftVariable.new_node_variable(
+            app_id="app-2",
+            user_id="account-1",
+            node_id="node-1",
+            name="value",
+            value=StringSegment(value="kept"),
+            node_execution_id="execution-2",
+        )
+        sqlite_session.add_all([target, kept])
+        sqlite_session.commit()
+        target_id, kept_id = target.id, kept.id
 
-        result = _delete_draft_variables(app_id, session_maker=sqlite_session_factory)
+        deleted = _delete_draft_variables("app-1", session_maker=sqlite_session_factory)
 
-        assert result == expected_return
-        mock_batch_delete.assert_called_once_with(app_id, batch_size=1000, session_maker=sqlite_session_factory)
+        assert deleted == 1
+        sqlite_session.expire_all()
+        assert sqlite_session.get(WorkflowDraftVariable, target_id) is None
+        assert sqlite_session.get(WorkflowDraftVariable, kept_id) is not None
 
 
 def _seed_variable_file(
@@ -804,7 +876,6 @@ class TestDeleteDraftVariableOffloadData:
 
     def test_cleanup_uses_real_sqlite_and_keeps_storage_outside_sessions(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
@@ -824,11 +895,11 @@ class TestDeleteDraftVariableOffloadData:
                     super().delete(key)
 
             cleanup_storage = _SessionObservingStorage()
-            monkeypatch.setattr("extensions.ext_storage.storage", cleanup_storage)
 
             result = _delete_draft_variable_offload_data(
                 [variable_file_1.id, variable_file_1.id, "", variable_file_2.id],
                 session_maker=sqlite_session_factory,
+                object_storage=cleanup_storage,
             )
             assert watch.begun >= 2
 
@@ -845,7 +916,6 @@ class TestDeleteDraftVariableOffloadData:
 
     def test_missing_file_ids_are_idempotent_and_preserve_other_rows(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
@@ -853,11 +923,12 @@ class TestDeleteDraftVariableOffloadData:
         live_upload, live_variable_file = _seed_variable_file(sqlite_session, storage_key="key-live")
         sqlite_session.commit()
         cleanup_storage = _DeleteStorage()
-        monkeypatch.setattr("extensions.ext_storage.storage", cleanup_storage)
 
         assert (
             _delete_draft_variable_offload_data(
-                ["missing-file-id", "missing-file-id"], session_maker=sqlite_session_factory
+                ["missing-file-id", "missing-file-id"],
+                session_maker=sqlite_session_factory,
+                object_storage=cleanup_storage,
             )
             == 0
         )
@@ -879,7 +950,6 @@ class TestDeleteDraftVariableOffloadData:
 
     def test_storage_failure_preserves_owner_rows_and_missing_blob_retry_succeeds(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         app = make_app(app_id="app-1", tenant_id="tenant-1")
@@ -906,10 +976,16 @@ class TestDeleteDraftVariableOffloadData:
             session.add_all([app, upload, variable_file, variable])
 
         cleanup_storage = _DeleteStorage(failures=[RuntimeError("storage unavailable")])
-        monkeypatch.setattr("extensions.ext_storage.storage", cleanup_storage)
+
+        def delete_offload(file_ids: list[str], *, session_maker: sessionmaker[Session]) -> int:
+            return _delete_draft_variable_offload_data(
+                file_ids, session_maker=session_maker, object_storage=cleanup_storage
+            )
 
         with pytest.raises(RuntimeError, match="storage unavailable"):
-            delete_draft_variables_batch(app.id, batch_size=10, session_maker=sqlite_session_factory)
+            delete_draft_variables_batch(
+                app.id, batch_size=10, session_maker=sqlite_session_factory, delete_offload=delete_offload
+            )
 
         with sqlite_session_factory() as session:
             assert session.get(WorkflowDraftVariable, variable.id) is not None
@@ -920,7 +996,12 @@ class TestDeleteDraftVariableOffloadData:
 
         cleanup_storage.failures.append(FileNotFoundError(upload.key))
 
-        assert delete_draft_variables_batch(app.id, batch_size=10, session_maker=sqlite_session_factory) == 1
+        assert (
+            delete_draft_variables_batch(
+                app.id, batch_size=10, session_maker=sqlite_session_factory, delete_offload=delete_offload
+            )
+            == 1
+        )
 
         with sqlite_session_factory() as session:
             assert session.get(WorkflowDraftVariable, variable.id) is None
@@ -930,7 +1011,6 @@ class TestDeleteDraftVariableOffloadData:
 
     def test_one_failing_blob_does_not_block_other_draft_variables(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         app = make_app(app_id="app-1", tenant_id="tenant-1")
@@ -971,11 +1051,17 @@ class TestDeleteDraftVariableOffloadData:
                     raise RuntimeError("storage unavailable")
 
         cleanup_storage = _PoisonedStorage()
-        monkeypatch.setattr("extensions.ext_storage.storage", cleanup_storage)
+
+        def delete_offload(file_ids: list[str], *, session_maker: sessionmaker[Session]) -> int:
+            return _delete_draft_variable_offload_data(
+                file_ids, session_maker=session_maker, object_storage=cleanup_storage
+            )
 
         # batch_size=1 re-queries after every variable: a retained variable must not be selected forever.
         with pytest.raises(remove_app_task_module.AppCleanupIncompleteError, match="storage unavailable") as raised:
-            delete_draft_variables_batch(app.id, batch_size=1, session_maker=sqlite_session_factory)
+            delete_draft_variables_batch(
+                app.id, batch_size=1, session_maker=sqlite_session_factory, delete_offload=delete_offload
+            )
 
         poisoned_upload, poisoned_file, poisoned_variable = rows[1]
         assert raised.value.failures == (f"draft variable offload file {poisoned_file.id}: storage unavailable",)
@@ -996,7 +1082,6 @@ class TestDeleteDraftVariablesBatchTransactionScope:
 
     def test_offload_cleanup_is_called_with_no_session_open(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
@@ -1031,9 +1116,12 @@ class TestDeleteDraftVariablesBatchTransactionScope:
                 cleaned.append(file_ids)
                 return len(file_ids)
 
-            monkeypatch.setattr(remove_app_task_module, "_delete_draft_variable_offload_data", _record_cleanup)
-
-            total_deleted = delete_draft_variables_batch("app-1", batch_size=10, session_maker=sqlite_session_factory)
+            total_deleted = delete_draft_variables_batch(
+                "app-1",
+                batch_size=10,
+                session_maker=sqlite_session_factory,
+                delete_offload=_record_cleanup,
+            )
 
         assert total_deleted == 1
         assert cleaned == [["variable-file-1"]]
@@ -1044,7 +1132,6 @@ class TestDeleteDraftVariablesBatchTransactionScope:
 
     def test_rows_without_offloaded_files_skip_cleanup(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
@@ -1067,9 +1154,9 @@ class TestDeleteDraftVariablesBatchTransactionScope:
             cleaned.append(file_ids)
             return 0
 
-        monkeypatch.setattr(remove_app_task_module, "_delete_draft_variable_offload_data", _record_cleanup)
-
-        total_deleted = delete_draft_variables_batch("app-1", batch_size=10, session_maker=sqlite_session_factory)
+        total_deleted = delete_draft_variables_batch(
+            "app-1", batch_size=10, session_maker=sqlite_session_factory, delete_offload=_record_cleanup
+        )
 
         assert total_deleted == 1
         assert cleaned == []
@@ -1168,77 +1255,56 @@ def test_personal_webapp_cleanup_keeps_other_tenants_and_apps(
 
 
 class TestDeleteArchivedWorkflowRunFiles:
-    @patch("tasks.remove_app_and_related_data_task.get_archive_storage")
-    def test_delete_archived_workflow_run_files_not_configured(
-        self, mock_get_storage: MagicMock, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        mock_get_storage.side_effect = ArchiveStorageNotConfiguredError("missing config")
-
+    def test_delete_archived_workflow_run_files_not_configured(self, caplog: pytest.LogCaptureFixture) -> None:
         with (
             caplog.at_level(logging.ERROR, logger="tasks.remove_app_and_related_data_task"),
-            pytest.raises(ArchiveStorageNotConfiguredError, match="missing config"),
+            pytest.raises(ArchiveStorageNotConfiguredError, match="Archive storage bucket is not configured"),
         ):
             _delete_archived_workflow_run_files("tenant-1", "app-1")
 
         assert caplog.text.count("Archive storage not configured") == 1
 
-    @patch("tasks.remove_app_and_related_data_task.get_archive_storage")
-    def test_delete_archived_workflow_run_files_list_failure(
-        self, mock_get_storage: MagicMock, caplog: pytest.LogCaptureFixture
-    ) -> None:
+    def test_delete_archived_workflow_run_files_list_failure(self, caplog: pytest.LogCaptureFixture) -> None:
         storage = _ArchiveStorage(list_failure=Exception("list failed"))
-        mock_get_storage.return_value = storage
 
         with (
             caplog.at_level(logging.ERROR, logger="tasks.remove_app_and_related_data_task"),
             pytest.raises(Exception, match="list failed"),
         ):
-            _delete_archived_workflow_run_files("tenant-1", "app-1")
+            _delete_archived_workflow_run_files("tenant-1", "app-1", archive_storage=storage)
 
         assert storage.listed == ["tenant-1/app_id=app-1/"]
         assert storage.deleted == []
         assert "Failed to list archive files for app app-1" in caplog.text
 
-    @patch("tasks.remove_app_and_related_data_task.get_archive_storage")
-    def test_delete_archived_workflow_run_files_propagates_partial_delete_failure(
-        self, mock_get_storage: MagicMock
-    ) -> None:
+    def test_delete_archived_workflow_run_files_propagates_partial_delete_failure(self) -> None:
         storage = _ArchiveStorage(
             keys=["key-1", "key-2"],
             delete_failures=[None, RuntimeError("archive delete failed")],
         )
-        mock_get_storage.return_value = storage
 
         with pytest.raises(RuntimeError, match="archive delete failed"):
-            _delete_archived_workflow_run_files("tenant-1", "app-1")
+            _delete_archived_workflow_run_files("tenant-1", "app-1", archive_storage=storage)
 
         assert storage.deleted == ["key-1", "key-2"]
 
-    @patch("tasks.remove_app_and_related_data_task.get_archive_storage")
-    def test_delete_archived_workflow_run_files_continues_after_a_failed_object(
-        self, mock_get_storage: MagicMock
-    ) -> None:
+    def test_delete_archived_workflow_run_files_continues_after_a_failed_object(self) -> None:
         storage = _ArchiveStorage(
             keys=["key-1", "key-2", "key-3"],
             delete_failures=[RuntimeError("archive delete failed"), None, None],
         )
-        mock_get_storage.return_value = storage
 
         with pytest.raises(remove_app_task_module.AppCleanupIncompleteError) as raised:
-            _delete_archived_workflow_run_files("tenant-1", "app-1")
+            _delete_archived_workflow_run_files("tenant-1", "app-1", archive_storage=storage)
 
         assert storage.deleted == ["key-1", "key-2", "key-3"]
         assert raised.value.failures == ("archive object key-1: archive delete failed",)
 
-    @patch("tasks.remove_app_and_related_data_task.get_archive_storage")
-    def test_delete_archived_workflow_run_files_success(
-        self, mock_get_storage: MagicMock, caplog: pytest.LogCaptureFixture
-    ) -> None:
+    def test_delete_archived_workflow_run_files_success(self, caplog: pytest.LogCaptureFixture) -> None:
         storage = _ArchiveStorage(keys=["key-1", "key-2"])
-        mock_get_storage.return_value = storage
 
         with caplog.at_level(logging.INFO, logger="tasks.remove_app_and_related_data_task"):
-            _delete_archived_workflow_run_files("tenant-1", "app-1")
+            _delete_archived_workflow_run_files("tenant-1", "app-1", archive_storage=storage)
 
         assert storage.listed == ["tenant-1/app_id=app-1/"]
         assert storage.deleted == ["key-1", "key-2"]

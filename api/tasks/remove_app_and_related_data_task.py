@@ -17,7 +17,6 @@ from core.db.session_factory import session_factory
 from enums import DeploymentEdition
 from extensions.application_services.end_user_connections import build_end_user_connection_cleanup
 from extensions.application_services.resource_access_token import build_resource_access_token_cleanup_service
-from extensions.ext_database import db
 from libs.archive_storage import ArchiveStorageNotConfiguredError, get_archive_storage
 from models import (
     ApiToken,
@@ -206,7 +205,7 @@ class _AppCleanupRun:
 
 
 @shared_task(queue="app_deletion", bind=True, max_retries=3)
-def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
+def remove_app_and_related_data_task(self, tenant_id: str, app_id: str, *, delete_messages: Any | None = None) -> None:
     """Delete everything an already-deleted App owned.
 
     Precondition: the App row is committed deleted, so no later request can
@@ -232,6 +231,7 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
         raise self.retry(exc=error, countdown=60) from error
 
     session_maker = session_factory.get_session_maker()
+    messages = _delete_app_messages if delete_messages is None else delete_messages
     run = _AppCleanupRun(tenant_id=tenant_id, app_id=app_id)
     storage_evidence = ("app storage",)
     run.step(
@@ -268,10 +268,14 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
     )
     run.step(
         "workflow node executions",
-        lambda: _delete_app_workflow_node_executions(tenant_id, app_id),
+        lambda: _delete_app_workflow_node_executions(tenant_id, app_id, session_maker=session_maker),
         requires=storage_evidence,
     )
-    run.step("workflow runs", lambda: _delete_app_workflow_runs(tenant_id, app_id), requires=storage_evidence)
+    run.step(
+        "workflow runs",
+        lambda: _delete_app_workflow_runs(tenant_id, app_id, session_maker=session_maker),
+        requires=storage_evidence,
+    )
     run.step("workflow app logs", lambda: _delete_app_workflow_app_logs(tenant_id, app_id, session_maker=session_maker))
     if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and dify_config.ARCHIVE_STORAGE_ENABLED:
         run.step(
@@ -286,7 +290,7 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
     )
     run.step(
         "messages",
-        lambda: _delete_app_messages(tenant_id, app_id, session_maker=session_maker),
+        lambda: messages(tenant_id, app_id, session_maker=session_maker),
         requires=storage_evidence,
     )
     run.step(
@@ -582,9 +586,8 @@ def _delete_workflow_agent_node_bindings(tenant_id: str, app_id: str) -> None:
         session.commit()
 
 
-def _delete_app_workflow_runs(tenant_id: str, app_id: str):
+def _delete_app_workflow_runs(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     """Delete all workflow runs for an app using the service repository."""
-    session_maker = sessionmaker(bind=db.engine)
     workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
 
     deleted_count = workflow_run_repo.delete_runs_by_app(
@@ -596,9 +599,8 @@ def _delete_app_workflow_runs(tenant_id: str, app_id: str):
     logger.info("Deleted %s workflow runs for app %s", deleted_count, app_id)
 
 
-def _delete_app_workflow_node_executions(tenant_id: str, app_id: str):
+def _delete_app_workflow_node_executions(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     """Delete all workflow node executions for an app using the service repository."""
-    session_maker = sessionmaker(bind=db.engine)
     node_execution_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
 
     deleted_count = node_execution_repo.delete_executions_by_app(
@@ -644,13 +646,14 @@ def _delete_app_workflow_archive_logs(tenant_id: str, app_id: str, *, session_ma
     )
 
 
-def _delete_archived_workflow_run_files(tenant_id: str, app_id: str):
+def _delete_archived_workflow_run_files(tenant_id: str, app_id: str, *, archive_storage: Any | None = None) -> None:
     prefix = f"{tenant_id}/app_id={app_id}/"
-    try:
-        archive_storage = get_archive_storage()
-    except ArchiveStorageNotConfiguredError:
-        logger.exception("Archive storage not configured for archive file cleanup")
-        raise
+    if archive_storage is None:
+        try:
+            archive_storage = get_archive_storage()
+        except ArchiveStorageNotConfiguredError:
+            logger.exception("Archive storage not configured for archive file cleanup")
+            raise
 
     try:
         keys = archive_storage.list_objects(prefix)
@@ -807,13 +810,7 @@ def _delete_trace_app_configs(tenant_id: str, app_id: str, *, session_maker: ses
 
 
 def _open_session(session_maker: sessionmaker[Session]) -> Session:
-    """Open one short-lived session from the required maker.
-
-    Preconditions: ``session_maker`` is bound. Postcondition: the returned session
-    is open and has not begun a transaction; the caller closes it with the session
-    context manager. The Celery task and the retention command choose the
-    process-wide factory and pass it in. This helper does not read that global.
-    """
+    """Open one session. Preconditions: ``session_maker`` is bound. Postcondition: the session is open."""
     return session_maker()
 
 
@@ -827,6 +824,7 @@ def delete_draft_variables_batch(
     batch_size: int = 1000,
     *,
     session_maker: sessionmaker[Session],
+    delete_offload: Any | None = None,
 ) -> int:
     """
     Delete draft variables for an app in batches.
@@ -835,16 +833,6 @@ def delete_draft_variables_batch(
     - WorkflowDraftVariableFile records
     - UploadFile records
     - Object storage files
-
-    Each database unit opens its own session and closes it before object storage
-    is touched. ``session_maker`` supplies those sessions and the offload cleanup
-    that runs between them. The Celery task and the retention command pass the
-    process-wide factory.
-
-    Preconditions: ``batch_size`` is positive and ``session_maker`` is bound.
-    Postconditions: every draft variable whose offload blob was deleted, or that
-    had no offload file, is deleted. A blob that cannot be deleted keeps its rows,
-    and ``AppCleanupIncompleteError`` lists those failures.
 
     Args:
         app_id: The ID of the app whose draft variables should be deleted
@@ -856,6 +844,7 @@ def delete_draft_variables_batch(
     """
     if batch_size <= 0:
         raise ValueError("batch_size must be positive")
+    offload = _delete_draft_variable_offload_data if delete_offload is None else delete_offload
 
     total_deleted = 0
     total_files_deleted = 0
@@ -886,7 +875,7 @@ def delete_draft_variables_batch(
             # remain visible if the storage cleanup has to be retried.
             if file_ids:
                 try:
-                    total_files_deleted += _delete_draft_variable_offload_data(file_ids, session_maker=session_maker)
+                    total_files_deleted += offload(file_ids, session_maker=session_maker)
                 except _DraftVariableOffloadCleanupError as error:
                     total_files_deleted += error.files_deleted
                     failed_file_ids = frozenset(error.failed_file_ids)
@@ -927,6 +916,7 @@ def _delete_draft_variable_offload_data(
     file_ids: list[str],
     *,
     session_maker: sessionmaker[Session],
+    object_storage: Any | None = None,
 ) -> int:
     """Delete exclusively owned draft-variable offload files and their metadata.
 
@@ -940,17 +930,13 @@ def _delete_draft_variable_offload_data(
     still deleted together with its metadata, the failing record keeps both of
     its rows as evidence, and ``_DraftVariableOffloadCleanupError`` reports the
     failed variable-file ids once the rest is committed.
-
-    Preconditions: ``session_maker`` is bound. An empty or all-blank ``file_ids``
-    list opens no session. Postconditions: metadata for blobs that were deleted,
-    or were already missing, is removed in one transaction after storage returns.
-    A storage failure leaves that record's rows in place.
     """
 
     unique_file_ids = tuple(dict.fromkeys(file_id for file_id in file_ids if file_id))
     if not unique_file_ids:
         return 0
-    from extensions.ext_storage import storage
+    if object_storage is None:
+        from extensions.ext_storage import storage as object_storage
 
     with _open_session(session_maker) as session:
         records = session.execute(
@@ -973,7 +959,7 @@ def _delete_draft_variable_offload_data(
     for record in records:
         try:
             with suppress(FileNotFoundError):
-                storage.delete(record.key)
+                object_storage.delete(record.key)
         except Exception as error:
             logger.exception(
                 "Failed to delete draft variable offload blob: variable_file_id=%s upload_file_id=%s",
@@ -1091,14 +1077,13 @@ def _delete_records(
 ) -> None:
     """Commit each deletion, skip failing records, and report them once at the end.
 
-    Preconditions: ``session_maker`` is bound. Postconditions: every selected
-    record that can be deleted is committed deleted. A record whose deletion
-    fails is rolled back, remembered, and not attempted again in this call, so
-    re-selecting it cannot loop forever; the loop stops as soon as a pass
-    deletes nothing. If any record failed, ``AppCleanupIncompleteError`` lists
-    them so the retrying task never marks an incomplete App cleanup completed.
-    A later attempt reads only the remaining records. Callers pass the maker
-    they received; the Celery task is what selects the process-wide factory.
+    Postconditions: every selected record that can be deleted is committed
+    deleted. A record whose deletion fails is rolled back, remembered, and not
+    attempted again in this call, so re-selecting it cannot loop forever; the
+    loop stops as soon as a pass deletes nothing. If any record failed,
+    ``AppCleanupIncompleteError`` lists them so the retrying task never marks
+    an incomplete App cleanup completed. A later attempt reads only the
+    remaining records.
     """
     failed: dict[str, str] = {}
     progressed = True
