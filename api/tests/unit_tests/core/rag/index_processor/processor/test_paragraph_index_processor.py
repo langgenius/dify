@@ -4,7 +4,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from threading import BoundedSemaphore, Event
+from threading import BoundedSemaphore, Event, current_thread
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, patch
@@ -610,6 +610,49 @@ class TestParagraphIndexProcessor:
         assert slots.acquire(timeout=5)
         slots.release()
         assert preview_items[0].summary is None
+
+    def test_generate_summary_preview_returns_empty_list(self, processor: ParagraphIndexProcessor) -> None:
+        with patch("concurrent.futures.ThreadPoolExecutor") as executor_cls:
+            result = processor.generate_summary_preview("tenant-1", [], {"enable": True}, session=self.session)
+
+        assert result == []
+        executor_cls.assert_not_called()
+
+    def test_generate_summary_preview_skips_worker_when_budget_expired(
+        self, processor: ParagraphIndexProcessor
+    ) -> None:
+        preview_items = [PreviewDetail(content="chunk-1")]
+        main_thread = current_thread()
+
+        def fake_monotonic() -> float:
+            return 0.0 if current_thread() is main_thread else 100.0
+
+        with (
+            patch(
+                "core.rag.index_processor.processor.paragraph_index_processor.monotonic",
+                new=fake_monotonic,
+            ),
+            patch.object(processor, "generate_summary") as mock_generate_summary,
+        ):
+            with pytest.raises(ValueError, match="Summary generation budget expired before the model call started"):
+                processor.generate_summary_preview("tenant-1", preview_items, {"enable": True}, session=self.session)
+
+        mock_generate_summary.assert_not_called()
+        assert preview_items[0].summary is None
+
+    def test_generate_summary_preview_releases_slot_when_submit_fails(self, processor: ParagraphIndexProcessor) -> None:
+        slots = BoundedSemaphore(1)
+        preview_items = [PreviewDetail(content="chunk-1")]
+
+        with (
+            patch("core.rag.index_processor.processor.paragraph_index_processor._summary_preview_slots", new=slots),
+            patch.object(ThreadPoolExecutor, "submit", side_effect=RuntimeError("submit failed")),
+        ):
+            with pytest.raises(RuntimeError, match="submit failed"):
+                processor.generate_summary_preview("tenant-1", preview_items, {"enable": True}, session=self.session)
+
+        assert slots.acquire(blocking=False)
+        slots.release()
 
     def test_generate_summary_validates_input(self) -> None:
         with pytest.raises(ValueError, match="must be enabled"):
