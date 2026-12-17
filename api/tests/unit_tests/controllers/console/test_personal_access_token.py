@@ -12,6 +12,7 @@ from pydantic import JsonValue
 from sqlalchemy import delete
 from sqlalchemy.orm import Session, sessionmaker
 
+from controllers.common import bearer_rate_limit
 from controllers.console import bp
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER
@@ -20,7 +21,6 @@ from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import bind_account_loader, bind_account_only_loader, login_manager
 from extensions.ext_redis import RedisClientWrapper
-from libs import rate_limit
 from libs.passport import PassportService
 from libs.token import generate_csrf_token
 from models import App, AppMode
@@ -66,7 +66,9 @@ def client(
         ENABLE_OAUTH_BEARER=True,
         RBAC_ENABLED=rbac_enabled,
     )
-    monkeypatch.setattr(rate_limit, "LIMIT_BEARER_PER_TOKEN", replace(rate_limit.LIMIT_BEARER_PER_TOKEN, limit=0))
+    monkeypatch.setattr(
+        bearer_rate_limit, "LIMIT_BEARER_PER_TOKEN", replace(bearer_rate_limit.LIMIT_BEARER_PER_TOKEN, limit=0)
+    )
     account = make_account(account_id=str(uuid4()), tenant=None)
     with sqlite_session_factory.begin() as session:
         session.add(account)

@@ -153,12 +153,12 @@ repeats a run when clocks change.
 policy modules (`api/services/feature_service.py`, `api/services/system_feature_service.py`) as a
 named capability; other code asks for that capability and MUST NOT import `DeploymentEdition` or
 compare editions. Every route of a switched-off capability — discovery and registration endpoints
-included — answers 404. The web learns availability from the features payload it already loads; a
-component MUST NOT probe an endpoint, or keep its own lookup, to find out.
+included — answers 404. Clients learn availability from the features payload rather than probing
+feature endpoints.
 
 **Why.** Edition checks scattered through the code disagree with each other when a plan changes;
-a route that still answers while its feature is off exposes an unsupported surface; a UI that
-probes shows entry points that lead to errors.
+a route that still answers while its feature is off exposes an unsupported surface; probing
+disabled endpoints causes avoidable errors.
 
 **Test case.** CI "Run No New Deployment Edition Guard";
 `api/tests/unit_tests/controllers/console/knowledge_fs/test_tidy.py` ›

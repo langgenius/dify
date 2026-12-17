@@ -244,14 +244,6 @@
       "count": 2
     }
   },
-  "web/app/account/account-page/personal-access-tokens/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/account/account-page/personal-access-tokens/resource-picker.tsx": {
     "dify/prefer-react-component": {
       "count": 1
@@ -1039,7 +1031,7 @@
       "count": 3
     },
     "typescript/no-explicit-any": {
-      "count": 9
+      "count": 8
     },
     "typescript/no-floating-promises": {
       "count": 5
@@ -1790,7 +1782,7 @@
   },
   "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/hooks/__tests__/use-dsl-import.spec.tsx": {
     "typescript/no-floating-promises": {
-      "count": 5
+      "count": 4
     }
   },
   "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/index.tsx": {
@@ -4388,9 +4380,6 @@
   "web/app/components/workflow/nodes/agent-v2/components/save-inline-agent-to-roster-dialog.tsx": {
     "dify/feature-boundary": {
       "count": 3
-    },
-    "react/jsx-no-useless-fragment": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/agent-v2/hooks.ts": {

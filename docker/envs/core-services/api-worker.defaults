@@ -405,6 +405,9 @@ ENABLE_DIFY_BUILDER_RECONCILER=${ENABLE_DIFY_BUILDER_RECONCILER-false}
 # ENABLE_UPDATE_TIDB_SERVERLESS_STATUS_TASK=false
 # ENABLE_CLEAN_MESSAGES=false
 # ENABLE_WORKFLOW_RUN_CLEANUP_TASK=false
+# Delete OAuth access tokens this many days after they expired or were revoked.
+# ENABLE_CLEAN_OAUTH_ACCESS_TOKENS_TASK=true
+# OAUTH_ACCESS_TOKEN_RETENTION_DAYS=30
 # ENABLE_MAIL_CLEAN_DOCUMENT_NOTIFY_TASK=false
 # ENABLE_DATASETS_QUEUE_MONITOR=false
 # ENABLE_CHECK_UPGRADABLE_PLUGIN_TASK=true
@@ -575,7 +578,7 @@ OPENDAL_FS_ROOT=${OPENDAL_FS_ROOT-storage}
 # Set VECTOR_STORE and COMPOSE_PROFILES in docker/.env to select a bundled provider.
 # Compose loads that provider's ../vectorstores/<VECTOR_STORE>.defaults automatically.
 # Provider .env overrides reach API, workers and Beat; api-worker.env overrides remain supported.
-# KnowledgeFS uses the API vector bridge, not its own vector provider connection.
+# For KnowledgeFS direct clients, put endpoint and credentials in the provider .env or docker/.env.
 VECTOR_STORE=${VECTOR_STORE-weaviate}
 # Prefix used to create collection names in the vector database.
 # VECTOR_INDEX_NAME_PREFIX=Vector_index

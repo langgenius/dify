@@ -1,11 +1,13 @@
 from collections.abc import Callable
 from functools import WRAPPER_ASSIGNMENTS, wraps
 
+from werkzeug.exceptions import ServiceUnavailable
+
 from configs import dify_config
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, enforce_rbac_checks
 from libs.login import current_account_with_tenant
 
-__all__ = ["rbac_permission_required"]
+__all__ = ["assert_bearer_feature_enabled", "bearer_feature_required", "rbac_permission_required"]
 
 
 def rbac_permission_required[**P, R](*checks: RBACCheck) -> Callable[[Callable[P, R]], Callable[P, R]]:
@@ -31,3 +33,18 @@ def rbac_permission_required[**P, R](*checks: RBACCheck) -> Callable[[Callable[P
         return decorated
 
     return decorator
+
+
+def assert_bearer_feature_enabled() -> None:
+    """503 if ENABLE_OAUTH_BEARER is off, so minted tokens are refused as a disabled feature, not a bad bearer."""
+    if not dify_config.ENABLE_OAUTH_BEARER:
+        raise ServiceUnavailable("bearer_auth_disabled: set ENABLE_OAUTH_BEARER=true to enable")
+
+
+def bearer_feature_required[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    @wraps(fn)
+    def inner(*args: P.args, **kwargs: P.kwargs) -> R:
+        assert_bearer_feature_enabled()
+        return fn(*args, **kwargs)
+
+    return inner

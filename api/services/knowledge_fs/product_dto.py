@@ -2027,6 +2027,9 @@ class _KnowledgeFSQueryModalities(BaseModel):
 
 
 class KnowledgeFSQueryCreatePayload(_KnowledgeFSQueryModalities):
+    """Public interactive query. Filters narrow one request and confer no permission."""
+
+    filters: KnowledgeFSRetrievalMetadataFilters | None = Field(default=None, exclude_if=lambda value: value is None)
     mode: Literal["auto", "deep", "fast", "research"] | None = None
     active_document_ids: list[str] = Field(
         default_factory=list,

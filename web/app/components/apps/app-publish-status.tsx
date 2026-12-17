@@ -1,16 +1,13 @@
 'use client'
 
 import { useTranslation } from 'react-i18next'
+import { CardStatus } from '@/app/components/base/card-status'
 
 export function AppPublishStatus({ id }: { id: string }) {
   const { t } = useTranslation(['workflow'])
   return (
-    <span
-      id={id}
-      data-testid="app-publish-status"
-      className="shrink-0 system-xs-regular text-util-colors-warning-warning-700"
-    >
+    <CardStatus id={id} data-testid="app-publish-status">
       {t(($) => $['common.unpublished'], { ns: 'workflow' })}
-    </span>
+    </CardStatus>
   )
 }

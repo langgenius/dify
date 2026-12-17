@@ -13,6 +13,7 @@ import difyBuilder from '@/i18n/locales/en-US/dify-builder.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
 import { consoleQuery } from '@/service/console'
+import { autoAvatarLibraryRoutes } from '@/test/auto-avatar'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -56,6 +57,7 @@ async function setup(
   api.features.mockReset().mockResolvedValue(createFeaturesFixture(features ?? undefined))
   onTestFinished(
     installFakeApi({
+      routes: autoAvatarLibraryRoutes(),
       console: {
         apps: {
           get: () => noApps,
@@ -65,6 +67,15 @@ async function setup(
         },
         explore: { apps: { get: () => ({ recommended_apps: [], categories: [] }) } },
         features: { get: () => api.features() },
+        files: {
+          upload: {
+            post: ({ body }) => ({
+              id: '00000000-0000-4000-8000-00000000c1c2',
+              name: body.file instanceof File ? body.file.name : 'app-icon.png',
+              size: body.file.size,
+            }),
+          },
+        },
         tags: { get: () => [] },
         workspaces: {
           current: {
@@ -267,7 +278,12 @@ it('uses the Builder blank form on a direct link when Builder is enabled', async
 
   await expect.poll(() => router.push.mock.lastCall).toEqual(['/app/created-app/configuration'])
   expect(api.create).toHaveBeenCalledExactlyOnceWith({
-    body: expect.objectContaining({ mode: 'chat', name: 'Linked workflow' }),
+    body: expect.objectContaining({
+      mode: 'chat',
+      name: 'Linked workflow',
+      icon_type: 'image',
+      icon: '00000000-0000-4000-8000-00000000c1c2',
+    }),
   })
   await expect.element(blank).toBeVisible()
 })

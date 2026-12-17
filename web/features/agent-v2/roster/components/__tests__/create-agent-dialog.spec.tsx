@@ -62,10 +62,25 @@ function Owner({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
 describe('CreateAgentDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    const unexpectedFetch = globalThis.fetch
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((input, init) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        if (url.includes('/agent-faces/model5/'))
+          return Promise.resolve(new Response(null, { status: 404 }))
+        return unexpectedFetch(input, init)
+      }),
+    )
     mutateRequest.mockReset().mockResolvedValue({
       id: 'agent-1',
       binding: { agent_id: 'roster-agent-1', binding_type: 'roster_agent' },
     })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   it('creates an agent with trimmed fields and default icon, then opens its configure page', async () => {
@@ -91,16 +106,18 @@ describe('CreateAgentDialog', () => {
     )
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.create' }))
 
-    expect(mutateRequest).toHaveBeenCalledWith({
-      body: {
-        name: 'Research Agent',
-        description: 'Find and summarize market materials.',
-        role: 'Research Assistant',
-        icon_type: 'emoji',
-        icon: '🧸',
-        icon_background: '#F5F3FF',
-      },
-    })
+    await waitFor(() =>
+      expect(mutateRequest).toHaveBeenCalledWith({
+        body: {
+          name: 'Research Agent',
+          description: 'Find and summarize market materials.',
+          role: 'Research Assistant',
+          icon_type: 'emoji',
+          icon: '🧸',
+          icon_background: '#F5F3FF',
+        },
+      }),
+    )
 
     await waitFor(() => expect(routerPushMock).toHaveBeenCalledWith('/agents/agent-1/configure'))
     expect(trackCreateAppMock).toHaveBeenCalledWith({
@@ -188,16 +205,18 @@ describe('CreateAgentDialog', () => {
     )
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.create' }))
 
-    expect(mutateRequest).toHaveBeenCalledWith({
-      body: {
-        name: 'Research Agent',
-        description: '',
-        role: '',
-        icon_type: 'emoji',
-        icon: '🧸',
-        icon_background: '#F5F3FF',
-      },
-    })
+    await waitFor(() =>
+      expect(mutateRequest).toHaveBeenCalledWith({
+        body: {
+          name: 'Research Agent',
+          description: '',
+          role: '',
+          icon_type: 'emoji',
+          icon: '🧸',
+          icon_background: '#F5F3FF',
+        },
+      }),
+    )
   })
 
   it('stays open while the agent is being created', async () => {

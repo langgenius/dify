@@ -446,10 +446,7 @@ export function AgentSkillDetailDialog({
   detail: AgentSkillDetail
 }) {
   return (
-    <DialogContent
-      backdropProps={{ forceRender: true, className: 'fixed' }}
-      className="h-180 w-240 overflow-hidden"
-    >
+    <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
       <AgentSkillDetailBody skillName={skillName} detail={detail} />
     </DialogContent>
   )

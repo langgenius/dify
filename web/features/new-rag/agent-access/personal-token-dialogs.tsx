@@ -50,16 +50,16 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import { useClipboard } from 'foxact/use-clipboard'
 import { useId, useState } from 'react'
-import { Trans, useTranslation } from 'react-i18next'
-import { CopyFeedback } from '@/app/components/base/copy-feedback'
+import { useTranslation } from 'react-i18next'
+import { AgentIcon } from '@/features/mcp-connect/agent-icon'
+import { KNOWLEDGE_MCP_SERVER } from '@/features/mcp-connect/agents'
+import { TokenSnippets } from '@/features/mcp-connect/connect-agent'
 import { consoleQuery } from '@/service/console'
 import {
   DEFAULT_PERSONAL_TOKEN_EXPIRY_DAYS,
   MAX_PERSONAL_TOKEN_EXPIRY_DAYS,
   PERSONAL_TOKEN_EXPIRY_OPTIONS,
 } from './agent-access'
-import { AgentIcon } from './agent-icon'
-import { AGENT_TOKEN_ENV, AGENTS } from './agents'
 import { grantName, useGrantError } from './grants'
 import { KnowledgeBasePicker } from './knowledge-base-picker'
 
@@ -324,39 +324,6 @@ function CreateTokenForm({
   )
 }
 
-function CodeBlock({ code, file, title }: { code: string; file: string; title: string }) {
-  const lineNumbers = code
-    .split('\n')
-    .map((_, index) => String(index + 1).padStart(2, '0'))
-    .join('\n')
-  return (
-    <div className="flex w-full min-w-0 flex-col overflow-hidden rounded-[10px] bg-components-input-bg-normal">
-      <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-divider-subtle ps-2 pe-1">
-        <span className="flex min-w-0 items-center gap-2">
-          <AgentIcon name={title} />
-          <span className="shrink-0 system-sm-medium text-text-primary">{title}</span>
-          <code
-            className="truncate font-mono text-xs text-text-tertiary"
-            title={file}
-            translate="no"
-          >
-            {file}
-          </code>
-        </span>
-        <CopyFeedback content={code} />
-      </div>
-      <div className="flex max-h-40 gap-3 overflow-auto py-2 ps-4 pe-3 font-mono text-xs/[19.5px]">
-        <span aria-hidden className="shrink-0 whitespace-pre text-text-tertiary select-none">
-          {lineNumbers}
-        </span>
-        <pre className="text-text-primary" translate="no">
-          {code}
-        </pre>
-      </div>
-    </div>
-  )
-}
-
 /** The only time the token is shown. It cannot be dismissed by clicking away. */
 export function TokenCreatedDialog({
   mcpUrl,
@@ -411,26 +378,7 @@ export function TokenCreatedDialog({
               </IconButton>
             )}
           </div>
-          <div className="flex flex-col gap-2.5">
-            <p className="system-xs-regular text-text-tertiary">
-              <Trans
-                i18nKey={($) => $['agents.tokenUsage']}
-                ns="knowledgeSpace"
-                values={{ name: AGENT_TOKEN_ENV }}
-                components={{
-                  name: <code className="font-mono text-text-primary" translate="no" />,
-                }}
-              />
-            </p>
-            {AGENTS.map(({ id, name, tokenConfig }) => (
-              <CodeBlock
-                key={id}
-                title={name}
-                file={tokenConfig.file}
-                code={tokenConfig.build(mcpUrl)}
-              />
-            ))}
-          </div>
+          <TokenSnippets mcpUrl={mcpUrl} server={KNOWLEDGE_MCP_SERVER} />
         </DialogBody>
         <DialogFooter>
           <Button variant="primary" onClick={onDone}>

@@ -36,6 +36,15 @@ Execution SHALL enforce app mode compatibility (`workflow`, `completion`, and `c
 - **WHEN** a visitor sends a chat request to the `workflow` app or a `blocking` chat request to the `agent` app
 - **THEN** the `workflow` app rejects the chat request as not a chat app and the `agent` app rejects blocking mode
 
+In legacy Agent (`agent-chat`) conversations, completing a tool step SHALL preserve rendered attachments, including their download destinations, and keep the answer readable.
+
+#### Scenario: Legacy Agent tool attachments remain available when the tool step completes
+
+- **GIVEN** a legacy Agent tool returns a file during a streamed answer
+- **WHEN** the tool step completes
+- **THEN** the file remains available for download from that step
+- **AND** the answer continues to display
+
 ### Requirement: Stream workflow execution events for end-user runs
 
 Workflow event streaming (`workflow` and `advanced-chat`) SHALL admit only end-user-created runs owned by the caller in that app (reporting unowned or missing runs as not found), returning a single terminal finish event for completed runs or live/snapshot-prefixed SSE events for active runs (remaining open across pauses when `continue_on_pause` is true).
