@@ -95,7 +95,9 @@ class Capability(AbstractCapability[Deps]):
             prompts = _KnowledgeOperations(self.name, ctx.deps).user_prompts
             if prompts:
                 content = "\n\n".join(prompts)
-                # Eager results are cached across runs; the conversation already holds them.
+                # `_injected` guards a single run; checking `request_context.messages` deduplicates
+                # cached `UserPromptPart` blocks across runs without extending `DifyKnowledgeRuntimeState`,
+                # while still injecting on first, stateless, compacted, or config-changed turns.
                 if not any(
                     isinstance(message, ModelRequest)
                     and any(isinstance(part, UserPromptPart) and part.content == content for part in message.parts)
