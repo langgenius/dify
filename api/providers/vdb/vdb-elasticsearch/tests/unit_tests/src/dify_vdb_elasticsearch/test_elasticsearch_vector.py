@@ -93,6 +93,7 @@ def _build_vector(module, **config_overrides):
         "collection_1", _regular_config(module, **config_overrides), attributes=["doc_id"]
     )
 
+
 @pytest.mark.parametrize(
     ("values", "message"),
     [
