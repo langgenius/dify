@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from contextlib import AbstractContextManager, closing
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import BinaryIO, Literal, Protocol
 from uuid import uuid4
 
@@ -58,11 +58,34 @@ class ConsoleAppNotFoundError(ConsoleResourceLookupError):
     """The App is absent or not visible to the caller."""
 
 
+@dataclass(frozen=True, slots=True)
+class ConsoleDisabledResourceIdentity:
+    """Minimal display identity attached to a Console quota-disabled lookup error."""
+
+    id: str
+    name: str
+    icon_type: str | None = None
+    icon: str | None = None
+    icon_background: str | None = None
+
+
 class ConsoleResourceQuotaDisabledError(ConsoleResourceLookupError):
     """A visible resource is locked by quota rather than missing."""
 
-    def __init__(self, resource_type: ResourceKind = ResourceKind.APP) -> None:
+    def __init__(
+        self,
+        resource_type: ResourceKind = ResourceKind.APP,
+        *,
+        resource: ConsoleDisabledResourceIdentity | None = None,
+        maintainer: str | None = None,
+        bound_agent_id: str | None = None,
+        bound_agent_creator: str | None = None,
+    ) -> None:
         self.resource_type = resource_type
+        self.resource = resource
+        self.maintainer = maintainer
+        self.bound_agent_id = bound_agent_id
+        self.bound_agent_creator = bound_agent_creator
         super().__init__(f"{resource_type.capitalize()} disabled by quota")
 
 
@@ -112,6 +135,16 @@ class ConsoleAppAccess(Protocol):
     def access_mode(self, app_id: str) -> str | None: ...
 
     def can_export_version(self, workspace_id: str) -> bool: ...
+
+    def require_disabled_app_identity_access(
+        self,
+        context: RequestContext,
+        app_id: str,
+        *,
+        maintainer: str | None = None,
+        bound_agent_id: str | None = None,
+        bound_agent_creator: str | None = None,
+    ) -> None: ...
 
 
 class ConsoleApps(Protocol):
@@ -466,7 +499,18 @@ class ConsoleAppService:
         return [replace(app, permission_keys=keys.get(app.id, [])) for app in apps]
 
     def get(self, context: RequestContext, app_id: str) -> AppRecord:
-        app = self._lifecycle.present(context, self._apps.get(context, app_id), mask_credentials=True)
+        try:
+            loaded = self._apps.get(context, app_id)
+        except ConsoleResourceQuotaDisabledError as error:
+            self._access.require_disabled_app_identity_access(
+                context,
+                app_id,
+                maintainer=error.maintainer,
+                bound_agent_id=error.bound_agent_id,
+                bound_agent_creator=error.bound_agent_creator,
+            )
+            raise
+        app = self._lifecycle.present(context, loaded, mask_credentials=True)
         access_mode = self._access.access_mode(app.id)
         keys = self._access.permissions(context, app_id=app.id).keys_for([app.id])
         return replace(app, access_mode=access_mode, permission_keys=keys.get(app.id, []))

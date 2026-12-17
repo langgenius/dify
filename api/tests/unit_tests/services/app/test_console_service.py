@@ -199,6 +199,19 @@ class Access:
         self.calls.append(("paid", workspace_id))
         return self.paid
 
+    def require_disabled_app_identity_access(
+        self,
+        context: RequestContext,
+        app_id: str,
+        *,
+        maintainer: str | None = None,
+        bound_agent_id: str | None = None,
+        bound_agent_creator: str | None = None,
+    ) -> None:
+        self.calls.append(
+            ("disabled_identity_access", context, app_id, maintainer, bound_agent_id, bound_agent_creator)
+        )
+
 
 @dataclass
 class Transfers:
