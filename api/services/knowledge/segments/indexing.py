@@ -172,35 +172,39 @@ class SegmentIndexingGateway:
     def _regenerate_children(
         self, segment_ref: SegmentRef, snapshot: SegmentIndexingSnapshot, *, replace_existing: bool
     ) -> None:
-        if snapshot.dataset.indexing_technique != "high_quality":
-            raise ValueError("The knowledge base index technique is not high quality!")
+        high_quality = snapshot.dataset.indexing_technique == "high_quality"
         rule = snapshot.process_rule
         if rule is None:
             if replace_existing:
                 return
             raise ValueError("No processing rule found.")
-        manager = ModelManager.for_tenant(tenant_id=snapshot.dataset.tenant_id)
-        model = (
-            manager.get_model_instance(
-                tenant_id=snapshot.dataset.tenant_id,
-                provider=snapshot.dataset.embedding_model_provider,
-                model_type=ModelType.TEXT_EMBEDDING,
-                model=snapshot.dataset.embedding_model,
+        model = None
+        if high_quality:
+            manager = ModelManager.for_tenant(tenant_id=snapshot.dataset.tenant_id)
+            model = (
+                manager.get_model_instance(
+                    tenant_id=snapshot.dataset.tenant_id,
+                    provider=snapshot.dataset.embedding_model_provider,
+                    model_type=ModelType.TEXT_EMBEDDING,
+                    model=snapshot.dataset.embedding_model,
+                )
+                if snapshot.dataset.embedding_model_provider
+                else manager.get_default_model_instance(
+                    tenant_id=snapshot.dataset.tenant_id, model_type=ModelType.TEXT_EMBEDDING
+                )
             )
-            if snapshot.dataset.embedding_model_provider
-            else manager.get_default_model_instance(
-                tenant_id=snapshot.dataset.tenant_id, model_type=ModelType.TEXT_EMBEDDING
-            )
-        )
         children = ParentChildIndexProcessor().split_child_nodes(
             self._document(snapshot), Rule.model_validate(rule.to_dict()["rules"]), rule.mode, model
         )
         previous = self._segments.get_children(segment_ref) or ()
-        vector = self._vector(snapshot)
-        if replace_existing and previous:
-            vector.delete_by_ids([child.index_node_id for child in previous if child.index_node_id])
-        if children:
-            vector.create([Document.model_validate(child.model_dump()) for child in children])
+        documents = [Document.model_validate(child.model_dump()) for child in children]
+        if high_quality:
+            vector = self._vector(snapshot)
+            if replace_existing and previous:
+                vector.delete_by_ids([child.index_node_id for child in previous if child.index_node_id])
+            if documents:
+                vector.create(documents)
+        deleted_ids = [child.index_node_id for child in previous if child.index_node_id] if replace_existing else []
         now = naive_utc_now()
         added = tuple(
             ChildChunkState(
@@ -221,6 +225,10 @@ class SegmentIndexingGateway:
             for position, child in enumerate(children, start=1)
         )
         self._segments.save_children(segment_ref, added=added, deleted=previous if replace_existing else ())
+        if documents or deleted_ids:
+            self._write_keywords(
+                segment_ref.document, snapshot, documents, None, replace_existing=False, deleted_ids=deleted_ids
+            )
 
     @with_credit_usage_created_by(CreditUsageCreatedBy.KNOWLEDGE_INDEXING)
     def update_children(
@@ -231,9 +239,15 @@ class SegmentIndexingGateway:
         updated: Sequence[ChildChunkState] = (),
         deleted: Sequence[ChildChunkState] = (),
     ) -> None:
+        """Publish child vectors under the caller's owner lock.
+
+        Economy datasets have no vectors. On a vector write failure, restore
+        the previous representation before raising; keyword publication is separate.
+        """
         snapshot = self._segments.get_indexing_snapshot(segment_ref)
         if snapshot.dataset.indexing_technique != "high_quality":
             return
+        vector = self._vector(snapshot)
         documents = [
             Document(
                 page_content=child.data.content,
@@ -246,7 +260,6 @@ class SegmentIndexingGateway:
             )
             for child in (*added, *updated)
         ]
-        vector = self._vector(snapshot)
         deleted_ids = []
         for child in (*updated, *deleted):
             assert child.index_node_id is not None
@@ -282,6 +295,43 @@ class SegmentIndexingGateway:
             except Exception:
                 logger.exception("Failed to restore child vectors after publication failure: %s", segment_ref)
             raise
+
+    def publish_child_keywords(
+        self,
+        segment_ref: SegmentRef,
+        *,
+        added: Sequence[ChildChunkState],
+        updated: Sequence[ChildChunkState],
+        deleted: Sequence[ChildChunkState],
+    ) -> None:
+        """Refresh postings for committed children while the caller holds its mutation lease.
+
+        Run after database owner locks are released: keyword persistence takes
+        its own dataset row lock. Repeated refreshes replace the same node IDs.
+        """
+        if not (added or updated or deleted):
+            return
+        snapshot = self._segments.get_indexing_snapshot(segment_ref)
+        documents = [
+            Document(
+                page_content=child.data.content,
+                metadata={
+                    "doc_id": child.index_node_id,
+                    "doc_hash": child.index_node_hash,
+                    "document_id": segment_ref.document.document_id,
+                    "dataset_id": segment_ref.document.dataset.dataset_id,
+                },
+            )
+            for child in (*added, *updated)
+        ]
+        self._write_keywords(
+            segment_ref.document,
+            snapshot,
+            documents,
+            None,
+            replace_existing=True,
+            deleted_ids=[child.index_node_id for child in deleted if child.index_node_id is not None],
+        )
 
     @staticmethod
     def _attachment_documents(snapshot: SegmentIndexingSnapshot, files) -> list[Document]:
@@ -383,6 +433,7 @@ class SegmentIndexingGateway:
         keywords_list: Sequence[Sequence[str] | None] | None,
         *,
         replace_existing: bool,
+        deleted_ids: Sequence[str] = (),
     ) -> None:
         dataset_ref = document_ref.dataset
 
@@ -396,6 +447,7 @@ class SegmentIndexingGateway:
             lock=self._redis.lock(f"keyword_indexing_lock_{snapshot.dataset.id}", timeout=600),
             keywords_list=keywords_list,
             replace_existing=replace_existing,
+            deleted_ids=deleted_ids,
         )
 
     def delete(

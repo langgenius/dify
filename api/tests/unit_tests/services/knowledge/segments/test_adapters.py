@@ -1081,7 +1081,15 @@ type IndexingProbe = tuple[DatasetSegmentApplicationService, SQLAlchemySegmentRe
 def indexing_probe(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[IndexingProbe]:
+    from core.rag.datasource.keyword.jieba import jieba as jieba_module
     from services.knowledge.segments import indexing as indexing_module
+
+    class KeywordExtractor:
+        def extract_keywords(self, text: str, _keyword_number: int = 10) -> set[str]:
+            return set(text.split())
+
+    # Segment tests exercise index lifecycle, not Jieba's global TF-IDF initialization.
+    monkeypatch.setattr(jieba_module, "JiebaKeywordTableHandler", KeywordExtractor)
 
     with sqlite_session_factory.begin() as session:
         dataset = _dataset("dataset-1", "workspace-1")
@@ -1741,22 +1749,28 @@ def test_status_publish_accepted_then_error_restores_state_and_same_action_retri
     ]
 
 
+@pytest.mark.parametrize("technique", [IndexTechniqueType.ECONOMY, IndexTechniqueType.HIGH_QUALITY])
 def test_child_regeneration_reuses_splitter_outside_transaction(
     segment_update: Callable[..., SegmentDetail],
     indexing_probe: IndexingProbe,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
+    technique: IndexTechniqueType,
 ) -> None:
     import json
 
+    from core.rag.datasource.keyword.jieba import jieba as jieba_module
+    from core.rag.datasource.keyword.jieba.jieba import Jieba
     from core.rag.index_processor.processor.parent_child_index_processor import ParentChildIndexProcessor
     from models.dataset import DatasetProcessRule
     from models.enums import ProcessRuleMode
+    from tests.helpers.unit.config_override import apply_config_overrides
 
     app, repository, probe = indexing_probe
     with sqlite_session_factory.begin() as session:
         dataset = session.get(Dataset, "dataset-1")
         assert dataset is not None
+        dataset.indexing_technique = technique
         dataset.embedding_model_provider = "provider"
         rule = DatasetProcessRule(
             dataset_id="dataset-1",
@@ -1770,6 +1784,19 @@ def test_child_regeneration_reuses_splitter_outside_transaction(
         document.doc_form = IndexStructureType.PARENT_CHILD_INDEX
         document.dataset_process_rule_id = rule.id
 
+    class KeywordExtractor:
+        def extract_keywords(self, text: str, _keyword_number: int = 10) -> set[str]:
+            return {text}
+
+    monkeypatch.setattr(jieba_module, "JiebaKeywordTableHandler", KeywordExtractor)
+    apply_config_overrides(monkeypatch, KEYWORD_DATA_SOURCE_TYPE="database")
+
+    def hits(term: str) -> list[str]:
+        with sqlite_session_factory() as session:
+            dataset = session.get(Dataset, "dataset-1")
+            assert dataset is not None
+            return [result.page_content for result in Jieba(dataset).search(term, session=session)]
+
     def split(_self, document: IndexDocument, _rule, _mode, _model) -> list[ChildDocument]:
         assert not probe.active_transactions
         return [
@@ -1782,6 +1809,7 @@ def test_child_regeneration_reuses_splitter_outside_transaction(
     context = RequestContext("request", None, "author", "workspace-1")
     created = app.create_segment(context, dataset_id="dataset-1", document_id="document-1", values={"content": "first"})
     assert created.data.status == "completed"
+    assert hits("first") == ["first"]
     updated = segment_update(
         context,
         dataset_id="dataset-1",
@@ -1794,6 +1822,8 @@ def test_child_regeneration_reuses_splitter_outside_transaction(
     children = repository.get_children(ref)
     assert children is not None
     assert [child.data.content for child in children] == ["second"]
+    assert hits("first") == []
+    assert hits("second") == ["second"]
 
 
 @pytest.mark.parametrize(
@@ -2326,14 +2356,19 @@ def test_batch_index_keeps_manual_keywords_aligned_with_segments(
     assert not probe.batches
 
 
+@pytest.mark.parametrize("technique", [IndexTechniqueType.ECONOMY, IndexTechniqueType.HIGH_QUALITY])
 def test_batch_parent_child_index_uses_shared_splitter_without_open_transactions(
     indexing_probe: IndexingProbe,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
+    technique: IndexTechniqueType,
 ) -> None:
+    from core.rag.datasource.keyword.jieba import jieba as jieba_module
+    from core.rag.datasource.keyword.jieba.jieba import Jieba
     from core.rag.index_processor.processor.parent_child_index_processor import ParentChildIndexProcessor
     from models.dataset import DatasetProcessRule
     from models.enums import ProcessRuleMode
+    from tests.helpers.unit.config_override import apply_config_overrides
 
     app, repository, probe = indexing_probe
     _persist_index_batch(sqlite_session_factory, doc_form=IndexStructureType.PARENT_CHILD_INDEX)
@@ -2349,8 +2384,20 @@ def test_batch_parent_child_index_uses_shared_splitter_without_open_transactions
         dataset = session.get(Dataset, "dataset-1")
         assert document is not None
         assert dataset is not None
+        dataset.indexing_technique = technique
         dataset.embedding_model_provider = "provider"
         document.dataset_process_rule_id = rule.id
+
+    checking_indexing = True
+
+    class KeywordExtractor:
+        def extract_keywords(self, text: str, _keyword_number: int = 10) -> set[str]:
+            if checking_indexing:
+                assert not probe.active_transactions
+            return {text}
+
+    monkeypatch.setattr(jieba_module, "JiebaKeywordTableHandler", KeywordExtractor)
+    apply_config_overrides(monkeypatch, KEYWORD_DATA_SOURCE_TYPE="database")
 
     def split(_self, document: IndexDocument, _rule, _mode, _model) -> list[ChildDocument]:
         assert not probe.active_transactions
@@ -2363,13 +2410,178 @@ def test_batch_parent_child_index_uses_shared_splitter_without_open_transactions
     monkeypatch.setattr(ParentChildIndexProcessor, "split_child_nodes", split)
     document_ref = DatasetRef("workspace-1", "dataset-1").document("document-1")
     app.mutations.index_segments(document_ref, segment_ids=["first", "second"])
+    checking_indexing = False
 
-    assert probe.batches == [("first",), ("second",)]
+    assert probe.batches == ([("first",), ("second",)] if technique == IndexTechniqueType.HIGH_QUALITY else [])
     for segment_id in ("first", "second"):
         children = repository.get_children(document_ref.segment(segment_id))
         assert children is not None
         assert len(children) == 1
         assert children[0].data.content == segment_id
+        with sqlite_session_factory() as session:
+            dataset = session.get(Dataset, "dataset-1")
+            assert dataset is not None
+            hits = Jieba(dataset).search(segment_id, session=session)
+            assert [hit.page_content for hit in hits] == [segment_id]
+
+
+@pytest.mark.parametrize("technique", [IndexTechniqueType.ECONOMY, IndexTechniqueType.HIGH_QUALITY])
+def test_child_crud_keeps_keyword_index_in_sync(
+    indexing_probe: IndexingProbe,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    technique: IndexTechniqueType,
+) -> None:
+    from core.rag.datasource.keyword.jieba import jieba as jieba_module
+    from core.rag.datasource.keyword.jieba.jieba import Jieba
+    from tests.helpers.unit.config_override import apply_config_overrides
+
+    app, _, probe = indexing_probe
+    _persist_index_batch(sqlite_session_factory, doc_form=IndexStructureType.PARENT_CHILD_INDEX)
+    with sqlite_session_factory.begin() as session:
+        dataset = session.get(Dataset, "dataset-1")
+        assert dataset is not None
+        dataset.indexing_technique = technique
+
+    class KeywordExtractor:
+        def extract_keywords(self, text: str, _keyword_number: int = 10) -> set[str]:
+            assert probe.child_publication_depth == 0
+            return set(text.split())
+
+    monkeypatch.setattr(jieba_module, "JiebaKeywordTableHandler", KeywordExtractor)
+    apply_config_overrides(monkeypatch, KEYWORD_DATA_SOURCE_TYPE="database")
+
+    def hits(term: str) -> list[str]:
+        with sqlite_session_factory() as session:
+            dataset = session.get(Dataset, "dataset-1")
+            assert dataset is not None
+            return [result.page_content for result in Jieba(dataset).search(term, session=session)]
+
+    context = RequestContext("request", None, "author", "workspace-1")
+    first = app.create_child_chunk(
+        context, dataset_id="dataset-1", document_id="document-1", segment_id="first", content="alpha"
+    )
+    second = app.create_child_chunk(
+        context, dataset_id="dataset-1", document_id="document-1", segment_id="first", content="beta"
+    )
+    assert hits("alpha") == ["alpha"]
+    assert hits("beta") == ["beta"]
+
+    app.update_child_chunk(
+        context,
+        dataset_id="dataset-1",
+        document_id="document-1",
+        segment_id="first",
+        child_chunk_id=first.id,
+        content="gamma",
+    )
+    assert hits("alpha") == []
+    assert hits("gamma") == ["gamma"]
+
+    updated = app.update_child_chunks(
+        context,
+        dataset_id="dataset-1",
+        document_id="document-1",
+        segment_id="first",
+        chunks=[ChildChunkUpdateArgs(id=first.id, content="delta"), ChildChunkUpdateArgs(content="epsilon")],
+    )
+    assert hits("beta") == []
+    assert hits("gamma") == []
+    assert hits("delta") == ["delta"]
+    assert hits("epsilon") == ["epsilon"]
+    with sqlite_session_factory() as session:
+        assert session.get(ChildChunk, second.id) is None
+
+    for item in updated:
+        app.delete_child_chunk(
+            context, dataset_id="dataset-1", document_id="document-1", segment_id="first", child_chunk_id=item.id
+        )
+    assert hits("delta") == []
+    assert hits("epsilon") == []
+    if technique == IndexTechniqueType.ECONOMY:
+        assert probe.writes == 0
+
+
+def test_child_keywords_are_published_when_commit_succeeds_but_acknowledgement_fails(
+    indexing_probe: IndexingProbe,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Publish both vectors and keywords when a reread confirms the child commit really succeeded."""
+    from core.rag.datasource.keyword.jieba.jieba import Jieba
+    from tests.helpers.unit.config_override import apply_config_overrides
+
+    app, _, probe = indexing_probe
+    _persist_index_batch(sqlite_session_factory, doc_form=IndexStructureType.PARENT_CHILD_INDEX)
+    apply_config_overrides(monkeypatch, KEYWORD_DATA_SOURCE_TYPE="database")
+    child_writers: set[Session] = set()
+
+    def remember_child_write(session: Session, _context: object, _instances: object) -> None:
+        """Mark sessions adding a child so unrelated transactions are left untouched."""
+        if any(isinstance(row, ChildChunk) for row in session.new):
+            child_writers.add(session)
+
+    def lose_acknowledgement(session: Session) -> None:
+        """Simulate a connection error after the real child commit, not before it."""
+        if session in child_writers:
+            child_writers.remove(session)
+            raise RuntimeError("child commit acknowledgement lost")
+
+    event.listen(sqlite_session_factory.class_, "before_flush", remember_child_write)
+    event.listen(sqlite_session_factory.class_, "after_commit", lose_acknowledgement)
+    try:
+        child = app.create_child_chunk(
+            RequestContext("request", None, "author", "workspace-1"),
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_id="first",
+            content="alpha",
+        )
+    finally:
+        event.remove(sqlite_session_factory.class_, "after_commit", lose_acknowledgement)
+        event.remove(sqlite_session_factory.class_, "before_flush", remember_child_write)
+
+    with sqlite_session_factory() as session:
+        dataset = session.get_one(Dataset, "dataset-1")
+        persisted = session.get_one(ChildChunk, child.id)
+        hits = Jieba(dataset).search("alpha", session=session)
+        assert [hit.metadata["doc_id"] for hit in hits] == [persisted.index_node_id]
+    assert probe.writes == 1
+    assert not probe.deleted_ids
+
+
+def test_child_keyword_error_does_not_revert_committed_child_or_vector(
+    indexing_probe: IndexingProbe,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Report a keyword publication failure without rolling back the already committed child."""
+    from core.rag.datasource.keyword.jieba.jieba import JiebaKeywordTableHandler
+    from services.knowledge.segments.application import ChildChunkIndexingApplicationError
+
+    app, repository, probe = indexing_probe
+    _persist_index_batch(sqlite_session_factory, doc_form=IndexStructureType.PARENT_CHILD_INDEX)
+
+    def fail_keyword_extraction(_handler: JiebaKeywordTableHandler, _text: str, _count: int) -> set[str]:
+        """Fail the keyword path after verifying the child transaction released its locks."""
+        assert probe.child_publication_depth == 0
+        raise RuntimeError("keyword extraction unavailable")
+
+    monkeypatch.setattr(JiebaKeywordTableHandler, "extract_keywords", fail_keyword_extraction)
+    with pytest.raises(ChildChunkIndexingApplicationError, match="keyword extraction unavailable"):
+        app.create_child_chunk(
+            RequestContext("request", None, "author", "workspace-1"),
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_id="first",
+            content="alpha",
+        )
+    ref = DatasetRef("workspace-1", "dataset-1").document("document-1").segment("first")
+    children = repository.get_children(ref)
+    assert children is not None
+    assert [child.data.content for child in children] == ["alpha"]
+    assert probe.writes == 1
+    assert not probe.deleted_ids
 
 
 @pytest.mark.parametrize(
