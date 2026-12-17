@@ -57,6 +57,7 @@ from services.agent.errors import (
 from services.agent.package_resource import AgentPackageResourceExporter, _FileSource, _SkillSource
 from services.agent.package_store import PackageUploadFile
 from services.agent.workspace_skills import WorkspaceSkillReader
+from services.app.package_folder import APP_FILE, folder_of_package, package_of_folder
 from services.app_dsl_service import AppDslService, Import
 from services.app_package_service import AppPackageManifest, AppPackageService
 from services.dsl_content import DSL_MAX_SIZE
@@ -458,6 +459,39 @@ class TestWorkflowPackageServiceCases:
             assert (
                 sqlite_session.scalar(select(AgentSkillBinding).where(AgentSkillBinding.agent_id == agent.id)) is None
             )
+
+    @staticmethod
+    @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+    def test_an_exported_package_round_trips_through_its_editable_folder(
+        sqlite_session: Session, storage: _MemoryStorage, mode: AppMode
+    ) -> None:
+        app = _source(sqlite_session, storage, mode=mode, published=False)
+        with AppPackageService().export_app(
+            workspace_skills=_workspace_skills(sqlite_session, storage),
+            may_bundle=_bundle_any_app,
+            app_model=app,
+            workflow_id=None,
+        ) as exported:
+            folder = folder_of_package(exported.archive.read())
+
+        packed = package_of_folder(folder)
+
+        with AppPackageService().read_package(io.BytesIO(packed.package)) as prepared:
+            assert prepared is not None
+            assert prepared.invalid_skills == {}
+        assert folder_of_package(packed.package) == folder
+        assert sorted(path for path in folder if path != APP_FILE) == [
+            "agents/inline-1/files/guide.txt",
+            "agents/inline-1/files/notes.txt",
+            "agents/inline-1/skills/research/SKILL.md",
+            "agents/inline-1/skills/research/scripts/run.py",
+            "agents/inline-1/workspace_skills/workspace/SKILL.md",
+            "agents/inline-1/workspace_skills/workspace/scripts/run.py",
+            "agents/inline-2/files/guide.txt",
+            "agents/inline-2/files/notes.txt",
+            "agents/inline-2/skills/research/SKILL.md",
+            "agents/inline-2/skills/research/scripts/run.py",
+        ]
 
     @staticmethod
     def test_workflow_export_layout_golden(sqlite_session: Session, storage: _MemoryStorage) -> None:
