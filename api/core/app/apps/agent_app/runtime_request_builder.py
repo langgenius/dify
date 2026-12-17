@@ -13,8 +13,9 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal, cast
+from typing import Any, Literal, Protocol, cast
 
+from dify_agent.layers.config import DifyConfigSkillConfig
 from dify_agent.layers.execution_context import (
     DifyExecutionContextInvokeFrom,
     DifyExecutionContextLayerConfig,
@@ -123,6 +124,18 @@ class AgentAppRuntimeRequest:
         return redact_run_request_for_log(self.request)
 
 
+class RuntimeAgentSkillConfigsLoader(Protocol):
+    """Callable protocol for loading runtime skill configs bound to an Agent."""
+
+    def __call__(
+        self,
+        *,
+        tenant_id: str,
+        agent_id: str,
+        config_snapshot_id: str | None,
+    ) -> list[DifyConfigSkillConfig]: ...
+
+
 class AgentAppRuntimeRequestBuilder:
     """Build dify-agent run requests from Agent App conversation state."""
 
@@ -131,9 +144,21 @@ class AgentAppRuntimeRequestBuilder:
         *,
         request_builder: AgentBackendRunRequestBuilder | None = None,
         dify_tools_builder: WorkflowAgentDifyToolLayersBuilder | None = None,
+        skill_configs_loader: RuntimeAgentSkillConfigsLoader | None = None,
     ) -> None:
+        """Initialize the request builder with optional dependency overrides.
+
+        Preconditions: ``skill_configs_loader``, when provided, accepts keyword
+        arguments ``tenant_id``, ``agent_id``, and ``config_snapshot_id`` and
+        returns the runtime skill configs for that Agent target.
+        Postconditions: Unspecified dependencies default to their standard
+        production implementations.
+        """
         self._request_builder = request_builder or AgentBackendRunRequestBuilder()
         self._dify_tools_builder = dify_tools_builder or WorkflowAgentDifyToolsBuilder()
+        self._skill_configs_loader: RuntimeAgentSkillConfigsLoader = (
+            skill_configs_loader or load_runtime_agent_skill_configs
+        )
 
     def build(self, context: AgentAppRuntimeBuildContext) -> AgentAppRuntimeRequest:
         """Prepare one admitted turn's native input and detached display labels.
@@ -168,7 +193,7 @@ class AgentAppRuntimeRequestBuilder:
                 "cli_tool_count": len(agent_soul.tools.cli_tools),
             }
 
-        runtime_config_skills = load_runtime_agent_skill_configs(
+        runtime_config_skills = self._skill_configs_loader(
             tenant_id=context.dify_context.tenant_id,
             agent_id=context.agent_id,
             config_snapshot_id=(

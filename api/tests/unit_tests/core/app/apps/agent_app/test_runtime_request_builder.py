@@ -46,7 +46,11 @@ from core.app.llm.model_access import ModelRuntimeProfile
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from core.workflow.file_reference import build_file_reference
-from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder, WorkflowAgentToolLayers
+from core.workflow.nodes.agent_v2.dify_tools_builder import (
+    WorkflowAgentDifyToolLayersBuilder,
+    WorkflowAgentDifyToolsBuilder,
+    WorkflowAgentToolLayers,
+)
 from extensions.tracing import bind_tracing
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
@@ -77,22 +81,26 @@ class _TraceRecorder:
         self.events.append(event)
 
 
-@pytest.fixture
-def use_real_skill_bindings() -> bool:
-    """Only tests that seed workspace Skills opt into the binding query."""
-    return False
+def _empty_skill_configs(
+    *,
+    tenant_id: str,
+    agent_id: str,
+    config_snapshot_id: str | None,
+) -> list[DifyConfigSkillConfig]:
+    del tenant_id, agent_id, config_snapshot_id
+    return []
 
 
-@pytest.fixture(autouse=True)
-def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch, use_real_skill_bindings: bool) -> None:
-    def _empty_skills(**_kwargs: str | None) -> list[DifyConfigSkillConfig]:
-        return []
-
-    if not use_real_skill_bindings:
-        monkeypatch.setattr(
-            "core.app.apps.agent_app.runtime_request_builder.load_runtime_agent_skill_configs",
-            _empty_skills,
-        )
+def _builder(
+    *,
+    request_builder: AgentBackendRunRequestBuilder | None = None,
+    dify_tools_builder: WorkflowAgentDifyToolLayersBuilder | None = None,
+) -> AgentAppRuntimeRequestBuilder:
+    return AgentAppRuntimeRequestBuilder(
+        request_builder=request_builder,
+        dify_tools_builder=dify_tools_builder,
+        skill_configs_loader=_empty_skill_configs,
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -186,7 +194,7 @@ def test_builder_carries_application_trace_context_but_redacts_it_from_request_l
     )
 
     with app.app_context():
-        result = AgentAppRuntimeRequestBuilder(dify_tools_builder=WorkflowAgentDifyToolsBuilder()).build(context)
+        result = _builder(dify_tools_builder=WorkflowAgentDifyToolsBuilder()).build(context)
     layer = next(item for item in result.request.composition.layers if item.name == "execution_context")
     assert DifyExecutionContextLayerConfig.model_validate(layer.config).tracing == tracing
     redacted = next(
@@ -348,7 +356,7 @@ class TestAgentAppRuntimeRequestBuilder:
     def test_redaction_reads_current_request_without_changing_it(self, mocker: MockerFixture) -> None:
         """Skip serialization during preparation and mask credentials when diagnostics are requested."""
         serialize = mocker.spy(CreateRunRequest, "model_dump")
-        result = AgentAppRuntimeRequestBuilder().build(_ctx(_soul_with_model()))
+        result = _builder().build(_ctx(_soul_with_model()))
         serialize.assert_not_called()
         result.request.metadata["access_token"] = "private"
 
@@ -359,7 +367,7 @@ class TestAgentAppRuntimeRequestBuilder:
     def test_build_maps_soul_to_run_request(
         self, model_context_window_calls: list[tuple[DifyRunContext, str, str]]
     ) -> None:
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
         context = _ctx(_soul_with_model())
@@ -430,7 +438,7 @@ class TestAgentAppRuntimeRequestBuilder:
             "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content",
             to_prompt_message_content,
         )
-        builder = AgentAppRuntimeRequestBuilder(dify_tools_builder=_NoToolsBuilder())
+        builder = _builder(dify_tools_builder=_NoToolsBuilder())
 
         context = _ctx(
             _soul_with_model(),
@@ -460,7 +468,7 @@ class TestAgentAppRuntimeRequestBuilder:
             "core.app.llm.model_access.resolve_model_runtime_profile",
             resolve_non_vision,
         )
-        builder = AgentAppRuntimeRequestBuilder(dify_tools_builder=_NoToolsBuilder())
+        builder = _builder(dify_tools_builder=_NoToolsBuilder())
 
         result = builder.build(_ctx(_soul_with_model(), query="Inspect the attachment.", files=(_image_file(),)))
         layer = next(item for item in result.request.composition.layers if item.name == "agent_app_user_prompt")
@@ -539,7 +547,7 @@ class TestAgentAppRuntimeRequestBuilder:
                 upload_ids, [upload_ids[0], references[1]], ["earth.png", "moon.png"], strict=True
             )
         )
-        result = AgentAppRuntimeRequestBuilder(dify_tools_builder=_NoToolsBuilder()).build(
+        result = _builder(dify_tools_builder=_NoToolsBuilder()).build(
             _ctx(soul, query="Search knowledge using these images.", files=files)
         )
         layers = {layer.name: layer for layer in result.request.composition.layers}
@@ -593,7 +601,7 @@ class TestAgentAppRuntimeRequestBuilder:
             "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content",
             base64_image,
         )
-        builder = AgentAppRuntimeRequestBuilder(dify_tools_builder=_NoToolsBuilder())
+        builder = _builder(dify_tools_builder=_NoToolsBuilder())
 
         result = builder.build(_ctx(_soul_with_model(), query="Describe this image.", files=(_image_file(),)))
         layer = next(item for item in result.request.composition.layers if item.name == "agent_app_user_prompt")
@@ -629,7 +637,7 @@ class TestAgentAppRuntimeRequestBuilder:
             "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content",
             url_image,
         )
-        builder = AgentAppRuntimeRequestBuilder(dify_tools_builder=_NoToolsBuilder())
+        builder = _builder(dify_tools_builder=_NoToolsBuilder())
 
         result = builder.build(
             _ctx(_soul_with_model(), files=(_image_file(), _document_file()), query="Compare the attachments.")
@@ -659,7 +667,7 @@ class TestAgentAppRuntimeRequestBuilder:
         previous_prompt: str,
         current_prompt: str,
     ) -> None:
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
         previous_soul = _soul_with_model()
@@ -678,7 +686,7 @@ class TestAgentAppRuntimeRequestBuilder:
         assert ("agent_soul_prompt" in {s.name for s in result.request.composition.layers}) == bool(current_prompt)
 
     def test_build_reuses_session_snapshot_when_config_changes_without_changing_layers(self) -> None:
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
         previous_request = builder.build(
@@ -699,7 +707,7 @@ class TestAgentAppRuntimeRequestBuilder:
         assert result.request.session_snapshot is snapshot
 
     def test_build_wraps_agent_soul_prompt_for_build_draft(self) -> None:
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
 
@@ -713,7 +721,7 @@ class TestAgentAppRuntimeRequestBuilder:
         assert "```text\nYou are Iris.\n```" in prefix
 
     def test_build_propagates_draft_version_kind_without_wrapping_prompt(self) -> None:
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
 
@@ -745,7 +753,7 @@ class TestAgentAppRuntimeRequestBuilder:
             )
         ]
         tools_builder = _PluginLayerBuilder()
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=tools_builder,
         )
 
@@ -779,7 +787,7 @@ class TestAgentAppRuntimeRequestBuilder:
             )
         ]
         tools_builder = _PluginLayerBuilder()
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=tools_builder,
         )
 
@@ -801,7 +809,7 @@ class TestAgentAppRuntimeRequestBuilder:
                 credential_type="unauthorized",
             )
         ]
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_CoreLayerBuilder(),
         )
 
@@ -821,7 +829,7 @@ class TestAgentAppRuntimeRequestBuilder:
         soul.model.plugin_id = (
             "langgenius/openai:0.4.2@21195ee1321849e0a7d4b3f6b2fd8c2be23ea6c7182e1b444ecc4c1711b52468"
         )
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
 
@@ -836,7 +844,7 @@ class TestAgentAppRuntimeRequestBuilder:
         soul = _soul_with_model()
         assert soul.model is not None
         soul.model.plugin_id = "langgenius/openai/openai"
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
 
@@ -872,7 +880,7 @@ class TestAgentAppRuntimeRequestBuilder:
                 },
             }
         )
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
 
@@ -918,14 +926,14 @@ class TestAgentAppRuntimeRequestBuilder:
         ).knowledge
 
         tool_builder = _NoToolsBuilder()
-        result = AgentAppRuntimeRequestBuilder(dify_tools_builder=tool_builder).build(_ctx(soul))
+        result = _builder(dify_tools_builder=tool_builder).build(_ctx(soul))
         layers = {layer.name: layer for layer in result.request.composition.layers}
         assert DifyKnowledgeBaseLayerConfig.model_validate(layers["knowledge"].config).sets[0].id == "classic"
         assert DifyKnowledgeFsLayerConfig.model_validate(layers["knowledge_fs"].config).spaces[0].id == "new"
         assert [space.id for space in tool_builder.knowledge_fs_spaces] == ["new", "other"]
 
     def test_build_raises_when_model_missing(self) -> None:
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
         with pytest.raises(AgentAppRuntimeRequestBuildError) as exc:
@@ -957,7 +965,7 @@ class TestAgentAppRuntimeRequestBuilder:
                 "sandbox": {"provider": "independent", "config": {"cpu": 2}},
             }
         )
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
 
@@ -1020,7 +1028,7 @@ class TestAgentAppRuntimeRequestBuilder:
         ]
         query = "  original\n用户消息  "
         context = replace(_ctx(soul, query=query), inputs=inputs)
-        builder = AgentAppRuntimeRequestBuilder(dify_tools_builder=_NoToolsBuilder())
+        builder = _builder(dify_tools_builder=_NoToolsBuilder())
 
         result = builder.build(context)
 
@@ -1042,7 +1050,7 @@ class TestAgentAppRuntimeRequestBuilder:
         soul = _soul_with_model()
         soul.app_variables = [AppVariableConfig(name="name", type="text-input")]
         context = replace(_ctx(soul, query=query), inputs={"name": "value"})
-        builder = AgentAppRuntimeRequestBuilder(dify_tools_builder=_NoToolsBuilder())
+        builder = _builder(dify_tools_builder=_NoToolsBuilder())
 
         with pytest.raises(ValidationError, match="prompt must not be blank"):
             builder.build(context)
@@ -1051,7 +1059,7 @@ class TestAgentAppRuntimeRequestBuilder:
         soul = _soul_with_model()
         soul.app_variables = [AppVariableConfig(name="name", type="text-input")]
         context = replace(_ctx(soul), inputs={"name": object()})
-        builder = AgentAppRuntimeRequestBuilder(dify_tools_builder=_NoToolsBuilder())
+        builder = _builder(dify_tools_builder=_NoToolsBuilder())
 
         with pytest.raises(TypeError, match="not JSON serializable"):
             builder.build(context)
@@ -1078,7 +1086,7 @@ def _soul_with_model_and_skill() -> AgentSoulConfig:
 
 class TestAgentAppConfigLayer:
     def test_config_layer_injected(self) -> None:
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
 
@@ -1104,7 +1112,7 @@ class TestAgentAppConfigLayer:
 
     def test_config_layer_present_when_agent_soul_has_no_config_assets(self, monkeypatch: pytest.MonkeyPatch) -> None:
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
 
@@ -1126,7 +1134,7 @@ class TestAgentAppConfigLayer:
         assert layers[DIFY_SHELL_LAYER_ID].config["runtime"] == "runtime"
 
     def test_config_layer_for_build_draft_marks_config_writable(self) -> None:
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
 
@@ -1156,7 +1164,6 @@ class TestAgentAppConfigLayer:
 
     # spec: agent-v2-skills/use-an-earlier-snapshot-after-publishing-different-bindings
     # spec: agent-v2-skills/use-draft-bindings-before-publishing
-    @pytest.mark.parametrize("use_real_skill_bindings", [True])
     @pytest.mark.parametrize("kind", list(AgentConfigVersionKind))
     def test_config_layer_uses_selected_workspace_skill_bindings(
         self, sqlite_session: Session, kind: AgentConfigVersionKind
@@ -1209,7 +1216,7 @@ class TestAgentAppConfigLayer:
     ) -> None:
         soul = _soul_with_model_and_skill()
         soul.prompt.system_prompt = system_prompt
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
 
@@ -1226,7 +1233,7 @@ class TestAgentAppConfigLayer:
         soul.prompt.system_prompt = (
             "Use [§skill:ghost-skill:Ghost Skill§], [§file:ghost.txt:Ghost File§], and [§file:no-label.txt§]."
         )
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
 
@@ -1257,7 +1264,7 @@ class TestAgentAppConfigLayer:
             "core.workflow.nodes.agent_v2.runtime_request_builder.decrypt_token",
             fake_decrypt,
         )
-        builder = AgentAppRuntimeRequestBuilder(
+        builder = _builder(
             dify_tools_builder=_NoToolsBuilder(),
         )
 
