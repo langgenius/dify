@@ -1,9 +1,8 @@
 import type { ConversationItem } from '../../types'
 import { act, waitFor } from '@testing-library/react'
-import { consoleQuery } from '@/service/console'
 import { createDifyBuilderRuntime } from '@/test/fixtures/dify-builder'
 import {
-  builderDefaultModel,
+  builderDefaultModelQueryKey,
   builderModel,
   builderModelListQueryKey,
   createBuilderQueryClient,
@@ -113,13 +112,7 @@ describe('useDifyBuilderSessionController lifecycle', () => {
     expect(store.get(difyBuilderSessionBusyAtom)).toBe(false)
     expect(store.get(difyBuilderSessionViewAtom)).toBeNull()
     expect(store.get(difyBuilderActiveSessionIdAtom)).toBeNull()
-    expect(
-      queryClient.getQueryState(
-        consoleQuery.workspaces.current.defaultModel.get.queryKey({
-          input: { query: { model_type: builderDefaultModel.model_type } },
-        }),
-      )?.isInvalidated,
-    ).toBe(true)
+    expect(queryClient.getQueryState(builderDefaultModelQueryKey)?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(builderModelListQueryKey)?.isInvalidated).toBe(true)
     expect(clientMocks.get).not.toHaveBeenCalled()
     expect(clientMocks.create).toHaveBeenCalledOnce()
@@ -192,6 +185,42 @@ describe('useDifyBuilderSessionController lifecycle', () => {
       expect(store.get(difyBuilderActiveSessionIdAtom)).toBe(view.session_id)
       expect(store.get(difyBuilderDraftAtom)).toBe('')
       expect(store.get(difyBuilderCanRetryPromptAtom)).toBe(false)
+    },
+  )
+
+  it.each([
+    { code: 'builder_model_unavailable', refresh: true },
+    { code: 'builder_model_not_allowed', refresh: true },
+    { code: 'builder_model_availability_unknown', refresh: true },
+    { code: 'builder_model_invocation_failed', refresh: false },
+  ])(
+    'refreshes workspace models only for streamed admission failures: $code',
+    async ({ code, refresh }) => {
+      const view = createSessionView({ run_status: 'waiting_input' })
+      clientMocks.get.mockResolvedValue(view)
+      clientMocks.create.mockResolvedValueOnce(
+        streamOf(commandStartedEvent(view), {
+          event: 'error',
+          data: {
+            session_id: view.session_id,
+            command_id: 'command-1',
+            code,
+            message: 'Model error',
+          },
+        }),
+      )
+      const queryClient = createBuilderQueryClient()
+      const { result, store } = renderSessionHook(undefined, undefined, { queryClient })
+
+      await act(async () => {
+        expect(await result.current.startBuild('app-1', 'Build a workflow', builderModel)).toBe(
+          false,
+        )
+      })
+
+      expect(store.get(difyBuilderSessionLastErrorAtom)).toMatchObject({ code })
+      expect(queryClient.getQueryState(builderDefaultModelQueryKey)?.isInvalidated).toBe(refresh)
+      expect(queryClient.getQueryState(builderModelListQueryKey)?.isInvalidated).toBe(refresh)
     },
   )
 

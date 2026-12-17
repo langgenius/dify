@@ -1,3 +1,4 @@
+import type { MutationFunctionContext, QueryClient } from '@tanstack/react-query'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 
@@ -37,6 +38,22 @@ const shouldRefreshModels = async (error: unknown): Promise<boolean> => {
   )
 }
 
+export async function invalidateBuilderModelsOnError(
+  consoleQuery: ConsoleQuery,
+  client: QueryClient,
+  error: unknown,
+) {
+  if (!(await shouldRefreshModels(error))) return
+  await invalidateQueryKeys(client, [
+    consoleQuery.workspaces.current.defaultModel.get.queryKey({
+      input: { query: { model_type: TEXT_GENERATION_MODEL_TYPE } },
+    }),
+    consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
+      input: { params: { model_type: TEXT_GENERATION_MODEL_TYPE } },
+    }),
+  ])
+}
+
 const builderReadPolicy = {
   queryOptions: {
     staleTime: 0,
@@ -54,22 +71,12 @@ export function difyBuilderPolicies(consoleQuery: ConsoleQuery): ConsolePolicies
   const modelAwareWritePolicy = {
     mutationOptions: {
       meta: { invalidate: false, errorToast: false } as const,
-      onError: async (
+      onError: (
         error: unknown,
         _variables: unknown,
         _onMutateResult: unknown,
-        context: { client: Parameters<typeof invalidateQueryKeys>[0] },
-      ) => {
-        if (!(await shouldRefreshModels(error))) return
-        await invalidateQueryKeys(context.client, [
-          consoleQuery.workspaces.current.defaultModel.get.queryKey({
-            input: { query: { model_type: TEXT_GENERATION_MODEL_TYPE } },
-          }),
-          consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
-            input: { params: { model_type: TEXT_GENERATION_MODEL_TYPE } },
-          }),
-        ])
-      },
+        { client }: MutationFunctionContext,
+      ) => invalidateBuilderModelsOnError(consoleQuery, client, error),
     },
   }
 

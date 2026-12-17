@@ -29,6 +29,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { consoleQuery } from '@/service/console'
+import { invalidateBuilderModelsOnError } from '@/service/console/policies/dify-builder'
 import {
   difyBuilderCanvasAppliedViewAtom,
   difyBuilderCanvasReadyAtom,
@@ -627,6 +628,7 @@ export function useDifyBuilderSessionController(
       }
 
       if (event.event === 'error') {
+        void invalidateBuilderModelsOnError(consoleQuery, queryClient, event.data)
         const commandId = event.data.command_id
         if (store.get(difyBuilderActiveCommandAtom)?.command_id === commandId) {
           setActiveCommand(null)
@@ -651,6 +653,7 @@ export function useDifyBuilderSessionController(
       executionProgress,
       getTraceBuffer,
       hydrateSessionView,
+      queryClient,
       reasoningBuffer,
       runEvents,
       setActiveCommand,

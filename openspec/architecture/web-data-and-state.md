@@ -165,6 +165,9 @@ response.
 **Evidence.**
 
 - `web/service/console/README.md` › Policy ownership, Cache updates after writes.
+- `30bf5d7551` fix(builder): distinguish model failures in requests and session streams — a
+  worker could reject a model after the request succeeded, leaving stale choices in the model
+  picker. HTTP and stream errors now share the same model availability check and query keys.
 - `6b6bb591dbc` refactor(web): move shared mutation invalidation into cache policies (#47144);
   `1843f6dfa8e` refactor(web): split console cache policies by domain and centralize read
   freshness (#47145).
@@ -175,7 +178,9 @@ response.
   (#47503).
 - `482cdf5f65d`, `9eb9cefc48b`, `271dbaf8195` — "leave … refreshes to the invalidation fallback".
 
-**Test case.** `web/service/console/__tests__/mutation-coverage.spec.ts` (fails for a write no
+**Test case.** `web/features/dify-builder/session/__tests__/use-session-controller.spec.tsx` ›
+"refreshes workspace models only for streamed admission failures: $code".
+`web/service/console/__tests__/mutation-coverage.spec.ts` (fails for a write no
 policy, declaration or opt-out covers);
 `web/service/console/__tests__/first-load-invalidation.spec.ts`; lint rules
 `dify/no-mutation-policy-bypass` and `dify/prefer-invalidate-query-keys`
