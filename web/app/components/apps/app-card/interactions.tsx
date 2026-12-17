@@ -232,6 +232,7 @@ function AppCardOperationsMenuItems({
 type AppCardInteractionsProps = {
   app: AppPartial
   children: ReactElement
+  actionBarClassName?: string
   dialogs: AppListDialogHandles
   onDelete: () => void
   stepByStepTourActionMenuOpen?: boolean
@@ -241,6 +242,7 @@ type AppCardInteractionsProps = {
 export function AppCardInteractions({
   app,
   children,
+  actionBarClassName,
   dialogs,
   onDelete,
   stepByStepTourActionMenuOpen = false,
@@ -416,6 +418,7 @@ export function AppCardInteractions({
           isOperationsMenuOpen || isExporting
             ? 'opacity-100'
             : 'group-focus-within:opacity-100 group-hover:opacity-100 has-data-popup-open:opacity-100 [@media(hover:none)]:opacity-100',
+          actionBarClassName,
         )}
       >
         <div

@@ -282,7 +282,7 @@
   "noAccessResourcePermission": "لا يوجد إذن للوصول إلى هذا المورد",
   "noUserInputNode": "عقدة إدخال المستخدم مفقودة",
   "notPublishedYet": "التطبيق لم ينشر بعد",
-  "openInExplore": "فتح Web App في الشريط الجانبي",
+  "openInExplore": "فتح في التطبيقات المنشورة",
   "publishApp.notSet": "لم يتم تعيينه",
   "removeOriginal": "حذف التطبيق الأصلي",
   "structOutput.configure": "تكوين",

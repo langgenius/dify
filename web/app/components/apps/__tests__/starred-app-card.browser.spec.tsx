@@ -4,6 +4,9 @@ import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { cdp, page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import appMessages from '@/i18n/locales/en-US/app.json'
+import common from '@/i18n/locales/en-US/common.json'
+import time from '@/i18n/locales/en-US/time.json'
 import workflow from '@/i18n/locales/en-US/workflow.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
@@ -24,7 +27,11 @@ it('keeps the status clear of touch controls when a starred workflow has a long 
   })
   const { NavigationProvider } = createTestNavigation({ url: '/apps' })
   const i18n = createInstance()
-  await i18n.init({ lng: 'en-US', resources: { 'en-US': { workflow } }, keySeparator: false })
+  await i18n.init({
+    lng: 'en-US',
+    resources: { 'en-US': { app: appMessages, common, time, workflow } },
+    keySeparator: false,
+  })
   const app = createAppDetailFixture({
     name: 'Quarterly Revenue Forecast Automation',
     maintainer: 'owner',
@@ -52,9 +59,15 @@ it('keeps the status clear of touch controls when a starred workflow has a long 
 
   const link = screen.getByRole('link', { name: app.name })
   await expect.element(link).toHaveAccessibleDescription('Unpublished')
-  const badge = link.getByText('Unpublished').element()
-  const bounds = badge.getBoundingClientRect()
-  for (const x of [bounds.left + 1, bounds.right - 1]) {
-    expect(badge.contains(document.elementFromPoint(x, bounds.top + bounds.height / 2))).toBe(true)
+  const badge = screen.getByText('Unpublished')
+  await expect.element(badge).toBeVisible()
+  const status = badge.element().getBoundingClientRect()
+  const card = link.element().getBoundingClientRect()
+  expect(Math.abs(status.top - card.top)).toBeLessThanOrEqual(1)
+  expect(Math.abs(status.right - card.right)).toBeLessThanOrEqual(1)
+  for (const name of [`Star app: ${app.name}`, `More actions for ${app.name}`]) {
+    const control = screen.getByRole('button', { name })
+    await expect.element(control).toBeVisible()
+    expect(control.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(status.bottom)
   }
 })
