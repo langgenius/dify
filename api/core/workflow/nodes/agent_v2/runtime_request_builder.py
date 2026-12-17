@@ -997,6 +997,8 @@ def build_knowledge_layer_config(
             )
             for knowledge_set in agent_soul.knowledge.sets
         ],
+        max_result_content_chars=dify_config.AGENT_KNOWLEDGE_MAX_RESULT_CONTENT_CHARS,
+        max_observation_chars=dify_config.AGENT_KNOWLEDGE_MAX_OBSERVATION_CHARS,
     )
 
 

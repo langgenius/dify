@@ -2040,9 +2040,33 @@ class EvaluationConfig(BaseSettings):
         return self
 
 
+class AgentKnowledgeConfig(BaseSettings):
+    """Configuration for Agent knowledge retrieval content limits."""
+
+    AGENT_KNOWLEDGE_MAX_RESULT_CONTENT_CHARS: PositiveInt = Field(
+        description="Maximum character length for each retrieved knowledge result snippet exposed to the Agent",
+        default=2000,
+    )
+
+    AGENT_KNOWLEDGE_MAX_OBSERVATION_CHARS: PositiveInt = Field(
+        description="Maximum total character length for the formatted Agent knowledge retrieval observation",
+        default=12000,
+    )
+
+    @model_validator(mode="after")
+    def validate_agent_knowledge_limits(self) -> "AgentKnowledgeConfig":
+        if self.AGENT_KNOWLEDGE_MAX_OBSERVATION_CHARS < self.AGENT_KNOWLEDGE_MAX_RESULT_CONTENT_CHARS:
+            raise ValueError(
+                "AGENT_KNOWLEDGE_MAX_OBSERVATION_CHARS must be greater than or equal to "
+                "AGENT_KNOWLEDGE_MAX_RESULT_CONTENT_CHARS"
+            )
+        return self
+
+
 class FeatureConfig(
     ExternalAgentsConfig,
     # place the configs in alphabet order
+    AgentKnowledgeConfig,
     AppExecutionConfig,
     AuthConfig,  # Changed from OAuthConfig to AuthConfig
     CodeExecutionSandboxConfig,
