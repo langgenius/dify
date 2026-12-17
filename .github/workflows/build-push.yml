@@ -9,6 +9,7 @@ on:
       - 'release/e-*'
       - 'hotfix/**'
       - 'feat/apprunner-phase-ii'
+      - 'feat/apprunner-managed-rat'
     tags:
       - '*'
 
